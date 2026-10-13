@@ -2,6 +2,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/job/job_system.h"
 #include "runtime/function/render/mesh_loader.h"
+#include "runtime/function/render/render_system.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -12,6 +13,7 @@
 #include "runtime/resource/asset_manager/asset_manager.h"
 
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include <chrono>
 #include <cstdint>
@@ -352,6 +354,27 @@ int main() {
   expect_true("scene instance kept after one fail",
               reloaded->getEntityCount() == 4u);
 
+  const MeshRendererComponent* streamed_a0 =
+      reloaded->getMeshRenderer(reloaded->findEntityByName("A0"));
+  expect_true("streamed GUID keeps pending_mesh_key after CPU bind",
+              streamed_a0 && streamed_a0->mesh &&
+                  streamed_a0->pending_mesh_key == eastl::string(kGuidA));
+
+  const EntityId direct_id = reloaded->createEntity(
+      "Direct", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  MeshRendererComponent direct_renderer{};
+  Asset::Meta direct_meta;
+  direct_meta.virtual_path = "generated://test/direct_unskinned";
+  direct_renderer.mesh = eastl::make_shared<MeshAsset>(
+      eastl::move(direct_meta), makeTriangle(8.0f), makeTriangleIndices());
+  reloaded->setMeshRenderer(direct_id, eastl::move(direct_renderer));
+  const MeshRendererComponent* direct_bound =
+      reloaded->getMeshRenderer(direct_id);
+  expect_true("importUnder-style renderer has empty pending_mesh_key",
+              direct_bound && direct_bound->mesh &&
+                  direct_bound->pending_mesh_key.empty() &&
+                  !direct_bound->mesh->isSkinned());
+
   const eastl::vector<eastl::string> first_budget = loader.gpuPendingKeys();
   expect_true("GPU pending has unique CPU meshes", first_budget.size() >= 2);
   loader.markGpuUploaded(first_budget.front());
@@ -364,6 +387,11 @@ int main() {
   syncSceneToRender(nullptr, instance.get());
   expect_eq_u32("headless sync does not create GpuMesh", loader.gpuEnqueueCount(),
                 1u);
+
+  RenderSystem render;
+  syncSceneToRender(&render, reloaded);
+  expect_eq_u32("direct-bind sync still respects Mesh Loader GPU budget",
+                loader.gpuEnqueueCount(), 1u);
 
   const uint64_t generation_before = loader.generation();
   loader.dropScene();

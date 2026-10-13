@@ -231,6 +231,12 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
         if (gpu_mesh == nullptr) {
           const eastl::string uploaded_key = meshGpuCacheKey(*renderer.mesh);
           gpu_mesh = render_system->findUploadedGpuMesh(uploaded_key);
+          // Streamed GUID meshes keep pending_mesh_key set and stay on the
+          // Mesh Loader per-tick budget. Direct CPU binds (importUnder /
+          // bindMeshAssetRenderer) leave it empty; upload here.
+          if (gpu_mesh == nullptr && renderer.pending_mesh_key.empty()) {
+            gpu_mesh = render_system->getOrUploadGpuMesh(renderer.mesh.get());
+          }
         }
         if (gpu_mesh == nullptr) {
           return;
