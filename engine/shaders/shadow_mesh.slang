@@ -54,9 +54,8 @@ struct VertexOutput
     float4 sv_position : SV_Position;
 };
 
-struct VertexOutputLayered
+struct PrimitiveOutput
 {
-    float4 sv_position : SV_Position;
     uint layer : SV_RenderTargetArrayIndex;
 };
 
@@ -209,8 +208,9 @@ void meshMain(uint gtid : SV_GroupThreadID, in payload MeshPayload payload,
 [outputtopology("triangle")]
 [numthreads(128, 1, 1)]
 void meshMainLayered(uint gtid : SV_GroupThreadID, in payload MeshPayload payload,
-                     out vertices VertexOutputLayered verts[64],
-                     out indices uint3 tris[124])
+                     out vertices VertexOutput verts[64],
+                     out indices uint3 tris[124],
+                     out primitives PrimitiveOutput prims[124])
 {
     GpuDrivenMeshletGpu meshlet = meshlets[payload.meshletIndex];
     uint vertCount = meshlet.vertexCount;
@@ -231,13 +231,13 @@ void meshMainLayered(uint gtid : SV_GroupThreadID, in payload MeshPayload payloa
         float3 pos = loadPosition(index);
         float4 worldPos = mul(inst.world, float4(pos, 1.0));
         verts[gtid].sv_position = mul(faceViewProjection(payload.layer), worldPos);
-        verts[gtid].layer = payload.layer;
     }
     if (gtid < triCount)
     {
         uint base = meshlet.triangleOffset + gtid * 3u;
         tris[gtid] = uint3(loadTriangleByte(base), loadTriangleByte(base + 1u),
                            loadTriangleByte(base + 2u));
+        prims[gtid].layer = payload.layer;
     }
 }
 
