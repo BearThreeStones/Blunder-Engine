@@ -248,6 +248,59 @@ bool spawnPlayerProcess(const PlaySpawnArgs& args,
 #endif
 }
 
+#ifdef _WIN32
+struct RaiseWindowSearch {
+  DWORD pid{0};
+  HWND hwnd{nullptr};
+};
+
+BOOL CALLBACK findPlayWindowProc(HWND hwnd, LPARAM lparam) {
+  auto* search = reinterpret_cast<RaiseWindowSearch*>(lparam);
+  DWORD wnd_pid = 0;
+  GetWindowThreadProcessId(hwnd, &wnd_pid);
+  if (wnd_pid != search->pid || !IsWindowVisible(hwnd)) {
+    return TRUE;
+  }
+  if (GetWindow(hwnd, GW_OWNER) != nullptr) {
+    return TRUE;
+  }
+  search->hwnd = hwnd;
+  return FALSE;
+}
+#endif
+
+void raiseNativePlayWindow(NativePlayProcess& process) {
+#ifdef _WIN32
+  if (process.process == nullptr) {
+    return;
+  }
+  const DWORD pid = GetProcessId(process.process);
+  if (pid == 0) {
+    return;
+  }
+  // Handshake is later than spawn; re-allow so the child can steal FG after
+  // scene load, and raise from the editor (still the foreground process).
+  AllowSetForegroundWindow(pid);
+  RaiseWindowSearch search;
+  search.pid = pid;
+  EnumWindows(findPlayWindowProc, reinterpret_cast<LPARAM>(&search));
+  if (search.hwnd == nullptr) {
+    return;
+  }
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(placement);
+  if (GetWindowPlacement(search.hwnd, &placement) &&
+      (placement.showCmd == SW_SHOWMINIMIZED ||
+       placement.showCmd == SW_MINIMIZE)) {
+    ShowWindow(search.hwnd, SW_RESTORE);
+  }
+  BringWindowToTop(search.hwnd);
+  SetForegroundWindow(search.hwnd);
+#else
+  (void)process;
+#endif
+}
+
 }  // namespace
 
 std::vector<std::string> buildPlayerSpawnArgv(const PlaySpawnArgs& args) {
@@ -346,6 +399,9 @@ PlaySessionHooks PlaySessionController::makeDefaultHooks() {
     return runtime->host->sendPatch(json);
   };
   hooks.ipc_close = [runtime]() { runtime->host->close(); };
+  hooks.raise_player_window = [runtime]() {
+    raiseNativePlayWindow(*runtime->process);
+  };
   // Project-aware Scripts dirty/build hooks are installed by UiHost before Play.
   return hooks;
 }
@@ -425,6 +481,7 @@ void PlaySessionController::resetToStopped() {
   m_play_entry_scene.clear();
   m_play_entry_guid.clear();
   m_pose_overlay.clear();
+  m_headless_play = false;
 }
 
 void PlaySessionController::onProcessGone() {
@@ -518,6 +575,7 @@ bool PlaySessionController::play(const PlaySessionRequest& request) {
   m_play_entry_scene = request.scene;
   m_play_entry_guid = request.scene_guid;
   m_pose_overlay.clear();
+  m_headless_play = request.headless;
   return true;
 }
 
@@ -799,6 +857,15 @@ void PlaySessionController::poll() {
     m_ready = true;
     m_has_starting_deadline = false;
     m_state = PlaySessionState::Playing;
+    // Play is engine_player. Do not lock the editor EditorCamera; fly stays.
+    if (!m_headless_play) {
+      if (m_hooks.raise_player_window) {
+        m_hooks.raise_player_window();
+      }
+      if (m_hooks.ipc_send) {
+        (void)m_hooks.ipc_send(PlayIpcCommand::Raise);
+      }
+    }
   }
 
   ingestPlayLogs();

@@ -67,11 +67,7 @@ void WindowSystem::initialize(WindowCreateInfo create_info) {
 
   m_should_close = false;
   m_is_focus_mode = false;
-  // ~5s at 60 Hz: Editor→Play often needs several retries before Windows
-  // grants the Player HWND input focus (required for Gameplay Input).
-  m_startup_foreground_frames = 300;
-  SDL_FlashWindow(m_window, SDL_FLASH_UNTIL_FOCUSED);
-  bringToForeground();
+  requestStartupForeground();
   SDL_StartTextInput(m_window);
 }
 
@@ -325,6 +321,17 @@ void WindowSystem::bringToForeground() {
     }
   }
 #endif
+}
+
+void WindowSystem::requestStartupForeground() {
+  if (!m_window) {
+    return;
+  }
+  // ~5s at 60 Hz: Editor→Play often needs several retries before Windows
+  // grants the Player HWND input focus (required for Gameplay Input).
+  m_startup_foreground_frames = 300;
+  SDL_FlashWindow(m_window, SDL_FLASH_UNTIL_FOCUSED);
+  bringToForeground();
 }
 
 void WindowSystem::pumpStartupForeground() {
