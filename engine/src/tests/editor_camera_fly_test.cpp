@@ -1,4 +1,5 @@
 #include "runtime/function/render/editor_camera.h"
+#include "runtime/project/play_session_controller.h"
 
 #include "runtime/core/event/mouse_event.h"
 
@@ -257,6 +258,55 @@ int main() {
     const float ndc_z = clip.z / clip.w;
     expect_true("LOOKAT courtyard ndc.z is not the far-plane sky",
                 clip.w > 1e-4f && ndc_z > 0.0f && ndc_z < 0.999f);
+  }
+
+  {
+    EditorCamera cam(nullptr);
+    cam.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
+    cam.snapLookAt(Vec3(20.0f, 8.0f, 6.0f), Vec3(12.0f, 4.0f, 3.0f));
+
+    applyPlaySessionEditorCameraLock(&cam, PlaySessionState::Starting);
+    expect_true("Starting does not lock edit-mode fly",
+                !cam.isInteractionLocked());
+
+    cam.setInteractionLocked(true);
+    applyPlaySessionEditorCameraLock(&cam, PlaySessionState::Starting);
+    expect_true("Starting leaves an existing lock", cam.isInteractionLocked());
+    cam.setInteractionLocked(false);
+
+    applyPlaySessionEditorCameraLock(&cam, PlaySessionState::Playing);
+    expect_true("Playing locks editor fly", cam.isInteractionLocked());
+
+    const Vec3 pos_locked = cam.getPosition();
+    const Vec3 focal_locked = cam.getFocalPoint();
+    MouseButtonPressedEvent press(SDL_BUTTON_RIGHT, 100.0f, 100.0f);
+    cam.onEvent(press);
+    MouseMovedEvent move(120.0f, 90.0f, 20.0f, -10.0f);
+    cam.onEvent(move);
+    cam.onUpdate(1.0f / 60.0f);
+    expect_true("Playing lock ignores RMB orbit and WASD fly",
+                glm::length(cam.getPosition() - pos_locked) < 1e-3f &&
+                    glm::length(cam.getFocalPoint() - focal_locked) < 1e-3f);
+    expect_true("Playing lock is not viewport interacting",
+                !cam.isViewportInteracting());
+
+    applyPlaySessionEditorCameraLock(&cam, PlaySessionState::Paused);
+    expect_true("Paused keeps editor fly locked", cam.isInteractionLocked());
+
+    applyPlaySessionEditorCameraLock(&cam, PlaySessionState::Stopped);
+    expect_true("Stop unlocks editor fly", !cam.isInteractionLocked());
+
+    const Vec3 focal_before = cam.getFocalPoint();
+    MouseButtonPressedEvent press_unlocked(SDL_BUTTON_RIGHT, 100.0f, 100.0f);
+    cam.onEvent(press_unlocked);
+    MouseMovedEvent move_unlocked(120.0f, 90.0f, 20.0f, -10.0f);
+    cam.onEvent(move_unlocked);
+    cam.onUpdate(1.0f / 60.0f);
+    expect_true("Stop restores RMB orbit",
+                glm::length(cam.getFocalPoint() - focal_before) > 1e-3f);
+    MouseButtonReleasedEvent release(SDL_BUTTON_RIGHT, 120.0f, 90.0f);
+    cam.onEvent(release);
+    cam.onUpdate(1.0f / 60.0f);
   }
 
   if (g_failures != 0) {

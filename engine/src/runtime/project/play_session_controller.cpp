@@ -1,6 +1,9 @@
 #include "runtime/project/play_session_controller.h"
 
 #include "runtime/core/log/console_ring.h"
+#include "runtime/function/global/engine_host_mode.h"
+#include "runtime/function/global/global_context.h"
+#include "runtime/function/render/editor_camera.h"
 #include "runtime/project/play_preflight.h"
 #include "runtime/project/play_step.h"
 
@@ -350,6 +353,26 @@ PlaySessionHooks PlaySessionController::makeDefaultHooks() {
   return hooks;
 }
 
+void applyPlaySessionEditorCameraLock(EditorCamera* camera,
+                                      PlaySessionState state) {
+  if (camera == nullptr) {
+    return;
+  }
+  if (state == PlaySessionState::Playing || state == PlaySessionState::Paused) {
+    camera->setInteractionLocked(true);
+  } else if (state == PlaySessionState::Stopped) {
+    camera->setInteractionLocked(false);
+  }
+}
+
+static void syncHostEditorCameraLock(PlaySessionState state) {
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    return;
+  }
+  applyPlaySessionEditorCameraLock(g_runtime_global_context.editorCamera(),
+                                   state);
+}
+
 PlaySessionController::PlaySessionController()
     : PlaySessionController(makeDefaultHooks()) {}
 
@@ -425,6 +448,7 @@ void PlaySessionController::resetToStopped() {
   m_play_entry_scene.clear();
   m_play_entry_guid.clear();
   m_pose_overlay.clear();
+  syncHostEditorCameraLock(m_state);
 }
 
 void PlaySessionController::onProcessGone() {
@@ -530,6 +554,7 @@ bool PlaySessionController::pause() {
     return false;
   }
   m_state = PlaySessionState::Paused;
+  syncHostEditorCameraLock(m_state);
   return true;
 }
 
@@ -542,6 +567,7 @@ bool PlaySessionController::resume() {
     return false;
   }
   m_state = PlaySessionState::Playing;
+  syncHostEditorCameraLock(m_state);
   return true;
 }
 
@@ -799,6 +825,7 @@ void PlaySessionController::poll() {
     m_ready = true;
     m_has_starting_deadline = false;
     m_state = PlaySessionState::Playing;
+    syncHostEditorCameraLock(m_state);
   }
 
   ingestPlayLogs();

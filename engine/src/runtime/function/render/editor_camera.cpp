@@ -737,7 +737,7 @@ void EditorCamera::updateDirectionVectors() {
 
 void EditorCamera::applyKeyboardFlyMovement(float delta_time,
                                           const bool* keyboard_state) {
-  if (!keyboard_state) {
+  if (m_interaction_locked || !keyboard_state) {
     return;
   }
 
