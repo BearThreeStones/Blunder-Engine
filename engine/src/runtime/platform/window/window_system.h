@@ -54,6 +54,8 @@ class WindowSystem final {
   bool hasInputFocus() const;
   /// Raise this window and steal OS foreground (Play spawn vs editor mouse-up).
   void bringToForeground();
+  /// Restart the startup raise/flash so Play can show the game view after load.
+  void requestStartupForeground();
   /// While startup frames remain and this window lacks input focus, raise again.
   void pumpStartupForeground();
   void setFocusMode(bool mode);

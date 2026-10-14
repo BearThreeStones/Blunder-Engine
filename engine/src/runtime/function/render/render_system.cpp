@@ -494,6 +494,9 @@ void RenderSystem::initializeD3D12SkeletonPath(
   m_offscreen = m_backend->device().createOffscreenTarget(offscreen_desc);
   m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
   if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    // Player process only: unused EditorCamera must not eat WASD. Editor Play
+    // must not copy this — the editor viewport keeps fly while engine_player
+    // runs.
     m_editor_camera->setInteractionLocked(true);
   }
   initializeTextureLoader();
@@ -610,6 +613,9 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
 
   m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
   if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    // Player process only: unused EditorCamera must not eat WASD. Editor Play
+    // must not copy this — the editor viewport keeps fly while engine_player
+    // runs.
     m_editor_camera->setInteractionLocked(true);
   }
 

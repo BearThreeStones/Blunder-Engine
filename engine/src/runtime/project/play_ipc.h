@@ -15,6 +15,7 @@ enum class PlayIpcCommand : uint8_t {
   Frame,
   Reload,
   Patch,
+  Raise,
   Unknown,
 };
 
@@ -106,7 +107,8 @@ std::string formatPlayIpcPosesLine(const PlayIpcPosesRecord& record);
 
 /// Editor-side control host: binds and **holds** the listen socket (eliminates
 /// ephemeral-port TOCTOU), accepts the Player, waits for `ready`, then sends
-/// `pause` / `resume` / `stop` / `step N` / `frame` / `reload` / `patch <json>`.
+/// `pause` / `resume` / `stop` / `step N` / `frame` / `reload` / `patch <json>`
+/// / `raise`.
 class PlayIpcServer {
  public:
   PlayIpcServer();

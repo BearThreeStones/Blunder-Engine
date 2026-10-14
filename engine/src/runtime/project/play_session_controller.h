@@ -64,6 +64,9 @@ struct PlaySessionHooks {
   std::function<std::vector<PlayIpcReloadRecord>()> ipc_poll_reloads;
   std::function<std::vector<PlayIpcPosesRecord>()> ipc_poll_poses;
   std::function<bool(const std::string& json)> ipc_send_patch;
+  /// Windowed Play: after handshake, show/raise the player OS window. Unset
+  /// skips the native raise; poll() still sends IPC `raise` when not headless.
+  std::function<void()> raise_player_window;
   /// Optional Scripts dirty gate (run before spawn). When unset, gate is skipped.
   std::function<bool()> is_scripts_dirty;
   std::function<bool(std::string& error)> build_scripts;
@@ -152,6 +155,7 @@ class PlaySessionController final {
   std::string m_play_entry_scene;
   std::string m_play_entry_guid;
   PlayPoseOverlayMap m_pose_overlay;
+  bool m_headless_play{false};
   bool m_has_starting_deadline{false};
   std::chrono::steady_clock::time_point m_starting_deadline{};
 };
