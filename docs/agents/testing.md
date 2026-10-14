@@ -68,7 +68,7 @@ Prerequisite: **.NET 10 SDK + runtime** installed (set `DOTNET_ROOT` if CMake ca
 |--------|--------|
 | `play_pause_tick_gate_test` | Pause skips Behaviour Tick; Resume clears gate |
 | `play_ipc_test` | localhost TCP pause / resume / stop / reload / patch / issue / poses; one socket |
-| `play_session_controller_test` | Stopped / Starting / Playing / Paused; spawn lifecycle; `--headless` argv; wait-on-poll Play frame; Play Reload capture / no-spawn / Scripts-dirty-warn / no Console-clear; patch send; pose overlay ingest |
+| `play_session_controller_test` | Stopped / Starting / Playing / Paused; spawn lifecycle; `--headless` argv; windowed Play raises `engine_player`; wait-on-poll Play frame; Play Reload capture / no-spawn / Scripts-dirty-warn / no Console-clear; patch send; pose overlay ingest |
 | `play_preflight_test` | Dirty-scene decisions + Scripts dirty build gate; Play entry Live GUID vs other open scene |
 | `play_reload_scene_test` | Player Reload instantiate-then-swap; keep world on failure |
 | `play_authorship_patch_test` | v1 snapshot TRS; unknown address; Transform undo/redo observer; Spawn/delete not v1 |
@@ -111,7 +111,7 @@ Expect log: `[DotNetHost] ScriptHost running` (and game assembly load when `.blu
 
 Use a Project with `Scripts/` scaffold; leave `BLUNDER_DOTNET_SCRIPTS` **unset**. Build `engine_editor` + `engine_player`.
 
-1. **Play → Pause → Resume → Stop** — toolbar Play spawns Player; Pause enabled after IPC `ready`; Pause skips Tick (orbit/render ok); Resume clears; Stop ends session → Stopped.
+1. **Play → Pause → Resume → Stop** — toolbar Play spawns Player and raises that game view; editor fly camera stays; Pause enabled after IPC `ready`; Pause skips Tick (orbit/render ok); Resume clears; Stop ends session → Stopped.
 2. **Close Player window** — process exits; editor returns to Stopped (no hung Starting/Playing).
 3. **Dirty scene prompt** — dirty active scene → Play shows Save and Play / Play Last Saved / Cancel; Cancel stays Stopped; Save and Play / Last Saved proceeds to spawn.
 4. **Scripts dirty build** — touch a `.cs` under `Scripts/` → Play runs `dotnet build` into `.blunder/scripts_bin`; build fail → stay Stopped with error; success → spawn Player with updated DLL.
