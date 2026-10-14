@@ -58,55 +58,59 @@ int main() {
     g_runtime_global_context.m_logger_system = eastl::make_shared<LogSystem>();
   }
 
-  SceneInstance scene;
-  const EntityId root =
-      scene.createEntity("Box", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
-  MeshRendererComponent renderer{};
-  renderer.mesh = makeUnitMesh();
-  scene.setMeshRenderer(root, eastl::move(renderer));
-  scene.tick(0.0f);
-  expect_true("tick cleared world-matrix dirty", !scene.isWorldMatricesDirty());
-  const uint64_t still_generation = scene.sceneGeneration();
-  expect_true("instantiate/tick bumped scene generation", still_generation > 0);
+  {
+    SceneInstance scene;
+    const EntityId root =
+        scene.createEntity("Box", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    MeshRendererComponent renderer{};
+    renderer.mesh = makeUnitMesh();
+    scene.setMeshRenderer(root, eastl::move(renderer));
+    scene.tick(0.0f);
+    expect_true("tick cleared world-matrix dirty", !scene.isWorldMatricesDirty());
+    const uint64_t still_generation = scene.sceneGeneration();
+    expect_true("instantiate/tick bumped scene generation", still_generation > 0);
 
-  scene.setTransform(root, Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
-  expect_true("identical TRS does not dirty matrices",
-              !scene.isWorldMatricesDirty());
-  expect_eq_u64("identical TRS does not bump generation", scene.sceneGeneration(),
-                still_generation);
+    scene.setTransform(root, Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    expect_true("identical TRS does not dirty matrices",
+                !scene.isWorldMatricesDirty());
+    expect_eq_u64("identical TRS does not bump generation",
+                  scene.sceneGeneration(), still_generation);
 
-  RenderSystem render;
-  syncSceneToRender(&render, &scene);
-  const uint32_t first_rebuild = render.meshDrawListRebuildCount();
-  expect_true("first sync rebuilds draw list", first_rebuild >= 1u);
+    RenderSystem render;
+    syncSceneToRender(&render, &scene);
+    const uint32_t first_rebuild = render.meshDrawListRebuildCount();
+    expect_true("first sync rebuilds draw list", first_rebuild >= 1u);
 
-  syncSceneToRender(&render, &scene);
-  expect_eq_u32("still scene skips draw-list rebuild",
-                render.meshDrawListRebuildCount(), first_rebuild);
+    syncSceneToRender(&render, &scene);
+    expect_eq_u32("still scene skips draw-list rebuild",
+                  render.meshDrawListRebuildCount(), first_rebuild);
 
-  scene.setTransform(root, Vec3(2.0f, 0.0f, 0.0f), glm::identity<Quat>(),
-                     Vec3(1.0f));
-  expect_true("moved entity dirties matrices before tick",
-              scene.isWorldMatricesDirty() ||
-                  scene.sceneGeneration() != still_generation);
-  scene.tick(0.0f);
-  expect_true("tick after move cleared dirty", !scene.isWorldMatricesDirty());
-  expect_true("move bumped scene generation",
-              scene.sceneGeneration() != still_generation);
-  syncSceneToRender(&render, &scene);
-  expect_true("moved entity rebuilds draw list",
-              render.meshDrawListRebuildCount() > first_rebuild);
-  const uint32_t after_move = render.meshDrawListRebuildCount();
+    scene.setTransform(root, Vec3(2.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(1.0f));
+    expect_true("moved entity dirties matrices before tick",
+                scene.isWorldMatricesDirty() ||
+                    scene.sceneGeneration() != still_generation);
+    scene.tick(0.0f);
+    expect_true("tick after move cleared dirty", !scene.isWorldMatricesDirty());
+    expect_true("move bumped scene generation",
+                scene.sceneGeneration() != still_generation);
+    syncSceneToRender(&render, &scene);
+    expect_true("moved entity rebuilds draw list",
+                render.meshDrawListRebuildCount() > first_rebuild);
+    const uint32_t after_move = render.meshDrawListRebuildCount();
 
-  const EntityId extra =
-      scene.createEntity("Extra", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
-  MeshRendererComponent extra_renderer{};
-  extra_renderer.mesh = makeUnitMesh();
-  scene.setMeshRenderer(extra, eastl::move(extra_renderer));
-  scene.tick(0.0f);
-  syncSceneToRender(&render, &scene);
-  expect_true("added mesh renderer rebuilds draw list",
-              render.meshDrawListRebuildCount() > after_move);
+    const EntityId extra = scene.createEntity(
+        "Extra", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    MeshRendererComponent extra_renderer{};
+    extra_renderer.mesh = makeUnitMesh();
+    scene.setMeshRenderer(extra, eastl::move(extra_renderer));
+    scene.tick(0.0f);
+    syncSceneToRender(&render, &scene);
+    expect_true("added mesh renderer rebuilds draw list",
+                render.meshDrawListRebuildCount() > after_move);
+  }
+
+  g_runtime_global_context.m_logger_system.reset();
 
   if (g_failures == 0) {
     std::printf("scene_render_sync_test: all passed\n");
