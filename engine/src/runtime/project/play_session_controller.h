@@ -22,6 +22,13 @@ enum class PlaySessionState : uint8_t {
   Paused,
 };
 
+class EditorCamera;
+
+/// Lock editor fly/orbit while Playing or Paused; unlock on Stop.
+/// Starting leaves the current lock unchanged (edit-mode fly stays as it is).
+void applyPlaySessionEditorCameraLock(EditorCamera* camera,
+                                      PlaySessionState state);
+
 struct PlaySessionRequest {
   std::filesystem::path project_root;
   std::string scene;

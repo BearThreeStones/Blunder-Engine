@@ -67,6 +67,7 @@
 #include "runtime/function/editor/editor_selection_system.h"
 #include "runtime/function/editor/viewport_pick_system.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/project/play_session_controller.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/gpu_timestamp_queries.h"
 #include "runtime/function/debug/tracy_vk_instrument.h"
@@ -2443,6 +2444,14 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
         viewport_x, viewport_y, viewport_logical_w, viewport_logical_h,
         static_cast<float>(offscreen_extent.width),
         static_cast<float>(offscreen_extent.height));
+    if (PlaySessionController* session =
+            g_runtime_global_context.m_play_session.get()) {
+      const PlaySessionState play_state = session->state();
+      if (play_state == PlaySessionState::Playing ||
+          play_state == PlaySessionState::Paused) {
+        applyPlaySessionEditorCameraLock(m_editor_camera.get(), play_state);
+      }
+    }
     m_editor_camera->onUpdate(delta_time);
 
     Vec3 lookat_eye;
