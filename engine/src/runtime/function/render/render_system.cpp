@@ -2318,7 +2318,12 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     return;
   }
 
-  if (m_overlay_system && g_runtime_global_context.m_scene_system) {
+  // Player keeps EditorCamera for lookat / AABB capture, but authorship clicks
+  // are already off. Skip the per-frame GPU pick rebuild that uses that camera.
+  const bool authorship_pick =
+      playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
+  if (authorship_pick && m_overlay_system &&
+      g_runtime_global_context.m_scene_system) {
     SceneInstance* scene =
         g_runtime_global_context.m_scene_system->getActiveInstance();
     if (scene != nullptr) {
@@ -2326,11 +2331,13 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     }
   }
 
-  if (g_runtime_global_context.m_viewport_pick) {
+  if (authorship_pick && g_runtime_global_context.m_viewport_pick) {
     g_runtime_global_context.m_viewport_pick->tickDeferredPickRequest();
   }
 
-  pollViewportPickIfActive();
+  if (authorship_pick) {
+    pollViewportPickIfActive();
+  }
   phases.mark("pickMs");
 
   VkInstance instance = vkCtx(this)->getInstance();
