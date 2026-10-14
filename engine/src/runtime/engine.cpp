@@ -577,10 +577,9 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = kb[SDL_SCANCODE_SPACE];
       }
 #if defined(_WIN32)
-      // SDL keyboard state only updates from focused-window events. Editor Play
-      // often leaves Player without INPUT_FOCUS while the user still holds
-      // WASD; poll OS async keys so Move works without stealing foreground.
-      if (keys.player_host) {
+      // SDL keyboard state tracks the focused window. Poll OS keys only while
+      // engine_player has input focus. Editor-foreground WASD must not move Play.
+      if (keys.player_host && keys.focused) {
         auto async_down = [](int vk) -> bool {
           return (GetAsyncKeyState(vk) & 0x8000) != 0;
         };
