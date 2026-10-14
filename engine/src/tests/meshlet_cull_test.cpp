@@ -50,10 +50,10 @@ int main() {
               meshletHiZOccluded(glm::vec4(0.0f, 0.0f, 0.9f, 1.0f), 0.01f, 0.2f));
   expect_true("hiz in front of occluder",
               !meshletHiZOccluded(glm::vec4(0.0f, 0.0f, 0.1f, 1.0f), 0.01f, 0.5f));
-  expect_true("far meshlet skips previous-frame Hi-Z",
-              meshletSkipHiZWhenFar(5000.0f, 50.0f));
-  expect_true("LOOKAT Sponza distance skips previous-frame Hi-Z",
-              meshletSkipHiZWhenFar(9000.0f, 200.0f));
+  expect_true("far meshlet still tests Hi-Z",
+              !meshletSkipHiZWhenFar(5000.0f, 50.0f));
+  expect_true("LOOKAT Sponza distance still tests Hi-Z",
+              !meshletSkipHiZWhenFar(9000.0f, 200.0f));
   expect_true("courtyard meshlet keeps Hi-Z",
               !meshletSkipHiZWhenFar(80.0f, 50.0f));
 

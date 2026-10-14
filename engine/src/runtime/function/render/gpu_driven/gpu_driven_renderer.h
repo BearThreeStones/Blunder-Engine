@@ -61,6 +61,34 @@ class GpuDrivenRenderer final {
                              VulkanTexture* fallback);
   void recordShadowIndirect(VkCommandBuffer cmd, uint32_t frame,
                             const ForwardFrameState& frame_state);
+  /// Frustum-cull opaque casters for one shadow view into the shadow compact
+  /// buffers, then pack indirect mesh-task commands.
+  void cullShadowView(VkCommandBuffer cmd, uint32_t frame,
+                      const glm::mat4& view_projection, const uint32_t* link_ids,
+                      uint32_t link_count);
+  /// Retest the Hi-Z late list against the current-frame pyramid and rebuild
+  /// late indirect commands. Call after the early draw and Hi-Z build.
+  void resolveLateOcclusion(VkCommandBuffer cmd, uint32_t frame,
+                            const glm::mat4& view_projection,
+                            const glm::vec3& camera);
+
+  struct MeshBatchView {
+    GpuMesh* mesh{nullptr};
+    uint32_t meshlet_first{0};
+    uint32_t meshlet_count{0};
+    uint32_t expanded_first{0};
+  };
+  uint32_t meshBatchCount() const {
+    return static_cast<uint32_t>(m_batches.size());
+  }
+  bool copyMeshBatch(uint32_t index, MeshBatchView& out) const;
+  VkBuffer gpuInstanceBuffer(uint32_t frame) const;
+  VkBuffer gpuMeshletBuffer(uint32_t frame) const;
+  VkBuffer shadowIndirectCommands(uint32_t frame) const;
+  VkBuffer shadowCompactIds(uint32_t frame) const;
+  void recordShadowMeshTaskDraw(VkCommandBuffer cmd, uint32_t frame,
+                                uint32_t batch_index, uint32_t meshlet_count);
+
   void recordBuildHiZ(VkCommandBuffer cmd, uint32_t frame, VkImageView depth_view,
                       uint32_t width, uint32_t height,
                       VkImage depth_image = VK_NULL_HANDLE);
@@ -109,9 +137,11 @@ class GpuDrivenRenderer final {
     /// One VkDrawMeshTasksIndirectCommandEXT per MeshBatch (surviving groupCount).
     eastl::unique_ptr<VulkanBuffer> early_mesh_task_cmds;
     eastl::unique_ptr<VulkanBuffer> late_mesh_task_cmds;
+    eastl::unique_ptr<VulkanBuffer> shadow_mesh_task_cmds;
     /// 0/1 draw counts for DrawMeshTasksIndirectCountEXT (skip empty batches).
     eastl::unique_ptr<VulkanBuffer> early_mesh_task_draw_counts;
     eastl::unique_ptr<VulkanBuffer> late_mesh_task_draw_counts;
+    eastl::unique_ptr<VulkanBuffer> shadow_mesh_task_draw_counts;
     eastl::unique_ptr<VulkanBuffer> early_count_readback;
     eastl::unique_ptr<VulkanBuffer> late_count_readback;
     eastl::unique_ptr<VulkanBuffer> batch_bases;
@@ -130,6 +160,7 @@ class GpuDrivenRenderer final {
     eastl::unique_ptr<VulkanBuffer> dummy_compact_ids;
     eastl::unique_ptr<VulkanBuffer> cull_ubo;
     eastl::unique_ptr<VulkanBuffer> shadow_cull_ubo;
+    eastl::unique_ptr<VulkanBuffer> retest_ubo;
     eastl::unique_ptr<VulkanBuffer> emit_ubo;
     eastl::unique_ptr<VulkanBuffer> shadow_emit_ubo;
     eastl::unique_ptr<VulkanBuffer> mesh_task_pack_ubo;
@@ -175,14 +206,19 @@ class GpuDrivenRenderer final {
   void dispatchCull(VkCommandBuffer cmd, uint32_t frame, VkDescriptorSet set,
                     VulkanBuffer* ubo, const glm::mat4& view_projection,
                     const glm::vec3& camera, bool hiz_enabled, bool skip_cone,
-                    bool shadow);
+                    bool shadow, bool casters_only, const uint32_t* link_ids,
+                    uint32_t link_count);
+  void dispatchHizRetest(VkCommandBuffer cmd, uint32_t frame,
+                         const glm::mat4& view_projection, const glm::vec3& camera);
+  void dispatchShadowMeshTaskPack(VkCommandBuffer cmd, uint32_t frame);
   bool compactIndirectEnabled() const;
   void dispatchEmit(VkCommandBuffer cmd, uint32_t frame, bool shadow);
-  void updateMeshTaskPackDescriptors(uint32_t frame);
+  void updateMeshTaskPackDescriptors(uint32_t frame, bool shadow);
   void dispatchMeshTaskCmdPack(VkCommandBuffer cmd, uint32_t frame);
   bool meshTaskSurvivingDispatchEnabled() const;
   void recordMeshTasksForBatch(VkCommandBuffer cmd, uint32_t frame, bool late,
-                               uint32_t batch_i, uint32_t meshlet_count);
+                               uint32_t batch_i, uint32_t meshlet_count,
+                               bool shadow_view);
   void copyHudCounts(VkCommandBuffer cmd, uint32_t frame);
   void recordIndirectBatches(VkCommandBuffer cmd, uint32_t frame, bool late,
                              bool gbuffer, bool shadow, ShadowMapTarget* shadow_map,
@@ -215,6 +251,9 @@ class GpuDrivenRenderer final {
   VkDescriptorSetLayout m_hiz_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_hiz_pipe_layout{VK_NULL_HANDLE};
   VkPipeline m_hiz_pipeline{VK_NULL_HANDLE};
+  VkDescriptorSetLayout m_retest_layout{VK_NULL_HANDLE};
+  VkPipelineLayout m_retest_pipe_layout{VK_NULL_HANDLE};
+  VkPipeline m_retest_pipeline{VK_NULL_HANDLE};
   VkDescriptorSetLayout m_mesh_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_mesh_pipe_layout{VK_NULL_HANDLE};
   VkPipeline m_mesh_pipeline{VK_NULL_HANDLE};
@@ -229,6 +268,7 @@ class GpuDrivenRenderer final {
   VkDescriptorSet m_shadow_emit_sets[k_frames]{};
   VkDescriptorSet m_mesh_task_pack_sets[k_frames]{};
   VkDescriptorSet m_hiz_sets[k_frames][k_max_hiz_mips]{};
+  VkDescriptorSet m_retest_sets[k_frames]{};
   VkDescriptorSet m_pbr_sets[k_frames]{};
   VkDescriptorSet m_gbuffer_sets[k_frames]{};
   VkDescriptorSet m_shadow_sets[k_frames]{};

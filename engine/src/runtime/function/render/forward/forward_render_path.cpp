@@ -887,6 +887,8 @@ void ForwardRenderPath::renderFrameTo(
   target->beginRenderPass(command_list, clears, 2,
                           rhi::SubpassContents::Secondary);
 
+  const bool late = record_gpu && gpu_driven->latePassEnabled();
+  const glm::mat4 view_projection = frame_state.projection * frame_state.view;
   const VkCommandBuffer opaque_secondary = pool.begin(
       secondary_stream, SecondaryPass::forward_opaque, secondary_frame,
       native_target->getRenderPass(), native_target->getFramebuffer());
@@ -897,28 +899,53 @@ void ForwardRenderPath::renderFrameTo(
     gpu_driven->recordOpaqueIndirect(opaque_secondary, descriptor_frame,
                                      frame_state, false, m_shadow_map,
                                      m_fallback_texture);
-    if (gpu_driven->latePassEnabled()) {
-      gpu_driven->recordOpaqueIndirect(opaque_secondary, descriptor_frame,
-                                       frame_state, true, m_shadow_map,
-                                       m_fallback_texture);
-    }
   }
   pool.end(secondary_stream, SecondaryPass::forward_opaque, secondary_frame);
   SecondaryCommandBufferPool::execute(command_buffer, opaque_secondary);
 
-  recordSceneOverlayAndTransparent(
-      command_buffer, native_target->getRenderPass(),
-      native_target->getFramebuffer(), VkExtent2D{extent.width, extent.height},
-      frame_state, transparent_draws, transparent_draw_count, descriptor_frame,
-      draw_overlays, secondary_stream, secondary_frame);
+  if (!late) {
+    recordSceneOverlayAndTransparent(
+        command_buffer, native_target->getRenderPass(),
+        native_target->getFramebuffer(), VkExtent2D{extent.width, extent.height},
+        frame_state, transparent_draws, transparent_draw_count, descriptor_frame,
+        draw_overlays, secondary_stream, secondary_frame);
+    target->endRenderPass(command_list);
+    target->markPostRenderPassShaderRead();
+    if (record_gpu) {
+      gpu_driven->recordBuildHiZ(command_buffer, descriptor_frame,
+                                 native_target->getDepthImageView(), extent.width,
+                                 extent.height, native_target->getDepthImage());
+    }
+    return;
+  }
 
   target->endRenderPass(command_list);
   target->markPostRenderPassShaderRead();
-  if (record_gpu) {
-    gpu_driven->recordBuildHiZ(command_buffer, descriptor_frame,
-                               native_target->getDepthImageView(), extent.width,
-                               extent.height, native_target->getDepthImage());
-  }
+  gpu_driven->recordBuildHiZ(command_buffer, descriptor_frame,
+                             native_target->getDepthImageView(), extent.width,
+                             extent.height, native_target->getDepthImage());
+  gpu_driven->resolveLateOcclusion(command_buffer, descriptor_frame,
+                                   view_projection, frame_state.camera_position);
+  native_target->beginLoadRenderPass(
+      command_buffer, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const VkCommandBuffer late_secondary = pool.begin(
+      secondary_stream, SecondaryPass::forward_opaque, secondary_frame,
+      native_target->getLoadRenderPass(), native_target->getFramebuffer());
+  bindViewportScissor(late_secondary, extent.width, extent.height);
+  gpu_driven->recordOpaqueIndirect(late_secondary, descriptor_frame, frame_state,
+                                   true, m_shadow_map, m_fallback_texture);
+  pool.end(secondary_stream, SecondaryPass::forward_opaque, secondary_frame);
+  SecondaryCommandBufferPool::execute(command_buffer, late_secondary);
+  recordSceneOverlayAndTransparent(
+      command_buffer, native_target->getLoadRenderPass(),
+      native_target->getFramebuffer(), VkExtent2D{extent.width, extent.height},
+      frame_state, transparent_draws, transparent_draw_count, descriptor_frame,
+      draw_overlays, secondary_stream, secondary_frame);
+  native_target->endLoadRenderPass(command_buffer);
+  target->markPostRenderPassShaderRead();
+  gpu_driven->recordBuildHiZ(command_buffer, descriptor_frame,
+                             native_target->getDepthImageView(), extent.width,
+                             extent.height, native_target->getDepthImage());
 }
 
 void ForwardRenderPath::recordShadowPass(
@@ -959,7 +986,7 @@ void ForwardRenderPath::recordShadowPass(
   }
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->recordFill(command_buffer, frame_state, opaque_draws,
-                               opaque_draw_count, descriptor_frame);
+                               opaque_draw_count, descriptor_frame, gpu_driven);
   }
 }
 

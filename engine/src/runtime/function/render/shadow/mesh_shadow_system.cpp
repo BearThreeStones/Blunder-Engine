@@ -12,6 +12,7 @@
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/forward/forward_shading.h"
+#include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/shadow/local_shadow_math.h"
 #include "runtime/function/render/slang/shader_resource_layout.h"
@@ -33,6 +34,29 @@ constexpr uint32_t k_shadow_ubo_slots = 16384u;
 /// CPU frustum stamp covers receivers; GPU mark+download was a 320KB hitch
 /// every orbit frame and is no longer required for courtyard coverage.
 constexpr bool k_vsm_gpu_page_mark = false;
+
+uint64_t shadowContentHash(const glm::vec3& light_dir,
+                           const eastl::vector<MeshShadowCasterDraw>& casters) {
+  uint64_t hash = 14695981039346656037ull;
+  auto mix = [&](const void* data, size_t size) {
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < size; ++i) {
+      hash ^= bytes[i];
+      hash *= 1099511628211ull;
+    }
+  };
+  mix(&light_dir, sizeof(light_dir));
+  for (const MeshShadowCasterDraw& caster : casters) {
+    if (caster.draw == nullptr) {
+      continue;
+    }
+    const uintptr_t mesh = reinterpret_cast<uintptr_t>(caster.draw->gpu_mesh);
+    mix(&mesh, sizeof(mesh));
+    mix(&caster.draw->entity_id, sizeof(caster.draw->entity_id));
+    mix(&caster.draw->model, sizeof(caster.draw->model));
+  }
+  return hash;
+}
 
 VkDescriptorType descType(ShaderDescriptorKind kind) {
   switch (kind) {
@@ -100,6 +124,7 @@ void MeshShadowSystem::initialize(VulkanContext* context, VulkanAllocator* alloc
     }
   }
   m_physical_to_virtual.resize(m_physical_capacity, k_vsm_unmarked_page);
+  m_vsm_cache_slots.assign(m_physical_capacity, VsmCacheSlot{});
   if (full) {
     createDepthPass();
   }
@@ -541,13 +566,14 @@ void MeshShadowSystem::createPipelines() {
 
   const auto mesh_program =
       m_compiler->compileMeshProgram("engine/shaders/shadow_mesh.slang");
-  uint32_t mesh_bindings[] = {0, 1, 2, 3, 4, 5};
-  uint32_t mesh_sets[] = {0, 0, 0, 0, 0, 0};
+  uint32_t mesh_bindings[] = {0, 1, 2, 3, 4, 5, 6, 7};
+  uint32_t mesh_sets[] = {0, 0, 0, 0, 0, 0, 0, 0};
   ShaderDescriptorKind mesh_kinds[] = {
-      ShaderDescriptorKind::UniformBuffer, ShaderDescriptorKind::StorageBuffer,
-      ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer,
-      ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer};
-  if (!shaderResourceBindingsMatch(mesh_program.layout, mesh_bindings, 6, mesh_sets,
+      ShaderDescriptorKind::UniformBuffer,    ShaderDescriptorKind::StorageBuffer,
+      ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer,
+      ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer,
+      ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer};
+  if (!shaderResourceBindingsMatch(mesh_program.layout, mesh_bindings, 8, mesh_sets,
                                    mesh_kinds)) {
     LOG_FATAL("[MeshShadowSystem] shadow_mesh.slang layout mismatch");
   }
@@ -573,16 +599,10 @@ void MeshShadowSystem::createPipelines() {
   mesh_layout_info.pBindings = mesh_lb.data();
   vkCreateDescriptorSetLayout(m_context->getDevice(), &mesh_layout_info, nullptr,
                               &m_mesh_layout);
-  VkPushConstantRange mesh_push{};
-  mesh_push.stageFlags = VK_SHADER_STAGE_TASK_BIT_EXT;
-  mesh_push.offset = 0;
-  mesh_push.size = 16;
   VkPipelineLayoutCreateInfo mesh_pipe_info{};
   mesh_pipe_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   mesh_pipe_info.setLayoutCount = 1;
   mesh_pipe_info.pSetLayouts = &m_mesh_layout;
-  mesh_pipe_info.pushConstantRangeCount = 1;
-  mesh_pipe_info.pPushConstantRanges = &mesh_push;
   vkCreatePipelineLayout(m_context->getDevice(), &mesh_pipe_info, nullptr,
                          &m_mesh_pipe_layout);
 
@@ -713,7 +733,7 @@ void MeshShadowSystem::createDescriptors() {
   sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   sizes[1].descriptorCount = 8 + k_frames;
   sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  sizes[2].descriptorCount = mesh_sets * 5u + 16u + k_frames;
+  sizes[2].descriptorCount = mesh_sets * 7u + 16u + k_frames;
   sizes[3].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   sizes[3].descriptorCount = 8 + k_frames;
   VkDescriptorPoolSize extra_sampler{};
@@ -1078,23 +1098,50 @@ void MeshShadowSystem::logVsmFrame() {
   LOG_INFO(
       "[MeshShadowSystem] frame={} vsm={} dir={} batches={} casters={} "
       "uniqueMeshlets={} marked={} "
-      "gpuMarks={} overflow={} light=({:.3f},{:.3f},{:.3f}) cam=({:.3f},{:.3f},"
+      "gpuMarks={} overflow={} redraw={} light=({:.3f},{:.3f},{:.3f}) cam=({:.3f},{:.3f},"
       "{:.3f}) floorVirt={} floorSlot={} floorZ={:.4f} midVirt={} midSlot={} "
       "midZ={:.4f}",
       m_debug_frame, m_vsm_enabled ? 1 : 0, isValid(m_local.directional) ? 1 : 0,
       static_cast<uint32_t>(m_batches.size()), m_instance_count, m_meshlet_count,
-      m_marked_count, m_gpu_mark_count, m_overflow, m_light_dir.x,
+      m_marked_count, m_gpu_mark_count, m_overflow, static_cast<uint32_t>(m_redraw_pages.size()),
+      m_light_dir.x,
       m_light_dir.y, m_light_dir.z, m_camera.x, m_camera.y, m_camera.z, floor_virt,
       floor_slot, floor_z, mid_virt, mid_slot, mid_z);
 }
 
 void MeshShadowSystem::compactCpuFlags() {
-  const VsmCompactResult compact = vsmCompactMarkedPages(
-      m_stamp_virt.data(), static_cast<uint32_t>(m_stamp_virt.size()),
-      m_page_table_cpu.data(), m_physical_to_virtual.data(),
-      m_physical_capacity);
-  m_marked_count = compact.assigned;
-  m_overflow = compact.overflow;
+  eastl::vector<VsmMarkedPageKey> marked;
+  marked.reserve(m_stamp_virt.size());
+  for (uint32_t virt : m_stamp_virt) {
+    if (virt >= k_vsm_virtual_pages) {
+      continue;
+    }
+    const uint32_t local = virt % k_vsm_pages_per_level;
+    const uint32_t level = k_vsm_first_level + virt / k_vsm_pages_per_level;
+    const uint32_t page_x = local % k_vsm_pages_per_axis;
+    const uint32_t page_y = local / k_vsm_pages_per_axis;
+    const VsmPageKey abs_key =
+        vsmAbsolutePageKey(m_vsm_snap_xy, level, page_x, page_y);
+    VsmMarkedPageKey key{};
+    key.virt = virt;
+    key.abs_x = abs_key.abs_x;
+    key.abs_y = abs_key.abs_y;
+    key.level = abs_key.level;
+    marked.push_back(key);
+  }
+  if (m_vsm_cache_slots.size() != m_physical_capacity) {
+    m_vsm_cache_slots.assign(m_physical_capacity, VsmCacheSlot{});
+  }
+  eastl::vector<uint32_t> redraw(m_physical_capacity, 0u);
+  const VsmCacheResult cache = vsmRetainCachedPages(
+      marked.data(), static_cast<uint32_t>(marked.size()), m_page_table_cpu.data(),
+      m_vsm_cache_slots.data(), m_physical_capacity, m_physical_to_virtual.data(),
+      redraw.data(), m_physical_capacity, m_vsm_drop_cache, m_vsm_invalidate_content);
+  m_marked_count = cache.assigned;
+  m_overflow = cache.overflow;
+  m_redraw_pages.assign(redraw.begin(), redraw.begin() + cache.redraw_count);
+  m_vsm_drop_cache = false;
+  m_vsm_invalidate_content = false;
   m_page_table->upload(m_page_table_cpu.data(), vsmPageTableBytes());
   if (m_overflow > 0 && !m_logged_page_overflow) {
     LOG_WARN("[MeshShadowSystem] VSM page pool overflow dropped {} pages",
@@ -1138,10 +1185,25 @@ void MeshShadowSystem::beginFrame(const ForwardFrameState& frame_state,
     }
   }
   m_camera = frame_state.camera_position;
-  m_vsm_light_view = makeVsmLightView(-m_light_dir, m_camera);
+  m_vsm_light_view =
+      makeVsmLightViewSnapped(-m_light_dir, m_camera, &m_vsm_snap_xy);
   m_inv_view_projection =
       glm::inverse(frame_state.projection * frame_state.view);
   uploadCasters(gpu_draws, gpu_draw_count, frame_state.scene_static);
+  {
+    const uint64_t hash = shadowContentHash(m_light_dir, m_casters);
+    const glm::vec3 delta = m_light_dir - m_cached_light_dir;
+    const bool light_changed = !m_shadow_content_valid ||
+                               (delta.x * delta.x + delta.y * delta.y +
+                                delta.z * delta.z) > 1.0e-8f;
+    const bool content_changed =
+        !m_shadow_content_valid || hash != m_shadow_content_hash;
+    m_vsm_drop_cache = light_changed;
+    m_vsm_invalidate_content = content_changed && !light_changed;
+    m_shadow_content_hash = hash;
+    m_cached_light_dir = m_light_dir;
+    m_shadow_content_valid = true;
+  }
   if (m_vsm_enabled && isValid(m_local.directional)) {
     stampCameraPages();
     if (k_vsm_gpu_page_mark) {
@@ -1186,17 +1248,117 @@ void MeshShadowSystem::fillLinkIds(const LightComponent* light,
   }
 }
 
+void MeshShadowSystem::writeCulledMeshSets(GpuDrivenRenderer* gpu_driven) {
+  if (gpu_driven == nullptr || m_mesh_sets.empty() || m_shadow_ubo == nullptr) {
+    return;
+  }
+  const VkBuffer instances = gpu_driven->gpuInstanceBuffer(m_record_frame);
+  const VkBuffer meshlets = gpu_driven->gpuMeshletBuffer(m_record_frame);
+  const VkBuffer commands = gpu_driven->shadowIndirectCommands(m_record_frame);
+  const VkBuffer compact = gpu_driven->shadowCompactIds(m_record_frame);
+  if (instances == VK_NULL_HANDLE || meshlets == VK_NULL_HANDLE ||
+      commands == VK_NULL_HANDLE || compact == VK_NULL_HANDLE) {
+    return;
+  }
+  VkDevice device = m_context->getDevice();
+  const uint32_t set_base = m_record_frame * k_shadow_mesh_sets;
+  const uint32_t available =
+      m_mesh_sets.size() > set_base
+          ? static_cast<uint32_t>(m_mesh_sets.size() - set_base)
+          : 0u;
+  const uint32_t n = eastl::min(gpu_driven->meshBatchCount(),
+                                eastl::min(k_shadow_mesh_sets, available));
+  VkDescriptorBufferInfo inst{};
+  inst.buffer = instances;
+  inst.range = VK_WHOLE_SIZE;
+  VkDescriptorBufferInfo compact_info{};
+  compact_info.buffer = compact;
+  compact_info.range = VK_WHOLE_SIZE;
+  for (uint32_t i = 0; i < n; ++i) {
+    GpuDrivenRenderer::MeshBatchView batch{};
+    if (!gpu_driven->copyMeshBatch(i, batch) || batch.mesh == nullptr ||
+        batch.mesh->getVertexBuffer() == nullptr ||
+        batch.mesh->getMeshletVertexBuffer() == nullptr ||
+        batch.mesh->getMeshletTriangleBuffer() == nullptr ||
+        m_mesh_sets[set_base + i] == VK_NULL_HANDLE) {
+      continue;
+    }
+    VkDescriptorBufferInfo ubo_info{};
+    ubo_info.buffer = m_shadow_ubo->getBuffer();
+    ubo_info.range = m_ubo_stride;
+    VkDescriptorBufferInfo meshlet_info{};
+    meshlet_info.buffer = meshlets;
+    meshlet_info.offset = static_cast<VkDeviceSize>(batch.expanded_first) *
+                          sizeof(GpuDrivenMeshletGpu);
+    meshlet_info.range = static_cast<VkDeviceSize>(batch.meshlet_count) *
+                         sizeof(GpuDrivenMeshletGpu);
+    VkDescriptorBufferInfo verts{};
+    verts.buffer = batch.mesh->getVertexBuffer()->getBuffer();
+    verts.range = VK_WHOLE_SIZE;
+    VkDescriptorBufferInfo mverts{};
+    mverts.buffer = batch.mesh->getMeshletVertexBuffer()->getBuffer();
+    mverts.range = VK_WHOLE_SIZE;
+    VkDescriptorBufferInfo mtris{};
+    mtris.buffer = batch.mesh->getMeshletTriangleBuffer()->getBuffer();
+    mtris.range = VK_WHOLE_SIZE;
+    VkDescriptorBufferInfo command_info{};
+    command_info.buffer = commands;
+    command_info.offset = static_cast<VkDeviceSize>(batch.meshlet_first) *
+                          sizeof(DrawIndexedIndirectCommand);
+    command_info.range = static_cast<VkDeviceSize>(batch.meshlet_count) *
+                         sizeof(DrawIndexedIndirectCommand);
+    VkWriteDescriptorSet writes[8]{};
+    for (uint32_t w = 0; w < 8; ++w) {
+      writes[w].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[w].dstSet = m_mesh_sets[set_base + i];
+      writes[w].descriptorCount = 1;
+      writes[w].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    }
+    writes[0].dstBinding = 0;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    writes[0].pBufferInfo = &ubo_info;
+    writes[1].dstBinding = 1;
+    writes[1].pBufferInfo = &inst;
+    writes[2].dstBinding = 2;
+    writes[2].pBufferInfo = &meshlet_info;
+    writes[3].dstBinding = 3;
+    writes[3].pBufferInfo = &verts;
+    writes[4].dstBinding = 4;
+    writes[4].pBufferInfo = &mverts;
+    writes[5].dstBinding = 5;
+    writes[5].pBufferInfo = &mtris;
+    writes[6].dstBinding = 6;
+    writes[6].pBufferInfo = &command_info;
+    writes[7].dstBinding = 7;
+    writes[7].pBufferInfo = &compact_info;
+    vkUpdateDescriptorSets(device, 8, writes, 0, nullptr);
+  }
+}
+
 void MeshShadowSystem::recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb,
                                         VkExtent2D extent,
                                         const ShadowMeshUniformCpu& ubo,
                                         uint32_t layer_override,
-                                        bool layered_pipeline,
-                                        uint32_t dispatch_mul) {
+                                        GpuDrivenRenderer* gpu_driven) {
   if (m_mesh_pipeline == VK_NULL_HANDLE || fb == VK_NULL_HANDLE ||
-      m_meshlet_count == 0 || m_mesh_sets.empty() ||
-      m_context->cmdDrawMeshTasksEXT() == nullptr) {
+      gpu_driven == nullptr || gpu_driven->meshBatchCount() == 0 ||
+      m_mesh_sets.empty() || m_context->cmdDrawMeshTasksEXT() == nullptr) {
     return;
   }
+  gpu_driven->cullShadowView(cmd, m_record_frame, ubo.view_projection, ubo.link_ids,
+                             ubo.link_count_pad.x);
+  if (m_ubo_cursor >= k_shadow_ubo_slots) {
+    if (!m_logged_ubo_overflow) {
+      LOG_WARN("[MeshShadowSystem] shadow UBO slots exhausted");
+      m_logged_ubo_overflow = true;
+    }
+    return;
+  }
+  ShadowMeshUniformCpu page = ubo;
+  page.layer = layer_override;
+  const uint32_t slot = m_ubo_cursor++;
+  uploadUboSlot(slot, &page, sizeof(page));
+  const uint32_t dyn = slot * m_ubo_stride;
 
   VkClearValue clear{};
   clear.depthStencil = {1.0f, 0};
@@ -1216,65 +1378,27 @@ void MeshShadowSystem::recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb,
   scissor.extent = extent;
   vkCmdSetViewport(cmd, 0, 1, &vp);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
-  VkPipeline pipe = (layered_pipeline && m_mesh_layered_pipeline != VK_NULL_HANDLE)
-                        ? m_mesh_layered_pipeline
-                        : m_mesh_pipeline;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipeline);
 
   const uint32_t set_base = m_record_frame * k_shadow_mesh_sets;
-  const uint32_t n = eastl::min(
-      static_cast<uint32_t>(m_batches.size()),
-      eastl::min(k_shadow_mesh_sets,
-                 static_cast<uint32_t>(m_mesh_sets.size() > set_base
-                                           ? m_mesh_sets.size() - set_base
-                                           : 0u)));
-  if (m_ubo_cursor >= k_shadow_ubo_slots) {
-    if (!m_logged_ubo_overflow) {
-      LOG_WARN("[MeshShadowSystem] shadow UBO slots exhausted");
-      m_logged_ubo_overflow = true;
-    }
-    vkCmdEndRenderPass(cmd);
-    return;
-  }
-  ShadowMeshUniformCpu page = ubo;
-  page.layer = layer_override;
-  const uint32_t slot = m_ubo_cursor++;
-  uploadUboSlot(slot, &page, sizeof(page));
-  const uint32_t dyn = slot * m_ubo_stride;
-  struct ShadowMeshPushCpu {
-    uint32_t instance_first;
-    uint32_t instance_count;
-    uint32_t meshlet_base;
-    uint32_t meshlet_count;
-  };
-  eastl::vector<ShadowMeshTaskDispatch> dispatches;
+  const uint32_t available =
+      m_mesh_sets.size() > set_base
+          ? static_cast<uint32_t>(m_mesh_sets.size() - set_base)
+          : 0u;
+  const uint32_t n = eastl::min(gpu_driven->meshBatchCount(),
+                                eastl::min(k_shadow_mesh_sets, available));
   for (uint32_t i = 0; i < n; ++i) {
-    const ShadowMeshBatch& batch = m_batches[i];
-    GpuMesh* mesh = batch.mesh;
-    if (batch.meshlet_count == 0 || batch.instance_count == 0 ||
-        mesh == nullptr || mesh->getVertexBuffer() == nullptr ||
-        mesh->getMeshletVertexBuffer() == nullptr ||
-        mesh->getMeshletTriangleBuffer() == nullptr ||
+    GpuDrivenRenderer::MeshBatchView batch{};
+    if (!gpu_driven->copyMeshBatch(i, batch) || batch.mesh == nullptr ||
+        batch.mesh->getVertexBuffer() == nullptr ||
+        batch.mesh->getMeshletVertexBuffer() == nullptr ||
+        batch.mesh->getMeshletTriangleBuffer() == nullptr ||
         m_mesh_sets[set_base + i] == VK_NULL_HANDLE) {
       continue;
     }
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
                             0, 1, &m_mesh_sets[set_base + i], 1, &dyn);
-    buildShadowMeshTaskDispatches(
-        batch.meshlet_count, batch.instance_count, eastl::max(1u, dispatch_mul),
-        k_shadow_mesh_task_group_limit, k_shadow_mesh_task_group_total_limit,
-        dispatches);
-    for (const ShadowMeshTaskDispatch& dispatch : dispatches) {
-      ShadowMeshPushCpu push{};
-      push.instance_first = batch.instance_first + dispatch.instance_first;
-      push.instance_count = dispatch.group_count_y;
-      push.meshlet_base = dispatch.meshlet_base;
-      push.meshlet_count = dispatch.meshlet_count;
-      vkCmdPushConstants(cmd, m_mesh_pipe_layout, VK_SHADER_STAGE_TASK_BIT_EXT, 0,
-                         sizeof(push), &push);
-      m_context->cmdDrawMeshTasksEXT()(cmd, dispatch.group_count_x,
-                                       dispatch.group_count_y, 1);
-    }
+    gpu_driven->recordShadowMeshTaskDraw(cmd, m_record_frame, i, batch.meshlet_count);
   }
   vkCmdEndRenderPass(cmd);
 }
@@ -1501,43 +1625,53 @@ void MeshShadowSystem::recordPageMark(VkCommandBuffer cmd, VkImageView depth_vie
 void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
                                   const ForwardFrameState& frame_state,
                                   const ForwardOpaqueDraw* opaque_draws,
-                                  uint32_t opaque_draw_count, uint32_t frame_index) {
+                                  uint32_t opaque_draw_count, uint32_t frame_index,
+                                  GpuDrivenRenderer* gpu_driven) {
   if (!frame_state.shadows_enabled) {
     return;
   }
+  (void)frame_index;
   m_ubo_cursor = 0;
   const SceneInstance* scene = frame_state.lighting_scene;
   auto light_of = [&](EntityId id) -> const LightComponent* {
     return scene != nullptr ? scene->getLight(id) : nullptr;
   };
+  const bool use_mesh = m_mesh_shaders && m_mesh_pipeline != VK_NULL_HANDLE &&
+                        gpu_driven != nullptr && gpu_driven->meshBatchCount() > 0;
+  if (use_mesh) {
+    writeCulledMeshSets(gpu_driven);
+  }
+  const VkExtent2D page_extent{k_vsm_page_texels, k_vsm_page_texels};
+  const VkExtent2D local_extent{k_local_shadow_map_size, k_local_shadow_map_size};
 
-  if (m_vsm_enabled && isValid(m_local.directional) && m_marked_count > 0) {
+  if (m_vsm_enabled && isValid(m_local.directional)) {
     ShadowMeshUniformCpu ubo{};
     fillLinkIds(light_of(m_local.directional), ubo);
-    for (uint32_t i = 0; i < m_marked_count; ++i) {
-      if (i >= m_vsm.layer_fbs.size()) {
-        break;
+    ubo.mode = 0;
+    for (uint32_t phys : m_redraw_pages) {
+      if (phys >= m_vsm.layer_fbs.size() || phys >= m_physical_to_virtual.size()) {
+        continue;
       }
-      const uint32_t virt = m_physical_to_virtual[i];
+      const uint32_t virt = m_physical_to_virtual[phys];
       if (virt == k_vsm_unmarked_page) {
         continue;
       }
-      const uint32_t pages_per_level = k_vsm_pages_per_level;
-      const uint32_t local = virt % pages_per_level;
-      const uint32_t level = k_vsm_first_level + virt / pages_per_level;
+      const uint32_t local = virt % k_vsm_pages_per_level;
+      const uint32_t level = k_vsm_first_level + virt / k_vsm_pages_per_level;
       const uint32_t page_x = local % k_vsm_pages_per_axis;
       const uint32_t page_y = local / k_vsm_pages_per_axis;
       ubo.view_projection =
           vsmPageViewProjection(m_vsm_light_view, level, page_x, page_y);
-      recordMeshTarget(cmd, m_vsm.layer_fbs[i],
-                       VkExtent2D{k_vsm_page_texels, k_vsm_page_texels}, ubo, i,
-                       false, 1);
+      if (use_mesh) {
+        recordMeshTarget(cmd, m_vsm.layer_fbs[phys], page_extent, ubo, phys,
+                         gpu_driven);
+      } else if (!m_mesh_shaders) {
+        recordVsTarget(cmd, m_vsm.layer_fbs[phys], page_extent, ubo.view_projection,
+                       opaque_draws, opaque_draw_count, m_record_frame);
+      }
     }
   }
 
-  const bool use_mesh = m_mesh_shaders && m_mesh_pipeline != VK_NULL_HANDLE;
-  const bool layered = use_mesh && m_shader_output_layer &&
-                       m_mesh_layered_pipeline != VK_NULL_HANDLE;
   // Cube far plane is the metre-authored range measured in world units.
   const float world_per_metre =
       scene != nullptr ? sceneWorldUnitsPerMetre(*scene) : 1.0f;
@@ -1554,36 +1688,20 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
     ShadowMeshUniformCpu ubo{};
     fillLinkIds(light, ubo);
     ubo.light_position_range = glm::vec4(pos, range);
-    const bool one_pass =
-        layered && p < m_points.slot_fbs.size() &&
-        m_points.slot_fbs[p] != VK_NULL_HANDLE;
-    if (one_pass) {
-      ubo.mode = 3;
-      for (uint32_t face = 0; face < 6; ++face) {
-        ubo.cube_face_vp[face] =
-            makePointCubeFaceViewProjection(pos, face, range);
+    ubo.mode = 1;
+    for (uint32_t face = 0; face < 6; ++face) {
+      const uint32_t layer = p * 6u + face;
+      if (layer >= m_points.layer_fbs.size()) {
+        break;
       }
-      recordMeshTarget(cmd, m_points.slot_fbs[p],
-                       VkExtent2D{k_local_shadow_map_size, k_local_shadow_map_size},
-                       ubo, 0, true, 6);
-    } else {
-      ubo.mode = 1;
-      for (uint32_t face = 0; face < 6; ++face) {
-        const uint32_t layer = p * 6u + face;
-        if (layer >= m_points.layer_fbs.size()) {
-          break;
-        }
-        ubo.view_projection = makePointCubeFaceViewProjection(pos, face, range);
-        if (use_mesh) {
-          recordMeshTarget(cmd, m_points.layer_fbs[layer],
-                           VkExtent2D{k_local_shadow_map_size, k_local_shadow_map_size},
-                           ubo, layer, false, 1);
-        } else {
-          recordVsTarget(cmd, m_points.layer_fbs[layer],
-                         VkExtent2D{k_local_shadow_map_size, k_local_shadow_map_size},
-                         ubo.view_projection, opaque_draws, opaque_draw_count,
-                         frame_index);
-        }
+      ubo.view_projection = makePointCubeFaceViewProjection(pos, face, range);
+      if (use_mesh) {
+        recordMeshTarget(cmd, m_points.layer_fbs[layer], local_extent, ubo, layer,
+                         gpu_driven);
+      } else {
+        recordVsTarget(cmd, m_points.layer_fbs[layer], local_extent,
+                       ubo.view_projection, opaque_draws, opaque_draw_count,
+                       m_record_frame);
       }
     }
   }
@@ -1597,19 +1715,15 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
     ubo.view_projection = m_spot_vp[s];
     ubo.mode = 2;
     if (use_mesh) {
-      recordMeshTarget(cmd, m_spots.layer_fbs[s],
-                       VkExtent2D{k_local_shadow_map_size, k_local_shadow_map_size},
-                       ubo, s, false, 1);
+      recordMeshTarget(cmd, m_spots.layer_fbs[s], local_extent, ubo, s, gpu_driven);
     } else {
-      recordVsTarget(cmd, m_spots.layer_fbs[s],
-                     VkExtent2D{k_local_shadow_map_size, k_local_shadow_map_size},
-                     ubo.view_projection, opaque_draws, opaque_draw_count,
-                     frame_index);
+      recordVsTarget(cmd, m_spots.layer_fbs[s], local_extent, ubo.view_projection,
+                     opaque_draws, opaque_draw_count, m_record_frame);
     }
   }
 
-  if (m_vsm_enabled && m_marked_count > 0) {
-    barrierDepthArrayToShaderRead(cmd, m_vsm, m_marked_count);
+  if (m_vsm_enabled && m_vsm.image != VK_NULL_HANDLE) {
+    barrierDepthArrayToShaderRead(cmd, m_vsm, m_vsm.layers);
   }
   if (m_local.point_count > 0) {
     barrierDepthArrayToShaderRead(cmd, m_points, m_local.point_count * 6u);
