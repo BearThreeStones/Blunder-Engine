@@ -48,6 +48,11 @@ struct GpuDrivenCullUniforms
     uint pad1;
     uint pad2;
     float4 hizSize;
+    uint castersOnly;
+    uint linkCount;
+    uint pad3;
+    uint pad4;
+    uint4 linkIds[4];
 };
 
 struct GpuDrivenEmitUniforms
@@ -61,6 +66,17 @@ struct GpuDrivenEmitUniforms
 struct GpuDrivenMeshTaskPackUniforms
 {
     uint batchCount;
+    uint packShadow;
+    uint pad1;
+    uint pad2;
+};
+
+struct GpuDrivenHizRetestUniforms
+{
+    float4x4 viewProjection;
+    float4 cameraPosition;
+    float4 hizSize; // xy pixels, z mip count, w enabled
+    uint uniqueCount;
     uint pad0;
     uint pad1;
     uint pad2;
@@ -90,6 +106,7 @@ struct DrawMeshTasksIndirectCommand
 
 static const uint kGpuDrivenFlagTwoSided = 1u;
 static const uint kGpuDrivenFlagSkipCone = 2u;
+static const uint kGpuDrivenFlagNotShadowCaster = 8u;
 static const uint kGpuDrivenMeshletBatchShift = 16u;
 
 // Packed MeshVertex / Vertex. Must match mesh_asset.h and vulkan_buffer.h.

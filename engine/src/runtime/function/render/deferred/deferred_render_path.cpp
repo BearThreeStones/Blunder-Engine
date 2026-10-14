@@ -398,6 +398,21 @@ void DeferredRenderPath::createRenderPasses() {
       LOG_FATAL("[DeferredRenderPath] G-buffer vkCreateRenderPass failed: {}",
                 static_cast<int>(result));
     }
+
+    for (uint32_t i = 0; i < k_gbuffer_plane_count; ++i) {
+      attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+      attachments[i].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      attachments[i].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    const VkResult load_result = vkCreateRenderPass(
+        device, &rp_info, nullptr, &m_gbuffer_load_render_pass);
+    if (load_result != VK_SUCCESS) {
+      LOG_FATAL("[DeferredRenderPath] G-buffer load vkCreateRenderPass failed: {}",
+                static_cast<int>(load_result));
+    }
   }
 
   {
@@ -483,6 +498,10 @@ void DeferredRenderPath::destroyRenderPasses() {
   if (m_lighting_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(device, m_lighting_render_pass, nullptr);
     m_lighting_render_pass = VK_NULL_HANDLE;
+  }
+  if (m_gbuffer_load_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(device, m_gbuffer_load_render_pass, nullptr);
+    m_gbuffer_load_render_pass = VK_NULL_HANDLE;
   }
   if (m_gbuffer_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(device, m_gbuffer_render_pass, nullptr);
@@ -2596,13 +2615,33 @@ void DeferredRenderPath::recordGBufferPass(
     if (record_gpu) {
       gpu_driven->recordGBufferIndirect(gbuffer_secondary, frame_index,
                                         frame_state, false, m_fallback_texture);
-      if (gpu_driven->latePassEnabled()) {
-        gpu_driven->recordGBufferIndirect(gbuffer_secondary, frame_index,
-                                          frame_state, true, m_fallback_texture);
-      }
     }
     pool.end(stream, SecondaryPass::gbuffer_opaque, frame_index);
     SecondaryCommandBufferPool::execute(command_buffer, gbuffer_secondary);
+    vkCmdEndRenderPass(command_buffer);
+    m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+  }
+
+  const bool late = record_gpu && gpu_driven->latePassEnabled() &&
+                    m_gbuffer_load_render_pass != VK_NULL_HANDLE;
+  if (late) {
+    gpu_driven->recordBuildHiZ(command_buffer, frame_index,
+                               m_offscreen->getDepthImageView(slot_index),
+                               extent.width, extent.height,
+                               m_offscreen->getDepthImage(slot_index));
+    gpu_driven->resolveLateOcclusion(command_buffer, frame_index,
+                                     frame_state.projection * frame_state.view,
+                                     frame_state.camera_position);
+    VkRenderPassBeginInfo load_begin{};
+    load_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    load_begin.renderPass = m_gbuffer_load_render_pass;
+    load_begin.framebuffer = slot.gbuffer_framebuffer;
+    load_begin.renderArea.extent = extent;
+    vkCmdBeginRenderPass(command_buffer, &load_begin, VK_SUBPASS_CONTENTS_INLINE);
+    m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    bindViewportScissor(command_buffer, extent.width, extent.height);
+    gpu_driven->recordGBufferIndirect(command_buffer, frame_index, frame_state,
+                                      true, m_fallback_texture);
     vkCmdEndRenderPass(command_buffer);
     m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
   }
@@ -2614,7 +2653,7 @@ void DeferredRenderPath::recordGBufferPass(
         glm::inverse(frame_state.projection * frame_state.view), frame_index);
   }
 
-  if (record_gpu && viewport_stream) {
+  if (record_gpu && (viewport_stream || late)) {
     gpu_driven->recordBuildHiZ(command_buffer, frame_index,
                                m_offscreen->getDepthImageView(slot_index),
                                extent.width, extent.height,

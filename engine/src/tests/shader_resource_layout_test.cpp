@@ -541,6 +541,17 @@ int main() {
                 shaderResourceBindingsMatch(hiz.layout, bindings, count, sets,
                                             kinds));
 
+    fillMeshletHizRetestExpectedBindings(bindings, sets, &count, kinds);
+    const SlangCompiler::ComputeProgramResult hiz_retest =
+        compiler.compileComputeProgram("engine/shaders/meshlet_hiz_retest.slang");
+    if (!shaderResourceBindingsMatch(hiz_retest.layout, bindings, count, sets,
+                                     kinds)) {
+      dumpBindings("meshlet_hiz_retest.slang", hiz_retest.layout);
+    }
+    expect_true("meshlet_hiz_retest.slang layout",
+                shaderResourceBindingsMatch(hiz_retest.layout, bindings, count,
+                                            sets, kinds));
+
     fillGpuDrivenMeshExpectedBindings(bindings, sets, &count, kinds);
     const SlangCompiler::MeshProgramResult mesh =
         compiler.compileMeshProgram("engine/shaders/pbr_mesh.slang");
@@ -565,20 +576,21 @@ int main() {
   }
 
   {
-    uint32_t bindings[] = {0, 1, 2, 3, 4, 5};
-    uint32_t sets[] = {0, 0, 0, 0, 0, 0};
+    uint32_t bindings[] = {0, 1, 2, 3, 4, 5, 6, 7};
+    uint32_t sets[] = {0, 0, 0, 0, 0, 0, 0, 0};
     ShaderDescriptorKind kinds[] = {
         ShaderDescriptorKind::UniformBuffer, ShaderDescriptorKind::StorageBuffer,
+        ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer,
         ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer,
         ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer};
     const SlangCompiler::MeshProgramResult shadow_mesh =
         compiler.compileMeshProgram("engine/shaders/shadow_mesh.slang");
-    if (!shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 6, sets,
+    if (!shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 8, sets,
                                      kinds)) {
       dumpBindings("shadow_mesh.slang", shadow_mesh.layout);
     }
     expect_true("shadow_mesh.slang layout",
-                shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 6, sets,
+                shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 8, sets,
                                             kinds));
     expect_true("shadow_mesh.slang does not bind the Bindless set 1",
                 !layoutUsesSet(shadow_mesh.layout, 1));

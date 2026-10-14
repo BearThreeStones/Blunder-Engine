@@ -54,6 +54,7 @@ constexpr uint32_t k_meshlet_cull_descriptor_binding_count = 13;
 constexpr uint32_t k_meshlet_emit_descriptor_binding_count = 13;
 constexpr uint32_t k_mesh_task_cmd_pack_descriptor_binding_count = 7;
 constexpr uint32_t k_hiz_pyramid_descriptor_binding_count = 4;
+constexpr uint32_t k_meshlet_hiz_retest_descriptor_binding_count = 9;
 constexpr uint32_t k_gpu_driven_mesh_descriptor_binding_count = 16;
 constexpr uint32_t k_gpu_driven_gbuffer_mesh_descriptor_binding_count = 10;
 
@@ -123,6 +124,10 @@ void fillMeshTaskCmdPackExpectedBindings(uint32_t* bindings, uint32_t* sets,
 void fillHizPyramidExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                     uint32_t* count,
                                     ShaderDescriptorKind* kinds);
+
+void fillMeshletHizRetestExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                          uint32_t* count,
+                                          ShaderDescriptorKind* kinds);
 
 void fillGpuDrivenMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                        uint32_t* count,

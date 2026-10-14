@@ -16,29 +16,24 @@ struct ShadowMeshUniform
 struct MeshPayload
 {
     uint meshletIndex;
-    uint instanceIndex;
+    uint compactFirst;
     uint layer;
-};
-
-struct ShadowMeshPush
-{
-    uint instanceFirst;
-    uint instanceCount;
-    uint meshletBase;
-    uint meshletCount;
 };
 
 [[vk::binding(0, 0)]]
 ConstantBuffer<ShadowMeshUniform> ubo;
-
-[[vk::push_constant]]
-ConstantBuffer<ShadowMeshPush> push;
 
 [[vk::binding(1, 0)]]
 StructuredBuffer<GpuDrivenInstanceGpu> instances;
 
 [[vk::binding(2, 0)]]
 StructuredBuffer<GpuDrivenMeshletGpu> meshlets;
+
+[[vk::binding(6, 0)]]
+StructuredBuffer<DrawIndexedIndirectCommand> commands;
+
+[[vk::binding(7, 0)]]
+StructuredBuffer<uint> compactIds;
 
 [[vk::binding(3, 0)]]
 ByteAddressBuffer vertexBytes;
@@ -76,27 +71,6 @@ uint loadTriangleByte(uint byteOffset)
     return (word >> shift) & 0xffu;
 }
 
-bool instanceLinked(uint entityId)
-{
-    if (ubo.linkCountPad.x == 0u)
-    {
-        return true;
-    }
-    [unroll]
-    for (uint i = 0; i < 16u; ++i)
-    {
-        if (i >= ubo.linkCountPad.x)
-        {
-            break;
-        }
-        if (ubo.linkIds[i] == entityId)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 float4x4 faceViewProjection(uint face)
 {
     if (ubo.mode == 3u)
@@ -106,75 +80,37 @@ float4x4 faceViewProjection(uint face)
     return ubo.viewProjection;
 }
 
-bool sphereInMatrix(float4x4 vp, float3 center, float radius)
-{
-    float4 clip = mul(vp, float4(center, 1.0));
-    float w = max(abs(clip.w), 1e-4);
-    float3 ndc = clip.xyz / w;
-    float pad = radius / w;
-    return ndc.x >= -1.0 - pad && ndc.x <= 1.0 + pad &&
-           ndc.y >= -1.0 - pad && ndc.y <= 1.0 + pad &&
-           ndc.z >= -pad && ndc.z <= 1.0 + pad;
-}
-
-float instanceMaxScale(float4x4 world)
-{
-    float3 scaleX = mul((float3x3)world, float3(1.0, 0.0, 0.0));
-    float3 scaleY = mul((float3x3)world, float3(0.0, 1.0, 0.0));
-    float3 scaleZ = mul((float3x3)world, float3(0.0, 0.0, 1.0));
-    return max(max(length(scaleX), length(scaleY)), length(scaleZ));
-}
-
 [shader("amplification")]
 [numthreads(1, 1, 1)]
 void taskMain(uint3 dtid : SV_DispatchThreadID)
 {
-    // One task group per meshlet per caster in this unique-mesh batch.
-    // X walks meshlets (×6 faces in layered cube mode); Y walks instances.
+    // Same surviving-count contract as gbuffer_mesh.slang. Cull, compact, and
+    // mesh-task indirect run before this draw, so dtid.x indexes packed
+    // commands (0..surviving-1), not every caster meshlet.
+    DrawIndexedIndirectCommand cmd = commands[dtid.x];
     MeshPayload payload;
-    payload.meshletIndex = 0;
-    payload.instanceIndex = 0;
+    payload.meshletIndex = cmd.pad0;
+    payload.compactFirst = cmd.firstInstance;
     payload.layer = ubo.layer;
-    uint visible = 0;
-    if (dtid.y < push.instanceCount)
+    uint n = cmd.instanceCount;
+    if (n == 0u)
     {
-        uint instanceIndex = push.instanceFirst + dtid.y;
-        GpuDrivenInstanceGpu inst = instances[instanceIndex];
-        uint within = dtid.x;
-        uint localInChunk = within;
-        uint face = 0;
-        if (ubo.mode == 3u)
-        {
-            localInChunk = within / 6u;
-            face = within % 6u;
-        }
-        uint meshletLocal = push.meshletBase + localInChunk;
-        if (localInChunk < push.meshletCount && meshletLocal < inst.meshletCount)
-        {
-            uint meshletIndex = inst.meshletOffset + meshletLocal;
-            payload.meshletIndex = meshletIndex;
-            payload.instanceIndex = instanceIndex;
-            payload.layer = (ubo.mode == 3u) ? face : ubo.layer;
-            GpuDrivenMeshletGpu meshlet = meshlets[meshletIndex];
-            if (instanceLinked(inst.pad0))
-            {
-                float radius = meshlet.sphere.w * max(instanceMaxScale(inst.world), 1e-6);
-                float3 center = mul(inst.world, float4(meshlet.sphere.xyz, 1.0)).xyz;
-                if (sphereInMatrix(faceViewProjection(face), center, radius))
-                {
-                    visible = 1;
-                }
-            }
-        }
+        DispatchMesh(0, 1, 1, payload);
+        return;
     }
-    DispatchMesh(visible, 1, 1, payload);
+    if (n > 16128u)
+    {
+        n = 16128u;
+    }
+    DispatchMesh(n, 1, 1, payload);
 }
 
 [shader("mesh")]
 [outputtopology("triangle")]
 [numthreads(128, 1, 1)]
-void meshMain(uint gtid : SV_GroupThreadID, in payload MeshPayload payload,
-              out vertices VertexOutput verts[64], out indices uint3 tris[124])
+void meshMain(uint gtid : SV_GroupThreadID, uint3 gid : SV_GroupID,
+              in payload MeshPayload payload, out vertices VertexOutput verts[64],
+              out indices uint3 tris[124])
 {
     GpuDrivenMeshletGpu meshlet = meshlets[payload.meshletIndex];
     uint vertCount = meshlet.vertexCount;
@@ -188,7 +124,7 @@ void meshMain(uint gtid : SV_GroupThreadID, in payload MeshPayload payload,
         triCount = 124u;
     }
     SetMeshOutputCounts(vertCount, triCount);
-    GpuDrivenInstanceGpu inst = instances[payload.instanceIndex];
+    GpuDrivenInstanceGpu inst = instances[compactIds[payload.compactFirst + gid.x]];
     if (gtid < vertCount)
     {
         uint index = loadMeshletVertex(meshlet.vertexOffset + gtid);
@@ -207,7 +143,8 @@ void meshMain(uint gtid : SV_GroupThreadID, in payload MeshPayload payload,
 [shader("mesh")]
 [outputtopology("triangle")]
 [numthreads(128, 1, 1)]
-void meshMainLayered(uint gtid : SV_GroupThreadID, in payload MeshPayload payload,
+void meshMainLayered(uint gtid : SV_GroupThreadID, uint3 gid : SV_GroupID,
+                     in payload MeshPayload payload,
                      out vertices VertexOutput verts[64],
                      out indices uint3 tris[124],
                      out primitives PrimitiveOutput prims[124])
@@ -224,7 +161,7 @@ void meshMainLayered(uint gtid : SV_GroupThreadID, in payload MeshPayload payloa
         triCount = 124u;
     }
     SetMeshOutputCounts(vertCount, triCount);
-    GpuDrivenInstanceGpu inst = instances[payload.instanceIndex];
+    GpuDrivenInstanceGpu inst = instances[compactIds[payload.compactFirst + gid.x]];
     if (gtid < vertCount)
     {
         uint index = loadMeshletVertex(meshlet.vertexOffset + gtid);

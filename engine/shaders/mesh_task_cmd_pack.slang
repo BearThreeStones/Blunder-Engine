@@ -36,6 +36,19 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
+    if (ubo.packShadow != 0u)
+    {
+        uint shadowN = earlyCounts[batch];
+        DrawMeshTasksIndirectCommand shadowCmd;
+        shadowCmd.groupCountX = shadowN;
+        shadowCmd.groupCountY = 1u;
+        shadowCmd.groupCountZ = 1u;
+        shadowCmd.pad0 = 0u;
+        earlyMeshTaskCmds[batch] = shadowCmd;
+        earlyMeshTaskDrawCounts[batch] = shadowN > 0u ? 1u : 0u;
+        return;
+    }
+
     uint earlyN = earlyCounts[batch];
     uint lateN = lateCounts[batch];
 

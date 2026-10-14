@@ -258,6 +258,7 @@ class DeferredRenderPath final {
   VkFormat m_receiver_format{k_receiver_format};
 
   VkRenderPass m_gbuffer_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_gbuffer_load_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_vrs_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_rate_mask_render_pass{VK_NULL_HANDLE};
