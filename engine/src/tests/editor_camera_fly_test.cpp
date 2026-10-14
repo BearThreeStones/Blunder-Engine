@@ -1,12 +1,15 @@
 #include "runtime/function/render/editor_camera.h"
 
 #include "runtime/core/event/mouse_event.h"
+#include "runtime/project/play_session_controller.h"
 
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 
-#include <cstdio>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <vector>
 
 namespace {
 
@@ -17,6 +20,36 @@ void expect_true(const char* label, bool ok) {
     std::fprintf(stderr, "FAIL %s\n", label);
     ++g_failures;
   }
+}
+
+Blunder::PlaySessionHooks makePlayingSessionHooks(
+    bool& running, std::vector<Blunder::PlayIpcCommand>& sent) {
+  using namespace Blunder;
+  PlaySessionHooks hooks;
+  hooks.resolve_player = []() {
+    return std::filesystem::path("engine_player");
+  };
+  hooks.allocate_endpoint = []() {
+    PlayIpcEndpoint ep;
+    ep.ok = true;
+    ep.host = "127.0.0.1";
+    ep.port = 4242;
+    return ep;
+  };
+  hooks.spawn = [&](const PlaySpawnArgs&) {
+    running = true;
+    return true;
+  };
+  hooks.is_process_running = [&]() { return running; };
+  hooks.terminate_process = [&]() { running = false; };
+  hooks.ipc_connect = [](const PlayIpcEndpoint&) { return true; };
+  hooks.ipc_wait_ready = [](int) { return true; };
+  hooks.ipc_send = [&](PlayIpcCommand cmd) {
+    sent.push_back(cmd);
+    return true;
+  };
+  hooks.ipc_close = []() {};
+  return hooks;
 }
 
 }  // namespace
@@ -257,6 +290,52 @@ int main() {
     const float ndc_z = clip.z / clip.w;
     expect_true("LOOKAT courtyard ndc.z is not the far-plane sky",
                 clip.w > 1e-4f && ndc_z > 0.0f && ndc_z < 0.999f);
+  }
+
+  {
+    bool running = false;
+    std::vector<PlayIpcCommand> sent;
+    PlaySessionController session(makePlayingSessionHooks(running, sent));
+    PlaySessionRequest req;
+    req.project_root = "proj";
+    req.scene = "scene";
+    expect_true("play session starts", session.play(req));
+    session.poll();
+    expect_true("play session playing",
+                session.state() == PlaySessionState::Playing);
+    expect_true("playing raises engine_player",
+                !sent.empty() && sent.back() == PlayIpcCommand::Raise);
+
+    EditorCamera camera(nullptr);
+    camera.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
+    expect_true("Playing does not lock editor fly",
+                !camera.isInteractionLocked());
+
+    const Vec3 pos_before = camera.getPosition();
+    const Vec3 focal_before = camera.getFocalPoint();
+    MouseButtonPressedEvent press(SDL_BUTTON_RIGHT, 100.0f, 100.0f);
+    camera.onEvent(press);
+    MouseMovedEvent move(120.0f, 90.0f, 20.0f, -10.0f);
+    camera.onEvent(move);
+    camera.onUpdate(1.0f / 60.0f);
+    expect_true("RMB orbit still works while Playing",
+                glm::length(camera.getFocalPoint() - focal_before) > 1e-3f);
+    expect_true("RMB orbit keeps the eye while Playing",
+                glm::length(camera.getPosition() - pos_before) < 1e-3f);
+    MouseButtonReleasedEvent release(SDL_BUTTON_RIGHT, 120.0f, 90.0f);
+    camera.onEvent(release);
+    camera.onUpdate(1.0f / 60.0f);
+
+    expect_true("pause while fly stays", session.pause());
+    expect_true("Paused does not lock editor fly",
+                !camera.isInteractionLocked());
+    const Vec3 paused_focal = camera.getFocalPoint();
+    camera.orbitAroundCamera(Vec2(20.0f, -10.0f));
+    expect_true("API orbit still works while Paused",
+                glm::length(camera.getFocalPoint() - paused_focal) > 1e-3f);
+    expect_true("resume while fly stays", session.resume());
+    expect_true("Playing after resume does not lock editor fly",
+                !camera.isInteractionLocked());
   }
 
   if (g_failures != 0) {
