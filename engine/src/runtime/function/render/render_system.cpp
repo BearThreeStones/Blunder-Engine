@@ -1568,17 +1568,17 @@ void RenderSystem::dropInFlightMeshes() {
   }
 }
 
-void RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
+bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
   MeshLoader* loader = g_runtime_global_context.m_mesh_loader.get();
   if (loader == nullptr) {
-    return;
+    return false;
   }
   loader->tick();
   if (scene_instance != nullptr) {
     scene_instance->bindStreamedMeshes(*loader);
   }
   if (!loader->isGpuEnabled() || !isVulkanBackend() || vkAlloc(this) == nullptr) {
-    return;
+    return false;
   }
   uint32_t uploaded = 0;
   const uint32_t budget = loader->gpuBudget();
@@ -1603,6 +1603,7 @@ void RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
       loader->markGpuFailed(key);
     }
   }
+  return uploaded > 0u;
 }
 
 void RenderSystem::resizeOffscreenIfNeeded(uint32_t width, uint32_t height) {
@@ -1896,6 +1897,7 @@ void RenderSystem::invalidateGpuDrivenOcclusion() {
 }
 
 void RenderSystem::notifyActiveSceneChanged() {
+  invalidateMeshDrawListSync();
   requestViewportRedraw();
   requestSceneCameraFocus();
   if (m_volumetric_fog_pass) {
@@ -1910,20 +1912,65 @@ void RenderSystem::notifyActiveSceneChanged() {
   }
 }
 
-void RenderSystem::pumpTextureLoader() {
+bool RenderSystem::pumpTextureLoader() {
   if (!m_texture_loader) {
-    return;
+    return false;
   }
   m_texture_loader->tick();
-  if (m_texture_loader->consumeResidencyChanged()) {
-    m_defer_viewport_for_texture_residency = true;
-    // Bust packed identity so Editor scene_static rehashes bindless indices.
-    // Avoid full HiZ invalidate — residency churn would otherwise drop survivors
-    // to clear-color gray for a frame (and more under CPU present).
-    if (m_gpu_driven_renderer) {
-      m_gpu_driven_renderer->invalidatePackedIdentity();
-    }
+  if (!m_texture_loader->consumeResidencyChanged()) {
+    return false;
   }
+  m_defer_viewport_for_texture_residency = true;
+  m_mesh_draw_textures_dirty = true;
+  // Bust packed identity so Editor scene_static rehashes bindless indices.
+  // Avoid full HiZ invalidate — residency churn would otherwise drop survivors
+  // to clear-color gray for a frame (and more under CPU present).
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->invalidatePackedIdentity();
+  }
+  return true;
+}
+
+bool RenderSystem::canReuseMeshDrawList(const SceneInstance* scene,
+                                        uint64_t scene_generation,
+                                        bool gpu_meshes_uploaded,
+                                        bool world_matrices_dirty,
+                                        bool pose_overlay,
+                                        bool placement_preview) const {
+  if (!m_mesh_draw_list_synced || gpu_meshes_uploaded || world_matrices_dirty) {
+    return false;
+  }
+  if (scene != m_synced_scene_instance ||
+      scene_generation != m_synced_scene_generation) {
+    return false;
+  }
+  if (pose_overlay || m_synced_had_pose_overlay) {
+    return false;
+  }
+  if (placement_preview || m_synced_had_preview) {
+    return false;
+  }
+  return true;
+}
+
+void RenderSystem::recordMeshDrawListSync(SceneInstance* scene,
+                                          uint64_t scene_generation,
+                                          bool pose_overlay,
+                                          bool placement_preview) {
+  m_mesh_draw_list_synced = true;
+  m_synced_scene_instance = scene;
+  m_synced_scene_generation = scene_generation;
+  m_synced_had_pose_overlay = pose_overlay;
+  m_synced_had_preview = placement_preview;
+  ++m_mesh_draw_list_rebuild_count;
+  m_mesh_draw_textures_dirty = true;
+}
+
+void RenderSystem::invalidateMeshDrawListSync() {
+  m_mesh_draw_list_synced = false;
+  m_synced_scene_instance = nullptr;
+  m_synced_had_pose_overlay = false;
+  m_synced_had_preview = false;
 }
 
 void RenderSystem::refreshMeshDrawTextures() {
@@ -2009,9 +2056,6 @@ void RenderSystem::refreshMeshDrawTextures() {
 void RenderSystem::tick(float delta_time, uint32_t target_width,
                         uint32_t target_height) {
   pumpTextureLoader();
-  // syncSceneToRender runs before tick; residency that completed after the
-  // draw snapshot must rebind before pack/draw or albedo stays on slot 0.
-  refreshMeshDrawTextures();
   if (g_runtime_global_context.m_mesh_loader) {
     if (g_runtime_global_context.m_mesh_loader->consumeResidencyChanged()) {
       requestViewportRedraw();
@@ -2328,14 +2372,6 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   // are already off. Skip the per-frame GPU pick rebuild that uses that camera.
   const bool authorship_pick =
       playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
-  if (authorship_pick && m_overlay_system &&
-      g_runtime_global_context.m_scene_system) {
-    SceneInstance* scene =
-        g_runtime_global_context.m_scene_system->getActiveInstance();
-    if (scene != nullptr) {
-      m_overlay_system->rebuildPickInstancesIfNeeded(*scene, *this);
-    }
-  }
 
   if (authorship_pick && g_runtime_global_context.m_viewport_pick) {
     g_runtime_global_context.m_viewport_pick->tickDeferredPickRequest();
@@ -2706,6 +2742,14 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     harvestReadyGpuTimestamps(vkSync(this), m_gpu_driven_renderer.get());
     pollViewportPresent();
     return;
+  }
+
+  if (authorship_pick && m_overlay_system && active_scene != nullptr) {
+    m_overlay_system->rebuildPickInstancesIfNeeded(*active_scene, *this);
+  }
+  if (m_mesh_draw_textures_dirty) {
+    refreshMeshDrawTextures();
+    m_mesh_draw_textures_dirty = false;
   }
 
   if (skip_camera_only_zero_copy) {

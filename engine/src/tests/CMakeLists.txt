@@ -444,6 +444,29 @@ target_precompile_headers(mesh_loader_test
 add_test(NAME mesh_loader_test
          COMMAND mesh_loader_test)
 
+add_executable(scene_render_sync_test
+    "scene_render_sync_test.cpp"
+)
+
+target_link_libraries(scene_render_sync_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(scene_render_sync_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_render_sync_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_render_sync_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME scene_render_sync_test
+         COMMAND scene_render_sync_test)
+
 add_executable(secondary_command_buffer_test
     "secondary_command_buffer_test.cpp"
 )

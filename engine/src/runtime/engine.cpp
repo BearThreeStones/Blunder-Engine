@@ -718,6 +718,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     phases.mark("sceneMs");
 
     // Rebuild world matrices after Behaviour TRS, then snapshot the draw list.
+    // Second SceneSystem::tick is required: the first tick is before physics +
+    // Behaviour, which may mark transforms dirty. This pass rebuilds those
+    // matrices so sync sees the post-TRS pose. MeshLoader::tick repeats; the
+    // world-matrix rebuild is the work that is not redundant.
     {
       CpuZoneScope scene_sync_zone(timing, "scene-sync");
       ZoneScopedN("scene-sync");

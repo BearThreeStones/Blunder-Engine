@@ -101,7 +101,6 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
 
 bool HybridGpuPickSystem::beginPickRequest(EditorCamera& camera, SceneInstance& scene,
                                            RenderSystem& render_system) {
-  (void)scene;
   if (!m_pick_overlay->resolvePickPixel(m_window_x, m_window_y, camera,
                                         m_pixel_x, m_pixel_y)) {
     return false;
@@ -111,6 +110,7 @@ bool HybridGpuPickSystem::beginPickRequest(EditorCamera& camera, SceneInstance& 
   if (overlay == nullptr) {
     return false;
   }
+  overlay->rebuildPickInstancesIfNeeded(scene, render_system);
 
   m_cached_draws = overlay->pickInstances().pickDraws();
   if (m_cached_draws.empty()) {

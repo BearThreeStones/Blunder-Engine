@@ -125,7 +125,8 @@ class RenderSystem final {
   void dropInFlightTextures();
   /// Scene drop: in-flight Mesh Loader completions must not bind dropped meshes.
   void dropInFlightMeshes();
-  void pumpMeshLoader(SceneInstance* scene_instance);
+  /// Poll Mesh Loader and bind streamed CPU meshes. True if a GpuMesh uploaded.
+  bool pumpMeshLoader(SceneInstance* scene_instance);
   GpuMesh* getOrUploadGpuMesh(const MeshAsset* mesh_asset);
   GpuMesh* getOrUploadGpuMeshByKey(const eastl::string& cache_key,
                                    const void* vertex_bytes,
@@ -169,9 +170,20 @@ class RenderSystem final {
   void clearTransparentMeshDraws();
   void clearGpuDrivenDraws();
   /// Poll TextureLoader before draw collection so resolveTexture sees residents.
-  void pumpTextureLoader();
+  /// True if a copy adopted a resident image since the last pump.
+  bool pumpTextureLoader();
   /// Re-bind draw texture pointers from materials after residency flips mid-frame.
   void refreshMeshDrawTextures();
+  bool canReuseMeshDrawList(const SceneInstance* scene, uint64_t scene_generation,
+                            bool gpu_meshes_uploaded, bool world_matrices_dirty,
+                            bool pose_overlay, bool placement_preview) const;
+  void recordMeshDrawListSync(SceneInstance* scene, uint64_t scene_generation,
+                              bool pose_overlay, bool placement_preview);
+  void invalidateMeshDrawListSync();
+  uint32_t meshDrawListRebuildCount() const {
+    return m_mesh_draw_list_rebuild_count;
+  }
+  void markMeshDrawTexturesDirty() { m_mesh_draw_textures_dirty = true; }
   VulkanTexture* getFallbackTexture() const { return m_fallback_texture; }
 
   EditorCamera* getEditorCamera() const { return m_editor_camera.get(); }
@@ -296,6 +308,13 @@ class RenderSystem final {
   bool m_force_viewport_render{true};
   SceneInstance* m_last_rendered_scene_instance{nullptr};
   bool m_defer_viewport_for_texture_residency{false};
+  bool m_mesh_draw_textures_dirty{false};
+  bool m_mesh_draw_list_synced{false};
+  SceneInstance* m_synced_scene_instance{nullptr};
+  uint64_t m_synced_scene_generation{0};
+  bool m_synced_had_pose_overlay{false};
+  bool m_synced_had_preview{false};
+  uint32_t m_mesh_draw_list_rebuild_count{0};
 
   struct ZeroCopyPresentSlot {
     uint32_t width{0};

@@ -507,6 +507,7 @@ void SceneInstance::clear() {
   m_world_bounds = AABB{};
   m_world_matrices_dirty = true;
   m_physics_dirty = true;
+  bumpSceneGeneration();
 }
 
 void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer) {
@@ -514,6 +515,7 @@ void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer)
     return;
   }
   m_mesh_renderers[id] = eastl::move(renderer);
+  bumpSceneGeneration();
 }
 
 void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
@@ -533,6 +535,7 @@ void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
       continue;
     }
     renderer.mesh = mesh;
+    bumpSceneGeneration();
     renderer.material = mesh->getMaterialAsset();
     if (renderer.material) {
       renderer.alpha_mode = renderer.material->getAlphaMode();
@@ -577,6 +580,7 @@ void SceneInstance::rebindMeshRendererMaterialsFromMeshes() {
     renderer.alpha_mode = mesh_material->getAlphaMode();
     renderer.alpha_cutoff = mesh_material->getAlphaCutoff();
     renderer.double_sided = mesh_material->isDoubleSided();
+    bumpSceneGeneration();
   }
 }
 
@@ -861,6 +865,10 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
   if (entity == nullptr) {
     return false;
   }
+  if (entity->getPosition() == position && entity->getRotation() == rotation &&
+      entity->getScale() == scale) {
+    return true;
+  }
   entity->setPosition(position);
   entity->setRotation(rotation);
   entity->setScale(scale);
@@ -906,7 +914,11 @@ void SceneInstance::setObjectActive(EntityId id, bool active) {
   if (entity == nullptr) {
     return;
   }
+  if (entity->isActive() == active) {
+    return;
+  }
   entity->setActive(active);
+  bumpSceneGeneration();
   if (Object* object = findBoundObject(id)) {
     object->setEnabled(active);
   }
@@ -1328,6 +1340,7 @@ void SceneInstance::rebuildWorldMatrices() {
   }
 
   m_world_matrices_dirty = false;
+  bumpSceneGeneration();
 }
 
 }  // namespace Blunder

@@ -347,6 +347,7 @@ EntityId OverlaySystem::pickAtWindowPosition(const float window_x,
                                              EditorCamera& camera,
                                              SceneInstance& scene,
                                              RenderSystem& render_system) {
+  rebuildPickInstancesIfNeeded(scene, render_system);
   return m_pick.pickAtWindowPosition(window_x, window_y, camera, scene,
                                      render_system);
 }
@@ -354,6 +355,7 @@ EntityId OverlaySystem::pickAtWindowPosition(const float window_x,
 eastl::vector<EntityId> OverlaySystem::pickAllAtWindowPosition(
     const float window_x, const float window_y, EditorCamera& camera,
     SceneInstance& scene, RenderSystem& render_system) {
+  rebuildPickInstancesIfNeeded(scene, render_system);
   return m_pick.pickAllAtWindowPosition(window_x, window_y, camera, scene,
                                         render_system);
 }

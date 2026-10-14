@@ -77,6 +77,9 @@ class SceneInstance final : public IEntityStore {
 
   void markTransformsDirty() override { m_world_matrices_dirty = true; }
   bool isWorldMatricesDirty() const { return m_world_matrices_dirty; }
+  /// Bumps when world matrices rebuild, mesh renderers change, or visibility
+  /// changes. Sync uses this after tick clears `m_world_matrices_dirty`.
+  uint64_t sceneGeneration() const { return m_scene_generation; }
   void markPhysicsDirty() { m_physics_dirty = true; }
   bool consumePhysicsDirty() {
     const bool dirty = m_physics_dirty;
@@ -249,6 +252,9 @@ class SceneInstance final : public IEntityStore {
   bool m_world_matrices_dirty{true};
   bool m_instantiate_completed{false};
   bool m_physics_dirty{true};
+  uint64_t m_scene_generation{0};
+
+  void bumpSceneGeneration() { ++m_scene_generation; }
 };
 
 /// Prefer Main camera; else first camera in ascending EntityId order (stable).

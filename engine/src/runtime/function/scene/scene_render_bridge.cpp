@@ -1,4 +1,5 @@
 #include "runtime/function/scene/scene_render_bridge.h"
+#include "runtime/function/editor/placement_preview_controller.h"
 #include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/project/play_pose_preview.h"
@@ -145,24 +146,15 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
   // Complete TextureLoader copies before resolveTexture snapshots draws.
   // Otherwise the same-frame pack keeps fallback pointers until the next sync.
   render_system->pumpTextureLoader();
-  render_system->pumpMeshLoader(scene_instance);
-
-  if (OverlaySystem* overlay = render_system->getOverlaySystem()) {
-    overlay->markPickInstancesDirty();
-  }
-
-  render_system->clearOpaqueMeshDraws();
-  render_system->clearTransparentMeshDraws();
-  render_system->clearGpuDrivenDraws();
+  const bool gpu_meshes_uploaded = render_system->pumpMeshLoader(scene_instance);
 
   if (scene_instance == nullptr) {
+    render_system->clearOpaqueMeshDraws();
+    render_system->clearTransparentMeshDraws();
+    render_system->clearGpuDrivenDraws();
+    render_system->invalidateMeshDrawListSync();
     return;
   }
-
-  VulkanTexture* fallback_texture = render_system->getFallbackTexture();
-  eastl::vector<MeshVertex> skinned_vertices_scratch;
-  eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
-  eastl::vector<glm::mat4> bone_palette_scratch;
 
   const PlayPoseOverlayMap* overlay = nullptr;
   if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
@@ -175,8 +167,32 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
       }
     }
   }
+  const bool pose_overlay = overlay != nullptr;
+  PlacementPreviewController* preview =
+      g_runtime_global_context.m_placement_preview.get();
+  const bool preview_visible = preview != nullptr && preview->isVisible();
 
-        scene_instance->forEachMeshRenderer(
+  if (render_system->canReuseMeshDrawList(
+          scene_instance, scene_instance->sceneGeneration(), gpu_meshes_uploaded,
+          scene_instance->isWorldMatricesDirty(), pose_overlay,
+          preview_visible)) {
+    return;
+  }
+
+  if (OverlaySystem* pick_overlay = render_system->getOverlaySystem()) {
+    pick_overlay->markPickInstancesDirty();
+  }
+
+  render_system->clearOpaqueMeshDraws();
+  render_system->clearTransparentMeshDraws();
+  render_system->clearGpuDrivenDraws();
+
+  VulkanTexture* fallback_texture = render_system->getFallbackTexture();
+  eastl::vector<MeshVertex> skinned_vertices_scratch;
+  eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
+  eastl::vector<glm::mat4> bone_palette_scratch;
+
+  scene_instance->forEachMeshRenderer(
       [&](EntityId entity_id, const MeshRendererComponent& renderer) {
         if (!scene_instance->isActiveInHierarchy(entity_id)) {
           return;
@@ -245,6 +261,10 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
         submitMeshDraw(render_system, gpu_mesh, draw_renderer, fallback_texture,
                        eastl::move(gpu_bone_palette), entity_id);
       });
+
+  render_system->recordMeshDrawListSync(scene_instance,
+                                        scene_instance->sceneGeneration(),
+                                        pose_overlay, preview_visible);
 }
 
 }  // namespace Blunder
