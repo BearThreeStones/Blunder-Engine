@@ -77,8 +77,10 @@ class SceneInstance final : public IEntityStore {
 
   void markTransformsDirty() override { m_world_matrices_dirty = true; }
   bool isWorldMatricesDirty() const { return m_world_matrices_dirty; }
-  /// Bumps when world matrices rebuild, mesh renderers change, or visibility
-  /// changes. Sync uses this after tick clears `m_world_matrices_dirty`.
+  /// Topology / mesh-world identity for draw-list reuse. Bumps when a mesh
+  /// renderer's world matrix actually changes, mesh renderers change, or
+  /// visibility changes. Camera-only TRS does not bump: Player follow-cam
+  /// would otherwise rebuild every se-world draw every tick.
   uint64_t sceneGeneration() const { return m_scene_generation; }
   void markPhysicsDirty() { m_physics_dirty = true; }
   bool consumePhysicsDirty() {

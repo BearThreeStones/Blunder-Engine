@@ -1101,6 +1101,46 @@ void RenderSystem::clearTransparentMeshDraws() {
 
 void RenderSystem::clearGpuDrivenDraws() { m_gpu_driven_draws.clear(); }
 
+void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
+                                      GpuMesh* gpu_mesh,
+                                      eastl::vector<glm::mat4> gpu_bone_palette) {
+  if (entity_id == k_invalid_entity_id) {
+    return;
+  }
+  for (OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    draw.model = model;
+    if (gpu_mesh != nullptr) {
+      draw.gpu_mesh = gpu_mesh;
+    }
+    draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
+    return;
+  }
+  for (OpaqueMeshDraw& draw : m_transparent_mesh_draws) {
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    draw.model = model;
+    if (gpu_mesh != nullptr) {
+      draw.gpu_mesh = gpu_mesh;
+    }
+    draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
+    return;
+  }
+  for (GpuDrivenDraw& draw : m_gpu_driven_draws) {
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    draw.model = model;
+    if (gpu_mesh != nullptr) {
+      draw.gpu_mesh = gpu_mesh;
+    }
+    return;
+  }
+}
+
 void RenderSystem::clearGpuMeshes() {
   for (auto& [key, mesh] : m_gpu_meshes) {
     if (mesh) {

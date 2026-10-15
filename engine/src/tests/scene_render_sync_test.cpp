@@ -85,6 +85,18 @@ int main() {
     expect_eq_u32("still scene skips draw-list rebuild",
                   render.meshDrawListRebuildCount(), first_rebuild);
 
+    const EntityId cam = scene.createEntity(
+        "Cam", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    const uint64_t gen_before_cam = scene.sceneGeneration();
+    scene.setTransform(cam, Vec3(4.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(1.0f));
+    scene.tick(0.0f);
+    expect_true("camera-only TRS does not bump mesh generation",
+                scene.sceneGeneration() == gen_before_cam);
+    syncSceneToRender(&render, &scene);
+    expect_eq_u32("camera-only TRS skips draw-list rebuild",
+                  render.meshDrawListRebuildCount(), first_rebuild);
+
     scene.setTransform(root, Vec3(2.0f, 0.0f, 0.0f), glm::identity<Quat>(),
                        Vec3(1.0f));
     expect_true("moved entity dirties matrices before tick",

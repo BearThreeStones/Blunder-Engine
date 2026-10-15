@@ -110,6 +110,91 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
       draw_renderer.double_sided, eastl::move(gpu_bone_palette), entity_id);
 }
 
+struct PreparedMeshGpu {
+  GpuMesh* gpu_mesh{nullptr};
+  eastl::vector<glm::mat4> gpu_bone_palette;
+};
+
+PreparedMeshGpu prepareMeshGpu(
+    RenderSystem* render_system, SceneInstance* scene_instance,
+    EntityId entity_id, const MeshRendererComponent& renderer,
+    eastl::vector<MeshVertex>& skinned_vertices_scratch,
+    eastl::vector<SkinnedMeshVertex>& gpu_skinned_vertices_scratch,
+    eastl::vector<glm::mat4>& bone_palette_scratch) {
+  PreparedMeshGpu prepared;
+  if (!renderer.mesh) {
+    return prepared;
+  }
+  const eastl::string cache_key = meshGpuCacheKey(*renderer.mesh);
+  if (renderer.mesh->isSkinned()) {
+    Skeleton* skeleton = scene_instance->findSkeletonForEntity(entity_id);
+    if (skeleton != nullptr) {
+      if (shouldUseGpuSkinning(*renderer.mesh)) {
+        const eastl::string skinned_key = cache_key + "#gpu_skinned";
+        prepared.gpu_mesh = render_system->findUploadedGpuMesh(skinned_key);
+        if (prepared.gpu_mesh == nullptr) {
+          packSkinnedMeshVertices(*renderer.mesh, gpu_skinned_vertices_scratch);
+          prepared.gpu_mesh = render_system->getOrUploadGpuMeshByKey(
+              skinned_key, gpu_skinned_vertices_scratch.data(),
+              gpu_skinned_vertices_scratch.size() * sizeof(SkinnedMeshVertex),
+              renderer.mesh->getIndices().data(),
+              renderer.mesh->getIndexCount());
+        }
+        buildGpuBonePalette(*skeleton, renderer.mesh->getSkinData(),
+                            bone_palette_scratch);
+        prepared.gpu_bone_palette = bone_palette_scratch;
+      } else {
+        if (!skeleton->hasValidPoseBuffers()) {
+          skeleton->rebuildPoseBuffers();
+        }
+        applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
+                         renderer.mesh->getVertices(),
+                         skinned_vertices_scratch);
+        prepared.gpu_mesh = render_system->updateOrUploadSkinnedGpuMesh(
+            cache_key, skinned_vertices_scratch.data(),
+            skinned_vertices_scratch.size() * sizeof(MeshVertex),
+            renderer.mesh->getIndices().data(),
+            renderer.mesh->getIndexCount());
+      }
+    }
+  }
+
+  if (prepared.gpu_mesh == nullptr) {
+    const eastl::string uploaded_key = meshGpuCacheKey(*renderer.mesh);
+    prepared.gpu_mesh = render_system->findUploadedGpuMesh(uploaded_key);
+    if (prepared.gpu_mesh == nullptr && renderer.pending_mesh_key.empty()) {
+      prepared.gpu_mesh = render_system->getOrUploadGpuMesh(renderer.mesh.get());
+    }
+  }
+  return prepared;
+}
+
+void patchSyncedSkinnedDraws(RenderSystem* render_system,
+                             SceneInstance* scene_instance,
+                             const PlayPoseOverlayMap* overlay) {
+  eastl::vector<MeshVertex> skinned_vertices_scratch;
+  eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
+  eastl::vector<glm::mat4> bone_palette_scratch;
+  scene_instance->forEachMeshRenderer(
+      [&](EntityId entity_id, const MeshRendererComponent& renderer) {
+        if (!scene_instance->isActiveInHierarchy(entity_id) || !renderer.mesh ||
+            !renderer.mesh->isSkinned()) {
+          return;
+        }
+        PreparedMeshGpu prepared = prepareMeshGpu(
+            render_system, scene_instance, entity_id, renderer,
+            skinned_vertices_scratch, gpu_skinned_vertices_scratch,
+            bone_palette_scratch);
+        if (prepared.gpu_mesh == nullptr) {
+          return;
+        }
+        const glm::mat4 model =
+            worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
+        render_system->updateMeshDrawPose(entity_id, model, prepared.gpu_mesh,
+                                          eastl::move(prepared.gpu_bone_palette));
+      });
+}
+
 }  // namespace
 
 void submitStandaloneMeshToRender(RenderSystem* render_system,
@@ -176,6 +261,7 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
           scene_instance, scene_instance->sceneGeneration(), gpu_meshes_uploaded,
           scene_instance->isWorldMatricesDirty(), pose_overlay,
           preview_visible)) {
+    patchSyncedSkinnedDraws(render_system, scene_instance, overlay);
     return;
   }
 
@@ -205,61 +291,17 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
         draw_renderer.world_matrix =
             worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
 
-        GpuMesh* gpu_mesh = nullptr;
-        eastl::vector<glm::mat4> gpu_bone_palette;
-        const eastl::string cache_key = meshGpuCacheKey(*renderer.mesh);
-
-        if (renderer.mesh->isSkinned()) {
-          Skeleton* skeleton = scene_instance->findSkeletonForEntity(entity_id);
-          if (skeleton != nullptr) {
-            if (shouldUseGpuSkinning(*renderer.mesh)) {
-              const eastl::string skinned_key = cache_key + "#gpu_skinned";
-              gpu_mesh = render_system->findUploadedGpuMesh(skinned_key);
-              if (gpu_mesh == nullptr) {
-                packSkinnedMeshVertices(*renderer.mesh,
-                                        gpu_skinned_vertices_scratch);
-                gpu_mesh = render_system->getOrUploadGpuMeshByKey(
-                    skinned_key, gpu_skinned_vertices_scratch.data(),
-                    gpu_skinned_vertices_scratch.size() *
-                        sizeof(SkinnedMeshVertex),
-                    renderer.mesh->getIndices().data(),
-                    renderer.mesh->getIndexCount());
-              }
-              buildGpuBonePalette(*skeleton, renderer.mesh->getSkinData(),
-                                  bone_palette_scratch);
-              gpu_bone_palette = bone_palette_scratch;
-            } else {
-              if (!skeleton->hasValidPoseBuffers()) {
-                skeleton->rebuildPoseBuffers();
-              }
-              applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
-                               renderer.mesh->getVertices(),
-                               skinned_vertices_scratch);
-              gpu_mesh = render_system->updateOrUploadSkinnedGpuMesh(
-                  cache_key, skinned_vertices_scratch.data(),
-                  skinned_vertices_scratch.size() * sizeof(MeshVertex),
-                  renderer.mesh->getIndices().data(),
-                  renderer.mesh->getIndexCount());
-            }
-          }
-        }
-
-        if (gpu_mesh == nullptr) {
-          const eastl::string uploaded_key = meshGpuCacheKey(*renderer.mesh);
-          gpu_mesh = render_system->findUploadedGpuMesh(uploaded_key);
-          // Streamed GUID meshes keep pending_mesh_key set and stay on the
-          // Mesh Loader per-tick budget. Direct CPU binds (importUnder /
-          // bindMeshAssetRenderer) leave it empty; upload here.
-          if (gpu_mesh == nullptr && renderer.pending_mesh_key.empty()) {
-            gpu_mesh = render_system->getOrUploadGpuMesh(renderer.mesh.get());
-          }
-        }
-        if (gpu_mesh == nullptr) {
+        PreparedMeshGpu prepared = prepareMeshGpu(
+            render_system, scene_instance, entity_id, renderer,
+            skinned_vertices_scratch, gpu_skinned_vertices_scratch,
+            bone_palette_scratch);
+        if (prepared.gpu_mesh == nullptr) {
           return;
         }
 
-        submitMeshDraw(render_system, gpu_mesh, draw_renderer, fallback_texture,
-                       eastl::move(gpu_bone_palette), entity_id);
+        submitMeshDraw(render_system, prepared.gpu_mesh, draw_renderer,
+                       fallback_texture, eastl::move(prepared.gpu_bone_palette),
+                       entity_id);
       });
 
   render_system->recordMeshDrawListSync(scene_instance,

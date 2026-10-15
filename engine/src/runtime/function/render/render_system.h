@@ -169,6 +169,10 @@ class RenderSystem final {
   void clearOpaqueMeshDraws();
   void clearTransparentMeshDraws();
   void clearGpuDrivenDraws();
+  /// Patch model / GPU skin palette on an already-synced draw. No texture walk.
+  void updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
+                          GpuMesh* gpu_mesh,
+                          eastl::vector<glm::mat4> gpu_bone_palette);
   /// Poll TextureLoader before draw collection so resolveTexture sees residents.
   /// True if a copy adopted a resident image since the last pump.
   bool pumpTextureLoader();
