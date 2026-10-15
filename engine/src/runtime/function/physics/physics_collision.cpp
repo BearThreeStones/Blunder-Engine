@@ -1,5 +1,7 @@
 #include "function/physics/physics_collision.h"
 
+#include "function/physics/physics_shapecast_trace.h"
+
 #include <vector>
 
 namespace Blunder {
@@ -459,6 +461,7 @@ ContactManifold collideAgainstMesh(const ColliderWorldShape& other, const Collid
   if (mesh.triangles == nullptr || mesh.triangle_count == 0) {
     return best;
   }
+  ShapecastTrace::recordCollideMesh(mesh.triangle_count);
   for (uint32_t i = 0; i < mesh.triangle_count; ++i) {
     const PhysicsTriangle tri = triangleInWorld(mesh.pose, mesh.triangles[i]);
     ContactManifold hit{};
@@ -776,6 +779,7 @@ bool raycastShape(const ColliderWorldShape& shape, FixedVec3 origin, FixedVec3 d
     getCapsuleSegment(shape, seg_a, seg_b);
     hit = rayCapsule(origin, dir, max_distance, seg_a, seg_b, shape.capsule_radius, best_t, best_n);
   } else if (shape.shape == ColliderShape::TriangleMesh && shape.triangles != nullptr) {
+    ShapecastTrace::recordRaycastShapeMesh(shape.triangle_count);
     for (uint32_t i = 0; i < shape.triangle_count; ++i) {
       Fixed t = Fixed::zero();
       FixedVec3 n{};
@@ -805,6 +809,7 @@ bool raycastInflatedTriangleMesh(const ColliderWorldShape& shape, FixedVec3 orig
       shape.triangle_count == 0) {
     return false;
   }
+  ShapecastTrace::recordInflatedMesh(shape.triangle_count);
   if (radius.raw() <= 0) {
     return raycastShape(shape, origin, direction, max_distance, out_t, out_point, out_normal);
   }

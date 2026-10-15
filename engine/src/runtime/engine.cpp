@@ -38,6 +38,7 @@
 #include "runtime/core/reflection/lifecycle.h"
 #include "runtime/function/script/animation_frame.h"
 #include "runtime/function/physics/physics_manager.h"
+#include "runtime/function/physics/physics_shapecast_trace.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
 
@@ -699,6 +700,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         float dt;
         bool paused;
       } tick_args{delta_time, g_runtime_global_context.isPlayPaused()};
+      ShapecastTrace::beginBehaviourTick();
       ObjectDB::forEach(
           [](Object* object, void* user) {
             const auto* args = static_cast<const TickArgs*>(user);
@@ -714,6 +716,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
             tickObjectAnimationPlayFrame(object, args->dt, args->paused);
           },
           &tick_args);
+      ShapecastTrace::emitBehaviourTick();
     }
     phases.mark("sceneMs");
 

@@ -1,5 +1,7 @@
 #include "function/physics/physics_character.h"
 
+#include "function/physics/physics_shapecast_trace.h"
+
 namespace Blunder {
 namespace {
 
@@ -38,6 +40,7 @@ PhysicsCharacterResult moveAndSlide(const PhysicsWorld& world, const PhysicsChar
   const Fixed remaining_len_sq_start = dot(remaining, remaining);
   if (remaining_len_sq_start.raw() == 0) {
     remaining = FixedVec3{};
+    ShapecastTrace::recordIdleMove();
   }
 
   for (int iter = 0; iter < 4; ++iter) {
@@ -48,6 +51,7 @@ PhysicsCharacterResult moveAndSlide(const PhysicsWorld& world, const PhysicsChar
     const Fixed length = sqrt(len_sq);
     const FixedVec3 dir = remaining / length;
     PhysicsQueryHit hit{};
+    ShapecastTrace::setKind(ShapecastTrace::Kind::Move);
     const bool blocked = shapecastCharacter(world, move, result.pose, dir, length, hit);
     if (!blocked) {
       result.pose.position = result.pose.position + remaining;
@@ -75,6 +79,7 @@ PhysicsCharacterResult moveAndSlide(const PhysicsWorld& world, const PhysicsChar
   if (move.snap_length.raw() > 0) {
     PhysicsQueryHit floor{};
     const FixedVec3 down(Fixed::zero(), Fixed::zero(), Fixed::from_int(-1));
+    ShapecastTrace::setKind(ShapecastTrace::Kind::Snap);
     if (shapecastCharacter(world, move, result.pose, down, move.snap_length, floor)) {
       const Fixed up_dot = dot(floor.normal, worldUp());
       if (up_dot.raw() >= walkableDot().raw()) {

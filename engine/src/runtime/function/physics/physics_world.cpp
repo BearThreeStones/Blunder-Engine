@@ -1,8 +1,10 @@
 #include "function/physics/physics_world.h"
 
 #include "function/physics/physics_collision.h"
+#include "function/physics/physics_shapecast_trace.h"
 
 #include <cassert>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -737,11 +739,31 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
                              FixedVec3 direction, Fixed max_distance, uint32_t mask, bool collide_with_areas,
                              PhysicsQueryHit& out_hit) const {
   out_hit = {};
+  ShapecastTrace::ShapecastScope shapecast_scope;
+  const auto shapecast_t0 = std::chrono::steady_clock::now();
+  auto finish_cast = [&](bool hit, int colliders, int trimesh, int collider_tris,
+                         int inflated_calls, int collide_fallback, int max_mesh_tris) {
+    const double ms = std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - shapecast_t0)
+                          .count();
+    int shape = 0;
+    if (sweep_shape == PhysicsSweepShape::Sphere) {
+      shape = 1;
+    } else if (sweep_shape == PhysicsSweepShape::Capsule) {
+      shape = 2;
+    } else if (sweep_shape == PhysicsSweepShape::Box) {
+      shape = 3;
+    }
+    ShapecastTrace::recordCast(shape, hit, ms, colliders, trimesh, collider_tris,
+                               inflated_calls, collide_fallback, max_mesh_tris);
+  };
   if (sweep_shape == PhysicsSweepShape::TriangleMesh || sweep_shape == PhysicsSweepShape::Ray) {
+    finish_cast(false, 0, 0, 0, 0, 0, 0);
     return false;
   }
   const Fixed dir_len_sq = dot(direction, direction);
   if (dir_len_sq.raw() == 0 || max_distance.raw() <= 0) {
+    finish_cast(false, 0, 0, 0, 0, 0, 0);
     return false;
   }
   const FixedVec3 dir = direction / sqrt(dir_len_sq);
@@ -761,6 +783,12 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
   }
 
   PhysicsQueryHit best{};
+  int colliders_tested = 0;
+  int trimesh_tested = 0;
+  int collider_tris = 0;
+  int inflated_calls = 0;
+  int collide_fallback = 0;
+  int max_mesh_tris = 0;
   for (uint32_t i = 0; i < m_impl->colliders.size(); ++i) {
     const ColliderState& collider = m_impl->colliders[i];
     if (!queryCandidate(collider, mask, collide_with_areas)) {
@@ -770,7 +798,16 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
     if (body == nullptr) {
       continue;
     }
+    ++colliders_tested;
     const ColliderWorldShape world_shape = buildWorldShape(*body, collider);
+    if (world_shape.shape == ColliderShape::TriangleMesh) {
+      ++trimesh_tested;
+      const int mesh_tris = static_cast<int>(world_shape.triangle_count);
+      collider_tris += mesh_tris;
+      if (mesh_tris > max_mesh_tris) {
+        max_mesh_tris = mesh_tris;
+      }
+    }
 
     Fixed t = Fixed::zero();
     FixedVec3 point{};
@@ -787,11 +824,13 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
       FixedVec3 normal_a{};
       const bool hit_a = raycastInflatedTriangleMesh(
           world_shape, seg_a, dir, max_distance, capsule_radius, t_a, point_a, normal_a);
+      ++inflated_calls;
       Fixed t_b = Fixed::zero();
       FixedVec3 point_b{};
       FixedVec3 normal_b{};
       const bool hit_b = raycastInflatedTriangleMesh(
           world_shape, seg_b, dir, max_distance, capsule_radius, t_b, point_b, normal_b);
+      ++inflated_calls;
       if (hit_a && (!hit_b || t_a.raw() <= t_b.raw())) {
         hit = true;
         t = t_a;
@@ -807,6 +846,7 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
                world_shape.shape == ColliderShape::TriangleMesh) {
       hit = raycastInflatedTriangleMesh(world_shape, pose.position, dir, max_distance,
                                         sphere_radius, t, point, normal);
+      ++inflated_calls;
     } else {
       Fixed inflated = sphere_radius;
       if (sweep_shape == PhysicsSweepShape::Box) {
@@ -857,6 +897,7 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
       ColliderWorldShape moved = query;
       moved.pose.position = pose.position + dir * max_distance;
       const ContactManifold manifold = collide(moved, world_shape);
+      ++collide_fallback;
       if (manifold.valid) {
         t = max_distance;
         point = manifold.point_on_a;
@@ -872,6 +913,8 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
     }
   }
   out_hit = best;
+  finish_cast(out_hit.hit, colliders_tested, trimesh_tested, collider_tris, inflated_calls,
+              collide_fallback, max_mesh_tris);
   return out_hit.hit;
 }
 
