@@ -677,6 +677,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         }
       }
     }
+    phases.mark("sceneTickMs");
 
     if (g_runtime_global_context.m_physics_manager &&
         g_runtime_global_context.m_scene_system) {
@@ -690,6 +691,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       g_runtime_global_context.m_physics_manager->tick(
           delta_time, play_host, g_runtime_global_context.isPlayPaused());
     }
+    phases.mark("physicsMs");
 
     // Drive Behaviour Ready/Tick when CoreCLR ScriptHost is running.
     // Ready is once-per-peer (BehaviourSlot::ready_invoked). Pause skips Tick.
@@ -715,7 +717,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           },
           &tick_args);
     }
-    phases.mark("sceneMs");
+    phases.mark("behaviourMs");
 
     // Rebuild world matrices after Behaviour TRS, then snapshot the draw list.
     // Second SceneSystem::tick is required: the first tick is before physics +
