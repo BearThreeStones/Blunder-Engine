@@ -298,6 +298,7 @@ bool PhysicsManager::moveAndSlide(SceneInstance& scene, EntityId entity_id,
   move.snap_length = fixedFromFloat(controller->snap_length);
   move.skin = fixedFromFloat(controller->skin);
   move.mask = controller->mask;
+  move.was_on_floor = controller->on_floor;
   const PhysicsCharacterResult result = Blunder::moveAndSlide(*world, move);
   controller->on_floor = result.on_floor;
   controller->on_wall = result.on_wall;

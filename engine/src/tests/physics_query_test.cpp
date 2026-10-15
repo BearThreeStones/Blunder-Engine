@@ -2,6 +2,7 @@
 #include "function/physics/physics_world.h"
 
 #include <cassert>
+#include <vector>
 
 namespace {
 
@@ -366,6 +367,153 @@ void grazing_ray_over_trimesh_floor_misses_without_trap() {
   world->destroy();
 }
 
+std::vector<PhysicsTriangle> floorPlusFarCloud() {
+  std::vector<PhysicsTriangle> tris;
+  tris.push_back(unitFloor());
+  for (int i = 0; i < 256; ++i) {
+    const Fixed x = Fixed::from_int(80 + i);
+    PhysicsTriangle tri{};
+    tri.v0 = FixedVec3(x, Fixed::from_int(-1), Fixed::from_int(40));
+    tri.v1 = FixedVec3(x + Fixed::from_int(1), Fixed::from_int(-1), Fixed::from_int(40));
+    tri.v2 = FixedVec3(x, Fixed::from_int(1), Fixed::from_int(40));
+    tris.push_back(tri);
+  }
+  return tris;
+}
+
+void shapecast_hits_floor_among_far_triangles() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  const std::vector<PhysicsTriangle> tris = floorPlusFarCloud();
+  const RigidBodyHandle body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  world->attachTriangleMeshCollider(body, tris.data(), static_cast<uint32_t>(tris.size()));
+
+  Blunder::PhysicsTransform pose{};
+  pose.position.z = Fixed::from_int(2);
+  PhysicsQueryHit hit{};
+  const bool ok = world->shapecast(
+      PhysicsSweepShape::Sphere, pose, FixedVec3{}, Fixed::from_int(1) / Fixed::from_int(2),
+      Fixed::zero(), Fixed::zero(), FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(-1)),
+      Fixed::from_int(4), Blunder::kDefaultColliderMask, false, hit);
+  assert(ok);
+  assert(hit.hit);
+  const Fixed expected = Fixed::from_int(2) - Fixed::from_int(1) / Fixed::from_int(2);
+  const Fixed slop = Fixed::from_int(1) / Fixed::from_int(5);
+  assert(hit.distance.raw() > (expected - slop).raw());
+  assert(hit.distance.raw() < (expected + slop).raw());
+  world->destroy();
+}
+
+void shapecast_skips_far_static_mesh() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  const PhysicsTriangle floor = unitFloor();
+  const RigidBodyHandle floor_body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  world->attachTriangleMeshCollider(floor_body, &floor, 1);
+
+  const std::vector<PhysicsTriangle> far = floorPlusFarCloud();
+  Blunder::PhysicsTransform far_pose{};
+  far_pose.position.x = Fixed::from_int(200);
+  const RigidBodyHandle far_body =
+      world->createRigidBody(MotionType::Static, far_pose, Fixed::zero());
+  world->attachTriangleMeshCollider(far_body, far.data(), static_cast<uint32_t>(far.size()));
+
+  Blunder::PhysicsTransform pose{};
+  pose.position.z = Fixed::from_int(2);
+  PhysicsQueryHit hit{};
+  const bool ok = world->shapecast(
+      PhysicsSweepShape::Capsule, pose, FixedVec3{}, Fixed::zero(),
+      Fixed::from_int(1) / Fixed::from_int(2), Fixed::from_int(1),
+      FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(-1)), Fixed::from_int(6),
+      Blunder::kDefaultColliderMask, false, hit);
+  assert(ok);
+  assert(hit.body == floor_body);
+  world->destroy();
+}
+
+void idle_on_floor_keeps_floor_without_snap_cast() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  Blunder::PhysicsCharacterMove move{};
+  move.shape = PhysicsSweepShape::Sphere;
+  move.pose.position.z = Fixed::from_int(1);
+  move.radius = Fixed::from_int(1) / Fixed::from_int(2);
+  move.snap_length = Fixed::from_int(1) / Fixed::from_int(5);
+  move.was_on_floor = true;
+  const Blunder::PhysicsCharacterResult result = Blunder::moveAndSlide(*world, move);
+  assert(result.on_floor);
+  assert(result.pose.position.z.raw() == move.pose.position.z.raw());
+  world->destroy();
+}
+
+void idle_in_air_still_snaps() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  const PhysicsTriangle floor = unitFloor();
+  const RigidBodyHandle body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  world->attachTriangleMeshCollider(body, &floor, 1);
+
+  Blunder::PhysicsCharacterMove move{};
+  move.shape = PhysicsSweepShape::Sphere;
+  move.pose.position.z = Fixed::from_int(1) / Fixed::from_int(2) +
+                         Fixed::from_int(1) / Fixed::from_int(10);
+  move.radius = Fixed::from_int(1) / Fixed::from_int(2);
+  move.snap_length = Fixed::from_int(1) / Fixed::from_int(5);
+  move.skin = Fixed::zero();
+  move.was_on_floor = false;
+  const Blunder::PhysicsCharacterResult result = Blunder::moveAndSlide(*world, move);
+  assert(result.on_floor);
+  const Fixed slop = Fixed::from_int(1) / Fixed::from_int(10);
+  assert(result.pose.position.z.raw() > (move.radius - slop).raw());
+  assert(result.pose.position.z.raw() < (move.radius + slop).raw());
+  world->destroy();
+}
+
+void falling_nonzero_move_still_snaps() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  const PhysicsTriangle floor = unitFloor();
+  const RigidBodyHandle body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  world->attachTriangleMeshCollider(body, &floor, 1);
+
+  Blunder::PhysicsCharacterMove move{};
+  move.shape = PhysicsSweepShape::Sphere;
+  move.pose.position.z = Fixed::from_int(3);
+  move.displacement = FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(-8));
+  move.radius = Fixed::from_int(1) / Fixed::from_int(2);
+  move.snap_length = Fixed::from_int(1) / Fixed::from_int(5);
+  move.skin = Fixed::zero();
+  move.was_on_floor = true;
+  const Blunder::PhysicsCharacterResult result = Blunder::moveAndSlide(*world, move);
+  assert(result.on_floor);
+  const Fixed slop = Fixed::from_int(1) / Fixed::from_int(5);
+  assert(result.pose.position.z.raw() > (move.radius - slop).raw());
+  assert(result.pose.position.z.raw() < (move.radius + slop).raw());
+  world->destroy();
+}
+
+void walk_on_floor_still_snaps() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  const PhysicsTriangle floor = thinFloorPlate();
+  const RigidBodyHandle body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  world->attachTriangleMeshCollider(body, &floor, 1);
+
+  Blunder::PhysicsCharacterMove move{};
+  move.shape = PhysicsSweepShape::Sphere;
+  move.radius = Fixed::from_int(7) / Fixed::from_int(10);
+  move.pose.position = FixedVec3(Fixed::zero(), Fixed::zero(),
+                                 move.radius + Fixed::from_int(1) / Fixed::from_int(10));
+  move.displacement =
+      FixedVec3(Fixed::from_int(1) / Fixed::from_int(10), Fixed::zero(), Fixed::zero());
+  move.snap_length = Fixed::from_int(1) / Fixed::from_int(5);
+  move.skin = Fixed::from_int(1) / Fixed::from_int(25);
+  move.was_on_floor = true;
+  const Blunder::PhysicsCharacterResult result = Blunder::moveAndSlide(*world, move);
+  assert(result.on_floor);
+  assert(result.pose.position.x.raw() > 0);
+  world->destroy();
+}
+
 void move_and_slide_sphere_walks_across_thin_trimesh_plate() {
   PhysicsWorld* world = PhysicsWorld::create();
   const PhysicsTriangle floor = thinFloorPlate();
@@ -409,5 +557,11 @@ int main() {
   move_and_slide_sphere_mild_slope();
   grazing_ray_over_trimesh_floor_misses_without_trap();
   move_and_slide_sphere_walks_across_thin_trimesh_plate();
+  shapecast_hits_floor_among_far_triangles();
+  shapecast_skips_far_static_mesh();
+  idle_on_floor_keeps_floor_without_snap_cast();
+  idle_in_air_still_snaps();
+  falling_nonzero_move_still_snaps();
+  walk_on_floor_still_snaps();
   return 0;
 }
