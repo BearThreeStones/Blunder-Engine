@@ -507,6 +507,8 @@ void SceneInstance::clear() {
   m_world_bounds = AABB{};
   m_world_matrices_dirty = true;
   m_physics_dirty = true;
+  m_changed_mesh_world_ids.clear();
+  bumpSceneGeneration();
 }
 
 void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer) {
@@ -514,6 +516,7 @@ void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer)
     return;
   }
   m_mesh_renderers[id] = eastl::move(renderer);
+  bumpSceneGeneration();
 }
 
 void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
@@ -533,6 +536,7 @@ void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
       continue;
     }
     renderer.mesh = mesh;
+    bumpSceneGeneration();
     renderer.material = mesh->getMaterialAsset();
     if (renderer.material) {
       renderer.alpha_mode = renderer.material->getAlphaMode();
@@ -577,6 +581,7 @@ void SceneInstance::rebindMeshRendererMaterialsFromMeshes() {
     renderer.alpha_mode = mesh_material->getAlphaMode();
     renderer.alpha_cutoff = mesh_material->getAlphaCutoff();
     renderer.double_sided = mesh_material->isDoubleSided();
+    bumpSceneGeneration();
   }
 }
 
@@ -861,6 +866,10 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
   if (entity == nullptr) {
     return false;
   }
+  if (entity->getPosition() == position && entity->getRotation() == rotation &&
+      entity->getScale() == scale) {
+    return true;
+  }
   entity->setPosition(position);
   entity->setRotation(rotation);
   entity->setScale(scale);
@@ -906,7 +915,11 @@ void SceneInstance::setObjectActive(EntityId id, bool active) {
   if (entity == nullptr) {
     return;
   }
+  if (entity->isActive() == active) {
+    return;
+  }
   entity->setActive(active);
+  bumpSceneGeneration();
   if (Object* object = findBoundObject(id)) {
     object->setEnabled(active);
   }
@@ -1281,8 +1294,35 @@ bool SceneInstance::validateParentChains() const {
   return true;
 }
 
+eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
+  eastl::vector<EntityId> changed;
+  changed.swap(m_changed_mesh_world_ids);
+  return changed;
+}
+
 void SceneInstance::rebuildWorldMatrices() {
   const Mat4 scene_to_world = getSceneToWorldMatrix();
+  auto note_mesh_world = [this](size_t index, const Mat4& previous,
+                                const Mat4& next) {
+    const float* previous_cells = &previous[0][0];
+    const float* next_cells = &next[0][0];
+    bool same = true;
+    for (int cell = 0; cell < 16; ++cell) {
+      if (previous_cells[cell] != next_cells[cell]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      return;
+    }
+    const EntityId id = indexToId(index);
+    if (m_mesh_renderers.find(id) == m_mesh_renderers.end() ||
+        isOmittedFromDocument(id)) {
+      return;
+    }
+    m_changed_mesh_world_ids.push_back(id);
+  };
 
   eastl::vector<bool> resolved(m_entities.size(), false);
   bool progress = true;
@@ -1294,8 +1334,10 @@ void SceneInstance::rebuildWorldMatrices() {
       }
 
       const Entity& entity = m_entities[i];
+      const Mat4 previous = m_world_matrices[i];
       if (!entity.isEnabled()) {
         m_world_matrices[i] = scene_to_world;
+        note_mesh_world(i, previous, m_world_matrices[i]);
         resolved[i] = true;
         progress = true;
         continue;
@@ -1314,6 +1356,7 @@ void SceneInstance::rebuildWorldMatrices() {
         m_world_matrices[i] = scene_to_world * local_to_scene;
       }
 
+      note_mesh_world(i, previous, m_world_matrices[i]);
       resolved[i] = true;
       progress = true;
     }
@@ -1323,7 +1366,9 @@ void SceneInstance::rebuildWorldMatrices() {
     if (!resolved[i]) {
       LOG_WARN("[SceneInstance] unresolved transform for entity '{}' in '{}'",
                m_entities[i].getName().c_str(), m_source_path.c_str());
+      const Mat4 previous = m_world_matrices[i];
       m_world_matrices[i] = scene_to_world * m_entities[i].getLocalMatrix();
+      note_mesh_world(i, previous, m_world_matrices[i]);
     }
   }
 

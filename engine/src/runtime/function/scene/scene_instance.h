@@ -77,6 +77,14 @@ class SceneInstance final : public IEntityStore {
 
   void markTransformsDirty() override { m_world_matrices_dirty = true; }
   bool isWorldMatricesDirty() const { return m_world_matrices_dirty; }
+  /// Topology / mesh-bind identity for draw-list reuse. Bumps when mesh
+  /// renderers, streamed binds, or visibility change. Camera TRS and mesh
+  /// pose changes do not bump: Player follow-cam / idle CCT would otherwise
+  /// rebuild every se-world draw every tick. Pose patches use
+  /// consumeChangedMeshWorldIds().
+  uint64_t sceneGeneration() const { return m_scene_generation; }
+  /// Mesh renderer entities whose world matrix changed on the last rebuild.
+  eastl::vector<EntityId> consumeChangedMeshWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
   bool consumePhysicsDirty() {
     const bool dirty = m_physics_dirty;
@@ -249,6 +257,10 @@ class SceneInstance final : public IEntityStore {
   bool m_world_matrices_dirty{true};
   bool m_instantiate_completed{false};
   bool m_physics_dirty{true};
+  uint64_t m_scene_generation{0};
+  eastl::vector<EntityId> m_changed_mesh_world_ids;
+
+  void bumpSceneGeneration() { ++m_scene_generation; }
 };
 
 /// Prefer Main camera; else first camera in ascending EntityId order (stable).
