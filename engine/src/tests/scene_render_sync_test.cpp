@@ -99,16 +99,14 @@ int main() {
 
     scene.setTransform(root, Vec3(2.0f, 0.0f, 0.0f), glm::identity<Quat>(),
                        Vec3(1.0f));
-    expect_true("moved entity dirties matrices before tick",
-                scene.isWorldMatricesDirty() ||
-                    scene.sceneGeneration() != still_generation);
     scene.tick(0.0f);
-    expect_true("tick after move cleared dirty", !scene.isWorldMatricesDirty());
-    expect_true("move bumped scene generation",
-                scene.sceneGeneration() != still_generation);
+    expect_true("tick after move left matrices clean",
+                !scene.isWorldMatricesDirty());
+    expect_eq_u64("mesh pose change does not bump generation",
+                  scene.sceneGeneration(), still_generation);
     syncSceneToRender(&render, &scene);
-    expect_true("moved entity rebuilds draw list",
-                render.meshDrawListRebuildCount() > first_rebuild);
+    expect_eq_u32("moved mesh patches draw pose without rebuild",
+                  render.meshDrawListRebuildCount(), first_rebuild);
     const uint32_t after_move = render.meshDrawListRebuildCount();
 
     const EntityId extra = scene.createEntity(

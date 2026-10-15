@@ -169,30 +169,54 @@ PreparedMeshGpu prepareMeshGpu(
   return prepared;
 }
 
+void patchOneDrawPose(RenderSystem* render_system, SceneInstance* scene_instance,
+                      EntityId entity_id, const MeshRendererComponent& renderer,
+                      const PlayPoseOverlayMap* overlay,
+                      eastl::vector<MeshVertex>& skinned_vertices_scratch,
+                      eastl::vector<SkinnedMeshVertex>& gpu_skinned_vertices_scratch,
+                      eastl::vector<glm::mat4>& bone_palette_scratch) {
+  if (!scene_instance->isActiveInHierarchy(entity_id) || !renderer.mesh) {
+    return;
+  }
+  PreparedMeshGpu prepared = prepareMeshGpu(
+      render_system, scene_instance, entity_id, renderer,
+      skinned_vertices_scratch, gpu_skinned_vertices_scratch,
+      bone_palette_scratch);
+  if (prepared.gpu_mesh == nullptr) {
+    return;
+  }
+  const glm::mat4 model =
+      worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
+  render_system->updateMeshDrawPose(entity_id, model, prepared.gpu_mesh,
+                                    eastl::move(prepared.gpu_bone_palette));
+}
+
 void patchSyncedSkinnedDraws(RenderSystem* render_system,
                              SceneInstance* scene_instance,
-                             const PlayPoseOverlayMap* overlay) {
+                             const PlayPoseOverlayMap* overlay,
+                             const eastl::vector<EntityId>& extra_mesh_ids) {
   eastl::vector<MeshVertex> skinned_vertices_scratch;
   eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
   eastl::vector<glm::mat4> bone_palette_scratch;
   scene_instance->forEachMeshRenderer(
       [&](EntityId entity_id, const MeshRendererComponent& renderer) {
-        if (!scene_instance->isActiveInHierarchy(entity_id) || !renderer.mesh ||
-            !renderer.mesh->isSkinned()) {
+        if (!renderer.mesh || !renderer.mesh->isSkinned()) {
           return;
         }
-        PreparedMeshGpu prepared = prepareMeshGpu(
-            render_system, scene_instance, entity_id, renderer,
-            skinned_vertices_scratch, gpu_skinned_vertices_scratch,
-            bone_palette_scratch);
-        if (prepared.gpu_mesh == nullptr) {
-          return;
-        }
-        const glm::mat4 model =
-            worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
-        render_system->updateMeshDrawPose(entity_id, model, prepared.gpu_mesh,
-                                          eastl::move(prepared.gpu_bone_palette));
+        patchOneDrawPose(render_system, scene_instance, entity_id, renderer,
+                         overlay, skinned_vertices_scratch,
+                         gpu_skinned_vertices_scratch, bone_palette_scratch);
       });
+  for (EntityId entity_id : extra_mesh_ids) {
+    const MeshRendererComponent* renderer =
+        scene_instance->getMeshRenderer(entity_id);
+    if (renderer == nullptr || !renderer->mesh || renderer->mesh->isSkinned()) {
+      continue;
+    }
+    patchOneDrawPose(render_system, scene_instance, entity_id, *renderer,
+                     overlay, skinned_vertices_scratch,
+                     gpu_skinned_vertices_scratch, bone_palette_scratch);
+  }
 }
 
 }  // namespace
@@ -257,11 +281,16 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
       g_runtime_global_context.m_placement_preview.get();
   const bool preview_visible = preview != nullptr && preview->isVisible();
 
+  eastl::vector<EntityId> changed_mesh_ids =
+      scene_instance->consumeChangedMeshWorldIds();
+  constexpr size_t k_pose_patch_limit = 64;
   if (render_system->canReuseMeshDrawList(
           scene_instance, scene_instance->sceneGeneration(), gpu_meshes_uploaded,
           scene_instance->isWorldMatricesDirty(), pose_overlay,
-          preview_visible)) {
-    patchSyncedSkinnedDraws(render_system, scene_instance, overlay);
+          preview_visible) &&
+      changed_mesh_ids.size() <= k_pose_patch_limit) {
+    patchSyncedSkinnedDraws(render_system, scene_instance, overlay,
+                            changed_mesh_ids);
     return;
   }
 

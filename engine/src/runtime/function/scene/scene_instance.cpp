@@ -507,6 +507,7 @@ void SceneInstance::clear() {
   m_world_bounds = AABB{};
   m_world_matrices_dirty = true;
   m_physics_dirty = true;
+  m_changed_mesh_world_ids.clear();
   bumpSceneGeneration();
 }
 
@@ -1293,15 +1294,16 @@ bool SceneInstance::validateParentChains() const {
   return true;
 }
 
+eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
+  eastl::vector<EntityId> changed;
+  changed.swap(m_changed_mesh_world_ids);
+  return changed;
+}
+
 void SceneInstance::rebuildWorldMatrices() {
   const Mat4 scene_to_world = getSceneToWorldMatrix();
-  bool mesh_world_changed = false;
-  auto note_mesh_world = [this, &mesh_world_changed](size_t index,
-                                                     const Mat4& previous,
-                                                     const Mat4& next) {
-    if (mesh_world_changed) {
-      return;
-    }
+  auto note_mesh_world = [this](size_t index, const Mat4& previous,
+                                const Mat4& next) {
     const float* previous_cells = &previous[0][0];
     const float* next_cells = &next[0][0];
     bool same = true;
@@ -1319,7 +1321,7 @@ void SceneInstance::rebuildWorldMatrices() {
         isOmittedFromDocument(id)) {
       return;
     }
-    mesh_world_changed = true;
+    m_changed_mesh_world_ids.push_back(id);
   };
 
   eastl::vector<bool> resolved(m_entities.size(), false);
@@ -1371,9 +1373,6 @@ void SceneInstance::rebuildWorldMatrices() {
   }
 
   m_world_matrices_dirty = false;
-  if (mesh_world_changed) {
-    bumpSceneGeneration();
-  }
 }
 
 }  // namespace Blunder
