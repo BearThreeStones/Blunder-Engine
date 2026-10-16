@@ -404,6 +404,32 @@ void shapecast_hits_floor_among_far_triangles() {
   world->destroy();
 }
 
+void capsule_cast_shaft_hits_waist_ledge() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  PhysicsTriangle ledge{};
+  ledge.v0 = FixedVec3(Fixed::from_int(2), Fixed::from_int(-1), Fixed::zero());
+  ledge.v1 = FixedVec3(Fixed::from_int(4), Fixed::from_int(-1), Fixed::zero());
+  ledge.v2 = FixedVec3(Fixed::from_int(3), Fixed::from_int(1), Fixed::zero());
+  const RigidBodyHandle body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  world->attachTriangleMeshCollider(body, &ledge, 1);
+
+  Blunder::PhysicsTransform pose{};
+  PhysicsQueryHit hit{};
+  const bool ok = world->shapecast(
+      PhysicsSweepShape::Capsule, pose, FixedVec3{}, Fixed::zero(),
+      Fixed::from_int(1) / Fixed::from_int(2), Fixed::from_int(1),
+      FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::zero()), Fixed::from_int(10),
+      Blunder::kDefaultColliderMask, false, hit);
+  assert(ok);
+  assert(hit.hit);
+  const Fixed expected = Fixed::from_int(3) / Fixed::from_int(2);
+  const Fixed slop = Fixed::from_int(1) / Fixed::from_int(2);
+  assert(hit.distance.raw() > (expected - slop).raw());
+  assert(hit.distance.raw() < (expected + slop).raw());
+  world->destroy();
+}
+
 void shapecast_skips_far_static_mesh() {
   PhysicsWorld* world = PhysicsWorld::create();
   const PhysicsTriangle floor = unitFloor();
@@ -558,6 +584,7 @@ int main() {
   grazing_ray_over_trimesh_floor_misses_without_trap();
   move_and_slide_sphere_walks_across_thin_trimesh_plate();
   shapecast_hits_floor_among_far_triangles();
+  capsule_cast_shaft_hits_waist_ledge();
   shapecast_skips_far_static_mesh();
   idle_on_floor_keeps_floor_without_snap_cast();
   idle_in_air_still_snaps();
