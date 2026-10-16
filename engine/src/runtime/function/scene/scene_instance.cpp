@@ -24,6 +24,9 @@
 #include "runtime/resource/asset/material_asset.h"
 #include "runtime/resource/asset/mesh_asset.h"
 
+#include "EASTL/algorithm.h"
+#include "EASTL/sort.h"
+
 #include <cstddef>
 #include <cstring>
 
@@ -1297,6 +1300,10 @@ bool SceneInstance::validateParentChains() const {
 eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
   eastl::vector<EntityId> changed;
   changed.swap(m_changed_mesh_world_ids);
+  if (changed.size() > 1) {
+    eastl::sort(changed.begin(), changed.end());
+    changed.erase(eastl::unique(changed.begin(), changed.end()), changed.end());
+  }
   return changed;
 }
 

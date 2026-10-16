@@ -83,7 +83,7 @@ class SceneInstance final : public IEntityStore {
   /// rebuild every se-world draw every tick. Pose patches use
   /// consumeChangedMeshWorldIds().
   uint64_t sceneGeneration() const { return m_scene_generation; }
-  /// Mesh renderer entities whose world matrix changed on the last rebuild.
+  /// Unique mesh renderer entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedMeshWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
   bool consumePhysicsDirty() {

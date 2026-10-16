@@ -107,6 +107,30 @@ int main() {
     syncSceneToRender(&render, &scene);
     expect_eq_u32("moved mesh patches draw pose without rebuild",
                   render.meshDrawListRebuildCount(), first_rebuild);
+
+    const EntityId rig = scene.createEntity(
+        "Rig", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    for (int i = 0; i < 80; ++i) {
+      char name[32];
+      std::snprintf(name, sizeof(name), "Part%d", i);
+      const EntityId part = scene.createEntity(
+          name, Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), rig);
+      MeshRendererComponent part_renderer{};
+      part_renderer.mesh = makeUnitMesh();
+      scene.setMeshRenderer(part, eastl::move(part_renderer));
+    }
+    scene.tick(0.0f);
+    syncSceneToRender(&render, &scene);
+    const uint32_t after_rig = render.meshDrawListRebuildCount();
+    expect_true("adding rig mesh renderers rebuilds draw list",
+                after_rig > first_rebuild);
+
+    scene.setTransform(rig, Vec3(3.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(1.0f));
+    scene.tick(0.0f);
+    syncSceneToRender(&render, &scene);
+    expect_eq_u32("walking-scale dirty children patch without rebuild",
+                  render.meshDrawListRebuildCount(), after_rig);
     const uint32_t after_move = render.meshDrawListRebuildCount();
 
     const EntityId extra = scene.createEntity(
