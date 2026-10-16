@@ -30,13 +30,6 @@ FixedVec3 capsuleWorldAxis(const PhysicsTransform& pose) {
   return rotateVec(pose.rotation, FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(1)));
 }
 
-void capsuleEndpoints(const PhysicsTransform& pose, Fixed half_height, FixedVec3& out_a,
-                      FixedVec3& out_b) {
-  const FixedVec3 axis = capsuleWorldAxis(pose);
-  out_a = pose.position + axis * (Fixed::zero() - half_height);
-  out_b = pose.position + axis * half_height;
-}
-
 struct RigidBodyState {
   MotionType motion_type = MotionType::Dynamic;
   PhysicsTransform pose{};
@@ -801,38 +794,20 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
     FixedVec3 point{};
     FixedVec3 normal{};
     bool hit = false;
+    bool swept_mesh = false;
 
-    if (sweep_shape == PhysicsSweepShape::Capsule &&
-        world_shape.shape == ColliderShape::TriangleMesh) {
-      FixedVec3 seg_a{};
-      FixedVec3 seg_b{};
-      capsuleEndpoints(pose, capsule_half_height, seg_a, seg_b);
-      Fixed t_a = Fixed::zero();
-      FixedVec3 point_a{};
-      FixedVec3 normal_a{};
-      const bool hit_a = raycastInflatedTriangleMesh(
-          world_shape, seg_a, dir, max_distance, capsule_radius, t_a, point_a, normal_a);
-      Fixed t_b = Fixed::zero();
-      FixedVec3 point_b{};
-      FixedVec3 normal_b{};
-      const bool hit_b = raycastInflatedTriangleMesh(
-          world_shape, seg_b, dir, max_distance, capsule_radius, t_b, point_b, normal_b);
-      if (hit_a && (!hit_b || t_a.raw() <= t_b.raw())) {
-        hit = true;
-        t = t_a;
-        point = point_a;
-        normal = normal_a;
-      } else if (hit_b) {
-        hit = true;
-        t = t_b;
-        point = point_b;
-        normal = normal_b;
-      }
-    } else if (sweep_shape == PhysicsSweepShape::Sphere &&
-               world_shape.shape == ColliderShape::TriangleMesh) {
+    if (world_shape.shape == ColliderShape::TriangleMesh &&
+        sweep_shape == PhysicsSweepShape::Capsule) {
+      hit = raycastInflatedTriangleMeshCapsule(world_shape, pose, capsule_radius,
+                                               capsule_half_height, dir, max_distance, t, point,
+                                               normal);
+      swept_mesh = true;
+    } else if (world_shape.shape == ColliderShape::TriangleMesh &&
+               sweep_shape == PhysicsSweepShape::Sphere) {
       hit = raycastInflatedTriangleMesh(world_shape, pose.position, dir, max_distance,
                                         sphere_radius, t, point, normal);
-    } else {
+      swept_mesh = true;
+    } else if (world_shape.shape != ColliderShape::TriangleMesh) {
       Fixed inflated = sphere_radius;
       if (sweep_shape == PhysicsSweepShape::Box) {
         inflated = box_half_extents.x;
@@ -874,11 +849,8 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
       }
 
       hit = raycastShape(expanded, pose.position, dir, max_distance, t, point, normal);
-      if (!hit && world_shape.shape == ColliderShape::TriangleMesh) {
-        hit = raycastShape(world_shape, pose.position, dir, max_distance, t, point, normal);
-      }
     }
-    if (!hit) {
+    if (!hit && !swept_mesh) {
       ColliderWorldShape moved = query;
       moved.pose.position = pose.position + dir * max_distance;
       const ContactManifold manifold = collide(moved, world_shape);
