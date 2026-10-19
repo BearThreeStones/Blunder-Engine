@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/reflection/message_dispatch.h"
 
 namespace Blunder {
@@ -47,6 +48,7 @@ void dispatchAnimationMethodKeysCrossed(ObjectId target,
                                         const AnimationClipData& clip,
                                         float prev_time, float new_time,
                                         bool looping) {
+  BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
   if (!isValid(target) || clip.method_keys.empty()) {
     return;
   }

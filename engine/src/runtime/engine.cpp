@@ -754,6 +754,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         phases.set("behaviourWalkMs", behaviour.walk_ms);
         phases.set("behaviourTickMs", behaviour.tick_ms);
         phases.set("behaviourAnimMs", behaviour.anim_ms);
+        phases.set("animEvalMs", behaviour.anim_eval_ms);
+        phases.set("animSampleMs", behaviour.anim_sample_ms);
+        phases.set("animModifierMs", behaviour.anim_modifier_ms);
+        phases.set("animRebuildMs", behaviour.anim_rebuild_ms);
+        phases.set("animPoseAppliedMs", behaviour.anim_pose_applied_ms);
         phases.flag("behaviourObjects",
                     static_cast<int>(behaviour.objects_visited));
         phases.flag("behaviourTicked",

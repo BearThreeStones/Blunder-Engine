@@ -1,5 +1,6 @@
 #include "runtime/core/object/animation_player.h"
 
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/object/animation_method_dispatch.h"
 #include "runtime/core/object/animation_pipeline.h"
 #include "runtime/core/object/animation_sampler.h"
@@ -223,6 +224,7 @@ void AnimationPlayer::clearFinishedListeners() {
 }
 
 void AnimationPlayer::notifyPoseApplied() {
+  BehaviourFrameTimer pose_timer(&BehaviourFrameTrace::anim_pose_applied_ms);
   for (const PoseAppliedListener& listener : m_pose_applied_listeners) {
     if (listener.fn != nullptr) {
       listener.fn(*this, listener.userdata);
@@ -254,18 +256,27 @@ void AnimationPlayer::sampleOntoSkeleton(Skeleton& skeleton) {
   const bool has_slot1 = resolveSlotClip(1, clip1);
 
   if (has_slot0 && has_slot1) {
-    blendClipsOntoSkeleton(skeleton, clip0, m_slot_positions[0], clip1,
-                           m_slot_positions[1], m_blend_weight);
+    {
+      BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
+      blendClipsOntoSkeleton(skeleton, clip0, m_slot_positions[0], clip1,
+                             m_slot_positions[1], m_blend_weight);
+    }
     applyModifiersThenNotifyPoseApplied(skeleton);
     return;
   }
   if (has_slot0) {
-    sampleClipOntoSkeleton(skeleton, clip0, m_slot_positions[0]);
+    {
+      BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
+      sampleClipOntoSkeleton(skeleton, clip0, m_slot_positions[0]);
+    }
     applyModifiersThenNotifyPoseApplied(skeleton);
     return;
   }
   if (has_slot1) {
-    sampleClipOntoSkeleton(skeleton, clip1, m_slot_positions[1]);
+    {
+      BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
+      sampleClipOntoSkeleton(skeleton, clip1, m_slot_positions[1]);
+    }
     applyModifiersThenNotifyPoseApplied(skeleton);
     return;
   }
@@ -273,7 +284,10 @@ void AnimationPlayer::sampleOntoSkeleton(Skeleton& skeleton) {
   if (!m_has_current_clip) {
     return;
   }
-  sampleClipOntoSkeleton(skeleton, m_current_clip, m_position);
+  {
+    BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
+    sampleClipOntoSkeleton(skeleton, m_current_clip, m_position);
+  }
   applyModifiersThenNotifyPoseApplied(skeleton);
 }
 

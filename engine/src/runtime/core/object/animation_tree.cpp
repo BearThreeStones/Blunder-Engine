@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/object/animation_method_dispatch.h"
 #include "runtime/core/object/animation_pipeline.h"
 #include "runtime/core/object/animation_player.h"
@@ -1668,6 +1669,7 @@ void AnimationTree::advance(float delta_seconds) {
   }
 
   if (m_active && !m_clip_play_active) {
+    BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
     evaluateTransitions();
   }
 
@@ -2004,6 +2006,7 @@ void AnimationTree::sampleBaseOntoSkeleton(Skeleton& skeleton) {
 }
 
 void AnimationTree::samplePoseOntoSkeleton(Skeleton& skeleton) {
+  BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
   const bool has_base = m_clip_play_active || m_oneshot_active ||
                         !m_base_blend_space_node.empty() ||
                         !m_base_blend_space_2d_node.empty() ||
