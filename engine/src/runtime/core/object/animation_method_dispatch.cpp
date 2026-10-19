@@ -48,7 +48,6 @@ void dispatchAnimationMethodKeysCrossed(ObjectId target,
                                         const AnimationClipData& clip,
                                         float prev_time, float new_time,
                                         bool looping) {
-  BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
   if (!isValid(target) || clip.method_keys.empty()) {
     return;
   }

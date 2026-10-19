@@ -1766,6 +1766,7 @@ void AnimationTree::resetMethodDispatchClock(float clock) {
 
 void AnimationTree::dispatchDominantMethodKeysCrossed(float prev_time,
                                                     float new_time) {
+  BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
   if (m_animation_player == nullptr) {
     return;
   }
