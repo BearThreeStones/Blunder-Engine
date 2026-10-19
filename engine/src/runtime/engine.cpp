@@ -459,6 +459,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 
   InputPresentPhaseTrace phases("frame-phases");
   PhysicsFrameTrace::current().reset();
+  BehaviourFrameTrace::current().reset();
   finalizePendingWindowResize();
 
   g_runtime_global_context.m_memory_system.beginFrame();
@@ -720,15 +721,26 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         ObjectDB::forEach(
             [](Object* object, void* user) {
               const auto* args = static_cast<const TickArgs*>(user);
+              BehaviourFrameTrace& behaviour = BehaviourFrameTrace::current();
+              ++behaviour.objects_visited;
+              const auto walk_t0 = std::chrono::steady_clock::now();
               if (object != nullptr && object->hasEntity() &&
                   g_runtime_global_context.m_scene_system) {
                 SceneInstance* scene =
                     g_runtime_global_context.m_scene_system->getActiveInstance();
                 if (scene != nullptr &&
                     !scene->isActiveInHierarchy(object->getEntityId())) {
+                  behaviour.walk_ms +=
+                      std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - walk_t0)
+                          .count();
                   return;
                 }
               }
+              behaviour.walk_ms += std::chrono::duration<double, std::milli>(
+                                       std::chrono::steady_clock::now() - walk_t0)
+                                       .count();
+              ++behaviour.objects_ticked;
               tickObjectAnimationPlayFrame(object, args->dt, args->paused);
             },
             &tick_args);
@@ -737,6 +749,26 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
                  std::chrono::duration<double, std::milli>(
                      std::chrono::steady_clock::now() - behaviour_t0)
                      .count());
+      {
+        const BehaviourFrameTrace& behaviour = BehaviourFrameTrace::current();
+        phases.set("behaviourWalkMs", behaviour.walk_ms);
+        phases.set("behaviourTickMs", behaviour.tick_ms);
+        phases.set("behaviourAnimMs", behaviour.anim_ms);
+        phases.flag("behaviourObjects",
+                    static_cast<int>(behaviour.objects_visited));
+        phases.flag("behaviourTicked",
+                    static_cast<int>(behaviour.objects_ticked));
+        phases.flag("bhN", static_cast<int>(behaviour.call_count));
+        for (uint32_t i = 0; i < behaviour.call_count && i < 8; ++i) {
+          char key[16];
+          std::snprintf(key, sizeof(key), "bh%u", i);
+          phases.setStr(key, behaviour.calls[i].name);
+          std::snprintf(key, sizeof(key), "bh%uMs", i);
+          phases.set(key, behaviour.calls[i].ms);
+          std::snprintf(key, sizeof(key), "bh%uN", i);
+          phases.flag(key, static_cast<int>(behaviour.calls[i].count));
+        }
+      }
     }
     phases.mark("sceneMs");
 

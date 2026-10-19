@@ -95,6 +95,14 @@ class InputPresentPhaseTrace {
     append("%s\"%s\":%.2f", m_len > 1 ? "," : "", name, value);
   }
 
+  void setStr(const char* name, const char* value) {
+    if (!m_enabled) {
+      return;
+    }
+    append("%s\"%s\":\"%s\"", m_len > 1 ? "," : "", name,
+           value != nullptr ? value : "");
+  }
+
  private:
   template <typename... Args>
   void append(const char* fmt, Args... args) {
@@ -115,7 +123,7 @@ class InputPresentPhaseTrace {
   bool m_enabled;
   std::chrono::steady_clock::time_point m_t0;
   std::chrono::steady_clock::time_point m_last;
-  char m_buf[1024];
+  char m_buf[1536];
   int m_len;
 };
 
