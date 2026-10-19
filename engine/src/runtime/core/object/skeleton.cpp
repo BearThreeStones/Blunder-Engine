@@ -1,8 +1,24 @@
 #include "runtime/core/object/skeleton.h"
 
+#include <chrono>
+
 #include <glm/gtc/matrix_inverse.hpp>
 
+#include "runtime/core/debug/physics_frame_trace.h"
+
 namespace Blunder {
+
+namespace {
+
+bool g_time_pose_rebuild = false;
+
+double elapsedMs(std::chrono::steady_clock::time_point t0) {
+  return std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now() - t0)
+      .count();
+}
+
+}  // namespace
 
 int Skeleton::addBone(eastl::string name, int parent_index) {
   if (parent_index >= static_cast<int>(m_bones.size())) {
@@ -131,15 +147,55 @@ void Skeleton::invalidatePoseBuffers() {
 
 void Skeleton::rebuildPoseBuffers() {
   const size_t count = m_bones.size();
-  m_global_pose_cache.resize(count);
-  m_matrix_palette.resize(count);
+  BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
+  const bool time_split = trace.in_advance;
+  const bool previous_rebuild = trace.in_pose_rebuild;
+  const bool previous_time = g_time_pose_rebuild;
+  if (time_split) {
+    trace.in_pose_rebuild = true;
+    g_time_pose_rebuild = true;
+  }
+
+  double resize_ms = 0;
+  if (time_split) {
+    const auto resize_t0 = std::chrono::steady_clock::now();
+    m_global_pose_cache.resize(count);
+    m_matrix_palette.resize(count);
+    resize_ms = elapsedMs(resize_t0);
+  } else {
+    m_global_pose_cache.resize(count);
+    m_matrix_palette.resize(count);
+  }
+
+  double global_ms = 0;
+  double palette_ms = 0;
   // Parents may have a higher index than children (glTF skin joint order).
   for (size_t i = 0; i < count; ++i) {
-    m_global_pose_cache[i] = computeGlobalMatrix(i, true);
-    m_matrix_palette[i] =
-        m_global_pose_cache[i] * m_bones[i].inverse_bind;
+    if (time_split) {
+      const auto global_t0 = std::chrono::steady_clock::now();
+      m_global_pose_cache[i] = computeGlobalMatrix(i, true);
+      const auto palette_t0 = std::chrono::steady_clock::now();
+      m_matrix_palette[i] =
+          m_global_pose_cache[i] * m_bones[i].inverse_bind;
+      global_ms += std::chrono::duration<double, std::milli>(palette_t0 -
+                                                            global_t0)
+                       .count();
+      palette_ms += elapsedMs(palette_t0);
+    } else {
+      m_global_pose_cache[i] = computeGlobalMatrix(i, true);
+      m_matrix_palette[i] =
+          m_global_pose_cache[i] * m_bones[i].inverse_bind;
+    }
   }
   m_pose_buffers_valid = true;
+  if (time_split) {
+    trace.anim_rebuild_resize_ms += resize_ms;
+    trace.anim_rebuild_global_ms += global_ms;
+    trace.anim_rebuild_palette_ms += palette_ms;
+    trace.anim_rebuild_bones += static_cast<uint32_t>(count);
+    trace.in_pose_rebuild = previous_rebuild;
+    g_time_pose_rebuild = previous_time;
+  }
 }
 
 Mat4 Skeleton::getBoneSkinMatrix(size_t index) const {
@@ -164,12 +220,30 @@ Mat4 Skeleton::computeGlobalMatrix(size_t index, bool use_pose) const {
     return Mat4(1.0f);
   }
   const Bone& bone = m_bones[index];
+  if (!g_time_pose_rebuild) {
+    const Mat4 local =
+        boneTransformToMatrix(use_pose ? bone.pose_local : bone.rest_local);
+    if (bone.parent_index >= 0) {
+      return computeGlobalMatrix(static_cast<size_t>(bone.parent_index),
+                                 use_pose) *
+             local;
+    }
+    return local;
+  }
+
+  BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
+  ++trace.anim_rebuild_global_calls;
+  const auto local_t0 = std::chrono::steady_clock::now();
   const Mat4 local =
       boneTransformToMatrix(use_pose ? bone.pose_local : bone.rest_local);
+  trace.anim_rebuild_local_ms += elapsedMs(local_t0);
   if (bone.parent_index >= 0) {
-    return computeGlobalMatrix(static_cast<size_t>(bone.parent_index),
-                               use_pose) *
-           local;
+    const Mat4 parent = computeGlobalMatrix(
+        static_cast<size_t>(bone.parent_index), use_pose);
+    const auto mul_t0 = std::chrono::steady_clock::now();
+    const Mat4 out = parent * local;
+    trace.anim_rebuild_parent_ms += elapsedMs(mul_t0);
+    return out;
   }
   return local;
 }

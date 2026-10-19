@@ -758,7 +758,16 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         phases.set("animSampleMs", behaviour.anim_sample_ms);
         phases.set("animModifierMs", behaviour.anim_modifier_ms);
         phases.set("animRebuildMs", behaviour.anim_rebuild_ms);
+        phases.set("animRebuildResizeMs", behaviour.anim_rebuild_resize_ms);
+        phases.set("animRebuildGlobalMs", behaviour.anim_rebuild_global_ms);
+        phases.set("animRebuildPaletteMs", behaviour.anim_rebuild_palette_ms);
+        phases.set("animRebuildLocalMs", behaviour.anim_rebuild_local_ms);
+        phases.set("animRebuildParentMs", behaviour.anim_rebuild_parent_ms);
         phases.set("animPoseAppliedMs", behaviour.anim_pose_applied_ms);
+        phases.flag("animRebuildBones",
+                    static_cast<int>(behaviour.anim_rebuild_bones));
+        phases.flag("animRebuildGlobalCalls",
+                    static_cast<int>(behaviour.anim_rebuild_global_calls));
         phases.flag("behaviourObjects",
                     static_cast<int>(behaviour.objects_visited));
         phases.flag("behaviourTicked",
