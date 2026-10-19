@@ -47,8 +47,16 @@ struct BehaviourFrameTrace {
   double anim_sample_ms{0};
   double anim_modifier_ms{0};
   double anim_rebuild_ms{0};
+  double anim_rebuild_resize_ms{0};
+  double anim_rebuild_global_ms{0};
+  double anim_rebuild_palette_ms{0};
+  double anim_rebuild_local_ms{0};
+  double anim_rebuild_parent_ms{0};
   double anim_pose_applied_ms{0};
   bool in_advance{false};
+  bool in_pose_rebuild{false};
+  uint32_t anim_rebuild_bones{0};
+  uint32_t anim_rebuild_global_calls{0};
   uint32_t objects_visited{0};
   uint32_t objects_ticked{0};
   BehaviourCallBucket calls[8];

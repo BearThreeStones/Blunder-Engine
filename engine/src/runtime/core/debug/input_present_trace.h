@@ -123,7 +123,7 @@ class InputPresentPhaseTrace {
   bool m_enabled;
   std::chrono::steady_clock::time_point m_t0;
   std::chrono::steady_clock::time_point m_last;
-  char m_buf[1536];
+  char m_buf[2048];
   int m_len;
 };
 
