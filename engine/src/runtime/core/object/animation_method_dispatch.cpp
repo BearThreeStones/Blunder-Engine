@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/reflection/message_dispatch.h"
 
 namespace Blunder {
