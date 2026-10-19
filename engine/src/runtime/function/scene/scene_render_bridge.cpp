@@ -9,6 +9,7 @@
 #include <filesystem>
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/overlay/overlay_system.h"
@@ -271,9 +272,19 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
 
   // Complete TextureLoader copies before resolveTexture snapshots draws.
   // Otherwise the same-frame pack keeps fallback pointers until the next sync.
-  render_system->pumpTextureLoader();
-  const bool gpu_meshes_uploaded = render_system->pumpMeshLoader(scene_instance);
+  {
+    PhysicsFrameTimer tex_timer(&PhysicsFrameTrace::pump_tex_ms);
+    render_system->pumpTextureLoader();
+  }
+  bool gpu_meshes_uploaded = false;
+  {
+    PhysicsFrameTimer mesh_timer(&PhysicsFrameTrace::pump_mesh_ms);
+    gpu_meshes_uploaded = render_system->pumpMeshLoader(scene_instance);
+  }
+  PhysicsFrameTrace::current().pump_ms = PhysicsFrameTrace::current().pump_tex_ms +
+                                         PhysicsFrameTrace::current().pump_mesh_ms;
 
+  PhysicsFrameTimer rest_timer(&PhysicsFrameTrace::sync_rest_ms);
   if (scene_instance == nullptr) {
     render_system->clearOpaqueMeshDraws();
     render_system->clearTransparentMeshDraws();

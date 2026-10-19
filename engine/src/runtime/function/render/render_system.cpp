@@ -49,6 +49,7 @@
 #include "EASTL/memory.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/input_present_trace.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/resource/asset/mesh_asset.h"
 #include "runtime/core/math/geometry.h"
 #include "runtime/core/math/math_types.h"
@@ -2901,44 +2902,48 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   phases.mark("drawListMs");
   VkCommandBuffer command_buffer =
       m_mesh_pipeline->nativePipeline()->getCommandBuffer(m_current_frame);
-  vkResetCommandBuffer(command_buffer, 0);
-
-  VkCommandBufferBeginInfo begin_info{};
-  begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-  vkBeginCommandBuffer(command_buffer, &begin_info);
-  if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
-    timing->beginGpuSlot(command_buffer, m_current_frame);
-  }
-
-  if (m_overlay_system) {
-    m_overlay_system->begin_sync(frame_state, m_current_frame);
-  }
-
-  // Editor viewport shading + overlays + Copy Sink (ADR 0067 / 0068 / 0069).
-  // Camera Preview below uses a dedicated DeferredRenderPath after execute.
-  recordViewportGraph(
-      command_buffer, frame_state, opaque_draws.data(),
-      static_cast<uint32_t>(opaque_draws.size()), transparent_draws.data(),
-      static_cast<uint32_t>(transparent_draws.size()), m_current_frame,
-      host_is_player);
-  if (m_deferred_path && m_viewport_layout_source != nullptr && !host_is_player) {
-    static_cast<SlintSystem*>(m_viewport_layout_source)
-        ->syncFroxelViewportStats(
-            m_deferred_path->froxelDroppedLightAssignments(),
-            m_deferred_path->froxelDroppedLightAssignmentsTotal());
-  }
-
   uint32_t preview_width = 0;
   uint32_t preview_height = 0;
-  const bool preview_recorded = recordCameraPreviewPass(
-      command_buffer, frame_state, opaque_draws, transparent_draws, m_current_frame,
-      preview_width, preview_height);
+  bool preview_recorded = false;
+  {
+    PhysicsFrameTimer record_timer(&PhysicsFrameTrace::record_ms);
+    vkResetCommandBuffer(command_buffer, 0);
 
-  if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
-    timing->collectTracy(command_buffer);
+    VkCommandBufferBeginInfo begin_info{};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    vkBeginCommandBuffer(command_buffer, &begin_info);
+    if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
+      timing->beginGpuSlot(command_buffer, m_current_frame);
+    }
+
+    if (m_overlay_system) {
+      m_overlay_system->begin_sync(frame_state, m_current_frame);
+    }
+
+    // Editor viewport shading + overlays + Copy Sink (ADR 0067 / 0068 / 0069).
+    // Camera Preview below uses a dedicated DeferredRenderPath after execute.
+    recordViewportGraph(
+        command_buffer, frame_state, opaque_draws.data(),
+        static_cast<uint32_t>(opaque_draws.size()), transparent_draws.data(),
+        static_cast<uint32_t>(transparent_draws.size()), m_current_frame,
+        host_is_player);
+    if (m_deferred_path && m_viewport_layout_source != nullptr && !host_is_player) {
+      static_cast<SlintSystem*>(m_viewport_layout_source)
+          ->syncFroxelViewportStats(
+              m_deferred_path->froxelDroppedLightAssignments(),
+              m_deferred_path->froxelDroppedLightAssignmentsTotal());
+    }
+
+    preview_recorded = recordCameraPreviewPass(
+        command_buffer, frame_state, opaque_draws, transparent_draws, m_current_frame,
+        preview_width, preview_height);
+
+    if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
+      timing->collectTracy(command_buffer);
+    }
+
+    vkEndCommandBuffer(command_buffer);
   }
-
-  vkEndCommandBuffer(command_buffer);
   phases.mark("recordMs");
 
   VkSubmitInfo submit_info{};
