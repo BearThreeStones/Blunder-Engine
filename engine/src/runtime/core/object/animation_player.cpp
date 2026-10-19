@@ -157,6 +157,7 @@ bool AnimationPlayer::resolveDominantClip(AnimationClipData& out_clip) const {
 
 void AnimationPlayer::dispatchDominantMethodKeysCrossed(float prev_time,
                                                         float new_time) {
+  BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
   if (!isValid(m_owner_object_id)) {
     return;
   }
