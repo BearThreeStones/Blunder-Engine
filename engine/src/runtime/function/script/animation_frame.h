@@ -17,10 +17,18 @@ inline void tickObjectAnimationPlayFrame(Object* object, float delta_time,
   if (play_paused) {
     return;
   }
+  struct AdvanceScope {
+    AdvanceScope() { BehaviourFrameTrace::current().in_advance = true; }
+    ~AdvanceScope() { BehaviourFrameTrace::current().in_advance = false; }
+  };
+
   AnimationTree* tree = object->getAnimationTree();
   if (tree != nullptr && tree->isActive()) {
     const auto anim_t0 = std::chrono::steady_clock::now();
-    tree->advance(delta_time);
+    {
+      AdvanceScope scope;
+      tree->advance(delta_time);
+    }
     BehaviourFrameTrace::current().anim_ms +=
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - anim_t0)
@@ -32,7 +40,10 @@ inline void tickObjectAnimationPlayFrame(Object* object, float delta_time,
     return;
   }
   const auto anim_t0 = std::chrono::steady_clock::now();
-  player->advance(delta_time);
+  {
+    AdvanceScope scope;
+    player->advance(delta_time);
+  }
   BehaviourFrameTrace::current().anim_ms +=
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - anim_t0)

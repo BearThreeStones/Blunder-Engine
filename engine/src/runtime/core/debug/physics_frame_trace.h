@@ -48,6 +48,7 @@ struct BehaviourFrameTrace {
   double anim_modifier_ms{0};
   double anim_rebuild_ms{0};
   double anim_pose_applied_ms{0};
+  bool in_advance{false};
   uint32_t objects_visited{0};
   uint32_t objects_ticked{0};
   BehaviourCallBucket calls[8];
@@ -144,10 +145,13 @@ class BehaviourFrameTimer {
       : m_ms_field(ms_field), m_t0(std::chrono::steady_clock::now()) {}
 
   ~BehaviourFrameTimer() {
-    BehaviourFrameTrace::current().*m_ms_field +=
-        std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - m_t0)
-            .count();
+    BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
+    if (!trace.in_advance) {
+      return;
+    }
+    trace.*m_ms_field += std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() - m_t0)
+                             .count();
   }
 
   BehaviourFrameTimer(const BehaviourFrameTimer&) = delete;
