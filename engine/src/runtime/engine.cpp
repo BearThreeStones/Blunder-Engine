@@ -2,6 +2,7 @@
 
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/input_present_trace.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/event/application_event.h"
 #include "runtime/core/event/key_event.h"
 #include "runtime/core/event/mouse_event.h"
@@ -455,6 +456,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
   CpuZoneScope tick_zone(timing, "tick");
 
   InputPresentPhaseTrace phases("frame-phases");
+  PhysicsFrameTrace::current().reset();
   finalizePendingWindowResize();
 
   g_runtime_global_context.m_memory_system.beginFrame();
@@ -744,6 +746,15 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       }
     }
     phases.mark("syncMs");
+    {
+      const PhysicsFrameTrace& physics_frame = PhysicsFrameTrace::current();
+      phases.flag("physicsSteps", static_cast<int>(physics_frame.steps));
+      phases.set("physicsStepMs", physics_frame.step_ms);
+      phases.flag("rebuilds", static_cast<int>(physics_frame.rebuilds));
+      phases.set("rebuildMs", physics_frame.rebuild_ms);
+      phases.set("shapecastMs", physics_frame.shapecast_ms);
+      phases.flag("shapecastCount", static_cast<int>(physics_frame.shapecasts));
+    }
   }
 
   calculateFPS(delta_time);
