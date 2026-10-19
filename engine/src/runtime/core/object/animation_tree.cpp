@@ -425,6 +425,9 @@ bool AnimationTree::setAdd2ClipName(const eastl::string& name) {
 }
 
 void AnimationTree::setAdd2Weight(float weight) {
+  if (m_add2_weight == weight) {
+    return;
+  }
   m_add2_weight = weight;
   if (m_active) {
     refreshBoundSkeleton();
@@ -527,7 +530,15 @@ void AnimationTree::clearBlendSpacePoints(const eastl::string& node_name) {
 
 void AnimationTree::setBlendSpaceScalar(const eastl::string& node_name,
                                         float scalar) {
-  m_blend_space_scalars[node_name] = scalar;
+  const auto it = m_blend_space_scalars.find(node_name);
+  if (it != m_blend_space_scalars.end()) {
+    if (it->second == scalar) {
+      return;
+    }
+    it->second = scalar;
+  } else {
+    m_blend_space_scalars[node_name] = scalar;
+  }
   if (m_active) {
     refreshBoundSkeleton();
   }
@@ -586,7 +597,15 @@ void AnimationTree::clearBlendSpace2DPoints(const eastl::string& node_name) {
 
 void AnimationTree::setBlendSpace2DParam(const eastl::string& node_name, float x,
                                          float y) {
-  m_blend_space_2d_params[node_name] = {x, y};
+  const auto it = m_blend_space_2d_params.find(node_name);
+  if (it != m_blend_space_2d_params.end()) {
+    if (it->second.x == x && it->second.y == y) {
+      return;
+    }
+    it->second = {x, y};
+  } else {
+    m_blend_space_2d_params[node_name] = {x, y};
+  }
   if (m_active) {
     refreshBoundSkeleton();
   }
@@ -645,7 +664,11 @@ void AnimationTree::setBlend2Amount(const eastl::string& node_name,
   if (it == m_blend2_nodes.end()) {
     return;
   }
-  it->second.amount = clampUnit(amount);
+  const float clamped = clampUnit(amount);
+  if (it->second.amount == clamped) {
+    return;
+  }
+  it->second.amount = clamped;
   if (m_active) {
     refreshBoundSkeleton();
   }
