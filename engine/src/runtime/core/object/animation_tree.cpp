@@ -1668,61 +1668,66 @@ void AnimationTree::advance(float delta_seconds) {
     return;
   }
 
-  if (m_active && !m_clip_play_active) {
-    BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
-    evaluateTransitions();
-  }
-
-  float time_scale = 1.0f;
-  if (m_animation_player != nullptr) {
-    time_scale = m_animation_player->getTimeScale();
-  }
-  const float scaled_delta = delta_seconds * time_scale;
-  if (scaled_delta <= 0.0f) {
-    return;
-  }
-  ModifierDeltaGuard delta_guard(m_skeleton_modifier_delta_seconds, scaled_delta);
-
-  const float prev_clock = getDominantBasePlaybackPosition();
-  const bool was_oneshot = m_oneshot_active;
+  float scaled_delta = 0.0f;
+  float prev_clock = 0.0f;
+  bool was_oneshot = false;
   eastl::string ended_oneshot_clip_name;
   float ended_oneshot_duration = 0.0f;
-  if (was_oneshot) {
-    ended_oneshot_clip_name = m_oneshot_clip_name;
-    AnimationClipData oneshot_clip;
-    if (resolveClipForName(ended_oneshot_clip_name, oneshot_clip)) {
-      ended_oneshot_duration = oneshot_clip.duration;
+  {
+    BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
+    if (m_active && !m_clip_play_active) {
+      evaluateTransitions();
     }
-  }
 
-  m_sample_time += scaled_delta;
-  if (m_clip_play_active) {
-    m_clip_play_time += scaled_delta;
-  }
-  if (m_animation_player != nullptr && m_animation_player->isLooping()) {
-    const float base_length = getBaseLayerClipLength();
-    if (base_length > 0.0f) {
-      m_sample_time = std::fmod(m_sample_time, base_length);
-      if (m_sample_time < 0.0f) {
-        m_sample_time += base_length;
+    float time_scale = 1.0f;
+    if (m_animation_player != nullptr) {
+      time_scale = m_animation_player->getTimeScale();
+    }
+    scaled_delta = delta_seconds * time_scale;
+    if (scaled_delta <= 0.0f) {
+      return;
+    }
+
+    prev_clock = getDominantBasePlaybackPosition();
+    was_oneshot = m_oneshot_active;
+    if (was_oneshot) {
+      ended_oneshot_clip_name = m_oneshot_clip_name;
+      AnimationClipData oneshot_clip;
+      if (resolveClipForName(ended_oneshot_clip_name, oneshot_clip)) {
+        ended_oneshot_duration = oneshot_clip.duration;
+      }
+    }
+
+    m_sample_time += scaled_delta;
+    if (m_clip_play_active) {
+      m_clip_play_time += scaled_delta;
+    }
+    if (m_animation_player != nullptr && m_animation_player->isLooping()) {
+      const float base_length = getBaseLayerClipLength();
+      if (base_length > 0.0f) {
+        m_sample_time = std::fmod(m_sample_time, base_length);
+        if (m_sample_time < 0.0f) {
+          m_sample_time += base_length;
+        }
+      }
+    }
+
+    if (m_oneshot_active) {
+      m_oneshot_time += scaled_delta;
+      AnimationClipData clip;
+      if (resolveClipForName(m_oneshot_clip_name, clip) &&
+          m_oneshot_time >= clip.duration) {
+        m_oneshot_active = false;
+        m_oneshot_clip_name.clear();
+        m_oneshot_time = 0.0f;
+      } else if (!resolveClipForName(m_oneshot_clip_name, clip)) {
+        m_oneshot_active = false;
+        m_oneshot_clip_name.clear();
+        m_oneshot_time = 0.0f;
       }
     }
   }
-
-  if (m_oneshot_active) {
-    m_oneshot_time += scaled_delta;
-    AnimationClipData clip;
-    if (resolveClipForName(m_oneshot_clip_name, clip) &&
-        m_oneshot_time >= clip.duration) {
-      m_oneshot_active = false;
-      m_oneshot_clip_name.clear();
-      m_oneshot_time = 0.0f;
-    } else if (!resolveClipForName(m_oneshot_clip_name, clip)) {
-      m_oneshot_active = false;
-      m_oneshot_clip_name.clear();
-      m_oneshot_time = 0.0f;
-    }
-  }
+  ModifierDeltaGuard delta_guard(m_skeleton_modifier_delta_seconds, scaled_delta);
 
   const float new_clock = getDominantBasePlaybackPosition();
   const bool oneshot_ended = was_oneshot && !m_oneshot_active;
