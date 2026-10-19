@@ -232,6 +232,10 @@ class SceneInstance final : public IEntityStore {
   size_t idToIndex(EntityId id) const;
   bool validateParentChains() const;
   void rebuildWorldMatrices();
+  void updateWorldMatricesForEntityAndDescendants(EntityId id);
+  void noteChangedMeshWorld(size_t index, const Mat4& previous,
+                            const Mat4& next);
+  Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
   SceneInstance* m_parent_instance{nullptr};
