@@ -1,7 +1,7 @@
 #include "function/physics/physics_world.h"
 
 #include "function/physics/physics_collision.h"
-#include "runtime/core/debug/physics_frame_trace.h"
+#include "core/debug/physics_frame_trace.h"
 
 #include <cassert>
 #include <utility>
