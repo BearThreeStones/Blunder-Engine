@@ -43,6 +43,11 @@ struct BehaviourFrameTrace {
   double walk_ms{0};
   double tick_ms{0};
   double anim_ms{0};
+  double anim_eval_ms{0};
+  double anim_sample_ms{0};
+  double anim_modifier_ms{0};
+  double anim_rebuild_ms{0};
+  double anim_pose_applied_ms{0};
   uint32_t objects_visited{0};
   uint32_t objects_ticked{0};
   BehaviourCallBucket calls[8];
@@ -130,6 +135,26 @@ class PhysicsFrameTimer {
 
  private:
   double PhysicsFrameTrace::*m_ms_field;
+  std::chrono::steady_clock::time_point m_t0;
+};
+
+class BehaviourFrameTimer {
+ public:
+  explicit BehaviourFrameTimer(double BehaviourFrameTrace::*ms_field)
+      : m_ms_field(ms_field), m_t0(std::chrono::steady_clock::now()) {}
+
+  ~BehaviourFrameTimer() {
+    BehaviourFrameTrace::current().*m_ms_field +=
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - m_t0)
+            .count();
+  }
+
+  BehaviourFrameTimer(const BehaviourFrameTimer&) = delete;
+  BehaviourFrameTimer& operator=(const BehaviourFrameTimer&) = delete;
+
+ private:
+  double BehaviourFrameTrace::*m_ms_field;
   std::chrono::steady_clock::time_point m_t0;
 };
 
