@@ -169,20 +169,26 @@ void Skeleton::rebuildPoseBuffers() {
 
   double global_ms = 0;
   double palette_ms = 0;
+  eastl::vector<char> filled(count, 0);
   // Parents may have a higher index than children (glTF skin joint order).
-  for (size_t i = 0; i < count; ++i) {
-    if (time_split) {
-      const auto global_t0 = std::chrono::steady_clock::now();
-      m_global_pose_cache[i] = computeGlobalMatrix(i, true);
-      const auto palette_t0 = std::chrono::steady_clock::now();
+  // One tree pass: each bone converts local TRS once, then parent * local once.
+  if (time_split) {
+    const auto global_t0 = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < count; ++i) {
+      fillGlobalPose(i, filled.data());
+    }
+    global_ms = elapsedMs(global_t0);
+    const auto palette_t0 = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < count; ++i) {
       m_matrix_palette[i] =
           m_global_pose_cache[i] * m_bones[i].inverse_bind;
-      global_ms += std::chrono::duration<double, std::milli>(palette_t0 -
-                                                            global_t0)
-                       .count();
-      palette_ms += elapsedMs(palette_t0);
-    } else {
-      m_global_pose_cache[i] = computeGlobalMatrix(i, true);
+    }
+    palette_ms = elapsedMs(palette_t0);
+  } else {
+    for (size_t i = 0; i < count; ++i) {
+      fillGlobalPose(i, filled.data());
+    }
+    for (size_t i = 0; i < count; ++i) {
       m_matrix_palette[i] =
           m_global_pose_cache[i] * m_bones[i].inverse_bind;
     }
@@ -215,35 +221,52 @@ Mat4 Skeleton::boneTransformToMatrix(const BoneTransform& transform) {
   return translation * rotation * scale;
 }
 
+void Skeleton::fillGlobalPose(size_t index, char* filled) {
+  if (index >= m_bones.size() || filled == nullptr || filled[index] != 0) {
+    return;
+  }
+  const Bone& bone = m_bones[index];
+  Mat4 local;
+  if (g_time_pose_rebuild) {
+    BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
+    ++trace.anim_rebuild_global_calls;
+    const auto local_t0 = std::chrono::steady_clock::now();
+    local = boneTransformToMatrix(bone.pose_local);
+    trace.anim_rebuild_local_ms += elapsedMs(local_t0);
+  } else {
+    local = boneTransformToMatrix(bone.pose_local);
+  }
+  if (bone.parent_index >= 0) {
+    const size_t parent = static_cast<size_t>(bone.parent_index);
+    Mat4 parent_mat(1.0f);
+    if (parent < m_bones.size()) {
+      fillGlobalPose(parent, filled);
+      parent_mat = m_global_pose_cache[parent];
+    }
+    if (g_time_pose_rebuild) {
+      const auto mul_t0 = std::chrono::steady_clock::now();
+      m_global_pose_cache[index] = parent_mat * local;
+      BehaviourFrameTrace::current().anim_rebuild_parent_ms += elapsedMs(mul_t0);
+    } else {
+      m_global_pose_cache[index] = parent_mat * local;
+    }
+  } else {
+    m_global_pose_cache[index] = local;
+  }
+  filled[index] = 1;
+}
+
 Mat4 Skeleton::computeGlobalMatrix(size_t index, bool use_pose) const {
   if (index >= m_bones.size()) {
     return Mat4(1.0f);
   }
   const Bone& bone = m_bones[index];
-  if (!g_time_pose_rebuild) {
-    const Mat4 local =
-        boneTransformToMatrix(use_pose ? bone.pose_local : bone.rest_local);
-    if (bone.parent_index >= 0) {
-      return computeGlobalMatrix(static_cast<size_t>(bone.parent_index),
-                                 use_pose) *
-             local;
-    }
-    return local;
-  }
-
-  BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
-  ++trace.anim_rebuild_global_calls;
-  const auto local_t0 = std::chrono::steady_clock::now();
   const Mat4 local =
       boneTransformToMatrix(use_pose ? bone.pose_local : bone.rest_local);
-  trace.anim_rebuild_local_ms += elapsedMs(local_t0);
   if (bone.parent_index >= 0) {
-    const Mat4 parent = computeGlobalMatrix(
-        static_cast<size_t>(bone.parent_index), use_pose);
-    const auto mul_t0 = std::chrono::steady_clock::now();
-    const Mat4 out = parent * local;
-    trace.anim_rebuild_parent_ms += elapsedMs(mul_t0);
-    return out;
+    return computeGlobalMatrix(static_cast<size_t>(bone.parent_index),
+                               use_pose) *
+           local;
   }
   return local;
 }

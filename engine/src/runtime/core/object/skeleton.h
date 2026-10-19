@@ -61,6 +61,7 @@ class Skeleton {
   };
 
   Mat4 computeGlobalMatrix(size_t index, bool use_pose) const;
+  void fillGlobalPose(size_t index, char* filled);
   static Mat4 boneTransformToMatrix(const BoneTransform& transform);
 
   eastl::vector<Bone> m_bones;
