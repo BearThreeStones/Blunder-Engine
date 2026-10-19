@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object.h"
 #include "runtime/function/script/play_tick_gate.h"
@@ -18,14 +19,24 @@ inline void tickObjectAnimationPlayFrame(Object* object, float delta_time,
   }
   AnimationTree* tree = object->getAnimationTree();
   if (tree != nullptr && tree->isActive()) {
+    const auto anim_t0 = std::chrono::steady_clock::now();
     tree->advance(delta_time);
+    BehaviourFrameTrace::current().anim_ms +=
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - anim_t0)
+            .count();
     return;
   }
   AnimationPlayer* player = object->getAnimationPlayer();
   if (player == nullptr) {
     return;
   }
+  const auto anim_t0 = std::chrono::steady_clock::now();
   player->advance(delta_time);
+  BehaviourFrameTrace::current().anim_ms +=
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - anim_t0)
+          .count();
 }
 
 /// Edit preview: advance/sample only (no Behaviour Tick).

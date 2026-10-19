@@ -2,6 +2,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 namespace Blunder {
 
@@ -28,6 +30,61 @@ struct PhysicsFrameTrace {
   }
 
   void reset() { *this = PhysicsFrameTrace{}; }
+};
+
+/// Per-frame Behaviour / C# Tick split for BLUNDER_DEBUG_INPUT_PRESENT traces.
+struct BehaviourCallBucket {
+  char name[64]{};
+  double ms{0};
+  uint32_t count{0};
+};
+
+struct BehaviourFrameTrace {
+  double walk_ms{0};
+  double tick_ms{0};
+  double anim_ms{0};
+  uint32_t objects_visited{0};
+  uint32_t objects_ticked{0};
+  BehaviourCallBucket calls[8];
+  uint32_t call_count{0};
+
+  static BehaviourFrameTrace& current() {
+    static BehaviourFrameTrace instance;
+    return instance;
+  }
+
+  void reset() { *this = BehaviourFrameTrace{}; }
+
+  void addCall(const char* name, double ms) {
+    if (name == nullptr || name[0] == '\0') {
+      name = "unknown";
+    }
+    for (uint32_t i = 0; i < call_count; ++i) {
+      if (std::strcmp(calls[i].name, name) == 0) {
+        calls[i].ms += ms;
+        ++calls[i].count;
+        tick_ms += ms;
+        return;
+      }
+    }
+    if (call_count >= 7) {
+      if (call_count == 7) {
+        std::snprintf(calls[7].name, sizeof(calls[7].name), "%s", "_other");
+        calls[7].ms = 0;
+        calls[7].count = 0;
+        call_count = 8;
+      }
+      calls[7].ms += ms;
+      ++calls[7].count;
+      tick_ms += ms;
+      return;
+    }
+    BehaviourCallBucket& slot = calls[call_count++];
+    std::snprintf(slot.name, sizeof(slot.name), "%s", name);
+    slot.ms = ms;
+    slot.count = 1;
+    tick_ms += ms;
+  }
 };
 
 class PhysicsFrameSample {
