@@ -195,18 +195,35 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
                              SceneInstance* scene_instance,
                              const PlayPoseOverlayMap* overlay,
                              const eastl::vector<EntityId>& extra_mesh_ids) {
+  static SceneInstance* cached_scene = nullptr;
+  static uint64_t cached_generation = ~uint64_t{0};
+  static eastl::vector<EntityId> skinned_ids;
+  const uint64_t generation = scene_instance->sceneGeneration();
+  if (cached_scene != scene_instance || cached_generation != generation) {
+    skinned_ids.clear();
+    scene_instance->forEachMeshRenderer(
+        [&](EntityId entity_id, const MeshRendererComponent& renderer) {
+          if (renderer.mesh && renderer.mesh->isSkinned()) {
+            skinned_ids.push_back(entity_id);
+          }
+        });
+    cached_scene = scene_instance;
+    cached_generation = generation;
+  }
+
   eastl::vector<MeshVertex> skinned_vertices_scratch;
   eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
   eastl::vector<glm::mat4> bone_palette_scratch;
-  scene_instance->forEachMeshRenderer(
-      [&](EntityId entity_id, const MeshRendererComponent& renderer) {
-        if (!renderer.mesh || !renderer.mesh->isSkinned()) {
-          return;
-        }
-        patchOneDrawPose(render_system, scene_instance, entity_id, renderer,
-                         overlay, skinned_vertices_scratch,
-                         gpu_skinned_vertices_scratch, bone_palette_scratch);
-      });
+  for (EntityId entity_id : skinned_ids) {
+    const MeshRendererComponent* renderer =
+        scene_instance->getMeshRenderer(entity_id);
+    if (renderer == nullptr || !renderer->mesh || !renderer->mesh->isSkinned()) {
+      continue;
+    }
+    patchOneDrawPose(render_system, scene_instance, entity_id, *renderer,
+                     overlay, skinned_vertices_scratch,
+                     gpu_skinned_vertices_scratch, bone_palette_scratch);
+  }
   for (EntityId entity_id : extra_mesh_ids) {
     const MeshRendererComponent* renderer =
         scene_instance->getMeshRenderer(entity_id);
