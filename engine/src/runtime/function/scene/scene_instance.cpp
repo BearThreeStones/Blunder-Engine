@@ -2,6 +2,7 @@
 #include "runtime/function/scene/scene_instance.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/boot_work_heartbeat.h"
 #include "runtime/core/log/log_system.h"
 #include "runtime/core/object/object.h"
@@ -1308,6 +1309,7 @@ eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
 }
 
 void SceneInstance::rebuildWorldMatrices() {
+  PhysicsFrameSample sample(&PhysicsFrameTrace::rebuild_ms, &PhysicsFrameTrace::rebuilds);
   const Mat4 scene_to_world = getSceneToWorldMatrix();
   auto note_mesh_world = [this](size_t index, const Mat4& previous,
                                 const Mat4& next) {
