@@ -56,10 +56,17 @@ void buildTriangleBvh(const PhysicsTriangle* triangles, uint32_t triangle_count,
                                 FixedVec3 direction, Fixed max_distance, Fixed& out_t,
                                 FixedVec3& out_point, FixedVec3& out_normal);
 
-/// Sphere-swept mesh: offset faces plus edge capsules of `radius`. Used by capsule shapecast.
+/// Sphere-swept mesh: offset faces plus edge capsules of `radius`. One triangle walk.
 [[nodiscard]] bool raycastInflatedTriangleMesh(const ColliderWorldShape& shape, FixedVec3 origin,
                                                FixedVec3 direction, Fixed max_distance, Fixed radius,
                                                Fixed& out_t, FixedVec3& out_point,
                                                FixedVec3& out_normal);
+
+/// Capsule-swept mesh: one triangle walk (both endpoints and shaft). A miss does not
+/// walk the mesh again in collideAgainstMesh.
+[[nodiscard]] bool raycastInflatedTriangleMeshCapsule(
+    const ColliderWorldShape& shape, PhysicsTransform capsule_pose, Fixed radius,
+    Fixed half_height, FixedVec3 direction, Fixed max_distance, Fixed& out_t,
+    FixedVec3& out_point, FixedVec3& out_normal);
 
 }  // namespace Blunder

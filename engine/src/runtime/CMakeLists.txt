@@ -77,6 +77,7 @@ add_library(engine_runtime STATIC
     "core/log/log_system.h"
     "core/log/log_system.cpp"
     "core/debug/input_present_trace.h"
+    "core/debug/physics_frame_trace.h"
     "core/base/high_precision_timer.h"
     "core/base/high_precision_timer.cpp"
     "function/debug/frame_timing_ring.h"
