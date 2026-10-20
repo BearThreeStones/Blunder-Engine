@@ -127,14 +127,30 @@ PreparedMeshGpu prepareMeshGpu(
   if (!renderer.mesh) {
     return prepared;
   }
-  const eastl::string cache_key = meshGpuCacheKey(*renderer.mesh);
+  eastl::string cache_key;
+  {
+    PhysicsFrameTimer key_timer(&PhysicsFrameTrace::sync_patch_key_ms);
+    cache_key = meshGpuCacheKey(*renderer.mesh);
+  }
   if (renderer.mesh->isSkinned()) {
-    Skeleton* skeleton = scene_instance->findSkeletonForEntity(entity_id);
+    Skeleton* skeleton = nullptr;
+    {
+      PhysicsFrameTimer skeleton_timer(&PhysicsFrameTrace::sync_patch_skeleton_ms);
+      skeleton = scene_instance->findSkeletonForEntity(entity_id);
+    }
     if (skeleton != nullptr) {
       if (shouldUseGpuSkinning(*renderer.mesh)) {
-        const eastl::string skinned_key = cache_key + "#gpu_skinned";
-        prepared.gpu_mesh = render_system->findUploadedGpuMesh(skinned_key);
+        eastl::string skinned_key;
+        {
+          PhysicsFrameTimer key_timer(&PhysicsFrameTrace::sync_patch_key_ms);
+          skinned_key = cache_key + "#gpu_skinned";
+        }
+        {
+          PhysicsFrameTimer lookup_timer(&PhysicsFrameTrace::sync_patch_lookup_ms);
+          prepared.gpu_mesh = render_system->findUploadedGpuMesh(skinned_key);
+        }
         if (prepared.gpu_mesh == nullptr) {
+          PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::sync_patch_upload_ms);
           packSkinnedMeshVertices(*renderer.mesh, gpu_skinned_vertices_scratch);
           prepared.gpu_mesh = render_system->getOrUploadGpuMeshByKey(
               skinned_key, gpu_skinned_vertices_scratch.data(),
@@ -149,25 +165,39 @@ PreparedMeshGpu prepareMeshGpu(
           prepared.gpu_bone_palette = bone_palette_scratch;
         }
       } else {
-        if (!skeleton->hasValidPoseBuffers()) {
-          skeleton->rebuildPoseBuffers();
+        {
+          PhysicsFrameTimer cpu_timer(&PhysicsFrameTrace::sync_patch_cpu_skin_ms);
+          if (!skeleton->hasValidPoseBuffers()) {
+            skeleton->rebuildPoseBuffers();
+          }
+          applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
+                           renderer.mesh->getVertices(),
+                           skinned_vertices_scratch);
         }
-        applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
-                         renderer.mesh->getVertices(),
-                         skinned_vertices_scratch);
-        prepared.gpu_mesh = render_system->updateOrUploadSkinnedGpuMesh(
-            cache_key, skinned_vertices_scratch.data(),
-            skinned_vertices_scratch.size() * sizeof(MeshVertex),
-            renderer.mesh->getIndices().data(),
-            renderer.mesh->getIndexCount());
+        {
+          PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::sync_patch_upload_ms);
+          prepared.gpu_mesh = render_system->updateOrUploadSkinnedGpuMesh(
+              cache_key, skinned_vertices_scratch.data(),
+              skinned_vertices_scratch.size() * sizeof(MeshVertex),
+              renderer.mesh->getIndices().data(),
+              renderer.mesh->getIndexCount());
+        }
       }
     }
   }
 
   if (prepared.gpu_mesh == nullptr) {
-    const eastl::string uploaded_key = meshGpuCacheKey(*renderer.mesh);
-    prepared.gpu_mesh = render_system->findUploadedGpuMesh(uploaded_key);
+    eastl::string uploaded_key;
+    {
+      PhysicsFrameTimer key_timer(&PhysicsFrameTrace::sync_patch_key_ms);
+      uploaded_key = meshGpuCacheKey(*renderer.mesh);
+    }
+    {
+      PhysicsFrameTimer lookup_timer(&PhysicsFrameTrace::sync_patch_lookup_ms);
+      prepared.gpu_mesh = render_system->findUploadedGpuMesh(uploaded_key);
+    }
     if (prepared.gpu_mesh == nullptr && renderer.pending_mesh_key.empty()) {
+      PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::sync_patch_upload_ms);
       prepared.gpu_mesh = render_system->getOrUploadGpuMesh(renderer.mesh.get());
     }
   }

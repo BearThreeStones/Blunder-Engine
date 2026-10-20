@@ -832,6 +832,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("syncRestMs", physics_frame.sync_rest_ms);
       phases.set("syncPatchMs", physics_frame.sync_patch_ms);
       phases.set("syncPatchPrepareMs", physics_frame.sync_patch_prepare_ms);
+      phases.set("syncPatchKeyMs", physics_frame.sync_patch_key_ms);
+      phases.set("syncPatchSkeletonMs", physics_frame.sync_patch_skeleton_ms);
+      phases.set("syncPatchLookupMs", physics_frame.sync_patch_lookup_ms);
+      phases.set("syncPatchCpuSkinMs", physics_frame.sync_patch_cpu_skin_ms);
+      phases.set("syncPatchUploadMs", physics_frame.sync_patch_upload_ms);
       phases.set("syncPatchPaletteMs", physics_frame.sync_patch_palette_ms);
       phases.set("syncPatchScanMs", physics_frame.sync_patch_scan_ms);
       phases.set("syncPatchWriteMs", physics_frame.sync_patch_write_ms);

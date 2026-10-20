@@ -29,6 +29,11 @@ struct PhysicsFrameTrace {
   double sync_rest_ms{0};
   double sync_patch_ms{0};
   double sync_patch_prepare_ms{0};
+  double sync_patch_key_ms{0};
+  double sync_patch_skeleton_ms{0};
+  double sync_patch_lookup_ms{0};
+  double sync_patch_cpu_skin_ms{0};
+  double sync_patch_upload_ms{0};
   double sync_patch_palette_ms{0};
   double sync_patch_scan_ms{0};
   double sync_patch_write_ms{0};
