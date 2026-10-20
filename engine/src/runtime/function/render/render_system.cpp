@@ -2537,6 +2537,17 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
         pollViewportPresent();
         return;
       }
+      {
+        static EntityId s_logged_play_camera = k_invalid_entity_id;
+        if (s_logged_play_camera != cam.entity_id) {
+          s_logged_play_camera = cam.entity_id;
+          const Entity* entity = scene->getEntity(cam.entity_id);
+          const CameraComponent* cc = scene->getCamera(cam.entity_id);
+          LOG_INFO("[RenderSystem] play camera '{}' id={} is_main={}",
+                   entity ? entity->getName().c_str() : "?", cam.entity_id,
+                   (cc && cc->is_main) ? 1 : 0);
+        }
+      }
       view = cam.view;
       projection = cam.projection;
       camera_position = cam.position;
