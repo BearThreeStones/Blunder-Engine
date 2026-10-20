@@ -75,6 +75,44 @@ void cooked_final_flag_routes_gpu_path() {
               !shouldUseGpuSkinning(intermediate));
 }
 
+void high_joint_index_is_not_skipped() {
+  using namespace Blunder;
+
+  expect_true("gpu skin joint cap covers Chocomel 318",
+              k_max_gpu_skin_joints >= 318u);
+  expect_true("gpu skin joint cap is 512", k_max_gpu_skin_joints == 512u);
+
+  Skeleton skeleton;
+  const int bone = skeleton.addBone("root", -1);
+  skeleton.setBoneInverseBind(static_cast<size_t>(bone), Mat4(1.0f));
+  BoneTransform pose;
+  pose.translation = Vec3(0.0f, 5.0f, 0.0f);
+  skeleton.setBonePoseLocal(static_cast<size_t>(bone), pose);
+
+  MeshSkinData skin_data;
+  skin_data.joint_to_bone.assign(318, -1);
+  skin_data.joint_to_bone[317] = 0;
+  skin_data.influences.push_back({});
+  skin_data.influences[0].joint_indices = glm::ivec4(317, 0, 0, 0);
+  skin_data.influences[0].weights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+
+  eastl::vector<Mat4> gpu_palette;
+  buildGpuBonePalette(skeleton, skin_data, gpu_palette);
+  expect_true("palette keeps 318 joint slots", gpu_palette.size() == 318);
+
+  const Mat4 expected =
+      skeleton.getBoneGlobalPoseMatrix(0) * skeleton.getBoneInverseBind(0);
+  expect_true("joint 317 stays in the palette",
+              mat4_near(gpu_palette[317], expected));
+
+  eastl::vector<MeshVertex> vertices(1);
+  vertices[0].position = Vec3(0.0f, 0.0f, 0.0f);
+  eastl::vector<Vec3> skinned;
+  applyGpuReferenceSkinning(skeleton, skin_data, vertices, skinned);
+  expect_true("joint 317 skins the vertex",
+              skinned.size() == 1 && std::fabs(skinned[0].y - 5.0f) < 1e-4f);
+}
+
 void pack_skinned_vertices_preserves_influences() {
   using namespace Blunder;
 
@@ -107,6 +145,7 @@ void pack_skinned_vertices_preserves_influences() {
 int main() {
   gpu_palette_matches_cpu_joint_matrix();
   cooked_final_flag_routes_gpu_path();
+  high_joint_index_is_not_skipped();
   pack_skinned_vertices_preserves_influences();
 
   if (g_failures != 0) {

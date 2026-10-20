@@ -868,7 +868,7 @@ void DeferredRenderPath::createDescriptorResources() {
     m_skinned_bone_palette_buffers[i] = eastl::make_unique<VulkanBuffer>();
     m_skinned_bone_palette_buffers[i]->create(
         m_vk_allocator, sizeof(GpuSkinPaletteData),
-        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
   }
   m_lighting_uniform_buffers.resize(kDeferredDescriptorFrames);
   m_receiver_mask_buffers.resize(kDeferredDescriptorFrames);
@@ -931,15 +931,15 @@ void DeferredRenderPath::createDescriptorResources() {
   }
   recreateFroxelGridBuffers(std::max(1u, m_width), std::max(1u, m_height));
 
-  // static: 1 UBO; skinned: 2 UBO; lighting: 1 UBO; fill: 1 UBO; VRS: 2 UBO.
-  // lighting images: 5 sampled + 1 sampler; lighting SSBO: 5; fill SSBO: 4.
-  // Sobel: sampled color + storage rate; mask: sampled rate.
+  // static: 1 UBO; skinned: 1 UBO + 1 SSBO palette; lighting: 1 UBO; fill: 1 UBO;
+  // VRS: 2 UBO. lighting images: 5 sampled + 1 sampler; lighting SSBO: 5;
+  // fill SSBO: 4. Sobel: sampled color + storage rate; mask: sampled rate.
   const uint32_t vrs_sets = m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u;
   VkDescriptorPoolSize pool_sizes[5]{};
   uint32_t pool_size_count = 4;
   pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   pool_sizes[0].descriptorCount =
-      total_slot_sets * 3u + kDeferredDescriptorFrames * 2u +
+      total_slot_sets * 2u + kDeferredDescriptorFrames * 2u +
       (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 8u +
@@ -947,7 +947,8 @@ void DeferredRenderPath::createDescriptorResources() {
   pool_sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
   pool_sizes[2].descriptorCount = kDeferredDescriptorFrames;
   pool_sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  pool_sizes[3].descriptorCount = kDeferredDescriptorFrames * 10u;
+  pool_sizes[3].descriptorCount =
+      kDeferredDescriptorFrames * 10u + total_slot_sets;
   if (m_vrs_device) {
     pool_sizes[4].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     pool_sizes[4].descriptorCount = kDeferredDescriptorFrames;
@@ -1021,17 +1022,19 @@ void DeferredRenderPath::createDescriptorResources() {
     VkWriteDescriptorSet writes[3]{};
     for (VkWriteDescriptorSet& write : writes) {
       write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-      write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
       write.descriptorCount = 1;
     }
     writes[0].dstSet = m_gbuffer_descriptor_sets[i];
     writes[0].dstBinding = 0;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     writes[0].pBufferInfo = &mesh_info;
     writes[1].dstSet = m_skinned_gbuffer_descriptor_sets[i];
     writes[1].dstBinding = 0;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     writes[1].pBufferInfo = &skinned_mesh_info;
     writes[2].dstSet = m_skinned_gbuffer_descriptor_sets[i];
     writes[2].dstBinding = 1;
+    writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     writes[2].pBufferInfo = &bone_info;
     vkUpdateDescriptorSets(device, 3, writes, 0, nullptr);
   }
