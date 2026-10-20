@@ -43,8 +43,8 @@ class AnimationPlayer {
   void setClipResolver(AnimationClipResolveFn resolver, void* userdata);
   void injectClipData(const eastl::string& guid, AnimationClipData clip);
 
-  /// Resolve clip data for a mapped logical name (injected clips or resolver).
-  bool resolveClipForName(const eastl::string& name, AnimationClipData& out_clip);
+  /// Pointer into stored clip data. Do not keep across inject/erase.
+  const AnimationClipData* resolveClipForName(const eastl::string& name);
 
   bool play(const eastl::string& name);
   /// Play with optional crossfade. fade_seconds <= 0 is a hard cut (Phase 1).
@@ -132,11 +132,11 @@ class AnimationPlayer {
     void* userdata{nullptr};
   };
 
-  bool resolveClip(const eastl::string& guid, AnimationClipData& out_clip);
-  bool resolveDominantClip(AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveClip(const eastl::string& guid);
+  const AnimationClipData* resolveDominantClip() const;
   void dispatchDominantMethodKeysCrossed(float prev_time, float new_time);
   void resetMethodDispatchClock(float clock = 0.0f);
-  bool resolveSlotClip(int slot_index, AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveSlotClip(int slot_index) const;
   bool hasActiveSlot() const;
   void advanceSlot(int slot_index, float delta_seconds);
   void beginClip(const eastl::string& name, const AnimationClipData& clip);
