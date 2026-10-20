@@ -16,13 +16,28 @@ struct PhysicsFrameTrace {
   double shapecast_ms{0};
   double rebuild_ms{0};
   double record_ms{0};
+  double record_copy_ms{0};
+  double record_sort_ms{0};
+  double record_hash_identity_ms{0};
+  double record_hash_transform_ms{0};
+  double record_pack_ms{0};
+  double record_instance_ms{0};
+  double record_upload_ms{0};
   double pump_ms{0};
   double pump_tex_ms{0};
   double pump_mesh_ms{0};
   double sync_rest_ms{0};
+  double sync_patch_ms{0};
+  double sync_patch_prepare_ms{0};
+  double sync_patch_palette_ms{0};
+  double sync_patch_scan_ms{0};
+  double sync_patch_write_ms{0};
   double mesh_loader_ms{0};
   double bind_streamed_ms{0};
   double collider_sync_ms{0};
+  uint32_t sync_patch_scan_n{0};
+  uint32_t sync_patch_skinned_n{0};
+  uint32_t sync_patch_extra_n{0};
 
   static PhysicsFrameTrace& current() {
     static PhysicsFrameTrace instance;

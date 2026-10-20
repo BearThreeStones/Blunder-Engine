@@ -830,6 +830,17 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("pumpTexMs", physics_frame.pump_tex_ms);
       phases.set("pumpMeshMs", physics_frame.pump_mesh_ms);
       phases.set("syncRestMs", physics_frame.sync_rest_ms);
+      phases.set("syncPatchMs", physics_frame.sync_patch_ms);
+      phases.set("syncPatchPrepareMs", physics_frame.sync_patch_prepare_ms);
+      phases.set("syncPatchPaletteMs", physics_frame.sync_patch_palette_ms);
+      phases.set("syncPatchScanMs", physics_frame.sync_patch_scan_ms);
+      phases.set("syncPatchWriteMs", physics_frame.sync_patch_write_ms);
+      phases.flag("syncPatchScanN",
+                  static_cast<int>(physics_frame.sync_patch_scan_n));
+      phases.flag("syncPatchSkinnedN",
+                  static_cast<int>(physics_frame.sync_patch_skinned_n));
+      phases.flag("syncPatchExtraN",
+                  static_cast<int>(physics_frame.sync_patch_extra_n));
       phases.set("meshLoaderMs", physics_frame.mesh_loader_ms);
       phases.set("bindStreamedMs", physics_frame.bind_streamed_ms);
       phases.set("colliderSyncMs", physics_frame.collider_sync_ms);
@@ -845,7 +856,17 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     } else {
       phases.flag("renderRan", 0);
     }
-    phases.set("recordMs", PhysicsFrameTrace::current().record_ms);
+    {
+      const PhysicsFrameTrace& rec = PhysicsFrameTrace::current();
+      phases.set("recordMs", rec.record_ms);
+      phases.set("recordCopyMs", rec.record_copy_ms);
+      phases.set("recordSortMs", rec.record_sort_ms);
+      phases.set("recordHashIdentityMs", rec.record_hash_identity_ms);
+      phases.set("recordHashTransformMs", rec.record_hash_transform_ms);
+      phases.set("recordPackMs", rec.record_pack_ms);
+      phases.set("recordInstanceMs", rec.record_instance_ms);
+      phases.set("recordUploadMs", rec.record_upload_ms);
+    }
     phases.mark("renderMs");
     if (m_skip_renderer_after_defer) {
       m_skip_renderer_after_defer = false;
@@ -855,7 +876,17 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
   } else if (!defer_heavy && !m_skip_renderer_after_defer) {
     // Player host: no Slint chrome — still drive the render tick (drawable size).
     rendererTick(delta_time);
-    phases.set("recordMs", PhysicsFrameTrace::current().record_ms);
+    {
+      const PhysicsFrameTrace& rec = PhysicsFrameTrace::current();
+      phases.set("recordMs", rec.record_ms);
+      phases.set("recordCopyMs", rec.record_copy_ms);
+      phases.set("recordSortMs", rec.record_sort_ms);
+      phases.set("recordHashIdentityMs", rec.record_hash_identity_ms);
+      phases.set("recordHashTransformMs", rec.record_hash_transform_ms);
+      phases.set("recordPackMs", rec.record_pack_ms);
+      phases.set("recordInstanceMs", rec.record_instance_ms);
+      phases.set("recordUploadMs", rec.record_upload_ms);
+    }
   }
   if (!slint_system && m_skip_renderer_after_defer) {
     m_skip_renderer_after_defer = false;

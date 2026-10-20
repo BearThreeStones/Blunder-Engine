@@ -35,6 +35,7 @@
 #include <slang.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1108,38 +1109,54 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
   if (entity_id == k_invalid_entity_id) {
     return;
   }
-  for (OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
-    if (draw.entity_id != entity_id) {
-      continue;
-    }
+  PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
+  const auto scan_t0 = std::chrono::steady_clock::now();
+  uint32_t scanned = 0;
+  auto add_scan = [&]() {
+    trace.sync_patch_scan_ms += std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - scan_t0)
+                                    .count();
+    trace.sync_patch_scan_n += scanned;
+  };
+  auto write_forward = [&](OpaqueMeshDraw& draw) {
+    add_scan();
+    PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
     draw.model = model;
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
     draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
+  };
+  for (OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
+    ++scanned;
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    write_forward(draw);
     return;
   }
   for (OpaqueMeshDraw& draw : m_transparent_mesh_draws) {
+    ++scanned;
     if (draw.entity_id != entity_id) {
       continue;
     }
-    draw.model = model;
-    if (gpu_mesh != nullptr) {
-      draw.gpu_mesh = gpu_mesh;
-    }
-    draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
+    write_forward(draw);
     return;
   }
   for (GpuDrivenDraw& draw : m_gpu_driven_draws) {
+    ++scanned;
     if (draw.entity_id != entity_id) {
       continue;
     }
+    add_scan();
+    PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
     draw.model = model;
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
     return;
   }
+  add_scan();
 }
 
 void RenderSystem::clearGpuMeshes() {
