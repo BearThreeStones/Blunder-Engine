@@ -122,6 +122,7 @@ PreparedMeshGpu prepareMeshGpu(
     eastl::vector<MeshVertex>& skinned_vertices_scratch,
     eastl::vector<SkinnedMeshVertex>& gpu_skinned_vertices_scratch,
     eastl::vector<glm::mat4>& bone_palette_scratch) {
+  PhysicsFrameTimer prepare_timer(&PhysicsFrameTrace::sync_patch_prepare_ms);
   PreparedMeshGpu prepared;
   if (!renderer.mesh) {
     return prepared;
@@ -141,9 +142,12 @@ PreparedMeshGpu prepareMeshGpu(
               renderer.mesh->getIndices().data(),
               renderer.mesh->getIndexCount());
         }
-        buildGpuBonePalette(*skeleton, renderer.mesh->getSkinData(),
-                            bone_palette_scratch);
-        prepared.gpu_bone_palette = bone_palette_scratch;
+        {
+          PhysicsFrameTimer palette_timer(&PhysicsFrameTrace::sync_patch_palette_ms);
+          buildGpuBonePalette(*skeleton, renderer.mesh->getSkinData(),
+                              bone_palette_scratch);
+          prepared.gpu_bone_palette = bone_palette_scratch;
+        }
       } else {
         if (!skeleton->hasValidPoseBuffers()) {
           skeleton->rebuildPoseBuffers();
@@ -196,6 +200,7 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
                              SceneInstance* scene_instance,
                              const PlayPoseOverlayMap* overlay,
                              const eastl::vector<EntityId>& extra_mesh_ids) {
+  PhysicsFrameTimer patch_timer(&PhysicsFrameTrace::sync_patch_ms);
   static SceneInstance* cached_scene = nullptr;
   static uint64_t cached_generation = ~uint64_t{0};
   static eastl::vector<EntityId> skinned_ids;
@@ -215,6 +220,9 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
   eastl::vector<MeshVertex> skinned_vertices_scratch;
   eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
   eastl::vector<glm::mat4> bone_palette_scratch;
+  PhysicsFrameTrace& patch_trace = PhysicsFrameTrace::current();
+  patch_trace.sync_patch_skinned_n += static_cast<uint32_t>(skinned_ids.size());
+  patch_trace.sync_patch_extra_n += static_cast<uint32_t>(extra_mesh_ids.size());
   for (EntityId entity_id : skinned_ids) {
     const MeshRendererComponent* renderer =
         scene_instance->getMeshRenderer(entity_id);
