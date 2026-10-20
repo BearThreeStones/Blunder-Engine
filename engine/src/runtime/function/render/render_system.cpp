@@ -2366,21 +2366,24 @@ void RenderSystem::recordViewportGraph(
     }
   });
 
-  const FrameGraphCompileResult compiled = graph.compile();
-  if (!compiled.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
-              static_cast<int>(compiled.reason));
-  }
-  ViewportSceneAllocator allocator;
-  const FrameGraphAllocateResult allocated = graph.allocate(allocator);
-  if (!allocated.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
-              static_cast<int>(allocated.reason));
-  }
-  const FrameGraphPlanBarriersResult planned = graph.planBarriers();
-  if (!planned.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
-              static_cast<int>(planned.reason));
+  {
+    PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+    const FrameGraphCompileResult compiled = graph.compile();
+    if (!compiled.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
+                static_cast<int>(compiled.reason));
+    }
+    ViewportSceneAllocator allocator;
+    const FrameGraphAllocateResult allocated = graph.allocate(allocator);
+    if (!allocated.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
+                static_cast<int>(allocated.reason));
+    }
+    const FrameGraphPlanBarriersResult planned = graph.planBarriers();
+    if (!planned.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
+                static_cast<int>(planned.reason));
+    }
   }
   vulkan_backend::VulkanFrameGraphRecorder recorder;
   recorder.bind(&graph, command_buffer);
@@ -2925,17 +2928,20 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   bool preview_recorded = false;
   {
     PhysicsFrameTimer record_timer(&PhysicsFrameTrace::record_ms);
-    vkResetCommandBuffer(command_buffer, 0);
+    {
+      PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+      vkResetCommandBuffer(command_buffer, 0);
 
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    vkBeginCommandBuffer(command_buffer, &begin_info);
-    if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
-      timing->beginGpuSlot(command_buffer, m_current_frame);
-    }
+      VkCommandBufferBeginInfo begin_info{};
+      begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+      vkBeginCommandBuffer(command_buffer, &begin_info);
+      if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
+        timing->beginGpuSlot(command_buffer, m_current_frame);
+      }
 
-    if (m_overlay_system) {
-      m_overlay_system->begin_sync(frame_state, m_current_frame);
+      if (m_overlay_system) {
+        m_overlay_system->begin_sync(frame_state, m_current_frame);
+      }
     }
 
     // Editor viewport shading + overlays + Copy Sink (ADR 0067 / 0068 / 0069).
@@ -2960,7 +2966,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       timing->collectTracy(command_buffer);
     }
 
-    vkEndCommandBuffer(command_buffer);
+    {
+      PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+      vkEndCommandBuffer(command_buffer);
+    }
   }
   phases.mark("recordMs");
 

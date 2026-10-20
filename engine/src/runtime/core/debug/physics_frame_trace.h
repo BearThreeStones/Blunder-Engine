@@ -23,6 +23,11 @@ struct PhysicsFrameTrace {
   double record_pack_ms{0};
   double record_instance_ms{0};
   double record_upload_ms{0};
+  double record_cull_ms{0};
+  double record_shadow_ms{0};
+  double record_gbuffer_ms{0};
+  double record_lighting_ms{0};
+  double record_cmd_ms{0};
   double pump_ms{0};
   double pump_tex_ms{0};
   double pump_mesh_ms{0};
