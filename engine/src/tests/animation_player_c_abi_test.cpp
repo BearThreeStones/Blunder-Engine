@@ -236,10 +236,13 @@ int main() {
               blunder_animation_player_play(id, "walk") == BLUNDER_ENGINE_OK);
   expect_true("no pose after clear", g_pose_applied_hits == 0);
 
-  AnimationClipData walk_clip;
-  expect_true(
-      "resolve walk clip",
-      object->getAnimationPlayer()->resolveClipForName("walk", walk_clip));
+  const AnimationClipData* resolved =
+      object->getAnimationPlayer()->resolveClipForName("walk");
+  expect_true("resolve walk clip", resolved != nullptr);
+  if (resolved == nullptr) {
+    return;
+  }
+  AnimationClipData walk_clip = *resolved;
   AnimationMethodKey method_key;
   method_key.name = "FootStep";
   method_key.time = 0.4f;
