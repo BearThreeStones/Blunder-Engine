@@ -919,6 +919,7 @@ bool RenderSystem::addGpuDrivenDraw(
   draw.double_sided = double_sided;
   draw.entity_id = entity_id;
   m_gpu_driven_draws.push_back(eastl::move(draw));
+  bumpGpuDrivenDrawGeneration();
   return true;
 }
 
@@ -1102,7 +1103,10 @@ void RenderSystem::clearTransparentMeshDraws() {
   m_transparent_mesh_draws.clear();
 }
 
-void RenderSystem::clearGpuDrivenDraws() { m_gpu_driven_draws.clear(); }
+void RenderSystem::clearGpuDrivenDraws() {
+  m_gpu_driven_draws.clear();
+  bumpGpuDrivenDrawGeneration();
+}
 
 void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                                       GpuMesh* gpu_mesh,
@@ -1155,6 +1159,7 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
+    bumpGpuDrivenDrawGeneration();
     return;
   }
   add_scan();
@@ -1979,6 +1984,7 @@ bool RenderSystem::pumpTextureLoader() {
   if (!m_texture_loader->consumeResidencyChanged()) {
     return false;
   }
+  bumpGpuDrivenDrawGeneration();
   m_defer_viewport_for_texture_residency = true;
   m_mesh_draw_textures_dirty = true;
   // Bust packed identity so Editor scene_static rehashes bindless indices.
@@ -2097,6 +2103,7 @@ void RenderSystem::refreshMeshDrawTextures() {
     refresh_draw(draw);
   }
   if (changed) {
+    bumpGpuDrivenDrawGeneration();
     if (m_gpu_driven_renderer) {
       m_gpu_driven_renderer->invalidatePackedIdentity();
     }
@@ -2162,6 +2169,9 @@ void RenderSystem::recordViewportGraph(
     uint32_t frame_index, bool host_is_player) {
   if (!m_forward_path && !m_deferred_path) {
     return;
+  }
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->setDrawListGeneration(m_gpu_driven_draw_generation);
   }
 
   OffscreenRenderTarget* offscreen = vkOffscreenRt(this);

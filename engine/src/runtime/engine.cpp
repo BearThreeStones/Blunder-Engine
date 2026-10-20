@@ -524,6 +524,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         // rehashed, so hydrate after the first pack used to leave chrome/BLEND
         // on the instance SSBO. Bust the fingerprint, not only the present.
         if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
+          render->bumpGpuDrivenDrawGeneration();
           render->invalidateGpuDrivenOcclusion();
           render->requestViewportRedraw();
         }
@@ -882,6 +883,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("recordGBufferMs", rec.record_gbuffer_ms);
       phases.set("recordLightingMs", rec.record_lighting_ms);
       phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
     }
     phases.mark("renderMs");
     if (m_skip_renderer_after_defer) {
@@ -907,6 +910,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("recordGBufferMs", rec.record_gbuffer_ms);
       phases.set("recordLightingMs", rec.record_lighting_ms);
       phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
     }
   }
   if (!slint_system && m_skip_renderer_after_defer) {
