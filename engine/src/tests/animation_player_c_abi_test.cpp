@@ -240,7 +240,8 @@ int main() {
       object->getAnimationPlayer()->resolveClipForName("walk");
   expect_true("resolve walk clip", resolved != nullptr);
   if (resolved == nullptr) {
-    return;
+    ObjectDB::clear();
+    return g_failures == 0 ? 0 : 1;
   }
   AnimationClipData walk_clip = *resolved;
   AnimationMethodKey method_key;
