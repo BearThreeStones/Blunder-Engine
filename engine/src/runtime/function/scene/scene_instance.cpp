@@ -525,11 +525,11 @@ void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer)
 
 void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
   for (auto& entry : m_mesh_renderers) {
-    if (isOmittedFromDocument(entry.first)) {
-      continue;
-    }
     MeshRendererComponent& renderer = entry.second;
     if (renderer.mesh || renderer.pending_mesh_key.empty()) {
+      continue;
+    }
+    if (isOmittedFromDocument(entry.first)) {
       continue;
     }
     if (loader.isFailed(renderer.pending_mesh_key)) {
