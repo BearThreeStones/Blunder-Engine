@@ -598,10 +598,11 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   skinned_shadow_pipeline_desc.enable_depth_write = true;
   skinned_shadow_pipeline_desc.depth_compare_op = rhi::CompareOp::Less;
   skinned_shadow_pipeline_desc.depth_only_subpass = true;
-  fillSequentialExpectedBindings(
+  fillSkinnedShadowExpectedBindings(
       skinned_shadow_pipeline_desc.expected_descriptor_bindings,
+      skinned_shadow_pipeline_desc.expected_descriptor_sets,
       &skinned_shadow_pipeline_desc.expected_descriptor_binding_count,
-      k_skinned_shadow_descriptor_binding_count);
+      skinned_shadow_pipeline_desc.expected_descriptor_kinds);
   m_skinned_shadow_pipeline =
       eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
   m_skinned_shadow_pipeline->bind(vkCtx(this), vkBackend(this)->nativeSlangCompiler());

@@ -30,10 +30,13 @@ struct GpuSceneLight {
   glm::vec4 axis_x{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
-/// GPU bone palette UBO (std140) shared with skinned shaders; see k_max_gpu_skin_joints.
+/// GPU bone palette SSBO shared with skinned shaders; see k_max_gpu_skin_joints.
 struct GpuSkinPaletteData {
   glm::mat4 joint_matrices[k_max_gpu_skin_joints];
 };
+static_assert(sizeof(GpuSkinPaletteData) ==
+                  sizeof(glm::mat4) * k_max_gpu_skin_joints,
+              "GpuSkinPaletteData must be a tight mat4 array");
 
 /// Mesh UBO layout shared with engine/shaders/basic.slang / pbr.slang (std140).
 struct ForwardMeshUniformData {

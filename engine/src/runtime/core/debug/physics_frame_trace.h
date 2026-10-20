@@ -43,6 +43,9 @@ struct PhysicsFrameTrace {
   uint32_t sync_patch_scan_n{0};
   uint32_t sync_patch_skinned_n{0};
   uint32_t sync_patch_extra_n{0};
+  uint32_t sync_patch_gpu_skin_n{0};
+  uint32_t sync_patch_cpu_skin_n{0};
+  uint32_t sync_patch_palette_joints_max{0};
 
   static PhysicsFrameTrace& current() {
     static PhysicsFrameTrace instance;

@@ -43,15 +43,10 @@ Texture2D<float> shadowMap;
 [[vk::binding(2, 0)]]
 SamplerComparisonState shadowSampler;
 
-static const uint kMaxSkinJoints = 128;
-
-struct BonePaletteData
-{
-    float4x4 jointMatrices[kMaxSkinJoints];
-};
+static const uint kMaxSkinJoints = 512;
 
 [[vk::binding(3, 0)]]
-ConstantBuffer<BonePaletteData> bonePalette;
+StructuredBuffer<float4x4> bonePalette;
 
 [[vk::binding(4, 0)]]
 Texture2DArray<float> vsmPages;
@@ -129,19 +124,19 @@ float4x4 blendSkinMatrix(float4 weights, int4 joints)
 
     if (weights.x > 0.0 && joints.x >= 0 && joints.x < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.x] * weights.x;
+        result += bonePalette[joints.x] * weights.x;
     }
     if (weights.y > 0.0 && joints.y >= 0 && joints.y < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.y] * weights.y;
+        result += bonePalette[joints.y] * weights.y;
     }
     if (weights.z > 0.0 && joints.z >= 0 && joints.z < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.z] * weights.z;
+        result += bonePalette[joints.z] * weights.z;
     }
     if (weights.w > 0.0 && joints.w >= 0 && joints.w < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.w] * weights.w;
+        result += bonePalette[joints.w] * weights.w;
     }
 
     if (weight_sum < 0.999 || weight_sum > 1.001)

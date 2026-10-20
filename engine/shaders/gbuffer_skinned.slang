@@ -1,7 +1,7 @@
 // Deferred Render Path G-buffer geometry (GPU-skinned meshes).
 //
 // Same planes and material rules as gbuffer.slang; the vertex stage consumes
-// the same Matrix Palette UBO as pbr_skinned.slang (binding 1 here because the
+// the same Matrix Palette SSBO as pbr_skinned.slang (binding 1 here because the
 // G-buffer set 0 has no shadow map).
 
 #include "vertex_color.slang"
@@ -23,15 +23,10 @@ struct GBufferUniformData
 [[vk::binding(0, 0)]]
 ConstantBuffer<GBufferUniformData> ubo;
 
-static const uint kMaxSkinJoints = 128;
-
-struct BonePaletteData
-{
-    float4x4 jointMatrices[kMaxSkinJoints];
-};
+static const uint kMaxSkinJoints = 512;
 
 [[vk::binding(1, 0)]]
-ConstantBuffer<BonePaletteData> bonePalette;
+StructuredBuffer<float4x4> bonePalette;
 
 [[vk::binding(0, 1)]]
 Texture2D<float4> bindlessTextures[];
@@ -104,19 +99,19 @@ float4x4 blendSkinMatrix(float4 weights, int4 joints)
 
     if (weights.x > 0.0 && joints.x >= 0 && joints.x < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.x] * weights.x;
+        result += bonePalette[joints.x] * weights.x;
     }
     if (weights.y > 0.0 && joints.y >= 0 && joints.y < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.y] * weights.y;
+        result += bonePalette[joints.y] * weights.y;
     }
     if (weights.z > 0.0 && joints.z >= 0 && joints.z < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.z] * weights.z;
+        result += bonePalette[joints.z] * weights.z;
     }
     if (weights.w > 0.0 && joints.w >= 0 && joints.w < (int)kMaxSkinJoints)
     {
-        result += bonePalette.jointMatrices[joints.w] * weights.w;
+        result += bonePalette[joints.w] * weights.w;
     }
 
     if (weight_sum < 0.999 || weight_sum > 1.001)

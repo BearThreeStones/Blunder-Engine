@@ -94,6 +94,18 @@ bool layoutMatchesGBuffer(const Blunder::ShaderResourceLayout& layout,
                                               sets, kinds);
 }
 
+bool layoutMatchesSkinnedShadow(const Blunder::ShaderResourceLayout& layout) {
+  uint32_t expected[Blunder::k_max_expected_descriptor_bindings];
+  uint32_t sets[Blunder::k_max_expected_descriptor_bindings];
+  Blunder::ShaderDescriptorKind
+      kinds[Blunder::k_max_expected_descriptor_bindings]{};
+  uint32_t expected_count = 0;
+  Blunder::fillSkinnedShadowExpectedBindings(expected, sets, &expected_count,
+                                             kinds);
+  return Blunder::shaderResourceBindingsMatch(layout, expected, expected_count,
+                                              sets, kinds);
+}
+
 bool layoutMatchesDeferredLighting(
     const Blunder::ShaderResourceLayout& layout) {
   uint32_t expected[Blunder::k_max_expected_descriptor_bindings];
@@ -214,8 +226,8 @@ int main() {
     fillPbrMeshExpectedBindings(bindings, sets, &count, true, kinds);
     expect_true("skinned pbr expected count",
                 count == k_skinned_pbr_descriptor_binding_count);
-    expect_true("skinned pbr bone ubo", sets[3] == 0 && bindings[3] == 3 &&
-                kinds[3] == ShaderDescriptorKind::UniformBuffer);
+    expect_true("skinned pbr bone ssbo", sets[3] == 0 && bindings[3] == 3 &&
+                kinds[3] == ShaderDescriptorKind::StorageBuffer);
     expect_true("skinned pbr set1 textures", sets[8] == 1 && bindings[8] == 0 &&
                 kinds[8] == ShaderDescriptorKind::SampledImage);
     expect_true("skinned pbr set1 samplers", sets[9] == 1 && bindings[9] == 1 &&
@@ -240,8 +252,8 @@ int main() {
     fillGBufferExpectedBindings(bindings, sets, &count, true, kinds);
     expect_true("skinned gbuffer expected count",
                 count == k_skinned_gbuffer_descriptor_binding_count);
-    expect_true("skinned gbuffer bone ubo", sets[1] == 0 && bindings[1] == 1 &&
-                kinds[1] == ShaderDescriptorKind::UniformBuffer);
+    expect_true("skinned gbuffer bone ssbo", sets[1] == 0 && bindings[1] == 1 &&
+                kinds[1] == ShaderDescriptorKind::StorageBuffer);
     expect_true("skinned gbuffer set1 textures",
                 sets[2] == 1 && bindings[2] == 0 &&
                 kinds[2] == ShaderDescriptorKind::SampledImage);
@@ -338,14 +350,11 @@ int main() {
     const SlangCompiler::GraphicsProgramResult skinned_shadow =
         compiler.compileGraphicsProgram(
             "engine/shaders/shadow_depth_skinned.slang");
-    if (!layoutHasSequentialBindings(
-            skinned_shadow.layout, k_skinned_shadow_descriptor_binding_count)) {
+    if (!layoutMatchesSkinnedShadow(skinned_shadow.layout)) {
       dumpBindings("shadow_depth_skinned.slang", skinned_shadow.layout);
     }
-    expect_true("shadow_depth_skinned.slang bindings 0-1",
-                layoutHasSequentialBindings(
-                    skinned_shadow.layout,
-                    k_skinned_shadow_descriptor_binding_count));
+    expect_true("shadow_depth_skinned.slang ubo plus bone ssbo",
+                layoutMatchesSkinnedShadow(skinned_shadow.layout));
   }
 
   {

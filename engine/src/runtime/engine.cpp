@@ -846,6 +846,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
                   static_cast<int>(physics_frame.sync_patch_skinned_n));
       phases.flag("syncPatchExtraN",
                   static_cast<int>(physics_frame.sync_patch_extra_n));
+      phases.flag("syncPatchGpuSkinN",
+                  static_cast<int>(physics_frame.sync_patch_gpu_skin_n));
+      phases.flag("syncPatchCpuSkinN",
+                  static_cast<int>(physics_frame.sync_patch_cpu_skin_n));
+      phases.flag("syncPatchPaletteJointsMax",
+                  static_cast<int>(physics_frame.sync_patch_palette_joints_max));
       phases.set("meshLoaderMs", physics_frame.mesh_loader_ms);
       phases.set("bindStreamedMs", physics_frame.bind_streamed_ms);
       phases.set("colliderSyncMs", physics_frame.collider_sync_ms);
