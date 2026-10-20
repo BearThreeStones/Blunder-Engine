@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EASTL/sort.h"
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
 #include "EASTL/vector.h"
@@ -268,23 +269,25 @@ class SceneInstance final : public IEntityStore {
 };
 
 /// Prefer Main camera; else first camera in ascending EntityId order (stable).
+/// Walks `m_cameras`, not every entity. EntityId is slot index + 1, so sorting
+/// by id matches `idToIndex` / `forEachEntity` order.
 inline ResolvedPlayCamera resolvePlayCameraFromScene(const SceneInstance& scene,
                                                      float aspect) {
   eastl::vector<PlayCameraResolveInput> cams;
-  scene.forEachEntity([&](EntityId id, const Entity&) {
+  scene.forEachCamera([&](EntityId id, const CameraComponent& cam) {
     if (!scene.isActiveInHierarchy(id)) {
-      return;
-    }
-    const CameraComponent* cam = scene.getCamera(id);
-    if (cam == nullptr) {
       return;
     }
     PlayCameraResolveInput in;
     in.entity_id = id;
     in.world = scene.getWorldMatrix(id);
-    in.camera = *cam;
+    in.camera = cam;
     cams.push_back(in);
   });
+  eastl::sort(cams.begin(), cams.end(),
+              [](const PlayCameraResolveInput& a, const PlayCameraResolveInput& b) {
+                return a.entity_id < b.entity_id;
+              });
   return resolvePlayCamera(cams.data(), cams.size(), aspect);
 }
 
