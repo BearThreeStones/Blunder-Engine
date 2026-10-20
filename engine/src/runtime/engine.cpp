@@ -877,6 +877,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("recordPackMs", rec.record_pack_ms);
       phases.set("recordInstanceMs", rec.record_instance_ms);
       phases.set("recordUploadMs", rec.record_upload_ms);
+      phases.set("recordCullMs", rec.record_cull_ms);
+      phases.set("recordShadowMs", rec.record_shadow_ms);
+      phases.set("recordGBufferMs", rec.record_gbuffer_ms);
+      phases.set("recordLightingMs", rec.record_lighting_ms);
+      phases.set("recordCmdMs", rec.record_cmd_ms);
     }
     phases.mark("renderMs");
     if (m_skip_renderer_after_defer) {
@@ -897,6 +902,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("recordPackMs", rec.record_pack_ms);
       phases.set("recordInstanceMs", rec.record_instance_ms);
       phases.set("recordUploadMs", rec.record_upload_ms);
+      phases.set("recordCullMs", rec.record_cull_ms);
+      phases.set("recordShadowMs", rec.record_shadow_ms);
+      phases.set("recordGBufferMs", rec.record_gbuffer_ms);
+      phases.set("recordLightingMs", rec.record_lighting_ms);
+      phases.set("recordCmdMs", rec.record_cmd_ms);
     }
   }
   if (!slint_system && m_skip_renderer_after_defer) {
