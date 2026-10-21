@@ -5,6 +5,8 @@
 #include "runtime/project/play_pose_preview.h"
 #include "runtime/project/play_session_controller.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cgltf.h>
 #include <filesystem>
 
@@ -160,9 +162,27 @@ PreparedMeshGpu prepareMeshGpu(
         }
         {
           PhysicsFrameTimer palette_timer(&PhysicsFrameTrace::sync_patch_palette_ms);
+          if (!skeleton->hasValidPoseBuffers()) {
+            skeleton->rebuildPoseBuffers();
+          }
           buildGpuBonePalette(*skeleton, renderer.mesh->getSkinData(),
                               bone_palette_scratch);
           prepared.gpu_bone_palette = bone_palette_scratch;
+          static bool s_logged_gpu_palette = false;
+          if (!s_logged_gpu_palette && !bone_palette_scratch.empty()) {
+            s_logged_gpu_palette = true;
+            float max_off = 0.0f;
+            for (const glm::mat4& joint : bone_palette_scratch) {
+              const glm::mat4 delta = joint - glm::mat4(1.0f);
+              for (int column = 0; column < 4; ++column) {
+                for (int row = 0; row < 4; ++row) {
+                  max_off = std::max(max_off, std::fabs(delta[column][row]));
+                }
+              }
+            }
+            LOG_INFO("[GpuSkin] palette joints={} max_off_identity={:.5f}",
+                     bone_palette_scratch.size(), max_off);
+          }
         }
         PhysicsFrameTrace& gpu_skin_trace = PhysicsFrameTrace::current();
         ++gpu_skin_trace.sync_patch_gpu_skin_n;

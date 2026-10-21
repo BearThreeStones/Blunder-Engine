@@ -79,6 +79,13 @@ void EditorCamera::onUpdate(float delta_time) {
     m_clear_viewport_scroll_signal = false;
   }
 
+  // engine_player only. Editor Play keeps fly; do not copy this lock there.
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    m_mouse_delta_accumulator = Vec2(0.0f, 0.0f);
+    m_scroll_delta_accumulator = 0.0f;
+    return;
+  }
+
   if (m_interaction_locked) {
     m_mouse_delta_accumulator = Vec2(0.0f, 0.0f);
     m_scroll_delta_accumulator = 0.0f;

@@ -134,7 +134,8 @@ void pack_skinned_vertices_preserves_influences() {
   expect_true("packed position preserved",
               packed[0].position.x == 1.0f && packed[0].position.y == 2.0f);
   expect_true("packed joint indices",
-              packed[0].joint_indices.x == 0 && packed[0].joint_indices.y == 1);
+              packed[0].joint_indices.x == 0.0f &&
+                  packed[0].joint_indices.y == 1.0f);
   expect_true("packed weights", packed[0].weights.x == 0.6f);
   expect_true("packed COLOR_0", packed[0].color.z == 0.6f &&
                                     packed[0].color.w == 0.8f);

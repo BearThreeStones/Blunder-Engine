@@ -225,7 +225,8 @@ class SceneInstance final : public IEntityStore {
   Object* ensureBoundObject(EntityId entity_id);
   void releaseBoundObject(EntityId entity_id);
   eastl::string getDefaultAnimationClipName(EntityId entity_id) const;
-  /// Walks entity parents for a bound Object with a Skeleton.
+  /// Walks entity parents for a bound Object with a Skeleton. Prefers a host
+  /// that owns AnimationTree / AnimationPlayer over a nearer rest Skeleton.
   Skeleton* findSkeletonForEntity(EntityId entity_id) const;
 
  private:
