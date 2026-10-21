@@ -201,6 +201,10 @@ void EditorCamera::onUpdate(float delta_time) {
 }
 
 void EditorCamera::onEvent(Event& event) {
+  // engine_player only. Editor Play keeps fly; do not copy a lock there.
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    return;
+  }
   if (m_interaction_locked) {
     return;
   }

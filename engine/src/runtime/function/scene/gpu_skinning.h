@@ -9,7 +9,8 @@
 namespace Blunder {
 
 /// Max joint matrices in the GPU skinning storage buffer
-/// (512 × 64 B = 32 KiB). Covers Chocomel 318 / Pinda 215. Not a UBO.
+/// (512 × 64 B = 32 KiB, uploaded as 2048 float4 columns). Covers Chocomel
+/// 318 / Pinda 215. Not a UBO. Do not bind as StructuredBuffer<float4x4>.
 constexpr uint32_t k_max_gpu_skin_joints = 512;
 
 /// Cooked Final with skin payload → GPU skinning; Intermediate-only → CPU Fast Path.

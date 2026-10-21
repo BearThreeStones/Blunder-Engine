@@ -45,7 +45,7 @@ Texture2D<float> shadowMap;
 SamplerComparisonState shadowSampler;
 
 [[vk::binding(3, 0)]]
-StructuredBuffer<GpuSkinPaletteData> bonePalette;
+StructuredBuffer<float4> bonePalette;
 
 [[vk::binding(4, 0)]]
 Texture2DArray<float> vsmPages;
@@ -113,7 +113,7 @@ VertexOutput vertexMain(VertexInput input)
 {
     VertexOutput output;
     float4x4 skinMatrix = blendSkinMatrix(
-        bonePalette[0], input.inWeights,
+        bonePalette, input.inWeights,
         skinJointIndicesFromFloat(input.inJointIndices));
     float4 skinnedPos = mul(skinMatrix, float4(input.inPosition, 1.0));
     float3 skinnedNormal = mul((float3x3)skinMatrix, input.inNormal);
