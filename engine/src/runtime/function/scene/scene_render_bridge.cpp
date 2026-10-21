@@ -143,7 +143,8 @@ PreparedMeshGpu prepareMeshGpu(
     Skeleton* skeleton = nullptr;
     {
       PhysicsFrameTimer skeleton_timer(&PhysicsFrameTrace::sync_patch_skeleton_ms);
-      skeleton = scene_instance->findSkeletonForEntity(entity_id);
+      skeleton = scene_instance->findSkeletonForEntity(
+          entity_id, renderer.mesh->getSkinData().joint_to_bone.size());
     }
     if (skeleton != nullptr) {
       if (shouldUseGpuSkinning(*renderer.mesh)) {

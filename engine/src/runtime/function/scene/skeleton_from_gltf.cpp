@@ -62,7 +62,15 @@ void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton) {
     return;
   }
 
-  eastl::vector<int> joint_to_bone_index(static_cast<size_t>(skin->joints_count), -1);
+  const size_t joint_count = static_cast<size_t>(skin->joints_count);
+  if (skeleton.getBoneCount() == joint_count) {
+    return;
+  }
+  if (skeleton.getBoneCount() > 0) {
+    skeleton.clear();
+  }
+
+  eastl::vector<int> joint_to_bone_index(joint_count, -1);
   for (cgltf_size joint_index = 0; joint_index < skin->joints_count; ++joint_index) {
     cgltf_node* joint_node = skin->joints[joint_index];
     if (joint_node == nullptr) {
@@ -189,9 +197,6 @@ eastl::string meshReferenceForEntity(AssetManager* asset_manager,
 bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
                                    SceneInstance& scene, EntityId entity_id,
                                    Skeleton& skeleton) {
-  if (skeleton.getBoneCount() > 0) {
-    return true;
-  }
   if (asset_manager == nullptr) {
     LOG_WARN("[hydrateSkeletonFromEntityMesh] no AssetManager; leaving empty Skeleton");
     return false;
@@ -200,6 +205,9 @@ bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
   const eastl::string mesh_ref =
       meshReferenceForEntity(asset_manager, scene, entity_id);
   if (mesh_ref.empty()) {
+    if (skeleton.getBoneCount() > 0) {
+      return true;
+    }
     LOG_WARN("[hydrateSkeletonFromEntityMesh] no mesh on entity; leaving empty Skeleton");
     return false;
   }
@@ -225,6 +233,12 @@ bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
     LOG_WARN("[hydrateSkeletonFromEntityMesh] no skin in '{}'; leaving empty Skeleton",
              gltf_path.c_str());
     return false;
+  }
+
+  const size_t joint_count = static_cast<size_t>(skin->joints_count);
+  if (skeleton.getBoneCount() == joint_count && skeleton.getBoneCount() > 0) {
+    asset_manager->closeGltfImportDocument(document);
+    return true;
   }
 
   populateSkeletonFromSkin(skin, skeleton);
