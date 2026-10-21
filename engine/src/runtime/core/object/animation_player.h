@@ -2,6 +2,7 @@
 
 #include "EASTL/hash_map.h"
 #include "EASTL/string.h"
+#include "EASTL/unique_ptr.h"
 #include "EASTL/vector.h"
 
 #include "runtime/resource/asset/asset_descriptor.h"
@@ -43,7 +44,8 @@ class AnimationPlayer {
   void setClipResolver(AnimationClipResolveFn resolver, void* userdata);
   void injectClipData(const eastl::string& guid, AnimationClipData clip);
 
-  /// Pointer into stored clip data. Do not keep across inject/erase.
+  /// Pointer into heap-owned clip data. Survives inject of other clips.
+  /// Invalidated if this guid is injected again or erased.
   const AnimationClipData* resolveClipForName(const eastl::string& name);
 
   bool play(const eastl::string& name);
@@ -151,7 +153,8 @@ class AnimationPlayer {
   static constexpr int k_slot_count = 2;
 
   eastl::hash_map<eastl::string, eastl::string> m_name_to_guid;
-  eastl::hash_map<eastl::string, AnimationClipData> m_injected_clips;
+  eastl::hash_map<eastl::string, eastl::unique_ptr<AnimationClipData>>
+      m_injected_clips;
   AnimationClipResolveFn m_resolver{nullptr};
   void* m_resolver_userdata{nullptr};
 

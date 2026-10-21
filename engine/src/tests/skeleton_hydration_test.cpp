@@ -298,6 +298,13 @@ int main() {
     Skeleton* used = instance.findSkeletonForEntity(child_id);
     expect_true("child skins from parent bones",
                 used != nullptr && used->findBoneIndex("hips") >= 0);
+
+    child->ensureSkeleton()->addBone("rest_root", -1);
+    used = instance.findSkeletonForEntity(child_id);
+    expect_true("anim host wins over child rest bones",
+                used == object->getSkeleton());
+    expect_true("anim host still named hips",
+                used != nullptr && used->findBoneIndex("hips") >= 0);
   }
 
   {

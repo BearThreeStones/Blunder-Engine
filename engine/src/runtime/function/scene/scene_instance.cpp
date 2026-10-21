@@ -1244,14 +1244,21 @@ void SceneInstance::releaseBoundObject(EntityId entity_id) {
 
 Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id) const {
   Skeleton* empty_fallback = nullptr;
+  Skeleton* first_with_bones = nullptr;
+  Skeleton* anim_host = nullptr;
   EntityId current = entity_id;
   while (isValid(current)) {
     if (Object* object = findBoundObject(current)) {
       if (Skeleton* skeleton = object->getSkeleton()) {
         if (skeleton->getBoneCount() > 0) {
-          return skeleton;
-        }
-        if (empty_fallback == nullptr) {
+          if (first_with_bones == nullptr) {
+            first_with_bones = skeleton;
+          }
+          if (anim_host == nullptr &&
+              (object->hasAnimationTree() || object->hasAnimationPlayer())) {
+            anim_host = skeleton;
+          }
+        } else if (empty_fallback == nullptr) {
           empty_fallback = skeleton;
         }
       }
@@ -1261,6 +1268,12 @@ Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id) const {
       break;
     }
     current = entity->getParentId();
+  }
+  if (anim_host != nullptr) {
+    return anim_host;
+  }
+  if (first_with_bones != nullptr) {
+    return first_with_bones;
   }
   return empty_fallback;
 }
