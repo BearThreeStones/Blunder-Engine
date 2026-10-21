@@ -6,7 +6,13 @@
 // white spikes, stretched limbs). Index float4 columns instead: joint i is
 // columns[i * 4 + 0..3], 64 bytes apart.
 //
-// Do not pass a 32 KiB palette struct by value into blendSkinMatrix.
+// Do not reconstruct a float4x4 from those columns. HLSL 16-scalar / m[i]
+// constructors are row-major; SPIR-V matrices are column-major. The 16:25
+// float4 load still built a transposed matrix, so Chocomel stayed torn while
+// Pinda (fewer joints, less obvious) looked mostly intact. Blend GLM columns
+// directly: M * p = c0*px + c1*py + c2*pz + c3*pw.
+//
+// Do not pass a 32 KiB palette struct by value into skinPoint.
 
 static const uint kMaxSkinJoints = 512;
 
@@ -15,50 +21,79 @@ int4 skinJointIndicesFromFloat(float4 packed)
     return int4(packed + float4(0.5, 0.5, 0.5, 0.5));
 }
 
-float4x4 loadSkinJoint(StructuredBuffer<float4> columns, int joint)
+float4 skinJointPoint(StructuredBuffer<float4> columns, int joint, float4 p)
 {
     int b = joint * 4;
-    float4 c0 = columns[b];
-    float4 c1 = columns[b + 1];
-    float4 c2 = columns[b + 2];
-    float4 c3 = columns[b + 3];
-    // HLSL 16-scalar constructor is row-major in index space. Columns from
-    // GLM memory become the mathematical matrix used by mul(M, v).
-    return float4x4(
-        c0.x, c1.x, c2.x, c3.x,
-        c0.y, c1.y, c2.y, c3.y,
-        c0.z, c1.z, c2.z, c3.z,
-        c0.w, c1.w, c2.w, c3.w);
+    return columns[b] * p.x + columns[b + 1] * p.y + columns[b + 2] * p.z +
+           columns[b + 3] * p.w;
 }
 
-float4x4 blendSkinMatrix(StructuredBuffer<float4> columns, float4 weights, int4 joints)
+float3 skinJointNormal(StructuredBuffer<float4> columns, int joint, float3 n)
 {
-    float4x4 result = (float4x4)0;
+    int b = joint * 4;
+    return columns[b].xyz * n.x + columns[b + 1].xyz * n.y +
+           columns[b + 2].xyz * n.z;
+}
+
+float4 skinPoint(StructuredBuffer<float4> columns, float4 weights, int4 joints,
+                 float4 p)
+{
     float weight_sum = weights.x + weights.y + weights.z + weights.w;
     if (weight_sum <= 1e-6)
     {
-        return float4x4(
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, 0, 0, 1);
+        return p;
     }
 
+    float4 result = 0;
     if (weights.x > 0.0 && joints.x >= 0 && joints.x < (int)kMaxSkinJoints)
     {
-        result += loadSkinJoint(columns, joints.x) * weights.x;
+        result += skinJointPoint(columns, joints.x, p) * weights.x;
     }
     if (weights.y > 0.0 && joints.y >= 0 && joints.y < (int)kMaxSkinJoints)
     {
-        result += loadSkinJoint(columns, joints.y) * weights.y;
+        result += skinJointPoint(columns, joints.y, p) * weights.y;
     }
     if (weights.z > 0.0 && joints.z >= 0 && joints.z < (int)kMaxSkinJoints)
     {
-        result += loadSkinJoint(columns, joints.z) * weights.z;
+        result += skinJointPoint(columns, joints.z, p) * weights.z;
     }
     if (weights.w > 0.0 && joints.w >= 0 && joints.w < (int)kMaxSkinJoints)
     {
-        result += loadSkinJoint(columns, joints.w) * weights.w;
+        result += skinJointPoint(columns, joints.w, p) * weights.w;
+    }
+
+    if (weight_sum < 0.999 || weight_sum > 1.001)
+    {
+        result /= weight_sum;
+    }
+    return result;
+}
+
+float3 skinNormal(StructuredBuffer<float4> columns, float4 weights, int4 joints,
+                  float3 n)
+{
+    float weight_sum = weights.x + weights.y + weights.z + weights.w;
+    if (weight_sum <= 1e-6)
+    {
+        return n;
+    }
+
+    float3 result = 0;
+    if (weights.x > 0.0 && joints.x >= 0 && joints.x < (int)kMaxSkinJoints)
+    {
+        result += skinJointNormal(columns, joints.x, n) * weights.x;
+    }
+    if (weights.y > 0.0 && joints.y >= 0 && joints.y < (int)kMaxSkinJoints)
+    {
+        result += skinJointNormal(columns, joints.y, n) * weights.y;
+    }
+    if (weights.z > 0.0 && joints.z >= 0 && joints.z < (int)kMaxSkinJoints)
+    {
+        result += skinJointNormal(columns, joints.z, n) * weights.z;
+    }
+    if (weights.w > 0.0 && joints.w >= 0 && joints.w < (int)kMaxSkinJoints)
+    {
+        result += skinJointNormal(columns, joints.w, n) * weights.w;
     }
 
     if (weight_sum < 0.999 || weight_sum > 1.001)

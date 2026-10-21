@@ -192,6 +192,64 @@ bool spirvMatrixArrayHasTinyStride(const eastl::vector<uint8_t>& spirv,
   return false;
 }
 
+// StructuredBuffer<float4> palette must be 16-byte columns. Stride 64 would
+// make joint i at i*4 skip whole matrices.
+bool spirvFloat4RuntimeArrayStride(const eastl::vector<uint8_t>& spirv,
+                                   uint32_t* out_stride) {
+  if (out_stride != nullptr) {
+    *out_stride = 0;
+  }
+  if (spirv.size() < 20 || (spirv.size() % 4) != 0) {
+    return false;
+  }
+  const uint32_t* words = reinterpret_cast<const uint32_t*>(spirv.data());
+  const uint32_t count = static_cast<uint32_t>(spirv.size() / 4);
+  if (words[0] != 0x07230203u) {
+    return false;
+  }
+
+  std::unordered_set<uint32_t> float_types;
+  std::unordered_set<uint32_t> vec4_types;
+  std::unordered_map<uint32_t, uint32_t> runtime_elem;
+  std::unordered_map<uint32_t, uint32_t> array_stride;
+
+  uint32_t i = 5;
+  while (i < count) {
+    const uint32_t first = words[i];
+    const uint32_t wc = first >> 16;
+    const uint32_t op = first & 0xffffu;
+    if (wc == 0 || i + wc > count) {
+      break;
+    }
+    if (op == 22u && wc >= 3u && words[i + 2] == 32u) {
+      float_types.insert(words[i + 1]);
+    } else if (op == 23u && wc >= 4u && words[i + 3] == 4u &&
+               float_types.count(words[i + 2]) != 0) {
+      vec4_types.insert(words[i + 1]);
+    } else if ((op == 28u && wc >= 4u) || (op == 29u && wc >= 3u)) {
+      runtime_elem[words[i + 1]] = words[i + 2];
+    } else if (op == 71u && wc >= 4u && words[i + 2] == 6u) {
+      array_stride[words[i + 1]] = words[i + 3];
+    }
+    i += wc;
+  }
+
+  for (const auto& entry : runtime_elem) {
+    if (vec4_types.count(entry.second) == 0) {
+      continue;
+    }
+    auto stride = array_stride.find(entry.first);
+    if (stride == array_stride.end()) {
+      continue;
+    }
+    if (out_stride != nullptr) {
+      *out_stride = stride->second;
+    }
+    return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 int main() {
@@ -400,6 +458,12 @@ int main() {
     expect_true("pbr_skinned.slang palette is not a stride-16 matrix array",
                 !spirvMatrixArrayHasTinyStride(skinned.vertex.spirv_code,
                                                &skin_stride));
+    uint32_t float4_stride = 0;
+    expect_true("pbr_skinned.slang palette float4 array is present",
+                spirvFloat4RuntimeArrayStride(skinned.vertex.spirv_code,
+                                              &float4_stride));
+    expect_true("pbr_skinned.slang palette float4 ArrayStride is 16",
+                float4_stride == 16u);
   }
 
   {
@@ -428,6 +492,13 @@ int main() {
         "shadow_depth_skinned.slang palette is not a stride-16 matrix array",
         !spirvMatrixArrayHasTinyStride(skinned_shadow.vertex.spirv_code,
                                        &shadow_stride));
+    uint32_t shadow_float4_stride = 0;
+    expect_true(
+        "shadow_depth_skinned.slang palette float4 array is present",
+        spirvFloat4RuntimeArrayStride(skinned_shadow.vertex.spirv_code,
+                                      &shadow_float4_stride));
+    expect_true("shadow_depth_skinned.slang palette float4 ArrayStride is 16",
+                shadow_float4_stride == 16u);
   }
 
   {
@@ -482,6 +553,12 @@ int main() {
         "gbuffer_skinned.slang palette is not a stride-16 matrix array",
         !spirvMatrixArrayHasTinyStride(skinned_gbuffer.vertex.spirv_code,
                                        &gbuffer_stride));
+    uint32_t gbuffer_float4_stride = 0;
+    expect_true("gbuffer_skinned.slang palette float4 array is present",
+                spirvFloat4RuntimeArrayStride(skinned_gbuffer.vertex.spirv_code,
+                                              &gbuffer_float4_stride));
+    expect_true("gbuffer_skinned.slang palette float4 ArrayStride is 16",
+                gbuffer_float4_stride == 16u);
   }
 
   {
