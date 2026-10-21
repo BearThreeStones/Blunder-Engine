@@ -11,6 +11,8 @@ namespace Blunder {
 /// Max joint matrices in the GPU skinning storage buffer
 /// (512 × 64 B = 32 KiB, uploaded as 2048 float4 columns). Covers Chocomel
 /// 318 / Pinda 215. Not a UBO. Do not bind as StructuredBuffer<float4x4>.
+/// Shaders must blend those columns (c0*px+c1*py+c2*pz+c3*pw). Building a
+/// float4x4 from the columns transposes under SPIR-V and tears the mesh.
 constexpr uint32_t k_max_gpu_skin_joints = 512;
 
 /// Cooked Final with skin payload → GPU skinning; Intermediate-only → CPU Fast Path.
@@ -26,7 +28,7 @@ void buildGpuBonePalette(const Skeleton& skeleton, const MeshSkinData& skin_data
 void packSkinnedMeshVertices(const MeshAsset& mesh_asset,
                              eastl::vector<SkinnedMeshVertex>& out_vertices);
 
-/// CPU mirror of `blendSkinMatrix` + position multiply in pbr_skinned.slang (positions only).
+/// CPU mirror of `skinPoint` in gpu_skin_palette.slang (positions only).
 void applyGpuReferenceSkinning(const Skeleton& skeleton, const MeshSkinData& skin_data,
                                const eastl::vector<MeshVertex>& bind_vertices,
                                eastl::vector<Vec3>& out_positions);

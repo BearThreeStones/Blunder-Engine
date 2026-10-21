@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vec4.hpp>
 
 namespace {
@@ -161,6 +162,29 @@ void palette_joint_columns_are_64_bytes() {
               std::fabs(floats[16 + 3] - 9.0f) > 1.0f);
 }
 
+void palette_column_blend_matches_glm_mul() {
+  using namespace Blunder;
+
+  glm::mat4 joint = glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, 3.0f, 4.0f));
+  joint[0] = glm::vec4(0.5f, 0.1f, 0.0f, 0.0f);
+  joint[1] = glm::vec4(0.0f, 0.8f, 0.2f, 0.0f);
+  joint[2] = glm::vec4(0.1f, 0.0f, 0.9f, 0.0f);
+  const glm::vec4 p(1.0f, 2.0f, 3.0f, 1.0f);
+  const glm::vec4 expected = joint * p;
+  const float* cols = &joint[0][0];
+  const glm::vec4 blended =
+      glm::vec4(cols[0], cols[1], cols[2], cols[3]) * p.x +
+      glm::vec4(cols[4], cols[5], cols[6], cols[7]) * p.y +
+      glm::vec4(cols[8], cols[9], cols[10], cols[11]) * p.z +
+      glm::vec4(cols[12], cols[13], cols[14], cols[15]) * p.w;
+  expect_true("column blend x", std::fabs(blended.x - expected.x) < 1e-5f);
+  expect_true("column blend y", std::fabs(blended.y - expected.y) < 1e-5f);
+  expect_true("column blend z", std::fabs(blended.z - expected.z) < 1e-5f);
+  const glm::vec4 transposed = glm::transpose(joint) * p;
+  expect_true("column blend is not the transposed mul",
+              std::fabs(blended.x - transposed.x) > 0.1f);
+}
+
 }  // namespace
 
 int main() {
@@ -169,6 +193,7 @@ int main() {
   high_joint_index_is_not_skipped();
   pack_skinned_vertices_preserves_influences();
   palette_joint_columns_are_64_bytes();
+  palette_column_blend_matches_glm_mul();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
