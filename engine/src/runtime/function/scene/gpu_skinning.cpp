@@ -1,8 +1,21 @@
 #include "runtime/function/scene/gpu_skinning.h"
 
+#include <cstdlib>
+
 #include <glm/vec4.hpp>
 
 namespace Blunder {
+
+bool shouldUseGpuSkinning(const MeshAsset& mesh_asset) {
+  static const bool force_cpu = []() {
+    const char* env = std::getenv("BLUNDER_FORCE_CPU_SKIN");
+    return env != nullptr && env[0] != '\0' && env[0] != '0';
+  }();
+  if (force_cpu) {
+    return false;
+  }
+  return mesh_asset.hasCookedFinalSkin();
+}
 
 void buildGpuBonePalette(const Skeleton& skeleton, const MeshSkinData& skin_data,
                          eastl::vector<Mat4>& out_joint_matrices) {

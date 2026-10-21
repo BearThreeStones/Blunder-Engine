@@ -45,7 +45,7 @@ Texture2D<float> shadowMap;
 SamplerComparisonState shadowSampler;
 
 [[vk::binding(3, 0)]]
-StructuredBuffer<float4> bonePalette;
+ByteAddressBuffer bonePalette;
 
 [[vk::binding(4, 0)]]
 Texture2DArray<float> vsmPages;

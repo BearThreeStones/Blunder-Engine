@@ -1,18 +1,10 @@
 // GPU skin palette SSBO layout. Must match C++ GpuSkinPaletteData memory:
-// 512 tightly packed GLM column-major float4x4 (32 KiB) = 2048 float4 columns.
+// 512 tightly packed GLM column-major float4x4 (32 KiB).
 //
-// Do not use float4x4 arrays in a StructuredBuffer. Slang/SPIR-V can emit
-// ArrayStride 16 for those, so joint i reads overlapping columns (torn mesh,
-// white spikes, stretched limbs). Index float4 columns instead: joint i is
-// columns[i * 4 + 0..3], 64 bytes apart.
-//
-// Do not reconstruct a float4x4 from those columns. HLSL 16-scalar / m[i]
-// constructors are row-major; SPIR-V matrices are column-major. The 16:25
-// float4 load still built a transposed matrix, so Chocomel stayed torn while
-// Pinda (fewer joints, less obvious) looked mostly intact. Blend GLM columns
-// directly: M * p = c0*px + c1*py + c2*pz + c3*pw.
-//
-// Do not pass a 32 KiB palette struct by value into skinPoint.
+// Bind as ByteAddressBuffer and Load4 at byte offset joint*64 + col*16.
+// StructuredBuffer<float4x4> can emit ArrayStride 16 (torn mesh).
+// StructuredBuffer<float4> + float4x4 ctor transposes under SPIR-V.
+// Blend GLM columns directly: M * p = c0*px + c1*py + c2*pz + c3*pw.
 
 static const uint kMaxSkinJoints = 512;
 
@@ -21,21 +13,27 @@ int4 skinJointIndicesFromFloat(float4 packed)
     return int4(packed + float4(0.5, 0.5, 0.5, 0.5));
 }
 
-float4 skinJointPoint(StructuredBuffer<float4> columns, int joint, float4 p)
+float4 skinLoadColumn(ByteAddressBuffer columns, int joint, int col)
 {
-    int b = joint * 4;
-    return columns[b] * p.x + columns[b + 1] * p.y + columns[b + 2] * p.z +
-           columns[b + 3] * p.w;
+    return asfloat(columns.Load4((uint)(joint * 64 + col * 16)));
 }
 
-float3 skinJointNormal(StructuredBuffer<float4> columns, int joint, float3 n)
+float4 skinJointPoint(ByteAddressBuffer columns, int joint, float4 p)
 {
-    int b = joint * 4;
-    return columns[b].xyz * n.x + columns[b + 1].xyz * n.y +
-           columns[b + 2].xyz * n.z;
+    return skinLoadColumn(columns, joint, 0) * p.x +
+           skinLoadColumn(columns, joint, 1) * p.y +
+           skinLoadColumn(columns, joint, 2) * p.z +
+           skinLoadColumn(columns, joint, 3) * p.w;
 }
 
-float4 skinPoint(StructuredBuffer<float4> columns, float4 weights, int4 joints,
+float3 skinJointNormal(ByteAddressBuffer columns, int joint, float3 n)
+{
+    return skinLoadColumn(columns, joint, 0).xyz * n.x +
+           skinLoadColumn(columns, joint, 1).xyz * n.y +
+           skinLoadColumn(columns, joint, 2).xyz * n.z;
+}
+
+float4 skinPoint(ByteAddressBuffer columns, float4 weights, int4 joints,
                  float4 p)
 {
     float weight_sum = weights.x + weights.y + weights.z + weights.w;
@@ -69,7 +67,7 @@ float4 skinPoint(StructuredBuffer<float4> columns, float4 weights, int4 joints,
     return result;
 }
 
-float3 skinNormal(StructuredBuffer<float4> columns, float4 weights, int4 joints,
+float3 skinNormal(ByteAddressBuffer columns, float4 weights, int4 joints,
                   float3 n)
 {
     float weight_sum = weights.x + weights.y + weights.z + weights.w;

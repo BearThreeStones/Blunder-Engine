@@ -25,7 +25,7 @@ struct GBufferUniformData
 ConstantBuffer<GBufferUniformData> ubo;
 
 [[vk::binding(1, 0)]]
-StructuredBuffer<float4> bonePalette;
+ByteAddressBuffer bonePalette;
 
 [[vk::binding(0, 1)]]
 Texture2D<float4> bindlessTextures[];

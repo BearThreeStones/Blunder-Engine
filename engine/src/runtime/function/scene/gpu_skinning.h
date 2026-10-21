@@ -9,16 +9,14 @@
 namespace Blunder {
 
 /// Max joint matrices in the GPU skinning storage buffer
-/// (512 × 64 B = 32 KiB, uploaded as 2048 float4 columns). Covers Chocomel
-/// 318 / Pinda 215. Not a UBO. Do not bind as StructuredBuffer<float4x4>.
-/// Shaders must blend those columns (c0*px+c1*py+c2*pz+c3*pw). Building a
-/// float4x4 from the columns transposes under SPIR-V and tears the mesh.
+/// (512 × 64 B = 32 KiB). Covers Chocomel 318 / Pinda 215. Not a UBO.
+/// Shaders bind this as ByteAddressBuffer and Load4 at joint*64 + col*16,
+/// then blend GLM columns (c0*px+c1*py+c2*pz+c3*pw).
 constexpr uint32_t k_max_gpu_skin_joints = 512;
 
 /// Cooked Final with skin payload → GPU skinning; Intermediate-only → CPU Fast Path.
-inline bool shouldUseGpuSkinning(const MeshAsset& mesh_asset) {
-  return mesh_asset.hasCookedFinalSkin();
-}
+/// BLUNDER_FORCE_CPU_SKIN=1 disables GPU skin (A/B the visible mesh).
+bool shouldUseGpuSkinning(const MeshAsset& mesh_asset);
 
 /// Joint palette: global_pose * inverse_bind per glTF joint slot (matches CPU path).
 void buildGpuBonePalette(const Skeleton& skeleton, const MeshSkinData& skin_data,
