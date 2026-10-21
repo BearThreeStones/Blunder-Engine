@@ -69,8 +69,30 @@ bool writeFramed(HANDLE handle, const std::string& json) {
          writeAll(handle, json.data(), json.size());
 }
 
+bool waitAvail(HANDLE handle, DWORD timeout_ms) {
+  const DWORD start = GetTickCount();
+  while (true) {
+    DWORD avail = 0;
+    if (PeekNamedPipe(handle, nullptr, 0, nullptr, &avail, nullptr) &&
+        avail > 0) {
+      return true;
+    }
+    const DWORD err = GetLastError();
+    if (err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED) {
+      return false;
+    }
+    if (GetTickCount() - start >= timeout_ms) {
+      return false;
+    }
+    Sleep(10);
+  }
+}
+
 bool readFramed(HANDLE handle, std::string& json) {
   json.clear();
+  if (!waitAvail(handle, 3000)) {
+    return false;
+  }
   std::string line;
   char c = 0;
   DWORD got = 0;
@@ -101,9 +123,15 @@ bool readFramed(HANDLE handle, std::string& json) {
 
 HANDLE connectRetry(const char* name) {
   for (int i = 0; i < 50; ++i) {
+    if (!WaitNamedPipeA(name, 100)) {
+      Sleep(20);
+      continue;
+    }
     HANDLE handle = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                                 OPEN_EXISTING, 0, nullptr);
     if (handle != INVALID_HANDLE_VALUE) {
+      DWORD mode = PIPE_READMODE_BYTE;
+      (void)SetNamedPipeHandleState(handle, &mode, nullptr, nullptr);
       return handle;
     }
     Sleep(20);
