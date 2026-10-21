@@ -1,13 +1,27 @@
+#include "runtime/core/math/coordinate_system.h"
+#include "runtime/core/object/animation_sampler.h"
 #include "runtime/core/object/skeleton.h"
 #include "runtime/function/scene/cpu_skinning.h"
 #include "runtime/function/scene/gpu_skinning.h"
+#include "runtime/function/scene/skeleton_from_gltf.h"
+#include "runtime/resource/asset/asset_yaml.h"
 #include "runtime/resource/asset/mesh_asset.h"
 #include "runtime/resource/asset/mesh_skin_data.h"
+#include "runtime/resource/asset_manager/asset_manager_gltf.h"
 
+#include <cgltf.h>
+
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <glm/matrix.hpp>
 #include <glm/vec4.hpp>
 
@@ -69,8 +83,16 @@ void cooked_final_flag_routes_gpu_path() {
   skin_data.influences.push_back({});
 
   MeshAsset cooked(meta, {}, {}, {}, nullptr, skin_data, true);
-  expect_true("cooked final skin enables gpu path",
-              shouldUseGpuSkinning(cooked));
+  const char* force_gpu = std::getenv("BLUNDER_FORCE_GPU_SKIN");
+  const bool gpu_opt_in =
+      force_gpu != nullptr && force_gpu[0] != '\0' && force_gpu[0] != '0';
+  if (gpu_opt_in) {
+    expect_true("FORCE_GPU_SKIN enables cooked gpu path",
+                shouldUseGpuSkinning(cooked));
+  } else {
+    expect_true("cooked final skin stays on cpu path by default",
+                !shouldUseGpuSkinning(cooked));
+  }
 
   MeshAsset intermediate(meta, {}, {}, {}, nullptr, skin_data, false);
   expect_true("intermediate skin stays on cpu path",
@@ -162,6 +184,338 @@ void palette_joint_columns_are_64_bytes() {
               std::fabs(floats[16 + 3] - 9.0f) > 1.0f);
 }
 
+float mat4_max_abs_delta(const Blunder::Mat4& a, const Blunder::Mat4& b) {
+  float max_off = 0.0f;
+  for (int column = 0; column < 4; ++column) {
+    for (int row = 0; row < 4; ++row) {
+      max_off = std::max(max_off, std::fabs(a[column][row] - b[column][row]));
+    }
+  }
+  return max_off;
+}
+
+Blunder::Mat4 trsToMatrix(const Blunder::BoneTransform& transform) {
+  const Blunder::Mat4 translation =
+      glm::translate(Blunder::Mat4(1.0f), transform.translation);
+  const Blunder::Mat4 rotation = glm::mat4_cast(transform.rotation);
+  const Blunder::Mat4 scale = glm::scale(Blunder::Mat4(1.0f), transform.scale);
+  return translation * rotation * scale;
+}
+
+void clipStyleNodeLocal(const cgltf_node* node, Blunder::BoneTransform& out) {
+  using namespace Blunder;
+  Vec3 translation_gltf(0.0f);
+  Quat rotation_gltf = glm::identity<Quat>();
+  Vec3 scale_gltf(1.0f);
+  if (node != nullptr) {
+    if (node->has_translation) {
+      translation_gltf = Vec3(node->translation[0], node->translation[1],
+                              node->translation[2]);
+    }
+    if (node->has_rotation) {
+      rotation_gltf = Quat(node->rotation[3], node->rotation[0],
+                           node->rotation[1], node->rotation[2]);
+    }
+    if (node->has_scale) {
+      scale_gltf = Vec3(node->scale[0], node->scale[1], node->scale[2]);
+    }
+  }
+  out.translation = transformPointGltfToEngine(translation_gltf);
+  out.rotation = transformRotationGltfToEngine(rotation_gltf);
+  out.scale = transformScaleGltfToEngine(scale_gltf);
+}
+
+void chocomel_rest_identity() {
+  using namespace Blunder;
+
+  const char* path =
+      "E:/Blunder Projects/DogWalk/Resources/Models/Chocomel/Chocomel.gltf";
+  cgltf_options options{};
+  cgltf_data* data = nullptr;
+  const cgltf_result parse_result = cgltf_parse_file(&options, path, &data);
+  if (parse_result != cgltf_result_success || data == nullptr) {
+    std::fprintf(stderr, "skip chocomel rest identity (parse %d)\n",
+                 static_cast<int>(parse_result));
+    return;
+  }
+  const cgltf_result buffer_result = cgltf_load_buffers(&options, data, path);
+  if (buffer_result != cgltf_result_success || data->skins_count == 0) {
+    std::fprintf(stderr, "FAIL chocomel load_buffers/skins\n");
+    ++g_failures;
+    cgltf_free(data);
+    return;
+  }
+
+  cgltf_skin* skin = &data->skins[0];
+  Skeleton skeleton;
+  populateSkeletonFromSkin(skin, skeleton);
+  expect_true("chocomel bone count 318", skeleton.getBoneCount() == 318);
+
+  float max_off = 0.0f;
+  size_t worst = 0;
+  for (size_t i = 0; i < skeleton.getBoneCount(); ++i) {
+    const float off =
+        mat4_max_abs_delta(skeleton.getBoneSkinMatrix(i), Mat4(1.0f));
+    if (off > max_off) {
+      max_off = off;
+      worst = i;
+    }
+  }
+  std::fprintf(stderr,
+               "chocomel rest max_off_identity=%.6f worst=%s idx=%zu\n",
+               max_off, skeleton.getBoneName(worst).c_str(), worst);
+
+  const int hips = skeleton.findBoneIndex("hips");
+  const int head = skeleton.findBoneIndex("DEF-head");
+  const int body = skeleton.findBoneIndex("body");
+  auto dump_bone = [&](const char* label, int index) {
+    if (index < 0) {
+      std::fprintf(stderr, "chocomel %s missing\n", label);
+      return;
+    }
+    const BoneTransform rest = skeleton.getBoneRestLocal(static_cast<size_t>(index));
+    const Mat4 skin_m = skeleton.getBoneSkinMatrix(static_cast<size_t>(index));
+    std::fprintf(stderr,
+                 "chocomel %s rest T=(%.5f,%.5f,%.5f) Qxyzw=(%.5f,%.5f,%.5f,%.5f) "
+                 "S=(%.5f,%.5f,%.5f) skin_off=%.6f parent=%d\n",
+                 label, rest.translation.x, rest.translation.y, rest.translation.z,
+                 rest.rotation.x, rest.rotation.y, rest.rotation.z, rest.rotation.w,
+                 rest.scale.x, rest.scale.y, rest.scale.z,
+                 mat4_max_abs_delta(skin_m, Mat4(1.0f)),
+                 skeleton.getParentIndex(static_cast<size_t>(index)));
+  };
+  dump_bone("hips", hips);
+  dump_bone("body", body);
+  dump_bone("DEF-head", head);
+
+  float max_trs_vs_decompose = 0.0f;
+  const char* trs_worst_name = "";
+  for (cgltf_size joint_index = 0; joint_index < skin->joints_count;
+       ++joint_index) {
+    const cgltf_node* node = skin->joints[joint_index];
+    if (node == nullptr) {
+      continue;
+    }
+    BoneTransform clip_style{};
+    clipStyleNodeLocal(node, clip_style);
+    Vec3 decomposed_t{};
+    Quat decomposed_r = glm::identity<Quat>();
+    Vec3 decomposed_s(1.0f);
+    decomposeCgltfNodeLocal(node, decomposed_t, decomposed_r, decomposed_s);
+    BoneTransform decomposed;
+    decomposed.translation = decomposed_t;
+    decomposed.rotation = decomposed_r;
+    decomposed.scale = decomposed_s;
+    const float off =
+        mat4_max_abs_delta(trsToMatrix(clip_style), trsToMatrix(decomposed));
+    if (off > max_trs_vs_decompose) {
+      max_trs_vs_decompose = off;
+      trs_worst_name = node->name != nullptr ? node->name : "";
+    }
+  }
+  std::fprintf(stderr, "chocomel clip-style vs decompose max_off=%.6f worst=%s\n",
+               max_trs_vs_decompose, trs_worst_name);
+
+  Skeleton rest_ibm = skeleton;
+  rest_ibm.rebuildInverseBindsFromRest();
+  rest_ibm.resetPoseToRest();
+  rest_ibm.rebuildPoseBuffers();
+  float rest_ibm_off = 0.0f;
+  for (size_t i = 0; i < rest_ibm.getBoneCount(); ++i) {
+    rest_ibm_off = std::max(
+        rest_ibm_off,
+        mat4_max_abs_delta(rest_ibm.getBoneSkinMatrix(i), Mat4(1.0f)));
+  }
+  std::fprintf(stderr, "chocomel rest-derived IBM max_off_identity=%.6f\n",
+               rest_ibm_off);
+
+  cgltf_mesh* head_mesh = nullptr;
+  for (cgltf_size i = 0; i < data->meshes_count; ++i) {
+    if (data->meshes[i].name != nullptr &&
+        std::strcmp(data->meshes[i].name, "GEO-chocomel-head") == 0) {
+      head_mesh = &data->meshes[i];
+      break;
+    }
+  }
+  if (head_mesh != nullptr && head_mesh->primitives_count > 0) {
+    eastl::vector<MeshVertex> bind_vertices;
+    eastl::vector<uint32_t> indices;
+    expect_true("read GEO-chocomel-head",
+                readGltfPrimitiveGeometry(head_mesh->primitives[0], bind_vertices,
+                                          indices));
+    MeshSkinData skin_data;
+    const cgltf_primitive& primitive = head_mesh->primitives[0];
+    const cgltf_attribute* joints_attribute = nullptr;
+    const cgltf_attribute* weights_attribute = nullptr;
+    for (cgltf_size a = 0; a < primitive.attributes_count; ++a) {
+      if (primitive.attributes[a].type == cgltf_attribute_type_joints &&
+          primitive.attributes[a].index == 0) {
+        joints_attribute = &primitive.attributes[a];
+      }
+      if (primitive.attributes[a].type == cgltf_attribute_type_weights &&
+          primitive.attributes[a].index == 0) {
+        weights_attribute = &primitive.attributes[a];
+      }
+    }
+    if (joints_attribute != nullptr && weights_attribute != nullptr) {
+      skin_data.influences.resize(bind_vertices.size());
+      for (size_t v = 0; v < bind_vertices.size(); ++v) {
+        cgltf_uint joint_values[4] = {0, 0, 0, 0};
+        cgltf_accessor_read_uint(joints_attribute->data, v, joint_values, 4);
+        float weight_values[4] = {0, 0, 0, 0};
+        cgltf_accessor_read_float(weights_attribute->data, v, weight_values, 4);
+        for (int c = 0; c < 4; ++c) {
+          skin_data.influences[v].joint_indices[c] =
+              static_cast<int>(joint_values[c]);
+          skin_data.influences[v].weights[c] = weight_values[c];
+        }
+      }
+      skin_data.joint_to_bone.resize(static_cast<size_t>(skin->joints_count));
+      for (size_t j = 0; j < skin_data.joint_to_bone.size(); ++j) {
+        skin_data.joint_to_bone[j] = static_cast<int>(j);
+      }
+
+      eastl::vector<MeshVertex> skinned;
+      applyCpuSkinning(skeleton, skin_data, bind_vertices, skinned);
+      float max_delta = 0.0f;
+      size_t worst_v = 0;
+      for (size_t v = 0; v < bind_vertices.size() && v < skinned.size(); ++v) {
+        const Vec3 d = skinned[v].position - bind_vertices[v].position;
+        const float len = glm::length(d);
+        if (len > max_delta) {
+          max_delta = len;
+          worst_v = v;
+        }
+      }
+      std::fprintf(stderr,
+                   "chocomel head CPU rest vs bind max_delta=%.5f v=%zu bind=(%.3f,"
+                   "%.3f,%.3f) skinned=(%.3f,%.3f,%.3f) n=%zu\n",
+                   max_delta, worst_v, bind_vertices[worst_v].position.x,
+                   bind_vertices[worst_v].position.y,
+                   bind_vertices[worst_v].position.z,
+                   skinned.empty() ? 0.0f : skinned[worst_v].position.x,
+                   skinned.empty() ? 0.0f : skinned[worst_v].position.y,
+                   skinned.empty() ? 0.0f : skinned[worst_v].position.z,
+                   bind_vertices.size());
+      expect_true("chocomel head rest skin stays near bind", max_delta < 0.05f);
+
+      auto aabb_extent = [](const eastl::vector<MeshVertex>& verts) {
+        if (verts.empty()) {
+          return 0.0f;
+        }
+        Vec3 mn = verts[0].position;
+        Vec3 mx = verts[0].position;
+        for (const MeshVertex& v : verts) {
+          mn = glm::min(mn, v.position);
+          mx = glm::max(mx, v.position);
+        }
+        return glm::length(mx - mn);
+      };
+      const float bind_extent = aabb_extent(bind_vertices);
+
+      auto report_pose = [&](const char* label, Skeleton& posed) {
+        posed.rebuildPoseBuffers();
+        float palette_off = 0.0f;
+        for (size_t i = 0; i < posed.getBoneCount(); ++i) {
+          palette_off = std::max(
+              palette_off,
+              mat4_max_abs_delta(posed.getBoneSkinMatrix(i), Mat4(1.0f)));
+        }
+        eastl::vector<MeshVertex> posed_verts;
+        applyCpuSkinning(posed, skin_data, bind_vertices, posed_verts);
+        float pose_delta = 0.0f;
+        size_t pose_worst = 0;
+        for (size_t v = 0; v < bind_vertices.size() && v < posed_verts.size();
+             ++v) {
+          const float len =
+              glm::length(posed_verts[v].position - bind_vertices[v].position);
+          if (len > pose_delta) {
+            pose_delta = len;
+            pose_worst = v;
+          }
+        }
+        std::fprintf(stderr,
+                     "chocomel %s palette_off=%.5f head_delta=%.5f extent=%.5f "
+                     "bind_extent=%.5f worst=(%.3f,%.3f,%.3f)\n",
+                     label, palette_off, pose_delta, aabb_extent(posed_verts),
+                     bind_extent,
+                     posed_verts.empty() ? 0.0f : posed_verts[pose_worst].position.x,
+                     posed_verts.empty() ? 0.0f : posed_verts[pose_worst].position.y,
+                     posed_verts.empty() ? 0.0f : posed_verts[pose_worst].position.z);
+      };
+
+      auto convert_clip = [](AnimationClipData& clip) {
+        for (AnimationTrack& track : clip.tracks) {
+          for (AnimationKeyframe& key : track.keys) {
+            if (track.channel == AnimationChannel::Translation &&
+                key.value.size() >= 3) {
+              const Vec3 engine = transformPointGltfToEngine(
+                  Vec3(key.value[0], key.value[1], key.value[2]));
+              key.value[0] = engine.x;
+              key.value[1] = engine.y;
+              key.value[2] = engine.z;
+            } else if (track.channel == AnimationChannel::Rotation &&
+                       key.value.size() >= 4) {
+              const Quat engine = transformRotationGltfToEngine(
+                  Quat(key.value[3], key.value[0], key.value[1], key.value[2]));
+              key.value[0] = engine.x;
+              key.value[1] = engine.y;
+              key.value[2] = engine.z;
+              key.value[3] = engine.w;
+            } else if (track.channel == AnimationChannel::Scale &&
+                       key.value.size() >= 3) {
+              const Vec3 engine = transformScaleGltfToEngine(
+                  Vec3(key.value[0], key.value[1], key.value[2]));
+              key.value[0] = engine.x;
+              key.value[1] = engine.y;
+              key.value[2] = engine.z;
+            }
+          }
+        }
+      };
+
+      auto load_clip = [](const char* path, AnimationClipData& clip) -> bool {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+          std::fprintf(stderr, "skip clip %s (open)\n", path);
+          return false;
+        }
+        const std::string text((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+        const eastl::string yaml(text.c_str(), static_cast<uint32_t>(text.size()));
+        return AssetYaml::parseAnimationClipData(yaml, clip);
+      };
+
+      AnimationClipData idle;
+      if (load_clip("E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/"
+                    "LOOP-chocomel-idle.anim.yaml",
+                    idle)) {
+        convert_clip(idle);
+        sampleClipOntoSkeleton(skeleton, idle, 0.0f);
+        report_pose("idle t=0 converted", skeleton);
+      }
+      AnimationClipData walk;
+      if (load_clip("E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/"
+                    "LOOP-chocomel-walk.anim.yaml",
+                    walk)) {
+        convert_clip(walk);
+        sampleClipOntoSkeleton(skeleton, walk, 0.2f);
+        report_pose("walk t=0.2 converted", skeleton);
+        AnimationClipData walk_raw;
+        if (load_clip("E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/"
+                      "LOOP-chocomel-walk.anim.yaml",
+                      walk_raw)) {
+          sampleClipOntoSkeleton(skeleton, walk_raw, 0.2f);
+          report_pose("walk t=0.2 UNCONVERTED", skeleton);
+        }
+      }
+    }
+  }
+
+  expect_true("chocomel rest palette near identity", max_off < 0.05f);
+  cgltf_free(data);
+}
+
 void palette_column_blend_matches_glm_mul() {
   using namespace Blunder;
 
@@ -194,6 +548,7 @@ int main() {
   pack_skinned_vertices_preserves_influences();
   palette_joint_columns_are_64_bytes();
   palette_column_blend_matches_glm_mul();
+  chocomel_rest_identity();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

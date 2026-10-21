@@ -2939,6 +2939,7 @@ add_executable(gpu_skinning_test
 target_link_libraries(gpu_skinning_test
     PRIVATE engine_runtime
     PRIVATE blunder_engine_c_static
+    PRIVATE cgltf
 )
 
 target_include_directories(gpu_skinning_test

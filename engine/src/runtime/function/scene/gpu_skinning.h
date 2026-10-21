@@ -14,8 +14,8 @@ namespace Blunder {
 /// then blend GLM columns (c0*px+c1*py+c2*pz+c3*pw).
 constexpr uint32_t k_max_gpu_skin_joints = 512;
 
-/// Cooked Final with skin payload → GPU skinning; Intermediate-only → CPU Fast Path.
-/// BLUNDER_FORCE_CPU_SKIN=1 disables GPU skin (A/B the visible mesh).
+/// CPU skin is the default (Chocomel GPU path still tears the live mesh).
+/// BLUNDER_FORCE_GPU_SKIN=1 restores cooked-final GPU skinning.
 bool shouldUseGpuSkinning(const MeshAsset& mesh_asset);
 
 /// Joint palette: global_pose * inverse_bind per glTF joint slot (matches CPU path).

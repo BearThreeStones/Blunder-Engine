@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cgltf.h>
+#include <cstdlib>
 #include <filesystem>
 
 #include "runtime/core/base/macro.h"
@@ -134,7 +135,11 @@ PreparedMeshGpu prepareMeshGpu(
     PhysicsFrameTimer key_timer(&PhysicsFrameTrace::sync_patch_key_ms);
     cache_key = meshGpuCacheKey(*renderer.mesh);
   }
-  if (renderer.mesh->isSkinned()) {
+  static const bool skip_skin = []() {
+    const char* env = std::getenv("BLUNDER_SKIP_SKIN");
+    return env != nullptr && env[0] != '\0' && env[0] != '0';
+  }();
+  if (renderer.mesh->isSkinned() && !skip_skin) {
     Skeleton* skeleton = nullptr;
     {
       PhysicsFrameTimer skeleton_timer(&PhysicsFrameTrace::sync_patch_skeleton_ms);
@@ -168,9 +173,8 @@ PreparedMeshGpu prepareMeshGpu(
           buildGpuBonePalette(*skeleton, renderer.mesh->getSkinData(),
                               bone_palette_scratch);
           prepared.gpu_bone_palette = bone_palette_scratch;
-          static bool s_logged_gpu_palette = false;
-          if (!s_logged_gpu_palette && !bone_palette_scratch.empty()) {
-            s_logged_gpu_palette = true;
+          static int s_logged_gpu_palettes = 0;
+          if (s_logged_gpu_palettes < 12 && !bone_palette_scratch.empty()) {
             float max_off = 0.0f;
             for (const glm::mat4& joint : bone_palette_scratch) {
               const glm::mat4 delta = joint - glm::mat4(1.0f);
@@ -180,8 +184,12 @@ PreparedMeshGpu prepareMeshGpu(
                 }
               }
             }
-            LOG_INFO("[GpuSkin] palette joints={} max_off_identity={:.5f}",
-                     bone_palette_scratch.size(), max_off);
+            if (s_logged_gpu_palettes < 4 ||
+                bone_palette_scratch.size() >= 300) {
+              ++s_logged_gpu_palettes;
+              LOG_INFO("[GpuSkin] palette joints={} max_off_identity={:.5f}",
+                       bone_palette_scratch.size(), max_off);
+            }
           }
         }
         PhysicsFrameTrace& gpu_skin_trace = PhysicsFrameTrace::current();
@@ -201,6 +209,28 @@ PreparedMeshGpu prepareMeshGpu(
           applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
                            renderer.mesh->getVertices(),
                            skinned_vertices_scratch);
+        }
+        {
+          static int s_logged_cpu_skin = 0;
+          const size_t joint_n = renderer.mesh->getSkinData().joint_to_bone.size();
+          if (s_logged_cpu_skin < 8 && (joint_n >= 300 || s_logged_cpu_skin < 3)) {
+            ++s_logged_cpu_skin;
+            float max_off = 0.0f;
+            if (skeleton->hasValidPoseBuffers()) {
+              const eastl::vector<Mat4>& palette = skeleton->getMatrixPalette();
+              for (const Mat4& joint : palette) {
+                const Mat4 delta = joint - Mat4(1.0f);
+                for (int column = 0; column < 4; ++column) {
+                  for (int row = 0; row < 4; ++row) {
+                    max_off = std::max(max_off, std::fabs(delta[column][row]));
+                  }
+                }
+              }
+            }
+            LOG_INFO("[CpuSkin] joints={} bones={} verts={} max_off_identity={:.5f}",
+                     joint_n, skeleton->getBoneCount(),
+                     skinned_vertices_scratch.size(), max_off);
+          }
         }
         {
           PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::sync_patch_upload_ms);
