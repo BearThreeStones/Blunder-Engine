@@ -109,7 +109,31 @@ void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton) {
     }
   }
 
-  skeleton.rebuildInverseBindsFromRest();
+  bool loaded_ibm = false;
+  if (skin->inverse_bind_matrices != nullptr &&
+      skin->inverse_bind_matrices->count >= skin->joints_count) {
+    loaded_ibm = true;
+    for (cgltf_size joint_index = 0; joint_index < skin->joints_count;
+         ++joint_index) {
+      const int bone_index = joint_to_bone_index[static_cast<size_t>(joint_index)];
+      if (bone_index < 0) {
+        continue;
+      }
+      cgltf_float raw[16];
+      if (!cgltf_accessor_read_float(skin->inverse_bind_matrices, joint_index,
+                                     raw, 16)) {
+        loaded_ibm = false;
+        break;
+      }
+      glm::mat4 ibm_gltf(1.0f);
+      std::memcpy(glm::value_ptr(ibm_gltf), raw, sizeof(raw));
+      skeleton.setBoneInverseBind(static_cast<size_t>(bone_index),
+                                  similarityGltfToEngine(ibm_gltf));
+    }
+  }
+  if (!loaded_ibm) {
+    skeleton.rebuildInverseBindsFromRest();
+  }
   skeleton.resetPoseToRest();
   skeleton.rebuildPoseBuffers();
 }

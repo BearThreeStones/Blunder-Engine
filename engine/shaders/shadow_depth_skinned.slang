@@ -11,7 +11,7 @@ struct ShadowUniformData
 ConstantBuffer<ShadowUniformData> ubo;
 
 [[vk::binding(1, 0)]]
-StructuredBuffer<float4> bonePalette;
+ByteAddressBuffer bonePalette;
 
 struct VertexInput
 {
