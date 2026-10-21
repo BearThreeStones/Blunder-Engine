@@ -11,7 +11,7 @@ struct ShadowUniformData
 ConstantBuffer<ShadowUniformData> ubo;
 
 [[vk::binding(1, 0)]]
-StructuredBuffer<GpuSkinPaletteData> bonePalette;
+StructuredBuffer<float4> bonePalette;
 
 struct VertexInput
 {
@@ -39,7 +39,7 @@ VertexOutput vertexMain(VertexInput input)
 {
     VertexOutput output;
     float4x4 skinMatrix = blendSkinMatrix(
-        bonePalette[0], input.inWeights,
+        bonePalette, input.inWeights,
         skinJointIndicesFromFloat(input.inJointIndices));
     float4 skinnedPos = mul(skinMatrix, float4(input.inPosition, 1.0));
     float4 worldPos = mul(ubo.model, skinnedPos);

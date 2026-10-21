@@ -11,6 +11,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 
 #ifdef _WIN32
 #include <process.h>
@@ -122,6 +124,68 @@ bool layoutMatchesDeferredLighting(
 bool layoutUsesSet(const Blunder::ShaderResourceLayout& layout, uint32_t set) {
   for (uint32_t i = 0; i < layout.count; ++i) {
     if (layout.bindings[i].set == set) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// True when SPIR-V has an array of matrices with ArrayStride < 64 (Slang
+// StructuredBuffer<float4x4> bug: stride 16, overlapping columns, torn skin).
+bool spirvMatrixArrayHasTinyStride(const eastl::vector<uint8_t>& spirv,
+                                   uint32_t* out_stride) {
+  if (out_stride != nullptr) {
+    *out_stride = 0;
+  }
+  if (spirv.size() < 20 || (spirv.size() % 4) != 0) {
+    return true;
+  }
+  const uint32_t* words = reinterpret_cast<const uint32_t*>(spirv.data());
+  const uint32_t count = static_cast<uint32_t>(spirv.size() / 4);
+  if (words[0] != 0x07230203u) {
+    return true;
+  }
+
+  std::unordered_set<uint32_t> matrix_types;
+  std::unordered_map<uint32_t, uint32_t> array_element;
+  std::unordered_map<uint32_t, uint32_t> array_stride;
+
+  uint32_t i = 5;
+  while (i < count) {
+    const uint32_t first = words[i];
+    const uint32_t wc = first >> 16;
+    const uint32_t op = first & 0xffffu;
+    if (wc == 0 || i + wc > count) {
+      break;
+    }
+    if (op == 24u && wc >= 4u) {
+      matrix_types.insert(words[i + 1]);
+    } else if ((op == 28u && wc >= 4u) || (op == 29u && wc >= 3u)) {
+      array_element[words[i + 1]] = words[i + 2];
+    } else if (op == 71u && wc >= 4u && words[i + 2] == 6u) {
+      array_stride[words[i + 1]] = words[i + 3];
+    }
+    i += wc;
+  }
+
+  for (const auto& entry : array_element) {
+    uint32_t elem = entry.second;
+    bool matrixish = matrix_types.count(elem) != 0;
+    if (!matrixish) {
+      auto nested = array_element.find(elem);
+      if (nested != array_element.end() &&
+          matrix_types.count(nested->second) != 0) {
+        matrixish = true;
+      }
+    }
+    if (!matrixish) {
+      continue;
+    }
+    auto stride = array_stride.find(entry.first);
+    if (stride != array_stride.end() && stride->second < 64u) {
+      if (out_stride != nullptr) {
+        *out_stride = stride->second;
+      }
       return true;
     }
   }
@@ -332,6 +396,10 @@ int main() {
     }
     expect_true("pbr_skinned.slang compact set 0 plus bindless set 1",
                 layoutMatchesPbr(skinned.layout, true));
+    uint32_t skin_stride = 0;
+    expect_true("pbr_skinned.slang palette is not a stride-16 matrix array",
+                !spirvMatrixArrayHasTinyStride(skinned.vertex.spirv_code,
+                                               &skin_stride));
   }
 
   {
@@ -355,6 +423,11 @@ int main() {
     }
     expect_true("shadow_depth_skinned.slang ubo plus bone ssbo",
                 layoutMatchesSkinnedShadow(skinned_shadow.layout));
+    uint32_t shadow_stride = 0;
+    expect_true(
+        "shadow_depth_skinned.slang palette is not a stride-16 matrix array",
+        !spirvMatrixArrayHasTinyStride(skinned_shadow.vertex.spirv_code,
+                                       &shadow_stride));
   }
 
   {
@@ -404,6 +477,11 @@ int main() {
                 layoutMatchesGBuffer(skinned_gbuffer.layout, true));
     expect_true("gbuffer_skinned.slang does not match static gbuffer layout",
                 !layoutMatchesGBuffer(skinned_gbuffer.layout, false));
+    uint32_t gbuffer_stride = 0;
+    expect_true(
+        "gbuffer_skinned.slang palette is not a stride-16 matrix array",
+        !spirvMatrixArrayHasTinyStride(skinned_gbuffer.vertex.spirv_code,
+                                       &gbuffer_stride));
   }
 
   {

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec4.hpp>
 
 namespace {
@@ -141,6 +142,25 @@ void pack_skinned_vertices_preserves_influences() {
                                     packed[0].color.w == 0.8f);
 }
 
+void palette_joint_columns_are_64_bytes() {
+  using namespace Blunder;
+
+  expect_true("mat4 is 64 bytes", sizeof(glm::mat4) == 64);
+  expect_true("512 joints are 32 KiB",
+              64u * k_max_gpu_skin_joints == 32768u);
+
+  glm::mat4 joints[2]{};
+  joints[1] = glm::translate(glm::mat4(1.0f), glm::vec3(9.0f, 8.0f, 7.0f));
+  const float* floats = &joints[0][0][0];
+  // Joint 1 starts at float 16. GLM translation is column 3 (floats 12..14 of
+  // that joint), not row 3 (which a transposed upload would use).
+  expect_true("joint 1 column 3 x", std::fabs(floats[16 + 12] - 9.0f) < 1e-5f);
+  expect_true("joint 1 column 3 y", std::fabs(floats[16 + 13] - 8.0f) < 1e-5f);
+  expect_true("joint 1 column 3 z", std::fabs(floats[16 + 14] - 7.0f) < 1e-5f);
+  expect_true("joint 1 not transposed into row 3",
+              std::fabs(floats[16 + 3] - 9.0f) > 1.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -148,6 +168,7 @@ int main() {
   cooked_final_flag_routes_gpu_path();
   high_joint_index_is_not_skipped();
   pack_skinned_vertices_preserves_influences();
+  palette_joint_columns_are_64_bytes();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
