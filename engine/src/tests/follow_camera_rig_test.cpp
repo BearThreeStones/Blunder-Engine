@@ -194,6 +194,12 @@ int main() {
   expect_true("follow does not lock editor fly", before == editor.getFocalPoint());
   expect_true("editor camera not interaction-locked", !editor.isInteractionLocked());
 
+  scenes->setActiveInstance(nullptr);
+  g_runtime_global_context.m_scene_system.reset();
+  ClassDB::shutdown();
+  ObjectDB::clear();
+  g_runtime_global_context.m_logger_system.reset();
+
   const int exit_code = g_failures != 0 ? 1 : 0;
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
