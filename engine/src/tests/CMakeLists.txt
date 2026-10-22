@@ -1573,6 +1573,29 @@ target_precompile_headers(editor_launch_test
 add_test(NAME editor_launch_test
          COMMAND editor_launch_test)
 
+add_executable(mcp_listen_test
+    "mcp_listen_test.cpp"
+)
+
+target_link_libraries(mcp_listen_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(mcp_listen_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(mcp_listen_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(mcp_listen_test
+  REUSE_FROM engine_runtime
+)
+
+add_test(NAME mcp_listen_test
+         COMMAND mcp_listen_test)
+
 add_executable(machine_adapter_test
     "machine_adapter_test.cpp"
 )
@@ -2916,6 +2939,7 @@ add_executable(gpu_skinning_test
 target_link_libraries(gpu_skinning_test
     PRIVATE engine_runtime
     PRIVATE blunder_engine_c_static
+    PRIVATE cgltf
 )
 
 target_include_directories(gpu_skinning_test

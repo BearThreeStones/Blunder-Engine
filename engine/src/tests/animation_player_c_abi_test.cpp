@@ -1,4 +1,5 @@
 #include "runtime/core/object/animation_player.h"
+#include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
 #include "runtime/core/object/skeleton.h"
 #include "runtime/core/reflection/class_db.h"
@@ -236,10 +237,14 @@ int main() {
               blunder_animation_player_play(id, "walk") == BLUNDER_ENGINE_OK);
   expect_true("no pose after clear", g_pose_applied_hits == 0);
 
-  AnimationClipData walk_clip;
-  expect_true(
-      "resolve walk clip",
-      object->getAnimationPlayer()->resolveClipForName("walk", walk_clip));
+  const AnimationClipData* resolved =
+      object->getAnimationPlayer()->resolveClipForName("walk");
+  expect_true("resolve walk clip", resolved != nullptr);
+  if (resolved == nullptr) {
+    ObjectDB::clear();
+    return g_failures == 0 ? 0 : 1;
+  }
+  AnimationClipData walk_clip = *resolved;
   AnimationMethodKey method_key;
   method_key.name = "FootStep";
   method_key.time = 0.4f;
@@ -320,6 +325,36 @@ int main() {
                 abi.animation_player_play(second_abi_id, "walk") ==
                     BLUNDER_ENGINE_OK);
     ObjectDB::destroy(second_id);
+  }
+
+  {
+    const ObjectId clip_id = ObjectDB::create();
+    Object* clip_object = ObjectDB::get(clip_id);
+    expect_true("clip pointer object", clip_object != nullptr);
+    if (clip_object != nullptr) {
+      setup_object_with_clip(clip_id, clip_object, "idle",
+                             "cccccccc-cccc-cccc-cccc-cccccccccccc", 2.5f);
+      AnimationPlayer* player = clip_object->getAnimationPlayer();
+      const AnimationClipData* first = player->resolveClipForName("idle");
+      expect_true("idle clip pointer", first != nullptr && first->duration == 2.5f);
+      for (int i = 0; i < 64; ++i) {
+        char guid[64];
+        std::snprintf(guid, sizeof(guid),
+                      "dddddddd-dddd-dddd-dddd-%012d", i);
+        char name[32];
+        std::snprintf(name, sizeof(name), "extra_%d", i);
+        AnimationClipData extra;
+        extra.duration = 0.5f;
+        player->setClipGuid(name, guid);
+        player->injectClipData(guid, extra);
+      }
+      expect_true("idle pointer survives later inject",
+                  first != nullptr && first->duration == 2.5f &&
+                      first->tracks.size() == 1);
+      const AnimationClipData* again = player->resolveClipForName("idle");
+      expect_true("idle pointer identity after rehash", again == first);
+    }
+    ObjectDB::destroy(clip_id);
   }
 
   expect_true("play invalid object after destroy",
