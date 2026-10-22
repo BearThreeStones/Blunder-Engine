@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v16 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v17 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -194,6 +194,16 @@ public unsafe struct BlunderNativeAbi
         skeleton_modifier_set_spring_bone_end_length;
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int>
         skeleton_modifier_get_spring_bone_end_length;
+    public delegate* unmanaged[Cdecl]<ulong, int*, int> object_has_camera_follow;
+    public delegate* unmanaged[Cdecl]<ulong, int, int> camera_follow_set_enabled;
+    public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, int>
+        camera_follow_set_targets;
+    public delegate* unmanaged[Cdecl]<ulong, float, int> camera_follow_set_leash_length;
+    public delegate* unmanaged[Cdecl]<ulong, float, int> camera_follow_set_hybrid_blend;
+    public delegate* unmanaged[Cdecl]<ulong, int, int> camera_follow_set_mode;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, int> camera_follow_set_pan;
+    public delegate* unmanaged[Cdecl]<ulong, int, float, float, float, float, float, float, float, float, float, int>
+        camera_follow_set_magnet;
 }
 
 /// <summary>

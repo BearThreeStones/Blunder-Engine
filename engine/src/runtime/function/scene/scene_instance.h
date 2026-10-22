@@ -11,6 +11,7 @@
 #include "runtime/core/object/object_id.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/fog_component.h"
@@ -139,6 +140,7 @@ class SceneInstance final : public IEntityStore {
 
   void setCamera(EntityId id, CameraComponent camera);
   const CameraComponent* getCamera(EntityId id) const;
+  CameraComponent* getCamera(EntityId id);
   void clearCamera(EntityId id);
   template <typename Fn>
   void forEachCamera(const Fn& fn) const {
@@ -193,6 +195,29 @@ class SceneInstance final : public IEntityStore {
   const CharacterControllerComponent* getCharacterController(EntityId id) const;
   CharacterControllerComponent* getCharacterController(EntityId id);
   void clearCharacterController(EntityId id);
+
+  void setCameraFollow(EntityId id, CameraFollowComponent follow);
+  const CameraFollowComponent* getCameraFollow(EntityId id) const;
+  CameraFollowComponent* getCameraFollow(EntityId id);
+  void clearCameraFollow(EntityId id);
+  template <typename Fn>
+  void forEachCameraFollow(const Fn& fn) {
+    for (auto& entry : m_camera_follows) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+  template <typename Fn>
+  void forEachCameraFollow(const Fn& fn) const {
+    for (const auto& entry : m_camera_follows) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -257,6 +282,7 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, FogComponent> m_fogs;
   eastl::unordered_map<EntityId, ColliderComponent> m_colliders;
   eastl::unordered_map<EntityId, CharacterControllerComponent> m_character_controllers;
+  eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;

@@ -1661,6 +1661,14 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
       &blunder_skeleton_modifier_set_spring_bone_end_length;
   out->skeleton_modifier_get_spring_bone_end_length =
       &blunder_skeleton_modifier_get_spring_bone_end_length;
+  out->object_has_camera_follow = &blunder_object_has_camera_follow;
+  out->camera_follow_set_enabled = &blunder_camera_follow_set_enabled;
+  out->camera_follow_set_targets = &blunder_camera_follow_set_targets;
+  out->camera_follow_set_leash_length = &blunder_camera_follow_set_leash_length;
+  out->camera_follow_set_hybrid_blend = &blunder_camera_follow_set_hybrid_blend;
+  out->camera_follow_set_mode = &blunder_camera_follow_set_mode;
+  out->camera_follow_set_pan = &blunder_camera_follow_set_pan;
+  out->camera_follow_set_magnet = &blunder_camera_follow_set_magnet;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -1904,6 +1912,20 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_skeleton_modifier_set_spring_bone_end_length");
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_get_spring_bone_end_length,
                           "blunder_skeleton_modifier_get_spring_bone_end_length");
+  BLUNDER_NATIVE_ABI_LOAD(object_has_camera_follow,
+                          "blunder_object_has_camera_follow");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_enabled,
+                          "blunder_camera_follow_set_enabled");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_targets,
+                          "blunder_camera_follow_set_targets");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_leash_length,
+                          "blunder_camera_follow_set_leash_length");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_hybrid_blend,
+                          "blunder_camera_follow_set_hybrid_blend");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_mode, "blunder_camera_follow_set_mode");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_pan, "blunder_camera_follow_set_pan");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_magnet,
+                          "blunder_camera_follow_set_magnet");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

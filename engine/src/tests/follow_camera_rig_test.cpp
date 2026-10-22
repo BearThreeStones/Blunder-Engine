@@ -1,0 +1,204 @@
+#include "runtime/core/log/log_system.h"
+#include "runtime/core/object/object.h"
+#include "runtime/core/object/object_db.h"
+#include "runtime/core/reflection/class_db.h"
+#include "runtime/core/reflection/engine_c_abi.h"
+#include "runtime/function/global/engine_host_mode.h"
+#include "runtime/function/global/global_context.h"
+#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/follow_camera_apply.h"
+#include "runtime/function/scene/follow_camera_rig.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/scene_system.h"
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <cmath>
+#include <cstdio>
+
+namespace {
+
+int g_failures = 0;
+
+void expect_true(const char* label, bool ok) {
+  if (!ok) {
+    std::fprintf(stderr, "FAIL %s\n", label);
+    ++g_failures;
+  }
+}
+
+void expect_near(const char* label, float actual, float expected, float eps = 1e-3f) {
+  if (std::fabs(actual - expected) > eps) {
+    std::fprintf(stderr, "FAIL %s (got %f want %f)\n", label, actual, expected);
+    ++g_failures;
+  }
+}
+
+}  // namespace
+
+int main() {
+  using namespace Blunder;
+
+  {
+    const Vec3 hard(4.0f, 0.0f, 0.0f);
+    const Vec3 lagged(0.0f, 0.0f, 0.0f);
+    expect_near("hybrid hard", hybridFollow(hard, lagged, 0.0f).x, 4.0f);
+    expect_near("hybrid spring", hybridFollow(hard, lagged, 1.0f).x, 0.0f);
+    expect_near("hybrid mix", hybridFollow(hard, lagged, 0.5f).x, 2.0f);
+  }
+
+  {
+    expect_near("leash below threshold", leashZoomFactor(1.0f, 2.0f, 8.0f), 0.0f);
+    expect_near("leash at max", leashZoomFactor(8.0f, 2.0f, 8.0f), 1.0f);
+    expect_near("leash mid", leashZoomFactor(5.0f, 2.0f, 8.0f), 0.5f);
+    const Vec3 near_eye = springArmEye(Vec3(0.0f), 8.625f, glm::radians(40.0f));
+    const Vec3 far_eye = springArmEye(Vec3(0.0f), 12.9375f, glm::radians(52.0f));
+    expect_true("far arm farther than near",
+                glm::length(far_eye) > glm::length(near_eye) + 1.0f);
+  }
+
+  {
+    CameraMagnetZoneState zone{};
+    zone.enabled = true;
+    zone.center = Vec3(0.0f, 0.0f, 0.0f);
+    zone.radius = 4.0f;
+    zone.interest = Vec3(10.0f, 0.0f, 0.0f);
+    zone.position_override = 1.0f;
+    const Vec3 outside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(20.0f, 0.0f, 0.0f));
+    const Vec3 inside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(0.0f, 0.0f, 0.0f));
+    expect_near("magnet outside no pull", outside.x, 0.0f);
+    expect_true("magnet inside pulls", inside.x > 5.0f);
+  }
+
+  {
+    CameraFollowComponent follow{};
+    follow.hybrid_blend = 1.0f;
+    follow.smoothing = 3.0f;
+    follow.mode = CameraFollowMode::Follow;
+    const Vec3 primary(0.0f, 4.0f, 0.0f);
+    FollowCameraPose first =
+        stepFollowCamera(follow, primary, false, Vec3(0.0f), 0.0f);
+    const Vec3 jumped(10.0f, 4.0f, 0.0f);
+    CameraFollowComponent action_follow = follow;
+    action_follow.mode = CameraFollowMode::Action;
+    action_follow.lag_initialized = true;
+    action_follow.lagged_look_at = primary;
+    const FollowCameraPose action =
+        stepFollowCamera(action_follow, jumped, false, Vec3(0.0f), 1.0f / 60.0f);
+    CameraFollowComponent lagged = follow;
+    lagged.mode = CameraFollowMode::Follow;
+    lagged.hybrid_blend = 1.0f;
+    lagged.lag_initialized = true;
+    lagged.lagged_look_at = primary;
+    const FollowCameraPose spring =
+        stepFollowCamera(lagged, jumped, false, Vec3(0.0f), 1.0f / 60.0f);
+    expect_true("action snaps farther than one spring step",
+                std::fabs(action.look_at.x - 10.0f) < std::fabs(spring.look_at.x - 10.0f));
+
+    CameraFollowComponent pan = follow;
+    pan.mode = CameraFollowMode::Pan;
+    pan.pan_input = Vec2(1.0f, 0.0f);
+    pan.lag_initialized = true;
+    pan.lagged_look_at = primary;
+    const FollowCameraPose pan_pose =
+        stepFollowCamera(pan, primary, false, Vec3(0.0f), 0.0f);
+    expect_true("pan offsets eye from follow",
+                glm::length(pan_pose.eye - first.eye) > 0.05f);
+  }
+
+  {
+    expect_near("dof close subject", evaluateDofNearDistance(6.0f), 5.25f);
+    expect_near("dof far subject", evaluateDofNearDistance(12.0f), 8.5f);
+    expect_true("dof mid between", evaluateDofNearDistance(9.0f) > 5.25f &&
+                                       evaluateDofNearDistance(9.0f) < 8.5f);
+  }
+
+  if (!g_runtime_global_context.m_logger_system) {
+    g_runtime_global_context.m_logger_system = eastl::make_shared<LogSystem>();
+  }
+  ObjectDB::clear();
+  ClassDB::initialize();
+
+  auto scenes = eastl::make_shared<SceneSystem>();
+  g_runtime_global_context.m_scene_system = scenes;
+  SceneInstance scene;
+  scenes->setActiveInstance(&scene);
+
+  const EntityId dog =
+      scene.createEntity("Chocomel", Vec3(0.0f, 4.0f, 0.0f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  scene.addGroup(dog, "Chocomel");
+  const EntityId cam_id =
+      scene.createEntity("Main Camera", Vec3(0.0f, 0.0f, 8.0f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  CameraComponent camera{};
+  camera.is_main = true;
+  scene.setCamera(cam_id, camera);
+  CameraFollowComponent follow{};
+  follow.primary_group = "Chocomel";
+  follow.hybrid_blend = 0.0f;
+  follow.mode = CameraFollowMode::Action;
+  follow.leash_length = 2.0f;
+  follow.leash_length_override = true;
+  scene.setCameraFollow(cam_id, follow);
+
+  tickFollowCameras(scene, 1.0f / 60.0f);
+  const ResolvedPlayCamera resolved = resolvePlayCameraFromScene(scene, 16.0f / 9.0f);
+  expect_true("play still picks scene camera", resolved.ok && resolved.entity_id == cam_id);
+  Vec3 cam_pos;
+  Quat cam_rot;
+  Vec3 cam_scale;
+  expect_true("camera transform readable",
+              scene.getTransform(cam_id, cam_pos, cam_rot, cam_scale));
+  expect_true("follow wrote scene camera off spawn",
+              glm::length(cam_pos - Vec3(0.0f, 0.0f, 8.0f)) > 0.5f);
+
+  const CameraComponent* written = scene.getCamera(cam_id);
+  expect_true("dof enabled on camera", written != nullptr && written->dof_enabled);
+  expect_true("play resolve carries dof", resolved.dof_enabled);
+
+  Object* cam_object = scene.ensureBoundObject(cam_id);
+  Object* dog_object = scene.ensureBoundObject(dog);
+  expect_true("bound camera and dog", cam_object != nullptr && dog_object != nullptr);
+  const BlunderObjectId cam_abi = static_cast<BlunderObjectId>(cam_object->getId());
+  const BlunderObjectId dog_abi = static_cast<BlunderObjectId>(dog_object->getId());
+  expect_true("abi version 17", blunder_engine_abi_version() == 17);
+  expect_true("set targets",
+              blunder_camera_follow_set_targets(cam_abi, dog_abi, 0) == BLUNDER_ENGINE_OK);
+  expect_true("set leash",
+              blunder_camera_follow_set_leash_length(cam_abi, 8.0f) == BLUNDER_ENGINE_OK);
+  expect_true("set hybrid",
+              blunder_camera_follow_set_hybrid_blend(cam_abi, 0.5f) == BLUNDER_ENGINE_OK);
+  expect_true("set pan mode",
+              blunder_camera_follow_set_mode(cam_abi, 2) == BLUNDER_ENGINE_OK);
+  expect_true("set pan", blunder_camera_follow_set_pan(cam_abi, 1.0f, 0.0f) ==
+                             BLUNDER_ENGINE_OK);
+  expect_true("set magnet",
+              blunder_camera_follow_set_magnet(cam_abi, 1, 0.0f, 0.0f, 0.0f, 4.0f, 6.0f,
+                                               0.0f, 0.0f, 0.8f, 0.5f) ==
+                  BLUNDER_ENGINE_OK);
+  const CameraFollowComponent* driven = scene.getCameraFollow(cam_id);
+  expect_true("abi hybrid 0.5", driven != nullptr &&
+                                    std::fabs(driven->hybrid_blend - 0.5f) < 1e-4f);
+  expect_true("abi leash 8", driven != nullptr &&
+                                 std::fabs(driven->leash_length - 8.0f) < 1e-4f);
+  expect_true("abi pan mode", driven != nullptr && driven->mode == CameraFollowMode::Pan);
+  expect_true("abi magnet on", driven != nullptr && driven->magnet.enabled);
+
+  expect_true("editor host stays editor",
+              g_runtime_global_context.hostMode() == EngineHostMode::Editor);
+  EditorCamera editor(nullptr);
+  const Vec3 before = editor.getFocalPoint();
+  editor.onUpdate(0.25f);
+  expect_true("follow does not lock editor fly", before == editor.getFocalPoint());
+  expect_true("editor camera not interaction-locked", !editor.isInteractionLocked());
+
+  const int exit_code = g_failures != 0 ? 1 : 0;
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d failure(s)\n", g_failures);
+  } else {
+    std::printf("follow_camera_rig_test: all passed\n");
+  }
+  return exit_code;
+}

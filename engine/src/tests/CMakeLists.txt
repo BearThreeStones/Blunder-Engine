@@ -1911,6 +1911,30 @@ target_precompile_headers(play_camera_resolve_test
 add_test(NAME play_camera_resolve_test
          COMMAND play_camera_resolve_test)
 
+add_executable(follow_camera_rig_test
+    "follow_camera_rig_test.cpp"
+)
+
+target_include_directories(follow_camera_rig_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(follow_camera_rig_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(follow_camera_rig_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(follow_camera_rig_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME follow_camera_rig_test
+         COMMAND follow_camera_rig_test)
+
 add_executable(align_camera_target_test
     "align_camera_target_test.cpp"
 )

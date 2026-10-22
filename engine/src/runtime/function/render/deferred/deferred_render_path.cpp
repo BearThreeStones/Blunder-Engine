@@ -1625,7 +1625,9 @@ void DeferredRenderPath::uploadLightingUniforms(
   m_uploaded_clustered_light_count = static_cast<uint32_t>(clustered_count);
   ubo.clustered_params = glm::vec4(
       static_cast<float>(clustered_count),
-      frame_state.shading.froxel_occupancy_heatmap ? 1.0f : 0.0f, 0.0f, 0.0f);
+      frame_state.shading.froxel_occupancy_heatmap ? 1.0f : 0.0f,
+      frame_state.dof_enabled ? frame_state.dof_amount : 0.0f,
+      frame_state.dof_near_distance);
 
   GpuSceneLight clustered_gpu[k_max_clustered_lights]{};
   for (size_t i = 0; i < clustered_count; ++i) {

@@ -301,6 +301,10 @@ add_library(engine_runtime STATIC
     "function/scene/fog_component.h"
     "function/scene/collider_component.h"
     "function/scene/character_controller_component.h"
+    "function/scene/camera_follow_component.h"
+    "function/scene/follow_camera_rig.h"
+    "function/scene/follow_camera_apply.h"
+    "function/scene/follow_camera_apply.cpp"
     "function/physics/physics_manager.h"
     "function/physics/physics_manager.cpp"
     "function/scene/light_eval.h"
@@ -563,6 +567,7 @@ add_library(blunder_engine_c_static STATIC
     "core/reflection/engine_c_abi.cpp"
     "core/reflection/engine_c_abi_physics.cpp"
     "core/reflection/engine_c_abi_debug_draw.cpp"
+    "core/reflection/engine_c_abi_camera.cpp"
 )
 target_include_directories(blunder_engine_c_static
     PUBLIC
@@ -586,6 +591,7 @@ add_library(blunder_engine_c SHARED
     "core/reflection/engine_c_abi.cpp"
     "core/reflection/engine_c_abi_physics.cpp"
     "core/reflection/engine_c_abi_debug_draw.cpp"
+    "core/reflection/engine_c_abi_camera.cpp"
 )
 target_include_directories(blunder_engine_c
     PUBLIC

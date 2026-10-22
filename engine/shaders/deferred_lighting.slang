@@ -40,6 +40,7 @@ struct DeferredLightingUniformData
     float4 froxelScreen;    // width, height, tilesX, tilesY
     float4 froxelZ;         // near, far, slices, tileSize
     float4 clusteredParams; // x = clustered light count, y = heatmap
+                            // z = near-DOF amount (0 off), w = near distance
     GpuSceneLight lights[kMaxDeferredLights];
     ShadowSamplingUniform shadowSampling;
 };
@@ -311,9 +312,34 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         return float4(ubo.backgroundColor.rgb, 1.0);
     }
 
+    uint depthWidth;
+    uint depthHeight;
+    depthTexture.GetDimensions(depthWidth, depthHeight);
+    float2 uv = input.sv_position.xy / float2(depthWidth, depthHeight);
+    float3 worldPos = reconstructWorldPos(uv, depth);
+
     float4 albedoAo = gbufferAlbedoAo.Load(pixel);
     float3 albedo = albedoAo.rgb;
     float ao = albedoAo.a;
+    float dofAmount = ubo.clusteredParams.z;
+    if (dofAmount > 0.0001)
+    {
+        float dist = length(worldPos - ubo.cameraPosition.xyz);
+        float coc = saturate((ubo.clusteredParams.w - dist) / 2.0) * dofAmount;
+        if (coc > 0.0001)
+        {
+            float3 acc = albedo;
+            acc += gbufferAlbedoAo.Load(pixel + int3(2, 0, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(-2, 0, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(0, 2, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(0, -2, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(2, 2, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(-2, 2, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(2, -2, 0)).rgb;
+            acc += gbufferAlbedoAo.Load(pixel + int3(-2, -2, 0)).rgb;
+            albedo = lerp(albedo, acc / 9.0, coc);
+        }
+    }
     if ((receiver & kReceiverUnlitBit) != 0)
     {
         // Paper/unlit cards still need the same display transform as lit pixels.
@@ -328,11 +354,6 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float roughness = nmr.w;
     bool twoSided = (receiver & kReceiverTwoSidedBit) != 0;
 
-    uint depthWidth;
-    uint depthHeight;
-    depthTexture.GetDimensions(depthWidth, depthHeight);
-    float2 uv = input.sv_position.xy / float2(depthWidth, depthHeight);
-    float3 worldPos = reconstructWorldPos(uv, depth);
     float3 viewDir = normalize(ubo.cameraPosition.xyz - worldPos);
     float shadow = sampleShadowPCF(worldPos);
 

@@ -2474,6 +2474,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   float far_clip = 1000.0f;
   float vertical_fov = glm::radians(45.0f);
   float ortho_size = 10.0f;
+  bool play_dof_enabled = false;
+  float play_dof_near_distance = 5.25f;
+  float play_dof_transition = 2.0f;
+  float play_dof_amount = 0.55f;
   const bool player =
       g_runtime_global_context.hostMode() == EngineHostMode::Player;
   if (player) {
@@ -2560,6 +2564,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       near_clip = cam.near_clip;
       far_clip = cam.far_clip;
       vertical_fov = cam.vertical_fov_radians;
+      play_dof_enabled = cam.dof_enabled;
+      play_dof_near_distance = cam.dof_near_distance;
+      play_dof_transition = cam.dof_transition;
+      play_dof_amount = cam.dof_amount;
     }
   } else if (m_editor_camera) {
     int32_t viewport_x = 0;
@@ -2702,6 +2710,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   frame_state.near_clip = near_clip;
   frame_state.far_clip = far_clip;
   frame_state.vertical_fov = vertical_fov;
+  frame_state.dof_enabled = play_dof_enabled;
+  frame_state.dof_near_distance = play_dof_near_distance;
+  frame_state.dof_transition = play_dof_transition;
+  frame_state.dof_amount = play_dof_amount;
   frame_state.ortho_size = ortho_size;
   frame_state.projection_mode = projection_mode;
   frame_state.projection_transition_t = m_editor_camera ? m_editor_camera->getProjectionTransitionT() : 0.0f;

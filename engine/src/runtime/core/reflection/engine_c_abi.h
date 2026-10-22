@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 16
+#define BLUNDER_ENGINE_C_ABI_VERSION 17
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;
@@ -420,13 +420,31 @@ BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_set_spring_bone_end_length(
 BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_get_spring_bone_end_length(
     BlunderObjectId id, int index, float* out_length);
 
+BLUNDER_ENGINE_C_API int blunder_object_has_camera_follow(BlunderObjectId id,
+                                                          int* out_value);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_enabled(BlunderObjectId id,
+                                                           int enabled);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_targets(
+    BlunderObjectId id, BlunderObjectId primary, BlunderObjectId secondary);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_leash_length(BlunderObjectId id,
+                                                                float length);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_hybrid_blend(BlunderObjectId id,
+                                                                float blend);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_mode(BlunderObjectId id,
+                                                        int mode);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_pan(BlunderObjectId id, float x,
+                                                       float y);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_magnet(
+    BlunderObjectId id, int enabled, float cx, float cy, float cz, float radius,
+    float ix, float iy, float iz, float position_override, float zoom_override);
+
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
                                          const char* method_name,
                                          BlunderObjectId id, const void** args,
                                          void* ret);
 
-// Function-pointer table mirroring Blunder.Api NativeAbi.cs C-ABI v16 entry points.
+// Function-pointer table mirroring Blunder.Api NativeAbi.cs C-ABI v17 entry points.
 // Hosts register this into ScriptHost so managed code shares one ObjectDB image.
 typedef struct BlunderNativeAbi {
   int (*engine_abi_version)(void);
@@ -665,6 +683,18 @@ typedef struct BlunderNativeAbi {
   int (*skeleton_modifier_get_spring_bone_end_length)(BlunderObjectId id,
                                                       int index,
                                                       float* out_length);
+  int (*object_has_camera_follow)(BlunderObjectId id, int* out_value);
+  int (*camera_follow_set_enabled)(BlunderObjectId id, int enabled);
+  int (*camera_follow_set_targets)(BlunderObjectId id, BlunderObjectId primary,
+                                   BlunderObjectId secondary);
+  int (*camera_follow_set_leash_length)(BlunderObjectId id, float length);
+  int (*camera_follow_set_hybrid_blend)(BlunderObjectId id, float blend);
+  int (*camera_follow_set_mode)(BlunderObjectId id, int mode);
+  int (*camera_follow_set_pan)(BlunderObjectId id, float x, float y);
+  int (*camera_follow_set_magnet)(BlunderObjectId id, int enabled, float cx,
+                                  float cy, float cz, float radius, float ix,
+                                  float iy, float iz, float position_override,
+                                  float zoom_override);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).
