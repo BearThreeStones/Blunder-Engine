@@ -305,6 +305,7 @@ add_library(engine_runtime STATIC
     "function/scene/follow_camera_rig.h"
     "function/scene/follow_camera_apply.h"
     "function/scene/follow_camera_apply.cpp"
+    "function/scene/follow_camera_debug.h"
     "function/physics/physics_manager.h"
     "function/physics/physics_manager.cpp"
     "function/scene/light_eval.h"

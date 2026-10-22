@@ -7,7 +7,9 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/editor_camera.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/scene/follow_camera_apply.h"
+#include "runtime/function/scene/follow_camera_debug.h"
 #include "runtime/function/scene/follow_camera_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
@@ -108,6 +110,35 @@ int main() {
   }
 
   {
+    CameraFollowComponent follow{};
+    follow.leash_length = 3.0f;
+    follow.leash_length_override = true;
+    expect_near("debug leash uses override",
+                followCameraDebugLeashRadius(follow, Vec3(0.0f), true, Vec3(8.0f, 0.0f, 0.0f)),
+                3.0f);
+    follow.leash_length_override = false;
+    expect_near("debug leash uses target gap",
+                followCameraDebugLeashRadius(follow, Vec3(0.0f), true, Vec3(8.0f, 0.0f, 0.0f)),
+                8.0f);
+
+    DebugDraw::reset();
+    CameraMagnetZoneState magnet_off{};
+    submitFollowCameraDebugDraw(Vec3(0.0f), Vec3(0.0f, -4.0f, 3.0f), 2.0f, true,
+                                magnet_off);
+    expect_true("leash line plus circle",
+                DebugDraw::commandCount() == 1u + kFollowCameraDebugCircleSteps);
+    CameraMagnetZoneState magnet_on{};
+    magnet_on.enabled = true;
+    magnet_on.radius = 4.0f;
+    submitFollowCameraDebugDraw(Vec3(0.0f), Vec3(0.0f, -4.0f, 3.0f), 2.0f, true,
+                                magnet_on);
+    expect_true("magnet adds sphere ring",
+                DebugDraw::commandCount() ==
+                    2u + 2u * kFollowCameraDebugCircleSteps + 1u);
+    DebugDraw::reset();
+  }
+
+  {
     expect_near("dof close subject", evaluateDofNearDistance(6.0f), 5.25f);
     expect_near("dof far subject", evaluateDofNearDistance(12.0f), 8.5f);
     expect_true("dof mid between", evaluateDofNearDistance(9.0f) > 5.25f &&
@@ -186,6 +217,27 @@ int main() {
   expect_true("abi pan mode", driven != nullptr && driven->mode == CameraFollowMode::Pan);
   expect_true("abi magnet on", driven != nullptr && driven->magnet.enabled);
 
+  Vec3 before_debug;
+  Quat before_debug_rot;
+  Vec3 before_debug_scale;
+  expect_true("camera readable before debug draw",
+              scene.getTransform(cam_id, before_debug, before_debug_rot,
+                                 before_debug_scale));
+  DebugDraw::reset();
+  debugDrawFollowCameras(scene);
+  expect_true("leash line + circle queued",
+              DebugDraw::commandCount() >= 1u + kFollowCameraDebugCircleSteps);
+  expect_true("magnet sphere queued",
+              DebugDraw::commandCount() >= 2u + kFollowCameraDebugCircleSteps);
+  Vec3 after_debug;
+  Quat after_debug_rot;
+  Vec3 after_debug_scale;
+  expect_true("camera readable after debug draw",
+              scene.getTransform(cam_id, after_debug, after_debug_rot,
+                                 after_debug_scale));
+  expect_true("debug draw does not move camera", before_debug == after_debug);
+  DebugDraw::reset();
+
   expect_true("editor host stays editor",
               g_runtime_global_context.hostMode() == EngineHostMode::Editor);
   EditorCamera editor(nullptr);
@@ -194,6 +246,7 @@ int main() {
   expect_true("follow does not lock editor fly", before == editor.getFocalPoint());
   expect_true("editor camera not interaction-locked", !editor.isInteractionLocked());
 
+  DebugDraw::reset();
   scenes->setActiveInstance(nullptr);
   g_runtime_global_context.m_scene_system.reset();
   ClassDB::shutdown();
