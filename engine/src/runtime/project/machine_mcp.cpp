@@ -254,6 +254,12 @@ void applyArgString(EditorSessionLaunch& launch, const std::string& key,
     launch.scene = value.c_str();
   } else if (key == "primary_group") {
     launch.cli.primary_group = value.c_str();
+  } else if (key == "dog_group") {
+    launch.cli.dog_group = value.c_str();
+  } else if (key == "handler_group") {
+    launch.cli.handler_group = value.c_str();
+  } else if (key == "pivot_group") {
+    launch.cli.pivot_group = value.c_str();
   }
 }
 
@@ -345,6 +351,9 @@ void applyArgNumber(EditorSessionLaunch& launch, const std::string& key,
   } else if (key == "magnet_radius") {
     launch.cli.magnet_radius = std::strtof(value.c_str(), &end);
     launch.cli.has_magnet = true;
+  } else if (key == "max_length") {
+    launch.cli.max_length = std::strtof(value.c_str(), &end);
+    launch.cli.has_max_length = true;
   }
 }
 
@@ -357,7 +366,9 @@ void scrapeArguments(const std::string& src, EditorSessionLaunch& launch) {
                         "max_distance", "mask", "shape", "hx", "hy", "hz",
                         "sphere_radius", "capsule_radius",
                         "capsule_half_height", "primary_group", "leash_length",
-                        "magnet_x", "magnet_y", "magnet_z", "magnet_radius"};
+                        "magnet_x", "magnet_y", "magnet_z", "magnet_radius",
+                        "dog_group", "handler_group", "pivot_group",
+                        "max_length"};
   for (const char* key : keys) {
     std::string value;
     if (jsonExtractString(src, key, value)) {
@@ -522,7 +533,14 @@ const char* k_tools_list =
     "\"string\"},\"leash_length\":{\"type\":\"number\"},\"magnet_enabled\":{"
     "\"type\":\"boolean\"},\"magnet_x\":{\"type\":\"number\"},\"magnet_y\":{"
     "\"type\":\"number\"},\"magnet_z\":{\"type\":\"number\"},"
-    "\"magnet_radius\":{\"type\":\"number\"}}}}"
+    "\"magnet_radius\":{\"type\":\"number\"}}}},"
+    "{\"name\":\"leash\",\"description\":\"Add or update gameplay Leash Unique "
+    "on a live entity (max length, pull/drag, stamina, Line3D wrap). Does not "
+    "save. Does not change camera zoom or Input.GetMove.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":"
+    "\"string\"},\"enabled\":{\"type\":\"boolean\"},\"dog_group\":{\"type\":"
+    "\"string\"},\"handler_group\":{\"type\":\"string\"},\"pivot_group\":{"
+    "\"type\":\"string\"},\"max_length\":{\"type\":\"number\"}}}}"
     "]}";
 
 }  // namespace

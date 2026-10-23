@@ -1,0 +1,243 @@
+#include "runtime/core/log/log_system.h"
+#include "runtime/core/object/object_db.h"
+#include "runtime/core/reflection/class_db.h"
+#include "runtime/function/global/engine_host_mode.h"
+#include "runtime/function/global/global_context.h"
+#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/overlay/debug_draw.h"
+#include "runtime/function/scene/leash_apply.h"
+#include "runtime/function/scene/leash_debug.h"
+#include "runtime/function/scene/leash_rig.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/scene_system.h"
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <cmath>
+#include <cstdio>
+
+namespace {
+
+int g_failures = 0;
+
+void expect_true(const char* label, bool ok) {
+  if (!ok) {
+    std::fprintf(stderr, "FAIL %s\n", label);
+    ++g_failures;
+  }
+}
+
+void expect_near(const char* label, float actual, float expected, float eps = 1e-3f) {
+  if (std::fabs(actual - expected) > eps) {
+    std::fprintf(stderr, "FAIL %s (got %f want %f)\n", label, actual, expected);
+    ++g_failures;
+  }
+}
+
+}  // namespace
+
+int main() {
+  using namespace Blunder;
+
+  {
+    eastl::vector<Vec3> straight;
+    straight.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    straight.push_back(Vec3(4.0f, 0.0f, 0.0f));
+    expect_near("straight path", leashPolylineLength(straight), 4.0f);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.max_length = 20.0f;
+    const Vec3 handler(0.0f, 0.0f, 0.0f);
+    eastl::vector<LeashPivotSample> pivots;
+    LeashPivotSample pole{};
+    pole.id = 7;
+    pole.position = Vec3(1.0f, 1.0f, 0.0f);
+    pivots.push_back(pole);
+
+    stepLeashWrap(leash, handler, Vec3(2.0f, 0.0f, 0.0f), pivots);
+    expect_true("start two points", leash.points.size() == 2);
+
+    stepLeashWrap(leash, handler, Vec3(2.0f, 2.0f, 0.0f), pivots);
+    stepLeashWrap(leash, handler, Vec3(0.0f, 2.0f, 0.0f), pivots);
+    expect_true("wrap inserts pivot", leash.points.size() == 3);
+    expect_true("snapped pivot id",
+                leash.snapped.size() == 2 && leash.snapped[1] == 7);
+    expect_true("wrap path longer than chord",
+                leash.path_length > glm::length(Vec3(0.0f, 2.0f, 0.0f) - handler) + 0.2f);
+
+    stepLeashWrap(leash, handler, Vec3(2.0f, 0.0f, 0.0f), pivots);
+    expect_true("unwrap restores two points", leash.points.size() == 2);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.max_length = 6.0f;
+    leash.stamina = kLeashStaminaMax;
+    const Vec3 handler(0.0f, 0.0f, 0.0f);
+    eastl::vector<LeashPivotSample> none;
+    stepLeashWrap(leash, handler, Vec3(10.0f, 0.0f, 0.0f), none);
+    const Vec3 motion(0.0f);
+    const LeashForces forces =
+        stepLeashForces(leash, handler, Vec3(10.0f, 0.0f, 0.0f), motion, 1.0f / 60.0f);
+    expect_true("over max restrains dog", glm::length(forces.dog_delta) > 3.0f);
+    expect_near("restrain along -x", forces.dog_delta.x, -4.0f, 0.1f);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.max_length = 6.0f;
+    leash.stamina = kLeashStaminaMax;
+    const Vec3 handler(0.0f, 0.0f, 0.0f);
+    eastl::vector<LeashPivotSample> none;
+    stepLeashWrap(leash, handler, Vec3(5.4f, 0.0f, 0.0f), none);
+    const LeashForces pull = stepLeashForces(leash, handler, Vec3(5.4f, 0.0f, 0.0f),
+                                             Vec3(0.0f, 0.0f, 0.0f), 0.25f);
+    expect_true("taut starts pull factor", leash.pull_factor > 0.5f);
+    expect_true("stamina still up so not drag", !leash.dragging);
+    (void)pull;
+
+    const Vec3 dog_motion(1.0f, 0.0f, 0.0f);
+    leash.prev_dog = Vec3(5.4f, 0.0f, 0.0f);
+    const LeashForces yanked =
+        stepLeashForces(leash, handler, Vec3(6.4f, 0.0f, 0.0f), dog_motion, 0.25f);
+    expect_true("moving dog pulls handler +x", yanked.handler_delta.x > 0.05f);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.max_length = 6.0f;
+    leash.stamina = 0.0f;
+    const Vec3 handler(0.0f, 0.0f, 0.0f);
+    eastl::vector<LeashPivotSample> none;
+    stepLeashWrap(leash, handler, Vec3(8.0f, 0.0f, 0.0f), none);
+    const LeashForces drag =
+        stepLeashForces(leash, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f);
+    expect_true("empty stamina drags", leash.dragging);
+    expect_true("drag moves handler not dog", glm::length(drag.handler_delta) > 1.0f &&
+                                                glm::length(drag.dog_delta) < 1e-4f);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.max_length = 6.0f;
+    leash.stamina = kLeashStaminaMax;
+    eastl::vector<LeashPivotSample> none;
+    const Vec3 handler(0.0f, 0.0f, 0.0f);
+    stepLeashWrap(leash, handler, Vec3(5.5f, 0.0f, 0.0f), none);
+    const float before = leash.stamina;
+    stepLeashForces(leash, handler, Vec3(5.5f, 0.0f, 0.0f), Vec3(0.0f), 1.0f);
+    expect_true("taut drains stamina", leash.stamina < before);
+    leash.points.front() = handler;
+    leash.points.back() = Vec3(1.0f, 0.0f, 0.0f);
+    leash.path_length = 1.0f;
+    leash.leash_limit_reached = false;
+    const float drained = leash.stamina;
+    stepLeashForces(leash, handler, Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f);
+    expect_true("slack recovers stamina", leash.stamina > drained);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.points.push_back(Vec3(0.0f, 0.0f, 0.5f));
+    leash.points.push_back(Vec3(2.0f, 0.0f, 0.5f));
+    buildLeashVisual(leash);
+    expect_true("visual densifies", leash.visual_points.size() > 2);
+    DebugDraw::reset();
+    submitLeashRibbon(leash);
+    expect_true("ribbon queues lines", DebugDraw::commandCount() >= 3u);
+    expect_true("ribbon is gameplay overlay", DebugDraw::gameplayOverlayActive());
+    DebugDraw::reset();
+  }
+
+  if (!g_runtime_global_context.m_logger_system) {
+    g_runtime_global_context.m_logger_system = eastl::make_shared<LogSystem>();
+  }
+  ObjectDB::clear();
+  ClassDB::initialize();
+
+  auto scenes = eastl::make_shared<SceneSystem>();
+  g_runtime_global_context.m_scene_system = scenes;
+  SceneInstance scene;
+  scenes->setActiveInstance(&scene);
+
+  const EntityId dog =
+      scene.createEntity("Chocomel", Vec3(2.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  scene.addGroup(dog, "Chocomel");
+  const EntityId handler =
+      scene.createEntity("Pinda", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  scene.addGroup(handler, "Pinda");
+  const EntityId pole =
+      scene.createEntity("TreePivot", Vec3(1.0f, 1.0f, 0.0f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  scene.addGroup(pole, "LeashPivots");
+  const EntityId rope =
+      scene.createEntity("Leash", Vec3(0.0f, 0.0f, 0.5f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  LeashComponent unique{};
+  unique.max_length = 20.0f;
+  scene.setLeash(rope, unique);
+
+  tickLeashes(scene, 1.0f / 60.0f, false);
+  scene.setTransform(dog, Vec3(2.0f, 2.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  tickLeashes(scene, 1.0f / 60.0f, false);
+  scene.setTransform(dog, Vec3(0.0f, 2.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  tickLeashes(scene, 1.0f / 60.0f, false);
+  const LeashComponent* wrapped = scene.getLeash(rope);
+  expect_true("scene wrap around LeashPivots",
+              wrapped != nullptr && wrapped->points.size() == 3);
+
+  DebugDraw::reset();
+  drawLeashRibbons(scene);
+  expect_true("scene ribbon visible", DebugDraw::commandCount() > 0u);
+  DebugDraw::reset();
+
+  {
+    SceneInstance taut;
+    const EntityId taut_dog = taut.createEntity(
+        "Chocomel", Vec3(10.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    taut.addGroup(taut_dog, "Chocomel");
+    const EntityId taut_handler = taut.createEntity(
+        "Pinda", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    taut.addGroup(taut_handler, "Pinda");
+    const EntityId taut_rope = taut.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent taut_unique{};
+    taut_unique.max_length = 6.0f;
+    taut.setLeash(taut_rope, taut_unique);
+    tickLeashes(taut, 1.0f / 60.0f, true);
+    Vec3 dog_pos;
+    Vec3 unused_scale;
+    Quat unused_rot;
+    expect_true("taut dog readable",
+                taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale));
+    expect_true("max length pulls dog back", glm::length(dog_pos) < 6.5f);
+    (void)taut_handler;
+  }
+
+  expect_true("editor host stays editor",
+              g_runtime_global_context.hostMode() == EngineHostMode::Editor);
+  EditorCamera editor(nullptr);
+  const Vec3 before = editor.getFocalPoint();
+  editor.onUpdate(0.25f);
+  expect_true("leash does not lock editor fly", before == editor.getFocalPoint());
+  expect_true("editor camera not interaction-locked", !editor.isInteractionLocked());
+
+  DebugDraw::reset();
+  scenes->setActiveInstance(nullptr);
+  g_runtime_global_context.m_scene_system.reset();
+  ClassDB::shutdown();
+  ObjectDB::clear();
+  g_runtime_global_context.m_logger_system.reset();
+
+  const int exit_code = g_failures != 0 ? 1 : 0;
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d failure(s)\n", g_failures);
+  } else {
+    std::printf("leash_rig_test: all passed\n");
+  }
+  return exit_code;
+}

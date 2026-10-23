@@ -375,6 +375,43 @@ void serializeAndParseCamera() {
   expect_true("follow mode restored", out.camera_follow.mode == CameraFollowMode::Pan);
 }
 
+void testLeashUniqueRoundtrip() {
+  using namespace Blunder;
+  ensureLogger();
+  Scene scene;
+  scene.setName("LeashScene");
+  scene.setGuid("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff");
+
+  SceneEntityDefinition entity;
+  entity.name = "Leash";
+  entity.has_leash = true;
+  entity.leash.max_length = 6.0f;
+  entity.leash.locking_threshold = 0.5f;
+  entity.leash.dog_group = "Chocomel";
+  entity.leash.handler_group = "Pinda";
+  entity.leash.pivot_group = "LeashPivots";
+  scene.getEntities().push_back(eastl::move(entity));
+
+  eastl::string json;
+  expect_true("serialize scene with leash", SceneSerializer::serialize(scene, json));
+  expect_true("json contains leash", json.find("\"leash\"") != eastl::string::npos);
+  expect_true("json contains maxLength",
+              json.find("\"maxLength\"") != eastl::string::npos);
+  expect_true("json contains pivotGroup",
+              json.find("\"LeashPivots\"") != eastl::string::npos);
+
+  Scene loaded;
+  expect_true("deserialize scene with leash",
+              SceneSerializer::deserialize(json, loaded));
+  expect_true("one entity after leash deserialize", loaded.getEntities().size() == 1);
+  const SceneEntityDefinition& out = loaded.getEntities()[0];
+  expect_true("has_leash restored", out.has_leash);
+  expect_true("max length restored", std::fabs(out.leash.max_length - 6.0f) < 1e-4f);
+  expect_true("dog group restored", out.leash.dog_group == "Chocomel");
+  expect_true("handler group restored", out.leash.handler_group == "Pinda");
+  expect_true("pivot group restored", out.leash.pivot_group == "LeashPivots");
+}
+
 void fillLightForType(Blunder::SceneEntityDefinition& entity,
                       Blunder::LightType type) {
   entity.has_light = true;
@@ -950,6 +987,7 @@ int main() {
   deserializeBehavioursScopedKeyLookup();
   serializeAndParseEscapedBehaviourStrings();
   serializeAndParseCamera();
+  testLeashUniqueRoundtrip();
   serializeAndParseLightAllTypes();
   serializeAndParseFog();
   serializeAndParseColliderCctAndGroups();

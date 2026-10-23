@@ -279,6 +279,7 @@ int main() {
   {
     expect_true("camera-follow is not a CLI verb",
                 !isMachineCliVerb("camera-follow"));
+    expect_true("leash is not a CLI verb", !isMachineCliVerb("leash"));
   }
 
   if (g_failures != 0) {

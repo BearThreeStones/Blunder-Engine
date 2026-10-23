@@ -513,6 +513,11 @@ bool SceneInstance::instantiate(const Scene& scene) {
       sanitizeCameraFollowComponent(follow);
       setCameraFollow(ids[i], eastl::move(follow));
     }
+    if (definition.has_leash) {
+      LeashComponent leash = definition.leash;
+      sanitizeLeashComponent(leash);
+      setLeash(ids[i], eastl::move(leash));
+    }
   }
 
   markPhysicsDirty();
@@ -540,6 +545,7 @@ void SceneInstance::clear() {
   m_colliders.clear();
   m_character_controllers.clear();
   m_camera_follows.clear();
+  m_leashes.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -785,6 +791,37 @@ void SceneInstance::clearCameraFollow(EntityId id) {
     return;
   }
   m_camera_follows.erase(id);
+}
+
+void SceneInstance::setLeash(EntityId id, LeashComponent leash) {
+  if (!isValid(id)) {
+    return;
+  }
+  sanitizeLeashComponent(leash);
+  m_leashes[id] = eastl::move(leash);
+}
+
+const LeashComponent* SceneInstance::getLeash(EntityId id) const {
+  const auto it = m_leashes.find(id);
+  if (it == m_leashes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+LeashComponent* SceneInstance::getLeash(EntityId id) {
+  const auto it = m_leashes.find(id);
+  if (it == m_leashes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearLeash(EntityId id) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_leashes.erase(id);
 }
 
 void SceneInstance::clearCharacterController(EntityId id) {
@@ -1191,6 +1228,11 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
     if (const CameraFollowComponent* follow = getCameraFollow(entity_id)) {
       definition.has_camera_follow = true;
       definition.camera_follow = *follow;
+    }
+
+    if (const LeashComponent* leash = getLeash(entity_id)) {
+      definition.has_leash = true;
+      definition.leash = *leash;
     }
 
     if (const Entity* entity = getEntity(entity_id)) {

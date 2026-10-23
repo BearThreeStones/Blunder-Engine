@@ -75,6 +75,11 @@ struct MachineCliArgs {
   float magnet_y{0.0f};
   float magnet_z{0.0f};
   float magnet_radius{3.0f};
+  eastl::string dog_group;
+  eastl::string handler_group;
+  eastl::string pivot_group;
+  float max_length{6.0f};
+  bool has_max_length{false};
 };
 
 struct EditorSessionLaunch {

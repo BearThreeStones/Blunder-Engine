@@ -1935,6 +1935,30 @@ target_precompile_headers(follow_camera_rig_test
 add_test(NAME follow_camera_rig_test
          COMMAND follow_camera_rig_test)
 
+add_executable(leash_rig_test
+    "leash_rig_test.cpp"
+)
+
+target_include_directories(leash_rig_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(leash_rig_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(leash_rig_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(leash_rig_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME leash_rig_test
+         COMMAND leash_rig_test)
+
 add_executable(align_camera_target_test
     "align_camera_target_test.cpp"
 )

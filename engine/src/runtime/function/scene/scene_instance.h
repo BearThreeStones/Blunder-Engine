@@ -12,6 +12,7 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
+#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/fog_component.h"
@@ -218,6 +219,29 @@ class SceneInstance final : public IEntityStore {
       fn(entry.first, entry.second);
     }
   }
+
+  void setLeash(EntityId id, LeashComponent leash);
+  const LeashComponent* getLeash(EntityId id) const;
+  LeashComponent* getLeash(EntityId id);
+  void clearLeash(EntityId id);
+  template <typename Fn>
+  void forEachLeash(const Fn& fn) {
+    for (auto& entry : m_leashes) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+  template <typename Fn>
+  void forEachLeash(const Fn& fn) const {
+    for (const auto& entry : m_leashes) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -283,6 +307,7 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, ColliderComponent> m_colliders;
   eastl::unordered_map<EntityId, CharacterControllerComponent> m_character_controllers;
   eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
+  eastl::unordered_map<EntityId, LeashComponent> m_leashes;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;

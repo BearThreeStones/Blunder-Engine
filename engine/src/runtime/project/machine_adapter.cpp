@@ -786,6 +786,48 @@ void dispatchMachineAdapter(const EditorSessionLaunch& launch,
     succeed(out);
     return;
   }
+  if (verb == "leash") {
+    if (host.live_scene == nullptr) {
+      fail(out, k_request_subject_no_live_document);
+      return;
+    }
+    eastl::string name = launch.cli.entity;
+    if (name.empty()) {
+      name = launch.cli.asset;
+    }
+    if (name.empty()) {
+      fail(out, k_request_select_name_required);
+      return;
+    }
+    const EntityId id = host.live_scene->findEntityByName(name);
+    if (!isValid(id)) {
+      fail(out, k_request_select_unknown);
+      return;
+    }
+    LeashComponent leash{};
+    if (const LeashComponent* existing = host.live_scene->getLeash(id)) {
+      leash = *existing;
+    }
+    leash.enabled = launch.cli.has_enabled ? launch.cli.enabled : true;
+    if (!launch.cli.dog_group.empty()) {
+      leash.dog_group = launch.cli.dog_group;
+    }
+    if (!launch.cli.handler_group.empty()) {
+      leash.handler_group = launch.cli.handler_group;
+    }
+    if (!launch.cli.pivot_group.empty()) {
+      leash.pivot_group = launch.cli.pivot_group;
+    }
+    if (launch.cli.has_max_length) {
+      leash.max_length = launch.cli.max_length;
+    }
+    host.live_scene->setLeash(id, leash);
+    if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
+      render->requestViewportRedraw();
+    }
+    succeed(out);
+    return;
+  }
   if (verb == "select") {
     eastl::string name = launch.cli.entity;
     if (name.empty()) {

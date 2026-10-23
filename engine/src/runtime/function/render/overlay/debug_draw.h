@@ -49,6 +49,10 @@ class DebugDraw final {
   static void setInGameEnabled(bool enabled);
   static bool inGameEnabled();
 
+  /// Gameplay ribbon / Line3D. Survives Player InGame-off so the rope shows.
+  static void markGameplayOverlay();
+  static bool gameplayOverlayActive();
+
   static void expandLines(GizmoLineCommandStream& out,
                           const OverlayState& state);
 };
