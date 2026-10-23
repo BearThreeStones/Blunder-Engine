@@ -35,6 +35,12 @@ inline constexpr float kLeashStuckDot = -0.96f;
 inline constexpr float kLeashSubstep = 0.2f;
 inline constexpr int kLeashMaxSubsteps = 20;
 inline constexpr float kLeashVisualStep = 0.1f;
+/// Godot player.catching_up_distance — Pinda walks to this range of the dog.
+inline constexpr float kLeashCatchUpDistance = 2.5f;
+/// Godot remap window catching_up_distance .. catching_up_distance+0.5.
+inline constexpr float kLeashCatchUpRamp = 0.5f;
+/// Godot pinda_walk_speed_ground.
+inline constexpr float kLeashWalkSpeed = 3.0f;
 
 /// Horizontal pair in engine Z-up (Godot leash uses XZ because Y is up).
 inline Vec2 leashGround(const Vec3& p) { return Vec2(p.x, p.y); }
@@ -480,7 +486,7 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
   leash.dragging = leash.stamina <= 1e-4f && leash.leash_limit_reached;
 }
 
-/// Pull handler toward the next wrap / dog. Drag snaps to max length.
+/// Godot CATCHING_UP walk + taut pull. Drag snaps to max length.
 /// Dog restrain keeps the polyline from exceeding max after GetMove.
 inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
                                    const Vec3& dog, const Vec3& dog_motion,
@@ -504,6 +510,14 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
       dir_len > 1e-5f ? glm::dot(Vec3(dog_motion.x, dog_motion.y, 0.0f), dir) / dt
                       : 0.0f;
   updateLeashPullState(leash, dt, dog_speed_along);
+
+  if (dir_len > 1e-5f) {
+    const float slowdown = std::clamp(
+        (dir_len - kLeashCatchUpDistance) / kLeashCatchUpRamp, 0.0f, 1.0f);
+    const float extra = std::max(dir_len - kLeashCatchUpDistance, 0.0f);
+    const float walk = std::min(kLeashWalkSpeed * slowdown * dt, extra);
+    forces.handler_delta += dir * walk;
+  }
 
   if (leash.pull_factor > 0.0f && dir_len > 1e-5f) {
     const float pull_speed = std::min(std::max(dog_speed_along, 0.0f) * leash.pull_factor,

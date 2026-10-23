@@ -108,6 +108,24 @@ int main() {
   {
     LeashComponent leash{};
     leash.max_length = 6.0f;
+    const Vec3 handler(0.0f, 0.0f, 0.0f);
+    const Vec3 dog(5.0f, 0.0f, 0.0f);
+    eastl::vector<LeashPivotSample> none;
+    stepLeashWrap(leash, handler, dog, none);
+    const LeashForces catch_up =
+        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f);
+    expect_true("slack kid walks toward dog", catch_up.handler_delta.x > 0.2f);
+    expect_true("catch-up does not yank dog", glm::length(catch_up.dog_delta) < 1e-4f);
+
+    const LeashForces close = stepLeashForces(leash, Vec3(2.3f, 0.0f, 0.0f),
+                                              dog, Vec3(0.0f), 0.25f);
+    expect_true("inside catch-up range kid slows",
+                close.handler_delta.x < catch_up.handler_delta.x);
+  }
+
+  {
+    LeashComponent leash{};
+    leash.max_length = 6.0f;
     leash.stamina = 0.0f;
     const Vec3 handler(0.0f, 0.0f, 0.0f);
     eastl::vector<LeashPivotSample> none;
@@ -216,6 +234,35 @@ int main() {
                 taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale));
     expect_true("max length pulls dog back", glm::length(dog_pos) < 6.5f);
     (void)taut_handler;
+  }
+
+  {
+    SceneInstance auto_rope;
+    const EntityId auto_dog = auto_rope.createEntity(
+        "Chocomel", Vec3(3.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    auto_rope.addGroup(auto_dog, "Chocomel");
+    const EntityId auto_handler = auto_rope.createEntity(
+        "Pinda", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    auto_rope.addGroup(auto_handler, "Pinda");
+    tickLeashes(auto_rope, 1.0f / 60.0f, false);
+    const EntityId rope_id = auto_rope.findEntityByName("Leash");
+    expect_true("missing Unique creates Leash", isValid(rope_id));
+    expect_true("created Unique is live", auto_rope.getLeash(rope_id) != nullptr);
+    DebugDraw::reset();
+    drawLeashRibbons(auto_rope);
+    expect_true("fresh scene ribbon without MCP hang",
+                DebugDraw::commandCount() > 0u);
+    DebugDraw::reset();
+
+    tickLeashes(auto_rope, 0.25f, true);
+    Vec3 handler_pos;
+    Vec3 unused_scale;
+    Quat unused_rot;
+    expect_true("catch-up handler readable",
+                auto_rope.getTransform(auto_handler, handler_pos, unused_rot,
+                                       unused_scale));
+    expect_true("kid walks toward dog", handler_pos.x > 0.2f);
+    (void)auto_dog;
   }
 
   expect_true("editor host stays editor",

@@ -1,5 +1,7 @@
 #include "runtime/function/scene/leash_apply.h"
 
+#include "runtime/function/global/global_context.h"
+#include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -50,6 +52,19 @@ void collectLeashPivots(const SceneInstance& scene, const eastl::string& group,
   });
 }
 
+bool findActiveGroupMember(const SceneInstance& scene, const char* group,
+                           EntityId& out_id) {
+  bool found = false;
+  scene.forEachEntity([&](EntityId id, const Entity&) {
+    if (found || !scene.isActiveInHierarchy(id) || !scene.isInGroup(id, group)) {
+      return;
+    }
+    out_id = id;
+    found = true;
+  });
+  return found;
+}
+
 void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
   Vec3 position{0.0f};
   Vec3 scale{1.0f};
@@ -68,10 +83,54 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
   scene.setTransform(id, local, rotation, scale);
 }
 
+void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
+  if (glm::length(delta) <= 1e-6f) {
+    return;
+  }
+  if (scene.getCharacterController(id) != nullptr) {
+    if (PhysicsManager* physics = g_runtime_global_context.m_physics_manager.get()) {
+      if (physics->moveAndSlide(scene, id, delta)) {
+        return;
+      }
+    }
+  }
+  const Vec3 world = Vec3(scene.getWorldMatrix(id)[3]);
+  setWorldPosition(scene, id, world + delta);
+}
+
 }  // namespace
+
+void ensureSceneLeash(SceneInstance& scene) {
+  bool any = false;
+  scene.forEachLeash([&](EntityId, const LeashComponent&) { any = true; });
+  if (any) {
+    return;
+  }
+
+  EntityId dog_id = k_invalid_entity_id;
+  EntityId handler_id = k_invalid_entity_id;
+  if (!findActiveGroupMember(scene, "Chocomel", dog_id) ||
+      !findActiveGroupMember(scene, "Pinda", handler_id)) {
+    return;
+  }
+  (void)dog_id;
+  (void)handler_id;
+
+  EntityId rope = scene.findEntityByName("Leash");
+  if (!isValid(rope)) {
+    rope = scene.createEntity("Leash", Vec3(0.0f, 0.0f, 0.5f), glm::identity<Quat>(),
+                              Vec3(1.0f));
+  }
+  if (!isValid(rope)) {
+    return;
+  }
+  LeashComponent unique{};
+  scene.setLeash(rope, unique);
+}
 
 void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
   scene.ensureWorldMatrices();
+  ensureSceneLeash(scene);
   scene.forEachLeash([&](EntityId, LeashComponent& leash) {
     if (!leash.enabled) {
       return;
@@ -105,12 +164,8 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
 
     const LeashForces forces =
         stepLeashForces(leash, handler, dog, dog_motion, delta_time);
-    if (glm::length(forces.handler_delta) > 1e-6f) {
-      setWorldPosition(scene, handler_id, handler + forces.handler_delta);
-    }
-    if (glm::length(forces.dog_delta) > 1e-6f) {
-      setWorldPosition(scene, dog_id, dog + forces.dog_delta);
-    }
+    applyLeashDelta(scene, handler_id, forces.handler_delta);
+    applyLeashDelta(scene, dog_id, forces.dog_delta);
     if (glm::length(forces.handler_delta) > 1e-6f ||
         glm::length(forces.dog_delta) > 1e-6f) {
       scene.ensureWorldMatrices();
@@ -124,6 +179,7 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
 
 void drawLeashRibbons(SceneInstance& scene) {
   scene.ensureWorldMatrices();
+  ensureSceneLeash(scene);
   scene.forEachLeash([&](EntityId, LeashComponent& leash) {
     if (!leash.enabled) {
       return;
