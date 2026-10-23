@@ -11,6 +11,7 @@ inline const Vec4 kFollowCameraDebugLeashColor{1.0f, 0.82f, 0.18f, 1.0f};
 inline const Vec4 kFollowCameraDebugMagnetColor{0.92f, 0.28f, 0.85f, 1.0f};
 inline constexpr int kFollowCameraDebugCircleSteps = 32;
 inline constexpr float kFollowCameraDebugMinRadius = 1e-3f;
+inline constexpr float kFollowCameraDebugWidthPx = 2.5f;
 
 /// Length value only. Does not run follow math or mutate the Unique.
 inline float followCameraDebugLeashRadius(const CameraFollowComponent& follow,
@@ -30,20 +31,22 @@ inline void submitFollowCameraDebugDraw(const Vec3& target, const Vec3& camera,
                                         const CameraMagnetZoneState& magnet) {
   if (draw_leash) {
     if (glm::length(camera - target) > kFollowCameraDebugMinRadius) {
-      DebugDraw::line(target, camera, kFollowCameraDebugLeashColor);
+      DebugDraw::line(target, camera, kFollowCameraDebugLeashColor, 0.0f,
+                      kFollowCameraDebugWidthPx);
     }
     if (leash_radius > kFollowCameraDebugMinRadius) {
       debugDrawEmitCircle(
           target, kWorldUp, leash_radius, kFollowCameraDebugCircleSteps,
-          kFollowCameraDebugLeashColor, DebugDraw::k_default_width_px,
-          [](const Vec3& a, const Vec3& b, const Vec4& color, float) {
-            DebugDraw::line(a, b, color);
+          kFollowCameraDebugLeashColor, kFollowCameraDebugWidthPx,
+          [](const Vec3& a, const Vec3& b, const Vec4& color, float width) {
+            DebugDraw::line(a, b, color, 0.0f, width);
           });
     }
   }
   if (magnet.enabled && magnet.radius > kFollowCameraDebugMinRadius) {
     DebugDraw::wireSphere(magnet.center, magnet.radius,
-                          kFollowCameraDebugMagnetColor);
+                          kFollowCameraDebugMagnetColor, 0.0f,
+                          kFollowCameraDebugWidthPx);
   }
 }
 
