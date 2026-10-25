@@ -121,6 +121,16 @@ int main() {
                                               dog, Vec3(0.0f), 0.25f);
     expect_true("inside catch-up range kid slows",
                 close.handler_delta.x < catch_up.handler_delta.x);
+
+    const LeashForces snow = stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f,
+                                             TerrainKind::Snow);
+    const LeashForces ice = stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f,
+                                            TerrainKind::Ice);
+    expect_true("snow catch-up slower than ground",
+                snow.handler_delta.x > 0.1f &&
+                    snow.handler_delta.x < catch_up.handler_delta.x);
+    expect_true("ice catch-up does not self-walk",
+                std::fabs(ice.handler_delta.x) < 1e-4f);
   }
 
   {
