@@ -87,7 +87,7 @@ int main() {
   expect_true("c-abi line enqueues world units when no scene",
               DebugDraw::commandCount() == 1u);
 
-  expect_true("c-abi version 17", BLUNDER_ENGINE_C_ABI_VERSION == 17);
+  expect_true("c-abi version 18", BLUNDER_ENGINE_C_ABI_VERSION == 18);
 
   DebugDraw::reset();
   if (g_failures != 0) {

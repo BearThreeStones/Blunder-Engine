@@ -413,4 +413,16 @@ public sealed class ObjectHandle
 
     /// <summary>Lean SpringBone drive façade at <paramref name="index"/>.</summary>
     public SpringBone SpringBoneAt(int index) => new(this, index);
+
+    /// <summary>Appends a SpringBone modifier and returns its façade.</summary>
+    public SpringBone AddSpringBone()
+    {
+        if (Native.blunder_skeleton_modifier_add(Id, "SpringBone", out int index) !=
+            Native.Ok)
+        {
+            throw new InvalidOperationException("skeleton_modifier_add SpringBone failed");
+        }
+
+        return SpringBoneAt(index);
+    }
 }

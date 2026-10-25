@@ -477,7 +477,7 @@ void test_c_abi() {
   expect_true("wrong type",
               blunder_skeleton_modifier_set_spring_bone_stiffness(id, 0, 0.2f) ==
                   BLUNDER_ENGINE_ERROR);
-  expect_true("abi version is 17", BLUNDER_ENGINE_C_ABI_VERSION == 17);
+  expect_true("abi version is 18", BLUNDER_ENGINE_C_ABI_VERSION == 18);
 
   BlunderNativeAbi abi{};
   blunder_native_abi_fill_from_process(&abi);
@@ -487,6 +487,53 @@ void test_c_abi() {
               abi.skeleton_modifier_get_spring_bone_gravity != nullptr);
 
   ObjectDB::clear();
+}
+
+void test_logo_and_cloudrig_chains() {
+  using namespace Blunder;
+  ClassDB::initialize();
+  ObjectDB::clear();
+  const ObjectId id = ObjectDB::create();
+  Object* object = ObjectDB::get(id);
+  expect_true("logo object", object != nullptr);
+  if (object == nullptr) {
+    ClassDB::shutdown();
+    return;
+  }
+  const BlunderObjectId cabi_id = static_cast<BlunderObjectId>(id);
+  int index = -1;
+  expect_true("add letter_D",
+              blunder_skeleton_modifier_add(cabi_id, "SpringBone", &index) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true(
+      "set letter_D root",
+      blunder_skeleton_modifier_set_spring_bone_root_bone_name(
+          cabi_id, index, "letter_D") == BLUNDER_ENGINE_OK);
+  expect_true(
+      "set letter_D end",
+      blunder_skeleton_modifier_set_spring_bone_end_bone_name(
+          cabi_id, index, "GEO-logo-letter_W") == BLUNDER_ENGINE_OK);
+  int ear = -1;
+  expect_true("add CloudRig ear",
+              blunder_skeleton_modifier_add(cabi_id, "SpringBone", &ear) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("set ear root",
+              blunder_skeleton_modifier_set_spring_bone_root_bone_name(
+                  cabi_id, ear, "P-ear-1-L") == BLUNDER_ENGINE_OK);
+  char bone[64] = {};
+  expect_true("get letter_D root",
+              blunder_skeleton_modifier_get_spring_bone_root_bone_name(
+                  cabi_id, index, bone, static_cast<int>(sizeof(bone))) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("letter_D name", std::strcmp(bone, "letter_D") == 0);
+  bone[0] = '\0';
+  expect_true("get ear root",
+              blunder_skeleton_modifier_get_spring_bone_root_bone_name(
+                  cabi_id, ear, bone, static_cast<int>(sizeof(bone))) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("ear name", std::strcmp(bone, "P-ear-1-L") == 0);
+  ObjectDB::clear();
+  ClassDB::shutdown();
 }
 
 void test_play_frame_integrates() {
@@ -543,6 +590,7 @@ int main() {
   test_disabled_and_missing_bone();
   test_scene_round_trip();
   test_c_abi();
+  test_logo_and_cloudrig_chains();
   test_play_frame_integrates();
 
   if (g_failures != 0) {
