@@ -26,6 +26,18 @@ IEntityStore*& entityStore() {
   return s_store;
 }
 
+eastl::vector<ObjectId> snapshotOccupiedIds() {
+  eastl::vector<Slot>& s = slots();
+  eastl::vector<ObjectId> ids;
+  ids.reserve(s.size());
+  for (Slot& slot : s) {
+    if (slot.occupied && slot.object != nullptr) {
+      ids.push_back(slot.object->getId());
+    }
+  }
+  return ids;
+}
+
 }  // namespace
 
 void ObjectDB::clear() {
@@ -129,10 +141,11 @@ void ObjectDB::forEach(ObjectVisitorFn fn) {
   if (fn == nullptr) {
     return;
   }
-  eastl::vector<Slot>& s = slots();
-  for (Slot& slot : s) {
-    if (slot.occupied && slot.object != nullptr) {
-      fn(slot.object.get());
+  const eastl::vector<ObjectId> ids = snapshotOccupiedIds();
+  for (ObjectId id : ids) {
+    Object* object = get(id);
+    if (object != nullptr) {
+      fn(object);
     }
   }
 }
@@ -141,10 +154,11 @@ void ObjectDB::forEach(ObjectVisitorUserFn fn, void* user) {
   if (fn == nullptr) {
     return;
   }
-  eastl::vector<Slot>& s = slots();
-  for (Slot& slot : s) {
-    if (slot.occupied && slot.object != nullptr) {
-      fn(slot.object.get(), user);
+  const eastl::vector<ObjectId> ids = snapshotOccupiedIds();
+  for (ObjectId id : ids) {
+    Object* object = get(id);
+    if (object != nullptr) {
+      fn(object, user);
     }
   }
 }
