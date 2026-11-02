@@ -93,6 +93,7 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene_serializer.h"
+#include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -902,6 +903,33 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
+      component->on_new_game_clicked([]() { GameShell::instance().newGame(); });
+      component->on_continue_clicked([]() { GameShell::instance().continueGame(); });
+      component->on_open_settings_clicked(
+          []() { GameShell::instance().openSettings(); });
+      component->on_apply_settings_clicked([this]() {
+        if (!m_player_hud_component) {
+          return;
+        }
+        auto& ui = *m_player_hud_component->operator->();
+        GameShellSettings& settings = GameShell::instance().settings();
+        settings.window_mode = ui.get_settings_window_mode().data();
+        settings.resolution_x = ui.get_settings_resolution_x();
+        settings.resolution_y = ui.get_settings_resolution_y();
+        settings.master_volume = ui.get_settings_master_volume();
+        settings.music_volume = ui.get_settings_music_volume();
+        settings.ambience_volume = ui.get_settings_ambience_volume();
+        settings.sfx_volume = ui.get_settings_sfx_volume();
+        settings.ui_volume = ui.get_settings_ui_volume();
+        GameShell::instance().applySettings();
+      });
+      component->on_close_settings_clicked(
+          []() { GameShell::instance().closeSettings(); });
+      component->on_resume_clicked([]() { GameShell::instance().resume(); });
+      component->on_save_clicked([]() { GameShell::instance().saveGame(); });
+      component->on_quit_to_menu_clicked(
+          []() { GameShell::instance().quitToMenu(); });
+      component->on_quit_clicked([]() { GameShell::instance().quitGame(); });
       component->show();
       m_player_hud_component = component;
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
@@ -2843,6 +2871,44 @@ void SlintSystem::toggleProfilerDock() {
     LOG_INFO("[FrameTiming] profiler dock {}", dock_open ? "on" : "off");
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::toggleProfilerDock] {}", e.what());
+  }
+}
+
+void SlintSystem::syncGameShell() {
+  if (!m_player_hud_component) {
+    return;
+  }
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    GameShell& shell = GameShell::instance();
+    auto& ui = *m_player_hud_component->operator->();
+    ui.set_shell_start_visible(shell.startVisible());
+    ui.set_shell_pause_visible(shell.pauseVisible());
+    ui.set_shell_settings_visible(shell.settingsVisible());
+    ui.set_shell_continue_enabled(shell.continueEnabled());
+    ui.set_shell_subtitle(slint::SharedString(shell.subtitle().c_str()));
+    ui.set_shell_subtitle_visible(shell.subtitleVisible());
+    ui.set_shell_cursor_x(shell.cursorX());
+    ui.set_shell_cursor_y(shell.cursorY());
+    ui.set_shell_cursor_frame(shell.cursorFrame());
+    if (!shell.settingsVisible()) {
+      const GameShellSettings& settings = shell.settings();
+      ui.set_settings_window_mode(
+          slint::SharedString(settings.window_mode.c_str()));
+      ui.set_settings_resolution_x(settings.resolution_x);
+      ui.set_settings_resolution_y(settings.resolution_y);
+      ui.set_settings_master_volume(settings.master_volume);
+      ui.set_settings_music_volume(settings.music_volume);
+      ui.set_settings_ambience_volume(settings.ambience_volume);
+      ui.set_settings_sfx_volume(settings.sfx_volume);
+      ui.set_settings_ui_volume(settings.ui_volume);
+    }
+    if (shell.startVisible() || shell.pauseVisible() ||
+        shell.settingsVisible() || shell.subtitleVisible()) {
+      markFullSkiaRefresh();
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::syncGameShell] {}", e.what());
   }
 }
 
@@ -10969,6 +11035,7 @@ void SlintSystem::beginFrame() {
             static_cast<uint32_t>(size[1] > 0 ? size[1] : 1);
       }
       syncFrameTimingUi();
+      syncGameShell();
       if (frameTimingHudVisible()) {
         markFullSkiaRefresh();
         if (m_window_adapter) {

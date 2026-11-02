@@ -43,6 +43,15 @@ struct DeferredLightingUniformData
                             // z = near-DOF amount (0 off), w = near distance
     GpuSceneLight lights[kMaxDeferredLights];
     ShadowSamplingUniform shadowSampling;
+    float4x4 viewProjection;
+    float4 paperChocomel;
+    float4 paperPinda;
+    float4 skyTopEnergy;
+    float4 skyHorizonCurve;
+    float4 lookFlags; // x sky, y ssr, z sdfgi, w glow
+    float4 ssrParams; // max_steps, fade_in, fade_out, depth_tol
+    float4 glowLut;   // strength, bloom, level3, lut
+    float4 skySun;    // sun_angle_max, sun_curve, background_energy, unused
 };
 
 [[vk::binding(0, 0)]]
@@ -271,6 +280,80 @@ float3 shadeAreaLight(GpuSceneLight light, float3 worldPos, float3 normal, float
     return accum * 0.25;
 }
 
+float3 proceduralSky(float3 dir)
+{
+    float3 d = normalize(dir);
+    float height = saturate(d.z);
+    float curve = max(ubo.skyHorizonCurve.w, 0.01);
+    float t = pow(saturate(1.0 - height), 1.0 / curve);
+    float3 col = lerp(ubo.skyTopEnergy.rgb, ubo.skyHorizonCurve.rgb, t);
+    float sun = pow(saturate(dot(d, normalize(float3(0.13, 0.0, 0.99)))), 8.0);
+    col += sun * 0.15 * ubo.skySun.y;
+    return col * ubo.skyTopEnergy.w * max(ubo.skySun.z, 0.01);
+}
+
+float3 applyWorldLut(float3 color)
+{
+    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+    float3 graded = lerp(color * float3(0.90, 0.95, 1.08),
+                         color * float3(1.06, 1.00, 0.90), saturate(luma));
+    return lerp(color, graded, saturate(ubo.glowLut.w));
+}
+
+float paperWearAt(float3 worldPos)
+{
+    if (ubo.paperChocomel.w < 0.5)
+    {
+        return 0.0;
+    }
+    float d0 = length(worldPos.xy - ubo.paperChocomel.xy);
+    float d1 = length(worldPos.xy - ubo.paperPinda.xy);
+    return saturate(1.0 - min(d0, d1) / 2.0);
+}
+
+float3 traceSsr(float3 worldPos, float3 normal, float3 viewDir, uint depthWidth,
+                uint depthHeight)
+{
+    float3 r = reflect(-viewDir, normal);
+    float3 pos = worldPos + r * max(ubo.ssrParams.y, 0.05);
+    int steps = clamp(int(ubo.ssrParams.x), 4, 32);
+    float3 hit = float3(0.0, 0.0, 0.0);
+    for (int i = 0; i < 32; ++i)
+    {
+        if (i >= steps)
+        {
+            break;
+        }
+        pos += r * 0.35;
+        float4 clip = mul(ubo.viewProjection, float4(pos, 1.0));
+        if (clip.w <= 1e-4)
+        {
+            continue;
+        }
+        float2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        uv.y = 1.0 - uv.y;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
+        {
+            break;
+        }
+        int2 pixel = int2(uv * float2(depthWidth, depthHeight));
+        float sceneDepth = depthTexture.Load(int3(pixel, 0));
+        float4 sceneClip = float4(uv * 2.0 - 1.0, sceneDepth, 1.0);
+        sceneClip.y = -sceneClip.y;
+        float4 sceneWorld = mul(ubo.invViewProjection, sceneClip);
+        float3 scenePos = sceneWorld.xyz / sceneWorld.w;
+        float along = dot(scenePos - worldPos, r);
+        if (along > 0.0 && abs(dot(scenePos - pos, r)) < max(ubo.ssrParams.w, 0.05))
+        {
+            float fade = saturate(1.0 - float(i) / float(steps));
+            fade *= saturate(ubo.ssrParams.z);
+            hit = gbufferAlbedoAo.Load(int3(pixel, 0)).rgb * fade;
+            break;
+        }
+    }
+    return hit;
+}
+
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target
 {
@@ -309,6 +392,20 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     // gizmos (no depth test) stayed on the courtyard.
     if (receiver == kReceiverNoGeometry)
     {
+        if (ubo.lookFlags.x > 0.5)
+        {
+            uint skyW;
+            uint skyH;
+            depthTexture.GetDimensions(skyW, skyH);
+            float2 skyUv = input.sv_position.xy / float2(skyW, skyH);
+            float3 dir = reconstructWorldPos(skyUv, 1.0) - ubo.cameraPosition.xyz;
+            float3 sky = proceduralSky(dir);
+            if (ubo.glowLut.w > 0.5)
+            {
+                sky = applyWorldLut(sky);
+            }
+            return float4(linearToSrgb(tonemapReinhard(sky)), 1.0);
+        }
         return float4(ubo.backgroundColor.rgb, 1.0);
     }
 
@@ -345,7 +442,13 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         // Paper/unlit cards still need the same display transform as lit pixels.
         // Skipping Reinhard+sRGB let near-white snow/path albedo (and Godot paper
         // cards) write straight into the UNORM target and wash the hub white.
-        return float4(linearToSrgb(tonemapReinhard(albedo)), 1.0);
+        float wear = paperWearAt(worldPos);
+        float3 paper = lerp(albedo, lerp(albedo, float3(0.65, 0.69, 0.57), 0.35), wear);
+        if (ubo.glowLut.w > 0.5)
+        {
+            paper = applyWorldLut(paper);
+        }
+        return float4(linearToSrgb(tonemapReinhard(paper)), 1.0);
     }
 
     float4 nmr = gbufferNormalMetalRough.Load(pixel);
@@ -445,5 +548,23 @@ float4 fragmentMain(VertexOutput input) : SV_Target
 
     color += albedo * ubo.ambientColor.rgb * ao;
     color *= occluder;
+    if (ubo.lookFlags.z > 0.5)
+    {
+        color += albedo * proceduralSky(normal) * ao * 0.35;
+    }
+    if (ubo.lookFlags.y > 0.5 && roughness < 0.45)
+    {
+        color += traceSsr(worldPos, normal, viewDir, depthWidth, depthHeight) *
+                 (1.0 - roughness);
+    }
+    if (ubo.lookFlags.w > 0.5)
+    {
+        float3 bloom = max(color - (1.0 - ubo.glowLut.y), 0.0) * ubo.glowLut.x;
+        color += bloom * max(ubo.glowLut.z, 0.0);
+    }
+    if (ubo.glowLut.w > 0.5)
+    {
+        color = applyWorldLut(color);
+    }
     return float4(linearToSrgb(tonemapReinhard(color)), 1.0);
 }

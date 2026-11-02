@@ -35,9 +35,11 @@
 #include "runtime/function/render/vulkan/vulkan_texture.h"
 #include "runtime/function/render/vulkan_backend/vulkan_command_list.h"
 #include "runtime/function/render/vulkan_backend/vulkan_graphics_pipeline.h"
+#include "runtime/function/scene/environment_component.h"
 #include "runtime/function/scene/gpu_skinning.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/light_eval.h"
+#include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/gpu_timestamp_queries.h"
@@ -1628,6 +1630,29 @@ void DeferredRenderPath::uploadLightingUniforms(
       frame_state.shading.froxel_occupancy_heatmap ? 1.0f : 0.0f,
       frame_state.dof_enabled ? frame_state.dof_amount : 0.0f,
       frame_state.dof_near_distance);
+  ubo.view_projection = frame_state.projection * frame_state.view;
+  if (frame_state.world_look_enabled) {
+    const EnvironmentComponent& env = frame_state.world_environment;
+    const PaperLookGlobals& paper = frame_state.paper_look;
+    ubo.paper_chocomel = glm::vec4(paper.chocomel_position, 1.0f);
+    ubo.paper_pinda = glm::vec4(paper.pinda_position, 1.0f);
+    ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
+    ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
+    ubo.look_flags = glm::vec4(env.sky_enabled ? 1.0f : 0.0f,
+                               env.ssr_enabled ? 1.0f : 0.0f,
+                               env.sdfgi_enabled ? 1.0f : 0.0f,
+                               env.glow_enabled ? 1.0f : 0.0f);
+    ubo.ssr_params =
+        glm::vec4(static_cast<float>(env.ssr_max_steps), env.ssr_fade_in,
+                  env.ssr_fade_out, env.ssr_depth_tolerance);
+    ubo.glow_lut = glm::vec4(env.glow_strength, env.glow_bloom, env.glow_level3,
+                             env.lut_enabled ? 1.0f : 0.0f);
+    ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
+                            env.background_energy, 0.0f);
+    if (env.sky_enabled) {
+      ubo.background_color = glm::vec4(env.background_color, 1.0f);
+    }
+  }
 
   GpuSceneLight clustered_gpu[k_max_clustered_lights]{};
   for (size_t i = 0; i < clustered_count; ++i) {

@@ -237,6 +237,7 @@ class SlintSystem final : public IEditorUiPresentation {
   void toggleFrameTimingHud();
   void toggleProfilerDock();
   void syncFrameTimingUi();
+  void syncGameShell();
 
   /// Viewport-only VRS rate-mask overlay (not persisted).
   bool vrsRateMaskEnabled() const;

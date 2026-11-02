@@ -61,6 +61,8 @@ class WindowSystem final {
   void setFocusMode(bool mode);
   void setSystemCursor(SDL_SystemCursor cursor);
   void clearSystemCursor();
+  /// Player shell: WINDOWED / BORDERLESS / FULLSCREEN. Editor does not call.
+  void applyGameShellWindow(const char* window_mode, int width, int height);
 
   bool createVulkanSurface(VkInstance instance, VkSurfaceKHR* surface) const;
   eastl::array<const char*, 16> getRequiredVulkanExtensions(
