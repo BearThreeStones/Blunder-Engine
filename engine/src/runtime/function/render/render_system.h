@@ -126,7 +126,11 @@ class RenderSystem final {
   /// Scene drop: in-flight Mesh Loader completions must not bind dropped meshes.
   void dropInFlightMeshes();
   /// Poll Mesh Loader and bind streamed CPU meshes. True if a GpuMesh uploaded.
-  bool pumpMeshLoader(SceneInstance* scene_instance);
+  /// `budget_override` 0 uses MeshLoader::gpuBudget(); ~0u drains the pending queue.
+  bool pumpMeshLoader(SceneInstance* scene_instance, uint32_t budget_override = 0);
+  /// Finish CPU mesh Jobs and upload every pending GpuMesh. Used so Play's first
+  /// presented frames are not 50 ticks of full se-world GPU-driven packs.
+  uint32_t drainGpuMeshUploads(SceneInstance* scene_instance);
   GpuMesh* getOrUploadGpuMesh(const MeshAsset* mesh_asset);
   GpuMesh* getOrUploadGpuMeshByKey(const eastl::string& cache_key,
                                    const void* vertex_bytes,

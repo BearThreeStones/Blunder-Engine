@@ -4,6 +4,8 @@
 #include "runtime/function/render/mesh_loader.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/scene_system.h"
 
 #include <chrono>
 
@@ -16,6 +18,11 @@ void waitUntilMeshUploadsIdle(uint32_t timeout_ms,
   if (render == nullptr) {
     return;
   }
+  SceneInstance* scene = nullptr;
+  if (g_runtime_global_context.m_scene_system) {
+    scene = g_runtime_global_context.m_scene_system->getActiveInstance();
+  }
+  render->drainGpuMeshUploads(scene);
   const auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::milliseconds(timeout_ms);
   while (std::chrono::steady_clock::now() < deadline) {

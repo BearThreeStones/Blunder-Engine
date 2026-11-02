@@ -242,6 +242,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         Blunder::g_runtime_global_context.setPlayPaused(true);
       }
     } else {
+      engine->preparePlayerFirstFrames();
       const float delta_time = engine->calculateDeltaTime();
       if (!engine->tickOneFrame(delta_time)) {
         return SDL_APP_SUCCESS;

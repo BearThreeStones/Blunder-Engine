@@ -1637,7 +1637,8 @@ void RenderSystem::dropInFlightMeshes() {
   }
 }
 
-bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
+bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance,
+                                  uint32_t budget_override) {
   MeshLoader* loader = g_runtime_global_context.m_mesh_loader.get();
   if (loader == nullptr) {
     return false;
@@ -1650,7 +1651,8 @@ bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
     return false;
   }
   uint32_t uploaded = 0;
-  const uint32_t budget = loader->gpuBudget();
+  const uint32_t budget =
+      budget_override == 0u ? loader->gpuBudget() : budget_override;
   const eastl::vector<eastl::string> pending = loader->gpuPendingKeys();
   for (const eastl::string& key : pending) {
     const eastl::shared_ptr<MeshAsset> mesh = loader->cpuMesh(key);
@@ -1673,6 +1675,42 @@ bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
     }
   }
   return uploaded > 0u;
+}
+
+uint32_t RenderSystem::drainGpuMeshUploads(SceneInstance* scene_instance) {
+  MeshLoader* loader = g_runtime_global_context.m_mesh_loader.get();
+  if (loader == nullptr) {
+    return 0u;
+  }
+  JobSystem* jobs = g_runtime_global_context.m_job_system.get();
+  uint32_t total = 0u;
+  for (uint32_t pass = 0; pass < 64u; ++pass) {
+    if (jobs != nullptr && jobs->isInitialized() && loader->inFlightCount() > 0u) {
+      jobs->wait();
+    }
+    const uint32_t before = loader->gpuEnqueueCount();
+    pumpMeshLoader(scene_instance, ~0u);
+    const uint32_t after = loader->gpuEnqueueCount();
+    if (after > before) {
+      total += after - before;
+    }
+    if (loader->gpuPendingKeys().empty() && loader->inFlightCount() == 0u) {
+      break;
+    }
+    if (after == before && loader->inFlightCount() == 0u) {
+      break;
+    }
+  }
+  // Drain uploads without the per-tick `gpu_meshes_uploaded` flag that forces
+  // a draw-list rebuild. Invalidate so the next sync picks up the resident set
+  // instead of reusing a sparse list from an earlier 8-mesh pump.
+  invalidateMeshDrawListSync();
+  bumpGpuDrivenDrawGeneration();
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->invalidatePackedIdentity();
+  }
+  requestViewportRedraw();
+  return total;
 }
 
 void RenderSystem::resizeOffscreenIfNeeded(uint32_t width, uint32_t height) {

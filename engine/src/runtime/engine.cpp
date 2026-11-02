@@ -458,6 +458,57 @@ void BlunderEngine::pushOverlay(Layer* overlay) {
   overlay->onAttach();
 }
 
+void BlunderEngine::preparePlayerFirstFrames() {
+  if (m_player_first_frames_ready) {
+    return;
+  }
+  m_player_first_frames_ready = true;
+  if (g_runtime_global_context.hostMode() != EngineHostMode::Player) {
+    return;
+  }
+
+  RenderSystem* render = g_runtime_global_context.m_render_system.get();
+  SceneInstance* scene = nullptr;
+  if (g_runtime_global_context.m_scene_system) {
+    scene = g_runtime_global_context.m_scene_system->getActiveInstance();
+  }
+  uint32_t uploaded = 0;
+  if (render != nullptr) {
+    uploaded = render->drainGpuMeshUploads(scene);
+  }
+  LOG_INFO(
+      "[BlunderEngine] player drained {} GpuMeshes before first timed frame",
+      uploaded);
+
+  // Uncounted ticks absorb physics world build, February content, offscreen
+  // resize hysteresis, and the first GPU-driven pack of the now-complete set.
+  m_count_player_smoke = false;
+  for (int i = 0; i < 3; ++i) {
+    (void)tickOneFrame(1.0f / 60.0f);
+  }
+  if (render != nullptr) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(15);
+    while (render->textureUploadInFlightCount() > 0u &&
+           std::chrono::steady_clock::now() < deadline) {
+      render->pumpTextureLoader();
+      SDL_PumpEvents();
+    }
+    for (int i = 0; i < 4; ++i) {
+      render->pumpTextureLoader();
+    }
+    render->invalidateMeshDrawListSync();
+    // One more tick so bindless identity packs once with resident textures.
+    (void)tickOneFrame(1.0f / 60.0f);
+  }
+  m_count_player_smoke = true;
+  m_player_smoke_frames = 0;
+  m_frame_count = 0;
+  m_average_duration = 0.f;
+  m_fps = 0;
+  m_frame_timer.reset();
+}
+
 void BlunderEngine::run() {
   eastl::shared_ptr<WindowSystem> window_system =
       g_runtime_global_context.m_window_system;
@@ -465,6 +516,7 @@ void BlunderEngine::run() {
     ASSERT(window_system);
   }
 
+  preparePlayerFirstFrames();
   m_frame_timer.reset();
 
   while (true) {
@@ -1068,15 +1120,15 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 
   // Smoke / automated exit: BLUNDER_PLAYER_MAX_FRAMES=N leaves after N frames
   // without requiring a GUI close (proves Player loop stays up past init).
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+      m_count_player_smoke) {
     if (const char* max_frames_env = std::getenv("BLUNDER_PLAYER_MAX_FRAMES")) {
       const int max_frames = std::atoi(max_frames_env);
       if (max_frames > 0) {
-        static int s_player_frames = 0;
-        ++s_player_frames;
-        if (s_player_frames >= max_frames) {
+        ++m_player_smoke_frames;
+        if (m_player_smoke_frames >= max_frames) {
           LOG_INFO("[BlunderEngine] Player smoke exit after {} frames",
-                   s_player_frames);
+                   m_player_smoke_frames);
           dumpPlayerProfilerIfRequested();
           return false;
         }
