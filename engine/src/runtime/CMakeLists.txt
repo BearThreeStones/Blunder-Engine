@@ -310,6 +310,8 @@ add_library(engine_runtime STATIC
     "function/scene/leash_rig.h"
     "function/scene/leash_apply.h"
     "function/scene/leash_apply.cpp"
+    "function/scene/playtest_status.h"
+    "function/scene/playtest_status.cpp"
     "function/scene/leash_debug.h"
     "function/physics/physics_manager.h"
     "function/physics/physics_manager.cpp"

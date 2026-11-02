@@ -42,6 +42,25 @@ public static class GameplayAutoloads
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
         Persist.Tick(deltaTime);
+        PublishPlaytestNote();
+    }
+
+    static void PublishPlaytestNote()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        string note =
+            "fsm " + PindaGameplay.LatestState +
+            " loco " + PindaGameplay.LatestLoco.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+            " msg " + PindaGameplay.LatestMessage +
+            " game " + GameStatus.Current +
+            " save " + (GameSettings.AutoSave ? "1" : "0") +
+            " next " + Persist.SecondsUntilAutoSave.ToString(
+                "0.0", System.Globalization.CultureInfo.InvariantCulture);
+        Native.blunder_log(Debug.SeverityLog, "PT " + note, null);
     }
 
     public static void ResetForTests()

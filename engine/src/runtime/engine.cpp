@@ -21,6 +21,7 @@
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/leash_apply.h"
+#include "runtime/function/scene/playtest_status.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/render/overlay/editor_overlay_policy.h"
@@ -642,6 +643,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
             }
           }
         }
+        if (g_runtime_global_context.m_scene_system) {
+          if (SceneInstance* playtest_scene =
+                  g_runtime_global_context.m_scene_system->getActiveInstance()) {
+            pollPlaytestHotkeys(*playtest_scene, keys.focused);
+          }
+        }
       }
     }
     phases.mark("inputMs");
@@ -972,6 +979,18 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     title += " - ";
     title += std::to_string(getFPS()).c_str();
     title += " FPS";
+    if (player_title_fps && g_runtime_global_context.m_scene_system) {
+      if (SceneInstance* playtest_scene =
+              g_runtime_global_context.m_scene_system->getActiveInstance()) {
+        title += " | ";
+        title += collectPlaytestStatus(*playtest_scene, delta_time);
+        const char* note = playtestNote();
+        if (note != nullptr && note[0] != '\0') {
+          title += " | ";
+          title += note;
+        }
+      }
+    }
     g_runtime_global_context.m_window_system->setTitle(title.c_str());
   }
 
