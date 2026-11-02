@@ -551,6 +551,14 @@ void SceneInstance::clear() {
   m_gpu_particles.clear();
   m_particle_collision_boxes.clear();
   m_multimeshes.clear();
+  m_birds.clear();
+  m_collectibles.clear();
+  m_paths.clear();
+  m_path_follows.clear();
+  m_labels.clear();
+  m_camera_shots.clear();
+  m_snowmen.clear();
+  m_gates.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -912,6 +920,107 @@ const MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) const {
     return nullptr;
   }
   return &it->second;
+}
+
+void SceneInstance::setBird(EntityId id, BirdComponent bird) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_birds[id] = eastl::move(bird);
+}
+
+BirdComponent* SceneInstance::getBird(EntityId id) {
+  const auto it = m_birds.find(id);
+  return it == m_birds.end() ? nullptr : &it->second;
+}
+
+const BirdComponent* SceneInstance::getBird(EntityId id) const {
+  const auto it = m_birds.find(id);
+  return it == m_birds.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setCollectible(EntityId id, CollectibleComponent item) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_collectibles[id] = eastl::move(item);
+}
+
+CollectibleComponent* SceneInstance::getCollectible(EntityId id) {
+  const auto it = m_collectibles.find(id);
+  return it == m_collectibles.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setPath3D(EntityId id, Path3DComponent path) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_paths[id] = eastl::move(path);
+}
+
+const Path3DComponent* SceneInstance::getPath3D(EntityId id) const {
+  const auto it = m_paths.find(id);
+  return it == m_paths.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setPathFollow(EntityId id, PathFollowComponent follow) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_path_follows[id] = follow;
+}
+
+PathFollowComponent* SceneInstance::getPathFollow(EntityId id) {
+  const auto it = m_path_follows.find(id);
+  return it == m_path_follows.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setLabel3D(EntityId id, Label3DComponent label) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_labels[id] = eastl::move(label);
+}
+
+Label3DComponent* SceneInstance::getLabel3D(EntityId id) {
+  const auto it = m_labels.find(id);
+  return it == m_labels.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setCameraShot(EntityId id, CameraShotComponent shot) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_camera_shots[id] = shot;
+}
+
+const CameraShotComponent* SceneInstance::getCameraShot(EntityId id) const {
+  const auto it = m_camera_shots.find(id);
+  return it == m_camera_shots.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setSnowman(EntityId id, SnowmanComponent snowman) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_snowmen[id] = snowman;
+}
+
+SnowmanComponent* SceneInstance::getSnowman(EntityId id) {
+  const auto it = m_snowmen.find(id);
+  return it == m_snowmen.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setGate(EntityId id, GateComponent gate) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_gates[id] = gate;
+}
+
+GateComponent* SceneInstance::getGate(EntityId id) {
+  const auto it = m_gates.find(id);
+  return it == m_gates.end() ? nullptr : &it->second;
 }
 
 void SceneInstance::setLeash(EntityId id, LeashComponent leash) {

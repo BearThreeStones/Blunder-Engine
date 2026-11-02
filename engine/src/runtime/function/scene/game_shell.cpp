@@ -169,6 +169,8 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
 }
 
 void GameShell::newGame() {
+  m_ending = false;
+  m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
   showSubtitle("Let's walk.", 2.5f);
@@ -213,8 +215,27 @@ void GameShell::saveGame() {
 void GameShell::loadGame() { continueGame(); }
 
 void GameShell::quitToMenu() {
+  m_ending = false;
+  m_ending_blend = 0.0f;
   m_screen = GameShellScreen::start;
   g_runtime_global_context.setPlayPaused(true);
+}
+
+void GameShell::triggerEnding() {
+  if (m_ending) {
+    return;
+  }
+  m_ending = true;
+  m_ending_blend = 0.0f;
+  m_screen = GameShellScreen::gameplay;
+  showSubtitle("The end.", 4.0f);
+}
+
+void GameShell::advanceEnding(float delta_time) {
+  if (!m_ending) {
+    return;
+  }
+  m_ending_blend = glm::clamp(m_ending_blend + delta_time / 2.5f, 0.0f, 1.0f);
 }
 
 void GameShell::quitGame() { g_runtime_global_context.requestQuit(); }

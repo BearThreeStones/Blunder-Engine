@@ -1983,6 +1983,30 @@ target_precompile_headers(january_world_look_test
 add_test(NAME january_world_look_test
          COMMAND january_world_look_test)
 
+add_executable(february_world_content_test
+    "february_world_content_test.cpp"
+)
+
+target_include_directories(february_world_content_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(february_world_content_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(february_world_content_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(february_world_content_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME february_world_content_test
+         COMMAND february_world_content_test)
+
 add_executable(terrain_speed_test
     "terrain_speed_test.cpp"
 )
