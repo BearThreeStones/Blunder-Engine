@@ -90,7 +90,10 @@ file(WRITE "${STB_IMPL_FILE}"
 "#include \"stb_image.h\"\n"
 "#define STB_IMAGE_WRITE_IMPLEMENTATION\n"
 "#include \"stb_image_write.h\"\n")
-add_library(stb STATIC "${STB_IMPL_FILE}")
+add_library(stb STATIC
+    "${STB_IMPL_FILE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_vorbis.c"
+)
 target_include_directories(stb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/stb)
 if(MSVC)
     # stb's C sources do not bother with the "secure" CRT helpers.

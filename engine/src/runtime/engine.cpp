@@ -21,6 +21,7 @@
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/audio/dogwalk_audio.h"
 #include "runtime/function/scene/february_world_content.h"
 #include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/scene/leash_apply.h"
@@ -930,6 +931,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         if (player_host) {
           applyFebruaryCameraShots(*follow_scene, delta_time);
         }
+        tickDogWalkAudio(follow_scene, delta_time,
+                         g_runtime_global_context.isPlayPaused(), player_host);
       }
     }
 
