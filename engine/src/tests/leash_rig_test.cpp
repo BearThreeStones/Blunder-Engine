@@ -244,6 +244,39 @@ int main() {
   expect_true("scene wrap around LeashPivots",
               wrapped != nullptr && wrapped->points.size() == 3);
 
+  {
+    SceneInstance raised;
+    const EntityId raised_dog = raised.createEntity(
+        "Chocomel", Vec3(2.0f, 0.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    raised.addGroup(raised_dog, "Chocomel");
+    const EntityId raised_kid = raised.createEntity(
+        "Pinda", Vec3(0.0f, 0.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    raised.addGroup(raised_kid, "Pinda");
+    tickLeashes(raised, 1.0f / 60.0f, false);
+    const LeashComponent* high = raised.getLeash(raised.findEntityByName("Leash"));
+    expect_true(
+        "ribbon sits at character height",
+        high != nullptr && high->visual_points.size() >= 2 &&
+            high->visual_points.front().z > 1.0f &&
+            high->visual_points.back().z > 1.0f);
+  }
+
+  {
+    SceneInstance woods;
+    const EntityId tree = woods.createEntity(
+        "LI-birch_tree_002.001", Vec3(1.0f, 1.0f, 0.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    const EntityId twig = woods.createEntity(
+        "LI-birch_outgrowth_001", Vec3(2.0f, 1.0f, 0.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    const EntityId rock = woods.createEntity(
+        "LI-boulder_003", Vec3(3.0f, 1.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    ensureLeashPivots(woods);
+    expect_true("birch tree tagged LeashPivots", woods.isInGroup(tree, "LeashPivots"));
+    expect_true("outgrowth not a pivot", !woods.isInGroup(twig, "LeashPivots"));
+    expect_true("boulder tagged LeashPivots", woods.isInGroup(rock, "LeashPivots"));
+  }
+
   DebugDraw::reset();
   drawLeashRibbons(scene);
   expect_true("scene ribbon visible", DebugDraw::commandCount() > 0u);

@@ -920,7 +920,9 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
               g_runtime_global_context.m_scene_system->getActiveInstance()) {
         const bool player_host =
             g_runtime_global_context.hostMode() == EngineHostMode::Player;
+        ensureFollowCamera(*follow_scene);
         if (player_host) {
+          tickChocomelWalk(*follow_scene, delta_time, true);
           tickFollowCameras(*follow_scene, delta_time);
         }
         tickLeashes(*follow_scene, delta_time, player_host);

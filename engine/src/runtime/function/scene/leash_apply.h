@@ -14,6 +14,13 @@ TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position);
 /// this path covers a load that omitted it.
 void ensureSceneLeash(SceneInstance& scene);
 
+/// Tag Godot-style tree/boulder instance roots as LeashPivots. Flatten dropped
+/// the Marker3D children, so wrap would stay at 0 without this.
+void ensureLeashPivots(SceneInstance& scene);
+
+/// Native Chocomel walk when CoreCLR is not running. C# owns movement otherwise.
+void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply);
+
 /// Wrap the rope around LeashPivots, measure length, optionally pull/drag.
 /// `apply_forces` is Player-host only so Editor fly and layout stay put.
 void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces);

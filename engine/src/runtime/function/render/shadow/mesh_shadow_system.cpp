@@ -53,7 +53,8 @@ uint64_t shadowContentHash(const glm::vec3& light_dir,
     const uintptr_t mesh = reinterpret_cast<uintptr_t>(caster.draw->gpu_mesh);
     mix(&mesh, sizeof(mesh));
     mix(&caster.draw->entity_id, sizeof(caster.draw->entity_id));
-    mix(&caster.draw->model, sizeof(caster.draw->model));
+    // Do not mix per-frame model matrices. Animated TRS would invalidate every
+    // VSM page each Play frame, flashing the picture like a toggling shadow pass.
   }
   return hash;
 }

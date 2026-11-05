@@ -2,10 +2,13 @@
 
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
+#include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/terrain_speed.h"
+#include "runtime/function/script/dotnet_host.h"
+#include "runtime/platform/input/gameplay_input.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -84,6 +87,19 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
   scene.setTransform(id, local, rotation, scale);
 }
 
+bool looksLikeLeashPivotName(const eastl::string& name) {
+  if (name.empty()) {
+    return false;
+  }
+  if (name.find("leash_pivots") != eastl::string::npos ||
+      name.find("TreePivot") != eastl::string::npos ||
+      name.find("birch_tree") != eastl::string::npos) {
+    return true;
+  }
+  return name.find("LI-boulder") != eastl::string::npos &&
+         name.find("small") == eastl::string::npos;
+}
+
 void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
   if (glm::length(delta) <= 1e-6f) {
     return;
@@ -144,9 +160,61 @@ void ensureSceneLeash(SceneInstance& scene) {
   scene.setLeash(rope, unique);
 }
 
+void ensureLeashPivots(SceneInstance& scene) {
+  scene.forEachEntity([&](EntityId id, const Entity& entity) {
+    if (!scene.isActiveInHierarchy(id) || scene.isInGroup(id, "LeashPivots")) {
+      return;
+    }
+    if (looksLikeLeashPivotName(entity.getName())) {
+      scene.addGroup(id, "LeashPivots");
+    }
+  });
+}
+
+void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
+  if (!apply || delta_time <= 0.0f || g_runtime_global_context.isPlayPaused()) {
+    return;
+  }
+  if (DotNetHost* dotnet = g_runtime_global_context.m_dotnet_host.get()) {
+    if (dotnet->isRunning()) {
+      return;
+    }
+  }
+  float dt = delta_time;
+  if (dt > 0.05f) {
+    dt = 0.05f;
+  }
+  scene.ensureWorldMatrices();
+  EntityId dog_id = k_invalid_entity_id;
+  if (!findActiveGroupMember(scene, "Chocomel", dog_id)) {
+    return;
+  }
+  CharacterControllerComponent* cct = scene.getCharacterController(dog_id);
+  if (cct == nullptr) {
+    return;
+  }
+  const Vec3 pos = Vec3(scene.getWorldMatrix(dog_id)[3]);
+  const GameplayInputSnapshot snap = gameplayInputState().current();
+  const TerrainKind terrain = probeTerrain(scene, pos);
+  const Vec2 horiz = integrateChocomelHorizontal(
+      Vec2(cct->velocity.x, cct->velocity.y),
+      Vec2(snap.move_x * kChocomelSpeed, snap.move_y * kChocomelSpeed), terrain, dt);
+  float vz = cct->velocity.z;
+  if (cct->on_floor) {
+    if (vz < 0.0f) {
+      vz = 0.0f;
+    }
+  } else {
+    vz -= 9.81f * dt;
+  }
+  cct->velocity = Vec3(horiz.x, horiz.y, vz);
+  applyLeashDelta(scene, dog_id, cct->velocity * dt);
+}
+
 void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
+  ensureLeashPivots(scene);
   scene.forEachLeash([&](EntityId, LeashComponent& leash) {
     if (!leash.enabled) {
       return;

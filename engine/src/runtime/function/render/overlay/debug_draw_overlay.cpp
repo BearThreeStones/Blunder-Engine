@@ -62,7 +62,7 @@ rhi::GraphicsPipelineDesc makeDebugDrawDesc(rhi::CompareOp depth_compare) {
   desc.topology = rhi::PrimitiveTopology::TriangleList;
   desc.cull_mode = rhi::CullMode::None;
   desc.enable_blend = true;
-  desc.enable_depth_test = true;
+  desc.enable_depth_test = false;
   desc.enable_depth_write = false;
   desc.depth_compare_op = depth_compare;
   desc.expected_descriptor_binding_count = 2;
@@ -300,9 +300,8 @@ DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
     vkCmdDraw(cmd, k_gizmo_line_batch_verts, stats.command_count, 0, 0);
   };
 
-  bind_draw(*m_xray_pipeline, m_sets_xray[frame_slot]);
   bind_draw(*m_front_pipeline, m_sets_front[frame_slot]);
-  stats.draw_calls = 2;
+  stats.draw_calls = 1;
   return stats;
 }
 
