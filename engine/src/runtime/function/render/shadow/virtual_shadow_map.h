@@ -121,6 +121,25 @@ inline glm::mat4 makeVsmLightViewSnapped(const glm::vec3& light_dir,
   return makeVsmLightView(light_dir, snapped);
 }
 
+/// Hold the previous snap until the camera walks this far (in finest pages)
+/// from it. nearbyint flips at 0.5; 0.6 pages of hysteresis stops that edge
+/// from oscillating while the follow camera creeps.
+inline constexpr float k_vsm_snap_hold_pages = 0.6f;
+
+/// True when `camera_pos` is still inside the hold radius of `snap_xy`.
+/// `light_dir` must be the same shine vector passed to `makeVsmLightViewSnapped`.
+inline bool vsmKeepSnap(const glm::vec2& snap_xy, const glm::vec3& light_dir,
+                        const glm::vec3& camera_pos,
+                        float hold_pages = k_vsm_snap_hold_pages) {
+  const glm::mat4 abs_view = makeVsmLightView(light_dir, glm::vec3(0.0f));
+  const glm::vec3 cam_light = vsmWorldToLight(abs_view, camera_pos);
+  const float page = vsmFinestPageSize();
+  const float dx = cam_light.x - snap_xy.x;
+  const float dy = cam_light.y - snap_xy.y;
+  const float hold = hold_pages * page;
+  return (dx * dx + dy * dy) < (hold * hold);
+}
+
 /// Returns false when the light-space point is outside the clipmap level.
 inline bool vsmLightToPage(const glm::vec3& light_pos, uint32_t level,
                            uint32_t& out_page_x, uint32_t& out_page_y,
@@ -368,6 +387,7 @@ struct VsmCacheSlot {
   int32_t abs_y{0};
   uint32_t level{0};
   uint32_t occupied{0};
+  uint32_t used_frame{0};
 };
 
 struct VsmCacheResult {
@@ -384,6 +404,8 @@ inline bool vsmPageKeyEqual(const VsmCacheSlot& slot, const VsmMarkedPageKey& ke
 /// Keep physical pages whose absolute key is still marked. Newly assigned
 /// pages, and every kept page when `invalidate_content` is set, are listed in
 /// `redraw_phys`. `drop_cache` forgets keys (light axes changed).
+/// `reuse_delay` keeps an unmarked slot occupied for that many frames so the
+/// other in-flight FIF can still sample it. 0 is the old immediate-evict path.
 inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                            uint32_t marked_count,
                                            uint32_t* page_table,
@@ -393,7 +415,9 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                            uint32_t* redraw_phys,
                                            uint32_t redraw_capacity,
                                            bool drop_cache,
-                                           bool invalidate_content) {
+                                           bool invalidate_content,
+                                           uint32_t frame = 0,
+                                           uint32_t reuse_delay = 0) {
   VsmCacheResult result{};
   if (page_table == nullptr || slots == nullptr || physical_capacity == 0u) {
     return result;
@@ -473,12 +497,20 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
         if (reserved[s] != 0u) {
           continue;
         }
+        if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
+            (frame - slots[s].used_frame) < reuse_delay) {
+          continue;
+        }
         phys = s;
         reserved[s] = 1u;
         found = true;
         break;
       }
       if (!found) {
+        if (result.assigned > 0u) {
+          --result.assigned;
+        }
+        ++result.overflow;
         continue;
       }
       redraw = true;
@@ -489,6 +521,7 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     slot.abs_y = items[r].key.abs_y;
     slot.level = items[r].key.level;
     slot.occupied = 1u;
+    slot.used_frame = frame;
     page_table[slot.virt] = phys;
     if (physical_to_virtual != nullptr) {
       physical_to_virtual[phys] = slot.virt;
@@ -499,6 +532,10 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
   }
   for (uint32_t s = 0; s < physical_capacity; ++s) {
     if (reserved[s] != 0u) {
+      continue;
+    }
+    if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
+        (frame - slots[s].used_frame) < reuse_delay) {
       continue;
     }
     slots[s].occupied = 0u;

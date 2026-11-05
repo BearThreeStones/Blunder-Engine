@@ -15,6 +15,7 @@
 #include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_shading.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_cull.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
@@ -2049,6 +2050,9 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                                       const ForwardFrameState& frame_state,
                                       bool enable_hiz, bool copy_hud_counts) {
   frame %= k_frames;
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    enable_hiz = false;
+  }
   const GpuDrivenDraw* pack_draws = draws;
   uint32_t pack_count = count;
   PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
@@ -2478,7 +2482,7 @@ void GpuDrivenRenderer::writePbrDescriptors(uint32_t frame, ShadowMapTarget* sha
   vkUpdateDescriptorSets(m_context->getDevice(), 5, writes, 0, nullptr);
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->writeSamplingDescriptors(m_context->getDevice(),
-                                            m_pbr_sets[frame], 4);
+                                            m_pbr_sets[frame], 4, frame);
   }
 }
 
@@ -2727,7 +2731,8 @@ void GpuDrivenRenderer::recordOpaqueIndirect(VkCommandBuffer cmd, uint32_t frame
       writes[9].pBufferInfo = &compact;
       vkUpdateDescriptorSets(m_context->getDevice(), 10, writes, 0, nullptr);
       if (m_mesh_shadows != nullptr) {
-        m_mesh_shadows->writeSamplingDescriptors(m_context->getDevice(), set, 9);
+        m_mesh_shadows->writeSamplingDescriptors(m_context->getDevice(), set, 9,
+                                                 frame);
       }
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                               m_mesh_pipe_layout, 0, 1, &set, 0, nullptr);

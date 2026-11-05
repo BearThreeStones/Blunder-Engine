@@ -224,6 +224,10 @@ int main() {
     expect_true("overlapping page keeps its absolute key",
                 before.abs_x == after.abs_x && before.abs_y == after.abs_y &&
                     before.level == after.level);
+    expect_true("hold stays on snap at 0.4 page",
+                vsmKeepSnap(snap_a, dir, snapped + axis_x * (page * 0.4f)));
+    expect_true("hold releases past 0.6 page",
+                !vsmKeepSnap(snap_a, dir, snapped + axis_x * (page * 0.7f)));
   }
 
   {
@@ -259,6 +263,44 @@ int main() {
     expect_true("content change redraws the kept page",
                 cache.redraw_count == 1u && redraw[0] == phys_second &&
                     table[second] == phys_second);
+  }
+
+  {
+    const uint32_t first = vsmVirtualPageIndex(k_vsm_first_level, 64, 64);
+    const uint32_t second = vsmVirtualPageIndex(k_vsm_first_level, 65, 64);
+    const uint32_t third = vsmVirtualPageIndex(k_vsm_first_level, 66, 64);
+    VsmMarkedPageKey keys[3]{};
+    keys[0].virt = first;
+    keys[0].abs_x = 10;
+    keys[0].abs_y = 20;
+    keys[0].level = k_vsm_first_level;
+    keys[1].virt = second;
+    keys[1].abs_x = 11;
+    keys[1].abs_y = 20;
+    keys[1].level = k_vsm_first_level;
+    keys[2].virt = third;
+    keys[2].abs_x = 12;
+    keys[2].abs_y = 20;
+    keys[2].level = k_vsm_first_level;
+    std::vector<uint32_t> table(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    VsmCacheSlot slots[4]{};
+    uint32_t reverse[4];
+    std::fill(reverse, reverse + 4, k_vsm_unmarked_page);
+    uint32_t redraw[4]{};
+    vsmRetainCachedPages(keys, 1, table.data(), slots, 4, reverse, redraw, 4,
+                         true, false, 0, 2);
+    const uint32_t phys_first = table[first];
+    VsmMarkedPageKey next[2]{keys[1], keys[2]};
+    vsmRetainCachedPages(next, 2, table.data(), slots, 4, reverse, redraw, 4,
+                         false, false, 1, 2);
+    expect_true("reuse delay keeps dropped slot occupied",
+                slots[phys_first].occupied == 1u);
+    expect_true("new pages skip the in-flight slot",
+                table[second] != phys_first && table[third] != phys_first);
+    vsmRetainCachedPages(next, 2, table.data(), slots, 4, reverse, redraw, 4,
+                         false, false, 2, 2);
+    expect_true("dropped slot frees after reuse delay",
+                slots[phys_first].occupied == 0u);
   }
 
   expect_true("meshlet max verts 64", k_meshlet_max_vertices == 64u);

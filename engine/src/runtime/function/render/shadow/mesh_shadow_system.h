@@ -55,7 +55,7 @@ class MeshShadowSystem final {
                   uint32_t frame_index, GpuDrivenRenderer* gpu_driven);
 
   void writeSamplingDescriptors(VkDevice device, VkDescriptorSet set,
-                                uint32_t first_binding) const;
+                                uint32_t first_binding, uint32_t frame) const;
   void applySamplingUniforms(ShadowSamplingUniform& sampling) const;
 
   bool meshShadersEnabled() const { return m_mesh_shaders; }
@@ -70,7 +70,9 @@ class MeshShadowSystem final {
   VkImageView vsmPageView() const { return m_vsm.array_view; }
   VkImageView pointCubeView() const { return m_points.cube_view; }
   VkImageView spotArrayView() const { return m_spots.array_view; }
-  VulkanBuffer* pageTableBuffer() const { return m_page_table.get(); }
+  VulkanBuffer* pageTableBuffer() const {
+    return m_page_table[m_record_frame % k_frames].get();
+  }
 
  private:
   static constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
@@ -151,7 +153,7 @@ class MeshShadowSystem final {
   DepthArray m_spots{};
   DepthArray m_dummy{};
 
-  eastl::unique_ptr<VulkanBuffer> m_page_table;
+  eastl::unique_ptr<VulkanBuffer> m_page_table[k_frames];
   eastl::unique_ptr<VulkanBuffer> m_page_flags_gpu[k_frames];
   eastl::unique_ptr<VulkanBuffer> m_page_flags_staging[k_frames];
   eastl::unique_ptr<VulkanBuffer> m_instances;
@@ -198,8 +200,10 @@ class MeshShadowSystem final {
   glm::vec3 m_cached_light_dir{0.0f};
   uint64_t m_shadow_content_hash{0};
   bool m_shadow_content_valid{false};
+  bool m_vsm_snap_valid{false};
   bool m_vsm_drop_cache{false};
   bool m_vsm_invalidate_content{false};
+  uint32_t m_vsm_epoch{0};
   uint32_t m_instance_count{0};
   uint32_t m_meshlet_count{0};
   uint32_t m_marked_count{0};

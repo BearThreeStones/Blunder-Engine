@@ -1852,7 +1852,7 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
   vkUpdateDescriptorSets(device, 6, writes, 0, nullptr);
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->writeSamplingDescriptors(
-        device, m_lighting_descriptor_sets[frame_index], 12);
+        device, m_lighting_descriptor_sets[frame_index], 12, frame_index);
   }
   if (frame_index < m_lighting_desc_slot.size()) {
     m_lighting_desc_slot[frame_index] = slot_index;

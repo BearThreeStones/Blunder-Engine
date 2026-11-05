@@ -432,9 +432,12 @@ void MeshShadowSystem::createBuffers() {
     buf->create(m_allocator, size, usage, mem);
     return buf;
   };
-  m_page_table = make_buf(vsmPageTableBytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                          VMA_MEMORY_USAGE_CPU_TO_GPU);
+  eastl::vector<uint32_t> unmarked(k_vsm_virtual_pages, k_vsm_unmarked_page);
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
+    m_page_table[frame] = make_buf(vsmPageTableBytes(),
+                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                   VMA_MEMORY_USAGE_CPU_TO_GPU);
+    m_page_table[frame]->upload(unmarked.data(), vsmPageTableBytes());
     m_page_flags_gpu[frame] = make_buf(
         vsmPageTableBytes(),
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -455,8 +458,6 @@ void MeshShadowSystem::createBuffers() {
   m_shadow_ubo = make_buf(static_cast<VkDeviceSize>(m_ubo_stride) * k_shadow_ubo_slots,
                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                           VMA_MEMORY_USAGE_CPU_TO_GPU);
-  eastl::vector<uint32_t> unmarked(k_vsm_virtual_pages, k_vsm_unmarked_page);
-  m_page_table->upload(unmarked.data(), vsmPageTableBytes());
   eastl::vector<uint32_t> zero_flags(k_vsm_virtual_pages, 0u);
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
     if (m_page_flags_staging[frame] != nullptr) {
@@ -472,8 +473,8 @@ void MeshShadowSystem::destroyBuffers() {
       buf.reset();
     }
   };
-  drop(m_page_table);
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
+    drop(m_page_table[frame]);
     drop(m_page_flags_gpu[frame]);
     drop(m_page_flags_staging[frame]);
     drop(m_mark_ubos[frame]);
@@ -1137,13 +1138,17 @@ void MeshShadowSystem::compactCpuFlags() {
   const VsmCacheResult cache = vsmRetainCachedPages(
       marked.data(), static_cast<uint32_t>(marked.size()), m_page_table_cpu.data(),
       m_vsm_cache_slots.data(), m_physical_capacity, m_physical_to_virtual.data(),
-      redraw.data(), m_physical_capacity, m_vsm_drop_cache, m_vsm_invalidate_content);
+      redraw.data(), m_physical_capacity, m_vsm_drop_cache, m_vsm_invalidate_content,
+      m_vsm_epoch, k_frames);
   m_marked_count = cache.assigned;
   m_overflow = cache.overflow;
   m_redraw_pages.assign(redraw.begin(), redraw.begin() + cache.redraw_count);
   m_vsm_drop_cache = false;
   m_vsm_invalidate_content = false;
-  m_page_table->upload(m_page_table_cpu.data(), vsmPageTableBytes());
+  ++m_vsm_epoch;
+  if (m_page_table[m_record_frame] != nullptr) {
+    m_page_table[m_record_frame]->upload(m_page_table_cpu.data(), vsmPageTableBytes());
+  }
   if (m_overflow > 0 && !m_logged_page_overflow) {
     LOG_WARN("[MeshShadowSystem] VSM page pool overflow dropped {} pages",
              m_overflow);
@@ -1186,8 +1191,6 @@ void MeshShadowSystem::beginFrame(const ForwardFrameState& frame_state,
     }
   }
   m_camera = frame_state.camera_position;
-  m_vsm_light_view =
-      makeVsmLightViewSnapped(-m_light_dir, m_camera, &m_vsm_snap_xy);
   m_inv_view_projection =
       glm::inverse(frame_state.projection * frame_state.view);
   uploadCasters(gpu_draws, gpu_draw_count, frame_state.scene_static);
@@ -1196,7 +1199,7 @@ void MeshShadowSystem::beginFrame(const ForwardFrameState& frame_state,
     const glm::vec3 delta = m_light_dir - m_cached_light_dir;
     const bool light_changed = !m_shadow_content_valid ||
                                (delta.x * delta.x + delta.y * delta.y +
-                                delta.z * delta.z) > 1.0e-8f;
+                                delta.z * delta.z) > 1.0e-6f;
     const bool content_changed =
         !m_shadow_content_valid || hash != m_shadow_content_hash;
     m_vsm_drop_cache = light_changed;
@@ -1204,6 +1207,15 @@ void MeshShadowSystem::beginFrame(const ForwardFrameState& frame_state,
     m_shadow_content_hash = hash;
     m_cached_light_dir = m_light_dir;
     m_shadow_content_valid = true;
+    const glm::vec3 shine = -m_light_dir;
+    if (!light_changed && m_vsm_snap_valid &&
+        vsmKeepSnap(m_vsm_snap_xy, shine, m_camera)) {
+      // Keep the previous light view so cached pages stay aligned.
+    } else {
+      m_vsm_light_view =
+          makeVsmLightViewSnapped(shine, m_camera, &m_vsm_snap_xy);
+      m_vsm_snap_valid = true;
+    }
   }
   if (m_vsm_enabled && isValid(m_local.directional)) {
     stampCameraPages();
@@ -1735,9 +1747,11 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
 }
 
 void MeshShadowSystem::writeSamplingDescriptors(VkDevice device, VkDescriptorSet set,
-                                                uint32_t first_binding) const {
+                                                uint32_t first_binding,
+                                                uint32_t frame) const {
+  const uint32_t slot = frame % k_frames;
   if (set == VK_NULL_HANDLE || device == VK_NULL_HANDLE ||
-      m_page_table == nullptr) {
+      m_page_table[slot] == nullptr) {
     return;
   }
   VkDescriptorImageInfo pages{};
@@ -1745,7 +1759,7 @@ void MeshShadowSystem::writeSamplingDescriptors(VkDevice device, VkDescriptorSet
                                                        : m_dummy.array_view;
   pages.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
   VkDescriptorBufferInfo table{};
-  table.buffer = m_page_table->getBuffer();
+  table.buffer = m_page_table[slot]->getBuffer();
   table.range = VK_WHOLE_SIZE;
   VkDescriptorImageInfo cubes{};
   cubes.imageView = m_points.cube_view != VK_NULL_HANDLE ? m_points.cube_view
