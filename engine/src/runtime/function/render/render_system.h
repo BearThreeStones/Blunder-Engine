@@ -173,8 +173,9 @@ class RenderSystem final {
   void clearOpaqueMeshDraws();
   void clearTransparentMeshDraws();
   void clearGpuDrivenDraws();
-  /// Bump when a GPU-driven draw is added, removed, or its transform / material
-  /// changes. `uploadAndCull` skips copy/sort/hash while this stays still.
+  /// Bump when the GPU-driven draw *set* changes (add/remove/material). Pose
+  /// patches update packed instances in place and must not bump, or se-world
+  /// copy/sort/pack runs every walk frame.
   void bumpGpuDrivenDrawGeneration() { ++m_gpu_driven_draw_generation; }
   uint64_t gpuDrivenDrawGeneration() const { return m_gpu_driven_draw_generation; }
   /// Patch model / GPU skin palette on an already-synced draw. No texture walk.

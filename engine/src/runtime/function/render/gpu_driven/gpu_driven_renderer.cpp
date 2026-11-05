@@ -1235,6 +1235,7 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
   m_instance_count = 0;
   m_meshlet_count = 0;
   m_unique_meshlet_count = 0;
+  m_packed_index_by_entity.clear();
   if (draws == nullptr || count == 0) {
     return;
   }
@@ -1334,12 +1335,50 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
     }
   }
   ASSERT(compact_cursor <= k_max_gpu_driven_meshlets);
+  uint32_t max_id = 0;
+  for (const GpuDrivenDraw& packed : m_packed_draws) {
+    if (packed.entity_id > max_id) {
+      max_id = packed.entity_id;
+    }
+  }
+  if (max_id > 0) {
+    m_packed_index_by_entity.assign(max_id + 1u, ~0u);
+    for (uint32_t i = 0; i < static_cast<uint32_t>(m_packed_draws.size()); ++i) {
+      const EntityId id = m_packed_draws[i].entity_id;
+      if (id <= max_id) {
+        m_packed_index_by_entity[id] = i;
+      }
+    }
+  }
   LOG_INFO(
       "[GpuDrivenRenderer] packed {} instances, {} meshlets, {} unique, {} "
       "batches; compact_indirect={}",
       m_instance_count, m_meshlet_count, m_unique_meshlet_count,
       static_cast<uint32_t>(m_batches.size()),
       compactIndirectEnabled() ? 1 : 0);
+}
+
+void GpuDrivenRenderer::patchInstanceWorld(EntityId entity_id,
+                                           const glm::mat4& model) {
+  if (entity_id >= m_packed_index_by_entity.size()) {
+    return;
+  }
+  const uint32_t index = m_packed_index_by_entity[entity_id];
+  if (index == ~0u || index >= m_instance_count ||
+      index >= m_packed_draws.size() || index >= m_instance_cpu.size()) {
+    return;
+  }
+  m_packed_draws[index].model = model;
+  m_instance_cpu[index].world = model;
+  m_instance_cpu[index].normal_matrix =
+      glm::inverseTranspose(glm::mat4(glm::mat3(model)));
+  if (index < m_sorted_draws.size()) {
+    m_sorted_draws[index].model = model;
+  }
+  m_packed_fingerprint ^= 0x9e3779b97f4a7c15ull + entity_id;
+  for (uint32_t frame = 0; frame < k_frames; ++frame) {
+    m_uploaded_fingerprint[frame] = 0;
+  }
 }
 
 void GpuDrivenRenderer::updateInstanceTransforms(const GpuDrivenDraw* draws,

@@ -799,6 +799,12 @@ void MeshShadowSystem::destroyDescriptors() {
 void MeshShadowSystem::uploadCasters(const GpuDrivenDraw* draws, uint32_t count,
                                      bool scene_static) {
   if (scene_static && m_casters_ready && count == m_last_caster_draw_count) {
+    if (m_caster_instances_dirty && m_instance_count > 0 &&
+        m_instances != nullptr) {
+      m_instances->upload(m_instance_cpu.data(),
+                          sizeof(GpuDrivenInstanceGpu) * m_instance_count);
+      m_caster_instances_dirty = false;
+    }
     if (!m_mesh_sets_written[m_record_frame]) {
       writeBatchMeshSets();
       m_mesh_sets_written[m_record_frame] = true;
@@ -880,6 +886,36 @@ void MeshShadowSystem::uploadCasters(const GpuDrivenDraw* draws, uint32_t count,
   m_mesh_sets_written[m_record_frame] = true;
   m_casters_ready = true;
   m_last_caster_draw_count = count;
+  m_caster_instances_dirty = false;
+  uint32_t max_id = 0;
+  for (const GpuDrivenInstanceGpu& inst : m_instance_cpu) {
+    if (inst.pad0 > max_id) {
+      max_id = inst.pad0;
+    }
+  }
+  m_caster_index_by_entity.clear();
+  if (max_id > 0) {
+    m_caster_index_by_entity.assign(max_id + 1u, ~0u);
+    for (uint32_t i = 0; i < static_cast<uint32_t>(m_instance_cpu.size()); ++i) {
+      const uint32_t id = m_instance_cpu[i].pad0;
+      if (id <= max_id) {
+        m_caster_index_by_entity[id] = i;
+      }
+    }
+  }
+}
+
+void MeshShadowSystem::patchCasterWorld(EntityId entity_id,
+                                        const glm::mat4& model) {
+  if (entity_id >= m_caster_index_by_entity.size()) {
+    return;
+  }
+  const uint32_t index = m_caster_index_by_entity[entity_id];
+  if (index == ~0u || index >= m_instance_cpu.size()) {
+    return;
+  }
+  m_instance_cpu[index].world = model;
+  m_caster_instances_dirty = true;
 }
 
 void MeshShadowSystem::uploadUboSlot(uint32_t slot, const void* data,

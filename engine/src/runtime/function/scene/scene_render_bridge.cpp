@@ -411,6 +411,7 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
   // Walking Chocomel+Pinda dirties every GEO child world matrix (88 + 32 nodes,
   // plus primitives). Old cap 64 forced a full se-world resubmit (~70 ms).
   // Still rebuild when thousands of static meshes move; a character rig must not.
+  // Play pose overlay is applied on the patch path; it must not force a rebuild.
   constexpr size_t k_pose_patch_limit = 512;
   if (render_system->canReuseMeshDrawList(
           scene_instance, scene_instance->sceneGeneration(), gpu_meshes_uploaded,

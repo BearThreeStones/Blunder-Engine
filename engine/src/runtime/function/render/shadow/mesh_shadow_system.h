@@ -45,6 +45,8 @@ class MeshShadowSystem final {
   void beginFrame(const ForwardFrameState& frame_state,
                   const GpuDrivenDraw* gpu_draws, uint32_t gpu_draw_count,
                   uint32_t frame_index);
+  /// Pose-only caster world update. Used when `scene_static` skips a full pack.
+  void patchCasterWorld(EntityId entity_id, const glm::mat4& model);
 
   void recordPageMark(VkCommandBuffer cmd, VkImageView depth_view,
                       VkImage depth_image, uint32_t width, uint32_t height,
@@ -189,6 +191,7 @@ class MeshShadowSystem final {
   eastl::vector<ShadowMeshBatch> m_batches;
   eastl::vector<GpuMesh*> m_instance_meshes;
   eastl::vector<GpuDrivenInstanceGpu> m_instance_cpu;
+  eastl::vector<uint32_t> m_caster_index_by_entity;
   eastl::vector<GpuDrivenMeshletGpu> m_meshlet_cpu;
   eastl::vector<uint32_t> m_flags_cpu;
   eastl::vector<uint32_t> m_stamp_virt;
@@ -212,6 +215,7 @@ class MeshShadowSystem final {
   uint32_t m_debug_frame{0};
   uint32_t m_last_caster_draw_count{0};
   bool m_casters_ready{false};
+  bool m_caster_instances_dirty{false};
   bool m_mesh_sets_written[k_frames]{};
   bool m_logged_point_drop{false};
   bool m_logged_spot_drop{false};

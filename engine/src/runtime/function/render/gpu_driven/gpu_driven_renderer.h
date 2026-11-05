@@ -50,6 +50,8 @@ class GpuDrivenRenderer final {
   void setDrawListGeneration(uint64_t generation) {
     m_source_draw_generation = generation;
   }
+  /// Pose-only update of one packed / sorted instance. Does not change identity.
+  void patchInstanceWorld(EntityId entity_id, const glm::mat4& model);
 
   void uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                      const GpuDrivenDraw* draws, uint32_t count,
@@ -291,6 +293,7 @@ class GpuDrivenRenderer final {
   uint64_t m_source_draw_generation{0};
   uint64_t m_sorted_draw_generation{~0ull};
   eastl::vector<GpuDrivenDraw> m_packed_draws;
+  eastl::vector<uint32_t> m_packed_index_by_entity;
   eastl::vector<MeshBatch> m_batches;
   eastl::vector<GpuDrivenInstanceGpu> m_instance_cpu;
   eastl::vector<GpuDrivenMeshletGpu> m_meshlet_cpu;

@@ -1164,7 +1164,14 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
-    bumpGpuDrivenDrawGeneration();
+    // Pose-only: patch packed GPU instances. Bumping generation forced a
+    // se-world copy/sort/pack (~400–750 ms in Debug) on every walk frame.
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->patchInstanceWorld(entity_id, model);
+    }
+    if (m_mesh_shadows) {
+      m_mesh_shadows->patchCasterWorld(entity_id, model);
+    }
     return;
   }
   add_scan();
@@ -2058,14 +2065,12 @@ bool RenderSystem::canReuseMeshDrawList(const SceneInstance* scene,
                                         bool world_matrices_dirty,
                                         bool pose_overlay,
                                         bool placement_preview) const {
+  (void)pose_overlay;
   if (!m_mesh_draw_list_synced || gpu_meshes_uploaded || world_matrices_dirty) {
     return false;
   }
   if (scene != m_synced_scene_instance ||
       scene_generation != m_synced_scene_generation) {
-    return false;
-  }
-  if (pose_overlay || m_synced_had_pose_overlay) {
     return false;
   }
   if (placement_preview || m_synced_had_preview) {
@@ -2872,7 +2877,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   const bool scene_changed =
       m_viewport_render_generation != m_last_rendered_viewport_generation ||
       active_scene != m_last_rendered_scene_instance;
-  frame_state.scene_static = !host_is_player && !scene_changed;
+  // Player camera always moves; the packed mesh *set* does not. Treating Player
+  // as never-static rebuilt VSM casters and lighting masks every frame.
+  frame_state.scene_static = !scene_changed;
   const bool heatmap_changed = frame_state.shading.froxel_occupancy_heatmap !=
                                m_last_rendered_froxel_heatmap;
   const bool vrs_mask_changed =
