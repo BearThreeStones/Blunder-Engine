@@ -295,12 +295,16 @@ int main() {
                          false, false, 1, 2);
     expect_true("reuse delay keeps dropped slot occupied",
                 slots[phys_first].occupied == 1u);
+    expect_true("delayed page stays in the sample table",
+                table[first] == phys_first);
     expect_true("new pages skip the in-flight slot",
                 table[second] != phys_first && table[third] != phys_first);
     vsmRetainCachedPages(next, 2, table.data(), slots, 4, reverse, redraw, 4,
                          false, false, 2, 2);
     expect_true("dropped slot frees after reuse delay",
                 slots[phys_first].occupied == 0u);
+    expect_true("freed page is unmarked after reuse delay",
+                table[first] == k_vsm_unmarked_page);
   }
 
   expect_true("meshlet max verts 64", k_meshlet_max_vertices == 64u);

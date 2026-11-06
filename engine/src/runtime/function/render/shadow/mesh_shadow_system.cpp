@@ -1174,8 +1174,8 @@ void MeshShadowSystem::compactCpuFlags() {
   const VsmCacheResult cache = vsmRetainCachedPages(
       marked.data(), static_cast<uint32_t>(marked.size()), m_page_table_cpu.data(),
       m_vsm_cache_slots.data(), m_physical_capacity, m_physical_to_virtual.data(),
-      redraw.data(), m_physical_capacity, m_vsm_drop_cache, m_vsm_invalidate_content,
-      m_vsm_epoch, k_frames);
+      redraw.data(), m_physical_capacity,       m_vsm_drop_cache, m_vsm_invalidate_content,
+      m_vsm_epoch, k_vsm_reuse_delay_frames);
   m_marked_count = cache.assigned;
   m_overflow = cache.overflow;
   m_redraw_pages.assign(redraw.begin(), redraw.begin() + cache.redraw_count);

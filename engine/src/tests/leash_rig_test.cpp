@@ -275,6 +275,9 @@ int main() {
     expect_true("birch tree tagged LeashPivots", woods.isInGroup(tree, "LeashPivots"));
     expect_true("outgrowth not a pivot", !woods.isInGroup(twig, "LeashPivots"));
     expect_true("boulder tagged LeashPivots", woods.isInGroup(rock, "LeashPivots"));
+    ensureLeashPivots(woods);
+    expect_true("cached pivot scan keeps birch tagged",
+                woods.isInGroup(tree, "LeashPivots"));
   }
 
   DebugDraw::reset();

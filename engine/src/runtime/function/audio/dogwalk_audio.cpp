@@ -31,6 +31,8 @@ struct Placed {
   DogWalkAudioFollow follow{DogWalkAudioFollow::World};
   const char* follow_name{""};
   Vec3 local{0.0f};
+  EntityId follow_id{k_invalid_entity_id};
+  bool follow_scanned{false};
   bool footstep{false};
 };
 
@@ -71,6 +73,37 @@ bool findNamedOrGroup(const SceneInstance& scene, const char* name,
     found = true;
   });
   return found;
+}
+
+bool resolveCachedFollow(const SceneInstance& scene, Placed& placed,
+                         const char* name, Vec3& out_pos) {
+  if (name == nullptr || name[0] == '\0') {
+    return false;
+  }
+  if (isValid(placed.follow_id)) {
+    if (scene.getEntity(placed.follow_id) != nullptr &&
+        scene.isActiveInHierarchy(placed.follow_id)) {
+      out_pos = Vec3(scene.getWorldMatrix(placed.follow_id)[3]);
+      return true;
+    }
+    placed.follow_id = k_invalid_entity_id;
+  }
+  const EntityId by_name = scene.findEntityByName(name);
+  if (isValid(by_name) && scene.isActiveInHierarchy(by_name)) {
+    placed.follow_id = by_name;
+    out_pos = Vec3(scene.getWorldMatrix(by_name)[3]);
+    return true;
+  }
+  if (placed.follow_scanned) {
+    return false;
+  }
+  placed.follow_scanned = true;
+  EntityId id = k_invalid_entity_id;
+  if (!findNamedOrGroup(scene, name, id, out_pos)) {
+    return false;
+  }
+  placed.follow_id = id;
+  return true;
 }
 
 void addDefaultRoots(AudioSystem& audio) {
@@ -289,19 +322,16 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
     } else if (placed.follow == DogWalkAudioFollow::Pinda && have_pinda) {
       pos = pinda + placed.local;
     } else if (placed.follow == DogWalkAudioFollow::Leash) {
-      EntityId leash_id = k_invalid_entity_id;
       Vec3 leash{0.0f};
-      if (scene != nullptr &&
-          findNamedOrGroup(*scene, "Leash", leash_id, leash)) {
+      if (scene != nullptr && resolveCachedFollow(*scene, placed, "Leash", leash)) {
         pos = leash;
       } else if (have_choc) {
         pos = choc;
       }
     } else if (placed.follow == DogWalkAudioFollow::Named && scene != nullptr &&
                placed.follow_name != nullptr && placed.follow_name[0] != '\0') {
-      EntityId named = k_invalid_entity_id;
       Vec3 named_pos{0.0f};
-      if (findNamedOrGroup(*scene, placed.follow_name, named, named_pos)) {
+      if (resolveCachedFollow(*scene, placed, placed.follow_name, named_pos)) {
         pos = named_pos;
       }
     }

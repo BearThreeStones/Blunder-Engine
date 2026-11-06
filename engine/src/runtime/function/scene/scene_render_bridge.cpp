@@ -328,9 +328,12 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
     if (renderer == nullptr || !renderer->mesh || renderer->mesh->isSkinned()) {
       continue;
     }
-    patchOneDrawPose(render_system, scene_instance, entity_id, *renderer,
-                     overlay, skinned_vertices_scratch,
-                     gpu_skinned_vertices_scratch, bone_palette_scratch);
+    if (!scene_instance->isActiveInHierarchy(entity_id)) {
+      continue;
+    }
+    const glm::mat4 model =
+        worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
+    render_system->updateMeshDrawPose(entity_id, model, nullptr, {});
   }
 }
 

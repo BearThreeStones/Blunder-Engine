@@ -27,6 +27,10 @@ inline constexpr uint32_t k_vsm_virtual_pages =
     k_vsm_level_count * k_vsm_pages_per_level;
 inline constexpr uint32_t k_vsm_physical_pages = 512u;
 inline constexpr uint32_t k_vsm_unmarked_page = 0xFFFFFFFFu;
+/// Keep unmarked physical pages sampleable for this many compact ticks so a
+/// faster Play camera does not flash fully-lit holes. Frame-counted, not wall
+/// time: at 3 FPS a delay of 2 held ~600 ms; at 14 FPS it held ~140 ms.
+inline constexpr uint32_t k_vsm_reuse_delay_frames = 8u;
 inline constexpr uint32_t k_max_point_shadow_maps = 8u;
 inline constexpr uint32_t k_max_spot_shadow_maps = 8u;
 inline constexpr uint32_t k_local_shadow_map_size = 512u;
@@ -405,7 +409,9 @@ inline bool vsmPageKeyEqual(const VsmCacheSlot& slot, const VsmMarkedPageKey& ke
 /// pages, and every kept page when `invalidate_content` is set, are listed in
 /// `redraw_phys`. `drop_cache` forgets keys (light axes changed).
 /// `reuse_delay` keeps an unmarked slot occupied for that many frames so the
-/// other in-flight FIF can still sample it. 0 is the old immediate-evict path.
+/// other in-flight FIF can still sample it. The page table entry is restored
+/// for those delayed slots — occupancy alone does not help `sampleVsmPages`,
+/// which treats `0xFFFFFFFF` as fully lit. 0 is the old immediate-evict path.
 inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                            uint32_t marked_count,
                                            uint32_t* page_table,
@@ -536,6 +542,12 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     }
     if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
         (frame - slots[s].used_frame) < reuse_delay) {
+      if (slots[s].virt < k_vsm_virtual_pages) {
+        page_table[slots[s].virt] = s;
+        if (physical_to_virtual != nullptr) {
+          physical_to_virtual[s] = slots[s].virt;
+        }
+      }
       continue;
     }
     slots[s].occupied = 0u;
