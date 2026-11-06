@@ -23,6 +23,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -305,6 +306,84 @@ int main() {
                 slots[phys_first].occupied == 0u);
     expect_true("freed page is unmarked after reuse delay",
                 table[first] == k_vsm_unmarked_page);
+  }
+
+  {
+    const uint32_t virt = vsmVirtualPageIndex(k_vsm_first_level, 64, 64);
+    VsmMarkedPageKey old_key{};
+    old_key.virt = virt;
+    old_key.abs_x = 10;
+    old_key.abs_y = 20;
+    old_key.level = k_vsm_first_level;
+    VsmMarkedPageKey snapped{};
+    snapped.virt = virt;
+    snapped.abs_x = 11;
+    snapped.abs_y = 20;
+    snapped.level = k_vsm_first_level;
+    std::vector<uint32_t> table(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    VsmCacheSlot slots[4]{};
+    uint32_t reverse[4];
+    std::fill(reverse, reverse + 4, k_vsm_unmarked_page);
+    uint32_t redraw[4]{};
+    vsmRetainCachedPages(&old_key, 1, table.data(), slots, 4, reverse, redraw, 4,
+                         true, false, 0, 2);
+    const uint32_t phys_old = table[virt];
+    vsmRetainCachedPages(&snapped, 1, table.data(), slots, 4, reverse, redraw, 4,
+                         false, false, 1, 2);
+    expect_true("snap reuse does not clobber the live virt",
+                table[virt] != phys_old);
+    expect_true("live mapping keeps the new absolute page",
+                slots[table[virt]].abs_x == 11 && slots[table[virt]].occupied == 1u);
+    expect_true("delayed slot stays occupied off the sample table",
+                slots[phys_old].occupied == 1u);
+  }
+
+  {
+    const uint32_t fine = vsmVirtualPageIndex(k_vsm_first_level, 64, 64);
+    const uint32_t coarse = vsmVirtualPageIndex(k_vsm_last_level, 64, 64);
+    VsmMarkedPageKey keys[2]{};
+    keys[0].virt = fine;
+    keys[0].abs_x = 0;
+    keys[0].abs_y = 0;
+    keys[0].level = k_vsm_first_level;
+    keys[1].virt = coarse;
+    keys[1].abs_x = 0;
+    keys[1].abs_y = 0;
+    keys[1].level = k_vsm_last_level;
+    std::vector<uint32_t> table(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    VsmCacheSlot slots[1]{};
+    uint32_t reverse[1] = {k_vsm_unmarked_page};
+    uint32_t redraw[1]{};
+    VsmCacheResult cache = vsmRetainCachedPages(
+        keys, 2, table.data(), slots, 1, reverse, redraw, 1, true, false);
+    expect_true("last level kept over fine on overflow",
+                cache.assigned == 1u && table[coarse] != k_vsm_unmarked_page);
+    expect_true("fine page yields to coarse fallback",
+                table[fine] == k_vsm_unmarked_page);
+  }
+
+  {
+    const glm::vec3 camera(0.0f, 0.0f, 0.0f);
+    const glm::vec3 light_dir(0.0f, 0.0f, -1.0f);
+    const glm::mat4 view = makeVsmLightView(light_dir, camera);
+    const glm::vec3 world(2.0f, 0.0f, 4.0f);
+    std::vector<uint32_t> table(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    expect_true("unmapped sample is the fully-lit miss",
+                vsmSampleTableSlot(view, world, table.data()) == k_vsm_unmarked_page);
+    uint32_t page_x = 0;
+    uint32_t page_y = 0;
+    glm::vec2 uv(0.0f);
+    expect_true("probe is in the finest clipmap",
+                vsmLightToPage(vsmWorldToLight(view, world), k_vsm_first_level,
+                               page_x, page_y, uv));
+    const uint32_t neighbor =
+        vsmVirtualPageIndex(k_vsm_first_level, page_x + 1u, page_y);
+    table[neighbor] = 7u;
+    expect_true("neighbor page fills a stamp hole",
+                vsmSampleTableSlot(view, world, table.data()) == 7u);
+    const glm::vec2 inset = vsmInsetPageUv(glm::vec2(0.0f, 1.0f), 1.0f / 128.0f);
+    expect_true("page UV inset keeps PCF off the white border",
+                inset.x > 0.0f && inset.y < 1.0f);
   }
 
   expect_true("meshlet max verts 64", k_meshlet_max_vertices == 64u);

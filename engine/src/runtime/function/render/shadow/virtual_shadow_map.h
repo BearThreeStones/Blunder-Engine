@@ -200,6 +200,55 @@ inline bool vsmMarkWorldPage(const glm::mat4& light_view,
   return true;
 }
 
+/// Host mirror of `sampleVsmPages` table walk. Finest mapped page, else a
+/// 4-neighbor at that level, else coarser. `k_vsm_unmarked_page` is the shader
+/// fully-lit miss.
+inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
+                                   const glm::vec3& world,
+                                   const uint32_t* page_table) {
+  if (page_table == nullptr) {
+    return k_vsm_unmarked_page;
+  }
+  const glm::vec3 light_pos = vsmWorldToLight(light_view, world);
+  for (uint32_t level = k_vsm_first_level; level <= k_vsm_last_level; ++level) {
+    uint32_t page_x = 0;
+    uint32_t page_y = 0;
+    glm::vec2 uv(0.0f);
+    if (!vsmLightToPage(light_pos, level, page_x, page_y, uv)) {
+      continue;
+    }
+    const uint32_t virt = vsmVirtualPageIndex(level, page_x, page_y);
+    if (page_table[virt] != k_vsm_unmarked_page) {
+      return page_table[virt];
+    }
+    const int32_t nx[4] = {1, -1, 0, 0};
+    const int32_t ny[4] = {0, 0, 1, -1};
+    for (int32_t i = 0; i < 4; ++i) {
+      const int32_t x = static_cast<int32_t>(page_x) + nx[i];
+      const int32_t y = static_cast<int32_t>(page_y) + ny[i];
+      if (x < 0 || y < 0 || x >= static_cast<int32_t>(k_vsm_pages_per_axis) ||
+          y >= static_cast<int32_t>(k_vsm_pages_per_axis)) {
+        continue;
+      }
+      const uint32_t neighbor = vsmVirtualPageIndex(
+          level, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+      if (page_table[neighbor] != k_vsm_unmarked_page) {
+        return page_table[neighbor];
+      }
+    }
+  }
+  return k_vsm_unmarked_page;
+}
+
+/// Keep 2x2 PCF taps inside the physical page. Border-white is fully lit.
+inline glm::vec2 vsmInsetPageUv(glm::vec2 page_uv, float texel) {
+  const float lo = texel;
+  const float hi = 1.0f - texel;
+  page_uv.x = std::clamp(page_uv.x, lo, hi);
+  page_uv.y = std::clamp(page_uv.y, lo, hi);
+  return page_uv;
+}
+
 struct VsmCompactResult {
   uint32_t assigned{0};
   uint32_t overflow{0};
@@ -409,9 +458,11 @@ inline bool vsmPageKeyEqual(const VsmCacheSlot& slot, const VsmMarkedPageKey& ke
 /// pages, and every kept page when `invalidate_content` is set, are listed in
 /// `redraw_phys`. `drop_cache` forgets keys (light axes changed).
 /// `reuse_delay` keeps an unmarked slot occupied for that many frames so the
-/// other in-flight FIF can still sample it. The page table entry is restored
-/// for those delayed slots — occupancy alone does not help `sampleVsmPages`,
-/// which treats `0xFFFFFFFF` as fully lit. 0 is the old immediate-evict path.
+/// other in-flight FIF can still sample it. Delayed virt entries are restored
+/// only when that index is still free — a snap reuses clipmap cells, and
+/// writing the old physical over the new mapping made `sampleVsmPages` read
+/// empty/stale depth (fully lit). Last clipmap level is assigned first so a
+/// fine stamp hole still has a coarse page. 0 is the old immediate-evict path.
 inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                            uint32_t marked_count,
                                            uint32_t* page_table,
@@ -467,6 +518,11 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                          static_cast<uint32_t>(dx * dx + dy * dy)});
   }
   std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    const bool a_fallback = a.key.level == k_vsm_last_level;
+    const bool b_fallback = b.key.level == k_vsm_last_level;
+    if (a_fallback != b_fallback) {
+      return a_fallback;
+    }
     if (a.level_local != b.level_local) {
       return a.level_local < b.level_local;
     }
@@ -542,7 +598,8 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     }
     if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
         (frame - slots[s].used_frame) < reuse_delay) {
-      if (slots[s].virt < k_vsm_virtual_pages) {
+      if (slots[s].virt < k_vsm_virtual_pages &&
+          page_table[slots[s].virt] == k_vsm_unmarked_page) {
         page_table[slots[s].virt] = s;
         if (physical_to_virtual != nullptr) {
           physical_to_virtual[s] = slots[s].virt;

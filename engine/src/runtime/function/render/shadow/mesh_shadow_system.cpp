@@ -1031,6 +1031,18 @@ void MeshShadowSystem::stampCameraPages() {
       }
     }
   }
+  // Coarse 9x9 so a fine stamp hole still has a last-level page. sampleVsmPages
+  // returns fully lit when every covering slot is 0xFFFFFFFF.
+  {
+    const float page = (2.0f * vsmClipmapRadius(k_vsm_last_level)) /
+                       static_cast<float>(k_vsm_pages_per_axis);
+    for (int iy = -4; iy <= 4; ++iy) {
+      for (int ix = -4; ix <= 4; ++ix) {
+        stamp_world(m_camera + axis_x * (page * static_cast<float>(ix)) +
+                    axis_y * (page * static_cast<float>(iy)));
+      }
+    }
+  }
   // Visible frustum: looking down the courtyard the floor is 8–16 m ahead of
   // the eye, outside the 7x7 at level 6. Unproject a screen grid so those
   // receivers are marked this frame instead of waiting on GPU page-mark lag.

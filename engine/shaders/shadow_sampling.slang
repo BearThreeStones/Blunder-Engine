@@ -74,12 +74,37 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
         uint pageX = uint(scaled.x);
         uint pageY = uint(scaled.y);
         uint local = level - firstLevel;
-        uint virt = local * pagesPerAxis * pagesPerAxis + pageY * pagesPerAxis + pageX;
-        if (virt >= 81920u)
+        uint levelBase = local * pagesPerAxis * pagesPerAxis;
+        uint virt = levelBase + pageY * pagesPerAxis + pageX;
+        uint slot = 0xFFFFFFFFu;
+        if (virt < 81920u)
         {
-            continue;
+            slot = pageTable[virt];
         }
-        uint slot = pageTable[virt];
+        if (slot == 0xFFFFFFFFu)
+        {
+            int2 n[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+            for (int i = 0; i < 4; ++i)
+            {
+                int x = int(pageX) + n[i].x;
+                int y = int(pageY) + n[i].y;
+                if (x < 0 || y < 0 || x >= int(pagesPerAxis) || y >= int(pagesPerAxis))
+                {
+                    continue;
+                }
+                uint neighbor = levelBase + uint(y) * pagesPerAxis + uint(x);
+                if (neighbor >= 81920u)
+                {
+                    continue;
+                }
+                uint mapped = pageTable[neighbor];
+                if (mapped != 0xFFFFFFFFu)
+                {
+                    slot = mapped;
+                    break;
+                }
+            }
+        }
         if (slot == 0xFFFFFFFFu)
         {
             continue;
@@ -95,11 +120,16 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     float radius = vsmClipmapRadius(chosen);
     float2 uv = lightPos.xy / (2.0 * radius) + 0.5;
     float2 scaled = uv * float(pagesPerAxis);
+    float texel = vsmParams.z;
+    if (texel <= 0.0)
+    {
+        texel = 1.0 / 128.0;
+    }
     float2 pageUv = frac(scaled);
     pageUv.y = 1.0 - pageUv.y;
+    pageUv = clamp(pageUv, float2(texel, texel), float2(1.0 - texel, 1.0 - texel));
     float z = saturate((-lightPos.z - 0.05) / (2048.0 - 0.05));
     float refDepth = z - bias;
-    float texel = vsmParams.z;
     return sampleCmpArray2x2(pages, samp, pageUv, physical, refDepth, texel);
 }
 
