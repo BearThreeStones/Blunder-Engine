@@ -39,6 +39,19 @@ bool handleIsPipe(HANDLE handle) {
          GetFileType(handle) == FILE_TYPE_PIPE;
 }
 
+void closeCapturedPipe(HANDLE& slot) {
+  if (!handleIsPipe(slot)) {
+    slot = INVALID_HANDLE_VALUE;
+    return;
+  }
+  const HANDLE std_in = GetStdHandle(STD_INPUT_HANDLE);
+  const HANDLE std_out = GetStdHandle(STD_OUTPUT_HANDLE);
+  if (slot != std_in && slot != std_out) {
+    (void)CloseHandle(slot);
+  }
+  slot = INVALID_HANDLE_VALUE;
+}
+
 void capturePipeHandle(HANDLE candidate, HANDLE& slot) {
   if (!handleIsPipe(candidate) || handleIsPipe(slot)) {
     return;
@@ -52,29 +65,79 @@ void capturePipeHandle(HANDLE candidate, HANDLE& slot) {
   }
 }
 
-void captureStdStream(DWORD std_id, FILE* stream, HANDLE& slot) {
-  if (handleIsPipe(slot)) {
+void capturePipeHandleReplace(HANDLE candidate, HANDLE& slot) {
+  if (!handleIsPipe(candidate)) {
     return;
   }
-  if (stream != nullptr) {
-    capturePipeHandle(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream))),
-                      slot);
+  if (slot == candidate) {
+    return;
   }
-  capturePipeHandle(GetStdHandle(std_id), slot);
+  HANDLE duplicated = INVALID_HANDLE_VALUE;
+  if (!DuplicateHandle(GetCurrentProcess(), candidate, GetCurrentProcess(),
+                       &duplicated, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+    duplicated = candidate;
+  }
+  if (slot == duplicated) {
+    return;
+  }
+  closeCapturedPipe(slot);
+  slot = duplicated;
 }
 }  // namespace
 #endif
 
 void mcpCaptureStdioHandles() {
 #ifdef _WIN32
-  captureStdStream(STD_INPUT_HANDLE, stdin, g_mcp_stdin);
-  captureStdStream(STD_OUTPUT_HANDLE, stdout, g_mcp_stdout);
+  // Cursor/Node inherit OS pipes on GetStdHandle. CRT FILE* stdin can be a
+  // different anonymous pipe on WIN32_EXECUTABLE; pinning that first made
+  // ReadFile wait forever for JSON-RPC initialize.
+  const HANDLE os_in = GetStdHandle(STD_INPUT_HANDLE);
+  const HANDLE os_out = GetStdHandle(STD_OUTPUT_HANDLE);
+  if (handleIsPipe(os_in)) {
+    capturePipeHandleReplace(os_in, g_mcp_stdin);
+  } else if (!handleIsPipe(g_mcp_stdin) && stdin != nullptr) {
+    capturePipeHandle(
+        reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stdin))), g_mcp_stdin);
+  }
+  if (handleIsPipe(os_out)) {
+    capturePipeHandleReplace(os_out, g_mcp_stdout);
+  } else if (!handleIsPipe(g_mcp_stdout) && stdout != nullptr) {
+    capturePipeHandle(
+        reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stdout))),
+        g_mcp_stdout);
+  }
+  if (handleIsPipe(g_mcp_stdin) && stdin != nullptr) {
+    const int fd = _fileno(stdin);
+    if (fd >= 0) {
+      (void)_setmode(fd, _O_BINARY);
+    }
+  }
+  if (handleIsPipe(g_mcp_stdout) && stdout != nullptr) {
+    const int fd = _fileno(stdout);
+    if (fd >= 0) {
+      (void)_setmode(fd, _O_BINARY);
+    }
+  }
+#endif
+}
+
+void mcpDetachCrtStdio() {
+#ifdef _WIN32
+  if (!handleIsPipe(g_mcp_stdin) && !handleIsPipe(g_mcp_stdout)) {
+    return;
+  }
+  FILE* nul = nullptr;
+  if (fopen_s(&nul, "NUL", "r+") != 0 || nul == nullptr) {
+    return;
+  }
+  const int nul_fd = _fileno(nul);
   if (handleIsPipe(g_mcp_stdin)) {
-    (void)_setmode(_fileno(stdin), _O_BINARY);
+    (void)_dup2(nul_fd, 0);
   }
   if (handleIsPipe(g_mcp_stdout)) {
-    (void)_setmode(_fileno(stdout), _O_BINARY);
+    (void)_dup2(nul_fd, 1);
   }
+  (void)fclose(nul);
 #endif
 }
 
@@ -604,6 +667,34 @@ bool mcpReadExact(HANDLE handle, void* buf, DWORD n) {
   DWORD got_total = 0;
   while (got_total < n) {
     DWORD got = 0;
+    OVERLAPPED ov{};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (ov.hEvent != nullptr) {
+      const BOOL ok =
+          ReadFile(handle, bytes + got_total, n - got_total, &got, &ov);
+      if (ok) {
+        (void)CloseHandle(ov.hEvent);
+        if (got == 0) {
+          return false;
+        }
+        got_total += got;
+        continue;
+      }
+      const DWORD err = GetLastError();
+      if (err == ERROR_IO_PENDING) {
+        const BOOL done = GetOverlappedResult(handle, &ov, &got, TRUE);
+        (void)CloseHandle(ov.hEvent);
+        if (!done || got == 0) {
+          return false;
+        }
+        got_total += got;
+        continue;
+      }
+      (void)CloseHandle(ov.hEvent);
+      if (err != ERROR_INVALID_PARAMETER) {
+        return false;
+      }
+    }
     if (!ReadFile(handle, bytes + got_total, n - got_total, &got, nullptr) ||
         got == 0) {
       return false;
@@ -701,8 +792,7 @@ bool mcpReadMessageFromHandleOverlapped(HANDLE hin, std::string& json) {
 bool mcpReadLine(HANDLE handle, std::string& line) {
   line.clear();
   char c = 0;
-  DWORD got = 0;
-  while (ReadFile(handle, &c, 1, &got, nullptr) && got == 1) {
+  while (mcpReadExact(handle, &c, 1)) {
     if (c == '\n') {
       if (!line.empty() && line.back() == '\r') {
         line.pop_back();
@@ -719,6 +809,33 @@ bool mcpWriteAll(HANDLE handle, const char* data, size_t n) {
   while (off < n) {
     DWORD chunk = static_cast<DWORD>(n - off);
     DWORD written = 0;
+    OVERLAPPED ov{};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (ov.hEvent != nullptr) {
+      const BOOL ok = WriteFile(handle, data + off, chunk, &written, &ov);
+      if (ok) {
+        (void)CloseHandle(ov.hEvent);
+        if (written == 0) {
+          return false;
+        }
+        off += written;
+        continue;
+      }
+      const DWORD err = GetLastError();
+      if (err == ERROR_IO_PENDING) {
+        const BOOL done = GetOverlappedResult(handle, &ov, &written, TRUE);
+        (void)CloseHandle(ov.hEvent);
+        if (!done || written == 0) {
+          return false;
+        }
+        off += written;
+        continue;
+      }
+      (void)CloseHandle(ov.hEvent);
+      if (err != ERROR_INVALID_PARAMETER) {
+        return false;
+      }
+    }
     if (!WriteFile(handle, data + off, chunk, &written, nullptr) ||
         written == 0) {
       return false;
@@ -823,7 +940,12 @@ void mcpWriteMessageToHandle(HANDLE hout, const std::string& json) {
     (void)mcpWriteAll(hout, header, static_cast<size_t>(header_n));
   }
   (void)mcpWriteAll(hout, json.data(), json.size());
-  (void)FlushFileBuffers(hout);
+  // FlushFileBuffers on a pipe waits until the other end reads. Cursor and
+  // .NET Peek() can sit on stdout without consuming, so initialize never
+  // completes. Kernel pipe buffers already hold the bytes after WriteFile.
+  if (GetFileType(hout) != FILE_TYPE_PIPE) {
+    (void)FlushFileBuffers(hout);
+  }
 }
 #endif
 
