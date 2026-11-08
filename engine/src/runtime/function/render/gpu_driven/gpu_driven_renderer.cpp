@@ -1352,10 +1352,10 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
   }
   LOG_INFO(
       "[GpuDrivenRenderer] packed {} instances, {} meshlets, {} unique, {} "
-      "batches; compact_indirect={}",
+      "batches; compact_indirect={} mesh_shaders={}",
       m_instance_count, m_meshlet_count, m_unique_meshlet_count,
       static_cast<uint32_t>(m_batches.size()),
-      compactIndirectEnabled() ? 1 : 0);
+      compactIndirectEnabled() ? 1 : 0, m_mesh_shaders_enabled ? 1 : 0);
 }
 
 void GpuDrivenRenderer::patchInstanceWorld(EntityId entity_id,
@@ -2281,20 +2281,24 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
     } else if (copy_hud_counts) {
       m_hud_copied_batches[frame] = 0;
     }
+    // gbuffer_mesh.slang reads view/projection in the mesh stage. A VS/FS-only
+    // barrier left task/mesh on a zero UBO: packed se-world meshlets survived
+    // cull (cull_ubo is fine) but rasterized to nothing. Skinned opaque still
+    // drew, so the viewport was dog/kid/gizmos on gray.
+    const VkPipelineStageFlags mesh_ubo_stages =
+        VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+        VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
+        VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
     cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
                      VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                         VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
-                         VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT);
+                     mesh_ubo_stages);
     cmdBufferBarrier(cmd, buffers.gbuffer_ubo->getBuffer(),
                      VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                     VK_PIPELINE_STAGE_HOST_BIT,
-                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                     VK_PIPELINE_STAGE_HOST_BIT, mesh_ubo_stages);
     cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
                      VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                     VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
+                     VK_PIPELINE_STAGE_HOST_BIT, mesh_ubo_stages);
   }
 }
 
