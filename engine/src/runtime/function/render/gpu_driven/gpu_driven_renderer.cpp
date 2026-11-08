@@ -35,6 +35,17 @@ namespace Blunder {
 
 namespace {
 
+/// One slot per shadow page (and local face) recorded in a frame. Host writes
+/// finish before submit, so a single shadow-cull uniform would leave every
+/// dispatch reading the last page's frustum. Pages then clear to far and flash
+/// fully lit. 512 VSM pages + 8 point cubes + 8 spots.
+constexpr uint32_t k_shadow_cull_slots = 640u;
+constexpr VkDeviceSize k_shadow_cull_stride = 512u;
+static_assert(sizeof(GpuDrivenCullUniforms) <= k_shadow_cull_stride,
+              "shadow cull slot must hold GpuDrivenCullUniforms");
+static_assert(k_shadow_cull_stride % 256u == 0u,
+              "dynamic uniform offset must be 256-aligned");
+
 struct GpuDrivenGBufferUniformData {
   glm::mat4 model{1.0f};
   glm::mat4 view{1.0f};
@@ -396,8 +407,9 @@ void GpuDrivenRenderer::createBuffers() {
                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.retest_ubo = make_host_buf(sizeof(GpuDrivenHizRetestUniforms),
                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    frame.shadow_cull_ubo = make_host_buf(sizeof(GpuDrivenCullUniforms),
-                                          VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    frame.shadow_cull_ubo = make_host_buf(
+        k_shadow_cull_stride * k_shadow_cull_slots,
+        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.emit_ubo = make_host_buf(sizeof(GpuDrivenEmitUniforms),
                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.shadow_emit_ubo = make_host_buf(sizeof(GpuDrivenEmitUniforms),
@@ -477,7 +489,7 @@ void GpuDrivenRenderer::createComputePipeline(
     const char* shader_path, const uint32_t* bindings, const uint32_t* sets,
     uint32_t binding_count, const ShaderDescriptorKind* kinds,
     VkDescriptorSetLayout* layout, VkPipelineLayout* pipe_layout,
-    VkPipeline* pipeline) {
+    VkPipeline* pipeline, bool dynamic_uniform) {
   const SlangCompiler::ComputeProgramResult program =
       m_compiler->compileComputeProgram(shader_path, "main");
   if (!shaderResourceBindingsMatch(program.layout, bindings, binding_count, sets,
@@ -500,6 +512,14 @@ void GpuDrivenRenderer::createComputePipeline(
     b.descriptorCount = 1;
     b.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     layout_bindings.push_back(b);
+  }
+  if (dynamic_uniform) {
+    for (VkDescriptorSetLayoutBinding& binding : layout_bindings) {
+      if (binding.binding == 0 &&
+          binding.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
+        binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+      }
+    }
   }
   VkDescriptorSetLayoutCreateInfo layout_info{};
   layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -581,7 +601,7 @@ void GpuDrivenRenderer::createPipelines(VkRenderPass offscreen_pass,
   fillMeshletCullExpectedBindings(cull_bindings, cull_sets, &cull_count, cull_kinds);
   createComputePipeline("engine/shaders/meshlet_cull.slang", cull_bindings, cull_sets,
                         cull_count, cull_kinds, &m_cull_layout, &m_cull_pipe_layout,
-                        &m_cull_pipeline);
+                        &m_cull_pipeline, true);
 
   uint32_t emit_bindings[k_max_expected_descriptor_bindings];
   uint32_t emit_sets[k_max_expected_descriptor_bindings];
@@ -953,7 +973,7 @@ void GpuDrivenRenderer::createDescriptors() {
           ? mesh_set_count
           : 0u;
   const uint32_t hiz_set_count = k_frames * k_max_hiz_mips;
-  VkDescriptorPoolSize sizes[5]{};
+  VkDescriptorPoolSize sizes[6]{};
   sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   sizes[0].descriptorCount =
       64u + hiz_set_count + k_frames * 10u + gbuffer_mesh_set_count;
@@ -967,10 +987,12 @@ void GpuDrivenRenderer::createDescriptors() {
   sizes[3].descriptorCount = 64u + hiz_set_count + k_frames * 8u;
   sizes[4].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
   sizes[4].descriptorCount = eastl::max(16u, hiz_set_count);
+  sizes[5].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+  sizes[5].descriptorCount = k_frames * 2u;
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-  pool_info.poolSizeCount = 5;
+  pool_info.poolSizeCount = 6;
   pool_info.pPoolSizes = sizes;
   pool_info.maxSets =
       32u + mesh_set_count + gbuffer_mesh_set_count + hiz_set_count +
@@ -1444,7 +1466,7 @@ void GpuDrivenRenderer::updateCullDescriptors(uint32_t frame, VkDescriptorSet se
     writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   }
   writes[0].dstBinding = 0;
-  writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
   writes[0].pBufferInfo = &ubo_info;
   writes[1].dstBinding = 1;
   writes[1].pBufferInfo = &instances;
@@ -1854,7 +1876,8 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
                                      const glm::mat4& view_projection,
                                      const glm::vec3& camera, bool hiz_enabled,
                                      bool skip_cone, bool shadow, bool casters_only,
-                                     const uint32_t* link_ids, uint32_t link_count) {
+                                     const uint32_t* link_ids, uint32_t link_count,
+                                     VkDeviceSize ubo_offset) {
   if (m_meshlet_count == 0 || m_unique_meshlet_count == 0 ||
       m_cull_pipeline == VK_NULL_HANDLE || set == VK_NULL_HANDLE ||
       ubo == nullptr) {
@@ -1911,7 +1934,7 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
       uniforms.link_ids[i >> 2u][i & 3u] = link_ids[i];
     }
   }
-  ubo->upload(&uniforms, sizeof(uniforms));
+  ubo->uploadAt(ubo_offset, &uniforms, sizeof(uniforms));
 
   const VkDeviceSize inst_bytes =
       static_cast<VkDeviceSize>(sizeof(uint32_t) * m_unique_meshlet_count);
@@ -1953,8 +1976,9 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cull_pipeline);
+  const uint32_t dynamic_offset = static_cast<uint32_t>(ubo_offset);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cull_pipe_layout, 0,
-                          1, &set, 0, nullptr);
+                          1, &set, 1, &dynamic_offset);
   const uint32_t groups = (m_meshlet_count + 63u) / 64u;
   vkCmdDispatch(cmd, groups, 1, 1);
   const VkAccessFlags compact_dst_access = VK_ACCESS_SHADER_READ_BIT;
@@ -2273,7 +2297,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
       dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
                    frame_state.projection * frame_state.view,
                    frame_state.camera_position, enable_hiz, false, false, false,
-                   nullptr, 0u);
+                   nullptr, 0u, 0u);
       dispatchEmit(cmd, frame, false);
       if (copy_hud_counts) {
         copyHudCounts(cmd, frame);
@@ -2311,22 +2335,38 @@ void GpuDrivenRenderer::recordShadowCull(VkCommandBuffer cmd, uint32_t frame,
   dispatchCull(cmd, frame, m_shadow_cull_sets[frame],
                m_frames[frame].shadow_cull_ubo.get(),
                frame_state.light_view_projection, frame_state.camera_position,
-               false, true, true, false, nullptr, 0u);
+               false, true, true, false, nullptr, 0u, 0u);
   dispatchEmit(cmd, frame, true);
 }
 
-void GpuDrivenRenderer::cullShadowView(VkCommandBuffer cmd, uint32_t frame,
+void GpuDrivenRenderer::resetShadowPageCull(uint32_t frame) {
+  m_shadow_cull_cursor[frame % k_frames] = 0;
+}
+
+bool GpuDrivenRenderer::cullShadowView(VkCommandBuffer cmd, uint32_t frame,
                                        const glm::mat4& view_projection,
                                        const uint32_t* link_ids,
                                        uint32_t link_count) {
   frame %= k_frames;
-  if (m_meshlet_count == 0 || m_unique_meshlet_count == 0) {
-    return;
+  if (m_meshlet_count == 0 || m_unique_meshlet_count == 0 ||
+      m_frames[frame].shadow_cull_ubo == nullptr) {
+    return false;
   }
+  if (m_shadow_cull_cursor[frame] >= k_shadow_cull_slots) {
+    if (!m_logged_shadow_cull_overflow) {
+      LOG_WARN("[GpuDrivenRenderer] shadow cull uniform ring exhausted");
+      m_logged_shadow_cull_overflow = true;
+    }
+    return false;
+  }
+  const uint32_t slot = m_shadow_cull_cursor[frame]++;
+  const VkDeviceSize offset = static_cast<VkDeviceSize>(slot) * k_shadow_cull_stride;
   dispatchCull(cmd, frame, m_shadow_cull_sets[frame],
                m_frames[frame].shadow_cull_ubo.get(), view_projection,
-               glm::vec3(0.0f), false, true, true, true, link_ids, link_count);
+               glm::vec3(0.0f), false, true, true, true, link_ids, link_count,
+               offset);
   dispatchEmit(cmd, frame, true);
+  return true;
 }
 
 void GpuDrivenRenderer::dispatchHizRetest(VkCommandBuffer cmd, uint32_t frame,

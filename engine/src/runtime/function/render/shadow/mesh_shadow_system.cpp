@@ -31,6 +31,18 @@ namespace {
 /// se-world is ~10k instances and ~252 meshes, so one set per mesh fits.
 constexpr uint32_t k_shadow_mesh_sets = 1024u;
 constexpr uint32_t k_shadow_ubo_slots = 16384u;
+/// One range per frame in flight. Play records the next frame while the GPU
+/// is still drawing the previous frame's pages; a shared cursor starting at 0
+/// overwrites those view-projections and the in-flight depth comes out fully lit.
+uint32_t shadowUboFrameBegin(uint32_t frame) {
+  const uint32_t per_frame =
+      k_shadow_ubo_slots / VulkanSync::k_max_frames_in_flight;
+  return (frame % VulkanSync::k_max_frames_in_flight) * per_frame;
+}
+uint32_t shadowUboFrameEnd(uint32_t frame) {
+  return shadowUboFrameBegin(frame) +
+         (k_shadow_ubo_slots / VulkanSync::k_max_frames_in_flight);
+}
 /// CPU frustum stamp covers receivers; GPU mark+download was a 320KB hitch
 /// every orbit frame and is no longer required for courtyard coverage.
 constexpr bool k_vsm_gpu_page_mark = false;
@@ -1004,19 +1016,25 @@ void MeshShadowSystem::stampCameraPages() {
     }
   }
   m_stamp_virt.clear();
+  auto stamp_level = [&](const glm::vec3& world, uint32_t level) {
+    uint32_t index = 0;
+    if (!vsmWorldPageIndex(m_vsm_light_view, world, level, &index) ||
+        index >= m_flags_cpu.size() || m_flags_cpu[index] != 0u) {
+      return;
+    }
+    m_flags_cpu[index] = 1u;
+    m_stamp_virt.push_back(index);
+  };
   auto stamp_world = [&](const glm::vec3& world) {
     for (uint32_t level = k_vsm_first_level; level <= k_vsm_last_level; ++level) {
-      uint32_t index = 0;
-      if (!vsmWorldPageIndex(m_vsm_light_view, world, level, &index) ||
-          index >= m_flags_cpu.size() || m_flags_cpu[index] != 0u) {
-        continue;
-      }
-      m_flags_cpu[index] = 1u;
-      m_stamp_virt.push_back(index);
+      stamp_level(world, level);
     }
   };
   stamp_world(m_camera);
   // 7x7 around the eye in light XY (near geometry / camera-adjacent floor).
+  // Stamp only this level. stamp_world here also marked every other level at
+  // the same offsets, so a coarse step allocated hundreds of finest pages,
+  // overflowed the 512-page pool, and the dropped pages sampled fully lit.
   const glm::vec3 axis_x(m_vsm_light_view[0][0], m_vsm_light_view[1][0],
                          m_vsm_light_view[2][0]);
   const glm::vec3 axis_y(m_vsm_light_view[0][1], m_vsm_light_view[1][1],
@@ -1026,8 +1044,9 @@ void MeshShadowSystem::stampCameraPages() {
                        static_cast<float>(k_vsm_pages_per_axis);
     for (int iy = -3; iy <= 3; ++iy) {
       for (int ix = -3; ix <= 3; ++ix) {
-        stamp_world(m_camera + axis_x * (page * static_cast<float>(ix)) +
-                    axis_y * (page * static_cast<float>(iy)));
+        stamp_level(m_camera + axis_x * (page * static_cast<float>(ix)) +
+                    axis_y * (page * static_cast<float>(iy)),
+                    level);
       }
     }
   }
@@ -1038,8 +1057,9 @@ void MeshShadowSystem::stampCameraPages() {
                        static_cast<float>(k_vsm_pages_per_axis);
     for (int iy = -4; iy <= 4; ++iy) {
       for (int ix = -4; ix <= 4; ++ix) {
-        stamp_world(m_camera + axis_x * (page * static_cast<float>(ix)) +
-                    axis_y * (page * static_cast<float>(iy)));
+        stamp_level(m_camera + axis_x * (page * static_cast<float>(ix)) +
+                    axis_y * (page * static_cast<float>(iy)),
+                    k_vsm_last_level);
       }
     }
   }
@@ -1406,9 +1426,11 @@ void MeshShadowSystem::recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb,
       m_mesh_sets.empty() || m_context->cmdDrawMeshTasksEXT() == nullptr) {
     return;
   }
-  gpu_driven->cullShadowView(cmd, m_record_frame, ubo.view_projection, ubo.link_ids,
-                             ubo.link_count_pad.x);
-  if (m_ubo_cursor >= k_shadow_ubo_slots) {
+  if (!gpu_driven->cullShadowView(cmd, m_record_frame, ubo.view_projection,
+                                 ubo.link_ids, ubo.link_count_pad.x)) {
+    return;
+  }
+  if (m_ubo_cursor >= shadowUboFrameEnd(m_record_frame)) {
     if (!m_logged_ubo_overflow) {
       LOG_WARN("[MeshShadowSystem] shadow UBO slots exhausted");
       m_logged_ubo_overflow = true;
@@ -1510,10 +1532,10 @@ void MeshShadowSystem::recordVsTarget(VkCommandBuffer cmd, VkFramebuffer fb,
     ubo.model = caster.draw->model;
     ubo.light_view = glm::mat4(1.0f);
     ubo.light_projection = view_proj;
-    uint32_t slot = 0;
-    if (m_ubo_cursor < k_shadow_ubo_slots) {
-      slot = m_ubo_cursor++;
+    if (m_ubo_cursor >= shadowUboFrameEnd(m_record_frame)) {
+      continue;
     }
+    const uint32_t slot = m_ubo_cursor++;
     uploadUboSlot(slot, &ubo, sizeof(ubo));
     VkDescriptorBufferInfo ubo_info{};
     ubo_info.buffer = m_shadow_ubo->getBuffer();
@@ -1692,7 +1714,10 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
     return;
   }
   (void)frame_index;
-  m_ubo_cursor = 0;
+  m_ubo_cursor = shadowUboFrameBegin(m_record_frame);
+  if (gpu_driven != nullptr) {
+    gpu_driven->resetShadowPageCull(m_record_frame);
+  }
   const SceneInstance* scene = frame_state.lighting_scene;
   auto light_of = [&](EntityId id) -> const LightComponent* {
     return scene != nullptr ? scene->getLight(id) : nullptr;
