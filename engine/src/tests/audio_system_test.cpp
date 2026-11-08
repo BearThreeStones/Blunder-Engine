@@ -195,6 +195,9 @@ int main() {
     expect_true("intro clip", audio.findSource("BGM_Intro") != k_invalid_audio_source);
     expect_true("footstep source", audio.findSource("FootstepSound") !=
                                        k_invalid_audio_source);
+    expect_true("missing clip stays invalid, not a beep",
+                audio.loadClip("sfx/__blunder_missing__/nope.ogg") ==
+                    k_invalid_audio_clip);
   }
 
   {
@@ -235,6 +238,40 @@ int main() {
   }
 
   {
+    std::fprintf(stderr, "step missing-clip-silence\n");
+    std::fflush(stderr);
+    AudioSystem& audio = AudioSystem::instance();
+    audio.shutdown();
+    audio.initialize(false);
+    resetDogWalkAudio();
+    GameShell::instance().reset();
+    GameShell::instance().onPlayerBoot();
+    ensureDogWalkAudio(nullptr, true);
+    AudioBusVolumes volumes{};
+    audio.applyBusVolumes(volumes);
+    expect_true("missing dogwalk clips do not beep", mixPeak(audio) < 0.0005f);
+    expect_true("autoplay without files does not start voices",
+                audio.playingCount() == 0);
+
+    SceneInstance silent_scene;
+    const EntityId silent_choc = silent_scene.createEntity(
+        "Chocomel", Vec3(-33.96f, -45.76f, 0.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    silent_scene.addGroup(silent_choc, "Chocomel");
+    silent_scene.ensureWorldMatrices();
+    tickDogWalkAudio(&silent_scene, 0.05f, false, true);
+    silent_scene.setTransform(silent_choc, Vec3(-32.0f, -44.0f, 0.0f),
+                              glm::identity<Quat>(), Vec3(1.0f));
+    silent_scene.ensureWorldMatrices();
+    for (int i = 0; i < 8; ++i) {
+      tickDogWalkAudio(&silent_scene, 0.05f, false, true);
+    }
+    expect_true("missing footsteps do not retrigger",
+                dogWalkFootstepPlayingCount() == 0);
+    expect_true("missing clips stay silent while moving", mixPeak(audio) < 0.0005f);
+  }
+
+  {
     std::fprintf(stderr, "step zone-footstep\n");
     std::fflush(stderr);
     AudioSystem& audio = AudioSystem::instance();
@@ -264,6 +301,12 @@ int main() {
     tickDogWalkAudio(&scene, 0.05f, false, true);
     std::fprintf(stderr, "step tick1 done zone=%d\n", dogWalkActiveMusicZone());
     std::fflush(stderr);
+    const AudioSourceId foot = audio.findSource("FootstepSound");
+    expect_true("footstep source after tick", foot != k_invalid_audio_source);
+    if (audio.sourceClipCount(foot) == 0) {
+      audio.addSourceClip(foot, audio.makeTone("foot-tone", 180.0f, 0.4f));
+      audio.setSourceLooping(foot, true);
+    }
     scene.setTransform(choc, Vec3(-32.0f, -44.0f, 0.0f), glm::identity<Quat>(),
                        Vec3(1.0f));
     scene.ensureWorldMatrices();
