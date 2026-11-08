@@ -76,6 +76,15 @@ class GpuDrivenRenderer final {
                       uint32_t link_count);
   /// Next `cullShadowView` calls in `frame` start at ring slot 0.
   void resetShadowPageCull(uint32_t frame);
+  /// Store this page's view-projection in the shadow uniform ring. Call after
+  /// `cullShadowView` and before the depth render pass.
+  bool prepareShadowIndexedPage(VkCommandBuffer cmd, uint32_t frame,
+                                const glm::mat4& view_projection);
+  /// Indexed meshlet draw of the page prepared above. Mesh-task shadow draws
+  /// on this GPU packed casters and then wrote no real triangles, so pages
+  /// stayed cleared (blank lit gaps) or picked up a few blocks that did not
+  /// sit on the trunks.
+  void recordShadowIndexedPage(VkCommandBuffer cmd, uint32_t frame);
   /// Retest the Hi-Z late list against the current-frame pyramid and rebuild
   /// late indirect commands. Call after the early draw and Hi-Z build.
   void resolveLateOcclusion(VkCommandBuffer cmd, uint32_t frame,
@@ -121,6 +130,7 @@ class GpuDrivenRenderer final {
 
  private:
   static constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
+  static constexpr uint32_t k_shadow_page_slots = 640u;
   static constexpr uint32_t k_max_hiz_mips = 12u;
   static constexpr uint32_t k_max_mesh_batches = 512u;
 
@@ -174,6 +184,7 @@ class GpuDrivenRenderer final {
     eastl::unique_ptr<VulkanBuffer> emit_ubo;
     eastl::unique_ptr<VulkanBuffer> shadow_emit_ubo;
     eastl::unique_ptr<VulkanBuffer> mesh_task_pack_ubo;
+    eastl::unique_ptr<VulkanBuffer> shadow_mesh_task_pack_ubo;
     eastl::unique_ptr<VulkanBuffer> view_ubo;
     eastl::unique_ptr<VulkanBuffer> gbuffer_ubo;
     eastl::unique_ptr<VulkanBuffer> shadow_ubo;
@@ -232,7 +243,7 @@ class GpuDrivenRenderer final {
   void copyHudCounts(VkCommandBuffer cmd, uint32_t frame);
   void recordIndirectBatches(VkCommandBuffer cmd, uint32_t frame, bool late,
                              bool gbuffer, bool shadow, ShadowMapTarget* shadow_map,
-                             VulkanTexture* fallback);
+                             VulkanTexture* fallback, bool draw_all_unique = false);
   void recordGBufferMeshIndirect(VkCommandBuffer cmd, uint32_t frame, bool late);
   void writePbrDescriptors(uint32_t frame, ShadowMapTarget* shadow,
                            VulkanTexture* fallback, bool late);
@@ -277,11 +288,15 @@ class GpuDrivenRenderer final {
   VkDescriptorSet m_emit_sets[k_frames]{};
   VkDescriptorSet m_shadow_emit_sets[k_frames]{};
   VkDescriptorSet m_mesh_task_pack_sets[k_frames]{};
+  VkDescriptorSet m_shadow_mesh_task_pack_sets[k_frames]{};
   VkDescriptorSet m_hiz_sets[k_frames][k_max_hiz_mips]{};
   VkDescriptorSet m_retest_sets[k_frames]{};
   VkDescriptorSet m_pbr_sets[k_frames]{};
   VkDescriptorSet m_gbuffer_sets[k_frames]{};
   VkDescriptorSet m_shadow_sets[k_frames]{};
+  VkDescriptorSet m_shadow_page_sets[k_frames][k_shadow_page_slots]{};
+  uint32_t m_shadow_page_cursor[k_frames]{};
+  uint32_t m_shadow_page_bound[k_frames]{};
   VkDescriptorSet m_mesh_sets[k_frames][2][k_max_mesh_batches]{};
   VkDescriptorSet m_gbuffer_mesh_sets[k_frames][2][k_max_mesh_batches]{};
 

@@ -237,6 +237,7 @@ class DeferredRenderPath final {
                               const ForwardOpaqueDraw* opaque_draws,
                               uint32_t opaque_draw_count, uint32_t frame_index,
                               GpuDrivenRenderer* gpu_driven);
+  void barrierLightingHostWrites(VkCommandBuffer cmd, uint32_t frame_index) const;
   void writeLightingDescriptors(uint32_t frame_index, uint32_t slot_index);
   void writeFroxelDescriptors(uint32_t frame_index);
   void writeVrsDescriptors(uint32_t frame_index, uint32_t slot_index);

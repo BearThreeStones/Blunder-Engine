@@ -200,9 +200,9 @@ inline bool vsmMarkWorldPage(const glm::mat4& light_view,
   return true;
 }
 
-/// Host mirror of `sampleVsmPages` table walk. Finest mapped page, else a
-/// 4-neighbor at that level, else coarser. `k_vsm_unmarked_page` is the shader
-/// fully-lit miss.
+/// Host mirror of `sampleVsmPages`. The finest mapped clipmap that contains
+/// the receiver wins. A hole falls through to the next coarser page. Only a
+/// miss at every level is the fully-lit sentinel.
 inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
                                    const glm::vec3& world,
                                    const uint32_t* page_table) {
@@ -218,24 +218,10 @@ inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
       continue;
     }
     const uint32_t virt = vsmVirtualPageIndex(level, page_x, page_y);
-    if (page_table[virt] != k_vsm_unmarked_page) {
-      return page_table[virt];
+    if (page_table[virt] == k_vsm_unmarked_page) {
+      continue;
     }
-    const int32_t nx[4] = {1, -1, 0, 0};
-    const int32_t ny[4] = {0, 0, 1, -1};
-    for (int32_t i = 0; i < 4; ++i) {
-      const int32_t x = static_cast<int32_t>(page_x) + nx[i];
-      const int32_t y = static_cast<int32_t>(page_y) + ny[i];
-      if (x < 0 || y < 0 || x >= static_cast<int32_t>(k_vsm_pages_per_axis) ||
-          y >= static_cast<int32_t>(k_vsm_pages_per_axis)) {
-        continue;
-      }
-      const uint32_t neighbor = vsmVirtualPageIndex(
-          level, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-      if (page_table[neighbor] != k_vsm_unmarked_page) {
-        return page_table[neighbor];
-      }
-    }
+    return page_table[virt];
   }
   return k_vsm_unmarked_page;
 }
@@ -397,9 +383,13 @@ inline glm::mat4 vsmPageViewProjection(const glm::mat4& light_view,
   const float right = left + page_size;
   const float bottom = -radius + static_cast<float>(page_y) * page_size;
   const float top = bottom + page_size;
-  glm::mat4 proj = glm::orthoZO(left, right, bottom, top, k_vsm_near_plane,
+  // Vulkan's NDC y=-1 is the top of the attachment. Swap the ortho Y range so
+  // light-space bottom is the bottom of the page. Negating only proj[1][1]
+  // mirrors an off-center page through Y=0 and clips it, which drew blank
+  // pages and shadow blobs that did not sit on the trunks. The sampler flips
+  // page UV.y to match this.
+  glm::mat4 proj = glm::orthoZO(left, right, top, bottom, k_vsm_near_plane,
                                 k_vsm_far_plane);
-  proj[1][1] *= -1.0f;
   return proj * light_view;
 }
 

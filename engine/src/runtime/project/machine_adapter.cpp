@@ -1179,7 +1179,9 @@ void dispatchMachineAdapter(const EditorSessionLaunch& launch,
       PlaySessionRequest req;
       req.project_root = host.project_root;
       req.scene = launch.scene.c_str();
-      req.headless = true;
+      // A windowed editor must spawn the real Play window (scene follow
+      // camera). Headless hosts keep the AABB capture.
+      req.headless = g_runtime_global_context.isHeadless();
       if (!play.play(req)) {
         out.issues = play.lastIssues();
         fail(out, play.lastRequestFailure().empty()

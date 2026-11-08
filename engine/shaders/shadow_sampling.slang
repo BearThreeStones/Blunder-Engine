@@ -81,30 +81,9 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
         {
             slot = pageTable[virt];
         }
-        if (slot == 0xFFFFFFFFu)
-        {
-            int2 n[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
-            for (int i = 0; i < 4; ++i)
-            {
-                int x = int(pageX) + n[i].x;
-                int y = int(pageY) + n[i].y;
-                if (x < 0 || y < 0 || x >= int(pagesPerAxis) || y >= int(pagesPerAxis))
-                {
-                    continue;
-                }
-                uint neighbor = levelBase + uint(y) * pagesPerAxis + uint(x);
-                if (neighbor >= 81920u)
-                {
-                    continue;
-                }
-                uint mapped = pageTable[neighbor];
-                if (mapped != 0xFFFFFFFFu)
-                {
-                    slot = mapped;
-                    break;
-                }
-            }
-        }
+        // This level contains the receiver but has no physical page. A coarser
+        // mapped page still has the right rectangle; only a miss at every
+        // level stays fully lit.
         if (slot == 0xFFFFFFFFu)
         {
             continue;

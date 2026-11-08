@@ -40,6 +40,7 @@ namespace {
 /// dispatch reading the last page's frustum. Pages then clear to far and flash
 /// fully lit. 512 VSM pages + 8 point cubes + 8 spots.
 constexpr uint32_t k_shadow_cull_slots = 640u;
+constexpr VkDeviceSize k_shadow_page_ubo_stride = 256u;
 constexpr VkDeviceSize k_shadow_cull_stride = 512u;
 static_assert(sizeof(GpuDrivenCullUniforms) <= k_shadow_cull_stride,
               "shadow cull slot must hold GpuDrivenCullUniforms");
@@ -64,6 +65,8 @@ struct GpuDrivenShadowUniformData {
   glm::mat4 light_view{1.0f};
   glm::mat4 light_projection{1.0f};
 };
+static_assert(sizeof(GpuDrivenShadowUniformData) <= k_shadow_page_ubo_stride,
+              "shadow page uniform must fit one ring slot");
 
 struct HizUniformData {
   uint32_t src_width{1};
@@ -75,6 +78,96 @@ struct HizUniformData {
   uint32_t pad1{0};
   uint32_t pad2{0};
 };
+
+bool texturePathIsFoliage(const eastl::string& path) {
+  return path.find("birch") != eastl::string::npos ||
+         path.find("Birch") != eastl::string::npos ||
+         path.find("pine") != eastl::string::npos ||
+         path.find("Pine") != eastl::string::npos ||
+         path.find("bush") != eastl::string::npos ||
+         path.find("Bush") != eastl::string::npos ||
+         path.find("tree") != eastl::string::npos ||
+         path.find("Tree") != eastl::string::npos;
+}
+
+void logCpuFrustumCensus(const ForwardFrameState& frame_state,
+                         const eastl::vector<GpuDrivenDraw>& draws,
+                         const eastl::vector<GpuDrivenInstanceGpu>& instances,
+                         const eastl::vector<GpuDrivenMeshletGpu>& meshlets) {
+  static uint32_t s_logged = 0;
+  if (s_logged >= 3u || draws.empty() || instances.empty()) {
+    return;
+  }
+  ++s_logged;
+  glm::vec4 planes[6]{};
+  extractFrustumPlanes(frame_state.projection * frame_state.view, planes);
+  uint32_t tree_inst = 0;
+  uint32_t tree_pass = 0;
+  uint32_t tree_fail = 0;
+  uint32_t other_pass = 0;
+  uint32_t other_fail = 0;
+  glm::vec3 sample(0.0f);
+  float sample_scale = 0.0f;
+  uint32_t sample_indices = 0;
+  bool have_sample = false;
+  const uint32_t n = eastl::min(static_cast<uint32_t>(draws.size()),
+                                static_cast<uint32_t>(instances.size()));
+  for (uint32_t i = 0; i < n; ++i) {
+    bool foliage = false;
+    if (draws[i].material != nullptr) {
+      const eastl::shared_ptr<Texture2DAsset>& albedo =
+          draws[i].material->getBaseColorTextureAsset();
+      if (albedo != nullptr) {
+        foliage = texturePathIsFoliage(albedo->getVirtualPath());
+      }
+    }
+    if (foliage) {
+      ++tree_inst;
+    }
+    const glm::mat4& world = instances[i].world;
+    const float max_scale = glm::max(
+        glm::max(glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1]))),
+        glm::length(glm::vec3(world[2])));
+    if (foliage && !have_sample) {
+      sample = glm::vec3(world[3]);
+      sample_scale = max_scale;
+      have_sample = true;
+    }
+    const uint32_t begin = instances[i].meshlet_offset;
+    const uint32_t count = instances[i].meshlet_count;
+    for (uint32_t m = 0; m < count; ++m) {
+      if (begin + m >= meshlets.size()) {
+        break;
+      }
+      const GpuDrivenMeshletGpu& meshlet = meshlets[begin + m];
+      if (foliage && sample_indices == 0u) {
+        sample_indices = meshlet.index_count;
+      }
+      const glm::vec3 center =
+          glm::vec3(world * glm::vec4(glm::vec3(meshlet.sphere), 1.0f));
+      const float radius = meshlet.sphere.w * glm::max(max_scale, 1.0e-6f);
+      const bool pass = sphereInsideFrustum(center, radius, planes);
+      if (foliage) {
+        if (pass) {
+          ++tree_pass;
+        } else {
+          ++tree_fail;
+        }
+      } else if (pass) {
+        ++other_pass;
+      } else {
+        ++other_fail;
+      }
+    }
+  }
+  LOG_INFO(
+      "[GpuDrivenRenderer] cpu frustum tree_inst={} tree_pass={} tree_fail={} "
+      "other_pass={} other_fail={} sample=({:.2f},{:.2f},{:.2f}) scale={:.3f} "
+      "indices={} cam=({:.2f},{:.2f},{:.2f})",
+      tree_inst, tree_pass, tree_fail, other_pass, other_fail, sample.x, sample.y,
+      sample.z, sample_scale, sample_indices, frame_state.camera_position.x,
+      frame_state.camera_position.y, frame_state.camera_position.z);
+}
 
 VkPipeline createVkComputePipeline(VkDevice device, VkPipelineLayout layout,
                                    VkShaderModule module, const char* entry) {
@@ -416,12 +509,15 @@ void GpuDrivenRenderer::createBuffers() {
                                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.mesh_task_pack_ubo = make_host_buf(
         sizeof(GpuDrivenMeshTaskPackUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    frame.shadow_mesh_task_pack_ubo = make_host_buf(
+        sizeof(GpuDrivenMeshTaskPackUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.view_ubo = make_host_buf(sizeof(ForwardMeshUniformData),
                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.gbuffer_ubo = make_host_buf(sizeof(GpuDrivenGBufferUniformData),
                                       VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    frame.shadow_ubo = make_host_buf(sizeof(GpuDrivenShadowUniformData),
-                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    frame.shadow_ubo = make_host_buf(
+        k_shadow_page_ubo_stride * GpuDrivenRenderer::k_shadow_page_slots,
+        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     for (uint32_t mip = 0; mip < k_max_hiz_mips; ++mip) {
       frame.hiz_ubos[mip] =
           make_host_buf(sizeof(HizUniformData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -476,6 +572,7 @@ void GpuDrivenRenderer::destroyBuffers() {
     drop(frame.emit_ubo);
     drop(frame.shadow_emit_ubo);
     drop(frame.mesh_task_pack_ubo);
+    drop(frame.shadow_mesh_task_pack_ubo);
     drop(frame.view_ubo);
     drop(frame.gbuffer_ubo);
     drop(frame.shadow_ubo);
@@ -566,10 +663,15 @@ void GpuDrivenRenderer::createPipelines(VkRenderPass offscreen_pass,
     VulkanPipelineCreateInfo shadow{};
     shadow.shader_path = "engine/shaders/shadow_gpu_driven.slang";
     shadow.enable_vertex_input = true;
-    shadow.cull_mode = VK_CULL_MODE_BACK_BIT;
+    shadow.cull_mode = VK_CULL_MODE_NONE;
     shadow.enable_depth_test = true;
     shadow.enable_depth_write = true;
-    shadow.depth_compare_op = VK_COMPARE_OP_LESS;
+    shadow.depth_compare_op = VK_COMPARE_OP_LESS_OR_EQUAL;
+    shadow.enable_depth_bias = true;
+    shadow.depth_bias_constant_factor = 1.25f;
+    shadow.depth_bias_slope_factor = 1.75f;
+    // A clamped near-plane triangle becomes a solid depth-0 block. Clip it.
+    shadow.enable_depth_clamp = false;
     shadow.depth_only_subpass = true;
     fillGpuDrivenShadowExpectedBindings(
         shadow.expected_descriptor_bindings, shadow.expected_descriptor_sets,
@@ -976,10 +1078,11 @@ void GpuDrivenRenderer::createDescriptors() {
   VkDescriptorPoolSize sizes[6]{};
   sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   sizes[0].descriptorCount =
-      64u + hiz_set_count + k_frames * 10u + gbuffer_mesh_set_count;
+      64u + hiz_set_count + k_frames * 12u + gbuffer_mesh_set_count +
+      k_frames * k_shadow_page_slots;
   sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   sizes[1].descriptorCount = 128u + mesh_set_count * 10u +
-                              gbuffer_mesh_set_count * 8u + k_frames * 112u;
+                              gbuffer_mesh_set_count * 8u + k_frames * 128u;
   sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   sizes[2].descriptorCount =
       64u + hiz_set_count + mesh_set_count * 3u + k_frames * 16u;
@@ -996,7 +1099,7 @@ void GpuDrivenRenderer::createDescriptors() {
   pool_info.pPoolSizes = sizes;
   pool_info.maxSets =
       32u + mesh_set_count + gbuffer_mesh_set_count + hiz_set_count +
-      k_frames * 12u;
+      k_frames * 16u + k_frames * k_shadow_page_slots;
   if (vkCreateDescriptorPool(device, &pool_info, nullptr, &m_descriptor_pool) !=
       VK_SUCCESS) {
     LOG_FATAL("[GpuDrivenRenderer] vkCreateDescriptorPool failed");
@@ -1018,6 +1121,7 @@ void GpuDrivenRenderer::createDescriptors() {
   alloc(m_emit_layout, k_frames, m_emit_sets);
   alloc(m_emit_layout, k_frames, m_shadow_emit_sets);
   alloc(m_mesh_task_pack_layout, k_frames, m_mesh_task_pack_sets);
+  alloc(m_mesh_task_pack_layout, k_frames, m_shadow_mesh_task_pack_sets);
   if (m_retest_layout != VK_NULL_HANDLE) {
     alloc(m_retest_layout, k_frames, m_retest_sets);
   }
@@ -1030,6 +1134,10 @@ void GpuDrivenRenderer::createDescriptors() {
   }
   if (m_shadow_pipeline) {
     alloc(m_shadow_pipeline->getDescriptorSetLayout(), k_frames, m_shadow_sets);
+    for (uint32_t frame = 0; frame < k_frames; ++frame) {
+      alloc(m_shadow_pipeline->getDescriptorSetLayout(), k_shadow_page_slots,
+            m_shadow_page_sets[frame]);
+    }
   }
   if (m_mesh_shaders_enabled && m_mesh_layout != VK_NULL_HANDLE) {
     for (uint32_t f = 0; f < k_frames; ++f) {
@@ -1512,8 +1620,11 @@ bool GpuDrivenRenderer::meshTaskSurvivingDispatchEnabled() const {
 
 void GpuDrivenRenderer::updateMeshTaskPackDescriptors(uint32_t frame, bool shadow) {
   FrameBuffers& buffers = m_frames[frame];
-  VkDescriptorSet set = m_mesh_task_pack_sets[frame];
-  if (set == VK_NULL_HANDLE || buffers.mesh_task_pack_ubo == nullptr) {
+  VkDescriptorSet set = shadow ? m_shadow_mesh_task_pack_sets[frame]
+                               : m_mesh_task_pack_sets[frame];
+  VulkanBuffer* pack_ubo = shadow ? buffers.shadow_mesh_task_pack_ubo.get()
+                                  : buffers.mesh_task_pack_ubo.get();
+  if (set == VK_NULL_HANDLE || pack_ubo == nullptr) {
     return;
   }
   auto ssbo = [](VulkanBuffer* buf) {
@@ -1523,7 +1634,7 @@ void GpuDrivenRenderer::updateMeshTaskPackDescriptors(uint32_t frame, bool shado
     return info;
   };
   VkDescriptorBufferInfo ubo_info{};
-  ubo_info.buffer = buffers.mesh_task_pack_ubo->getBuffer();
+  ubo_info.buffer = pack_ubo->getBuffer();
   ubo_info.range = sizeof(GpuDrivenMeshTaskPackUniforms);
   VkDescriptorBufferInfo early_counts =
       ssbo(shadow ? buffers.shadow_counts.get() : buffers.early_counts.get());
@@ -1652,8 +1763,8 @@ void GpuDrivenRenderer::dispatchShadowMeshTaskPack(VkCommandBuffer cmd,
     return;
   }
   FrameBuffers& buffers = m_frames[frame];
-  VkDescriptorSet set = m_mesh_task_pack_sets[frame];
-  VulkanBuffer* ubo = buffers.mesh_task_pack_ubo.get();
+  VkDescriptorSet set = m_shadow_mesh_task_pack_sets[frame];
+  VulkanBuffer* ubo = buffers.shadow_mesh_task_pack_ubo.get();
   if (set == VK_NULL_HANDLE || ubo == nullptr ||
       buffers.shadow_mesh_task_cmds == nullptr ||
       buffers.shadow_counts == nullptr) {
@@ -1716,6 +1827,18 @@ void GpuDrivenRenderer::recordMeshTasksForBatch(VkCommandBuffer cmd, uint32_t fr
                                                  bool late, uint32_t batch_i,
                                                  uint32_t meshlet_count,
                                                  bool shadow_view) {
+  // Color draws one task per unique meshlet. Emit stores that meshlet's
+  // command at commands[uniqueLocal]; instanceCount is 0 when it was culled,
+  // so the extra tasks no-op. IndirectCount used a single groupCount that the
+  // shadow pack could retarget before submit, which dropped the forest to
+  // meshlet 0 (or to nothing) whenever a VSM page redrew.
+  if (!shadow_view && meshlet_count > 0u &&
+      m_context->cmdDrawMeshTasksEXT() != nullptr) {
+    (void)late;
+    (void)batch_i;
+    m_context->cmdDrawMeshTasksEXT()(cmd, meshlet_count, 1, 1);
+    return;
+  }
   if (meshTaskSurvivingDispatchEnabled()) {
     FrameBuffers& buffers = m_frames[frame];
     if (shadow_view && (buffers.shadow_mesh_task_cmds == nullptr ||
@@ -1796,6 +1919,12 @@ void GpuDrivenRenderer::harvestHudCounts(uint32_t frame) {
   }
   m_surviving_early = sumCompactCountBuffer(early, n);
   m_surviving_late = sumCompactCountBuffer(late, n);
+  static uint32_t s_logged_survivors = 0;
+  if (s_logged_survivors < 6u) {
+    ++s_logged_survivors;
+    LOG_INFO("[GpuDrivenRenderer] mesh survivors early={} late={} batches={}",
+             m_surviving_early, m_surviving_late, n);
+  }
 }
 
 void GpuDrivenRenderer::updateEmitDescriptors(uint32_t frame, bool shadow) {
@@ -2041,7 +2170,10 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
 
   GpuDrivenEmitUniforms uniforms{};
   uniforms.unique_count = m_unique_meshlet_count;
-  uniforms.compact_commands = compactIndirectEnabled() ? 1u : 0u;
+  // Camera commands stay at uniqueLocal so DrawMeshTasks(meshlet_count) can
+  // read them. Shadow keeps the compact prefix for its indirect group count.
+  uniforms.compact_commands =
+      shadow && compactIndirectEnabled() ? 1u : 0u;
   ubo->upload(&uniforms, sizeof(uniforms));
 
   const uint32_t batch_count =
@@ -2294,6 +2426,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                          m_cull_pipeline != VK_NULL_HANDLE &&
                          m_emit_pipeline != VK_NULL_HANDLE;
     if (can_cull) {
+      logCpuFrustumCensus(frame_state, m_packed_draws, m_instance_cpu, m_meshlet_cpu);
       dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
                    frame_state.projection * frame_state.view,
                    frame_state.camera_position, enable_hiz, false, false, false,
@@ -2340,7 +2473,122 @@ void GpuDrivenRenderer::recordShadowCull(VkCommandBuffer cmd, uint32_t frame,
 }
 
 void GpuDrivenRenderer::resetShadowPageCull(uint32_t frame) {
-  m_shadow_cull_cursor[frame % k_frames] = 0;
+  frame %= k_frames;
+  m_shadow_cull_cursor[frame] = 0;
+  m_shadow_page_cursor[frame] = 0;
+  m_shadow_page_bound[frame] = 0;
+}
+
+bool GpuDrivenRenderer::prepareShadowIndexedPage(
+    VkCommandBuffer cmd, uint32_t frame, const glm::mat4& view_projection) {
+  frame %= k_frames;
+  FrameBuffers& buffers = m_frames[frame];
+  if (m_shadow_pipeline == nullptr || buffers.shadow_ubo == nullptr ||
+      buffers.instances == nullptr || buffers.shadow_compact_ids == nullptr ||
+      m_shadow_page_sets[frame][0] == VK_NULL_HANDLE) {
+    return false;
+  }
+  if (m_shadow_page_cursor[frame] >= k_shadow_page_slots) {
+    if (!m_logged_shadow_cull_overflow) {
+      LOG_WARN("[GpuDrivenRenderer] shadow page uniform ring exhausted");
+      m_logged_shadow_cull_overflow = true;
+    }
+    return false;
+  }
+  const uint32_t slot = m_shadow_page_cursor[frame]++;
+  GpuDrivenShadowUniformData ubo{};
+  ubo.light_view = glm::mat4(1.0f);
+  ubo.light_projection = view_projection;
+  buffers.shadow_ubo->uploadAt(
+      static_cast<VkDeviceSize>(slot) * k_shadow_page_ubo_stride, &ubo,
+      sizeof(ubo));
+  VkDescriptorBufferInfo ubo_info{};
+  ubo_info.buffer = buffers.shadow_ubo->getBuffer();
+  ubo_info.offset = static_cast<VkDeviceSize>(slot) * k_shadow_page_ubo_stride;
+  ubo_info.range = sizeof(ubo);
+  VkDescriptorBufferInfo instances{};
+  instances.buffer = buffers.instances->getBuffer();
+  instances.range = VK_WHOLE_SIZE;
+  VkDescriptorBufferInfo compact{};
+  compact.buffer = buffers.shadow_compact_ids->getBuffer();
+  compact.range = VK_WHOLE_SIZE;
+  VkWriteDescriptorSet writes[3]{};
+  for (uint32_t i = 0; i < 3; ++i) {
+    writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[i].dstSet = m_shadow_page_sets[frame][slot];
+    writes[i].descriptorCount = 1;
+  }
+  writes[0].dstBinding = 0;
+  writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  writes[0].pBufferInfo = &ubo_info;
+  writes[1].dstBinding = 1;
+  writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+  writes[1].pBufferInfo = &instances;
+  writes[2].dstBinding = 2;
+  writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+  writes[2].pBufferInfo = &compact;
+  vkUpdateDescriptorSets(m_context->getDevice(), 3, writes, 0, nullptr);
+  cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
+                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                   VK_PIPELINE_STAGE_HOST_BIT,
+                   VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
+  m_shadow_page_bound[frame] = slot;
+  return true;
+}
+
+void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
+                                                uint32_t frame) {
+  frame %= k_frames;
+  if (m_shadow_pipeline == nullptr || m_batches.empty() ||
+      m_shadow_page_cursor[frame] == 0) {
+    return;
+  }
+  const uint32_t slot = m_shadow_page_bound[frame];
+  VkDescriptorSet set = m_shadow_page_sets[frame][slot];
+  if (set == VK_NULL_HANDLE) {
+    return;
+  }
+  FrameBuffers& buffers = m_frames[frame];
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    m_shadow_pipeline->getGraphicsPipeline());
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          m_shadow_pipeline->getPipelineLayout(), 0, 1, &set, 0,
+                          nullptr);
+  VkBuffer cmd_buffer = buffers.shadow_cmds->getBuffer();
+  const uint32_t stride = sizeof(DrawIndexedIndirectCommand);
+  const bool multi_draw = m_context->multiDrawIndirectEnabled();
+  uint32_t batch_i = 0;
+  for (const MeshBatch& batch : m_batches) {
+    if (batch_i >= k_max_mesh_batches) {
+      break;
+    }
+    if (batch.mesh == nullptr || batch.meshlet_count == 0 ||
+        batch.mesh->getMeshletIndexBuffer() == nullptr ||
+        batch.mesh->getVertexBuffer() == nullptr) {
+      ++batch_i;
+      continue;
+    }
+    VkBuffer vb = batch.mesh->getVertexBuffer()->getBuffer();
+    VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &vb, &offset);
+    vkCmdBindIndexBuffer(cmd, batch.mesh->getMeshletIndexBuffer()->getBuffer(),
+                         0, VK_INDEX_TYPE_UINT32);
+    const VkDeviceSize indirect_offset =
+        static_cast<VkDeviceSize>(batch.meshlet_first) * stride;
+    // Culled meshlets are absent from the compact prefix. The tail of the
+    // batch was filled with zeros, so drawing every slot no-ops the rest.
+    if (multi_draw) {
+      vkCmdDrawIndexedIndirect(cmd, cmd_buffer, indirect_offset,
+                               batch.meshlet_count, stride);
+    } else {
+      for (uint32_t i = 0; i < batch.meshlet_count; ++i) {
+        vkCmdDrawIndexedIndirect(cmd, cmd_buffer,
+                                 indirect_offset + static_cast<VkDeviceSize>(i) * stride,
+                                 1, stride);
+      }
+    }
+    ++batch_i;
+  }
 }
 
 bool GpuDrivenRenderer::cullShadowView(VkCommandBuffer cmd, uint32_t frame,
@@ -2640,7 +2888,7 @@ void GpuDrivenRenderer::writeShadowDescriptors(uint32_t frame) {
 
 void GpuDrivenRenderer::recordIndirectBatches(
     VkCommandBuffer cmd, uint32_t frame, bool late, bool gbuffer, bool shadow,
-    ShadowMapTarget* shadow_map, VulkanTexture* fallback) {
+    ShadowMapTarget* shadow_map, VulkanTexture* fallback, bool draw_all_unique) {
   if (m_packed_draws.empty() || m_meshlet_count == 0 || m_batches.empty()) {
     return;
   }
@@ -2704,7 +2952,10 @@ void GpuDrivenRenderer::recordIndirectBatches(
     const VkDeviceSize indirect_offset =
         static_cast<VkDeviceSize>(batch.meshlet_first) * stride;
     const uint32_t max_draws = eastl::min(batch.meshlet_count, max_indirect);
-    if (draw_count != nullptr) {
+    // Color G-buffer draws every unique slot. Culled meshlets keep
+    // instanceCount 0, so they no-op. IndirectCount would only replay the
+    // compact prefix, and the mesh-task path was rasterizing none of it.
+    if (!draw_all_unique && draw_count != nullptr) {
       draw_count(cmd, cmd_buffer, indirect_offset, count_buffer,
                  static_cast<VkDeviceSize>(batch_i) * sizeof(uint32_t), max_draws,
                  stride);
@@ -2841,13 +3092,14 @@ void GpuDrivenRenderer::recordGBufferIndirect(VkCommandBuffer cmd, uint32_t fram
                                               const ForwardFrameState&, bool late,
                                               VulkanTexture* fallback) {
   frame %= k_frames;
-  (void)fallback;
-  if (m_mesh_shaders_enabled && m_gbuffer_mesh_pipeline != VK_NULL_HANDLE &&
-      m_context->cmdDrawMeshTasksEXT() != nullptr) {
-    recordGBufferMeshIndirect(cmd, frame, late);
-    return;
-  }
-  recordIndirectBatches(cmd, frame, late, true, false, nullptr, fallback);
+  // Mesh-task G-buffer draws on this GPU packed the forest (10k instances)
+  // and then wrote no fragments: the amplification shader's payload never
+  // became mesh-shader work, so Play stayed sky, dog, and kid. Indexed draws
+  // consume the same per-meshlet commands. Every unique slot is submitted;
+  // instanceCount 0 is a no-op, so a later shadow pack cannot retarget one
+  // shared group count and blank the picture.
+  recordIndirectBatches(cmd, frame, late, true, false, nullptr, fallback,
+                        /*draw_all_unique=*/true);
 }
 
 void GpuDrivenRenderer::recordGBufferMeshIndirect(VkCommandBuffer cmd,

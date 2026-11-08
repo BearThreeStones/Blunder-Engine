@@ -102,6 +102,7 @@ TextureCubeArray<float> pointCubes;
 [[vk::binding(15, 0)]]
 Texture2DArray<float> spotMaps;
 
+// shadow_sampling.slang: a hole in a fine clipmap level uses the coarser page.
 #include "shadow_sampling.slang"
 
 struct VertexOutput

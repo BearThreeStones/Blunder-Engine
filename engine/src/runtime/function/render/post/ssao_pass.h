@@ -62,7 +62,12 @@ class SsaOPass final {
   VkRenderPass m_ao_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_composite_render_pass{VK_NULL_HANDLE};
   VkFramebuffer m_ao_framebuffer{VK_NULL_HANDLE};
-  VkFramebuffer m_composite_framebuffer{VK_NULL_HANDLE};
+  // One composite target per offscreen slot. A single framebuffer stayed bound
+  // to whichever color image was active on the first Play frame, so the other
+  // slot kept the pre-SSAO picture and the view flashed.
+  static constexpr uint32_t k_composite_slots = 2;
+  VkFramebuffer m_composite_framebuffer[k_composite_slots]{};
+  VkImageView m_composite_color_view[k_composite_slots]{};
 
   VkImage m_ao_image{VK_NULL_HANDLE};
   VmaAllocation m_ao_allocation{VK_NULL_HANDLE};
