@@ -2131,7 +2131,13 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
   }
   uint64_t identity = m_identity_fingerprint;
   uint64_t transforms = m_transform_fingerprint;
-  if (!can_skip && (!frame_state.scene_static || identity == 0)) {
+  // `scene_static` means the camera moved but the packed mesh *set* did not.
+  // That is already `can_skip` (same draw generation + count). Streaming
+  // se-world grows the GPU-driven list after the first sparse pack while
+  // viewport_render_generation stays still, so scene_static stays true.
+  // Skipping the identity hash then keeps the empty pack and the forest
+  // never draws (only skinned characters + overlay gizmos).
+  if (!can_skip) {
     {
       PhysicsFrameTimer hash_id_timer(&PhysicsFrameTrace::record_hash_identity_ms);
       identity = hashDrawIdentity(pack_draws, pack_count);

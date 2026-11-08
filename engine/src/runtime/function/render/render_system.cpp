@@ -1681,6 +1681,15 @@ bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance,
       loader->markGpuFailed(key);
     }
   }
+  if (uploaded > 0u) {
+    // Editor idle-skip keys off viewport_render_generation, not the
+    // GPU-driven draw generation bumped while packing. Without a redraw
+    // the first sparse record (dog/kid only) stays on screen.
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->invalidatePackedIdentity();
+    }
+    requestViewportRedraw();
+  }
   return uploaded > 0u;
 }
 
