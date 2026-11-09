@@ -9,7 +9,8 @@ namespace Blunder {
 
 size_t buildClusteredPointSpotList(const SceneInstance& scene,
                                    EvaluatedLight* out_lights,
-                                   size_t out_capacity) {
+                                   size_t out_capacity,
+                                   const Vec3* camera_position) {
   if (out_lights == nullptr || out_capacity == 0) {
     return 0;
   }
@@ -34,15 +35,25 @@ size_t buildClusteredPointSpotList(const SceneInstance& scene,
   eastl::sort(candidates.begin(), candidates.end(),
               [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
 
-  const size_t count =
-      candidates.size() < out_capacity ? candidates.size() : out_capacity;
   const float world_per_metre = sceneWorldUnitsPerMetre(scene);
-  for (size_t i = 0; i < count; ++i) {
-    fillEvaluatedLight(candidates[i].id, *candidates[i].light,
-                       scene.getWorldMatrix(candidates[i].id), out_lights[i]);
-    scaleEvaluatedLightToWorldUnits(out_lights[i], world_per_metre);
+  size_t kept = 0;
+  for (const Candidate& candidate : candidates) {
+    if (kept >= out_capacity) {
+      break;
+    }
+    EvaluatedLight evaluated{};
+    fillEvaluatedLight(candidate.id, *candidate.light,
+                       scene.getWorldMatrix(candidate.id), evaluated);
+    scaleEvaluatedLightToWorldUnits(evaluated, world_per_metre);
+    if (camera_position != nullptr &&
+        !punctualLightReachesCamera(evaluated.world_position, evaluated.range,
+                                    *camera_position)) {
+      continue;
+    }
+    out_lights[kept] = evaluated;
+    ++kept;
   }
-  return count;
+  return kept;
 }
 
 }  // namespace Blunder

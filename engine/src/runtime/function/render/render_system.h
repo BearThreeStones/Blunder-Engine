@@ -320,6 +320,8 @@ class RenderSystem final {
   bool m_last_rendered_froxel_heatmap{false};
   bool m_last_rendered_vrs_rate_mask{false};
   bool m_force_viewport_render{true};
+  bool m_pose_dirty{false};
+  uint64_t m_recorded_light_fingerprint{0};
   SceneInstance* m_last_rendered_scene_instance{nullptr};
   bool m_defer_viewport_for_texture_residency{false};
   bool m_mesh_draw_textures_dirty{false};

@@ -126,6 +126,11 @@ class GizmoLineCommandStream final {
   }
 
   const eastl::vector<GizmoLineCommand>& commands() const { return m_commands; }
+  void append(const eastl::vector<GizmoLineCommand>& extra) {
+    if (!extra.empty()) {
+      m_commands.insert(m_commands.end(), extra.begin(), extra.end());
+    }
+  }
   uint32_t size() const { return static_cast<uint32_t>(m_commands.size()); }
   uint64_t hash() const {
     return hashGizmoLineCommands(m_commands.data(), size());

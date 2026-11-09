@@ -1,5 +1,7 @@
 #include "runtime/function/debug/gpu_timestamp_queries.h"
 
+#include <cstdlib>
+
 #include "runtime/core/base/macro.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
 
@@ -204,6 +206,17 @@ void GpuTimestampQueries::harvestSlot(uint32_t slot, FrameTimingSlot& dest) {
     }
   }
   dest.gpu_ms = total_ms;
+  static int s_gpu_log = -1;
+  if (s_gpu_log < 0) {
+    const char* env = std::getenv("BLUNDER_DEBUG_INPUT_PRESENT");
+    s_gpu_log = (env != nullptr && env[0] == '1') ? 0 : 1000000;
+  }
+  if (s_gpu_log < 6 && dest.pass_count > 0) {
+    ++s_gpu_log;
+    for (uint32_t i = 0; i < dest.pass_count; ++i) {
+      LOG_INFO("[GpuPass] {} {:.2f}", dest.passes[i].name, dest.passes[i].gpu_ms);
+    }
+  }
 }
 
 }  // namespace Blunder

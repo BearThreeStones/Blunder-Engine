@@ -282,8 +282,6 @@ void WindowSystem::bringToForeground() {
         (placement.showCmd == SW_SHOWMINIMIZED ||
          placement.showCmd == SW_MINIMIZE)) {
       ShowWindow(hwnd, SW_RESTORE);
-    } else {
-      ShowWindow(hwnd, SW_SHOWNORMAL);
     }
 
     RECT window_rect{};

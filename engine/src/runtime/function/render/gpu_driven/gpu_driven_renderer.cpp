@@ -2338,7 +2338,8 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                          k_invalid_entity_id);
   if (frame_state.live_scene_lighting && frame_state.lighting_scene != nullptr) {
     scene_light_count = static_cast<uint32_t>(buildDeferredLightList(
-        *frame_state.lighting_scene, scene_lights, k_max_forward_scene_lights));
+        *frame_state.lighting_scene, scene_lights, k_max_forward_scene_lights,
+        &frame_state.camera_position));
     view_ubo.light_count =
         glm::vec4(static_cast<float>(scene_light_count), 0.0f, 0.0f, 0.0f);
     for (uint32_t i = 0; i < scene_light_count; ++i) {
