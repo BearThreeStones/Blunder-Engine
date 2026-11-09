@@ -1620,6 +1620,26 @@ void DockManager::injectMissingDefaultPanels() {
     }
   }
 
+  if (!findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::slint_preview),
+                               DockPanelKind::slint_preview);
+    if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+      if (const auto home = browser->ownerContainer()) {
+        const int previous = home->activeIndex();
+        dockWidget(home->id(), DockSlot::center, widget);
+        if (previous >= 0) {
+          home->setActiveIndex(previous);
+        }
+      } else {
+        dockToRoot(widget, DockSlot::bottom);
+      }
+    } else if (const auto home = viewport_container()) {
+      dockWidget(home->id(), DockSlot::bottom, widget);
+    } else {
+      dockToRoot(widget, DockSlot::bottom);
+    }
+  }
+
   if (!findWidgetByPanelKind(DockPanelKind::animation)) {
     dockToRoot(createWidget(defaultDockPanelTitle(DockPanelKind::animation),
                             DockPanelKind::animation),

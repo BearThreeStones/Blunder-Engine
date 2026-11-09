@@ -747,6 +747,9 @@ SlintSystem::SlintPlatform::SlintPlatform(
 
 std::unique_ptr<slint::platform::WindowAdapter>
 SlintSystem::SlintPlatform::create_window_adapter() {
+  if (m_offscreen_pending != nullptr && *m_offscreen_pending) {
+    return std::move(*m_offscreen_pending);
+  }
   if (m_pending_child_window != nullptr) {
     SDL_Window* child = m_pending_child_window;
     m_pending_child_window = nullptr;
@@ -1749,6 +1752,10 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
           host.enqueue(UiEvent::simple(UiEventKind::alignCameraToView));
         }));
     component->on_profiler_dock_toggled([this]() { toggleProfilerDock(); });
+    component->on_slint_preview_file_selected([this](int index) {
+      m_slint_preview.selectFile(index);
+    });
+    component->on_slint_preview_focus_requested([this]() { focusSlintPreviewDock(); });
     component->on_profiler_frame_clicked([this](int index) {
       m_profiler_selected_index = index;
       syncFrameTimingUi();
@@ -9453,6 +9460,108 @@ void SlintSystem::noteDockLayoutSettled() {
   persistEditorSessionDockLayout(m_dock_manager);
 }
 
+void SlintSystem::armOffscreenWindowAdapter(
+    std::unique_ptr<slint::platform::WindowAdapter>& pending) {
+  if (g_slint_platform_instance != nullptr) {
+    g_slint_platform_instance->armOffscreen(&pending);
+  }
+}
+
+void SlintSystem::clearOffscreenWindowAdapter() {
+  if (g_slint_platform_instance != nullptr) {
+    g_slint_platform_instance->armOffscreen(nullptr);
+  }
+}
+
+void SlintSystem::publishSlintPreviewToFloating(
+    const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+    const slint::Image& image, bool has_image, bool push_image,
+    const slint::SharedString& error_text, const slint::SharedString& status_text,
+    std::uint64_t generation) {
+  m_floating_host.applySlintPreview(files, selected_index, image, has_image, push_image, error_text,
+                                    status_text, generation);
+}
+
+void SlintSystem::focusSlintPreviewDock() {
+  if (m_player_hud_mode || m_project_manager_mode) {
+    return;
+  }
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    m_dock_manager.injectMissingDefaultPanels();
+    if (const auto widget =
+            m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+      m_dock_manager.activateWidget(widget->id());
+    }
+    m_docking_model_dirty = true;
+    markFullSkiaRefresh();
+    if (m_window_adapter) {
+      m_window_adapter->request_redraw();
+    }
+  } catch (const std::exception& ex) {
+    LOG_ERROR("[SlintSystem::focusSlintPreviewDock] {}", ex.what());
+  }
+}
+
+void SlintSystem::tickSlintPreview() {
+  if (!m_window_component || m_player_hud_mode || m_project_manager_mode) {
+    return;
+  }
+  SlintPreviewSurface surface;
+  float native_w = 0.0f;
+  float native_h = 0.0f;
+  if (m_floating_host.slintPreviewImageSize(native_w, native_h)) {
+    surface.visible = true;
+    surface.logical_width = native_w;
+    surface.logical_height = native_h;
+  } else if (const auto widget =
+                 m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+    bool showing = widget->isAutoHide();
+    if (!showing) {
+      if (const auto container = widget->ownerContainer()) {
+        const auto active = container->activeWidget();
+        showing = active && active->id() == widget->id();
+      }
+    }
+    if (!showing) {
+      surface.visible = false;
+    } else {
+    const DockLayoutModel model = m_dock_manager.buildLayoutModel();
+    for (const DockTileView& tile : model.tiles) {
+      if (tile.active_panel_kind != DockPanelKind::slint_preview || !tile.content_rect.valid()) {
+        continue;
+      }
+      surface.visible = true;
+      surface.logical_width = tile.content_rect.width - k_slint_preview_list_width;
+      surface.logical_height = tile.content_rect.height;
+    }
+    for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+      if (overlay.panel_kind != DockPanelKind::slint_preview || !overlay.content_rect.valid()) {
+        continue;
+      }
+      surface.visible = true;
+      surface.logical_width = overlay.content_rect.width - k_slint_preview_list_width;
+      surface.logical_height = overlay.content_rect.height;
+    }
+    }
+  }
+  if (m_window_adapter) {
+    surface.scale = m_window_adapter->window().scale_factor();
+  }
+  if (surface.scale < 0.1f) {
+    surface.scale = 1.0f;
+  }
+  try {
+    if (m_slint_preview.tick(*this, *(*m_window_component), surface)) {
+      if (m_window_adapter) {
+        m_window_adapter->request_redraw();
+      }
+    }
+  } catch (const std::exception& ex) {
+    LOG_ERROR("[SlintSystem::tickSlintPreview] {}", ex.what());
+  }
+}
+
 void SlintSystem::syncDockingWorkspace() {
   if (!m_window_component) {
     return;
@@ -10233,6 +10342,9 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
 
 void SlintSystem::wireNativeFloatingCallbacks() {
   DockFloatingWindowHost::Callbacks callbacks;
+  callbacks.on_slint_preview_file_selected = [this](int index) {
+    m_slint_preview.selectFile(index);
+  };
   callbacks.on_docking_dirty = [this]() { m_docking_model_dirty = true; };
   callbacks.on_close_widget = [this](DockId widget_id) {
     m_dock_manager.closeWidget(widget_id);
@@ -11206,6 +11318,7 @@ void SlintSystem::beginFrame() {
     }
     phases.mark("layoutMs");
     syncDockingWorkspace();
+    tickSlintPreview();
     tickProjectionTogglePointerPoll();
     phases.mark("dockMs");
     if (!defer_heavy) {
