@@ -1,6 +1,7 @@
 #include "runtime/function/slint/slint_preview.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/function/slint/slint_preview_bind.h"
 #include "runtime/function/slint/slint_system.h"
 
 #include <slint-interpreter.h>
@@ -88,6 +89,8 @@ class PreviewAdapter final : public slint::platform::WindowAdapter {
   }
 
   bool wantsRedraw() const { return m_needs_redraw; }
+
+  void markRedraw() { m_needs_redraw = true; }
 
   bool hasAnimations() {
     if (!m_visible) {
@@ -284,6 +287,8 @@ struct SlintPreview::Impl {
   int selected{-1};
   int pending_index{-2};
   std::filesystem::path loaded_path;
+  std::filesystem::path instance_path;
+  PreviewBindCache bind_cache;
   Stamp loaded_stamp;
   bool load_failed{false};
   std::string error;
@@ -306,6 +311,8 @@ struct SlintPreview::Impl {
 
   void dropInstance() {
     adapter = nullptr;
+    instance_path.clear();
+    bind_cache.clear();
     if (instance) {
       try {
         (*instance)->hide();
@@ -472,6 +479,7 @@ struct SlintPreview::Impl {
     instance = std::move(created);
     adapter = raw;
     loaded_path = file.path;
+    instance_path = file.path;
     loaded_stamp = stamp;
     load_failed = false;
     error.clear();
@@ -548,6 +556,21 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
       changed = impl.loadSelected(system, surface.logical_width, surface.logical_height,
                                   surface.scale) ||
                 changed;
+      if (impl.instance && impl.adapter) {
+        const ::BlunderPm::ProjectManagerWindow* projects = nullptr;
+        if (system.m_project_manager_component) {
+          projects = system.m_project_manager_component->operator->();
+        }
+        const ::BlunderPlayerHud::PlayerHudWindow* hud = nullptr;
+        if (system.m_player_hud_component) {
+          hud = system.m_player_hud_component->operator->();
+        }
+        if (pushOneWayPreview(impl.instance_path, **impl.instance, impl.bind_cache, &ui, projects,
+                              hud, system.m_floating_host.firstLivePanel())) {
+          impl.adapter->markRedraw();
+          changed = true;
+        }
+      }
       changed = impl.renderIfNeeded(surface.logical_width, surface.logical_height, surface.scale) ||
                 changed;
     } catch (const std::exception& ex) {

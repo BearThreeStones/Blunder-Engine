@@ -15,6 +15,8 @@
 #include "runtime/function/ui/docking/dock_types.h"
 #include "runtime/platform/window/child_window_registry.h"
 
+class FloatingPanelWindow;
+
 namespace Blunder {
 
 class SlintSystem;
@@ -443,6 +445,8 @@ class DockFloatingWindowHost final {
   void setCallbacks(Callbacks callbacks) { m_callbacks = eastl::move(callbacks); }
 
   bool slintPreviewImageSize(float& width, float& height) const;
+  // Lowest node id when several native floats are open. Null when none is open.
+  const FloatingPanelWindow* firstLivePanel() const;
   void applySlintPreview(const std::shared_ptr<slint::Model<slint::SharedString>>& files,
                          int selected_index, const slint::Image& image, bool has_image,
                          bool push_image, const slint::SharedString& error_text,
