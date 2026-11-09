@@ -45,8 +45,7 @@ float vsmClipmapRadius(uint level)
 
 float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
                      float4 vsmParams, Texture2DArray<float> pages,
-                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
-                     float bias)
+                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp)
 {
     if (vsmParams.w < 0.5)
     {
@@ -107,8 +106,14 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     float2 pageUv = frac(scaled);
     pageUv.y = 1.0 - pageUv.y;
     pageUv = clamp(pageUv, float2(texel, texel), float2(1.0 - texel, 1.0 - texel));
-    float z = saturate((-lightPos.z - 0.05) / (2048.0 - 0.05));
-    float refDepth = z - bias;
+    // Same numbers as k_vsm_near_plane / k_vsm_far_plane / k_vsm_receiver_bias_world.
+    // `bias` is the perspective shadowParams.x (0.002). Subtracting that from
+    // this linear map is ~4 m and lifts a canopy off the ground.
+    const float kVsmNear = 0.05;
+    const float kVsmFar = 2048.0;
+    const float kVsmWorldBias = 0.05;
+    float dist = -lightPos.z - kVsmWorldBias;
+    float refDepth = saturate((dist - kVsmNear) / (kVsmFar - kVsmNear));
     return sampleCmpArray2x2(pages, samp, pageUv, physical, refDepth, texel);
 }
 
@@ -170,7 +175,7 @@ float sampleLightShadowTerm(GpuSceneLight light, float3 worldPos, float directio
         if (vsmParams.w > 0.5)
         {
             return sampleVsmPages(worldPos, vsmLightView, vsmOriginLevels, vsmParams,
-                                  vsmPages, pageTable, samp, shadowParams.x);
+                                  vsmPages, pageTable, samp);
         }
         return directional;
     }

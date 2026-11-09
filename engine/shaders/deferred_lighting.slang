@@ -102,7 +102,7 @@ TextureCubeArray<float> pointCubes;
 [[vk::binding(15, 0)]]
 Texture2DArray<float> spotMaps;
 
-// shadow_sampling.slang: a hole in a fine clipmap level uses the coarser page.
+// shadow_sampling.slang: VSM compare bias is 5 cm on the 2048 map, not shadowParams.x.
 #include "shadow_sampling.slang"
 
 struct VertexOutput

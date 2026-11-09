@@ -149,6 +149,19 @@ int main() {
     const float stored = vsmLightSpaceClipDepth(light_pos.z);
     expect_true("clip depth helper matches stored range",
                 stored > 0.0f && stored < 1.0f);
+    const glm::vec3 camera_light = vsmWorldToLight(view, camera);
+    expect_true("light eye sits up-light of the camera",
+                camera_light.z < -k_vsm_light_eye_back + 1.0f);
+    const float ground_z = -10.0f;
+    const float canopy_z = ground_z + 4.0f;
+    const float ground_d = vsmLightSpaceClipDepth(ground_z);
+    const float canopy_d = vsmLightSpaceClipDepth(canopy_z);
+    const float legacy_ref = ground_d - 0.002f;
+    expect_true("legacy 0.002 bias lifts a 4m canopy off the ground",
+                legacy_ref <= canopy_d + 1.0e-5f);
+    const float seated = vsmReceiverCompareDepth(ground_z);
+    expect_true("5cm bias keeps a 4m canopy in front of the ground",
+                seated > canopy_d);
   }
 
   {

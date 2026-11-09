@@ -304,6 +304,13 @@ void waitPlayPoses(MachineAdapterHost& host, PlaySessionController& play,
 
 void paintCollisionObservation(MachineAdapterHost& host, CaptureResult& still,
                                const MeshPreviewCameraFrame& framing_hint) {
+  // BLUNDER_CAPTURE_COLLISION=0 leaves the Play still without the cyan
+  // collider wireframe so a shadow check can see the ground.
+  const char* collision = std::getenv("BLUNDER_CAPTURE_COLLISION");
+  if (collision != nullptr && collision[0] == '0') {
+    still.ok = !still.rgba.empty() && still.width > 0 && still.height > 0;
+    return;
+  }
   MeshPreviewCameraFrame framing = still.framing;
   if (!framing.ok) {
     framing = framing_hint.ok ? framing_hint : defaultCollisionCaptureFraming();
