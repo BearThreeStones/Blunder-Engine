@@ -18,7 +18,7 @@ import { ConsolePanel, ConsoleRow } from "console_panel.slint";
 import { CameraPreviewPanel } from "camera_preview_panel.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 import { ProfilerPanel, ProfilerFrameBar, ProfilerLaneRow } from "profiler_panel.slint";
-import { SlintPreviewPanel } from "slint_preview_panel.slint";
+import { SlintPreviewPanel, SlintDesignRow, SlintLengthRow } from "slint_preview_panel.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
 import { AnimationTreeCanvasPanel, AnimationTreeCanvasNodeRow, AnimationTreeCanvasEdgeRow } from "animation_tree_canvas_panel.slint";
 import { FloatingPanelWindow } from "floating_panel_window.slint";
@@ -466,6 +466,18 @@ export component MainEditorWindow inherits Window {
     in property <string> slint-preview-status: "";
     callback slint-preview-file-selected(int);
     callback slint-preview-focus-requested();
+    in property <[SlintDesignRow]> slint-preview-hierarchy: [];
+    in property <int> slint-preview-node: -1;
+    in property <string> slint-preview-node-label: "";
+    in property <[SlintLengthRow]> slint-preview-lengths: [];
+    in property <[string]> slint-preview-library: [];
+    in property <bool> slint-preview-dirty: false;
+    in property <bool> slint-preview-switch-ask: false;
+    callback slint-preview-node-selected(int);
+    callback slint-preview-length-changed(int, string);
+    callback slint-preview-component-dropped(string);
+    callback slint-preview-save-requested();
+    callback slint-preview-discard-requested();
     in property <int> froxel-dropped-lights: 0;
     in property <bool> viewport-image-ready: false;
     callback viewport-projection-toggled();
@@ -1136,6 +1148,18 @@ export component MainEditorWindow inherits Window {
                         error-text: root.slint-preview-error;
                         status-text: root.slint-preview-status;
                         file-selected(index) => { root.slint-preview-file-selected(index); }
+                        hierarchy: root.slint-preview-hierarchy;
+                        node: root.slint-preview-node;
+                        node-label: root.slint-preview-node-label;
+                        lengths: root.slint-preview-lengths;
+                        library: root.slint-preview-library;
+                        dirty: root.slint-preview-dirty;
+                        switch-ask: root.slint-preview-switch-ask;
+                        node-selected(node) => { root.slint-preview-node-selected(node); }
+                        length-changed(slot, text) => { root.slint-preview-length-changed(slot, text); }
+                        component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
+                        save-requested => { root.slint-preview-save-requested(); }
+                        discard-requested => { root.slint-preview-discard-requested(); }
                     }
 
                     if tile.active-panel-kind == 0: Text {
@@ -1303,6 +1327,18 @@ export component MainEditorWindow inherits Window {
                         error-text: root.slint-preview-error;
                         status-text: root.slint-preview-status;
                         file-selected(index) => { root.slint-preview-file-selected(index); }
+                        hierarchy: root.slint-preview-hierarchy;
+                        node: root.slint-preview-node;
+                        node-label: root.slint-preview-node-label;
+                        lengths: root.slint-preview-lengths;
+                        library: root.slint-preview-library;
+                        dirty: root.slint-preview-dirty;
+                        switch-ask: root.slint-preview-switch-ask;
+                        node-selected(node) => { root.slint-preview-node-selected(node); }
+                        length-changed(slot, text) => { root.slint-preview-length-changed(slot, text); }
+                        component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
+                        save-requested => { root.slint-preview-save-requested(); }
+                        discard-requested => { root.slint-preview-discard-requested(); }
                     }
 
                     if overlay.panel-kind == 2: HierarchyPanel {

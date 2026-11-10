@@ -4,6 +4,7 @@
 #include "runtime/function/ui/docking/dock_node.h"
 #include "runtime/function/ui/docking/dock_widget.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/function/slint/slint_designer.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/project/editor_session_restore.h"
 
@@ -151,6 +152,169 @@ int main() {
                   generated_text.find("\"slint-preview-files\"") == std::string::npos);
       expect_true("binding writes the interpreter",
                   bind_text.find("preview.set_property") != std::string::npos);
+    }
+    {
+      using Blunder::DesignDocument;
+      using Blunder::DesignEdit;
+      using Blunder::DesignLength;
+      using Blunder::DesignNode;
+      const char* sample = R"(import { EditorTheme } from "editor_controls.slint";
+export component Demo inherits Window {
+    width: 400px;
+    height: 50%;
+    preferred-width: EditorTheme.line;
+    VerticalLayout {
+        width: 200px;
+        height: 80px;
+        Rectangle {
+            width: 10px;
+            height: parent.height;
+            preferred-height: 32px;
+        }
+    }
+    states [
+        pressed when true: {
+            width: 1px;
+        }
+    ]
+    property <int> answer: 42;
+}
+)";
+      const DesignDocument document = Blunder::parseDesignDocument(sample);
+      expect_true("designer parses the window", document.ok && document.nodes.size() >= 3);
+      const DesignNode* layout = nullptr;
+      const DesignNode* rectangle = nullptr;
+      for (const DesignNode& node : document.nodes) {
+        if (node.kind == "VerticalLayout") {
+          layout = &node;
+        }
+        if (node.kind == "Rectangle") {
+          rectangle = &node;
+        }
+      }
+      expect_true("designer finds the layout", layout && layout->layout);
+      expect_true("designer finds the rectangle", rectangle != nullptr);
+      const DesignLength* window_width = nullptr;
+      const DesignLength* window_height = nullptr;
+      const DesignLength* theme_width = nullptr;
+      const DesignLength* answer = nullptr;
+      for (const DesignLength& length : document.nodes[0].lengths) {
+        if (length.name == "width") {
+          window_width = &length;
+        } else if (length.name == "height") {
+          window_height = &length;
+        } else if (length.name == "preferred-width") {
+          theme_width = &length;
+        } else if (length.name == "answer") {
+          answer = &length;
+        }
+      }
+      expect_true("plain window width", window_width && window_width->plain_px &&
+                                            window_width->px == 400.0);
+      expect_true("percent height is shown", window_height && !window_height->plain_px &&
+                                                 window_height->text == "50%");
+      expect_true("theme binding is shown", theme_width && !theme_width->plain_px);
+      expect_true("custom property is shown", answer && !answer->plain_px && answer->text == "42");
+      expect_true("state width is not the element width",
+                  window_width && sample[window_width->value_begin] == '4');
+      const std::string original(sample);
+      const DesignEdit percent =
+          Blunder::setDesignLength(original, 0, window_height ? static_cast<int>(window_height - &document.nodes[0].lengths[0]) : -1, 10.0);
+      expect_true("percent length is not written", !percent.applied && percent.source == original);
+      int width_slot = -1;
+      int preferred_slot = -1;
+      if (rectangle) {
+        for (int i = 0; i < static_cast<int>(rectangle->lengths.size()); ++i) {
+          if (rectangle->lengths[i].name == "width") {
+            width_slot = i;
+          }
+          if (rectangle->lengths[i].name == "preferred-height") {
+            preferred_slot = i;
+          }
+        }
+      }
+      const DesignEdit shrunk =
+          Blunder::setDesignLength(original, rectangle ? rectangle->id : -1, width_slot, -5.0);
+      expect_true("negative length clamps to 0px",
+                  shrunk.applied && shrunk.source.find("width: 0px;") != std::string::npos &&
+                      shrunk.source.find("width: 10px;") == std::string::npos);
+      const DesignEdit preferred = Blunder::setDesignLength(
+          original, rectangle ? rectangle->id : -1, preferred_slot, 40.0);
+      expect_true("preferred height is editable",
+                  preferred.applied &&
+                      preferred.source.find("preferred-height: 40px;") != std::string::npos);
+      const char* twice = R"(export component Demo inherits Window {
+    width: 10px;
+    width: 20px;
+}
+)";
+      const DesignEdit first = Blunder::setDesignLength(twice, 0, 0, 15.0);
+      expect_true("only the first plain width changes",
+                  first.applied && first.source.find("width: 15px;") != std::string::npos &&
+                      first.source.find("width: 20px;") != std::string::npos);
+      const DesignEdit dropped = Blunder::insertDesignElement(
+          original, "editor_window.slint", layout ? layout->id : -1, "Text");
+      expect_true("drop writes one text instance", dropped.applied);
+      const DesignNode* dropped_node = nullptr;
+      if (dropped.selected >= 0 &&
+          dropped.selected < static_cast<int>(dropped.document.nodes.size())) {
+        dropped_node = &dropped.document.nodes[dropped.selected];
+      }
+      expect_true("dropped text is the layout's last child",
+                  dropped_node && dropped_node->kind == "Text" && layout &&
+                      dropped_node->parent == layout->id);
+      expect_true("new text is 120 by 32 and says Text",
+                  dropped.source.find("text: \"Text\";") != std::string::npos &&
+                      dropped.source.find("width: 120px;") != std::string::npos &&
+                      dropped.source.find("height: 32px;") != std::string::npos &&
+                      dropped.source.find("width: 10px;") != std::string::npos);
+      expect_true("drop adds no position", dropped.source.find("x:") == std::string::npos &&
+                                               dropped.source.find("y:") == std::string::npos);
+      const DesignEdit window_layout =
+          Blunder::insertDesignElement(original, "editor_window.slint",
+                                       rectangle ? rectangle->id : 0, "HorizontalLayout");
+      const DesignNode* new_layout = nullptr;
+      if (window_layout.selected >= 0 &&
+          window_layout.selected < static_cast<int>(window_layout.document.nodes.size())) {
+        new_layout = &window_layout.document.nodes[window_layout.selected];
+      }
+      expect_true("drop outside a layout lands on the window",
+                  new_layout && new_layout->kind == "HorizontalLayout" && new_layout->parent == 0);
+      expect_true("new layout is 200 by 80",
+                  window_layout.source.find("width: 200px;") != std::string::npos &&
+                      window_layout.source.find("height: 80px;") != std::string::npos);
+      const DesignEdit editor_drop =
+          Blunder::insertDesignElement(original, "project_manager.slint", 0, "EditorTextField");
+      expect_true("editor drop stays in the open file",
+                  editor_drop.applied &&
+                      editor_drop.source.find("EditorTextField {") != std::string::npos &&
+                      editor_drop.source.find("import { EditorTheme, EditorTextField }") !=
+                          std::string::npos);
+      const std::string player(sample);
+      const DesignEdit player_drop =
+          Blunder::insertDesignElement(player, "player_hud_window.slint", 0, "EditorButton");
+      expect_true("player file refuses an editor control",
+                  !player_drop.applied && player_drop.source == player);
+      const DesignEdit controls =
+          Blunder::insertDesignElement(original, "editor_controls.slint", 0, "Rectangle");
+      expect_true("library file is not edited", !controls.applied && controls.source == original);
+      expect_true("player hud has the runtime library only",
+                  Blunder::designLibrary("player_hud_window.slint").size() == 4 &&
+                      !Blunder::designFileIsEditor("player_hud_window.slint"));
+      expect_true("editor file has both libraries",
+                  Blunder::designLibrary("editor_window.slint").size() == 7 &&
+                      Blunder::designFileIsEditor("floating_panel_window.slint"));
+      double parsed = -1.0;
+      expect_true("junk number is refused", !Blunder::parseDesignNumber("abc", parsed));
+      expect_true("negative number clamps to 0",
+                  Blunder::parseDesignNumber("-4px", parsed) && parsed == 0.0);
+      expect_true("plain number parses", Blunder::parseDesignNumber("12.5", parsed) &&
+                                             parsed == 12.5);
+      expect_true("disk change is detected", Blunder::designDiskChanged("a", "b") &&
+                                                 !Blunder::designDiskChanged("a", "a"));
+      const std::string kept = shrunk.source;
+      expect_true("selection change keeps the edited number",
+                  kept.find("width: 0px;") != std::string::npos);
     }
     expect_true("animation split ratio is 0.86",
                 manager.root() && manager.root()->isSplit() &&

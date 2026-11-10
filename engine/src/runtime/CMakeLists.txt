@@ -70,6 +70,7 @@ add_library(engine_runtime STATIC
     "function/slint/slint_system.cpp"
     "function/slint/slint_preview.cpp"
     "function/slint/slint_preview_bind.cpp"
+    "function/slint/slint_designer.cpp"
     "function/slint/slint_console_panel.cpp"
     "function/slint/slint_attachment_preview.cpp"
     "core/log/log_access.h"

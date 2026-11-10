@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor_window.h"
+
 #include <SDL3/SDL.h>
 
 #include <functional>
@@ -440,6 +442,11 @@ class DockFloatingWindowHost final {
     std::function<void(const slint::SharedString&)>
         on_anim_preview_anatomy_group_toggled;
     std::function<void(int)> on_slint_preview_file_selected;
+    std::function<void(int)> on_slint_preview_node_selected;
+    std::function<void(int, const slint::SharedString&)> on_slint_preview_length_changed;
+    std::function<void(const slint::SharedString&)> on_slint_preview_component_dropped;
+    std::function<void()> on_slint_preview_save_requested;
+    std::function<void()> on_slint_preview_discard_requested;
   };
 
   void setCallbacks(Callbacks callbacks) { m_callbacks = eastl::move(callbacks); }
@@ -447,10 +454,15 @@ class DockFloatingWindowHost final {
   bool slintPreviewImageSize(float& width, float& height) const;
   // Lowest node id when several native floats are open. Null when none is open.
   const FloatingPanelWindow* firstLivePanel() const;
-  void applySlintPreview(const std::shared_ptr<slint::Model<slint::SharedString>>& files,
-                         int selected_index, const slint::Image& image, bool has_image,
-                         bool push_image, const slint::SharedString& error_text,
-                         const slint::SharedString& status_text, std::uint64_t generation);
+  void applySlintPreview(
+      const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+      const slint::Image& image, bool has_image, bool push_image,
+      const slint::SharedString& error_text, const slint::SharedString& status_text,
+      const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+      const slint::SharedString& node_label,
+      const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+      const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty,
+      bool switch_ask, std::uint64_t generation);
 
   void initialize(WindowSystem* window_system, SlintSystem* slint_system);
   void shutdown();

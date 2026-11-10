@@ -690,6 +690,32 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_slint_preview_file_selected(index);
       }
     });
+    component->on_slint_preview_node_selected([this](int node) {
+      if (m_callbacks.on_slint_preview_node_selected) {
+        m_callbacks.on_slint_preview_node_selected(node);
+      }
+    });
+    component->on_slint_preview_length_changed(
+        [this](int slot, const slint::SharedString& text) {
+          if (m_callbacks.on_slint_preview_length_changed) {
+            m_callbacks.on_slint_preview_length_changed(slot, text);
+          }
+        });
+    component->on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
+      if (m_callbacks.on_slint_preview_component_dropped) {
+        m_callbacks.on_slint_preview_component_dropped(kind);
+      }
+    });
+    component->on_slint_preview_save_requested([this]() {
+      if (m_callbacks.on_slint_preview_save_requested) {
+        m_callbacks.on_slint_preview_save_requested();
+      }
+    });
+    component->on_slint_preview_discard_requested([this]() {
+      if (m_callbacks.on_slint_preview_discard_requested) {
+        m_callbacks.on_slint_preview_discard_requested();
+      }
+    });
     component->on_title_move_pressed([this, node_id, window](float x, float y) {
       if (m_callbacks.on_floating_pressed) {
         const glm::vec2 dock = toDockLocal(window, x, y);
@@ -1361,6 +1387,15 @@ bool DockFloatingWindowHost::processEvent(const SDL_Event& event) {
       event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     m_child_windows->raise(entry->sdl_window);
   }
+  if (event.type == SDL_EVENT_KEY_DOWN && entry->panel_kind == DockPanelKind::slint_preview &&
+      !event.key.repeat && event.key.key == SDLK_S && (event.key.mod & SDL_KMOD_CTRL) != 0 &&
+      (event.key.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) == 0 &&
+      !g_runtime_global_context.inlineRenameActive()) {
+    if (m_callbacks.on_slint_preview_save_requested) {
+      m_callbacks.on_slint_preview_save_requested();
+    }
+    return true;
+  }
   if (SlintSystem::SlintWindowAdapter* adapter =
           m_slint_system->slintAdapterForWindow(event_window_id)) {
     return m_slint_system->processSlintAdapterEvent(adapter, event);
@@ -1380,6 +1415,9 @@ bool DockFloatingWindowHost::slintPreviewImageSize(float& width, float& height) 
       return false;
     }
     width = static_cast<float>(window_w) - k_slint_preview_list_width;
+    if (width < 1.0f) {
+      width = 1.0f;
+    }
     height = static_cast<float>(window_h) - k_slint_preview_float_chrome;
     return width >= 1.0f && height >= 1.0f;
   }
@@ -1408,6 +1446,10 @@ void DockFloatingWindowHost::applySlintPreview(
     const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
     const slint::Image& image, bool has_image, bool push_image,
     const slint::SharedString& error_text, const slint::SharedString& status_text,
+    const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+    const slint::SharedString& node_label,
+    const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+    const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty, bool switch_ask,
     std::uint64_t generation) {
   eastl::vector<DockId> nodes;
   for (const auto& pair : m_entries) {
@@ -1435,6 +1477,19 @@ void DockFloatingWindowHost::applySlintPreview(
     ui.set_slint_preview_has_image(has_image);
     ui.set_slint_preview_error(error_text);
     ui.set_slint_preview_status(status_text);
+    if (hierarchy) {
+      ui.set_slint_preview_hierarchy(hierarchy);
+    }
+    ui.set_slint_preview_node(node);
+    ui.set_slint_preview_node_label(node_label);
+    if (lengths) {
+      ui.set_slint_preview_lengths(lengths);
+    }
+    if (library) {
+      ui.set_slint_preview_library(library);
+    }
+    ui.set_slint_preview_dirty(dirty);
+    ui.set_slint_preview_switch_ask(switch_ask);
     if (push_image || !same_nodes) {
       ui.set_slint_preview_image(image);
     }

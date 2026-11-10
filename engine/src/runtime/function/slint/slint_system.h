@@ -611,6 +611,7 @@ class SlintSystem final : public IEditorUiPresentation {
   void seedDockingWorkspace();
   void tickSlintPreview();
   void focusSlintPreviewDock();
+  bool slintPreviewDockIsActive();
 
  public:
   void armOffscreenWindowAdapter(std::unique_ptr<slint::platform::WindowAdapter>& pending);
@@ -619,7 +620,11 @@ class SlintSystem final : public IEditorUiPresentation {
       const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
       const slint::Image& image, bool has_image, bool push_image,
       const slint::SharedString& error_text, const slint::SharedString& status_text,
-      std::uint64_t generation);
+      const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+      const slint::SharedString& node_label,
+      const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+      const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty,
+      bool switch_ask, std::uint64_t generation);
 
  private:
   friend class SlintPreview;

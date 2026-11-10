@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 
 class MainEditorWindow;
@@ -17,8 +18,8 @@ namespace Blunder {
 
 class SlintSystem;
 
-// 200px file list + 1px hairline in slint_preview_panel.slint.
-inline constexpr float k_slint_preview_list_width = 201.0f;
+// 200px column + 1px rule + 220px inspector + 1px rule.
+inline constexpr float k_slint_preview_list_width = 422.0f;
 // DockChromeMetrics.bar-height. Native float content sits under that bar.
 inline constexpr float k_slint_preview_float_chrome = 32.0f;
 
@@ -34,8 +35,8 @@ struct SlintPreviewSurface {
 bool slintSourceExportsWindow(std::string_view source);
 
 // Renders the Window .slint file currently shown. Live C++ properties are
-// pushed into that preview only. Other files keep interpreter defaults.
-// Callbacks stay unset, and preview edits are not written back.
+// pushed into that preview only. Plain pixel lengths and library drops edit
+// the open file. The running editor window is not rebuilt.
 class SlintPreview {
  public:
   SlintPreview();
@@ -45,6 +46,11 @@ class SlintPreview {
   SlintPreview& operator=(const SlintPreview&) = delete;
 
   void selectFile(int index);
+  void selectNode(int node);
+  void changeLength(int slot, std::string_view text);
+  void dropComponent(std::string_view kind);
+  void save();
+  void discard();
   // Returns true when the editor window should redraw the published picture.
   bool tick(SlintSystem& system, MainEditorWindow& ui, const SlintPreviewSurface& surface);
 
