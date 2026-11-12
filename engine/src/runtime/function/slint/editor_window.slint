@@ -19,6 +19,7 @@ import { CameraPreviewPanel } from "camera_preview_panel.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 import { ProfilerPanel, ProfilerFrameBar, ProfilerLaneRow } from "profiler_panel.slint";
 import { SlintPreviewPanel, SlintDesignRow, SlintLengthRow } from "slint_preview_panel.slint";
+import { ExtensionPanel } from "extension_panel.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
 import { AnimationTreeCanvasPanel, AnimationTreeCanvasNodeRow, AnimationTreeCanvasEdgeRow } from "animation_tree_canvas_panel.slint";
 import { FloatingPanelWindow } from "floating_panel_window.slint";
@@ -1162,6 +1163,11 @@ export component MainEditorWindow inherits Window {
                         discard-requested => { root.slint-preview-discard-requested(); }
                     }
 
+                    if tile.active-panel-kind == 9: ExtensionPanel {
+                        width: 100%;
+                        height: 100%;
+                    }
+
                     if tile.active-panel-kind == 0: Text {
                         x: 10px;
                         y: 8px;
@@ -1339,6 +1345,11 @@ export component MainEditorWindow inherits Window {
                         component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
                         save-requested => { root.slint-preview-save-requested(); }
                         discard-requested => { root.slint-preview-discard-requested(); }
+                    }
+
+                    if overlay.panel-kind == 9: ExtensionPanel {
+                        width: 100%;
+                        height: 100%;
                     }
 
                     if overlay.panel-kind == 2: HierarchyPanel {
