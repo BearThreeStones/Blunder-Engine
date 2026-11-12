@@ -44,7 +44,7 @@ export component MainEditorWindow inherits Window {
     in property <image> extension-hot-image;
     in property <bool> extension-hot-has-image: false;
     in property <string> extension-hot-error: "";
-    // Interpreter redraw of editor_window.slint. Docking, menus, and callbacks stay compiled.
+    // Interpreter redraw of editor_window.slint. A successful save also redocks and rebinds.
     in property <image> window-hot-image;
     in property <bool> window-hot-has-image: false;
     in property <string> window-hot-error: "";

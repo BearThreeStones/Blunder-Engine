@@ -64,6 +64,16 @@ struct ExternalPanelLoad {
 
 ExternalPanelLoad inspectExternalPanelFile(const std::filesystem::path& file);
 
+// What a successful redraw of `file` also does. A failed compile does none of this:
+// the last picture stays and the error is shown.
+struct SlintHotFollowup {
+  bool redraw{false};
+  bool reapply_dock{false};
+  bool rebind_callbacks{false};
+};
+
+SlintHotFollowup slintHotRefreshFollowup(const std::filesystem::path& file, bool compiled_ok);
+
 // The first time a key is seen, its stamp is remembered and the result is none.
 // A later stamp change returns `target`.
 class SlintHotWatch {
@@ -79,10 +89,10 @@ class SlintHotWatch {
   std::vector<Seen> m_seen;
 };
 
-// Polls editor windows and the Extension panel. After a save, redraws that
-// surface with the interpreter. Docking, menus, and C++ bindings are left on
-// the compiled windows. A compile error keeps the last picture and shows the
-// error. Startup registration is not run again.
+// Polls editor windows, the Extension panel, and extensions/panel.slint beside
+// the executable. After a successful save, redraws that surface, reapplies its
+// dock placement, and rebinds its C++ callbacks. A compile error keeps the last
+// picture and shows the error. The editor process is not reloaded.
 class SlintHotRefresh {
  public:
   SlintHotRefresh();

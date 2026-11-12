@@ -1568,9 +1568,7 @@ bool DockManager::applyLayoutSnapshot(const DockLayoutSnapshot& snapshot) {
 
 void DockManager::injectMissingDefaultPanels() {
   if (!findWidgetByPanelKind(DockPanelKind::viewport)) {
-    dockToRoot(createWidget(defaultDockPanelTitle(DockPanelKind::viewport),
-                            DockPanelKind::viewport),
-               DockSlot::center);
+    dockToRoot(takeReapplyWidget(DockPanelKind::viewport), DockSlot::center);
   }
 
   auto viewport_container = [this]() -> std::shared_ptr<DockNode> {
@@ -1581,8 +1579,7 @@ void DockManager::injectMissingDefaultPanels() {
   };
 
   if (!findWidgetByPanelKind(DockPanelKind::hierarchy)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::hierarchy),
-                               DockPanelKind::hierarchy);
+    auto widget = takeReapplyWidget(DockPanelKind::hierarchy);
     if (const auto home = viewport_container()) {
       dockWidget(home->id(), DockSlot::left, widget);
     } else {
@@ -1591,8 +1588,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::inspector)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::inspector),
-                               DockPanelKind::inspector);
+    auto widget = takeReapplyWidget(DockPanelKind::inspector);
     if (const auto home = viewport_container()) {
       dockWidget(home->id(), DockSlot::right, widget);
     } else {
@@ -1601,8 +1597,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::content_browser)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::content_browser),
-                               DockPanelKind::content_browser);
+    auto widget = takeReapplyWidget(DockPanelKind::content_browser);
     if (const auto home = viewport_container()) {
       dockWidget(home->id(), DockSlot::bottom, widget);
     } else {
@@ -1611,8 +1606,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::console)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::console),
-                               DockPanelKind::console);
+    auto widget = takeReapplyWidget(DockPanelKind::console);
     if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
       if (const auto home = browser->ownerContainer()) {
         dockWidget(home->id(), DockSlot::center, widget);
@@ -1627,8 +1621,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::slint_preview)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::slint_preview),
-                               DockPanelKind::slint_preview);
+    auto widget = takeReapplyWidget(DockPanelKind::slint_preview);
     if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
       if (const auto home = browser->ownerContainer()) {
         const int previous = home->activeIndex();
@@ -1647,17 +1640,14 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::animation)) {
-    dockToRoot(createWidget(defaultDockPanelTitle(DockPanelKind::animation),
-                            DockPanelKind::animation),
-               DockSlot::bottom);
+    dockToRoot(takeReapplyWidget(DockPanelKind::animation), DockSlot::bottom);
     if (m_root && m_root->isSplit()) {
       m_root->setSplitRatio(0.86f);
     }
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::extension)) {
-    dockBesideContentBrowser(createWidget(defaultDockPanelTitle(DockPanelKind::extension),
-                                          DockPanelKind::extension));
+    dockBesideContentBrowser(takeReapplyWidget(DockPanelKind::extension));
   }
 }
 
@@ -1698,6 +1688,112 @@ void DockManager::detachPanelKind(DockPanelKind kind) {
     return;
   }
   detachWidget(widget->id());
+}
+
+std::shared_ptr<DockWidget> DockManager::takePooledWidget(DockPanelKind kind) {
+  for (auto it = m_reapply_pool.begin(); it != m_reapply_pool.end(); ++it) {
+    if (!*it || (*it)->panelKind() != kind) {
+      continue;
+    }
+    auto widget = *it;
+    m_reapply_pool.erase(it);
+    widget->clearOwnerContainer();
+    widget->setAutoHideState(false, DockEdge::left);
+    return widget;
+  }
+  return nullptr;
+}
+
+std::shared_ptr<DockWidget> DockManager::takeReapplyWidget(DockPanelKind kind) {
+  if (auto widget = takePooledWidget(kind)) {
+    return widget;
+  }
+  return createWidget(defaultDockPanelTitle(kind), kind);
+}
+
+void DockManager::reapplyPanelBesideContentBrowser(DockPanelKind kind) {
+  auto widget = findWidgetByPanelKind(kind);
+  if (!widget) {
+    widget = createWidget(defaultDockPanelTitle(kind), kind);
+  } else {
+    detachWidget(widget->id());
+    widget->clearOwnerContainer();
+    widget->setAutoHideState(false, DockEdge::left);
+  }
+  dockBesideContentBrowser(widget);
+}
+
+void DockManager::reapplyDefaultPlacement() {
+  eastl::vector<std::shared_ptr<DockWidget>> gathered;
+  auto add = [&gathered](const std::shared_ptr<DockWidget>& widget) {
+    if (!widget) {
+      return;
+    }
+    for (const auto& existing : gathered) {
+      if (existing && existing->id() == widget->id()) {
+        return;
+      }
+    }
+    gathered.push_back(widget);
+  };
+  eastl::vector<std::shared_ptr<DockNode>> stack;
+  stack.push_back(m_root);
+  for (const auto& floating : m_floating_nodes) {
+    stack.push_back(floating);
+  }
+  while (!stack.empty()) {
+    const auto node = stack.back();
+    stack.pop_back();
+    if (!node) {
+      continue;
+    }
+    if (node->isSplit()) {
+      stack.push_back(node->first());
+      stack.push_back(node->second());
+      continue;
+    }
+    if (node->isFloating()) {
+      stack.push_back(node->floatingContent());
+      continue;
+    }
+    for (const auto& widget : node->widgets()) {
+      add(widget);
+    }
+  }
+  for (const DockAutoHideEntry& entry : m_auto_hide_entries) {
+    add(entry.widget);
+  }
+
+  DockId next_id = 1;
+  for (const auto& widget : gathered) {
+    if (widget && widget->id() >= next_id) {
+      next_id = widget->id() + 1;
+    }
+  }
+  m_reapply_pool = std::move(gathered);
+  clearWorkspace();
+  if (m_next_id < next_id) {
+    m_next_id = next_id;
+  }
+  injectMissingDefaultPanels();
+  if (const auto external = takePooledWidget(DockPanelKind::external_panel)) {
+    dockBesideContentBrowser(external);
+  }
+  if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+    if (const auto home = browser->ownerContainer()) {
+      while (!m_reapply_pool.empty()) {
+        auto widget = m_reapply_pool.back();
+        m_reapply_pool.pop_back();
+        if (!widget) {
+          continue;
+        }
+        widget->clearOwnerContainer();
+        widget->setAutoHideState(false, DockEdge::left);
+        dockWidget(home->id(), DockSlot::center, widget);
+      }
+    }
+  }
+  m_reapply_pool.clear();
 }
 
 }
