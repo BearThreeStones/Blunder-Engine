@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include <functional>
+#include <string_view>
 
 #include <slint.h>
 
@@ -473,6 +474,12 @@ class DockFloatingWindowHost final {
   void applyPanelSnapshot(DockId node_id, const NativeFloatPanelSnapshot& snapshot);
   void renderFrames();
   bool processEvent(const SDL_Event& event);
+  // Pushes an interpreter picture onto the compiled floating windows.
+  // Does not rebind their callbacks.
+  std::size_t floatComponentCount() const;
+  void publishHotRefresh(bool extension_has, const slint::Image& extension_image,
+                         std::string_view extension_error, bool window_has,
+                         const slint::Image& window_image, std::string_view window_error);
 
  private:
   FloatEntry* findEntry(DockId node_id);

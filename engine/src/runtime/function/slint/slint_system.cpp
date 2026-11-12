@@ -11376,6 +11376,7 @@ void SlintSystem::beginFrame() {
     phases.mark("layoutMs");
     syncDockingWorkspace();
     tickSlintPreview();
+    m_slint_hot_refresh.tick(*this);
     tickProjectionTogglePointerPoll();
     phases.mark("dockMs");
     if (!defer_heavy) {

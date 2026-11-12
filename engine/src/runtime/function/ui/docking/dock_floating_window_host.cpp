@@ -1501,4 +1501,39 @@ void DockFloatingWindowHost::applySlintPreview(
   }
 }
 
+std::size_t DockFloatingWindowHost::floatComponentCount() const {
+  std::size_t count = 0;
+  for (const auto& pair : g_float_components) {
+    if (pair.second) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+void DockFloatingWindowHost::publishHotRefresh(bool extension_has,
+                                                const slint::Image& extension_image,
+                                                std::string_view extension_error, bool window_has,
+                                                const slint::Image& window_image,
+                                                std::string_view window_error) {
+  const slint::SharedString extension_text(std::string(extension_error).c_str());
+  const slint::SharedString window_text(std::string(window_error).c_str());
+  for (auto& pair : g_float_components) {
+    if (!pair.second) {
+      continue;
+    }
+    FloatingPanelWindow& ui = **pair.second;
+    ui.set_extension_hot_error(extension_text);
+    if (extension_has) {
+      ui.set_extension_hot_image(extension_image);
+      ui.set_extension_hot_has_image(true);
+    }
+    ui.set_window_hot_error(window_text);
+    if (window_has) {
+      ui.set_window_hot_image(window_image);
+      ui.set_window_hot_has_image(true);
+    }
+  }
+}
+
 }  // namespace Blunder
