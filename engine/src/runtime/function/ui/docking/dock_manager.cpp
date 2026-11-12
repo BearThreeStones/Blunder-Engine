@@ -121,7 +121,8 @@ std::shared_ptr<DockWidget> DockManager::detachWidget(DockId widget_id) {
 
 void DockManager::closeWidget(DockId widget_id) {
   if (const auto widget = findWidget(widget_id)) {
-    if (widget->panelKind() == DockPanelKind::extension) {
+    if (widget->panelKind() == DockPanelKind::extension ||
+        widget->panelKind() == DockPanelKind::external_panel) {
       return;
     }
   }
@@ -1655,20 +1656,48 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::extension)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::extension),
-                               DockPanelKind::extension);
-    if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
-      if (const auto home = browser->ownerContainer()) {
+    dockBesideContentBrowser(createWidget(defaultDockPanelTitle(DockPanelKind::extension),
+                                          DockPanelKind::extension));
+  }
+}
+
+void DockManager::dockBesideContentBrowser(const std::shared_ptr<DockWidget>& widget) {
+  if (!widget) {
+    return;
+  }
+  if (const auto extension = findWidgetByPanelKind(DockPanelKind::extension)) {
+    if (extension->id() != widget->id()) {
+      if (const auto home = extension->ownerContainer()) {
         dockWidget(home->id(), DockSlot::right, widget);
-      } else {
-        dockToRoot(widget, DockSlot::right);
+        return;
       }
-    } else if (const auto home = viewport_container()) {
-      dockWidget(home->id(), DockSlot::right, widget);
-    } else {
-      dockToRoot(widget, DockSlot::right);
     }
   }
+  if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+    if (browser->id() != widget->id()) {
+      if (const auto home = browser->ownerContainer()) {
+        dockWidget(home->id(), DockSlot::right, widget);
+        return;
+      }
+    }
+  }
+  if (const auto viewport = findWidgetByPanelKind(DockPanelKind::viewport)) {
+    if (viewport->id() != widget->id()) {
+      if (const auto home = viewport->ownerContainer()) {
+        dockWidget(home->id(), DockSlot::right, widget);
+        return;
+      }
+    }
+  }
+  dockToRoot(widget, DockSlot::right);
+}
+
+void DockManager::detachPanelKind(DockPanelKind kind) {
+  const auto widget = findWidgetByPanelKind(kind);
+  if (!widget) {
+    return;
+  }
+  detachWidget(widget->id());
 }
 
 }

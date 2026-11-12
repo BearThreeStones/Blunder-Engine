@@ -1248,6 +1248,9 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
     entry.sdl_window = window;
     m_entries[node_id] = eastl::move(entry);
     *componentFor(node_id) = component;
+    if (m_slint_system != nullptr) {
+      m_slint_system->publishExternalPanelImage();
+    }
   } catch (const std::exception& e) {
     LOG_ERROR("[DockFloatingWindowHost] failed to create Slint float window: {}", e.what());
     if (m_slint_system != nullptr) {
@@ -1532,6 +1535,22 @@ void DockFloatingWindowHost::publishHotRefresh(bool extension_has,
     if (window_has) {
       ui.set_window_hot_image(window_image);
       ui.set_window_hot_has_image(true);
+    }
+  }
+}
+
+void DockFloatingWindowHost::publishExternalPanel(bool has_image, const slint::Image& image,
+                                                   std::string_view error) {
+  const slint::SharedString error_text(std::string(error).c_str());
+  for (auto& pair : g_float_components) {
+    if (!pair.second) {
+      continue;
+    }
+    FloatingPanelWindow& ui = **pair.second;
+    ui.set_external_panel_error(error_text);
+    ui.set_external_panel_has_image(has_image);
+    if (has_image) {
+      ui.set_external_panel_image(image);
     }
   }
 }

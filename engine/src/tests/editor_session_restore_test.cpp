@@ -131,6 +131,26 @@ int main() {
       expect_true("extension cannot be removed while running",
                   hasPanel(manager, DockPanelKind::extension));
     }
+    expect_true("inject does not add the external panel",
+                !hasPanel(manager, DockPanelKind::external_panel));
+    manager.dockBesideContentBrowser(
+        manager.createWidget("Panel", DockPanelKind::external_panel));
+    const auto external = manager.findWidgetByPanelKind(DockPanelKind::external_panel);
+    const auto extension_anchor = manager.findWidgetByPanelKind(DockPanelKind::extension);
+    expect_true("external panel title", external && external->title() == "Panel");
+    expect_true(
+        "external panel sits to the right of the extension panel",
+        external && extension_anchor && external->ownerContainer() &&
+            extension_anchor->ownerContainer() && external->ownerContainer()->parent() &&
+            external->ownerContainer()->parent() == extension_anchor->ownerContainer()->parent() &&
+            external->ownerContainer()->parent()->splitDirection() == SplitDirection::horizontal &&
+            external->ownerContainer()->parent()->second() == external->ownerContainer() &&
+            external->ownerContainer()->parent()->first() == extension_anchor->ownerContainer());
+    if (external) {
+      manager.closeWidget(external->id());
+      expect_true("external panel cannot be removed while running",
+                  hasPanel(manager, DockPanelKind::external_panel));
+    }
     expect_true("slint window export",
                 slintSourceExportsWindow(
                     "export component ProjectManagerWindow inherits Window {}"));
@@ -562,6 +582,55 @@ export component Demo inherits Window {
                 hot_text.find("injectMissingDefaultPanels") == std::string::npos);
     expect_true("hot refresh does not rebind callbacks",
                 hot_text.find("set_callback") == std::string::npos);
+  }
+
+  {
+    const fs::path root = makeTempRoot();
+    const fs::path exe_dir = root / "bin";
+    fs::create_directories(exe_dir);
+    const fs::path panel = externalPanelSlintPath(exe_dir);
+    expect_true("external panel path is beside the executable",
+                panel == exe_dir / "extensions" / "panel.slint");
+    const ExternalPanelLoad missing = inspectExternalPanelFile(panel);
+    expect_true("a missing external panel is skipped",
+                !missing.present && !missing.ok && missing.error.empty());
+    fs::create_directories(panel.parent_path());
+    {
+      std::ofstream out(panel);
+      out << "export component Panel inherits Rectangle {\n    Text { text: \"Hello\"; }\n}\n";
+    }
+    const ExternalPanelLoad loaded = inspectExternalPanelFile(panel);
+    expect_true("an external panel compiles", loaded.present && loaded.ok && loaded.error.empty());
+    {
+      std::ofstream sibling(panel.parent_path() / "sibling.slint");
+      sibling << "export component Sibling inherits Rectangle { Text { text: \"S\"; } }\n";
+      std::ofstream out(panel);
+      out << "import { Sibling } from \"sibling.slint\";\n"
+             "export component Panel inherits Rectangle { Sibling {} }\n";
+    }
+    const ExternalPanelLoad sibling = inspectExternalPanelFile(panel);
+    expect_true("an external panel can import a file in its folder", sibling.ok);
+    {
+      std::ofstream out(panel);
+      out << "import { Foo } from \"../outside.slint\";\n"
+             "export component Panel inherits Rectangle {}\n";
+    }
+    const ExternalPanelLoad escaped = inspectExternalPanelFile(panel);
+    expect_true("an external panel does not load a file outside its folder",
+                escaped.present && !escaped.ok && !escaped.error.empty());
+    {
+      std::ofstream out(panel);
+      out << "export component Panel inherits Rectangle {\n    Text { text: \"unterminated }\n}\n";
+    }
+    const ExternalPanelLoad broken = inspectExternalPanelFile(panel);
+    expect_true("a broken external panel does not load",
+                broken.present && !broken.ok && !broken.error.empty());
+    {
+      std::ofstream out(panel);
+      out << "   \n";
+    }
+    const ExternalPanelLoad empty = inspectExternalPanelFile(panel);
+    expect_true("an empty external panel does not load", empty.present && !empty.ok);
   }
 
   if (g_failures != 0) {

@@ -51,6 +51,19 @@ SlintHotCompile slintHotCompileSource(const std::filesystem::path& slint_dir,
 // A successful compile clears the error.
 void slintHotNoteCompile(SlintHotPicture& picture, const SlintHotCompile& compiled);
 
+// `<executable_dir>/extensions/panel.slint`. One file. No package lookup.
+std::filesystem::path externalPanelSlintPath(const std::filesystem::path& executable_dir);
+
+// present is false when the file is missing. ok is true only when that one file
+// compiles. Imports that leave its folder are refused. Nothing is instantiated.
+struct ExternalPanelLoad {
+  bool present{false};
+  bool ok{false};
+  std::string error;
+};
+
+ExternalPanelLoad inspectExternalPanelFile(const std::filesystem::path& file);
+
 // The first time a key is seen, its stamp is remembered and the result is none.
 // A later stamp change returns `target`.
 class SlintHotWatch {

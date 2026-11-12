@@ -9463,7 +9463,21 @@ void SlintSystem::seedDockingWorkspace() {
     m_dock_manager.clearWorkspace();
   }
   m_dock_manager.injectMissingDefaultPanels();
+  loadExternalPanel();
   m_docking_model_dirty = true;
+}
+
+void SlintSystem::publishExternalPanelImage() {
+  if (m_window_component) {
+    MainEditorWindow& ui = **m_window_component;
+    ui.set_external_panel_error(slint::SharedString(m_external_panel_error.c_str()));
+    ui.set_external_panel_has_image(m_external_panel_has_image);
+    if (m_external_panel_has_image) {
+      ui.set_external_panel_image(m_external_panel_image);
+    }
+  }
+  m_floating_host.publishExternalPanel(m_external_panel_has_image, m_external_panel_image,
+                                        m_external_panel_error);
 }
 
 void SlintSystem::noteDockLayoutSettled() {

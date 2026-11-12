@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include <slint-platform.h>
 
@@ -610,11 +611,14 @@ class SlintSystem final : public IEditorUiPresentation {
   void cacheLayoutRects();
   void cacheViewportLogicalRectOnly();
   void seedDockingWorkspace();
+  // Loads extensions/panel.slint beside the executable. Missing or broken files are skipped.
+  void loadExternalPanel();
   void tickSlintPreview();
   void focusSlintPreviewDock();
   bool slintPreviewDockIsActive();
 
  public:
+  void publishExternalPanelImage();
   void armOffscreenWindowAdapter(std::unique_ptr<slint::platform::WindowAdapter>& pending);
   void clearOffscreenWindowAdapter();
   void publishSlintPreviewToFloating(
@@ -703,6 +707,9 @@ class SlintSystem final : public IEditorUiPresentation {
   std::optional<slint::ComponentHandle<MainEditorWindow>> m_window_component;
   SlintPreview m_slint_preview;
   SlintHotRefresh m_slint_hot_refresh;
+  slint::Image m_external_panel_image;
+  bool m_external_panel_has_image{false};
+  std::string m_external_panel_error;
   std::optional<slint::ComponentHandle<::BlunderPlayerHud::PlayerHudWindow>>
       m_player_hud_component;
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>

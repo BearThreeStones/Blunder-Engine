@@ -30,6 +30,8 @@ inline const char* defaultDockPanelTitle(DockPanelKind kind) {
       return "Slint Preview";
     case DockPanelKind::extension:
       return "Extension";
+    case DockPanelKind::external_panel:
+      return "Panel";
     case DockPanelKind::custom:
     default:
       return "Panel";
