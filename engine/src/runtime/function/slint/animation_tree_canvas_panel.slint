@@ -1,4 +1,5 @@
-import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+import { VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { EditorButton } from "editor_controls.slint";
 
 export struct AnimationTreeCanvasNodeRow {
     node-id: string,
@@ -50,12 +51,12 @@ export component AnimationTreeCanvasPanel inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; background: transparent; }
-            Button {
+            EditorButton {
                 text: "Save";
                 enabled: root.dirty;
                 clicked => { root.save-requested(); }
             }
-            Button {
+            EditorButton {
                 text: "Close";
                 clicked => { root.close-requested(); }
             }
