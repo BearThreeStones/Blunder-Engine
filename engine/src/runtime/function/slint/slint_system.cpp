@@ -1514,7 +1514,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_console_collapse_toggled([this]() {
     if (m_window_component) {
       consoleViewSettings().collapse =
-          m_window_component.operator->()->get_console_collapse();
+          m_window_component->operator->()->get_console_collapse();
     }
     syncConsolePanel();
   });
@@ -1522,7 +1522,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
     if (!m_window_component) {
       return;
     }
-    auto& ui = *m_window_component.operator->();
+    auto& ui = *m_window_component->operator->();
     const bool enabled = ui.get_console_clear_on_play();
     consoleViewSettings().clear_on_play = enabled;
     if (PlaySessionController* session =
@@ -1534,7 +1534,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
     if (!m_window_component) {
       return;
     }
-    auto& ui = *m_window_component.operator->();
+    auto& ui = *m_window_component->operator->();
     const bool enabled = ui.get_console_error_pause();
     consoleViewSettings().error_pause = enabled;
     if (PlaySessionController* session =
@@ -1544,7 +1544,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   });
   component.on_console_filter_changed([this]() {
     if (m_window_component) {
-      auto& ui = *m_window_component.operator->();
+      auto& ui = *m_window_component->operator->();
       consoleViewSettings().show_log = ui.get_console_filter_log();
       consoleViewSettings().show_warning = ui.get_console_filter_warning();
       consoleViewSettings().show_error = ui.get_console_filter_error();
@@ -1554,7 +1554,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_console_search_edited([this]() {
     if (m_window_component) {
       consoleViewSettings().search =
-          m_window_component.operator->()->get_console_search_text().data();
+          m_window_component->operator->()->get_console_search_text().data();
     }
     syncConsolePanel();
   });
@@ -1562,7 +1562,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
     if (!m_window_component) {
       return;
     }
-    auto& ui = *m_window_component.operator->();
+    auto& ui = *m_window_component->operator->();
     ui.set_console_selected_index(index);
     consoleViewSettings().selected = index;
     const auto rows = ui.get_console_rows();
@@ -1607,7 +1607,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_import_mesh_cancelled([this]() {
     m_pending_mesh_import_paths.clear();
     if (m_window_component) {
-      m_window_component.operator->()->set_import_mesh_dialog_visible(false);
+      m_window_component->operator->()->set_import_mesh_dialog_visible(false);
     }
   });
   component.on_piercing_entity_selected([this](const int entity_id) {
@@ -1616,7 +1616,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_piercing_menu_dismissed([this]() { hidePiercingMenu(); });
   component.on_view_menu_dismissed([this]() {
     if (m_window_component) {
-      m_window_component.operator->()->set_view_menu_visible(false);
+      m_window_component->operator->()->set_view_menu_visible(false);
     }
   });
   component.on_view_align_view_to_camera_requested(UiCallbackBinder::bind(
@@ -1673,7 +1673,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
         // Do not rebuild the grid here — replacing the model mid-press clears
         // thumbnails and can drop the TouchArea before item-release fires.
         if (m_window_component) {
-          auto& ui = *m_window_component.operator->();
+          auto& ui = *m_window_component->operator->();
           ui.set_browser_drop_highlight_path(slint::SharedString());
           ui.set_browser_viewport_drop_active(false);
         }
@@ -1712,7 +1712,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
         m_drop_highlight_path.clear();
         m_viewport_drop_active = false;
         if (m_window_component) {
-          auto& ui = *m_window_component.operator->();
+          auto& ui = *m_window_component->operator->();
           ui.set_browser_drag_active(false);
           ui.set_browser_drag_source_path(slint::SharedString());
           ui.set_browser_drop_highlight_path(slint::SharedString());
