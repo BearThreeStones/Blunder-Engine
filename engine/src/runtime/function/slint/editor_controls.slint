@@ -281,6 +281,7 @@ export component EditorSearchField inherits Rectangle {
     in property <string> placeholder: "Search";
     callback accepted();
     callback edited();
+    callback focus-changed(bool);
 
     height: EditorTheme.line;
     border-radius: EditorTheme.radius-ctl;
@@ -292,7 +293,6 @@ export component EditorSearchField inherits Rectangle {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 6px;
-        alignment: center;
 
         Image {
             width: 12px;
@@ -304,6 +304,8 @@ export component EditorSearchField inherits Rectangle {
 
         input := TextInput {
             horizontal-stretch: 1;
+            vertical-stretch: 1;
+            min-width: 8px;
             text <=> root.text;
             color: EditorTheme.default-text;
             font-size: EditorTheme.font;
@@ -311,7 +313,19 @@ export component EditorSearchField inherits Rectangle {
             single-line: true;
             accepted => { root.accepted(); }
             edited => { root.edited(); }
+            changed has-focus => { root.focus-changed(self.has-focus); }
         }
+    }
+
+    // On top of the icon and the padding, which are not the TextInput.
+    // The input still takes keys after this focuses it, and the border follows has-focus.
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 32px;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { input.focus(); }
     }
 }
 

@@ -153,6 +153,7 @@ export component FilesystemHistoryHost {
     callback item-release(string, float, float);
     callback layout-drag-active-changed(bool);
     callback search-changed(string);
+    callback search-focus-changed(bool);
     callback path-segment-clicked(string);
     callback sort-clicked(int);
     callback history-filter-changed();
@@ -258,6 +259,7 @@ export component FilesystemHistoryHost {
                     root.layout-drag-active-changed(active);
                 }
                 search-changed(text) => { root.search-changed(text); }
+                search-focus-changed(focused) => { root.search-focus-changed(focused); }
                 path-segment-clicked(path) => { root.path-segment-clicked(path); }
                 sort-clicked(column) => { root.sort-clicked(column); }
                 inline-rename-commit(name) => { root.inline-rename-commit(name); }

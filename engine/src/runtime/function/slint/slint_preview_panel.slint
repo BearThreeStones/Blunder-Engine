@@ -44,6 +44,7 @@ export component SlintPreviewPanel inherits Rectangle {
     property <length> list-width: 200px;
     property <length> inspector-width: 220px;
     property <bool> drag-active: false;
+    property <string> drag-kind: "";
 
     background: EditorTheme.window;
 
@@ -264,17 +265,26 @@ export component SlintPreviewPanel inherits Rectangle {
                                             if (event.button == PointerEventButton.left &&
                                                 event.kind == PointerEventKind.down) {
                                                 dragging = true;
+                                                root.drag-kind = name;
                                                 root.drag-active = true;
                                             }
-                                            if (event.kind == PointerEventKind.up) {
-                                                if (dragging && root.drag-active) {
-                                                    drop-x = self.absolute-position.x + self.mouse-x;
-                                                    drop-y = self.absolute-position.y + self.mouse-y;
-                                                    if (drop-x >= design-canvas.absolute-position.x &&
-                                                        drop-y >= design-canvas.absolute-position.y &&
-                                                        drop-x < design-canvas.absolute-position.x + design-canvas.width &&
-                                                        drop-y < design-canvas.absolute-position.y + design-canvas.height) {
-                                                        root.component-dropped(name);
+                                            if (dragging && (event.kind == PointerEventKind.move ||
+                                                             event.kind == PointerEventKind.up)) {
+                                                drop-x = self.absolute-position.x + self.mouse-x;
+                                                drop-y = self.absolute-position.y + self.mouse-y;
+                                            }
+                                            if (event.kind == PointerEventKind.up ||
+                                                event.kind == PointerEventKind.cancel) {
+                                                if (dragging && root.drag-active && event.kind == PointerEventKind.up) {
+                                                    if ((drop-x >= design-canvas.absolute-position.x &&
+                                                         drop-y >= design-canvas.absolute-position.y &&
+                                                         drop-x < design-canvas.absolute-position.x + design-canvas.width &&
+                                                         drop-y < design-canvas.absolute-position.y + design-canvas.height) ||
+                                                        (drop-x >= root.absolute-position.x + root.list-width &&
+                                                         drop-x < root.absolute-position.x + root.width - root.inspector-width &&
+                                                         drop-y >= root.absolute-position.y &&
+                                                         drop-y < root.absolute-position.y + root.height)) {
+                                                        root.component-dropped(root.drag-kind);
                                                     }
                                                 }
                                                 dragging = false;
@@ -388,6 +398,8 @@ export component SlintPreviewPanel inherits Rectangle {
                 }
 
                 Flickable {
+                    // A flickable delays the press, so a drag on the handle never starts.
+                    interactive: false;
                     vertical-stretch: 1;
                     width: parent.width;
                     viewport-height: length-list.preferred-height;
@@ -430,7 +442,7 @@ export component SlintPreviewPanel inherits Rectangle {
                                             x: 4px;
                                             width: parent.width - 8px;
                                             height: parent.height;
-                                            text: row.text;
+                                            text: handle.scrubbing ? handle.shown : row.text;
                                             single-line: true;
                                             font-size: 12px;
                                             color: EditorTheme.default-text;
@@ -448,13 +460,14 @@ export component SlintPreviewPanel inherits Rectangle {
                                         }
                                     }
 
-                                    TouchArea {
+                                    handle := TouchArea {
                                         width: 16px;
                                         height: 22px;
                                         mouse-cursor: MouseCursor.ew-resize;
                                         property <bool> scrubbing: false;
                                         property <length> grab-x: 0px;
                                         property <float> grab-px: 0;
+                                        property <string> shown: row.text;
 
                                         Rectangle {
                                             width: 10px;
@@ -467,8 +480,8 @@ export component SlintPreviewPanel inherits Rectangle {
 
                                         moved => {
                                             if scrubbing {
-                                                root.length-changed(row.slot,
-                                                    "" + max(0, grab-px + (self.mouse-x - grab-x) / 1px));
+                                                shown = "" + Math.round(max(0, grab-px + (self.mouse-x - grab-x) / 1px));
+                                                root.length-changed(row.slot, shown);
                                             }
                                         }
                                         pointer-event(event) => {
@@ -477,8 +490,14 @@ export component SlintPreviewPanel inherits Rectangle {
                                                 scrubbing = true;
                                                 grab-x = self.mouse-x;
                                                 grab-px = row.px;
+                                                shown = row.text;
                                             }
-                                            if (event.kind == PointerEventKind.up) {
+                                            if (scrubbing && event.kind == PointerEventKind.move) {
+                                                shown = "" + Math.round(max(0, grab-px + (self.mouse-x - grab-x) / 1px));
+                                                root.length-changed(row.slot, shown);
+                                            }
+                                            if (event.kind == PointerEventKind.up ||
+                                                event.kind == PointerEventKind.cancel) {
                                                 scrubbing = false;
                                             }
                                         }

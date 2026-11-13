@@ -707,6 +707,9 @@ void UiHost::dispatch(const UiEvent& event, const UiContext::LockedServices& ser
       if (services.content_browser) {
         services.content_browser->refresh();
         m_panels.markDirty(EditorPanelDirty::content_browser);
+        if (m_presentation) {
+          m_presentation->syncContentBrowser();
+        }
       }
       break;
     case UiEventKind::browserFolderSelected:
@@ -726,6 +729,9 @@ void UiHost::dispatch(const UiEvent& event, const UiContext::LockedServices& ser
       if (services.content_browser) {
         services.content_browser->setSearchFilter(event.path);
         m_panels.markDirty(EditorPanelDirty::content_browser);
+        if (m_presentation) {
+          m_presentation->syncContentBrowser();
+        }
       }
       break;
     case UiEventKind::browserMeshAssetSelected:
