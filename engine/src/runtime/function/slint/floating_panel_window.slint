@@ -39,6 +39,7 @@ export component FloatingPanelWindow inherits Window {
     callback slint-preview-node-selected(int);
     callback slint-preview-length-changed(int, string);
     callback slint-preview-component-dropped(string);
+    callback slint-preview-new-page-requested();
     callback slint-preview-save-requested();
     callback slint-preview-discard-requested();
     in property <[DockTab]> tabs: [];
@@ -695,6 +696,7 @@ export component FloatingPanelWindow inherits Window {
                 node-selected(node) => { root.slint-preview-node-selected(node); }
                 length-changed(slot, text) => { root.slint-preview-length-changed(slot, text); }
                 component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
+                new-page-requested => { root.slint-preview-new-page-requested(); }
                 save-requested => { root.slint-preview-save-requested(); }
                 discard-requested => { root.slint-preview-discard-requested(); }
             }

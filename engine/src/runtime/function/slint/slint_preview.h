@@ -34,9 +34,9 @@ struct SlintPreviewSurface {
 // True when `source` exports a component that inherits Window.
 bool slintSourceExportsWindow(std::string_view source);
 
-// Renders the Window .slint file currently shown. Live C++ properties are
-// pushed into that preview only. Plain pixel lengths and library drops edit
-// the open file. The running editor window is not rebuilt.
+// Renders the page currently shown. Live C++ properties are pushed into that
+// preview only. Plain pixel lengths and library drops edit the open page.
+// Editor UI stays source-edited. The running editor window is not rebuilt.
 class SlintPreview {
  public:
   SlintPreview();
@@ -49,6 +49,7 @@ class SlintPreview {
   void selectNode(int node);
   void changeLength(int slot, std::string_view text);
   void dropComponent(std::string_view kind);
+  void newPage();
   void save();
   void discard();
   // Returns true when the editor window should redraw the published picture.

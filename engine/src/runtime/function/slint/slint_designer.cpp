@@ -9,7 +9,43 @@ namespace {
 
 constexpr const char* k_runtime_library[] = {"Rectangle", "Text", "VerticalLayout",
                                              "HorizontalLayout"};
-constexpr const char* k_editor_library[] = {"EditorButton", "EditorTextField", "EditorToggle"};
+constexpr const char* k_editor_ui[] = {
+    "animation_tree_canvas_panel.slint",
+    "animation_window_panel.slint",
+    "attachment_preview_card.slint",
+    "axis_number_field.slint",
+    "browser_delete_dialog.slint",
+    "camera_preview_panel.slint",
+    "color_picker.slint",
+    "console_panel.slint",
+    "content_browser.slint",
+    "detection_reimport_dialog.slint",
+    "dock_chrome_icons.slint",
+    "docking_panel.slint",
+    "editor_controls.slint",
+    "editor_icons.slint",
+    "editor_theme.slint",
+    "editor_window.slint",
+    "engine_open_progress_dialog.slint",
+    "extension_panel.slint",
+    "floating_panel_window.slint",
+    "frame_timing_hud.slint",
+    "hierarchy.slint",
+    "history_panel.slint",
+    "import_mesh_dialog.slint",
+    "inspector_color_cell.slint",
+    "inspector_panel.slint",
+    "inspector_scalar_row.slint",
+    "open_dirty_scene_dialog.slint",
+    "piercing_menu.slint",
+    "play_dirty_scene_dialog.slint",
+    "player_hud_window.slint",
+    "profiler_panel.slint",
+    "project_manager.slint",
+    "slint_preview_panel.slint",
+    "transform_toolbar.slint",
+    "viewport_projection_toggle.slint",
+};
 
 bool isIdentStart(char ch) {
   return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_';
@@ -30,22 +66,13 @@ bool isLayoutKind(std::string_view kind) {
   return kind == "VerticalLayout" || kind == "HorizontalLayout";
 }
 
-bool isEditorKind(std::string_view kind) {
-  for (const char* name : k_editor_library) {
-    if (kind == name) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool isKnownKind(std::string_view kind) {
   for (const char* name : k_runtime_library) {
     if (kind == name) {
       return true;
     }
   }
-  return isEditorKind(kind);
+  return false;
 }
 
 struct Token {
@@ -681,42 +708,6 @@ std::string formatPlainPx(double px) {
   return stream.str();
 }
 
-bool ensureEditorImport(std::string& source, std::string_view kind) {
-  const std::string marker = "from \"editor_controls.slint\"";
-  const std::size_t from = source.find(marker);
-  if (from == std::string::npos) {
-    source.insert(0, "import { " + std::string(kind) + " } from \"editor_controls.slint\";" +
-                         newlineOf(source));
-    return true;
-  }
-  const std::size_t brace = source.rfind('{', from);
-  std::size_t end = source.rfind('}', from);
-  if (brace == std::string::npos || end == std::string::npos || brace > end) {
-    return false;
-  }
-  while (end > brace + 1 && (source[end - 1] == ' ' || source[end - 1] == '\t' ||
-                             source[end - 1] == '\n' || source[end - 1] == '\r')) {
-    source.erase(end - 1, 1);
-    --end;
-  }
-  const std::string list = source.substr(brace + 1, end - brace - 1);
-  std::size_t at = 0;
-  while (at < list.size()) {
-    while (at < list.size() && !isIdentStart(list[at])) {
-      ++at;
-    }
-    const std::size_t begin = at;
-    while (at < list.size() && isIdentChar(list[at])) {
-      ++at;
-    }
-    if (begin < at && std::string_view(list.data() + begin, at - begin) == kind) {
-      return false;
-    }
-  }
-  source.insert(end, std::string(", ") + std::string(kind) + " ");
-  return true;
-}
-
 }  // namespace
 
 DesignDocument parseDesignDocument(std::string_view source) {
@@ -744,15 +735,24 @@ bool designFileIsEditor(std::string_view filename) {
   return filename != "player_hud_window.slint";
 }
 
+bool designFileIsEditorUi(std::string_view filename) {
+  for (const char* name : k_editor_ui) {
+    if (filename == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string designEmptyPageSource() {
+  return "export component Page inherits Window {\n}\n";
+}
+
 std::vector<std::string> designLibrary(std::string_view filename) {
+  (void)filename;
   std::vector<std::string> names;
   for (const char* name : k_runtime_library) {
     names.emplace_back(name);
-  }
-  if (designFileIsEditor(filename)) {
-    for (const char* name : k_editor_library) {
-      names.emplace_back(name);
-    }
   }
   return names;
 }
@@ -895,14 +895,10 @@ DesignEdit insertDesignElement(std::string source, std::string_view filename, in
   DesignEdit edit;
   edit.source = std::move(source);
   const std::string file(filename);
-  if (file == "editor_controls.slint" || !isKnownKind(kind) ||
-      (isEditorKind(kind) && !designFileIsEditor(file))) {
+  if (designFileIsEditorUi(file) || !isKnownKind(kind)) {
     edit.document = parseDesignDocument(edit.source);
     edit.selected = selected_node;
     return edit;
-  }
-  if (isEditorKind(kind)) {
-    ensureEditorImport(edit.source, kind);
   }
   edit.document = parseDesignDocument(edit.source);
   if (!edit.document.ok || edit.document.nodes.empty()) {

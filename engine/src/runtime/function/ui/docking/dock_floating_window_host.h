@@ -446,6 +446,7 @@ class DockFloatingWindowHost final {
     std::function<void(int)> on_slint_preview_node_selected;
     std::function<void(int, const slint::SharedString&)> on_slint_preview_length_changed;
     std::function<void(const slint::SharedString&)> on_slint_preview_component_dropped;
+    std::function<void()> on_slint_preview_new_page_requested;
     std::function<void()> on_slint_preview_save_requested;
     std::function<void()> on_slint_preview_discard_requested;
   };

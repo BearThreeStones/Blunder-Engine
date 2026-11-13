@@ -298,8 +298,18 @@ export component Demo inherits Window {
       expect_true("only the first plain width changes",
                   first.applied && first.source.find("width: 15px;") != std::string::npos &&
                       first.source.find("width: 20px;") != std::string::npos);
+      const DesignDocument empty_page =
+          Blunder::parseDesignDocument(Blunder::designEmptyPageSource());
+      expect_true("a new page is an empty window",
+                  empty_page.ok && empty_page.nodes.size() == 1 &&
+                      empty_page.nodes[0].kind == "Page");
+      const DesignEdit empty_text = Blunder::insertDesignElement(
+          Blunder::designEmptyPageSource(), "page.slint", 0, "Text");
+      expect_true("a new page accepts one text node",
+                  empty_text.applied && empty_text.document.nodes.size() == 2 &&
+                      empty_text.source.find("text: \"Text\";") != std::string::npos);
       const DesignEdit dropped = Blunder::insertDesignElement(
-          original, "editor_window.slint", layout ? layout->id : -1, "Text");
+          original, "page.slint", layout ? layout->id : -1, "Text");
       expect_true("drop writes one text instance", dropped.applied);
       const DesignNode* dropped_node = nullptr;
       if (dropped.selected >= 0 &&
@@ -317,7 +327,7 @@ export component Demo inherits Window {
       expect_true("drop adds no position", dropped.source.find("x:") == std::string::npos &&
                                                dropped.source.find("y:") == std::string::npos);
       const DesignEdit window_layout =
-          Blunder::insertDesignElement(original, "editor_window.slint",
+          Blunder::insertDesignElement(original, "page.slint",
                                        rectangle ? rectangle->id : 0, "HorizontalLayout");
       const DesignNode* new_layout = nullptr;
       if (window_layout.selected >= 0 &&
@@ -330,26 +340,39 @@ export component Demo inherits Window {
                   window_layout.source.find("width: 200px;") != std::string::npos &&
                       window_layout.source.find("height: 80px;") != std::string::npos);
       const DesignEdit editor_drop =
-          Blunder::insertDesignElement(original, "project_manager.slint", 0, "EditorTextField");
-      expect_true("editor drop stays in the open file",
-                  editor_drop.applied &&
-                      editor_drop.source.find("EditorTextField {") != std::string::npos &&
-                      editor_drop.source.find("import { EditorTheme, EditorTextField }") !=
-                          std::string::npos);
+          Blunder::insertDesignElement(original, "project_manager.slint", 0, "Text");
+      expect_true("project manager is not written",
+                  !editor_drop.applied && editor_drop.source == original);
+      const DesignEdit editor_window_drop =
+          Blunder::insertDesignElement(original, "editor_window.slint", 0, "Rectangle");
+      expect_true("editor window is not written",
+                  !editor_window_drop.applied && editor_window_drop.source == original);
+      const DesignEdit floating_drop =
+          Blunder::insertDesignElement(original, "floating_panel_window.slint", 0, "Text");
+      expect_true("floating panel is not written",
+                  !floating_drop.applied && floating_drop.source == original);
       const std::string player(sample);
       const DesignEdit player_drop =
-          Blunder::insertDesignElement(player, "player_hud_window.slint", 0, "EditorButton");
-      expect_true("player file refuses an editor control",
+          Blunder::insertDesignElement(player, "player_hud_window.slint", 0, "Rectangle");
+      expect_true("player hud is not written",
                   !player_drop.applied && player_drop.source == player);
       const DesignEdit controls =
           Blunder::insertDesignElement(original, "editor_controls.slint", 0, "Rectangle");
       expect_true("library file is not edited", !controls.applied && controls.source == original);
-      expect_true("player hud has the runtime library only",
-                  Blunder::designLibrary("player_hud_window.slint").size() == 4 &&
+      const DesignEdit content_browser =
+          Blunder::insertDesignElement(original, "content_browser.slint", 0, "Text");
+      expect_true("content browser is not written",
+                  !content_browser.applied && content_browser.source == original);
+      expect_true("pages keep the runtime library only",
+                  Blunder::designLibrary("page.slint").size() == 4 &&
+                      !Blunder::designFileIsEditorUi("page.slint"));
+      expect_true("editor ui is hidden from the designer and still hot-refreshed",
+                  Blunder::designLibrary("editor_window.slint").size() == 4 &&
+                      Blunder::designFileIsEditorUi("editor_window.slint") &&
+                      Blunder::designFileIsEditorUi("floating_panel_window.slint") &&
+                      Blunder::designFileIsEditorUi("project_manager.slint") &&
+                      Blunder::designFileIsEditor("floating_panel_window.slint") &&
                       !Blunder::designFileIsEditor("player_hud_window.slint"));
-      expect_true("editor file has both libraries",
-                  Blunder::designLibrary("editor_window.slint").size() == 7 &&
-                      Blunder::designFileIsEditor("floating_panel_window.slint"));
       double parsed = -1.0;
       expect_true("junk number is refused", !Blunder::parseDesignNumber("abc", parsed));
       expect_true("negative number clamps to 0",
@@ -722,12 +745,14 @@ export component Demo inherits Window {
                 hud.find("EditorMenuRow") == std::string::npos &&
                     hud.find("EditorCloseButton") == std::string::npos &&
                     hud.find("EditorInlineText") == std::string::npos);
-    expect_true("designer libraries keep the editor controls already named",
-                designer.find("\"EditorButton\"") != std::string::npos &&
-                    designer.find("\"EditorTextField\"") != std::string::npos &&
-                    designer.find("\"EditorToggle\"") != std::string::npos &&
-                    designer.find("EditorMenuRow") == std::string::npos &&
-                    designer.find("EditorCloseButton") == std::string::npos);
+    expect_true("the designer offers only the runtime components",
+                designer.find("\"Rectangle\"") != std::string::npos &&
+                    designer.find("\"Text\"") != std::string::npos &&
+                    designer.find("\"VerticalLayout\"") != std::string::npos &&
+                    designer.find("\"HorizontalLayout\"") != std::string::npos &&
+                    designer.find("\"EditorButton\"") == std::string::npos &&
+                    designer.find("\"EditorTextField\"") == std::string::npos &&
+                    designer.find("\"EditorToggle\"") == std::string::npos);
   }
 
   if (g_failures != 0) {

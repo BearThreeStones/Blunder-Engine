@@ -706,6 +706,11 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_slint_preview_component_dropped(kind);
       }
     });
+    component->on_slint_preview_new_page_requested([this]() {
+      if (m_callbacks.on_slint_preview_new_page_requested) {
+        m_callbacks.on_slint_preview_new_page_requested();
+      }
+    });
     component->on_slint_preview_save_requested([this]() {
       if (m_callbacks.on_slint_preview_save_requested) {
         m_callbacks.on_slint_preview_save_requested();

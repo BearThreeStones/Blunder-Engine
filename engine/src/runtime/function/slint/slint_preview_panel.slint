@@ -15,7 +15,8 @@ export struct SlintLengthRow {
 }
 
 // Same dock panel as the preview. Hierarchy, canvas, inspector, and the
-// component library edit the open file. The picture is still the interpreter.
+// component library edit a new page. The picture is still the interpreter.
+// Editor UI is not opened here.
 export component SlintPreviewPanel inherits Rectangle {
     in property <[string]> files: [];
     in property <int> selected-index: -1;
@@ -35,6 +36,7 @@ export component SlintPreviewPanel inherits Rectangle {
     callback node-selected(int);
     callback length-changed(int, string);
     callback component-dropped(string);
+    callback new-page-requested();
     callback save-requested();
     callback discard-requested();
 
@@ -71,6 +73,27 @@ export component SlintPreviewPanel inherits Rectangle {
                             font-weight: 600;
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+
+                        Rectangle {
+                            width: 40px;
+                            height: 20px;
+                            border-radius: 3px;
+                            background: EditorTheme.button;
+
+                            Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "New";
+                                color: EditorTheme.default-text;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                clicked => { root.new-page-requested(); }
+                            }
                         }
 
                         Rectangle {
@@ -211,15 +234,7 @@ export component SlintPreviewPanel inherits Rectangle {
 
                                 if index == 0: Text {
                                     height: 18px;
-                                    text: "  Runtime";
-                                    color: EditorTheme.muted;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
-
-                                if index == 4: Text {
-                                    height: 18px;
-                                    text: "  Editor";
+                                    text: "  Components";
                                     color: EditorTheme.muted;
                                     font-size: 11px;
                                     vertical-alignment: center;
