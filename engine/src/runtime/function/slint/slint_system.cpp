@@ -1557,8 +1557,8 @@ void SlintSystem::bindEditorWindowCallbacks() {
     }
   });
 
-  component.on_browser_refresh_requested(UiCallbackBinder::bind(
-      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::browserRefresh)); }));
+  component.on_browser_refresh_requested(
+      [this]() { requestContentBrowserButtonRefresh(); });
   component.on_browser_import_requested([this]() { queueOpenImportFileDialog(); });
   component.on_browser_new_scene_requested(UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -1720,7 +1720,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_slint_preview_node_selected([this](int node) { m_slint_preview.selectNode(node); });
   component.on_slint_preview_length_changed(
       [this](int slot, const slint::SharedString& text) {
-        m_slint_preview.changeLength(slot, std::string(std::string_view(text)));
+        m_slint_preview.handleLengthEdit(slot, std::string_view(text), m_design_pointer_x);
       });
   component.on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
     m_slint_preview.dropComponent(std::string(std::string_view(kind)));
@@ -9099,6 +9099,16 @@ void SlintSystem::beginContentBrowserInputFrame() {
   m_hierarchy_handled_by_slint = false;
 }
 
+void SlintSystem::requestContentBrowserButtonRefresh() {
+  m_content_browser_button_refresh = true;
+}
+
+bool SlintSystem::consumeContentBrowserButtonRefresh() {
+  const bool pending = m_content_browser_button_refresh;
+  m_content_browser_button_refresh = false;
+  return pending;
+}
+
 void SlintSystem::clearHierarchySlintClickFlag() {
   m_hierarchy_handled_by_slint = false;
 }
@@ -9742,6 +9752,12 @@ void SlintSystem::tickSlintPreview() {
     surface.scale = 1.0f;
   }
   try {
+    if (m_slint_preview.lengthScrubActive()) {
+      m_slint_preview.updateLengthScrub(m_design_pointer_x);
+      if (!querySdlLeftMouseDown()) {
+        m_slint_preview.endLengthScrub();
+      }
+    }
     if (m_slint_preview.tick(*this, *(*m_window_component), surface)) {
       if (m_window_adapter) {
         m_window_adapter->request_redraw();
@@ -10539,7 +10555,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     m_slint_preview.selectNode(node);
   };
   callbacks.on_slint_preview_length_changed = [this](int slot, const slint::SharedString& text) {
-    m_slint_preview.changeLength(slot, std::string(std::string_view(text)));
+    m_slint_preview.handleLengthEdit(slot, std::string_view(text), m_design_pointer_x);
   };
   callbacks.on_slint_preview_component_dropped = [this](const slint::SharedString& kind) {
     m_slint_preview.dropComponent(std::string(std::string_view(kind)));
@@ -10867,8 +10883,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
         host.enqueue(UiEvent::withPath(UiEventKind::browserFolderToggle,
                                      eastl::string(path.data())));
       });
-  callbacks.on_browser_refresh_requested = UiCallbackBinder::bind(
-      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::browserRefresh)); });
+  callbacks.on_browser_refresh_requested = [this]() { requestContentBrowserButtonRefresh(); };
   callbacks.on_browser_import_requested = [this]() { queueOpenImportFileDialog(); };
   callbacks.on_browser_new_scene_requested = UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -11275,6 +11290,7 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
               mapSdlWindowPointerToLogical(adapter->boundWindow(),
                                            static_cast<float>(event.motion.x),
                                            static_cast<float>(event.motion.y));
+          m_design_pointer_x = logical[0];
           window.dispatch_pointer_move_event(
               slint::LogicalPosition({logical[0], logical[1]}));
           if (adapter->isChildWindow()) {
@@ -11284,18 +11300,20 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
         break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (event.button.windowID == window_id) {
-          window.dispatch_pointer_press_event(
+          const slint::LogicalPosition pressed =
               mapPointer(static_cast<float>(event.button.x),
-                         static_cast<float>(event.button.y)),
-              mapPointerButton(event.button.button));
+                         static_cast<float>(event.button.y));
+          m_design_pointer_x = pressed.x;
+          window.dispatch_pointer_press_event(pressed, mapPointerButton(event.button.button));
         }
         break;
       case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event.button.windowID == window_id) {
-          window.dispatch_pointer_release_event(
+          const slint::LogicalPosition released =
               mapPointer(static_cast<float>(event.button.x),
-                         static_cast<float>(event.button.y)),
-              mapPointerButton(event.button.button));
+                         static_cast<float>(event.button.y));
+          m_design_pointer_x = released.x;
+          window.dispatch_pointer_release_event(released, mapPointerButton(event.button.button));
           if (adapter->isChildWindow()) {
             clearNativeFloatResizeCursor();
           }
@@ -11905,6 +11923,9 @@ void SlintSystem::processEvent(const SDL_Event& event) {
         if (event.motion.windowID == window_id) {
           m_last_mouse_window_x = static_cast<float>(event.motion.x);
           m_last_mouse_window_y = static_cast<float>(event.motion.y);
+          m_design_pointer_x =
+              slintPointerPosition(m_window_system, m_last_mouse_window_x, m_last_mouse_window_y)
+                  .x;
           m_pending_sdl_mouse_motion = true;
           ++m_sdl_motion_events_coalesced;
         }
@@ -11920,6 +11941,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
               mapWindowPointerToSlint(m_window_system, raw_x, raw_y);
           m_last_mouse_window_x = raw_x;
           m_last_mouse_window_y = raw_y;
+          m_design_pointer_x = logical_ptr.x;
           if (event.button.button == SDL_BUTTON_LEFT) {
             cacheViewportLogicalRectOnly();
             cacheLayoutRects();
@@ -11952,6 +11974,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           }
           const float window_x = static_cast<float>(event.button.x);
           const float window_y = static_cast<float>(event.button.y);
+          m_design_pointer_x = slintPointerPosition(m_window_system, window_x, window_y).x;
           flushPendingPointerMove();
           if (!isDockLayoutDragActive()) {
             if (event.button.button == SDL_BUTTON_LEFT) {

@@ -1031,6 +1031,52 @@ struct SlintPreview::Impl {
     }
     return changed;
   }
+
+  struct LengthScrub {
+    bool active{false};
+    int slot{-1};
+    int node{-1};
+    double origin_px{0.0};
+    float origin_x{0.0f};
+    double applied_px{0.0};
+  };
+  LengthScrub scrub;
+
+  void beginLengthScrub(int slot, float pointer_x) {
+    scrub = {};
+    if (!have_buffer || !document.ok || selected_node < 0 ||
+        selected_node >= static_cast<int>(document.nodes.size())) {
+      return;
+    }
+    const DesignNode& node = document.nodes[selected_node];
+    if (slot < 0 || slot >= static_cast<int>(node.lengths.size()) ||
+        !node.lengths[slot].plain_px) {
+      return;
+    }
+    scrub.active = true;
+    scrub.slot = slot;
+    scrub.node = selected_node;
+    scrub.origin_px = node.lengths[slot].px;
+    scrub.origin_x = pointer_x;
+    scrub.applied_px = node.lengths[slot].px;
+  }
+
+  void updateLengthScrub(float pointer_x) {
+    if (!scrub.active || !have_buffer) {
+      return;
+    }
+    const double next =
+        std::max(0.0, scrub.origin_px + static_cast<double>(pointer_x - scrub.origin_x));
+    const double rounded = std::round(next);
+    if (std::abs(rounded - scrub.applied_px) < 0.5) {
+      return;
+    }
+    applyDocument(setDesignLength(buffer, scrub.node, scrub.slot, rounded));
+    scrub.node = selected_node;
+    scrub.applied_px = rounded;
+  }
+
+  void endLengthScrub() { scrub.active = false; }
 };
 
 SlintPreview::SlintPreview() : m_impl(std::make_unique<Impl>()) {}
@@ -1056,6 +1102,23 @@ void SlintPreview::selectNode(int node) {
   m_impl->selection_path = designNodePath(m_impl->document, node);
 }
 
+void SlintPreview::handleLengthEdit(int slot, std::string_view text, float pointer_x) {
+  if (!m_impl) {
+    return;
+  }
+  if (text == "@drag") {
+    m_impl->beginLengthScrub(slot, pointer_x);
+    return;
+  }
+  if (text == "@end") {
+    m_impl->updateLengthScrub(pointer_x);
+    m_impl->endLengthScrub();
+    return;
+  }
+  m_impl->endLengthScrub();
+  changeLength(slot, text);
+}
+
 void SlintPreview::changeLength(int slot, std::string_view text) {
   if (!m_impl || !m_impl->have_buffer) {
     return;
@@ -1065,6 +1128,20 @@ void SlintPreview::changeLength(int slot, std::string_view text) {
     return;
   }
   m_impl->applyDocument(setDesignLength(m_impl->buffer, m_impl->selected_node, slot, px));
+}
+
+bool SlintPreview::lengthScrubActive() const { return m_impl && m_impl->scrub.active; }
+
+void SlintPreview::updateLengthScrub(float pointer_x) {
+  if (m_impl) {
+    m_impl->updateLengthScrub(pointer_x);
+  }
+}
+
+void SlintPreview::endLengthScrub() {
+  if (m_impl) {
+    m_impl->endLengthScrub();
+  }
 }
 
 void SlintPreview::dropComponent(std::string_view kind) {
