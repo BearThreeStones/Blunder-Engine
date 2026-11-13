@@ -135,6 +135,91 @@ slint::SharedString makeSpecialKeyString(std::u8string_view value) {
   return slint::SharedString(utf8.c_str());
 }
 
+int utf8CharCount(std::string_view text) {
+  int count = 0;
+  for (const unsigned char byte : text) {
+    if ((byte & 0xC0) != 0x80) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+void dispatchUtf8Text(slint::Window& window, std::string_view text) {
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const unsigned char lead = static_cast<unsigned char>(text[index]);
+    std::size_t length = 1;
+    if ((lead & 0xE0) == 0xC0) {
+      length = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      length = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      length = 4;
+    }
+    if (index + length > text.size()) {
+      length = 1;
+    }
+    window.dispatch_key_press_event(
+        slint::SharedString(std::string(text.substr(index, length)).c_str()));
+    index += length;
+  }
+}
+
+void dispatchBackspaces(slint::Window& window, int count) {
+  namespace keys = slint::platform::key_codes;
+  const slint::SharedString key = makeSpecialKeyString(keys::Backspace);
+  for (int i = 0; i < count; ++i) {
+    window.dispatch_key_press_event(key);
+  }
+}
+
+// English IME often delivers the typed word as composition before a commit.
+// Insert the new characters as they arrive, and do not insert the commit again.
+std::string& imeComposition() {
+  static std::string composition;
+  return composition;
+}
+
+bool& browserSearchFocusFlag() {
+  static bool focused = false;
+  return focused;
+}
+
+bool browserSearchFieldFocused() { return browserSearchFocusFlag(); }
+
+void applyImeComposition(slint::Window& window, std::string_view next_view) {
+  std::string& composition = imeComposition();
+  const std::string next(next_view);
+  if (next == composition) {
+    return;
+  }
+  std::size_t prefix = 0;
+  const std::size_t shared = next.size() < composition.size() ? next.size() : composition.size();
+  while (prefix < shared && next[prefix] == composition[prefix]) {
+    ++prefix;
+  }
+  while (prefix > 0 && (static_cast<unsigned char>(next[prefix - 1]) & 0xC0) == 0x80) {
+    --prefix;
+  }
+  dispatchBackspaces(window, utf8CharCount(std::string_view(composition).substr(prefix)));
+  dispatchUtf8Text(window, std::string_view(next).substr(prefix));
+  composition = next;
+}
+
+void commitImeText(slint::Window& window, std::string_view text) {
+  std::string& composition = imeComposition();
+  if (!composition.empty() && composition == text) {
+    composition.clear();
+    return;
+  }
+  if (!composition.empty()) {
+    dispatchBackspaces(window, utf8CharCount(composition));
+    composition.clear();
+  }
+  dispatchUtf8Text(window, text);
+}
+
 const char* renderingStateToString(slint::RenderingState state) {
   switch (state) {
     case slint::RenderingState::RenderingSetup:
@@ -1767,6 +1852,9 @@ void SlintSystem::bindEditorWindowCallbacks() {
         host.enqueue(UiEvent::withPath(UiEventKind::browserSearchChanged,
                                      eastl::string(text.data())));
       }));
+  component.on_browser_search_focus_changed([](bool focused) {
+    browserSearchFocusFlag() = focused;
+  });
 
   component.on_browser_path_segment_clicked(UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -11950,11 +12038,13 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           requestBrowserInlineRename();
         }
         if (!event.key.repeat && event.key.key == SDLK_P &&
-            !g_runtime_global_context.inlineRenameActive()) {
+            !g_runtime_global_context.inlineRenameActive() &&
+            !browserSearchFieldFocused()) {
           requestViewportProjectionToggle("keyboard_p");
         }
         if (!event.key.repeat && event.key.key == SDLK_H &&
             !g_runtime_global_context.inlineRenameActive() &&
+            !browserSearchFieldFocused() &&
             !m_player_hud_mode) {
           toggleFroxelOccupancyHeatmap();
         }
@@ -11984,9 +12074,14 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           }
         }
         break;
+      case SDL_EVENT_TEXT_EDITING:
+        if (event.edit.windowID == window_id && event.edit.text) {
+          applyImeComposition(window, event.edit.text);
+        }
+        break;
       case SDL_EVENT_TEXT_INPUT:
         if (event.text.windowID == window_id && event.text.text) {
-          window.dispatch_key_press_event(slint::SharedString(event.text.text));
+          commitImeText(window, event.text.text);
         }
         break;
       case SDL_EVENT_DROP_BEGIN:
