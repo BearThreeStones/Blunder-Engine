@@ -459,6 +459,10 @@ class SlintSystem final : public IEditorUiPresentation {
   /// Clears per-frame content-browser input state; call once before pumpEvents.
   void beginContentBrowserInputFrame();
 
+  /// Toolbar Refresh. Applied on the same reload path as the file watcher.
+  void requestContentBrowserButtonRefresh();
+  bool consumeContentBrowserButtonRefresh();
+
 
   /// Persp/Iso via Win32/SDL cursor poll when SDL button events are starved.
   void tickProjectionTogglePointerPoll();
@@ -886,6 +890,8 @@ class SlintSystem final : public IEditorUiPresentation {
   uint32_t m_layout_resync_frames{0};
   bool m_pending_win32_chrome_sync{false};
   bool m_pending_content_browser_sync{false};
+  bool m_content_browser_button_refresh{false};
+  float m_design_pointer_x{0.0f};
   float m_last_mouse_window_x{-1.0f};
   float m_last_mouse_window_y{-1.0f};
   bool m_pending_sdl_mouse_motion{false};

@@ -623,6 +623,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         }
       }
     }
+    if (tick_content_browser && slint_system &&
+        slint_system->consumeContentBrowserButtonRefresh() &&
+        g_runtime_global_context.m_content_browser) {
+      g_runtime_global_context.m_content_browser->refresh();
+      slint_system->syncContentBrowser();
+    }
     if (tick_content_browser && g_runtime_global_context.m_content_browser &&
         g_runtime_global_context.m_content_browser->tickFileWatch()) {
       g_runtime_global_context.m_content_browser->refresh();
