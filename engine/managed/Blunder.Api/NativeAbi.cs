@@ -194,16 +194,18 @@ public unsafe struct BlunderNativeAbi
         skeleton_modifier_set_spring_bone_end_length;
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int>
         skeleton_modifier_get_spring_bone_end_length;
-    public delegate* unmanaged[Cdecl]<ulong, int*, int> object_has_camera_follow;
-    public delegate* unmanaged[Cdecl]<ulong, int, int> camera_follow_set_enabled;
-    public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, int>
-        camera_follow_set_targets;
-    public delegate* unmanaged[Cdecl]<ulong, float, int> camera_follow_set_leash_length;
-    public delegate* unmanaged[Cdecl]<ulong, float, int> camera_follow_set_hybrid_blend;
-    public delegate* unmanaged[Cdecl]<ulong, int, int> camera_follow_set_mode;
-    public delegate* unmanaged[Cdecl]<ulong, float, float, int> camera_follow_set_pan;
-    public delegate* unmanaged[Cdecl]<ulong, int, float, float, float, float, float, float, float, float, float, int>
-        camera_follow_set_magnet;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, int> object_set_world_position;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, int, float, float, float, int>
+        camera_set_view;
+    public delegate* unmanaged[Cdecl]<ulong, int, float, float, float, float, float, int, float*, int>
+        line3d_set;
+    public delegate* unmanaged[Cdecl]<byte*, float, float, float, float, float, float, float, float, float, float, ulong*, int>
+        scene_create_object;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, float, float, int> label3d_show;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, int>
+        character_controller_move_displacement;
+    public delegate* unmanaged[Cdecl]<int*, int*, float*, int> game_shell_get_state;
+    public delegate* unmanaged[Cdecl]<int, float, int> game_shell_command;
     public delegate* unmanaged[Cdecl]<ulong, float, int> animation_tree_set_time_seek_request;
     public delegate* unmanaged[Cdecl]<ulong, float*, int> animation_tree_get_time_seek_request;
     public delegate* unmanaged[Cdecl]<ulong, int, int> animation_tree_set_time_seek_explicit_elapse;

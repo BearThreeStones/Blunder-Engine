@@ -1006,75 +1006,6 @@ bool parseCameraObject(const char* object_start, const char* object_end,
   return true;
 }
 
-bool parseCameraFollowObject(const char* object_start, const char* object_end,
-                             CameraFollowComponent& out_follow) {
-  parseBoolField(object_start, object_end, "\"enabled\"", out_follow.enabled);
-  parseFloatField(object_start, object_end, "\"hybridBlend\"", out_follow.hybrid_blend);
-  parseFloatField(object_start, object_end, "\"smoothing\"", out_follow.smoothing);
-  parseFloatField(object_start, object_end, "\"nearArmLength\"",
-                  out_follow.near_arm_length);
-  parseFloatField(object_start, object_end, "\"farArmLength\"",
-                  out_follow.far_arm_length);
-  parseFloatField(object_start, object_end, "\"nearPitchDegrees\"",
-                  out_follow.near_pitch_degrees);
-  parseFloatField(object_start, object_end, "\"farPitchDegrees\"",
-                  out_follow.far_pitch_degrees);
-  parseFloatField(object_start, object_end, "\"nearFov\"", out_follow.near_fov_degrees);
-  parseFloatField(object_start, object_end, "\"farFov\"", out_follow.far_fov_degrees);
-  parseFloatField(object_start, object_end, "\"lookHeight\"", out_follow.look_height);
-  parseFloatField(object_start, object_end, "\"zoomOutThreshold\"",
-                  out_follow.zoom_out_threshold);
-  parseFloatField(object_start, object_end, "\"maxLeashLength\"",
-                  out_follow.max_leash_length);
-  parseFloatField(object_start, object_end, "\"closeShare\"", out_follow.close_share);
-  parseFloatField(object_start, object_end, "\"farShare\"", out_follow.far_share);
-  parseFloatField(object_start, object_end, "\"panLimit\"", out_follow.pan_limit);
-  parseBoolField(object_start, object_end, "\"dofEnabled\"", out_follow.dof_enabled);
-  parseFloatField(object_start, object_end, "\"dofTransition\"",
-                  out_follow.dof_transition);
-  parseFloatField(object_start, object_end, "\"dofAmount\"", out_follow.dof_amount);
-  eastl::string mode;
-  if (parseStringField(object_start, object_end, "\"mode\"", mode)) {
-    CameraFollowMode parsed = out_follow.mode;
-    if (cameraFollowModeFromJson(mode, parsed)) {
-      out_follow.mode = parsed;
-    }
-  }
-  eastl::string primary_group;
-  if (parseStringField(object_start, object_end, "\"primaryGroup\"", primary_group)) {
-    out_follow.primary_group = eastl::move(primary_group);
-  }
-  eastl::string secondary_group;
-  if (parseStringField(object_start, object_end, "\"secondaryGroup\"", secondary_group)) {
-    out_follow.secondary_group = eastl::move(secondary_group);
-  }
-  sanitizeCameraFollowComponent(out_follow);
-  return true;
-}
-
-bool parseLeashObject(const char* object_start, const char* object_end,
-                      LeashComponent& out_leash) {
-  parseBoolField(object_start, object_end, "\"enabled\"", out_leash.enabled);
-  parseFloatField(object_start, object_end, "\"maxLength\"", out_leash.max_length);
-  parseFloatField(object_start, object_end, "\"lockingThreshold\"",
-                  out_leash.locking_threshold);
-  parseFloatField(object_start, object_end, "\"ribbonWidth\"", out_leash.ribbon_width);
-  parseFloatField(object_start, object_end, "\"fixedHeight\"", out_leash.fixed_height);
-  eastl::string dog_group;
-  if (parseStringField(object_start, object_end, "\"dogGroup\"", dog_group)) {
-    out_leash.dog_group = eastl::move(dog_group);
-  }
-  eastl::string handler_group;
-  if (parseStringField(object_start, object_end, "\"handlerGroup\"", handler_group)) {
-    out_leash.handler_group = eastl::move(handler_group);
-  }
-  eastl::string pivot_group;
-  if (parseStringField(object_start, object_end, "\"pivotGroup\"", pivot_group)) {
-    out_leash.pivot_group = eastl::move(pivot_group);
-  }
-  sanitizeLeashComponent(out_leash);
-  return true;
-}
 
 bool parseLightObject(const char* object_start, const char* object_end,
                       LightComponent& out_light,
@@ -1389,26 +1320,6 @@ bool parseEntityObject(const char* object_start, const char* object_end,
     }
   }
 
-  const char* follow_end = nullptr;
-  const char* follow_content = findObjectAfterKeyBounded(
-      object_start, object_end, "\"cameraFollow\"", &follow_end);
-  if (follow_content != nullptr) {
-    out_entity.has_camera_follow = true;
-    if (!parseCameraFollowObject(follow_content, follow_end,
-                                 out_entity.camera_follow)) {
-      return false;
-    }
-  }
-
-  const char* leash_end = nullptr;
-  const char* leash_content = findObjectAfterKeyBounded(
-      object_start, object_end, "\"leash\"", &leash_end);
-  if (leash_content != nullptr) {
-    out_entity.has_leash = true;
-    if (!parseLeashObject(leash_content, leash_end, out_entity.leash)) {
-      return false;
-    }
-  }
 
   return true;
 }
@@ -2193,62 +2104,6 @@ void appendCameraJson(eastl::string& out, const CameraComponent& camera) {
   out.append(buffer);
 }
 
-void appendCameraFollowJson(eastl::string& out, const CameraFollowComponent& follow) {
-  CameraFollowComponent sanitized = follow;
-  sanitizeCameraFollowComponent(sanitized);
-  char buffer[768];
-  out.append(",\n      \"cameraFollow\": {\n");
-  out.append("        \"enabled\": ");
-  out.append(sanitized.enabled ? "true" : "false");
-  std::snprintf(
-      buffer, sizeof(buffer),
-      ",\n        \"hybridBlend\": %.6g,\n        \"smoothing\": %.6g,\n        "
-      "\"nearArmLength\": %.6g,\n        \"farArmLength\": %.6g,\n        "
-      "\"nearPitchDegrees\": %.6g,\n        \"farPitchDegrees\": %.6g,\n        "
-      "\"nearFov\": %.6g,\n        \"farFov\": %.6g,\n        \"lookHeight\": %.6g,\n        "
-      "\"zoomOutThreshold\": %.6g,\n        \"maxLeashLength\": %.6g,\n        "
-      "\"closeShare\": %.6g,\n        \"farShare\": %.6g,\n        \"panLimit\": %.6g,\n        "
-      "\"dofEnabled\": %s,\n        \"dofTransition\": %.6g,\n        \"dofAmount\": %.6g,\n        "
-      "\"mode\": \"%s\",\n        \"primaryGroup\": \"%s\",\n        \"secondaryGroup\": \"%s\"\n"
-      "      }",
-      static_cast<double>(sanitized.hybrid_blend), static_cast<double>(sanitized.smoothing),
-      static_cast<double>(sanitized.near_arm_length),
-      static_cast<double>(sanitized.far_arm_length),
-      static_cast<double>(sanitized.near_pitch_degrees),
-      static_cast<double>(sanitized.far_pitch_degrees),
-      static_cast<double>(sanitized.near_fov_degrees),
-      static_cast<double>(sanitized.far_fov_degrees),
-      static_cast<double>(sanitized.look_height),
-      static_cast<double>(sanitized.zoom_out_threshold),
-      static_cast<double>(sanitized.max_leash_length),
-      static_cast<double>(sanitized.close_share), static_cast<double>(sanitized.far_share),
-      static_cast<double>(sanitized.pan_limit), sanitized.dof_enabled ? "true" : "false",
-      static_cast<double>(sanitized.dof_transition),
-      static_cast<double>(sanitized.dof_amount), cameraFollowModeJson(sanitized.mode),
-      sanitized.primary_group.c_str(), sanitized.secondary_group.c_str());
-  out.append(buffer);
-}
-
-void appendLeashJson(eastl::string& out, const LeashComponent& leash) {
-  LeashComponent sanitized = leash;
-  sanitizeLeashComponent(sanitized);
-  char buffer[512];
-  out.append(",\n      \"leash\": {\n");
-  out.append("        \"enabled\": ");
-  out.append(sanitized.enabled ? "true" : "false");
-  std::snprintf(
-      buffer, sizeof(buffer),
-      ",\n        \"maxLength\": %.6g,\n        \"lockingThreshold\": %.6g,\n        "
-      "\"ribbonWidth\": %.6g,\n        \"fixedHeight\": %.6g,\n        "
-      "\"dogGroup\": \"%s\",\n        \"handlerGroup\": \"%s\",\n        "
-      "\"pivotGroup\": \"%s\"\n      }",
-      static_cast<double>(sanitized.max_length),
-      static_cast<double>(sanitized.locking_threshold),
-      static_cast<double>(sanitized.ribbon_width),
-      static_cast<double>(sanitized.fixed_height), sanitized.dog_group.c_str(),
-      sanitized.handler_group.c_str(), sanitized.pivot_group.c_str());
-  out.append(buffer);
-}
 
 void appendLightJson(eastl::string& out, const LightComponent& light,
                      const eastl::vector<eastl::string>& linking_names) {
@@ -2494,13 +2349,6 @@ void appendEntityJson(eastl::string& out, const SceneEntityDefinition& entity,
     appendCharacterControllerJson(out, entity.character_controller);
   }
 
-  if (entity.has_camera_follow) {
-    appendCameraFollowJson(out, entity.camera_follow);
-  }
-
-  if (entity.has_leash) {
-    appendLeashJson(out, entity.leash);
-  }
 
   out.append(is_last ? "\n    }\n" : "\n    },\n");
 }

@@ -171,14 +171,14 @@ internal static unsafe class Native
         abi.skeleton_modifier_get_spring_bone_gravity != null &&
         abi.skeleton_modifier_set_spring_bone_end_length != null &&
         abi.skeleton_modifier_get_spring_bone_end_length != null &&
-        abi.object_has_camera_follow != null &&
-        abi.camera_follow_set_enabled != null &&
-        abi.camera_follow_set_targets != null &&
-        abi.camera_follow_set_leash_length != null &&
-        abi.camera_follow_set_hybrid_blend != null &&
-        abi.camera_follow_set_mode != null &&
-        abi.camera_follow_set_pan != null &&
-        abi.camera_follow_set_magnet != null &&
+        abi.object_set_world_position != null &&
+        abi.camera_set_view != null &&
+        abi.line3d_set != null &&
+        abi.scene_create_object != null &&
+        abi.label3d_show != null &&
+        abi.character_controller_move_displacement != null &&
+        abi.game_shell_get_state != null &&
+        abi.game_shell_command != null &&
         abi.animation_tree_set_time_seek_request != null &&
         abi.animation_tree_get_time_seek_request != null &&
         abi.animation_tree_set_time_seek_explicit_elapse != null &&
@@ -1448,60 +1448,83 @@ internal static unsafe class Native
         return rc;
     }
 
-    public static int blunder_object_has_camera_follow(ulong id, out int present)
+    public static int blunder_object_set_world_position(ulong id, float x, float y, float z)
     {
         EnsureRegistered();
-        present = 0;
-        int value = 0;
-        int rc = s_abi.object_has_camera_follow(id, &value);
-        present = value;
+        return s_abi.object_set_world_position(id, x, y, z);
+    }
+
+    public static int blunder_camera_set_view(
+        ulong id, float fovDegrees, float nearClip, float farClip, int dofEnabled,
+        float dofNear, float dofTransition, float dofAmount)
+    {
+        EnsureRegistered();
+        return s_abi.camera_set_view(
+            id, fovDegrees, nearClip, farClip, dofEnabled, dofNear, dofTransition, dofAmount);
+    }
+
+    public static int blunder_line3d_set(
+        ulong id, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
+    {
+        EnsureRegistered();
+        return s_abi.line3d_set(id, visible, width, r, g, b, a, pointCount, xyz);
+    }
+
+    public static int blunder_scene_create_object(
+        string name, float x, float y, float z, float qx, float qy, float qz, float qw,
+        float sx, float sy, float sz, out ulong id)
+    {
+        EnsureRegistered();
+        id = 0;
+        byte[] utf8 = ToUtf8(name);
+        fixed (byte* namePtr = utf8)
+        {
+            ulong created = 0;
+            int rc = s_abi.scene_create_object(
+                namePtr, x, y, z, qx, qy, qz, qw, sx, sy, sz, &created);
+            id = created;
+            return rc;
+        }
+    }
+
+    public static int blunder_label3d_show(ulong id, string text, float height, float duration)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(text);
+        fixed (byte* textPtr = utf8)
+        {
+            return s_abi.label3d_show(id, textPtr, height, duration);
+        }
+    }
+
+    public static int blunder_character_controller_move_displacement(
+        ulong id, float x, float y, float z)
+    {
+        EnsureRegistered();
+        return s_abi.character_controller_move_displacement(id, x, y, z);
+    }
+
+    public static int blunder_game_shell_get_state(out int screen, out int ending, out float blend)
+    {
+        EnsureRegistered();
+        screen = 0;
+        ending = 0;
+        blend = 0f;
+        int screenValue = 0;
+        int endingValue = 0;
+        float blendValue = 0f;
+        int rc = s_abi.game_shell_get_state(&screenValue, &endingValue, &blendValue);
+        screen = screenValue;
+        ending = endingValue;
+        blend = blendValue;
         return rc;
     }
 
-    public static int blunder_camera_follow_set_enabled(ulong id, int enabled)
+    public static int blunder_game_shell_command(int op, float dt)
     {
         EnsureRegistered();
-        return s_abi.camera_follow_set_enabled(id, enabled);
-    }
-
-    public static int blunder_camera_follow_set_targets(
-        ulong id, ulong primary, ulong secondary)
-    {
-        EnsureRegistered();
-        return s_abi.camera_follow_set_targets(id, primary, secondary);
-    }
-
-    public static int blunder_camera_follow_set_leash_length(ulong id, float length)
-    {
-        EnsureRegistered();
-        return s_abi.camera_follow_set_leash_length(id, length);
-    }
-
-    public static int blunder_camera_follow_set_hybrid_blend(ulong id, float blend)
-    {
-        EnsureRegistered();
-        return s_abi.camera_follow_set_hybrid_blend(id, blend);
-    }
-
-    public static int blunder_camera_follow_set_mode(ulong id, int mode)
-    {
-        EnsureRegistered();
-        return s_abi.camera_follow_set_mode(id, mode);
-    }
-
-    public static int blunder_camera_follow_set_pan(ulong id, float x, float y)
-    {
-        EnsureRegistered();
-        return s_abi.camera_follow_set_pan(id, x, y);
-    }
-
-    public static int blunder_camera_follow_set_magnet(
-        ulong id, int enabled, float cx, float cy, float cz, float radius,
-        float ix, float iy, float iz, float positionOverride, float zoomOverride)
-    {
-        EnsureRegistered();
-        return s_abi.camera_follow_set_magnet(
-            id, enabled, cx, cy, cz, radius, ix, iy, iz, positionOverride, zoomOverride);
+        return s_abi.game_shell_command(op, dt);
     }
 
     public static int blunder_animation_player_get_method_key_count(

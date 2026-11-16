@@ -12,7 +12,6 @@
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/render/scene_thumbnail/scene_thumbnail_render.h"
-#include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -746,92 +745,6 @@ void dispatchMachineAdapter(const EditorSessionLaunch& launch,
       render->requestViewportRedraw();
     }
     fillVrsStatus(out);
-    succeed(out);
-    return;
-  }
-  if (verb == "camera-follow") {
-    if (host.live_scene == nullptr) {
-      fail(out, k_request_subject_no_live_document);
-      return;
-    }
-    eastl::string name = launch.cli.entity;
-    if (name.empty()) {
-      name = launch.cli.asset;
-    }
-    if (name.empty()) {
-      fail(out, k_request_select_name_required);
-      return;
-    }
-    const EntityId id = host.live_scene->findEntityByName(name);
-    if (!isValid(id)) {
-      fail(out, k_request_select_unknown);
-      return;
-    }
-    CameraFollowComponent follow{};
-    if (const CameraFollowComponent* existing =
-            host.live_scene->getCameraFollow(id)) {
-      follow = *existing;
-    }
-    follow.enabled = launch.cli.has_enabled ? launch.cli.enabled : true;
-    if (!launch.cli.primary_group.empty()) {
-      follow.primary_group = launch.cli.primary_group;
-    }
-    if (launch.cli.has_leash_length) {
-      follow.leash_length = launch.cli.leash_length;
-      follow.leash_length_override = true;
-    }
-    if (launch.cli.has_magnet) {
-      follow.magnet.enabled = launch.cli.magnet_enabled;
-      follow.magnet.center =
-          Vec3(launch.cli.magnet_x, launch.cli.magnet_y, launch.cli.magnet_z);
-      follow.magnet.radius = launch.cli.magnet_radius;
-    }
-    host.live_scene->setCameraFollow(id, follow);
-    if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
-      render->requestViewportRedraw();
-    }
-    succeed(out);
-    return;
-  }
-  if (verb == "leash") {
-    if (host.live_scene == nullptr) {
-      fail(out, k_request_subject_no_live_document);
-      return;
-    }
-    eastl::string name = launch.cli.entity;
-    if (name.empty()) {
-      name = launch.cli.asset;
-    }
-    if (name.empty()) {
-      fail(out, k_request_select_name_required);
-      return;
-    }
-    const EntityId id = host.live_scene->findEntityByName(name);
-    if (!isValid(id)) {
-      fail(out, k_request_select_unknown);
-      return;
-    }
-    LeashComponent leash{};
-    if (const LeashComponent* existing = host.live_scene->getLeash(id)) {
-      leash = *existing;
-    }
-    leash.enabled = launch.cli.has_enabled ? launch.cli.enabled : true;
-    if (!launch.cli.dog_group.empty()) {
-      leash.dog_group = launch.cli.dog_group;
-    }
-    if (!launch.cli.handler_group.empty()) {
-      leash.handler_group = launch.cli.handler_group;
-    }
-    if (!launch.cli.pivot_group.empty()) {
-      leash.pivot_group = launch.cli.pivot_group;
-    }
-    if (launch.cli.has_max_length) {
-      leash.max_length = launch.cli.max_length;
-    }
-    host.live_scene->setLeash(id, leash);
-    if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
-      render->requestViewportRedraw();
-    }
     succeed(out);
     return;
   }

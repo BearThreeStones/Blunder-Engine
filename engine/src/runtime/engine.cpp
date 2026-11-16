@@ -19,16 +19,12 @@
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/scene/scene_instance.h"
-#include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/audio/dogwalk_audio.h"
-#include "runtime/function/scene/february_world_content.h"
 #include "runtime/function/scene/january_world_look.h"
-#include "runtime/function/scene/leash_apply.h"
+#include "runtime/function/scene/world_content_tick.h"
 #include "runtime/function/scene/playtest_status.h"
 #include "runtime/function/scene/scene_system.h"
-#include "runtime/function/render/overlay/debug_draw.h"
-#include "runtime/function/render/overlay/editor_overlay_policy.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/editor/placement_preview_controller.h"
 #include "runtime/function/script/dotnet_host.h"
@@ -919,29 +915,24 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     }
     phases.mark("sceneMs");
 
-    // Player only: write the scene camera from the follow Unique after
-    // Behaviour TRS so Play still resolves Main Camera. Editor Play keeps fly.
+    // Player host ticks DogWalk C# (camera, leash, walk) after Behaviour TRS.
+    // Editor Play keeps fly.
     if (g_runtime_global_context.m_scene_system) {
       if (SceneInstance* follow_scene =
               g_runtime_global_context.m_scene_system->getActiveInstance()) {
         const bool player_host =
             g_runtime_global_context.hostMode() == EngineHostMode::Player;
-        ensureFollowCamera(*follow_scene);
-        if (player_host) {
-          tickChocomelWalk(*follow_scene, delta_time, true);
-          tickFollowCameras(*follow_scene, delta_time);
+        if (player_host && g_runtime_global_context.m_dotnet_host &&
+            g_runtime_global_context.m_dotnet_host->isRunning()) {
+          g_runtime_global_context.m_dotnet_host->tickGameplay(
+              delta_time, g_runtime_global_context.isPlayPaused());
         }
         phases.mark("followMs");
-        tickLeashes(*follow_scene, delta_time, player_host);
-        phases.mark("leashMs");
         tickJanuaryWorldLook(*follow_scene, delta_time,
                              g_runtime_global_context.isPlayPaused());
         phases.mark("januaryMs");
-        tickFebruaryWorldContent(*follow_scene, delta_time,
-                                 g_runtime_global_context.isPlayPaused());
-        if (player_host) {
-          applyFebruaryCameraShots(*follow_scene, delta_time);
-        }
+        tickWorldContent(*follow_scene, delta_time,
+                         g_runtime_global_context.isPlayPaused());
         phases.mark("februaryMs");
         tickDogWalkAudio(follow_scene, delta_time,
                          g_runtime_global_context.isPlayPaused(), player_host);
@@ -971,11 +962,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
             g_runtime_global_context.m_placement_preview.get();
         const bool preview_visible = preview != nullptr && preview->isVisible();
         if (instance != nullptr) {
-          drawLeashRibbons(*instance);
-          if (debugDrawVisible(g_runtime_global_context.hostMode(),
-                               DebugDraw::inGameEnabled())) {
-            debugDrawFollowCameras(*instance);
-          }
+          drawLine3Ds(*instance);
         }
         if (instance != nullptr || preview_visible) {
           syncSceneToRender(g_runtime_global_context.m_render_system.get(),

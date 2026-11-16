@@ -1953,14 +1953,15 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
       &blunder_skeleton_modifier_set_spring_bone_end_length;
   out->skeleton_modifier_get_spring_bone_end_length =
       &blunder_skeleton_modifier_get_spring_bone_end_length;
-  out->object_has_camera_follow = &blunder_object_has_camera_follow;
-  out->camera_follow_set_enabled = &blunder_camera_follow_set_enabled;
-  out->camera_follow_set_targets = &blunder_camera_follow_set_targets;
-  out->camera_follow_set_leash_length = &blunder_camera_follow_set_leash_length;
-  out->camera_follow_set_hybrid_blend = &blunder_camera_follow_set_hybrid_blend;
-  out->camera_follow_set_mode = &blunder_camera_follow_set_mode;
-  out->camera_follow_set_pan = &blunder_camera_follow_set_pan;
-  out->camera_follow_set_magnet = &blunder_camera_follow_set_magnet;
+  out->object_set_world_position = &blunder_object_set_world_position;
+  out->camera_set_view = &blunder_camera_set_view;
+  out->line3d_set = &blunder_line3d_set;
+  out->scene_create_object = &blunder_scene_create_object;
+  out->label3d_show = &blunder_label3d_show;
+  out->character_controller_move_displacement =
+      &blunder_character_controller_move_displacement;
+  out->game_shell_get_state = &blunder_game_shell_get_state;
+  out->game_shell_command = &blunder_game_shell_command;
   out->animation_tree_set_time_seek_request =
       &blunder_animation_tree_set_time_seek_request;
   out->animation_tree_get_time_seek_request =
@@ -2236,20 +2237,16 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_skeleton_modifier_set_spring_bone_end_length");
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_get_spring_bone_end_length,
                           "blunder_skeleton_modifier_get_spring_bone_end_length");
-  BLUNDER_NATIVE_ABI_LOAD(object_has_camera_follow,
-                          "blunder_object_has_camera_follow");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_enabled,
-                          "blunder_camera_follow_set_enabled");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_targets,
-                          "blunder_camera_follow_set_targets");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_leash_length,
-                          "blunder_camera_follow_set_leash_length");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_hybrid_blend,
-                          "blunder_camera_follow_set_hybrid_blend");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_mode, "blunder_camera_follow_set_mode");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_pan, "blunder_camera_follow_set_pan");
-  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_magnet,
-                          "blunder_camera_follow_set_magnet");
+  BLUNDER_NATIVE_ABI_LOAD(object_set_world_position,
+                          "blunder_object_set_world_position");
+  BLUNDER_NATIVE_ABI_LOAD(camera_set_view, "blunder_camera_set_view");
+  BLUNDER_NATIVE_ABI_LOAD(line3d_set, "blunder_line3d_set");
+  BLUNDER_NATIVE_ABI_LOAD(scene_create_object, "blunder_scene_create_object");
+  BLUNDER_NATIVE_ABI_LOAD(label3d_show, "blunder_label3d_show");
+  BLUNDER_NATIVE_ABI_LOAD(character_controller_move_displacement,
+                          "blunder_character_controller_move_displacement");
+  BLUNDER_NATIVE_ABI_LOAD(game_shell_get_state, "blunder_game_shell_get_state");
+  BLUNDER_NATIVE_ABI_LOAD(game_shell_command, "blunder_game_shell_command");
   BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_time_seek_request,
                           "blunder_animation_tree_set_time_seek_request");
   BLUNDER_NATIVE_ABI_LOAD(animation_tree_get_time_seek_request,

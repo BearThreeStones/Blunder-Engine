@@ -273,14 +273,14 @@ static unsafe class Program
             &StubSkeletonModifierSetSpringBoneEndLength;
         abi.skeleton_modifier_get_spring_bone_end_length =
             &StubSkeletonModifierGetSpringBoneEndLength;
-        abi.object_has_camera_follow = &StubObjectHasCameraFollow;
-        abi.camera_follow_set_enabled = &StubCameraFollowSetEnabled;
-        abi.camera_follow_set_targets = &StubCameraFollowSetTargets;
-        abi.camera_follow_set_leash_length = &StubCameraFollowSetLeashLength;
-        abi.camera_follow_set_hybrid_blend = &StubCameraFollowSetHybridBlend;
-        abi.camera_follow_set_mode = &StubCameraFollowSetMode;
-        abi.camera_follow_set_pan = &StubCameraFollowSetPan;
-        abi.camera_follow_set_magnet = &StubCameraFollowSetMagnet;
+        abi.object_set_world_position = &StubObjectSetWorldPosition;
+        abi.camera_set_view = &StubCameraSetView;
+        abi.line3d_set = &StubLine3DSet;
+        abi.scene_create_object = &StubSceneCreateObject;
+        abi.label3d_show = &StubLabel3DShow;
+        abi.character_controller_move_displacement = &StubMoveDisplacement;
+        abi.game_shell_get_state = &StubGameShellGetState;
+        abi.game_shell_command = &StubGameShellCommand;
         abi.animation_tree_set_time_seek_request = &StubAnimationTreeSetTimeSeek;
         abi.animation_tree_get_time_seek_request = &StubAnimationTreeGetTimeSeek;
         abi.animation_tree_set_time_seek_explicit_elapse = &StubAnimationTreeSetTimeSeekExplicit;
@@ -1852,60 +1852,58 @@ static unsafe class Program
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubObjectHasCameraFollow(ulong id, int* outValue)
+    static int StubObjectSetWorldPosition(ulong id, float x, float y, float z) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraSetView(
+        ulong id, float fov, float nearClip, float farClip, int dof, float dofNear,
+        float dofTransition, float dofAmount) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DSet(
+        ulong id, int visible, float width, float r, float g, float b, float a,
+        int count, float* xyz) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubSceneCreateObject(
+        byte* name, float x, float y, float z, float qx, float qy, float qz, float qw,
+        float sx, float sy, float sz, ulong* outId)
     {
-        if (outValue == null)
+        if (outId != null)
+        {
+            *outId = 1;
+        }
+
+        return name == null ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLabel3DShow(ulong id, byte* text, float height, float duration) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMoveDisplacement(ulong id, float x, float y, float z) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameShellGetState(int* screen, int* ending, float* blend)
+    {
+        if (screen == null || ending == null || blend == null)
         {
             return Native.Error;
         }
 
-        *outValue = id == 0 ? 0 : 1;
+        *screen = 1;
+        *ending = 0;
+        *blend = 0f;
         return Native.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetEnabled(ulong id, int enabled)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetTargets(ulong id, ulong primary, ulong secondary)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetLeashLength(ulong id, float length)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetHybridBlend(ulong id, float blend)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetMode(ulong id, int mode)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetPan(ulong id, float x, float y)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubCameraFollowSetMagnet(
-        ulong id, int enabled, float cx, float cy, float cz, float radius,
-        float ix, float iy, float iz, float positionOverride, float zoomOverride)
-    {
-        return id == 0 ? Native.Error : Native.Ok;
-    }
+    static int StubGameShellCommand(int op, float dt) => Native.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubAnimationTreeSetTimeSeek(ulong id, float seconds)

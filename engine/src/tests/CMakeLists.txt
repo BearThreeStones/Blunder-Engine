@@ -1911,54 +1911,6 @@ target_precompile_headers(play_camera_resolve_test
 add_test(NAME play_camera_resolve_test
          COMMAND play_camera_resolve_test)
 
-add_executable(follow_camera_rig_test
-    "follow_camera_rig_test.cpp"
-)
-
-target_include_directories(follow_camera_rig_test
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
-    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
-)
-
-target_link_libraries(follow_camera_rig_test
-    PRIVATE blunder_engine_c_static
-)
-
-if(MSVC)
-    target_compile_options(follow_camera_rig_test PRIVATE /Zc:preprocessor)
-endif()
-
-target_precompile_headers(follow_camera_rig_test
-    REUSE_FROM engine_runtime
-)
-
-add_test(NAME follow_camera_rig_test
-         COMMAND follow_camera_rig_test)
-
-add_executable(leash_rig_test
-    "leash_rig_test.cpp"
-)
-
-target_include_directories(leash_rig_test
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
-    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
-)
-
-target_link_libraries(leash_rig_test
-    PRIVATE blunder_engine_c_static
-)
-
-if(MSVC)
-    target_compile_options(leash_rig_test PRIVATE /Zc:preprocessor)
-endif()
-
-target_precompile_headers(leash_rig_test
-    REUSE_FROM engine_runtime
-)
-
-add_test(NAME leash_rig_test
-         COMMAND leash_rig_test)
-
 add_executable(january_world_look_test
     "january_world_look_test.cpp"
 )
@@ -1983,29 +1935,6 @@ target_precompile_headers(january_world_look_test
 add_test(NAME january_world_look_test
          COMMAND january_world_look_test)
 
-add_executable(february_world_content_test
-    "february_world_content_test.cpp"
-)
-
-target_include_directories(february_world_content_test
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
-    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
-)
-
-target_link_libraries(february_world_content_test
-    PRIVATE blunder_engine_c_static
-)
-
-if(MSVC)
-    target_compile_options(february_world_content_test PRIVATE /Zc:preprocessor)
-endif()
-
-target_precompile_headers(february_world_content_test
-    REUSE_FROM engine_runtime
-)
-
-add_test(NAME february_world_content_test
-         COMMAND february_world_content_test)
 
 add_executable(audio_system_test
     "audio_system_test.cpp"

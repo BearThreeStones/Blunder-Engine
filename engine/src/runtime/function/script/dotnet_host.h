@@ -55,6 +55,9 @@ class DotNetHost {
   /// True after a successful `loadGameAssembly`.
   bool hasGameAssembly() const { return m_game_assembly_loaded; }
 
+  /// One DogWalk C# frame (camera, leash, walk). No-op when the host is down.
+  bool tickGameplay(float delta_time, bool paused);
+
   void shutdown();
   bool isRunning() const { return m_running; }
 
@@ -78,6 +81,7 @@ class DotNetHost {
   using RegisterNativeAbiFn = int (*)(const BlunderNativeAbi* abi);
   using RegisterLifecycleHooksFn = void (*)();
   using ShutdownCleanupFn = void (*)();
+  using TickGameplayFn = void (*)(float delta_time, int paused);
   using GetProbeTickCountFn = int (*)();
 
   LoadGameAssemblyFn m_load_game{nullptr};
@@ -86,6 +90,7 @@ class DotNetHost {
   RegisterNativeAbiFn m_register_abi{nullptr};
   RegisterLifecycleHooksFn m_register_hooks{nullptr};
   ShutdownCleanupFn m_shutdown_cleanup{nullptr};
+  TickGameplayFn m_tick_gameplay{nullptr};
   GetProbeTickCountFn m_get_probe_tick{nullptr};
   GetProbeTickCountFn m_get_probe_sibling{nullptr};
   GetProbeTickCountFn m_get_probe_property_ok{nullptr};
