@@ -5,6 +5,7 @@
 #include "runtime/function/scene/follow_camera_rig.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/walk_drive.h"
 
 namespace Blunder {
 
@@ -74,11 +75,17 @@ void tickFollowCameras(SceneInstance& scene, float delta_time) {
     if (!follow.enabled) {
       return;
     }
-    if (follow.primary_group == "Chocomel" && follow.secondary_group == "Pinda") {
-      follow.max_leash_length = 6.0f;
-      follow.zoom_out_threshold = 2.0f;
-      follow.close_share = 0.4f;
-      follow.far_share = 1.2f;
+    const WalkDrive drive = currentWalkDrive();
+    if (drive.active && follow.primary_group == "Chocomel" &&
+        follow.secondary_group == "Pinda") {
+      if (drive.camera_leash_max > 0.0f) {
+        follow.max_leash_length = drive.camera_leash_max;
+      }
+      if (drive.camera_zoom_near > 0.0f) {
+        follow.zoom_out_threshold = drive.camera_zoom_near;
+      }
+      follow.close_share = drive.camera_close;
+      follow.far_share = drive.camera_far;
       follow.magnet.enabled = false;
     }
 

@@ -33,6 +33,12 @@ struct LeashComponent final {
   float locking_threshold{0.5f};
   float ribbon_width{0.03f};
   float fixed_height{0.5f};
+  /// Horizontal length where sag is gone. 0 until a script sets it.
+  float sag_gone{0.0f};
+  /// Script-owned ends. The solver uses these instead of the group positions.
+  bool ends_set{false};
+  Vec3 end_a{0.0f};
+  Vec3 end_b{0.0f};
 
   eastl::string dog_group{"Chocomel"};
   eastl::string handler_group{"Pinda"};
@@ -68,6 +74,7 @@ inline void sanitizeLeashComponent(LeashComponent& leash) {
       std::clamp(leash.locking_threshold, 0.05f, leash.max_length - 0.05f);
   leash.ribbon_width = std::max(leash.ribbon_width, 1e-3f);
   leash.fixed_height = std::max(leash.fixed_height, 0.0f);
+  leash.sag_gone = std::max(leash.sag_gone, 0.0f);
   leash.stamina = std::clamp(leash.stamina, 0.0f, 10.0f);
   leash.path_length = std::max(leash.path_length, 0.0f);
   leash.pull_factor = std::clamp(leash.pull_factor, 0.0f, 1.0f);

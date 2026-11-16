@@ -196,7 +196,10 @@ internal static unsafe class Native
         abi.animation_tree_set_state_blend_space_2d != null &&
         abi.animation_tree_set_state_blend2 != null &&
         abi.animation_tree_get_current_state != null &&
-        abi.skeleton_modifier_add != null;
+        abi.skeleton_modifier_add != null &&
+        abi.walk_submit != null &&
+        abi.line3d_set != null &&
+        abi.line3d_path_length != null;
 
     static void EnsureRegistered()
     {
@@ -1947,6 +1950,31 @@ internal static unsafe class Native
             index = value;
             return rc;
         }
+    }
+
+    public static int blunder_walk_submit(in WalkDriveValues values)
+    {
+        EnsureRegistered();
+        WalkDriveValues copy = values;
+        return s_abi.walk_submit(&copy);
+    }
+
+    public static int blunder_line3d_set(
+        ulong id, int simulation, float length, float sag, float ax, float ay, float az,
+        float bx, float by, float bz, int writeEnds)
+    {
+        EnsureRegistered();
+        return s_abi.line3d_set(
+            id, simulation, length, sag, ax, ay, az, bx, by, bz, writeEnds);
+    }
+
+    public static int blunder_line3d_path_length(ulong id, out float length)
+    {
+        EnsureRegistered();
+        float value = 0f;
+        int rc = s_abi.line3d_path_length(id, &value);
+        length = value;
+        return rc;
     }
 
     static byte[] ToUtf8(string value)

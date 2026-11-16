@@ -479,6 +479,45 @@ BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_add(BlunderObjectId id,
                                                        const char* type_name,
                                                        int* out_index);
 
+typedef struct BlunderWalkDrive {
+  float dog_cap;
+  float accel;
+  float turn_angle;
+  float turn_full;
+  float walk_match;
+  float run_factor;
+  float move_gate;
+  float leash_max;
+  float sag_gone;
+  float spring_power;
+  float kid_walk;
+  float pull_start;
+  float pull_full;
+  float kid_pull_cap;
+  float slide_cap;
+  float pull_back_past;
+  float yank_fall;
+  float catch_up_distance;
+  float catch_up_ramp;
+  float camera_close;
+  float camera_far;
+  float camera_zoom_near;
+  float camera_leash_max;
+  int pose;
+  int ice;
+  float stick_x;
+  float stick_y;
+  int use_stick;
+} BlunderWalkDrive;
+
+BLUNDER_ENGINE_C_API int blunder_walk_submit(const BlunderWalkDrive* drive);
+BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int simulation,
+                                            float length, float sag, float ax,
+                                            float ay, float az, float bx,
+                                            float by, float bz, int write_ends);
+BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id,
+                                                    float* out_length);
+
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
                                          const char* method_name,
@@ -783,6 +822,11 @@ typedef struct BlunderNativeAbi {
                                           int name_capacity);
   int (*skeleton_modifier_add)(BlunderObjectId id, const char* type_name,
                                int* out_index);
+  int (*walk_submit)(const BlunderWalkDrive* drive);
+  int (*line3d_set)(BlunderObjectId id, int simulation, float length, float sag,
+                    float ax, float ay, float az, float bx, float by, float bz,
+                    int write_ends);
+  int (*line3d_path_length)(BlunderObjectId id, float* out_length);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

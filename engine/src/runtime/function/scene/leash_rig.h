@@ -24,26 +24,17 @@ struct LeashForces final {
 };
 
 inline constexpr float kLeashStaminaMax = 10.0f;
-inline constexpr float kLeashPullThreshold = 0.8f;
-inline constexpr float kLeashPullCap = 4.0f;
 inline constexpr float kLeashStaminaDrainTaut = 0.5f;
 inline constexpr float kLeashStaminaRecoverMove = 0.5f;
 inline constexpr float kLeashStaminaRecoverStill = 1.5f;
-inline constexpr float kLeashYankFallForce = 5.5f;
-/// Godot leash_restrain spring_power. Pulls the dog back; it does not drag it.
-inline constexpr float kLeashSpringPower = 0.2f;
+/// Yank speed that marks the kid fallen is a script input. See LeashMove::yank_fall.
+/// Pulls the dog back; it does not drag it. The script supplies the power.
 inline constexpr float kLeashLimitSlack = 0.25f;
 inline constexpr float kLeashUnclearCross = 0.05f;
 inline constexpr float kLeashStuckDot = -0.96f;
 inline constexpr float kLeashSubstep = 0.2f;
 inline constexpr int kLeashMaxSubsteps = 20;
 inline constexpr float kLeashVisualStep = 0.1f;
-/// Godot player.catching_up_distance — Pinda walks to this range of the dog.
-inline constexpr float kLeashCatchUpDistance = 2.5f;
-/// Godot remap window catching_up_distance .. catching_up_distance+0.5.
-inline constexpr float kLeashCatchUpRamp = 0.5f;
-/// Godot pinda_walk_speed_ground.
-inline constexpr float kLeashWalkSpeed = 3.0f;
 
 /// Horizontal pair in engine Z-up (Godot leash uses XZ because Y is up).
 inline Vec2 leashGround(const Vec3& p) { return Vec2(p.x, p.y); }
@@ -446,7 +437,8 @@ inline void buildLeashVisual(LeashComponent& leash) {
     return;
   }
 
-  const float wobble_threshold = leash.max_length * 0.85f;
+  const float wobble_threshold =
+      leash.sag_gone > 1e-3f ? leash.sag_gone : leash.max_length * 0.85f;
   float sag = glm::mix(2.5f, 0.001f, std::min(total / std::max(wobble_threshold, 1e-3f), 1.0f));
   sag = std::max(sag, 0.001f);
   const float z0 = leash.visual_points.front().z;
@@ -463,21 +455,35 @@ inline void buildLeashVisual(LeashComponent& leash) {
   }
 }
 
+/// Script inputs for one leash force step.
+struct LeashMove final {
+  float kid_walk{0.0f};
+  float pull_start{0.0f};
+  float pull_full{0.0f};
+  float pull_cap{0.0f};
+  float spring_power{0.0f};
+  float slide_cap{0.0f};
+  float pull_back_past{0.0f};
+  float yank_fall{0.0f};
+  float catch_up_distance{0.0f};
+  float catch_up_ramp{0.0f};
+};
+
 inline void updateLeashPullState(LeashComponent& leash, float dt,
-                                 float dog_speed_along) {
+                                 float dog_speed_along, const LeashMove& move) {
   const float dragging = leashDraggingDistance(leash);
   const bool was_limit = leash.leash_limit_reached;
   leash.leash_limit_reached = leash.path_length >= dragging - kLeashLimitSlack;
   leash.leash_limit_just_reached = leash.leash_limit_reached && !was_limit;
 
   float factor = 0.0f;
-  if (dragging > 1e-4f) {
-    factor = (leash.path_length / dragging - kLeashPullThreshold) /
-             (1.0f - kLeashPullThreshold);
+  const float span = move.pull_full - move.pull_start;
+  if (span > 1e-4f) {
+    factor = (leash.path_length - move.pull_start) / span;
   }
   leash.pull_factor = std::clamp(factor, 0.0f, 1.0f);
 
-  if (leash.leash_limit_just_reached && dog_speed_along >= kLeashYankFallForce) {
+  if (leash.leash_limit_just_reached && dog_speed_along >= move.yank_fall) {
     leash.fallen = true;
   } else if (leash.pull_factor >= 1.0f) {
     leash.stamina = std::max(leash.stamina - kLeashStaminaDrainTaut * dt, 0.0f);
@@ -494,10 +500,10 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
 
 /// Godot CATCHING_UP walk + taut pull. Drag snaps to max length.
 /// Dog restrain keeps the polyline from exceeding max after GetMove.
-/// `terrain` is the handler's TerrainIce / TerrainSnow ray (Godot pinda speeds).
+/// `move` is the script's speeds for this step.
 inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
-                                   const Vec3& dog, const Vec3& dog_motion,
-                                   float dt, TerrainKind terrain = TerrainKind::None) {
+                                   const Vec3& dog, const Vec3& dog_motion, float dt,
+                                   const LeashMove& move) {
   LeashForces forces{};
   if (dt <= 0.0f || leash.points.size() < 2) {
     return forces;
@@ -516,26 +522,38 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
   const float dog_speed_along =
       dir_len > 1e-5f ? glm::dot(Vec3(dog_motion.x, dog_motion.y, 0.0f), dir) / dt
                       : 0.0f;
-  updateLeashPullState(leash, dt, dog_speed_along);
+  updateLeashPullState(leash, dt, dog_speed_along, move);
 
-  if (dir_len > 1e-5f) {
+  if (dir_len > 1e-5f && move.catch_up_ramp > 1e-4f) {
     const float slowdown = std::clamp(
-        (dir_len - kLeashCatchUpDistance) / kLeashCatchUpRamp, 0.0f, 1.0f);
-    const float extra = std::max(dir_len - kLeashCatchUpDistance, 0.0f);
-    const float walk =
-        std::min(pindaWalkSpeed(terrain) * slowdown * dt, extra);
+        (dir_len - move.catch_up_distance) / move.catch_up_ramp, 0.0f, 1.0f);
+    const float extra = std::max(dir_len - move.catch_up_distance, 0.0f);
+    const float walk = std::min(move.kid_walk * slowdown * dt, extra);
     forces.handler_delta += dir * walk;
   }
 
   if (leash.pull_factor > 0.0f && dir_len > 1e-5f) {
     const float pull_speed = std::min(std::max(dog_speed_along, 0.0f) * leash.pull_factor,
-                                      pindaPullCap(terrain));
+                                      std::max(move.pull_cap, 0.0f));
     forces.handler_delta += dir * pull_speed * dt;
   }
 
   const float overshoot = leash.path_length - leash.max_length;
   if (leash.dragging && overshoot > 0.0f && dir_len > 1e-5f) {
     forces.handler_delta += dir * overshoot;
+  }
+
+  if (move.slide_cap > 0.0f) {
+    const float len = glm::length(Vec2(forces.handler_delta.x, forces.handler_delta.y));
+    const float cap = move.slide_cap * dt;
+    if (len > cap && len > 1e-6f) {
+      forces.handler_delta *= cap / len;
+    }
+  }
+
+  if (move.pull_back_past > 0.0f && leash.path_length > move.pull_back_past &&
+      dir_len > 1e-5f) {
+    forces.handler_delta += dir * (leash.path_length - move.pull_back_past);
   }
 
   if (leash.points.size() >= 2) {
@@ -549,7 +567,8 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
       const float slowdown =
           std::clamp((leash.path_length - band) / span, 0.0f, 1.0f);
       const float excess = std::max(leash.path_length - band, 0.0f);
-      forces.dog_delta += (to_anchor / anchor_len) * (slowdown * excess * kLeashSpringPower);
+      forces.dog_delta +=
+          (to_anchor / anchor_len) * (slowdown * excess * move.spring_power);
     }
   }
   return forces;

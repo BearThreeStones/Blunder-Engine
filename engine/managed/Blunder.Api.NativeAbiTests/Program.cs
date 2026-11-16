@@ -103,8 +103,8 @@ static unsafe class Program
     static int Main()
     {
         Expect(
-            sizeof(BlunderNativeAbi) == 155 * sizeof(nint),
-            "BlunderNativeAbi layout size is 155 pointers");
+            sizeof(BlunderNativeAbi) == 158 * sizeof(nint),
+            "BlunderNativeAbi layout size is 158 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -299,6 +299,9 @@ static unsafe class Program
         abi.animation_tree_set_state_blend2 = &StubAnimationTreeSetStateBlend2;
         abi.animation_tree_get_current_state = &StubAnimationTreeGetCurrentState;
         abi.skeleton_modifier_add = &StubSkeletonModifierAdd;
+        abi.walk_submit = &StubWalkSubmit;
+        abi.line3d_set = &StubLine3DSet;
+        abi.line3d_path_length = &StubLine3DPathLength;
 
         Native.Register(in abi);
 
@@ -2094,6 +2097,45 @@ static unsafe class Program
         }
 
         WriteUtf8(s_currentTreeState, outName, capacity);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWalkSubmit(WalkDriveValues* drive) =>
+        drive == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DSet(
+        ulong id, int simulation, float length, float sag, float ax, float ay, float az,
+        float bx, float by, float bz, int writeEnds)
+    {
+        if (id == 0)
+        {
+            return Native.Error;
+        }
+
+        _ = simulation;
+        _ = length;
+        _ = sag;
+        _ = ax;
+        _ = ay;
+        _ = az;
+        _ = bx;
+        _ = by;
+        _ = bz;
+        _ = writeEnds;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DPathLength(ulong id, float* outLength)
+    {
+        if (id == 0 || outLength == null)
+        {
+            return Native.Error;
+        }
+
+        *outLength = 0f;
         return Native.Ok;
     }
 
