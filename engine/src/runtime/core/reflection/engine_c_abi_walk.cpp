@@ -4,6 +4,7 @@
 #include "runtime/core/object/object_db.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/walk_drive.h"
@@ -72,58 +73,58 @@ int blunder_walk_submit(const BlunderWalkDrive* drive) {
   return BLUNDER_ENGINE_OK;
 }
 
-int blunder_line3d_set(BlunderObjectId id, int simulation, float length, float sag,
-                       float ax, float ay, float az, float bx, float by, float bz,
-                       int write_ends) {
-  (void)simulation;
+int blunder_line3d_set(BlunderObjectId id, int slot, int visible, float width,
+                       float r, float g, float b, float a, int point_count,
+                       const float* xyz) {
+  if (slot < 0 || slot > 7 || (point_count > 0 && xyz == nullptr)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
   Object* object = ObjectDB::get(static_cast<ObjectId>(id));
   SceneInstance* scene = sceneForObject(object);
   if (scene == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
   const EntityId entity_id = object->getEntityId();
-  LeashComponent leash{};
-  if (const LeashComponent* existing = scene->getLeash(entity_id)) {
-    leash = *existing;
+  Line3DComponent line{};
+  if (const Line3DComponent* existing = scene->getLine3D(entity_id, slot)) {
+    line = *existing;
   }
-  if (length > 0.0f) {
-    leash.max_length = length;
+  line.visible = visible != 0;
+  if (width > 0.0f) {
+    line.width = width;
   }
-  if (sag > 0.0f) {
-    leash.sag_gone = sag;
+  line.color = Vec4(r, g, b, a);
+  if (point_count >= 0) {
+    line.points.clear();
+    line.points.reserve(static_cast<size_t>(point_count));
+    for (int i = 0; i < point_count; ++i) {
+      const float* p = xyz + static_cast<size_t>(i) * 3;
+      line.points.push_back(Vec3(p[0], p[1], p[2]));
+    }
   }
-  if (write_ends != 0) {
-    leash.ends_set = true;
-    leash.end_a = Vec3(ax, ay, az);
-    leash.end_b = Vec3(bx, by, bz);
-  }
-  scene->setLeash(entity_id, leash);
+  scene->setLine3D(entity_id, slot, eastl::move(line));
   return BLUNDER_ENGINE_OK;
 }
 
-int blunder_line3d_path_length(BlunderObjectId id, float* out_length) {
+int blunder_line3d_path_length(BlunderObjectId id, int slot, float* out_length) {
   if (out_length == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
   *out_length = 0.0f;
-  if (id == 0) {
-    SceneInstance* scene = activeScene();
-    if (scene == nullptr) {
-      return BLUNDER_ENGINE_OK;
-    }
-    scene->forEachLeash([&](EntityId, const LeashComponent& leash) {
-      *out_length = leash.path_length;
-    });
-    return BLUNDER_ENGINE_OK;
-  }
   Object* object = ObjectDB::get(static_cast<ObjectId>(id));
   SceneInstance* scene = sceneForObject(object);
   if (scene == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  if (const LeashComponent* leash = scene->getLeash(object->getEntityId())) {
-    *out_length = leash->path_length;
+  const Line3DComponent* line = scene->getLine3D(object->getEntityId(), slot);
+  if (line == nullptr) {
+    return BLUNDER_ENGINE_OK;
   }
+  float length = 0.0f;
+  for (size_t i = 0; i + 1 < line->points.size(); ++i) {
+    length += glm::length(line->points[i + 1] - line->points[i]);
+  }
+  *out_length = length;
   return BLUNDER_ENGINE_OK;
 }
 

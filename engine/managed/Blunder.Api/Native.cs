@@ -199,7 +199,8 @@ internal static unsafe class Native
         abi.skeleton_modifier_add != null &&
         abi.walk_submit != null &&
         abi.line3d_set != null &&
-        abi.line3d_path_length != null;
+        abi.line3d_path_length != null &&
+        abi.camera_follow_set_framing != null;
 
     static void EnsureRegistered()
     {
@@ -1959,20 +1960,27 @@ internal static unsafe class Native
         return s_abi.walk_submit(&copy);
     }
 
-    public static int blunder_line3d_set(
-        ulong id, int simulation, float length, float sag, float ax, float ay, float az,
-        float bx, float by, float bz, int writeEnds)
+    public static int blunder_camera_follow_set_framing(
+        ulong id, float closeShare, float farShare, float zoomOut, float maxLeash)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_framing(id, closeShare, farShare, zoomOut, maxLeash);
+    }
+
+    public static unsafe int blunder_line3d_set(
+        ulong id, int slot, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
     {
         EnsureRegistered();
         return s_abi.line3d_set(
-            id, simulation, length, sag, ax, ay, az, bx, by, bz, writeEnds);
+            id, slot, visible, width, r, g, b, a, pointCount, xyz);
     }
 
-    public static int blunder_line3d_path_length(ulong id, out float length)
+    public static int blunder_line3d_path_length(ulong id, int slot, out float length)
     {
         EnsureRegistered();
         float value = 0f;
-        int rc = s_abi.line3d_path_length(id, &value);
+        int rc = s_abi.line3d_path_length(id, slot, &value);
         length = value;
         return rc;
     }

@@ -483,37 +483,42 @@ int main() {
     if (line_object == nullptr) {
       scenes->setActiveInstance(&scene);
     } else {
+    line_scene.setLeash(line_rope, LeashComponent{});
     const BlunderObjectId line_id =
         static_cast<BlunderObjectId>(line_object->getId());
+    const float ends[6] = {0.0f, 0.0f, 1.0f, 4.0f, 0.0f, 1.0f};
     expect_true(
-        "attach hidden simulation line",
-        blunder_line3d_set(line_id, 1, -1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                           0.0f, 0) == BLUNDER_ENGINE_OK);
+        "visible line takes the two ends",
+        blunder_line3d_set(line_id, 0, 1, 0.03f, 1.0f, 0.341f, 0.24f, 1.0f, 2,
+                           ends) == BLUNDER_ENGINE_OK);
     expect_true(
-        "script sets length sag and ends",
-        blunder_line3d_set(line_id, 0, 6.0f, 5.1f, 0.0f, 0.0f, 1.0f, 4.0f, 0.0f, 1.0f,
-                           1) == BLUNDER_ENGINE_OK);
-    const LeashComponent* authored = line_scene.getLeash(line_rope);
-    expect_true("length 6 and sag 5.1",
-                authored != nullptr && std::fabs(authored->max_length - 6.0f) < 1e-3f &&
-                    std::fabs(authored->sag_gone - 5.1f) < 1e-3f && authored->ends_set);
+        "simulation line is a second generic slot",
+        blunder_line3d_set(line_id, 1, 0, 0.03f, 1.0f, 1.0f, 1.0f, 1.0f, 2, ends) ==
+            BLUNDER_ENGINE_OK);
     tickLeashes(line_scene, 1.0f / 60.0f, false);
     const LeashComponent* solved = line_scene.getLeash(line_rope);
-    expect_true("engine solved the rope",
-                solved != nullptr && solved->visual_points.size() >= 2 &&
-                    solved->points.size() >= 2);
+    const Line3DComponent* visual = line_scene.getLine3D(line_rope, 0);
+    const Line3DComponent* simulation = line_scene.getLine3D(line_rope, 1);
+    expect_true("engine solved into the visible line",
+                solved != nullptr && visual != nullptr && visual->visible &&
+                    visual->points.size() >= 2);
+    expect_true("simulation line stays hidden",
+                simulation != nullptr && !simulation->visible &&
+                    simulation->points.size() >= 2);
     DebugDraw::reset();
-    submitLeashRibbon(*solved);
+    drawLeashRibbons(line_scene);
     expect_true("visible line draws", DebugDraw::commandCount() > 0u);
     DebugDraw::reset();
-    LeashComponent simulation = *solved;
-    simulation.visual_points.clear();
-    submitLeashRibbon(simulation);
-    expect_true("simulation line stays hidden", DebugDraw::commandCount() == 0u);
+    expect_true(
+        "hiding the visible slot draws nothing",
+        blunder_line3d_set(line_id, 0, 0, 0.03f, 1.0f, 0.341f, 0.24f, 1.0f, -1,
+                           nullptr) == BLUNDER_ENGINE_OK);
+    drawLeashRibbons(line_scene);
+    expect_true("hidden lines stay hidden", DebugDraw::commandCount() == 0u);
     DebugDraw::reset();
     float path = -1.0f;
-    expect_true("script can read the solved length",
-                blunder_line3d_path_length(line_id, &path) == BLUNDER_ENGINE_OK &&
+    expect_true("script can read the line length",
+                blunder_line3d_path_length(line_id, 1, &path) == BLUNDER_ENGINE_OK &&
                     path > 3.0f);
     scenes->setActiveInstance(&scene);
     }

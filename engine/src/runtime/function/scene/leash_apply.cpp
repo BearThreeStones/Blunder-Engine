@@ -18,6 +18,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cstring>
 
 namespace Blunder {
@@ -328,7 +329,7 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
   ensureLeashPivots(scene);
-  scene.forEachLeash([&](EntityId, LeashComponent& leash) {
+  scene.forEachLeash([&](EntityId rope_id, LeashComponent& leash) {
     if (!leash.enabled) {
       return;
     }
@@ -342,10 +343,24 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
         resolveLeashEnd(scene, leash.dog_entity, leash.dog_group, dog_id, dog);
     const bool has_handler = resolveLeashEnd(
         scene, leash.handler_entity, leash.handler_group, handler_id, handler);
-    if (leash.ends_set) {
+    bool line_ends = false;
+    auto takeLineEnds = [&](int slot) {
+      const Line3DComponent* line = scene.getLine3D(rope_id, slot);
+      if (line == nullptr || line->points.size() < 2) {
+        return;
+      }
+      handler = line->points.front();
+      dog = line->points.back();
+      line_ends = true;
+    };
+    takeLineEnds(1);
+    if (!line_ends) {
+      takeLineEnds(0);
+    }
+    if (!line_ends && leash.ends_set) {
       handler = leash.end_a;
       dog = leash.end_b;
-    } else if (!has_dog || !has_handler) {
+    } else if (!line_ends && (!has_dog || !has_handler)) {
       return;
     }
     if (has_dog) {
@@ -372,6 +387,12 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
         leash.prev_initialized ? dog - leash.prev_dog : Vec3(0.0f);
     stepLeashWrap(leash, handler, dog, pivots);
     buildLeashVisual(leash);
+    if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
+      visual->points = leash.visual_points;
+    }
+    if (Line3DComponent* simulation = scene.getLine3D(rope_id, 1)) {
+      simulation->points = leash.points;
+    }
 
     if (!apply_forces || !drive.active || !has_dog || !has_handler) {
       return;
@@ -388,7 +409,26 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
       dog = Vec3(scene.getWorldMatrix(dog_id)[3]);
       stepLeashWrap(leash, handler, dog, pivots);
       buildLeashVisual(leash);
+      if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
+        visual->points = leash.visual_points;
+      }
+      if (Line3DComponent* simulation = scene.getLine3D(rope_id, 1)) {
+        simulation->points = leash.points;
+      }
     }
+  });
+}
+
+void drawLine3Ds(SceneInstance& scene) {
+  scene.forEachLine3D([&](EntityId, int, Line3DComponent& line) {
+    if (!line.visible || line.points.size() < 2) {
+      return;
+    }
+    const float width_px = std::max(line.width * 100.0f, 1.0f);
+    for (size_t i = 0; i + 1 < line.points.size(); ++i) {
+      DebugDraw::line(line.points[i], line.points[i + 1], line.color, 0.0f, width_px);
+    }
+    DebugDraw::markGameplayOverlay();
   });
 }
 
@@ -396,7 +436,7 @@ void drawLeashRibbons(SceneInstance& scene) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
   scene.forEachLeash([&](EntityId id, LeashComponent& leash) {
-    if (!leash.enabled) {
+    if (!leash.enabled || scene.getLine3D(id, 0) != nullptr) {
       return;
     }
     if (leash.visual_points.size() >= 2) {
@@ -413,6 +453,7 @@ void drawLeashRibbons(SceneInstance& scene) {
     saved.visual_points.push_back(Vec3(world * Vec4(collar, 1.0f)));
     submitLeashRibbon(saved);
   });
+  drawLine3Ds(scene);
 }
 
 }  // namespace Blunder

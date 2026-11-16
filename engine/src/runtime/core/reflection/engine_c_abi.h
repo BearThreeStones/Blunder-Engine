@@ -437,6 +437,9 @@ BLUNDER_ENGINE_C_API int blunder_camera_follow_set_pan(BlunderObjectId id, float
 BLUNDER_ENGINE_C_API int blunder_camera_follow_set_magnet(
     BlunderObjectId id, int enabled, float cx, float cy, float cz, float radius,
     float ix, float iy, float iz, float position_override, float zoom_override);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_framing(
+    BlunderObjectId id, float close_share, float far_share, float zoom_out,
+    float max_leash);
 
 BLUNDER_ENGINE_C_API int blunder_animation_tree_set_time_seek_request(
     BlunderObjectId id, float seconds);
@@ -511,11 +514,12 @@ typedef struct BlunderWalkDrive {
 } BlunderWalkDrive;
 
 BLUNDER_ENGINE_C_API int blunder_walk_submit(const BlunderWalkDrive* drive);
-BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int simulation,
-                                            float length, float sag, float ax,
-                                            float ay, float az, float bx,
-                                            float by, float bz, int write_ends);
-BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id,
+/// Generic polyline. `point_count` < 0 keeps the current points.
+BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int slot,
+                                            int visible, float width, float r,
+                                            float g, float b, float a,
+                                            int point_count, const float* xyz);
+BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id, int slot,
                                                     float* out_length);
 
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
@@ -823,10 +827,13 @@ typedef struct BlunderNativeAbi {
   int (*skeleton_modifier_add)(BlunderObjectId id, const char* type_name,
                                int* out_index);
   int (*walk_submit)(const BlunderWalkDrive* drive);
-  int (*line3d_set)(BlunderObjectId id, int simulation, float length, float sag,
-                    float ax, float ay, float az, float bx, float by, float bz,
-                    int write_ends);
-  int (*line3d_path_length)(BlunderObjectId id, float* out_length);
+  int (*line3d_set)(BlunderObjectId id, int slot, int visible, float width,
+                    float r, float g, float b, float a, int point_count,
+                    const float* xyz);
+  int (*line3d_path_length)(BlunderObjectId id, int slot, float* out_length);
+  int (*camera_follow_set_framing)(BlunderObjectId id, float close_share,
+                                   float far_share, float zoom_out,
+                                   float max_leash);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

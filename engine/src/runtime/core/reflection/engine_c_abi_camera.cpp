@@ -161,4 +161,20 @@ int blunder_camera_follow_set_magnet(BlunderObjectId id, int enabled, float cx,
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_camera_follow_set_framing(BlunderObjectId id, float close_share,
+                                      float far_share, float zoom_out,
+                                      float max_leash) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  CameraFollowComponent* follow = followForObject(object, nullptr, true);
+  if (follow == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  follow->close_share = close_share;
+  follow->far_share = far_share;
+  follow->zoom_out_threshold = zoom_out;
+  follow->max_leash_length = max_leash;
+  sanitizeCameraFollowComponent(*follow);
+  return BLUNDER_ENGINE_OK;
+}
+
 }  // extern "C"

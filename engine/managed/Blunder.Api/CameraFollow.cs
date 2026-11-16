@@ -48,4 +48,12 @@ public sealed class CameraFollow
             interest.X, interest.Y, interest.Z, positionOverride, zoomOverride);
 
     public void ClearMagnet() => SetMagnet(false, default, 1f, default);
+
+    /// <summary>
+    /// Close share, far share, the distance where zoom starts, and the
+    /// distance where the far share is reached. The game chooses the numbers.
+    /// </summary>
+    public void SetFraming(float closeShare, float farShare, float zoomOut, float maxLeash) =>
+        Native.blunder_camera_follow_set_framing(
+            _owner.Id, closeShare, farShare, zoomOut, maxLeash);
 }
