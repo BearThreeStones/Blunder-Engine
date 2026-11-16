@@ -3,6 +3,7 @@
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/follow_camera_debug.h"
 #include "runtime/function/scene/follow_camera_rig.h"
+#include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_instance.h"
 
 namespace Blunder {
@@ -55,23 +56,30 @@ void ensureFollowCamera(SceneInstance& scene) {
   CameraFollowComponent follow{};
   follow.primary_group = "Chocomel";
   follow.secondary_group = "Pinda";
-  follow.leash_length = 5.0f;
+  follow.max_leash_length = 6.0f;
+  follow.zoom_out_threshold = 2.0f;
+  follow.close_share = 0.4f;
+  follow.far_share = 1.2f;
   follow.dof_enabled = true;
-  follow.magnet.enabled = true;
-  follow.magnet.radius = 3.0f;
-  Vec3 dog{0.0f};
-  if (resolveFollowTarget(scene, k_invalid_entity_id, "Chocomel", dog)) {
-    follow.magnet.center = dog;
-    follow.magnet.interest = dog;
-  }
+  follow.magnet.enabled = false;
   scene.setCameraFollow(cam, follow);
 }
 
 void tickFollowCameras(SceneInstance& scene, float delta_time) {
+  if (GameShell::instance().startVisible()) {
+    return;
+  }
   scene.ensureWorldMatrices();
   scene.forEachCameraFollow([&](EntityId id, CameraFollowComponent& follow) {
     if (!follow.enabled) {
       return;
+    }
+    if (follow.primary_group == "Chocomel" && follow.secondary_group == "Pinda") {
+      follow.max_leash_length = 6.0f;
+      follow.zoom_out_threshold = 2.0f;
+      follow.close_share = 0.4f;
+      follow.far_share = 1.2f;
+      follow.magnet.enabled = false;
     }
 
     Vec3 primary{0.0f};

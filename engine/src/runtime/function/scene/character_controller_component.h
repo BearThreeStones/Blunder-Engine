@@ -27,6 +27,9 @@ struct CharacterControllerComponent final {
   float skin{0.04f};
   uint32_t mask{0xFFFFFFFFu};
   Vec3 velocity{0.0f};
+  /// Unscaled horizontal plan. The turn scale is applied only to `velocity`.
+  Vec2 move_plan{0.0f};
+  Vec2 move_heading{1.0f, 0.0f};
   bool on_floor{false};
   bool on_wall{false};
   bool on_ceiling{false};

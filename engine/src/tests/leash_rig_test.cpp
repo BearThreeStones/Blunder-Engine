@@ -5,12 +5,15 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/overlay/debug_draw.h"
+#include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/playtest_status.h"
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/function/scene/terrain_speed.h"
+#include "runtime/platform/input/gameplay_input.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -104,11 +107,14 @@ int main() {
     const Vec3 handler(0.0f, 0.0f, 0.0f);
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, Vec3(10.0f, 0.0f, 0.0f), none);
-    const Vec3 motion(0.0f);
-    const LeashForces forces =
-        stepLeashForces(leash, handler, Vec3(10.0f, 0.0f, 0.0f), motion, 1.0f / 60.0f);
-    expect_true("over max restrains dog", glm::length(forces.dog_delta) > 3.0f);
-    expect_near("restrain along -x", forces.dog_delta.x, -4.0f, 0.1f);
+    const LeashForces held =
+        stepLeashForces(leash, handler, Vec3(10.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f);
+    expect_true("still dog is not dragged", glm::length(held.dog_delta) < 1e-4f);
+
+    const LeashForces sprung = stepLeashForces(
+        leash, handler, Vec3(10.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), 1.0f / 60.0f);
+    expect_near("spring back power 0.2", sprung.dog_delta.x, -0.9f, 0.05f);
+    expect_true("spring is not a 4m drag", sprung.dog_delta.x > -2.0f);
   }
 
   {
@@ -166,11 +172,24 @@ int main() {
     const Vec3 handler(0.0f, 0.0f, 0.0f);
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, Vec3(8.0f, 0.0f, 0.0f), none);
-    const LeashForces drag =
+    const LeashForces standing =
         stepLeashForces(leash, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f);
-    expect_true("empty stamina drags", leash.dragging);
-    expect_true("drag moves handler not dog", glm::length(drag.handler_delta) > 1.0f &&
-                                                glm::length(drag.dog_delta) < 1e-4f);
+    expect_true("empty stamina does not drag", !leash.dragging);
+    expect_true("standing past max does not snap the kid",
+                glm::length(standing.handler_delta) < 1.0f);
+    (void)standing;
+
+    LeashComponent yanked{};
+    yanked.max_length = 6.0f;
+    stepLeashWrap(yanked, handler, Vec3(8.0f, 0.0f, 0.0f), none);
+    const float dt = 1.0f / 60.0f;
+    const LeashForces drag = stepLeashForces(
+        yanked, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), dt);
+    expect_true("yank fall marks the kid down", yanked.fallen);
+    expect_true("fallen kid is dragged", yanked.dragging);
+    expect_true("drag moves the kid", drag.handler_delta.x > 1.0f);
+    expect_true("dog is sprung, not snapped the whole overshoot",
+                drag.dog_delta.x < -0.4f && drag.dog_delta.x > -2.0f);
   }
 
   {
@@ -203,6 +222,32 @@ int main() {
     expect_true("ribbon queues lines", DebugDraw::commandCount() >= 3u);
     expect_true("ribbon is gameplay overlay", DebugDraw::gameplayOverlayActive());
     DebugDraw::reset();
+    LeashComponent sim_only{};
+    sim_only.points.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    sim_only.points.push_back(Vec3(4.0f, 0.0f, 0.0f));
+    submitLeashRibbon(sim_only);
+    expect_true("simulation line stays hidden", DebugDraw::commandCount() == 0u);
+    DebugDraw::reset();
+  }
+
+  {
+    LeashComponent slack{};
+    slack.max_length = 6.0f;
+    slack.points.push_back(Vec3(0.0f, 0.0f, 1.0f));
+    slack.points.push_back(Vec3(1.0f, 0.0f, 1.0f));
+    slack.prev_handler = Vec3(0.0f, 0.0f, -2.0f);
+    buildLeashVisual(slack);
+    const Vec3 slack_mid = slack.visual_points[slack.visual_points.size() / 2];
+    expect_true("short rope sags", slack_mid.z < 0.7f);
+
+    LeashComponent taut_visual{};
+    taut_visual.max_length = 6.0f;
+    taut_visual.points.push_back(Vec3(0.0f, 0.0f, 1.0f));
+    taut_visual.points.push_back(Vec3(5.1f, 0.0f, 1.0f));
+    taut_visual.prev_handler = Vec3(0.0f, 0.0f, -2.0f);
+    buildLeashVisual(taut_visual);
+    const Vec3 taut_mid = taut_visual.visual_points[taut_visual.visual_points.size() / 2];
+    expect_near("5.1 m loses sag", taut_mid.z, 1.0f, 0.05f);
   }
 
   if (!g_runtime_global_context.m_logger_system) {
@@ -264,19 +309,20 @@ int main() {
   {
     SceneInstance woods;
     const EntityId tree = woods.createEntity(
-        "LI-birch_tree_002.001", Vec3(1.0f, 1.0f, 0.0f), glm::identity<Quat>(),
+        "HLP-leash_point", Vec3(1.0f, 1.0f, 0.0f), glm::identity<Quat>(),
         Vec3(1.0f));
     const EntityId twig = woods.createEntity(
-        "LI-birch_outgrowth_001", Vec3(2.0f, 1.0f, 0.0f), glm::identity<Quat>(),
+        "LI-birch_tree_002.001", Vec3(2.0f, 1.0f, 0.0f), glm::identity<Quat>(),
         Vec3(1.0f));
     const EntityId rock = woods.createEntity(
-        "LI-boulder_003", Vec3(3.0f, 1.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+        "HLP-leash_point.012", Vec3(3.0f, 1.0f, 0.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
     ensureLeashPivots(woods);
-    expect_true("birch tree tagged LeashPivots", woods.isInGroup(tree, "LeashPivots"));
-    expect_true("outgrowth not a pivot", !woods.isInGroup(twig, "LeashPivots"));
-    expect_true("boulder tagged LeashPivots", woods.isInGroup(rock, "LeashPivots"));
+    expect_true("HLP-leash_point tagged", woods.isInGroup(tree, "LeashPivots"));
+    expect_true("birch root is not a pivot", !woods.isInGroup(twig, "LeashPivots"));
+    expect_true("suffixed HLP-leash_point tagged", woods.isInGroup(rock, "LeashPivots"));
     ensureLeashPivots(woods);
-    expect_true("cached pivot scan keeps birch tagged",
+    expect_true("cached pivot scan keeps HLP tagged",
                 woods.isInGroup(tree, "LeashPivots"));
   }
 
@@ -299,12 +345,16 @@ int main() {
     taut_unique.max_length = 6.0f;
     taut.setLeash(taut_rope, taut_unique);
     tickLeashes(taut, 1.0f / 60.0f, true);
+    taut.setTransform(taut_dog, Vec3(10.4f, 0.0f, 0.0f), glm::identity<Quat>(),
+                      Vec3(1.0f));
+    tickLeashes(taut, 1.0f / 60.0f, true);
     Vec3 dog_pos;
     Vec3 unused_scale;
     Quat unused_rot;
     expect_true("taut dog readable",
                 taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale));
-    expect_true("max length pulls dog back", glm::length(dog_pos) < 6.5f);
+    expect_true("outward dog is sprung back", dog_pos.x < 10.2f);
+    expect_true("sprung dog is not dragged to the kid", dog_pos.x > 8.0f);
     (void)taut_handler;
   }
 
@@ -335,6 +385,106 @@ int main() {
                                        unused_scale));
     expect_true("kid walks toward dog", handler_pos.x > 0.2f);
     (void)auto_dog;
+  }
+
+  {
+    SceneInstance saved_scene;
+    const EntityId rope = saved_scene.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent unique{};
+    unique.points.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    unique.points.push_back(Vec3(9.0f, 0.0f, 0.0f));
+    saved_scene.setLeash(rope, unique);
+    DebugDraw::reset();
+    drawLeashRibbons(saved_scene);
+    expect_true("saved visual shows before the simulation runs",
+                DebugDraw::commandCount() > 0u);
+    DebugDraw::reset();
+  }
+
+  {
+    const float dt = 1.0f / 60.0f;
+    auto stick_x = [](bool positive) {
+      GameplayInputKeys keys{};
+      keys.player_host = true;
+      keys.d = positive;
+      keys.a = !positive;
+      gameplayInputState().sample(keys);
+    };
+    auto horizontal_step = [](SceneInstance& walk, EntityId id, float step_dt) {
+      Vec3 before(0.0f);
+      Quat rot = glm::identity<Quat>();
+      Vec3 scale(1.0f);
+      walk.getTransform(id, before, rot, scale);
+      tickChocomelWalk(walk, step_dt, true);
+      Vec3 after(0.0f);
+      walk.getTransform(id, after, rot, scale);
+      return glm::length(Vec2(after.x - before.x, after.y - before.y)) / step_dt;
+    };
+
+    SceneInstance straight;
+    scenes->setActiveInstance(&straight);
+    const EntityId dog = straight.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    straight.addGroup(dog, "Chocomel");
+    CharacterControllerComponent body{};
+    body.on_floor = true;
+    straight.setCharacterController(dog, body);
+    const EntityId kid = straight.createEntity(
+        "PindaKid", Vec3(0.0f, 8.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    straight.addGroup(kid, "Pinda");
+    stick_x(true);
+    for (int i = 0; i < 180; ++i) {
+      tickChocomelWalk(straight, dt, true);
+    }
+    const float straight_speed = horizontal_step(straight, dog, dt);
+    expect_true("full stick straight reaches 5.5",
+                straight_speed > 5.3f && straight_speed < 5.6f);
+    stick_x(false);
+    const float turn_speed = horizontal_step(straight, dog, dt);
+    expect_true("full turn is about 4.1", turn_speed > 3.9f && turn_speed < 4.4f);
+
+    SceneInstance pulling;
+    scenes->setActiveInstance(&pulling);
+    const EntityId pull_dog = pulling.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    pulling.addGroup(pull_dog, "Chocomel");
+    pulling.setCharacterController(pull_dog, body);
+    const EntityId pull_kid = pulling.createEntity(
+        "PindaKid", Vec3(-2.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    pulling.addGroup(pull_kid, "Pinda");
+    const EntityId pull_rope = pulling.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.5f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent pull_leash{};
+    pull_leash.path_length = 5.8f;
+    pulling.setLeash(pull_rope, pull_leash);
+    stick_x(true);
+    for (int i = 0; i < 180; ++i) {
+      tickChocomelWalk(pulling, dt, true);
+    }
+    const float pull_speed = horizontal_step(pulling, pull_dog, dt);
+    expect_true("pulling the kid caps the dog at 3",
+                pull_speed > 2.7f && pull_speed < 3.2f);
+
+    SceneInstance pushing;
+    scenes->setActiveInstance(&pushing);
+    const EntityId push_dog = pushing.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    pushing.addGroup(push_dog, "Chocomel");
+    pushing.setCharacterController(push_dog, body);
+    const EntityId push_kid = pushing.createEntity(
+        "PindaKid", Vec3(0.5f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    pushing.addGroup(push_kid, "Pinda");
+    stick_x(true);
+    float push_speed = 0.0f;
+    for (int i = 0; i < 18; ++i) {
+      push_speed = horizontal_step(pushing, push_dog, dt);
+    }
+    expect_true("pushing the kid caps the dog at 2",
+                push_speed > 1.4f && push_speed < 2.15f);
+
+    gameplayInputState().reset();
+    scenes->setActiveInstance(&scene);
   }
 
   expect_true("editor host stays editor",

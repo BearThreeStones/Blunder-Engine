@@ -11,10 +11,15 @@ namespace Blunder {
 inline const Vec4 kLeashRibbonColor{1.0f, 0.341333f, 0.24f, 1.0f};
 inline constexpr float kLeashRibbonWidthPx = 3.0f;
 
-/// Line3D/ribbon: center polyline plus left/right edges at ribbon_width.
+/// Godot VisualLeashLine saved segment, Y-up (x, y, z) → engine (x, -z, y).
+inline void leashSavedVisualLocal(Vec3& hand, Vec3& collar) {
+  hand = Vec3(-0.135f, 0.0f, 1.635f);
+  collar = Vec3(0.28f, -3.03f, 0.24f);
+}
+
+/// Visual rope only. The simulation polyline (`points`) stays hidden.
 inline void submitLeashRibbon(const LeashComponent& leash) {
-  const eastl::vector<Vec3>& points =
-      leash.visual_points.size() >= 2 ? leash.visual_points : leash.points;
+  const eastl::vector<Vec3>& points = leash.visual_points;
   if (points.size() < 2) {
     return;
   }

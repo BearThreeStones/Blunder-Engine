@@ -83,6 +83,30 @@ int main() {
   }
 
   {
+    expect_near("straight turn scale", chocomelTurnScale(0.0f), 1.0f);
+    expect_near("full turn scale", chocomelTurnScale(1.2f), 0.75f);
+    expect_near("past full turn stays 0.75", chocomelTurnScale(3.0f), 0.75f);
+    const ChocomelMoveStep straight = stepChocomelMove(
+        Vec2(kChocomelSpeed, 0.0f), Vec2(1.0f, 0.0f), Vec2(1.0f, 0.0f), kChocomelSpeed,
+        1.0f / 60.0f, TerrainKind::None);
+    expect_near("straight holds 5.5", straight.speed, kChocomelSpeed, 0.02f);
+    const ChocomelMoveStep turned = stepChocomelMove(
+        Vec2(kChocomelSpeed, 0.0f), Vec2(1.0f, 0.0f), Vec2(-1.0f, 0.0f), kChocomelSpeed,
+        1.0f / 60.0f, TerrainKind::None);
+    expect_near("full turn shows 4.125", turned.speed, kChocomelSpeed * 0.75f, 0.05f);
+    expect_near("walk clip at 0.85 is scale 1",
+                chocomelWalkTimeScale(kChocomelWalkMatch, 0.0f, true), 1.0f);
+    expect_near("run gait at 3.85", chocomelGaitBlend(3.85f, kChocomelSpeed), 1.0f);
+    expect_near("just under 3.85 is trot", chocomelGaitBlend(3.84f, kChocomelSpeed), 0.5f);
+    expect_near("pull cap", chocomelSpeedCap(5.8f, 6.0f, 0.5f, 4.0f, Vec2(1.0f, 0.0f),
+                                            Vec2(-1.0f, 0.0f), 0.0f),
+                kChocomelSpeedPulling);
+    expect_near("push cap", chocomelSpeedCap(1.0f, 6.0f, 0.5f, 0.4f, Vec2(1.0f, 0.0f),
+                                            Vec2(0.4f, 0.0f), 0.0f),
+                kChocomelSpeedPushing);
+  }
+
+  {
     LeashComponent leash{};
     leash.max_length = 6.0f;
     leash.stamina = kLeashStaminaMax;
