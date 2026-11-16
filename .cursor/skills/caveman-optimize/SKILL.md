@@ -6,4 +6,4 @@ description: >
   Caveman optimization report. Needs explicit approval.
 ---
 
-This skill is the git submodule file `.cursor/vendor/caveman/skills/caveman-optimize/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/caveman-optimize/`. Update: `git submodule update --remote` on the vendor checkout, then commit the new pin.
+This skill is the git submodule file `.cursor/vendor/caveman/skills/caveman-optimize/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/caveman-optimize/`. Do not update or commit the submodule pin from this skill.

@@ -4,4 +4,4 @@ description: "Use this skill whenever the user wants to create, read, edit, or m
 license: Proprietary. LICENSE.txt has complete terms
 ---
 
-This skill is the git submodule file `.cursor/vendor/anthropic-skills/skills/docx/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/docx/`. Update: `git submodule update --remote` on the vendor checkout, then commit the new pin.
+This skill is the git submodule file `.cursor/vendor/anthropic-skills/skills/docx/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/docx/`. Do not update or commit the submodule pin from this skill.
