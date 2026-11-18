@@ -34,4 +34,11 @@ export global EditorFaces {
     callback chip-face(string, int, length, length) -> ButtonFace;
     callback name-cell(length, length, length) -> FieldRow;
     callback panel(int, length, length, [bool], [int]) -> [YogaPlace];
+    // Padded column. The first frame is the outer box. Later frames are the children.
+    callback column(length, [length], length, length) -> [YogaPlace];
+    // One frame per label, packed from the start or the end of the row.
+    callback end-row(length, length, [string], bool) -> [YogaPlace];
+    callback color-picker(length, bool) -> [YogaPlace];
+    callback segments(length, length, int) -> [YogaPlace];
+    callback projects(length, length, int) -> [YogaPlace];
 }

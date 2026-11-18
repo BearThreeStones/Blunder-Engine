@@ -112,6 +112,53 @@ void bindFaceCallbacks(Faces& faces) {
   });
 }
 
+std::vector<float> readFloats(const std::shared_ptr<slint::Model<float>>& model) {
+  std::vector<float> out;
+  if (!model) {
+    return out;
+  }
+  out.reserve(model->row_count());
+  for (std::size_t i = 0; i < model->row_count(); ++i) {
+    const auto value = model->row_data(i);
+    out.push_back(value.has_value() ? *value : 0.0f);
+  }
+  return out;
+}
+
+std::vector<std::string> readStrings(const std::shared_ptr<slint::Model<slint::SharedString>>& model) {
+  std::vector<std::string> out;
+  if (!model) {
+    return out;
+  }
+  out.reserve(model->row_count());
+  for (std::size_t i = 0; i < model->row_count(); ++i) {
+    const auto value = model->row_data(i);
+    out.push_back(value.has_value() ? std::string(*value) : std::string());
+  }
+  return out;
+}
+
+template <typename Place, typename Faces>
+void bindChrome(Faces& faces) {
+  faces.on_column([](float width, std::shared_ptr<slint::Model<float>> heights, float pad,
+                     float gap) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutPaddedColumn(width, readFloats(heights), pad, gap));
+  });
+  faces.on_end_row([](float width, float height, std::shared_ptr<slint::Model<slint::SharedString>> labels,
+                      bool align_end) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutEndAlignedButtons(width, height, readStrings(labels), align_end));
+  });
+  faces.on_color_picker([](float width, bool show_alpha) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutColorPicker(width, show_alpha));
+  });
+  faces.on_segments([](float width, float height, int count) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutSegmented(width, height, count));
+  });
+  faces.on_projects([](float width, float height, int count) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutProjectManager(width, height, count));
+  });
+}
+
 template <typename Place, typename AxisFaceT, typename Faces>
 void bindAxisFace(Faces& faces) {
   faces.on_axis_face([](float width, float height, bool show_label, bool show_unit, bool show_slider) {
@@ -148,6 +195,7 @@ void installEditorFaces(MainEditorWindow& ui) {
   auto& faces = ui.global<EditorFaces>();
   bindFaceCallbacks<YogaPlace, ButtonFace, FieldRow>(faces);
   bindAxisFace<YogaPlace, AxisFace>(faces);
+  bindChrome<YogaPlace>(faces);
   bindPanelCallback<YogaPlace>(faces);
   faces.set_epoch(faces.get_epoch() + 1);
 }
@@ -156,6 +204,7 @@ void installEditorFaces(FloatingPanelWindow& ui) {
   auto& faces = ui.global<EditorFaces>();
   bindFaceCallbacks<YogaPlace, ButtonFace, FieldRow>(faces);
   bindAxisFace<YogaPlace, AxisFace>(faces);
+  bindChrome<YogaPlace>(faces);
   bindPanelCallback<YogaPlace>(faces);
   faces.set_epoch(faces.get_epoch() + 1);
 }
@@ -163,6 +212,7 @@ void installEditorFaces(FloatingPanelWindow& ui) {
 void installEditorFaces(BlunderPm::ProjectManagerWindow& ui) {
   auto& faces = ui.global<BlunderPm::EditorFaces>();
   bindFaceCallbacks<BlunderPm::YogaPlace, BlunderPm::ButtonFace, BlunderPm::FieldRow>(faces);
+  bindChrome<BlunderPm::YogaPlace>(faces);
   faces.set_epoch(faces.get_epoch() + 1);
 }
 
