@@ -17,6 +17,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -156,6 +157,16 @@ int main() {
         far, Vec3(6.0f, 0.0f, 0.0f), true, Vec3(0.0f), 0.0f);
     expect_near("share 1.2 at 6 m", apart.look_at.x, 7.2f, 0.02f);
     expect_true("apart arm fits both characters", apart.arm_length > 14.0f);
+
+    CameraFollowComponent along = share;
+    const FollowCameraPose foreground = stepFollowCamera(
+        along, Vec3(0.0f, 4.9f, 0.0f), true, Vec3(0.0f, 0.0f, 0.0f), 0.0f);
+    const Vec3 to_kid = Vec3(0.0f, 0.0f, 0.0f) - foreground.eye;
+    const Vec3 look_dir = glm::normalize(foreground.look_at - foreground.eye);
+    const float kid_angle = std::acos(std::clamp(
+        glm::dot(glm::normalize(to_kid), look_dir), -1.0f, 1.0f));
+    expect_true("kid ahead of the camera is not on the frame edge",
+                kid_angle < glm::radians(foreground.fov_degrees) * 0.5f * 0.8f);
   }
 
   {

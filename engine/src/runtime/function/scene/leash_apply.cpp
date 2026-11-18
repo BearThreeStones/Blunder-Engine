@@ -341,15 +341,23 @@ void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
   if (glm::length(delta) <= 1e-6f) {
     return;
   }
-  if (scene.getCharacterController(id) != nullptr) {
+  const Vec3 before = Vec3(scene.getWorldMatrix(id)[3]);
+  CharacterControllerComponent* controller = scene.getCharacterController(id);
+  if (controller != nullptr) {
     if (PhysicsManager* physics = g_runtime_global_context.m_physics_manager.get()) {
       if (physics->moveAndSlide(scene, id, delta)) {
-        return;
+        const Vec3 after = Vec3(scene.getWorldMatrix(id)[3]);
+        const float want = glm::length(Vec2(delta.x, delta.y));
+        const float got = glm::length(Vec2(after.x - before.x, after.y - before.y));
+        // A floor hit can eat a short step and leave the kid at speed 0.
+        // A wall still blocks; do not tunnel through it.
+        if (got >= want * 0.5f || controller->on_wall) {
+          return;
+        }
       }
     }
   }
-  const Vec3 world = Vec3(scene.getWorldMatrix(id)[3]);
-  setWorldPosition(scene, id, world + delta);
+  setWorldPosition(scene, id, before + delta);
 }
 
 void holdDogOnLeash(SceneInstance& scene, EntityId dog_id, LeashComponent& leash,
@@ -558,6 +566,10 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
     collectLeashPivots(scene, leash.pivot_group, pivots);
     const Vec3 dog_motion =
         leash.prev_initialized ? dog - leash.prev_dog : Vec3(0.0f);
+    Vec3 command_motion = dog_motion;
+    if (const CharacterControllerComponent* cct = scene.getCharacterController(dog_id)) {
+      command_motion = Vec3(cct->velocity.x, cct->velocity.y, 0.0f) * delta_time;
+    }
     stepLeashWrap(leash, handler, dog, pivots);
     buildLeashVisual(leash);
     if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
@@ -572,9 +584,15 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
     }
 
     const LeashForces forces = stepLeashForces(
-        leash, handler, dog, dog_motion, delta_time, leashMoveFromDrive(drive));
+        leash, handler, dog, dog_motion, command_motion, delta_time,
+        leashMoveFromDrive(drive));
     applyLeashDelta(scene, handler_id, forces.handler_delta);
     applyLeashDelta(scene, dog_id, forces.dog_delta);
+    if (CharacterControllerComponent* kid = scene.getCharacterController(handler_id)) {
+      const float inv_dt = 1.0f / std::max(delta_time, 1.0e-4f);
+      kid->velocity.x = forces.handler_delta.x * inv_dt;
+      kid->velocity.y = forces.handler_delta.y * inv_dt;
+    }
     if (glm::length(forces.handler_delta) > 1e-6f ||
         glm::length(forces.dog_delta) > 1e-6f) {
       scene.ensureWorldMatrices();

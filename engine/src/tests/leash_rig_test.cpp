@@ -260,6 +260,23 @@ int main() {
     expect_true("drag does not teleport the overshoot", drag.handler_delta.x < 0.5f);
     expect_true("dog is sprung, not snapped the whole overshoot",
                 drag.dog_delta.x < -0.4f && drag.dog_delta.x > -2.0f);
+
+    LeashComponent wrapped{};
+    wrapped.max_length = 6.0f;
+    wrapped.path_length = 4.9f;
+    wrapped.points.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    wrapped.points.push_back(Vec3(2.0f, 1.0f, 0.0f));
+    wrapped.points.push_back(Vec3(4.0f, 0.0f, 0.0f));
+    wrapped.snapped.push_back(k_invalid_entity_id);
+    wrapped.snapped.push_back(7u);
+    wrapped.snapped.push_back(k_invalid_entity_id);
+    const LeashForces yank = stepLeashForces(
+        wrapped, Vec3(0.0f, 0.0f, 0.0f), Vec3(4.0f, 0.0f, 0.0f), Vec3(0.0f),
+        1.0f / 60.0f, ropeMove());
+    const Vec2 back_to_pivot(-2.0f, 1.0f);
+    expect_true(
+        "wrapped stop springs toward the pivot",
+        glm::dot(Vec2(yank.dog_delta.x, yank.dog_delta.y), back_to_pivot) > 0.05f);
   }
 
   {
@@ -742,6 +759,73 @@ int main() {
     expect_true("frozen kid stays while the rope caps",
                 slow.getTransform(slow_kid, kid_pos, kid_rot, kid_scale) &&
                     std::fabs(kid_pos.x) < 0.05f);
+
+    const float follow_dt = 1.0f / 30.0f;
+    SceneInstance follow;
+    scenes->setActiveInstance(&follow);
+    const EntityId follow_dog = follow.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    follow.addGroup(follow_dog, "Chocomel");
+    follow.setCharacterController(follow_dog, body);
+    const EntityId follow_kid = follow.createEntity(
+        "PindaKid", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    follow.addGroup(follow_kid, "Pinda");
+    follow.setCharacterController(follow_kid, body);
+    const EntityId follow_rope = follow.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent follow_leash{};
+    follow_leash.max_length = 6.0f;
+    follow.setLeash(follow_rope, follow_leash);
+    submitScriptDrive(5.5f, 0);
+    WalkDrive follow_drive = currentWalkDrive();
+    follow_drive.dog_cap = 5.5f;
+    follow_drive.use_stick = 1;
+    follow_drive.stick_x = 1.0f;
+    follow_drive.stick_y = 0.0f;
+    follow_drive.kid_pull_cap = 5.5f;
+    follow_drive.pose = 0;
+    setWalkDrive(follow_drive);
+    auto sample_x = [](SceneInstance& scene, EntityId id) {
+      Vec3 pos(0.0f);
+      Quat rot = glm::identity<Quat>();
+      Vec3 scale(1.0f);
+      scene.getTransform(id, pos, rot, scale);
+      return pos.x;
+    };
+    float dog_run = 0.0f;
+    float kid_run = 0.0f;
+    for (int i = 0; i < 30 * 3; ++i) {
+      const float dog_before = sample_x(follow, follow_dog);
+      const float kid_before = sample_x(follow, follow_kid);
+      tickChocomelWalk(follow, follow_dt, true);
+      tickLeashes(follow, follow_dt, true);
+      if (i >= 30 * 2) {
+        dog_run += sample_x(follow, follow_dog) - dog_before;
+        kid_run += sample_x(follow, follow_kid) - kid_before;
+      }
+    }
+    expect_near("30 Hz following dog holds 5.5", dog_run, 5.5f, 0.6f);
+    expect_near("30 Hz kid is pulled near 5.5", kid_run, 5.5f, 0.8f);
+    const LeashComponent* follow_solved = follow.getLeash(follow_rope);
+    expect_true("30 Hz rope stays within 6 m",
+                follow_solved != nullptr && follow_solved->path_length <= 6.05f);
+
+    SceneInstance turn;
+    scenes->setActiveInstance(&turn);
+    const EntityId turn_dog = turn.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    turn.addGroup(turn_dog, "Chocomel");
+    turn.setCharacterController(turn_dog, body);
+    follow_drive.stick_x = 1.0f;
+    follow_drive.dog_cap = 5.5f;
+    setWalkDrive(follow_drive);
+    for (int i = 0; i < 60; ++i) {
+      tickChocomelWalk(turn, follow_dt, true);
+    }
+    follow_drive.stick_x = -1.0f;
+    setWalkDrive(follow_drive);
+    const float turned = horizontal_step(turn, turn_dog, follow_dt);
+    expect_true("30 Hz full turn is about 4.1", turned > 3.8f && turned < 4.5f);
 
     gameplayInputState().reset();
     scenes->setActiveInstance(&scene);
