@@ -532,4 +532,313 @@ std::vector<YogaFrame> layoutBrowserTreeRow(float width, int depth) {
   return layoutYoga(specs);
 }
 
+std::vector<YogaFrame> layoutPaddedColumn(float width, const std::vector<float>& heights, float pad,
+                                          float gap) {
+  std::vector<YogaSpec> specs;
+  YogaSpec root = node(-1, YogaDirection::column);
+  root.width = std::max(width, 1.0f);
+  root.padding_left = pad;
+  root.padding_right = pad;
+  root.padding_top = pad;
+  root.padding_bottom = pad;
+  root.gap = gap;
+  specs.push_back(root);
+  for (float height : heights) {
+    if (height <= 0.0f) {
+      continue;
+    }
+    YogaSpec child = node(0, YogaDirection::row);
+    child.height = height;
+    child.flex_shrink = 0.0f;
+    specs.push_back(child);
+  }
+  const std::vector<YogaFrame> laid = layoutYoga(specs);
+  std::vector<YogaFrame> frames(heights.size() + 1);
+  if (!laid.empty()) {
+    frames[0] = laid[0];
+  }
+  int spec = 1;
+  for (std::size_t i = 0; i < heights.size(); ++i) {
+    if (heights[i] <= 0.0f) {
+      continue;
+    }
+    if (spec < static_cast<int>(laid.size())) {
+      frames[i + 1] = laid[static_cast<std::size_t>(spec)];
+    }
+    ++spec;
+  }
+  return frames;
+}
+
+std::vector<YogaFrame> layoutEndAlignedButtons(float width, float row_h,
+                                               const std::vector<std::string>& labels, bool align_end) {
+  const float height = row_h > 1.0f ? row_h : k_yoga_row_height;
+  std::vector<YogaSpec> specs;
+  YogaSpec root = node(-1, YogaDirection::row);
+  fixedBox(root, std::max(width, 1.0f), height);
+  root.justify = align_end ? YogaJustify::end : YogaJustify::start;
+  root.align = YogaItemAlign::center;
+  root.gap = 8.0f;
+  specs.push_back(root);
+  for (const std::string& label : labels) {
+    const YogaButtonFace face = layoutButtonFace(0.0f, height, label, false, 10.0f);
+    YogaSpec button = node(0, YogaDirection::row);
+    fixedBox(button, face.width, height);
+    specs.push_back(button);
+  }
+  std::vector<YogaFrame> frames = layoutYoga(specs);
+  if (!frames.empty()) {
+    frames.erase(frames.begin());
+  }
+  return frames;
+}
+
+std::vector<YogaFrame> layoutColorPicker(float width, bool show_alpha) {
+  const float box_w = std::max(width, 1.0f);
+  const float channel_h = k_yoga_row_height;
+  std::vector<float> rows = {132.0f, 22.0f, 22.0f, channel_h, channel_h, channel_h,
+                             show_alpha ? channel_h : 0.0f, channel_h};
+  std::vector<YogaFrame> frames(23);
+  const std::vector<YogaFrame> column = layoutPaddedColumn(box_w, rows, 8.0f, 8.0f);
+  frames[0] = column[0];
+  const int row_slots[] = {1, 3, 4, 8, 11, 14, 17, 20};
+  for (int i = 0; i < 8; ++i) {
+    frames[static_cast<std::size_t>(row_slots[i])] = column[static_cast<std::size_t>(i + 1)];
+  }
+
+  auto place_row = [](std::vector<YogaSpec>& specs, int parent, float w, float h, float gap) {
+    YogaSpec row = node(parent, YogaDirection::row);
+    fixedBox(row, w, h);
+    row.gap = gap;
+    row.align = YogaItemAlign::center;
+    specs.push_back(row);
+  };
+
+  const YogaFrame& wheel_row = frames[1];
+  std::vector<YogaSpec> wheel_specs;
+  YogaSpec wheel_root = node(-1, YogaDirection::row);
+  fixedBox(wheel_root, std::max(wheel_row.width, 1.0f), 132.0f);
+  wheel_root.gap = 8.0f;
+  wheel_root.align = YogaItemAlign::center;
+  wheel_specs.push_back(wheel_root);
+  YogaSpec wheel = node(0, YogaDirection::row);
+  fixedBox(wheel, 132.0f, 132.0f);
+  wheel_specs.push_back(wheel);
+  YogaSpec bar = node(0, YogaDirection::row);
+  fixedBox(bar, 14.0f, 132.0f);
+  wheel_specs.push_back(bar);
+  const std::vector<YogaFrame> wheel_frames = layoutYoga(wheel_specs);
+  if (wheel_frames.size() >= 3) {
+    frames[1] = wheel_frames[1];
+    frames[1].x += wheel_row.x;
+    frames[1].y += wheel_row.y;
+    frames[2] = wheel_frames[2];
+    frames[2].x += wheel_row.x;
+    frames[2].y += wheel_row.y;
+  }
+
+  const YogaFrame& mode_row = frames[4];
+  std::vector<YogaSpec> mode_specs;
+  place_row(mode_specs, -1, std::max(mode_row.width, 1.0f), 22.0f, 4.0f);
+  for (int i = 0; i < 3; ++i) {
+    YogaSpec mode = node(0, YogaDirection::row);
+    mode.height = 22.0f;
+    mode.flex_grow = 1.0f;
+    mode.flex_shrink = 1.0f;
+    mode.min_width = 24.0f;
+    mode_specs.push_back(mode);
+  }
+  const std::vector<YogaFrame> mode_frames = layoutYoga(mode_specs);
+  for (int i = 0; i < 3 && i + 1 < static_cast<int>(mode_frames.size()); ++i) {
+    frames[static_cast<std::size_t>(5 + i)] = mode_frames[static_cast<std::size_t>(i + 1)];
+    frames[static_cast<std::size_t>(5 + i)].x += mode_row.x;
+    frames[static_cast<std::size_t>(5 + i)].y += mode_row.y;
+  }
+
+  auto place_channel = [&](int row_index, int label_index, int field_index, float label_w) {
+    const YogaFrame& row = frames[static_cast<std::size_t>(row_index)];
+    if (row.height <= 1.0f) {
+      return;
+    }
+    const YogaFieldRow field = layoutFieldRow(std::max(row.width, 1.0f), row.height, label_w, 0.0f, 6.0f, 0.0f);
+    frames[static_cast<std::size_t>(label_index)] = field.label;
+    frames[static_cast<std::size_t>(label_index)].x += row.x;
+    frames[static_cast<std::size_t>(label_index)].y += row.y;
+    frames[static_cast<std::size_t>(field_index)] = field.field;
+    frames[static_cast<std::size_t>(field_index)].x += row.x;
+    frames[static_cast<std::size_t>(field_index)].y += row.y;
+  };
+  place_channel(8, 9, 10, 12.0f);
+  place_channel(11, 12, 13, 12.0f);
+  place_channel(14, 15, 16, 12.0f);
+  place_channel(17, 18, 19, 12.0f);
+  place_channel(20, 21, 22, 28.0f);
+  return frames;
+}
+
+std::vector<YogaFrame> layoutSegmented(float width, float height, int count) {
+  const int n = std::max(count, 0);
+  const float box_h = height > 1.0f ? height : 26.0f;
+  const float box_w = width > 1.0f ? width : std::max(1.0f, static_cast<float>(n) * 48.0f);
+  std::vector<YogaSpec> specs;
+  YogaSpec root = node(-1, YogaDirection::row);
+  fixedBox(root, box_w, box_h);
+  root.padding_left = 2.0f;
+  root.padding_right = 2.0f;
+  root.padding_top = 2.0f;
+  root.padding_bottom = 2.0f;
+  root.gap = 2.0f;
+  root.align = YogaItemAlign::center;
+  specs.push_back(root);
+  for (int i = 0; i < n; ++i) {
+    YogaSpec segment = node(0, YogaDirection::row);
+    segment.height = std::max(1.0f, box_h - 4.0f);
+    segment.flex_grow = 1.0f;
+    segment.flex_shrink = 1.0f;
+    segment.min_width = 24.0f;
+    specs.push_back(segment);
+  }
+  std::vector<YogaFrame> frames = layoutYoga(specs);
+  if (!frames.empty()) {
+    frames.erase(frames.begin());
+  }
+  return frames;
+}
+
+std::vector<YogaFrame> layoutProjectManager(float width, float height, int project_count) {
+  const float box_w = std::max(width, 1.0f);
+  const float box_h = std::max(height, 1.0f);
+  const float create_w = layoutButtonFace(0.0f, k_yoga_row_height, "Create", false, 10.0f).width;
+  const float import_w = layoutButtonFace(0.0f, k_yoga_row_height, "Import", false, 10.0f).width;
+  std::vector<YogaSpec> specs(static_cast<std::size_t>(ProjectSlots::row_box));
+  specs[ProjectSlots::root] = node(-1, YogaDirection::column);
+  fixedBox(specs[ProjectSlots::root], box_w, box_h);
+
+  specs[ProjectSlots::bar] = node(ProjectSlots::root, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::bar], box_w, k_yoga_app_bar_height);
+  specs[ProjectSlots::bar].padding_left = 16.0f;
+  specs[ProjectSlots::bar].padding_right = 16.0f;
+  specs[ProjectSlots::bar].gap = 24.0f;
+  specs[ProjectSlots::bar].align = YogaItemAlign::center;
+
+  specs[ProjectSlots::wordmark] = node(ProjectSlots::bar, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::wordmark], 120.0f, 22.0f);
+  specs[ProjectSlots::title_block] = node(ProjectSlots::bar, YogaDirection::column);
+  fixedBox(specs[ProjectSlots::title_block], 72.0f, 22.0f);
+  specs[ProjectSlots::title_block].align = YogaItemAlign::center;
+  specs[ProjectSlots::title_block].gap = 2.0f;
+  specs[ProjectSlots::title] = node(ProjectSlots::title_block, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::title], 72.0f, 16.0f);
+  specs[ProjectSlots::underline] = node(ProjectSlots::title_block, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::underline], 64.0f, 2.0f);
+
+  specs[ProjectSlots::rule_top] = node(ProjectSlots::root, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::rule_top], box_w, 1.0f);
+
+  specs[ProjectSlots::body] = node(ProjectSlots::root, YogaDirection::row);
+  specs[ProjectSlots::body].width = box_w;
+  specs[ProjectSlots::body].flex_grow = 1.0f;
+  specs[ProjectSlots::body].flex_shrink = 1.0f;
+  specs[ProjectSlots::body].min_height = 80.0f;
+  specs[ProjectSlots::body].padding_left = 12.0f;
+  specs[ProjectSlots::body].padding_right = 12.0f;
+  specs[ProjectSlots::body].padding_top = 12.0f;
+  specs[ProjectSlots::body].padding_bottom = 12.0f;
+  specs[ProjectSlots::body].gap = 12.0f;
+
+  specs[ProjectSlots::left] = node(ProjectSlots::body, YogaDirection::column);
+  specs[ProjectSlots::left].flex_grow = 1.0f;
+  specs[ProjectSlots::left].flex_shrink = 1.0f;
+  specs[ProjectSlots::left].min_width = 160.0f;
+  specs[ProjectSlots::left].gap = 10.0f;
+
+  specs[ProjectSlots::actions] = node(ProjectSlots::left, YogaDirection::row);
+  specs[ProjectSlots::actions].height = k_yoga_row_height;
+  specs[ProjectSlots::actions].gap = 8.0f;
+  specs[ProjectSlots::actions].align = YogaItemAlign::center;
+  specs[ProjectSlots::create] = node(ProjectSlots::actions, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::create], create_w, k_yoga_row_height);
+  specs[ProjectSlots::import_btn] = node(ProjectSlots::actions, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::import_btn], import_w, k_yoga_row_height);
+
+  specs[ProjectSlots::list] = node(ProjectSlots::left, YogaDirection::column);
+  specs[ProjectSlots::list].flex_grow = 1.0f;
+  specs[ProjectSlots::list].flex_shrink = 1.0f;
+  specs[ProjectSlots::list].min_height = 80.0f;
+
+  specs[ProjectSlots::right] = node(ProjectSlots::body, YogaDirection::column);
+  fixedBox(specs[ProjectSlots::right], 140.0f, 10.0f);
+  specs[ProjectSlots::right].height = k_yoga_auto;
+  specs[ProjectSlots::right].padding_top = 34.0f;
+  specs[ProjectSlots::right].gap = 8.0f;
+  specs[ProjectSlots::open] = node(ProjectSlots::right, YogaDirection::row);
+  specs[ProjectSlots::open].height = k_yoga_row_height;
+  specs[ProjectSlots::open].flex_shrink = 0.0f;
+  specs[ProjectSlots::remove] = node(ProjectSlots::right, YogaDirection::row);
+  specs[ProjectSlots::remove].height = k_yoga_row_height;
+  specs[ProjectSlots::remove].flex_shrink = 0.0f;
+
+  specs[ProjectSlots::rule_bottom] = node(ProjectSlots::root, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::rule_bottom], box_w, 1.0f);
+  specs[ProjectSlots::status] = node(ProjectSlots::root, YogaDirection::row);
+  fixedBox(specs[ProjectSlots::status], box_w, 28.0f);
+  specs[ProjectSlots::status].padding_left = 12.0f;
+  specs[ProjectSlots::status].padding_right = 12.0f;
+  specs[ProjectSlots::status].align = YogaItemAlign::center;
+  specs[ProjectSlots::status_text] = node(ProjectSlots::status, YogaDirection::row);
+  specs[ProjectSlots::status_text].height = 16.0f;
+  specs[ProjectSlots::status_text].flex_grow = 1.0f;
+  specs[ProjectSlots::status_text].flex_shrink = 1.0f;
+  specs[ProjectSlots::status_text].min_width = 8.0f;
+
+  std::vector<YogaFrame> frames = layoutYoga(specs);
+  frames.resize(static_cast<std::size_t>(ProjectSlots::count));
+
+  const float list_w = std::max(frames[ProjectSlots::list].width, 1.0f);
+  std::vector<YogaSpec> row_specs;
+  YogaSpec row_root = node(-1, YogaDirection::row);
+  fixedBox(row_root, std::max(1.0f, list_w - 12.0f), 56.0f);
+  row_root.padding_left = 12.0f;
+  row_root.padding_right = 12.0f;
+  row_root.gap = 16.0f;
+  row_root.align = YogaItemAlign::center;
+  row_specs.push_back(row_root);
+  YogaSpec names = node(0, YogaDirection::column);
+  names.flex_grow = 1.0f;
+  names.flex_shrink = 1.0f;
+  names.min_width = 24.0f;
+  names.gap = 2.0f;
+  names.height = 36.0f;
+  row_specs.push_back(names);
+  YogaSpec name = node(1, YogaDirection::row);
+  fixedBox(name, 24.0f, 18.0f);
+  name.width = k_yoga_auto;
+  name.flex_grow = 1.0f;
+  name.flex_shrink = 1.0f;
+  row_specs.push_back(name);
+  YogaSpec path = node(1, YogaDirection::row);
+  fixedBox(path, 24.0f, 14.0f);
+  path.width = k_yoga_auto;
+  path.flex_grow = 1.0f;
+  path.flex_shrink = 1.0f;
+  row_specs.push_back(path);
+  YogaSpec date = node(0, YogaDirection::row);
+  fixedBox(date, 150.0f, 36.0f);
+  row_specs.push_back(date);
+  const std::vector<YogaFrame> row = layoutYoga(row_specs);
+  frames[ProjectSlots::row_box] = YogaFrame{6.0f, 6.0f, std::max(0.0f, list_w - 12.0f), 56.0f};
+  frames[ProjectSlots::row_stride] = YogaFrame{0.0f, 0.0f, 0.0f, 62.0f};
+  if (row.size() >= 5) {
+    frames[ProjectSlots::row_name] = row[2];
+    frames[ProjectSlots::row_name].x += row[1].x;
+    frames[ProjectSlots::row_name].y += row[1].y;
+    frames[ProjectSlots::row_path] = row[3];
+    frames[ProjectSlots::row_path].x += row[1].x;
+    frames[ProjectSlots::row_path].y += row[1].y;
+    frames[ProjectSlots::row_date] = row[4];
+  }
+  (void)project_count;
+  return frames;
+}
+
 }  // namespace Blunder

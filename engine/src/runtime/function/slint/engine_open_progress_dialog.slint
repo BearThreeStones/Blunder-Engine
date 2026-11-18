@@ -1,10 +1,20 @@
 import { EditorTheme, EditorModalPanel } from "editor_controls.slint";
+import { EditorFaces } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export component EngineOpenProgressDialog inherits Rectangle {
     in property <bool> show-dialog: false;
     in property <int> percent: 70;
     in property <string> caption: "Opening scene";
     in property <int> elapsed-seconds: 0;
+
+    in-out property <[YogaPlace]> stack: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    function reflow() {
+        if (root.face-epoch == 0) { return; }
+        root.stack = EditorFaces.column(360px, [22px, 8px, 18px, 18px, 16px], 20px, 12px);
+    }
+    changed face-epoch => { root.reflow(); }
 
     visible: root.show-dialog;
     background: EditorTheme.modal-dim;
@@ -18,15 +28,23 @@ export component EngineOpenProgressDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 360px;
+        panel-height: root.stack.length > 0 ? root.stack[0].height : 180px;
 
         Text {
+            x: root.stack.length > 1 ? root.stack[1].x : 20px;
+            y: root.stack.length > 1 ? root.stack[1].y : 20px;
+            width: root.stack.length > 1 ? root.stack[1].width : 320px;
+            height: 22px;
             text: "Opening editor";
             color: EditorTheme.default-text;
             font-size: EditorTheme.font-lg;
+            vertical-alignment: center;
         }
 
         Rectangle {
-            width: 100%;
+            x: root.stack.length > 2 ? root.stack[2].x : 20px;
+            y: root.stack.length > 2 ? root.stack[2].y : 54px;
+            width: root.stack.length > 2 ? root.stack[2].width : 320px;
             height: 8px;
             background: EditorTheme.field;
             border-radius: 4px;
@@ -42,18 +60,30 @@ export component EngineOpenProgressDialog inherits Rectangle {
         }
 
         Text {
+            x: root.stack.length > 3 ? root.stack[3].x : 20px;
+            y: root.stack.length > 3 ? root.stack[3].y : 74px;
+            width: root.stack.length > 3 ? root.stack[3].width : 320px;
+            height: 18px;
             text: "\{root.percent}%";
             color: EditorTheme.accent-sel-text;
             font-size: EditorTheme.font;
         }
 
         Text {
+            x: root.stack.length > 4 ? root.stack[4].x : 20px;
+            y: root.stack.length > 4 ? root.stack[4].y : 104px;
+            width: root.stack.length > 4 ? root.stack[4].width : 320px;
+            height: 18px;
             text: root.caption;
             color: EditorTheme.window-text;
             font-size: EditorTheme.font;
         }
 
         Text {
+            x: root.stack.length > 5 ? root.stack[5].x : 20px;
+            y: root.stack.length > 5 ? root.stack[5].y : 134px;
+            width: root.stack.length > 5 ? root.stack[5].width : 320px;
+            height: 16px;
             text: "Elapsed \{root.elapsed-seconds}s";
             color: EditorTheme.muted;
             font-size: EditorTheme.font-sm;
