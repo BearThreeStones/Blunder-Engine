@@ -3,6 +3,7 @@
 #include <slint.h>
 
 #include "editor_window.h"
+#include "runtime/function/ui/layout/editor_faces_bind.h"
 
 #include "project_manager.h"
 
@@ -2033,6 +2034,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Project Manager window");
       m_project_manager_mode = true;
       auto component = ::BlunderPm::ProjectManagerWindow::create();
+      installEditorFaces(*component);
       component->show();
       m_project_manager_component = component;
 
@@ -2144,6 +2146,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         "[SlintSystem::initialize] creating Slint editor window and Skia renderer");
 
     auto component = MainEditorWindow::create();
+    installEditorFaces(*component);
     if (std::optional<slint::SetRenderingNotifierError> notifier_error =
         component->window().set_rendering_notifier(
           [](slint::RenderingState state,

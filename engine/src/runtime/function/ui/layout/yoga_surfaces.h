@@ -2,6 +2,7 @@
 
 #include "runtime/function/ui/layout/yoga_layout.h"
 
+#include <string_view>
 #include <vector>
 
 namespace Blunder {
@@ -160,5 +161,76 @@ std::vector<YogaFrame> layoutHudSettingsTab(float window_w, float window_h, int 
 std::vector<YogaFrame> layoutHudStart(float window_w, float window_h);
 std::vector<YogaFrame> layoutHudPause(float window_w, float window_h);
 std::vector<YogaFrame> layoutHudSettings(float window_w, float window_h);
+
+// Hug width plus the icon and label boxes inside a button. box_w <= 1 means hug.
+struct YogaButtonFace {
+  float width{0.0f};
+  float height{0.0f};
+  YogaFrame icon{};
+  YogaFrame label{};
+  YogaFrame extra{};
+};
+
+// label / extra / field are parent-relative. inner and trail are also parent-relative.
+struct YogaFieldRow {
+  YogaFrame label{};
+  YogaFrame extra{};
+  YogaFrame field{};
+  YogaFrame inner{};
+  YogaFrame trail{};
+};
+
+struct YogaAxisFace {
+  YogaFrame axis{};
+  YogaFrame value{};
+  YogaFrame unit{};
+  YogaFrame slider{};
+  YogaFrame value_row{};
+};
+
+// One node of a panel tree. layoutRecipe runs Facebook Yoga on it.
+// parent -1 is a root. template_root nodes are their own tree; their frames stay
+// parent-relative so a repeated row can place children from them.
+// width_mode / height_mode: 0 fixed, 1 auto, 2 flex, 3 count * row_h.
+struct YogaRecipeNode {
+  int parent{-1};
+  int slot{0};
+  int direction{0};
+  int justify{0};
+  int align_items{0};
+  int width_mode{1};
+  int height_mode{1};
+  float width{0.0f};
+  float height{0.0f};
+  float min_width{0.0f};
+  float min_height{0.0f};
+  float grow{0.0f};
+  float shrink{0.0f};
+  float pad_l{0.0f};
+  float pad_r{0.0f};
+  float pad_t{0.0f};
+  float pad_b{0.0f};
+  float spacing{0.0f};
+  int vis{-1};
+  int count{-1};
+  float row_h{0.0f};
+  int template_root{0};
+  // Template roots copy this output slot's width before they are measured.
+  int measure_from{-1};
+};
+
+YogaButtonFace layoutButtonFace(float box_w, float box_h, std::string_view text, bool has_icon,
+                                 float pad);
+YogaFieldRow layoutFieldRow(float width, float height, float label_w, float extra_w, float gap,
+                             float pad);
+YogaAxisFace layoutAxisFace(float width, float height, bool show_label, bool show_unit,
+                             bool show_slider);
+YogaButtonFace layoutChipFace(std::string_view label, int count, float box_w, float box_h);
+std::vector<YogaFrame> layoutRecipe(const YogaRecipeNode* nodes, int node_count, float panel_w,
+                                    float panel_h, const std::vector<int>& vis,
+                                    const std::vector<int>& counts);
+std::vector<YogaFrame> layoutBrowserGrid(float width, int count, float thumb, bool details);
+std::vector<YogaFrame> layoutBrowserCrumbs(float width, const std::vector<float>& text_widths);
+std::vector<YogaFrame> layoutBrowserTreeRow(float width, int depth);
 
 }  // namespace Blunder

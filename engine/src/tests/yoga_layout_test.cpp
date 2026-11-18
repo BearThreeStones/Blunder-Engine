@@ -79,6 +79,25 @@ int main() {
                     std::fabs(rows[2].y - 44.0f) < 0.1f);
   }
 
+  {
+    const YogaButtonFace save = layoutButtonFace(64.0f, 22.0f, "Save", false, 10.0f);
+    const YogaButtonFace hug = layoutButtonFace(0.0f, 22.0f, "Save", false, 10.0f);
+    expect_true("a fixed button stays wide enough for its label",
+                save.width >= 28.0f && save.label.width >= 8.0f &&
+                    save.label.x >= 10.0f - 0.1f &&
+                    save.label.x + save.label.width <= 64.0f + 0.1f);
+    expect_true("a hugged button is centered on its own width",
+                hug.width + 0.1f >= hug.label.x + hug.label.width && hug.label.x >= 10.0f - 0.1f);
+    const YogaButtonFace icon = layoutButtonFace(28.0f, 24.0f, "", true, 10.0f);
+    expect_true("an icon button centers the glyph",
+                icon.icon.width >= 14.0f - 0.1f && icon.icon.x > 0.0f &&
+                    icon.icon.x + icon.icon.width < 28.0f);
+    const std::vector<YogaFrame> lanes = layoutStackedRows(4, 18.0f, 200.0f);
+    expect_true("profiler-style lanes keep a uniform stride",
+                lanes.size() == 4 && std::fabs(lanes[3].y - 54.0f) < 0.1f &&
+                    lanes[1].height >= 18.0f - 0.1f);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

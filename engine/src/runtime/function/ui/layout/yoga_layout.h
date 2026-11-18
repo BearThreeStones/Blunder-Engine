@@ -30,7 +30,9 @@ struct YogaSpec {
   float padding_right{0.0f};
   float padding_top{0.0f};
   float padding_bottom{0.0f};
+  float margin_top{0.0f};
   float gap{0.0f};
+  bool wrap{false};
 };
 
 // Parent-relative box from YGNodeCalculateLayout.
