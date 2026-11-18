@@ -1,4 +1,5 @@
 import { EditorTheme } from "editor_controls.slint";
+import { YogaPlace } from "yoga_place.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 
 component ShellButton inherits Rectangle {
@@ -26,33 +27,49 @@ component ShellButton inherits Rectangle {
     }
 }
 
-component VolumeRow inherits HorizontalLayout {
+component VolumeBits inherits Rectangle {
+    width: 100%;
+    height: 100%;
     in property <string> label: "";
     in-out property <float> value: 1.0;
-    spacing: 8px;
+    in property <YogaPlace> label-place;
+    in property <YogaPlace> minus-place;
+    in property <YogaPlace> value-place;
+    in property <YogaPlace> plus-place;
+
     Text {
-        text: label;
+        x: root.label-place.x;
+        y: root.label-place.y;
+        width: root.label-place.width;
+        height: root.label-place.height;
+        text: root.label;
         color: #dddddd;
         font-size: 14px;
         vertical-alignment: center;
-        min-width: 90px;
     }
     ShellButton {
-        width: 36px;
-        height: 28px;
+        x: root.minus-place.x;
+        y: root.minus-place.y;
+        width: root.minus-place.width;
+        height: root.minus-place.height;
         label: "-";
         clicked => { root.value = max(0.0, root.value - 0.1); }
     }
     Text {
+        x: root.value-place.x;
+        y: root.value-place.y;
+        width: root.value-place.width;
+        height: root.value-place.height;
         text: "\{root.value}";
         color: #f0f0f0;
         font-size: 14px;
         vertical-alignment: center;
-        min-width: 48px;
     }
     ShellButton {
-        width: 36px;
-        height: 28px;
+        x: root.plus-place.x;
+        y: root.plus-place.y;
+        width: root.plus-place.width;
+        height: root.plus-place.height;
         label: "+";
         clicked => { root.value = min(1.0, root.value + 0.1); }
     }
@@ -106,6 +123,12 @@ export component PlayerHudWindow inherits Window {
     callback quit-to-menu-clicked();
     callback quit-clicked();
 
+    in property <[YogaPlace]> start-places;
+    in property <[YogaPlace]> pause-places;
+    in property <[YogaPlace]> settings-places;
+    in property <[YogaPlace]> hud-lines;
+    in property <length> hud-box-height: 110px;
+
     Rectangle {
         width: parent.width;
         height: parent.height;
@@ -127,6 +150,8 @@ export component PlayerHudWindow inherits Window {
             x: 8px;
             y: 8px;
             z: 1;
+            lines: root.hud-lines;
+            box-height: root.hud-box-height;
             hud-visible: root.frame-timing-hud-visible;
             fps: root.hud-fps;
             cpu-text: root.hud-cpu-text;
@@ -144,24 +169,41 @@ export component PlayerHudWindow inherits Window {
             height: 100%;
             background: #000000aa;
             z: 4;
-            VerticalLayout {
-                alignment: center;
-                spacing: 12px;
-                padding: 24px;
-                Text {
-                    text: "Dog Walk";
-                    color: #f4e6c3;
-                    font-size: 36px;
-                    horizontal-alignment: center;
-                }
-                ShellButton { label: "New Game"; clicked => { root.new-game-clicked(); } }
-                ShellButton {
-                    label: "Continue";
-                    enabled: root.shell-continue-enabled;
-                    clicked => { root.continue-clicked(); }
-                }
-                ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
-                ShellButton { label: "Quit"; clicked => { root.quit-clicked(); } }
+            Text {
+                x: root.start-places.length > 0 ? root.start-places[0].x : (parent.width - 240px) / 2;
+                y: root.start-places.length > 0 ? root.start-places[0].y : 180px;
+                width: root.start-places.length > 0 ? root.start-places[0].width : 240px;
+                height: root.start-places.length > 0 ? root.start-places[0].height : 40px;
+                text: "Dog Walk";
+                color: #f4e6c3;
+                font-size: 36px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ShellButton {
+                x: root.start-places.length > 1 ? root.start-places[1].x : (parent.width - 240px) / 2;
+                y: root.start-places.length > 1 ? root.start-places[1].y : 232px;
+                label: "New Game";
+                clicked => { root.new-game-clicked(); }
+            }
+            ShellButton {
+                x: root.start-places.length > 2 ? root.start-places[2].x : (parent.width - 240px) / 2;
+                y: root.start-places.length > 2 ? root.start-places[2].y : 280px;
+                label: "Continue";
+                enabled: root.shell-continue-enabled;
+                clicked => { root.continue-clicked(); }
+            }
+            ShellButton {
+                x: root.start-places.length > 3 ? root.start-places[3].x : (parent.width - 240px) / 2;
+                y: root.start-places.length > 3 ? root.start-places[3].y : 328px;
+                label: "Settings";
+                clicked => { root.open-settings-clicked(); }
+            }
+            ShellButton {
+                x: root.start-places.length > 4 ? root.start-places[4].x : (parent.width - 240px) / 2;
+                y: root.start-places.length > 4 ? root.start-places[4].y : 376px;
+                label: "Quit";
+                clicked => { root.quit-clicked(); }
             }
         }
 
@@ -170,20 +212,40 @@ export component PlayerHudWindow inherits Window {
             height: 100%;
             background: #00000099;
             z: 4;
-            VerticalLayout {
-                alignment: center;
-                spacing: 12px;
-                padding: 24px;
-                Text {
-                    text: "Paused";
-                    color: #f4e6c3;
-                    font-size: 28px;
-                    horizontal-alignment: center;
-                }
-                ShellButton { label: "Resume"; clicked => { root.resume-clicked(); } }
-                ShellButton { label: "Save"; clicked => { root.save-clicked(); } }
-                ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
-                ShellButton { label: "Quit to Menu"; clicked => { root.quit-to-menu-clicked(); } }
+            Text {
+                x: root.pause-places.length > 0 ? root.pause-places[0].x : (parent.width - 240px) / 2;
+                y: root.pause-places.length > 0 ? root.pause-places[0].y : 180px;
+                width: root.pause-places.length > 0 ? root.pause-places[0].width : 240px;
+                height: root.pause-places.length > 0 ? root.pause-places[0].height : 40px;
+                text: "Paused";
+                color: #f4e6c3;
+                font-size: 28px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ShellButton {
+                x: root.pause-places.length > 1 ? root.pause-places[1].x : (parent.width - 240px) / 2;
+                y: root.pause-places.length > 1 ? root.pause-places[1].y : 232px;
+                label: "Resume";
+                clicked => { root.resume-clicked(); }
+            }
+            ShellButton {
+                x: root.pause-places.length > 2 ? root.pause-places[2].x : (parent.width - 240px) / 2;
+                y: root.pause-places.length > 2 ? root.pause-places[2].y : 280px;
+                label: "Save";
+                clicked => { root.save-clicked(); }
+            }
+            ShellButton {
+                x: root.pause-places.length > 3 ? root.pause-places[3].x : (parent.width - 240px) / 2;
+                y: root.pause-places.length > 3 ? root.pause-places[3].y : 328px;
+                label: "Settings";
+                clicked => { root.open-settings-clicked(); }
+            }
+            ShellButton {
+                x: root.pause-places.length > 4 ? root.pause-places[4].x : (parent.width - 240px) / 2;
+                y: root.pause-places.length > 4 ? root.pause-places[4].y : 376px;
+                label: "Quit to Menu";
+                clicked => { root.quit-to-menu-clicked(); }
             }
         }
 
@@ -192,45 +254,92 @@ export component PlayerHudWindow inherits Window {
             height: 100%;
             background: #000000bb;
             z: 5;
-            VerticalLayout {
-                alignment: center;
-                spacing: 10px;
-                padding: 24px;
-                Text {
-                    text: "Settings";
-                    color: #f4e6c3;
-                    font-size: 28px;
-                    horizontal-alignment: center;
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "Window";
-                        color: #dddddd;
-                        vertical-alignment: center;
-                        min-width: 90px;
+            Text {
+                x: root.settings-places.length > 0 ? root.settings-places[0].x : (parent.width - 258px) / 2;
+                y: root.settings-places.length > 0 ? root.settings-places[0].y : 80px;
+                width: root.settings-places.length > 0 ? root.settings-places[0].width : 258px;
+                height: root.settings-places.length > 0 ? root.settings-places[0].height : 40px;
+                text: "Settings";
+                color: #f4e6c3;
+                font-size: 28px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                x: root.settings-places.length > 1 ? root.settings-places[1].x : 40px;
+                y: root.settings-places.length > 1 ? root.settings-places[1].y : 130px;
+                width: root.settings-places.length > 1 ? root.settings-places[1].width : 90px;
+                height: root.settings-places.length > 1 ? root.settings-places[1].height : 28px;
+                text: "Window";
+                color: #dddddd;
+                vertical-alignment: center;
+            }
+            ShellButton {
+                x: root.settings-places.length > 2 ? root.settings-places[2].x : 138px;
+                y: root.settings-places.length > 2 ? root.settings-places[2].y : 126px;
+                width: root.settings-places.length > 2 ? root.settings-places[2].width : 160px;
+                label: root.settings-window-mode;
+                clicked => {
+                    if (root.settings-window-mode == "WINDOWED") {
+                        root.settings-window-mode = "BORDERLESS";
+                    } else if (root.settings-window-mode == "BORDERLESS") {
+                        root.settings-window-mode = "FULLSCREEN";
+                    } else {
+                        root.settings-window-mode = "WINDOWED";
                     }
-                    ShellButton {
-                        width: 160px;
-                        label: root.settings-window-mode;
-                        clicked => {
-                            if (root.settings-window-mode == "WINDOWED") {
-                                root.settings-window-mode = "BORDERLESS";
-                            } else if (root.settings-window-mode == "BORDERLESS") {
-                                root.settings-window-mode = "FULLSCREEN";
-                            } else {
-                                root.settings-window-mode = "WINDOWED";
-                            }
-                        }
-                    }
                 }
-                VolumeRow { label: "Master"; value <=> root.settings-master-volume; }
-                VolumeRow { label: "Music"; value <=> root.settings-music-volume; }
-                VolumeRow { label: "Ambience"; value <=> root.settings-ambience-volume; }
-                VolumeRow { label: "SFX"; value <=> root.settings-sfx-volume; }
-                VolumeRow { label: "UI"; value <=> root.settings-ui-volume; }
-                ShellButton { label: "Apply"; clicked => { root.apply-settings-clicked(); } }
-                ShellButton { label: "Back"; clicked => { root.close-settings-clicked(); } }
+            }
+            VolumeBits {
+                label: "Master";
+                value <=> root.settings-master-volume;
+                label-place: root.settings-places[3];
+                minus-place: root.settings-places[4];
+                value-place: root.settings-places[5];
+                plus-place: root.settings-places[6];
+            }
+            VolumeBits {
+                label: "Music";
+                value <=> root.settings-music-volume;
+                label-place: root.settings-places[7];
+                minus-place: root.settings-places[8];
+                value-place: root.settings-places[9];
+                plus-place: root.settings-places[10];
+            }
+            VolumeBits {
+                label: "Ambience";
+                value <=> root.settings-ambience-volume;
+                label-place: root.settings-places[11];
+                minus-place: root.settings-places[12];
+                value-place: root.settings-places[13];
+                plus-place: root.settings-places[14];
+            }
+            VolumeBits {
+                label: "SFX";
+                value <=> root.settings-sfx-volume;
+                label-place: root.settings-places[15];
+                minus-place: root.settings-places[16];
+                value-place: root.settings-places[17];
+                plus-place: root.settings-places[18];
+            }
+            VolumeBits {
+                label: "UI";
+                value <=> root.settings-ui-volume;
+                label-place: root.settings-places[19];
+                minus-place: root.settings-places[20];
+                value-place: root.settings-places[21];
+                plus-place: root.settings-places[22];
+            }
+            ShellButton {
+                x: root.settings-places.length > 23 ? root.settings-places[23].x : (parent.width - 240px) / 2;
+                y: root.settings-places.length > 23 ? root.settings-places[23].y : 420px;
+                label: "Apply";
+                clicked => { root.apply-settings-clicked(); }
+            }
+            ShellButton {
+                x: root.settings-places.length > 24 ? root.settings-places[24].x : (parent.width - 240px) / 2;
+                y: root.settings-places.length > 24 ? root.settings-places[24].y : 466px;
+                label: "Back";
+                clicked => { root.close-settings-clicked(); }
             }
         }
 
