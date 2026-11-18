@@ -1,4 +1,8 @@
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
+#include "runtime/function/ui/layout/yoga_slint_bind.h"
+#include "runtime/function/ui/layout/yoga_surfaces.h"
+
+#include <algorithm>
 
 #include <EASTL/algorithm.h>
 #include <EASTL/sort.h>
@@ -165,8 +169,23 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
   auto& ui = *(*component)->operator->();
   switch (snapshot.panel_kind) {
     case DockPanelKind::hierarchy: {
-      auto fill_row = [](HierarchyTreeRow& slint_row,
-                         const NativeFloatHierarchyRow& row) {
+      float row_w = 200.0f;
+      if (entry.sdl_window != nullptr) {
+        int window_w = 0;
+        int window_h = 0;
+        if (SDL_GetWindowSize(entry.sdl_window, &window_w, &window_h)) {
+          const std::vector<YogaFrame> chrome =
+              layoutFloatChrome(static_cast<float>(window_w), static_cast<float>(window_h));
+          const float panel_w = chrome.size() > 1 ? chrome[1].width : static_cast<float>(window_w);
+          const float panel_h = chrome.size() > 1 ? chrome[1].height : static_cast<float>(window_h);
+          row_w = std::max(panel_w - 16.0f, 1.0f);
+          ui.set_hierarchy_chrome(yogaPlaceModel<YogaPlace>(layoutHierarchyChrome(panel_w, panel_h)));
+        }
+      }
+      const auto stacked = layoutStackedRows(static_cast<int>(snapshot.hierarchy_rows.size()),
+                                             k_yoga_row_height, row_w);
+      auto fill_row = [row_w, &stacked](HierarchyTreeRow& slint_row,
+                                        const NativeFloatHierarchyRow& row, std::size_t index) {
         slint_row.entity_id = row.entity_id;
         slint_row.name = toSharedString(row.name);
         slint_row.depth = row.depth;
@@ -186,6 +205,9 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
           icons->push_back(icon);
         }
         slint_row.icons = icons;
+        const float y = index < stacked.size() ? stacked[index].y
+                                                : static_cast<float>(index) * k_yoga_row_height;
+        writeHierarchyPlaces(slint_row, row_w, y, row.depth, static_cast<int>(icon_n));
       };
       const auto existing = ui.get_hierarchy_tree_rows();
       bool patch = existing && existing->row_count() == snapshot.hierarchy_rows.size();
@@ -212,7 +234,7 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
               slint_row.ancestor_cont_mask != row.ancestor_cont_mask ||
               slint_row.object_active != row.object_active ||
               slint_row.active_in_hierarchy != row.active_in_hierarchy) {
-            fill_row(slint_row, row);
+            fill_row(slint_row, row, i);
             existing->set_row_data(i, slint_row);
           } else {
             const auto cur_icons = slint_row.icons;
@@ -231,16 +253,17 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
               }
             }
             if (icons_differ) {
-              fill_row(slint_row, row);
+              fill_row(slint_row, row, i);
               existing->set_row_data(i, slint_row);
             }
           }
         }
       } else {
         auto rows = std::make_shared<slint::VectorModel<HierarchyTreeRow>>();
-        for (const NativeFloatHierarchyRow& row : snapshot.hierarchy_rows) {
+        for (std::size_t i = 0; i < snapshot.hierarchy_rows.size(); ++i) {
+          const NativeFloatHierarchyRow& row = snapshot.hierarchy_rows[i];
           HierarchyTreeRow slint_row{};
-          fill_row(slint_row, row);
+          fill_row(slint_row, row, i);
           rows->push_back(slint_row);
         }
         ui.set_hierarchy_tree_rows(rows);
@@ -1308,6 +1331,37 @@ void DockFloatingWindowHost::sync(DockManager& manager, const DockLayoutModel& m
     m_child_windows->move(entry->sdl_window, screen.x, screen.y);
     m_child_windows->resize(entry->sdl_window, static_cast<int>(frame.width),
                          static_cast<int>(frame.height));
+    if (auto* component = componentFor(entry->node_id); component && *component) {
+      const std::vector<YogaFrame> chrome = layoutFloatChrome(frame.width, frame.height);
+      (*component)->operator->()->set_shell_places(yogaPlaceModel<YogaPlace>(chrome));
+      if (widget->panelKind() == DockPanelKind::slint_preview) {
+        const float panel_h = chrome.size() > 1 ? chrome[1].height : frame.height - k_yoga_dock_chrome;
+        const float panel_w = chrome.size() > 1 ? chrome[1].width : frame.width;
+        int library_count = 0;
+        if (const auto library = (*component)->operator->()->get_slint_preview_library()) {
+          library_count = static_cast<int>(library->row_count());
+        }
+        int file_count = 0;
+        if (const auto files = (*component)->operator->()->get_slint_preview_files()) {
+          file_count = static_cast<int>(files->row_count());
+        }
+        const std::vector<YogaFrame> places = layoutPreviewPanel(panel_w, panel_h, library_count);
+        auto& panel = *(*component)->operator->();
+        panel.set_slint_preview_places(yogaPlaceModel<YogaPlace>(places));
+        const float list_w = places.size() > static_cast<std::size_t>(PreviewSlots::file_list)
+                                 ? places[PreviewSlots::file_list].width
+                                 : k_yoga_preview_list_width;
+        panel.set_slint_preview_file_places(
+            yogaPlaceModel<YogaPlace>(layoutStackedRows(file_count, k_yoga_row_height, list_w)));
+        panel.set_slint_preview_library_places(yogaPlaceModel<YogaPlace>(
+            layoutLibraryRows(library_count, list_w)));
+      } else if (widget->panelKind() == DockPanelKind::hierarchy) {
+        const float panel_h = chrome.size() > 1 ? chrome[1].height : frame.height - k_yoga_dock_chrome;
+        const float panel_w = chrome.size() > 1 ? chrome[1].width : frame.width;
+        (*component)->operator->()->set_hierarchy_chrome(
+            yogaPlaceModel<YogaPlace>(layoutHierarchyChrome(panel_w, panel_h)));
+      }
+    }
     if (widget->panelKind() != entry->panel_kind) {
       if (auto* component = componentFor(entry->node_id); component && *component) {
         (*component)->operator->()->set_panel_kind(static_cast<int>(widget->panelKind()));
@@ -1422,7 +1476,13 @@ bool DockFloatingWindowHost::slintPreviewImageSize(float& width, float& height) 
     if (!SDL_GetWindowSize(entry.sdl_window, &window_w, &window_h)) {
       return false;
     }
-    width = static_cast<float>(window_w) - k_slint_preview_list_width;
+    const std::vector<YogaFrame> places =
+        layoutPreviewPanel(static_cast<float>(window_w),
+                           std::max(1.0f, static_cast<float>(window_h) - k_slint_preview_float_chrome),
+                           0);
+    width = places.size() > static_cast<std::size_t>(PreviewSlots::canvas)
+                ? places[PreviewSlots::canvas].width
+                : static_cast<float>(window_w) - k_slint_preview_list_width;
     if (width < 1.0f) {
       width = 1.0f;
     }

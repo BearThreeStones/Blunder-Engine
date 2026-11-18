@@ -748,6 +748,8 @@ class SlintSystem final : public IEditorUiPresentation {
   bool m_docking_visible{true};
   bool m_docking_model_dirty{true};
   float m_docking_host_w{0.0f};
+  float m_preview_canvas_w{0.0f};
+  float m_preview_canvas_h{0.0f};
   float m_docking_host_h{0.0f};
   bool m_docking_has_viewport{false};
   DockRect m_docking_viewport_local_rect{};

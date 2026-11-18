@@ -56,9 +56,14 @@ bool designFileIsEditorUi(std::string_view filename);
 // An empty Window with no children.
 std::string designEmptyPageSource();
 
-// Rectangle, Text, VerticalLayout, and HorizontalLayout. The editor control
-// library stays hidden on every file.
+// Rectangle, Text, YogaColumn, and YogaRow. Older pages may still contain
+// VerticalLayout and HorizontalLayout; those are placed by Yoga too.
+// The editor control library stays hidden on every file.
 std::vector<std::string> designLibrary(std::string_view filename);
+
+// Compile-only copy. Layout nodes become Rectangles and children receive
+// x/y from Yoga. The stored page is unchanged.
+std::string placeDesignSource(std::string_view source, float page_width, float page_height);
 
 std::vector<int> designNodePath(const DesignDocument& document, int node);
 int designNodeAt(const DesignDocument& document, const std::vector<int>& path);
