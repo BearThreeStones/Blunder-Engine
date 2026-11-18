@@ -137,6 +137,9 @@ eastl::shared_ptr<SceneInstance> SceneSystem::instantiateScene(
       virtual_path.c_str(), instance->getEntityCount(), instantiate_ms,
       attach_ms);
 
+  if (scene_asset->document()) {
+    instance->setSceneDocument(scene_asset->document());
+  }
   return instance;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EASTL/shared_ptr.h"
 #include "EASTL/sort.h"
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
@@ -26,6 +27,7 @@
 #include "runtime/function/scene/play_camera_resolve.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/scene/scene_document.h"
 
 namespace Blunder {
 
@@ -54,6 +56,11 @@ class SceneInstance final : public IEntityStore {
 
   const eastl::string& getSourcePath() const { return m_source_path; }
   void setSourcePath(eastl::string path) { m_source_path = eastl::move(path); }
+
+  /// Loaded scene text. Tick keeps using these entities; save projects them
+  /// back onto this text. Call after `instantiate` (`instantiate` clears it).
+  void setSceneDocument(eastl::shared_ptr<SceneDocument> document);
+  const SceneDocument* sceneDocument() const;
 
   EntityId createEntity(eastl::string name, const Vec3& position,
                         const Quat& rotation, const Vec3& scale,
@@ -449,6 +456,7 @@ class SceneInstance final : public IEntityStore {
   Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
+  eastl::shared_ptr<SceneDocument> m_scene_document;
   SceneInstance* m_parent_instance{nullptr};
   Vec3 m_root_position{0.0f};
   Quat m_root_rotation{glm::identity<Quat>()};

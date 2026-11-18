@@ -2496,6 +2496,29 @@ target_precompile_headers(scene_serializer_test
 add_test(NAME scene_serializer_test
          COMMAND scene_serializer_test)
 
+add_executable(scene_index_test
+    "scene_index_test.cpp"
+)
+
+target_link_libraries(scene_index_test
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(scene_index_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_index_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_index_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME scene_index_test
+         COMMAND scene_index_test)
+
 add_executable(scene_behaviour_instantiate_test
     "scene_behaviour_instantiate_test.cpp"
 )

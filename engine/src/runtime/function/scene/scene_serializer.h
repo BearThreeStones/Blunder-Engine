@@ -8,6 +8,7 @@
 namespace Blunder {
 
 class AssetRegistry;
+class SceneInstance;
 
 /// Serializes / deserializes .scene.asset JSON into static Scene data.
 class SceneSerializer final {
@@ -20,6 +21,13 @@ class SceneSerializer final {
   /// `"mesh"` fields that are still legacy paths are rewritten as GUIDs.
   static bool serialize(const Scene& scene, eastl::string& out_json,
                         const AssetRegistry* registry = nullptr);
+
+  /// Save the live instance. When that instance still holds the loaded scene
+  /// text, unchanged spans are copied through and only changed fields are
+  /// replaced. Tick and this write read the same entities.
+  static bool writeInstance(const SceneInstance& world, const eastl::string& guid,
+                            eastl::string& out_json,
+                            const AssetRegistry* registry = nullptr);
 
   /// Matches JSON `"rotationMode": "euler_degrees"` (compose order qz * qy * qx).
   static Quat rotationFromEulerDegrees(const Vec3& euler_degrees);
