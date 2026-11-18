@@ -1,4 +1,5 @@
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
+#include "runtime/function/ui/layout/editor_faces_bind.h"
 #include "runtime/function/ui/layout/yoga_slint_bind.h"
 #include "runtime/function/ui/layout/yoga_surfaces.h"
 
@@ -693,6 +694,7 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
   m_slint_system->setPendingSlintChildWindow(window);
   try {
     auto component = FloatingPanelWindow::create();
+    installEditorFaces(*component);
     const DockId node_id = node->id();
 
     component->set_node_id(static_cast<int>(node_id));

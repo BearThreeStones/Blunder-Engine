@@ -1,3 +1,5 @@
+import { YogaPlace } from "yoga_place.slint";
+import { EditorFaces } from "yoga_faces.slint";
 import {
     EditorTheme,
     EditorButton,
@@ -36,6 +38,17 @@ component ConsoleSeverityIcon inherits Rectangle {
 }
 
 component ConsoleFilterButton inherits Rectangle {
+    in-out property <[YogaPlace]> yoga-places: [];
+    private property <int> yoga-epoch: EditorFaces.epoch;
+    function yoga-reflow() {
+        if (root.yoga-epoch == 0) { return; }
+        root.yoga-places = EditorFaces.panel(4, root.width, root.height, [true], [0]);
+    }
+    changed width => { root.yoga-reflow(); }
+    changed height => { root.yoga-reflow(); }
+    changed yoga-epoch => { root.yoga-reflow(); }
+    init => { root.yoga-reflow(); }
+
     in property <image> icon;
     in property <string> label: "";
     in property <int> count: 0;
@@ -51,16 +64,13 @@ component ConsoleFilterButton inherits Rectangle {
     background: root.checked ? EditorTheme.accent-soft
         : (ta.has-hover ? EditorTheme.button-hover : EditorTheme.button);
 
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 5px;
-        alignment: center;
+    Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
+
 
         Rectangle {
-            width: 14px;
-            height: 14px;
-            y: (parent.height - self.height) / 2;
+ x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
+
             Image {
                 width: 14px;
                 height: 14px;
@@ -71,22 +81,24 @@ component ConsoleFilterButton inherits Rectangle {
             }
         }
         Text {
+ x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
+
             text: root.label;
             color: root.checked ? EditorTheme.accent-sel-text : EditorTheme.button-text;
             font-size: EditorTheme.font;
             vertical-alignment: center;
         }
         Rectangle {
-            min-width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
+ x: root.yoga-places[3].x; y: root.yoga-places[3].y; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
+
             border-radius: 4px;
             background: root.checked ? #1a2434 : EditorTheme.field;
-            HorizontalLayout {
-                padding-left: 4px;
-                padding-right: 4px;
-                alignment: center;
+            Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[4].width; height: root.yoga-places[4].height;
+
                 Text {
+ x: root.yoga-places[5].x; y: root.yoga-places[5].y; width: root.yoga-places[5].width; height: root.yoga-places[5].height;
+
                     text: root.count;
                     color: root.checked ? EditorTheme.accent-sel-text : EditorTheme.muted;
                     font-size: 10px;
@@ -106,6 +118,18 @@ component ConsoleFilterButton inherits Rectangle {
 }
 
 export component ConsolePanel {
+    in-out property <[YogaPlace]> yoga-places: [];
+    private property <int> yoga-epoch: EditorFaces.epoch;
+    function yoga-reflow() {
+        if (root.yoga-epoch == 0) { return; }
+        root.yoga-places = EditorFaces.panel(5, root.width, root.height, [true], [(root.rows).length]);
+    }
+    changed width => { root.yoga-reflow(); }
+    changed height => { root.yoga-reflow(); }
+    changed yoga-epoch => { root.yoga-reflow(); }
+    changed rows => { root.yoga-reflow(); }
+    init => { root.yoga-reflow(); }
+
     in-out property <[ConsoleRow]> rows: [];
     in-out property <int> selected-index: -1;
     in-out property <bool> collapse: false;
@@ -138,26 +162,28 @@ export component ConsolePanel {
         border-color: EditorTheme.hairline;
         border-width: 1px;
 
-        VerticalLayout {
-            spacing: 0px;
-            padding: 0px;
+        Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
+
 
             Rectangle {
-                height: 34px;
+ x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
+
                 background: EditorTheme.toolbar;
 
-                HorizontalLayout {
-                    padding: 6px;
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 6px;
-                    alignment: stretch;
+                Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[5].width; height: root.yoga-places[5].height;
+
 
                     EditorButton {
+ x: root.yoga-places[6].x; y: root.yoga-places[6].y; width: root.yoga-places[6].width; height: root.yoga-places[6].height;
+
                         text: "Clear";
                         clicked => { root.clear-clicked(); }
                     }
                     EditorButton {
+ x: root.yoga-places[7].x; y: root.yoga-places[7].y; width: root.yoga-places[7].width; height: root.yoga-places[7].height;
+
                         text: "Collapse";
                         checked: root.collapse;
                         clicked => {
@@ -166,16 +192,22 @@ export component ConsolePanel {
                         }
                     }
                     EditorToggle {
+ x: root.yoga-places[8].x; y: root.yoga-places[8].y; width: root.yoga-places[8].width; height: root.yoga-places[8].height;
+
                         text: "Clear on Play";
                         checked <=> root.clear-on-play;
                         toggled => { root.clear-on-play-toggled(); }
                     }
                     EditorToggle {
+ x: root.yoga-places[9].x; y: root.yoga-places[9].y; width: root.yoga-places[9].width; height: root.yoga-places[9].height;
+
                         text: "Error Pause";
                         checked <=> root.error-pause;
                         toggled => { root.error-pause-toggled(); }
                     }
                     ConsoleFilterButton {
+ x: root.yoga-places[10].x; y: root.yoga-places[10].y; width: root.yoga-places[10].width; height: root.yoga-places[10].height;
+
                         icon: EditorGlyphs.console-log;
                         label: "Log";
                         count: root.count-log;
@@ -186,6 +218,8 @@ export component ConsolePanel {
                         }
                     }
                     ConsoleFilterButton {
+ x: root.yoga-places[11].x; y: root.yoga-places[11].y; width: root.yoga-places[11].width; height: root.yoga-places[11].height;
+
                         icon: EditorGlyphs.console-warning;
                         label: "Warning";
                         count: root.count-warning;
@@ -196,6 +230,8 @@ export component ConsolePanel {
                         }
                     }
                     ConsoleFilterButton {
+ x: root.yoga-places[12].x; y: root.yoga-places[12].y; width: root.yoga-places[12].width; height: root.yoga-places[12].height;
+
                         icon: EditorGlyphs.console-error;
                         label: "Error";
                         count: root.count-error;
@@ -206,7 +242,8 @@ export component ConsolePanel {
                         }
                     }
                     EditorSearchField {
-                        horizontal-stretch: 1;
+ x: root.yoga-places[13].x; y: root.yoga-places[13].y; width: root.yoga-places[13].width; height: root.yoga-places[13].height;
+
                         text <=> root.search-text;
                         placeholder: "Search";
                         edited => { root.search-edited(); }
@@ -216,7 +253,8 @@ export component ConsolePanel {
             }
 
             Rectangle {
-                vertical-stretch: 1;
+ x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
+
                 background: EditorTheme.field;
                 clip: true;
 
@@ -226,64 +264,64 @@ export component ConsolePanel {
                     width: parent.width - (self.viewport-height > self.height ? 10px : 0px);
                     height: 100%;
                     viewport-width: self.width;
-                    viewport-height: msg-list.preferred-height;
+                    viewport-height: msg-list.height;
                     interactive: true;
 
-                    msg-list := VerticalLayout {
-                        alignment: start;
-                        spacing: 0px;
-                        width: parent.width;
+                    msg-list := Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[14].width; height: root.yoga-places[14].height;
+
 
                         for row[i] in root.rows: Rectangle {
-                            height: 22px;
-                            width: parent.width;
+ x: root.yoga-places[15].x; y: root.yoga-places[15].y + i * 22.000px; width: root.yoga-places[15].width; height: 22.000px;
+
                             background: i == root.selected-index ? EditorTheme.accent-sel-fill
                                 : (row-ta.has-hover ? EditorTheme.tab-hover : transparent);
 
                             Rectangle {
-                                x: 0px;
-                                width: 2px;
-                                height: 100%;
+ x: root.yoga-places[17].x; y: root.yoga-places[17].y; width: root.yoga-places[17].width; height: root.yoga-places[17].height;
+
                                 background: row.severity == 2 ? #E25B5B
                                     : (row.severity == 1 ? #E6B84D : transparent);
                             }
 
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: 8px;
-                                alignment: stretch;
+                            Rectangle {
+ x: root.yoga-places[18].x; y: root.yoga-places[18].y; width: root.yoga-places[18].width; height: root.yoga-places[18].height;
+
 
                                 Text {
+ x: root.yoga-places[19].x; y: root.yoga-places[19].y; width: root.yoga-places[19].width; height: root.yoga-places[19].height;
+
                                     text: row.time;
                                     color: EditorTheme.muted;
                                     font-size: EditorTheme.font-sm;
                                     vertical-alignment: center;
-                                    width: 58px;
                                 }
                                 ConsoleSeverityIcon {
+ x: root.yoga-places[20].x; y: root.yoga-places[20].y; width: root.yoga-places[20].width; height: root.yoga-places[20].height;
+
                                     severity: row.severity;
                                 }
                                 Text {
+ x: root.yoga-places[21].x; y: root.yoga-places[21].y; width: root.yoga-places[21].width; height: root.yoga-places[21].height;
+
                                     text: row.origin == 1 ? "Player" : "Editor";
                                     color: EditorTheme.muted;
                                     font-size: EditorTheme.font-sm;
                                     vertical-alignment: center;
-                                    width: 44px;
                                 }
                                 Text {
+ x: root.yoga-places[22].x; y: root.yoga-places[22].y; width: root.yoga-places[22].width; height: root.yoga-places[22].height;
+
                                     text: row.text;
                                     color: i == root.selected-index ? EditorTheme.accent-sel-text
                                         : EditorTheme.default-text;
                                     font-size: EditorTheme.font;
                                     vertical-alignment: center;
                                     overflow: elide;
-                                    horizontal-stretch: 1;
                                 }
                                 if row.count > 1: Rectangle {
-                                    width: 28px;
-                                    height: 16px;
-                                    y: (parent.height - self.height) / 2;
+ x: root.yoga-places[23].x; y: root.yoga-places[23].y; width: root.yoga-places[23].width; height: root.yoga-places[23].height;
+
                                     border-radius: 8px;
                                     background: EditorTheme.toolbar;
                                     Text {
@@ -299,6 +337,8 @@ export component ConsolePanel {
                             }
 
                             row-ta := TouchArea {
+ x: root.yoga-places[24].x; y: root.yoga-places[24].y; width: root.yoga-places[24].width; height: root.yoga-places[24].height;
+
                                 clicked => { root.row-selected(i); }
                             }
                         }
@@ -323,10 +363,13 @@ export component ConsolePanel {
                 }
             }
 
-            Rectangle { height: 1px; background: EditorTheme.hairline; }
+            Rectangle {
+ x: root.yoga-places[3].x; y: root.yoga-places[3].y; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
+ background: EditorTheme.hairline; }
 
             Rectangle {
-                height: 96px;
+ x: root.yoga-places[4].x; y: root.yoga-places[4].y; width: root.yoga-places[4].width; height: root.yoga-places[4].height;
+
                 background: EditorTheme.window;
                 clip: true;
 
@@ -334,29 +377,27 @@ export component ConsolePanel {
                     width: 100%;
                     height: 100%;
                     viewport-width: self.width;
-                    viewport-height: detail-col.preferred-height;
+                    viewport-height: detail-col.height;
 
-                    detail-col := VerticalLayout {
-                        padding: 8px;
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 6px;
-                        alignment: start;
-                        width: parent.width;
+                    detail-col := Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[25].width; height: root.yoga-places[25].height;
+
 
                         Text {
+ x: root.yoga-places[26].x; y: root.yoga-places[26].y; width: root.yoga-places[26].width; height: root.yoga-places[26].height;
+
                             text: root.detail-text;
                             color: EditorTheme.default-text;
                             font-size: EditorTheme.font-sm;
                             wrap: word-wrap;
-                            width: parent.width;
                         }
                         if root.detail-stack != "": Text {
+ x: root.yoga-places[27].x; y: root.yoga-places[27].y; width: root.yoga-places[27].width; height: root.yoga-places[27].height;
+
                             text: root.detail-stack;
                             color: EditorTheme.window-text;
                             font-size: EditorTheme.font-sm;
                             wrap: word-wrap;
-                            width: parent.width;
                         }
                     }
                 }
