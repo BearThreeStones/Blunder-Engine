@@ -1,5 +1,7 @@
 import { EditorTheme, EditorToolbarButton } from "editor_controls.slint";
 import { EditorGlyphs } from "editor_icons.slint";
+import { EditorFaces } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export component TransformToolbar inherits Rectangle {
     in property <int> transform-mode: 0;
@@ -10,8 +12,21 @@ export component TransformToolbar inherits Rectangle {
     callback gizmo-space-toggled();
     callback scene-gizmos-toggled();
 
+    private property <[YogaPlace]> places: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <bool> placed: root.places.length >= 8;
+
+    function reflow() {
+        if (root.face-epoch == 0) {
+            return;
+        }
+        root.places = EditorFaces.toolbar();
+    }
+    changed face-epoch => { root.reflow(); }
+    init => { root.reflow(); }
+
     height: 32px;
-    width: strip.preferred-width;
+    width: root.placed ? root.places[0].width : 172px;
     horizontal-stretch: 0;
     clip: false;
     background: EditorTheme.toolbar.with-alpha(88%);
@@ -21,50 +36,39 @@ export component TransformToolbar inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-color: #00000066;
 
-    strip := HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
-        padding-top: 4px;
-        padding-bottom: 4px;
-        spacing: 2px;
-        alignment: start;
-
-        EditorToolbarButton {
-            icon: EditorGlyphs.tool-move;
-            checked: root.transform-mode == 1;
-            clicked => { root.transform-mode-selected(1); }
-        }
-        EditorToolbarButton {
-            icon: EditorGlyphs.tool-rotate;
-            checked: root.transform-mode == 2;
-            clicked => { root.transform-mode-selected(2); }
-        }
-        EditorToolbarButton {
-            icon: EditorGlyphs.tool-scale;
-            checked: root.transform-mode == 3;
-            clicked => { root.transform-mode-selected(3); }
-        }
-
-        Rectangle {
-            width: 6px;
-            horizontal-stretch: 0;
-        }
-
-        EditorToolbarButton {
-            icon: root.gizmo-space-global ? EditorGlyphs.space-global : EditorGlyphs.space-local;
-            clicked => { root.gizmo-space-toggled(); }
-        }
-
-        Rectangle {
-            width: 6px;
-            horizontal-stretch: 0;
-        }
-
-        EditorToolbarButton {
-            icon: root.scene-gizmos-visible ? EditorGlyphs.gizmos-visible : EditorGlyphs.gizmos-hidden;
-            checked: root.scene-gizmos-visible;
-            tooltip: root.scene-gizmos-visible ? "Gizmos" : "Show Gizmos";
-            clicked => { root.scene-gizmos-toggled(); }
-        }
+    EditorToolbarButton {
+        x: root.placed ? root.places[1].x : 4px;
+        y: root.placed ? root.places[1].y : 4px;
+        icon: EditorGlyphs.tool-move;
+        checked: root.transform-mode == 1;
+        clicked => { root.transform-mode-selected(1); }
+    }
+    EditorToolbarButton {
+        x: root.placed ? root.places[2].x : 34px;
+        y: root.placed ? root.places[2].y : 4px;
+        icon: EditorGlyphs.tool-rotate;
+        checked: root.transform-mode == 2;
+        clicked => { root.transform-mode-selected(2); }
+    }
+    EditorToolbarButton {
+        x: root.placed ? root.places[3].x : 64px;
+        y: root.placed ? root.places[3].y : 4px;
+        icon: EditorGlyphs.tool-scale;
+        checked: root.transform-mode == 3;
+        clicked => { root.transform-mode-selected(3); }
+    }
+    EditorToolbarButton {
+        x: root.placed ? root.places[5].x : 102px;
+        y: root.placed ? root.places[5].y : 4px;
+        icon: root.gizmo-space-global ? EditorGlyphs.space-global : EditorGlyphs.space-local;
+        clicked => { root.gizmo-space-toggled(); }
+    }
+    EditorToolbarButton {
+        x: root.placed ? root.places[7].x : 138px;
+        y: root.placed ? root.places[7].y : 4px;
+        icon: root.scene-gizmos-visible ? EditorGlyphs.gizmos-visible : EditorGlyphs.gizmos-hidden;
+        checked: root.scene-gizmos-visible;
+        tooltip: root.scene-gizmos-visible ? "Gizmos" : "Show Gizmos";
+        clicked => { root.scene-gizmos-toggled(); }
     }
 }

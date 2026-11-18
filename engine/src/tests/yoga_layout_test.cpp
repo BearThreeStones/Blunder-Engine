@@ -107,6 +107,46 @@ int main() {
                     projects[ProjectSlots::right].width >= 140.0f - 0.1f &&
                     projects[ProjectSlots::open].y + 0.1f >= 34.0f &&
                     projects[ProjectSlots::row_stride].height >= 62.0f - 0.1f);
+    const std::vector<YogaFrame> strip = layoutToolStrip();
+    expect_true("the transform strip hugs five buttons and two gaps",
+                strip.size() == static_cast<std::size_t>(ToolStripSlots::count) &&
+                    std::fabs(strip[ToolStripSlots::root].width - 172.0f) < 0.5f &&
+                    std::fabs(strip[ToolStripSlots::move].x - 4.0f) < 0.5f &&
+                    strip[ToolStripSlots::space].x > strip[ToolStripSlots::scale].x + 28.0f);
+    const std::vector<YogaFrame> menu = layoutMenuRows(200.0f, 3);
+    expect_true("piercing rows stack under the menu padding",
+                menu.size() == 4 && std::fabs(menu[0].height - 86.0f) < 0.5f &&
+                    std::fabs(menu[1].y - 4.0f) < 0.5f && std::fabs(menu[3].y - 56.0f) < 0.5f);
+    const std::vector<YogaFrame> canvas = layoutAnimationCanvas(360.0f, 320.0f, 2, 1, true);
+    expect_true("the animation canvas keeps the header and the node stride",
+                canvas.size() == static_cast<std::size_t>(CanvasSlots::count) &&
+                    canvas[CanvasSlots::header].y >= 8.0f - 0.1f &&
+                    canvas[CanvasSlots::save].x > canvas[CanvasSlots::title].x &&
+                    canvas[CanvasSlots::close].x + canvas[CanvasSlots::close].width <= 352.0f + 0.5f &&
+                    canvas[CanvasSlots::node_list].y > canvas[CanvasSlots::nodes_label].y &&
+                    std::fabs(canvas[CanvasSlots::node_kind].width - 100.0f) < 0.5f &&
+                    std::fabs(canvas[CanvasSlots::node_stride].height - 18.0f) < 0.5f);
+    const std::vector<YogaFrame> card = layoutAttachmentCard(280.0f, 360.0f, 0, 0, 0, "");
+    expect_true("a transform card places the header and three axis columns",
+                card.size() == static_cast<std::size_t>(CardSlots::count) &&
+                    card[CardSlots::header].height >= 26.0f - 0.1f &&
+                    card[CardSlots::flick].y >= 27.0f - 0.1f &&
+                    card[CardSlots::pos_label].y >= 8.0f - 0.1f &&
+                    card[CardSlots::pos_row].y > card[CardSlots::pos_label].y &&
+                    card[CardSlots::axis1].x > card[CardSlots::axis0].x &&
+                    card[CardSlots::axis2].x > card[CardSlots::axis1].x);
+    const std::vector<YogaFrame> sphere = layoutAttachmentCard(280.0f, 360.0f, 9, 1, 0, "");
+    expect_true("a sphere collider drops the box halves",
+                sphere[CardSlots::col_hx].height < 0.1f &&
+                    sphere[CardSlots::col_radius].height >= 22.0f - 0.1f &&
+                    sphere[CardSlots::col_radius].y > sphere[CardSlots::col_mask].y &&
+                    sphere[CardSlots::col_remove].y > sphere[CardSlots::col_radius].y);
+    const std::vector<YogaFrame> behaviour = layoutAttachmentCard(280.0f, 360.0f, 6, 0, 2, "");
+    expect_true("behaviour props keep a stride before the remove button",
+                behaviour[CardSlots::beh_prop].height >= 22.0f - 0.1f &&
+                    behaviour[CardSlots::beh_stride].height >= 28.0f - 0.1f &&
+                    behaviour[CardSlots::beh_remove].y + 0.1f >=
+                        behaviour[CardSlots::beh_prop].y + 2.0f * behaviour[CardSlots::beh_stride].height);
     const std::vector<YogaFrame> lanes = layoutStackedRows(4, 18.0f, 200.0f);
     expect_true("profiler-style lanes keep a uniform stride",
                 lanes.size() == 4 && std::fabs(lanes[3].y - 54.0f) < 0.1f &&

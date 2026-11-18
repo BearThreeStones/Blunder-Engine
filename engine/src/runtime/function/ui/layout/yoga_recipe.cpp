@@ -841,4 +841,288 @@ std::vector<YogaFrame> layoutProjectManager(float width, float height, int proje
   return frames;
 }
 
+std::vector<YogaFrame> layoutToolStrip() {
+  std::vector<YogaSpec> specs;
+  YogaSpec root = node(-1, YogaDirection::row);
+  root.height = 32.0f;
+  root.padding_left = 4.0f;
+  root.padding_right = 4.0f;
+  root.padding_top = 4.0f;
+  root.padding_bottom = 4.0f;
+  root.gap = 2.0f;
+  root.align = YogaItemAlign::center;
+  specs.push_back(root);
+  for (int i = 0; i < 7; ++i) {
+    const bool spacer = i == 3 || i == 5;
+    YogaSpec item = node(0, YogaDirection::row);
+    fixedBox(item, spacer ? 6.0f : 28.0f, 24.0f);
+    specs.push_back(item);
+  }
+  return layoutYoga(specs);
+}
+
+std::vector<YogaFrame> layoutMenuRows(float width, int count) {
+  const int rows = std::max(count, 0);
+  const std::vector<float> heights(static_cast<std::size_t>(rows), 26.0f);
+  return layoutPaddedColumn(width > 1.0f ? width : 200.0f, heights, 4.0f, 0.0f);
+}
+
+std::vector<YogaFrame> layoutAnimationCanvas(float width, float height, int node_count,
+                                             int edge_count, bool dirty) {
+  (void)height;
+  const float box_w = std::max(width, 1.0f);
+  const int nodes_n = std::max(node_count, 0);
+  const int edges_n = std::max(edge_count, 0);
+  const auto list_height = [](int count) {
+    if (count <= 0) {
+      return 0.0f;
+    }
+    return static_cast<float>(count) * 16.0f + static_cast<float>(count - 1) * 2.0f;
+  };
+  const std::vector<float> rows = {22.0f, 16.0f, 16.0f, list_height(nodes_n), 16.0f,
+                                   list_height(edges_n)};
+  const std::vector<YogaFrame> column = layoutPaddedColumn(box_w, rows, 8.0f, 6.0f);
+  std::vector<YogaFrame> frames(static_cast<std::size_t>(CanvasSlots::count));
+  if (column.size() >= 7) {
+    frames[CanvasSlots::root] = column[0];
+    frames[CanvasSlots::header] = column[1];
+    frames[CanvasSlots::guid] = column[2];
+    frames[CanvasSlots::nodes_label] = column[3];
+    frames[CanvasSlots::node_list] = column[4];
+    frames[CanvasSlots::edges_label] = column[5];
+    frames[CanvasSlots::edge_list] = column[6];
+  }
+
+  const YogaFrame& header = frames[CanvasSlots::header];
+  std::vector<YogaSpec> specs;
+  YogaSpec row = node(-1, YogaDirection::row);
+  fixedBox(row, std::max(header.width, 1.0f), 22.0f);
+  row.gap = 8.0f;
+  row.align = YogaItemAlign::center;
+  specs.push_back(row);
+  YogaSpec title = node(0, YogaDirection::row);
+  title.height = 22.0f;
+  title.flex_grow = 1.0f;
+  title.flex_shrink = 1.0f;
+  title.min_width = 8.0f;
+  specs.push_back(title);
+  YogaSpec dirty_box = node(0, YogaDirection::row);
+  fixedBox(dirty_box, dirty ? textWidth("(dirty)") : 0.0f, 22.0f);
+  specs.push_back(dirty_box);
+  YogaSpec save = node(0, YogaDirection::row);
+  fixedBox(save, layoutButtonFace(0.0f, 22.0f, "Save", false, 10.0f).width, 22.0f);
+  specs.push_back(save);
+  YogaSpec close = node(0, YogaDirection::row);
+  fixedBox(close, layoutButtonFace(0.0f, 22.0f, "Close", false, 10.0f).width, 22.0f);
+  specs.push_back(close);
+  const std::vector<YogaFrame> header_frames = layoutYoga(specs);
+  const int header_slots[] = {CanvasSlots::title, CanvasSlots::dirty, CanvasSlots::save,
+                              CanvasSlots::close};
+  for (int i = 0; i < 4; ++i) {
+    if (i + 1 >= static_cast<int>(header_frames.size())) {
+      continue;
+    }
+    frames[static_cast<std::size_t>(header_slots[i])] = header_frames[static_cast<std::size_t>(i + 1)];
+    frames[static_cast<std::size_t>(header_slots[i])].x += header.x;
+    frames[static_cast<std::size_t>(header_slots[i])].y += header.y;
+  }
+
+  const float inner = std::max(1.0f, box_w - 16.0f);
+  std::vector<YogaSpec> row_specs;
+  YogaSpec node_row = node(-1, YogaDirection::row);
+  fixedBox(node_row, inner, 16.0f);
+  node_row.gap = 8.0f;
+  node_row.align = YogaItemAlign::center;
+  row_specs.push_back(node_row);
+  YogaSpec kind = node(0, YogaDirection::row);
+  fixedBox(kind, 100.0f, 16.0f);
+  row_specs.push_back(kind);
+  YogaSpec id = node(0, YogaDirection::row);
+  id.height = 16.0f;
+  id.flex_grow = 1.0f;
+  id.flex_shrink = 1.0f;
+  id.min_width = 8.0f;
+  row_specs.push_back(id);
+  const std::vector<YogaFrame> row_frames = layoutYoga(row_specs);
+  frames[CanvasSlots::node_row] = YogaFrame{0.0f, 0.0f, inner, 16.0f};
+  frames[CanvasSlots::node_stride] = YogaFrame{0.0f, 0.0f, 0.0f, 18.0f};
+  if (row_frames.size() >= 3) {
+    frames[CanvasSlots::node_kind] = row_frames[1];
+    frames[CanvasSlots::node_id] = row_frames[2];
+  }
+  frames[CanvasSlots::edge_row] = YogaFrame{0.0f, 0.0f, inner, 16.0f};
+  frames[CanvasSlots::edge_stride] = YogaFrame{0.0f, 0.0f, 0.0f, 18.0f};
+  return frames;
+}
+
+std::vector<YogaFrame> layoutAttachmentCard(float width, float height, int kind, int shape,
+                                            int prop_count, std::string_view mesh_path) {
+  const float box_w = std::max(width, 1.0f);
+  const float box_h = std::max(height, 1.0f);
+  std::vector<YogaFrame> frames(static_cast<std::size_t>(CardSlots::count));
+
+  std::vector<YogaSpec> bar_specs;
+  YogaSpec bar = node(-1, YogaDirection::row);
+  fixedBox(bar, box_w, 26.0f);
+  bar.padding_left = 8.0f;
+  bar.padding_right = 4.0f;
+  bar.gap = 4.0f;
+  bar.align = YogaItemAlign::center;
+  bar_specs.push_back(bar);
+  YogaSpec title = node(0, YogaDirection::row);
+  title.height = 22.0f;
+  title.flex_grow = 1.0f;
+  title.flex_shrink = 1.0f;
+  title.min_width = 8.0f;
+  bar_specs.push_back(title);
+  YogaSpec pin = node(0, YogaDirection::row);
+  fixedBox(pin, 22.0f, 22.0f);
+  bar_specs.push_back(pin);
+  YogaSpec close = node(0, YogaDirection::row);
+  fixedBox(close, 22.0f, 22.0f);
+  bar_specs.push_back(close);
+  const std::vector<YogaFrame> header = layoutYoga(bar_specs);
+  if (header.size() >= 4) {
+    frames[CardSlots::header] = header[0];
+    frames[CardSlots::title] = header[1];
+    frames[CardSlots::pin] = header[2];
+    frames[CardSlots::close] = header[3];
+  }
+  frames[CardSlots::rule] = YogaFrame{0.0f, 26.0f, box_w, 1.0f};
+  frames[CardSlots::flick] = YogaFrame{0.0f, 27.0f, box_w, std::max(0.0f, box_h - 27.0f)};
+
+  const int props = std::max(prop_count, 0);
+  const float line = 22.0f;
+  const float label = 16.0f;
+  if (kind == 6) {
+    std::vector<float> heights;
+    heights.push_back(label);
+    heights.insert(heights.end(), static_cast<std::size_t>(props), line);
+    heights.push_back(line);
+    const std::vector<YogaFrame> column = layoutPaddedColumn(box_w, heights, 8.0f, 6.0f);
+    if (!column.empty()) {
+      frames[CardSlots::content] = column[0];
+    }
+    if (column.size() > 1) {
+      frames[CardSlots::beh_type] = column[1];
+    }
+    if (props > 0 && column.size() > 2) {
+      frames[CardSlots::beh_prop] = column[2];
+    }
+    frames[CardSlots::beh_stride] = YogaFrame{0.0f, 0.0f, 0.0f, line + 6.0f};
+    if (column.size() > static_cast<std::size_t>(props + 2)) {
+      frames[CardSlots::beh_remove] = column[static_cast<std::size_t>(props + 2)];
+    }
+  } else {
+    const int row_count = CardSlots::cct_remove - CardSlots::pos_label + 1;
+    std::vector<float> heights(static_cast<std::size_t>(row_count), 0.0f);
+    const auto set = [&](int slot, float row_h) {
+      heights[static_cast<std::size_t>(slot - CardSlots::pos_label)] = row_h;
+    };
+    if (kind == 0) {
+      set(CardSlots::pos_label, label);
+      set(CardSlots::pos_row, line);
+      set(CardSlots::rot_label, label);
+      set(CardSlots::rot_row, line);
+      set(CardSlots::scale_label, label);
+      set(CardSlots::scale_row, line);
+    } else if (kind == 1) {
+      const float inner = std::max(1.0f, box_w - 16.0f);
+      const int lines = std::max(
+          1, static_cast<int>(std::ceil(static_cast<double>(mesh_path.size()) * 7.0 / inner)));
+      set(CardSlots::mesh, static_cast<float>(lines) * label);
+    } else if (kind == 2) {
+      set(CardSlots::cam_fov, line);
+      set(CardSlots::cam_near, line);
+      set(CardSlots::cam_far, line);
+      set(CardSlots::cam_main, line);
+      set(CardSlots::cam_remove, line);
+    } else if (kind == 3) {
+      set(CardSlots::light_type, line);
+      set(CardSlots::light_color, line);
+      set(CardSlots::light_intensity, line);
+      set(CardSlots::light_enabled, line);
+      set(CardSlots::light_range, line);
+      set(CardSlots::light_remove, line);
+    } else if (kind == 4) {
+      set(CardSlots::skel_note, label);
+      set(CardSlots::skel_remove, line);
+    } else if (kind == 5) {
+      set(CardSlots::tree_open, line);
+      set(CardSlots::tree_remove, line);
+    } else if (kind == 7) {
+      set(CardSlots::mod_type, label);
+      set(CardSlots::mod_enabled, line);
+      set(CardSlots::mod_bone, line);
+      set(CardSlots::mod_remove, line);
+    } else if (kind == 8) {
+      set(CardSlots::fog_enabled, line);
+      set(CardSlots::fog_vol, line);
+      set(CardSlots::fog_density, line);
+      set(CardSlots::fog_falloff, line);
+      set(CardSlots::fog_view, line);
+      set(CardSlots::fog_albedo, line);
+      set(CardSlots::fog_g, line);
+      set(CardSlots::fog_remove, line);
+    } else if (kind == 9) {
+      set(CardSlots::col_shape, line);
+      set(CardSlots::col_body, line);
+      set(CardSlots::col_layer, line);
+      set(CardSlots::col_mask, line);
+      if (shape == 0) {
+        set(CardSlots::col_hx, line);
+        set(CardSlots::col_hy, line);
+        set(CardSlots::col_hz, line);
+      } else if (shape == 1) {
+        set(CardSlots::col_radius, line);
+      } else if (shape == 2) {
+        set(CardSlots::col_cap_r, line);
+        set(CardSlots::col_cap_h, line);
+      }
+      set(CardSlots::col_remove, line);
+    } else if (kind == 10) {
+      set(CardSlots::cct_radius, line);
+      set(CardSlots::cct_height, line);
+      set(CardSlots::cct_slope, line);
+      set(CardSlots::cct_step, line);
+      set(CardSlots::cct_snap, line);
+      set(CardSlots::cct_skin, line);
+      set(CardSlots::cct_mask, line);
+      set(CardSlots::cct_remove, line);
+    }
+    const std::vector<YogaFrame> column = layoutPaddedColumn(box_w, heights, 8.0f, 6.0f);
+    if (!column.empty()) {
+      frames[CardSlots::content] = column[0];
+    }
+    for (int i = 0; i < row_count && i + 1 < static_cast<int>(column.size()); ++i) {
+      frames[static_cast<std::size_t>(CardSlots::pos_label + i)] = column[static_cast<std::size_t>(i + 1)];
+    }
+  }
+
+  const float axis_w = frames[CardSlots::pos_row].width > 1.0f
+                           ? frames[CardSlots::pos_row].width
+                           : std::max(1.0f, box_w - 16.0f);
+  std::vector<YogaSpec> axis_specs;
+  YogaSpec axis_row = node(-1, YogaDirection::row);
+  fixedBox(axis_row, axis_w, line);
+  axis_row.gap = 4.0f;
+  axis_row.align = YogaItemAlign::center;
+  axis_specs.push_back(axis_row);
+  for (int i = 0; i < 3; ++i) {
+    YogaSpec column = node(0, YogaDirection::row);
+    column.height = line;
+    column.flex_grow = 1.0f;
+    column.flex_shrink = 1.0f;
+    column.min_width = 40.0f;
+    axis_specs.push_back(column);
+  }
+  const std::vector<YogaFrame> axis = layoutYoga(axis_specs);
+  if (axis.size() >= 4) {
+    frames[CardSlots::axis0] = axis[1];
+    frames[CardSlots::axis1] = axis[2];
+    frames[CardSlots::axis2] = axis[3];
+  }
+  return frames;
+}
+
 }  // namespace Blunder

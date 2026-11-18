@@ -157,6 +157,21 @@ void bindChrome(Faces& faces) {
   faces.on_projects([](float width, float height, int count) -> std::shared_ptr<slint::Model<Place>> {
     return placeModel<Place>(layoutProjectManager(width, height, count));
   });
+  faces.on_toolbar([]() -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutToolStrip());
+  });
+  faces.on_menu([](float width, int count) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutMenuRows(width, count));
+  });
+  faces.on_canvas([](float width, float height, int node_count, int edge_count,
+                     bool dirty) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(layoutAnimationCanvas(width, height, node_count, edge_count, dirty));
+  });
+  faces.on_card([](float width, float height, int kind, int shape, int prop_count,
+                   const slint::SharedString& mesh) -> std::shared_ptr<slint::Model<Place>> {
+    return placeModel<Place>(
+        layoutAttachmentCard(width, height, kind, shape, prop_count, std::string(mesh)));
+  });
 }
 
 template <typename Place, typename AxisFaceT, typename Faces>
