@@ -270,6 +270,65 @@ void componentEditWritesThatComponentOnly() {
   }
 }
 
+/// Deleting one entity and creating another keeps the exported count the same.
+/// The save must not paste the deleted entity's spans onto the survivor.
+void deleteAndCreateDoesNotReuseOldSpans() {
+  using namespace Blunder;
+  ensureLogger();
+  const char* original =
+      "{\n"
+      "  \"type\": \"Scene\",\n"
+      "  \"entities\": [\n"
+      "    {\n"
+      "      \"name\": \"Gone\",\n"
+      "      \"position\": [1, 0, 0],\n"
+      "      \"marker\": \"KEEP_GONE_SPAN\"\n"
+      "    },\n"
+      "    {\n"
+      "      \"name\": \"Stay\",\n"
+      "      \"position\": [2, 0, 0],\n"
+      "      \"marker\": \"KEEP_STAY_SPAN\"\n"
+      "    }\n"
+      "  ]\n"
+      "}\n";
+
+  auto document = eastl::make_shared<SceneDocument>();
+  expect_true("structural fixture indexes", document->open(eastl::string(original)));
+  Scene scene;
+  expect_true("structural fixture opens",
+              SceneSerializer::deserialize(eastl::string(original), scene));
+  SceneInstance world;
+  expect_true("structural fixture instantiates", world.instantiate(scene));
+  world.setSceneDocument(document);
+
+  const EntityId gone = world.findEntityByName("Gone");
+  expect_true("soft-delete gone", world.softDeleteEntity(gone));
+  const EntityId created = world.createEntity(
+      "New", Vec3(9.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  expect_true("created replacement", isValid(created));
+
+  eastl::string written;
+  expect_true("serialize after delete and create",
+              SceneSerializer::writeInstance(world, eastl::string(), written));
+  const std::string actual(written.c_str(), written.size());
+  expect_true("deleted marker is not attached to a survivor",
+              actual.find("KEEP_GONE_SPAN") == std::string::npos);
+
+  Scene loaded;
+  expect_true("structural save opens", SceneSerializer::deserialize(written, loaded));
+  expect_true("two live entities saved", loaded.getEntities().size() == 2);
+  if (loaded.getEntities().size() == 2) {
+    expect_true("first saved entity is Stay",
+                loaded.getEntities()[0].name == eastl::string("Stay"));
+    expect_true("Stay kept its position",
+                float_near(loaded.getEntities()[0].position.x, 2.0f));
+    expect_true("second saved entity is New",
+                loaded.getEntities()[1].name == eastl::string("New"));
+    expect_true("New has its own position",
+                float_near(loaded.getEntities()[1].position.x, 9.0f));
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -282,6 +341,9 @@ int main() {
   std::fprintf(stderr, "scene_index_test: component\n");
   std::fflush(stderr);
   componentEditWritesThatComponentOnly();
+  std::fprintf(stderr, "scene_index_test: structural\n");
+  std::fflush(stderr);
+  deleteAndCreateDoesNotReuseOldSpans();
   if (g_failures != 0) {
     std::fprintf(stderr, "scene_index_test: %d failure(s)\n", g_failures);
     std::fflush(stderr);

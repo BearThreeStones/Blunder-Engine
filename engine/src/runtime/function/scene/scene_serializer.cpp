@@ -2953,9 +2953,29 @@ bool guidTextMatches(const SceneDocument& doc, const eastl::string& guid) {
   return raw.substr(1, raw.size() - 2) == guid;
 }
 
+/// Span patches are positional. They are valid only while each file entity
+/// still occupies the same live slot. A delete plus a new entity can keep the
+/// exported count unchanged while shifting who sits at each index.
+bool documentSlotsMatchLiveOrder(const SceneInstance& world,
+                                 const SceneDocument& doc) {
+  if (world.getEntityCount() != doc.entityCount()) {
+    return false;
+  }
+  for (size_t i = 0; i < world.getEntityCount(); ++i) {
+    const EntityId id = world.getEntityIdAtIndex(i);
+    if (!isValid(id) || world.isOmittedFromDocument(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool writeIndexedScene(const SceneInstance& world, const SceneDocument& doc,
                        const eastl::string& guid, eastl::string& out_json,
                        const AssetRegistry* registry) {
+  if (!documentSlotsMatchLiveOrder(world, doc)) {
+    return false;
+  }
   Scene exported;
   if (!world.exportToScene(exported)) {
     return false;
