@@ -22,6 +22,8 @@
 #include "runtime/function/render/rhi/i_render_backend.h"
 #include "runtime/function/script/dotnet_host.h"
 #include "runtime/function/script/scene_behaviour_mount.h"
+#include "runtime/function/script/scripts_builder.h"
+#include "runtime/project/play_preflight.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/core/reflection/engine_c_abi.h"
 #include "runtime/function/slint/slint_system.h"
@@ -128,6 +130,19 @@ void tryStartDotNetHost(RuntimeGlobalContext& ctx, bool force_start) {
     return;
   }
   LOG_INFO("[DotNetHost] ScriptHost running");
+
+  // Standalone Player shows New Game and does not pass through the editor
+  // Play preflight. A stale `.blunder/scripts_bin` DLL (MoveAndSlide, no
+  // WalkDrive) is what Play loads unless we rebuild dirty Scripts here.
+  if (force_start &&
+      areProjectScriptsDirty(ctx.m_file_system->getProjectRoot())) {
+    const ScriptsBuildResult built =
+        buildProjectScripts(ctx.m_file_system->getProjectRoot());
+    if (!built.ok) {
+      LOG_WARN("[DotNetHost] scripts build failed (non-fatal): {}",
+               built.error.empty() ? "unknown" : built.error.c_str());
+    }
+  }
 
   // Single ObjectDB: ScriptHost uses the process-registered C-ABI table
   // (fill_from_process above). Load project Scripts when present under

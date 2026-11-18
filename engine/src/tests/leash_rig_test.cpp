@@ -5,6 +5,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/overlay/debug_draw.h"
+#include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/playtest_status.h"
@@ -308,6 +309,16 @@ int main() {
     const Vec3 slack_mid = slack.visual_points[slack.visual_points.size() / 2];
     expect_true("short rope sags", slack_mid.z < 0.7f);
 
+    LeashComponent standing{};
+    standing.max_length = 6.0f;
+    standing.points.push_back(Vec3(0.0f, 0.0f, 1.0f));
+    standing.points.push_back(Vec3(4.5f, 0.0f, 1.0f));
+    standing.prev_handler = Vec3(0.0f, 0.0f, 1.0f);
+    buildLeashVisual(standing);
+    const Vec3 standing_mid = standing.visual_points[standing.visual_points.size() / 2];
+    expect_true("4.5 m still sags when the kid is at rope height",
+                standing_mid.z < 0.97f);
+
     LeashComponent taut_visual{};
     taut_visual.max_length = 8.0f;
     taut_visual.sag_gone = 5.1f;
@@ -607,6 +618,81 @@ int main() {
     }
     expect_true("pushing the kid caps the dog at 2",
                 push_speed > 1.4f && push_speed < 2.15f);
+
+    const float slow_dt = 1.0f / 24.0f;
+    SceneInstance slow;
+    scenes->setActiveInstance(&slow);
+    const EntityId slow_dog = slow.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    slow.addGroup(slow_dog, "Chocomel");
+    slow.setCharacterController(slow_dog, body);
+    if (!g_runtime_global_context.m_physics_manager) {
+      g_runtime_global_context.m_physics_manager = eastl::make_shared<PhysicsManager>();
+    }
+    setCharacterControllerFrameDt(slow_dt);
+    Object* slow_object = slow.ensureBoundObject(slow_dog);
+    expect_true("slow dog object", slow_object != nullptr);
+    const BlunderObjectId slow_abi =
+        slow_object != nullptr ? static_cast<BlunderObjectId>(slow_object->getId()) : 0;
+    expect_true("set 5.5 velocity",
+                blunder_character_controller_set_velocity(slow_abi, 5.5f, 0.0f, 0.0f) ==
+                    BLUNDER_ENGINE_OK);
+    float slide_before_x = 0.0f, slide_before_y = 0.0f, slide_before_z = 0.0f;
+    expect_true(
+        "slide start",
+        blunder_object_get_world_position(slow_abi, &slide_before_x, &slide_before_y,
+                                          &slide_before_z) == BLUNDER_ENGINE_OK);
+    expect_true("24 Hz MoveAndSlide",
+                blunder_character_controller_move_and_slide(slow_abi) == BLUNDER_ENGINE_OK);
+    float slide_after_x = 0.0f, slide_after_y = 0.0f, slide_after_z = 0.0f;
+    expect_true(
+        "slide end",
+        blunder_object_get_world_position(slow_abi, &slide_after_x, &slide_after_y,
+                                          &slide_after_z) == BLUNDER_ENGINE_OK);
+    expect_near("MoveAndSlide uses the frame delta", slide_after_x - slide_before_x,
+                5.5f * slow_dt, 0.02f);
+    setCharacterControllerFrameDt(1.0f / 60.0f);
+    g_runtime_global_context.m_physics_manager.reset();
+    slow.setTransform(slow_dog, Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    slow.setCharacterController(slow_dog, body);
+    const EntityId slow_kid = slow.createEntity(
+        "PindaKid", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    slow.addGroup(slow_kid, "Pinda");
+    slow.setCharacterController(slow_kid, body);
+    const EntityId slow_rope = slow.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent slow_leash{};
+    slow_leash.max_length = 6.0f;
+    slow.setLeash(slow_rope, slow_leash);
+    WalkDrive slow_drive = currentWalkDrive();
+    slow_drive.dog_cap = 5.5f;
+    slow_drive.use_stick = 1;
+    slow_drive.stick_x = 1.0f;
+    slow_drive.stick_y = 0.0f;
+    slow_drive.pose = 0;
+    slow_drive.kid_walk = 0.0f;
+    slow_drive.kid_pull_cap = 0.0f;
+    slow_drive.catch_up_ramp = 0.0f;
+    setWalkDrive(slow_drive);
+    float slow_travel = 0.0f;
+    for (int i = 0; i < 24 * 3; ++i) {
+      const float step = horizontal_step(slow, slow_dog, slow_dt);
+      tickLeashes(slow, slow_dt, true);
+      if (i >= 24 * 2) {
+        slow_travel += step * slow_dt;
+      }
+    }
+    expect_near("24 Hz full stick is still 5.5 m/s", slow_travel, 5.5f, 0.45f);
+    const LeashComponent* capped = slow.getLeash(slow_rope);
+    expect_true("24 Hz leash component", capped != nullptr);
+    expect_near("24 Hz leash cap", capped != nullptr ? capped->path_length : -1.0f, 6.0f,
+                0.4f);
+    Vec3 kid_pos(0.0f);
+    Quat kid_rot = glm::identity<Quat>();
+    Vec3 kid_scale(1.0f);
+    expect_true("frozen kid stays while the rope caps",
+                slow.getTransform(slow_kid, kid_pos, kid_rot, kid_scale) &&
+                    std::fabs(kid_pos.x) < 0.05f);
 
     gameplayInputState().reset();
     scenes->setActiveInstance(&scene);

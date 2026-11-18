@@ -102,7 +102,10 @@ bool runDotnetBuild(const fs::path& csproj, const fs::path& out_dir,
                     const fs::path& engine_dir, eastl::string& out_error) {
   std::wstring command_line = L"dotnet build ";
   command_line += quoteWindowsArg(csproj.wstring());
-  command_line += L" -c Debug -o ";
+  // `--no-incremental` is required. A prior `dotnet build` into Scripts/bin
+  // marks the project up to date and then `dotnet build -o scripts_bin`
+  // exits 0 without writing the DLL Play actually loads.
+  command_line += L" -c Debug --no-incremental -o ";
   command_line += quoteWindowsArg(out_dir.wstring());
   if (!engine_dir.empty()) {
     command_line += L" -p:BlunderEngineDir=";
@@ -169,7 +172,7 @@ bool runDotnetBuild(const fs::path& csproj, const fs::path& out_dir,
                     const fs::path& engine_dir, eastl::string& out_error) {
   eastl::string command = "dotnet build \"";
   command += csproj.string().c_str();
-  command += "\" -c Debug -o \"";
+  command += "\" -c Debug --no-incremental -o \"";
   command += out_dir.string().c_str();
   command += "\"";
   if (!engine_dir.empty()) {

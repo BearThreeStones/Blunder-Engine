@@ -3,20 +3,33 @@
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
+#include "runtime/core/math/coordinate_system.h"
 #include "runtime/core/object/animation_player.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object.h"
+#include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
+#include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/terrain_speed.h"
 #include "runtime/function/scene/walk_drive.h"
 #include "runtime/platform/input/gameplay_input.h"
+#include "runtime/resource/asset/mesh_asset.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/resource/asset_manager/asset_manager_gltf.h"
+#include "runtime/resource/asset_registry/asset_registry.h"
+
+#include <cgltf.h>
 
 #include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#include <cstring>
+#include <filesystem>
 
 #include <algorithm>
 #include <cstring>
@@ -129,6 +142,144 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
 
 bool looksLikeLeashPivotName(const eastl::string& name) {
   return name.find("HLP-leash_point") != eastl::string::npos;
+}
+
+void decomposeEngineMatrix(const Mat4& local, Vec3& position, Quat& rotation, Vec3& scale) {
+  position = Vec3(local[3]);
+  Vec3 basis_x(local[0]);
+  Vec3 basis_y(local[1]);
+  Vec3 basis_z(local[2]);
+  scale = Vec3(glm::length(basis_x), glm::length(basis_y), glm::length(basis_z));
+  constexpr float k_epsilon = 1.0e-8f;
+  if (scale.x > k_epsilon) {
+    basis_x /= scale.x;
+  }
+  if (scale.y > k_epsilon) {
+    basis_y /= scale.y;
+  }
+  if (scale.z > k_epsilon) {
+    basis_z /= scale.z;
+  }
+  Mat3 rotation_matrix(basis_x, basis_y, basis_z);
+  if (glm::determinant(rotation_matrix) < 0.0f) {
+    scale.z = -scale.z;
+    basis_z = -basis_z;
+    rotation_matrix = Mat3(basis_x, basis_y, basis_z);
+  }
+  rotation = glm::normalize(glm::quat_cast(rotation_matrix));
+}
+
+struct PropLeashPivot {
+  eastl::string name;
+  Vec3 position{0.0f};
+  Quat rotation{glm::identity<Quat>()};
+  Vec3 scale{1.0f};
+};
+
+const eastl::vector<PropLeashPivot>& pivotsInGltf(const eastl::string& gltf_source) {
+  struct CacheEntry {
+    eastl::string source;
+    eastl::vector<PropLeashPivot> pivots;
+  };
+  static eastl::vector<CacheEntry> cache;
+  for (const CacheEntry& entry : cache) {
+    if (entry.source == gltf_source) {
+      return entry.pivots;
+    }
+  }
+
+  CacheEntry created;
+  created.source = gltf_source;
+  AssetManager* assets = g_runtime_global_context.m_asset_manager.get();
+  GltfImportDocument document{};
+  if (assets != nullptr && assets->openGltfImportDocument(gltf_source, document)) {
+    if (document.data != nullptr) {
+      for (cgltf_size i = 0; i < document.data->nodes_count; ++i) {
+        const cgltf_node* node = &document.data->nodes[i];
+        if (node->name == nullptr ||
+            !looksLikeLeashPivotName(eastl::string(node->name))) {
+          continue;
+        }
+        cgltf_float raw[16];
+        cgltf_node_transform_world(node, raw);
+        Mat4 gltf_world(1.0f);
+        std::memcpy(glm::value_ptr(gltf_world), raw, sizeof(raw));
+        PropLeashPivot pivot;
+        pivot.name = node->name;
+        decomposeEngineMatrix(similarityGltfToEngine(gltf_world), pivot.position,
+                              pivot.rotation, pivot.scale);
+        created.pivots.push_back(eastl::move(pivot));
+      }
+    }
+    assets->closeGltfImportDocument(document);
+  }
+  cache.push_back(eastl::move(created));
+  return cache.back().pivots;
+}
+
+bool childHasName(const SceneInstance& scene, EntityId parent, const eastl::string& name) {
+  bool found = false;
+  scene.forEachChild(parent, [&](EntityId, const Entity& entity) {
+    if (entity.getName() == name) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+eastl::string meshSourceKey(const MeshRendererComponent& renderer) {
+  if (renderer.mesh && !renderer.mesh->getVirtualPath().empty()) {
+    return renderer.mesh->getVirtualPath();
+  }
+  return renderer.pending_mesh_key;
+}
+
+/// Library props keep HLP-leash_point inside the glTF. The flattened scene
+/// stores one mesh entity, so the name scan never sees those nodes.
+void spawnPropLeashPivots(SceneInstance& scene) {
+  if (g_runtime_global_context.hostMode() != EngineHostMode::Player) {
+    return;
+  }
+  AssetManager* assets = g_runtime_global_context.m_asset_manager.get();
+  if (assets == nullptr) {
+    return;
+  }
+  eastl::vector<EntityId> meshes;
+  scene.forEachMeshRenderer([&](EntityId id, const MeshRendererComponent&) {
+    meshes.push_back(id);
+  });
+  for (EntityId id : meshes) {
+    const Entity* entity = scene.getEntity(id);
+    const MeshRendererComponent* renderer = scene.getMeshRenderer(id);
+    if (entity == nullptr || renderer == nullptr) {
+      continue;
+    }
+    eastl::string key = meshSourceKey(*renderer);
+    eastl::string gltf;
+    if (!assets->resolveGltfSourcePath(key, gltf) &&
+        g_runtime_global_context.m_asset_registry) {
+      const eastl::string resolved =
+          assets->resolveGuidPath(key, *g_runtime_global_context.m_asset_registry);
+      if (!resolved.empty()) {
+        assets->resolveGltfSourcePath(resolved, gltf);
+      }
+    }
+    if (gltf.empty()) {
+      continue;
+    }
+    const std::filesystem::path gltf_path(gltf.c_str());
+    const eastl::string stem(gltf_path.stem().string().c_str());
+    if (stem.size() < 3 || entity->getName().find(stem) == eastl::string::npos) {
+      continue;
+    }
+    const eastl::vector<PropLeashPivot> pivots = pivotsInGltf(gltf);
+    for (const PropLeashPivot& pivot : pivots) {
+      if (childHasName(scene, id, pivot.name)) {
+        continue;
+      }
+      scene.createEntity(pivot.name, pivot.position, pivot.rotation, pivot.scale, id);
+    }
+  }
 }
 
 WalkDrive g_walk_drive{};
@@ -250,6 +401,7 @@ void ensureLeashPivots(SceneInstance& scene) {
   if (leashPivotsCachedFor(scene)) {
     return;
   }
+  spawnPropLeashPivots(scene);
   g_leash_pivot_ids.clear();
   scene.forEachEntity([&](EntityId id, const Entity& entity) {
     if (!scene.isActiveInHierarchy(id)) {

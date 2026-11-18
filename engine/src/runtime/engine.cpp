@@ -11,6 +11,7 @@
 #include "runtime/core/layer/layer.h"
 #include "runtime/core/layer/layer_stack.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/function/ui/ui_host.h"
 #include "runtime/platform/input/input_system.h"
@@ -542,6 +543,7 @@ float BlunderEngine::calculateDeltaTime() { return m_frame_timer.tick(); }
 
 bool BlunderEngine::tickOneFrame(float delta_time) {
   ZoneScoped;
+  setCharacterControllerFrameDt(delta_time);
   FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get();
   if (timing != nullptr) {
     timing->beginTick(delta_time);

@@ -449,8 +449,7 @@ inline void buildLeashVisual(LeashComponent& leash) {
     length_parameter += segs[i];
     const float t = length_parameter / total;
     const float u = t - a;
-    float z = sag * u * u + z0 - (a * a) * sag;
-    z = std::max(z, leash.prev_handler.z + 0.05f);
+    float     z = sag * u * u + z0 - (a * a) * sag;
     leash.visual_points[i + 1].z = z;
   }
 }
@@ -567,8 +566,11 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
       const float slowdown =
           std::clamp((leash.path_length - band) / span, 0.0f, 1.0f);
       const float excess = std::max(leash.path_length - band, 0.0f);
-      forces.dog_delta +=
-          (to_anchor / anchor_len) * (slowdown * excess * move.spring_power);
+      // spring_power is tuned at 60 Hz. Scale with the frame so a 24 Hz
+      // step does not outrun the pull-back and walk the rope past max.
+      const float spring_scale = std::clamp(dt * 60.0f, 0.0f, 4.0f);
+      forces.dog_delta += (to_anchor / anchor_len) *
+                          (slowdown * excess * move.spring_power * spring_scale);
     }
   }
   return forces;
