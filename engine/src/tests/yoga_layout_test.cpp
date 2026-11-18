@@ -1,0 +1,87 @@
+#include "runtime/function/ui/layout/yoga_surfaces.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace {
+
+int g_failures = 0;
+
+void expect_true(const char* label, bool ok) {
+  if (!ok) {
+    std::fprintf(stderr, "FAIL %s\n", label);
+    ++g_failures;
+  }
+}
+
+}  // namespace
+
+int main() {
+  using namespace Blunder;
+
+  {
+    std::vector<YogaSpec> specs(3);
+    specs[0].width = 100.0f;
+    specs[0].height = 40.0f;
+    specs[0].direction = YogaDirection::row;
+    specs[1].parent = 0;
+    specs[1].width = 80.0f;
+    specs[1].height = 40.0f;
+    specs[1].min_width = 80.0f;
+    specs[2].parent = 0;
+    specs[2].width = 80.0f;
+    specs[2].height = 40.0f;
+    specs[2].min_width = 80.0f;
+    const std::vector<YogaFrame> frames = layoutYoga(specs);
+    expect_true("yoga keeps both items at their minimum",
+                frames.size() == 3 && frames[1].width >= 80.0f - 0.1f &&
+                    frames[2].width >= 80.0f - 0.1f && frames[2].x >= 80.0f - 0.1f);
+  }
+
+  {
+    const std::vector<YogaFrame> shell = layoutEditorShell(420.0f, 200.0f);
+    expect_true("shell has every slot", shell.size() == static_cast<std::size_t>(EditorShellSlots::count));
+    expect_true("a narrow editor keeps the save button",
+                shell[EditorShellSlots::save].width >= 64.0f - 0.1f &&
+                    shell[EditorShellSlots::undo].width >= 64.0f - 0.1f &&
+                    shell[EditorShellSlots::play].width >= 22.0f - 0.1f);
+    expect_true("the dock host is not crushed below its minimum",
+                shell[EditorShellSlots::dock_host].height >= 80.0f - 0.1f &&
+                    shell[EditorShellSlots::app_bar].height >= 48.0f - 0.1f);
+  }
+
+  {
+    const std::vector<YogaFrame> panel = layoutPreviewPanel(280.0f, 160.0f, 4);
+    expect_true("preview columns keep their minimums",
+                panel[PreviewSlots::list_column].width >= 160.0f - 0.1f &&
+                    panel[PreviewSlots::inspector].width >= 160.0f - 0.1f &&
+                    panel[PreviewSlots::canvas].width >= 80.0f - 0.1f &&
+                    panel[PreviewSlots::header_new].width >= 40.0f - 0.1f &&
+                    panel[PreviewSlots::library].height >= 18.0f + 22.0f * 4.0f - 0.1f);
+  }
+
+  {
+    const std::vector<YogaFrame> hud = layoutHudStart(200.0f, 200.0f);
+    const std::vector<YogaFrame> pause = layoutHudPause(200.0f, 200.0f);
+    const std::vector<YogaFrame> sounds = layoutHudSettingsTab(800.0f, 800.0f, 2);
+    expect_true("hud buttons are not crushed in a small window",
+                hud.size() == static_cast<std::size_t>(HudStartSlots::count) &&
+                    hud[1].width >= 240.0f - 0.1f && hud[1].height >= 36.0f - 0.1f &&
+                    pause.size() == static_cast<std::size_t>(HudPauseSlots::count) &&
+                    pause[1].width >= 240.0f - 0.1f &&
+                    sounds.size() == static_cast<std::size_t>(HudSettingsSlots::count) &&
+                    sounds[static_cast<std::size_t>(HudSettingsSlots::volume0 + 1)].width >= 36.0f - 0.1f &&
+                    sounds[static_cast<std::size_t>(HudSettingsSlots::apply)].y >
+                        sounds[static_cast<std::size_t>(HudSettingsSlots::volume0)].y);
+    const std::vector<YogaFrame> rows = layoutStackedRows(3, 22.0f, 100.0f);
+    expect_true("list rows keep their height",
+                rows.size() == 3 && rows[0].height >= 22.0f - 0.1f &&
+                    std::fabs(rows[2].y - 44.0f) < 0.1f);
+  }
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d failure(s)\n", g_failures);
+    return 1;
+  }
+  return 0;
+}

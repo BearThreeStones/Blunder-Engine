@@ -567,7 +567,8 @@ struct SlintPreview::Impl {
     const std::string path_string = compile_path.string();
     std::optional<slint::interpreter::ComponentDefinition> definition;
     try {
-      definition = compiler.build_from_source(buffer, path_string);
+      const std::string placed = placeDesignSource(buffer, logical_w, logical_h);
+      definition = compiler.build_from_source(placed, path_string);
     } catch (const std::exception& ex) {
       error = ex.what();
       loaded_path = compile_path;

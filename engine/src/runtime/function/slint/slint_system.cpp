@@ -49,6 +49,8 @@
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
 #include "runtime/function/ui/docking/dock_types.h"
+#include "runtime/function/ui/layout/yoga_slint_bind.h"
+#include "runtime/function/ui/layout/yoga_surfaces.h"
 #include "runtime/function/ui/docking/dock_layout_snapshot.h"
 #include "runtime/function/ui/startup_cover.h"
 #include "runtime/function/ui/engine_open_progress.h"
@@ -2992,12 +2994,17 @@ slint::SharedString formatHudMs(float ms) {
 }
 
 template <typename Row>
-std::shared_ptr<slint::VectorModel<Row>> makeHudPasses(const FrameTimingSlot& slot) {
+std::shared_ptr<slint::VectorModel<Row>> makeHudPasses(const FrameTimingSlot& slot,
+                                                          const FrameTimingLayout& laid) {
   auto model = std::make_shared<slint::VectorModel<Row>>();
   for (uint32_t i = 0; i < slot.pass_count; ++i) {
     Row row{};
     row.name = slint::SharedString(slot.passes[i].name);
     row.ms_text = formatHudMs(slot.passes[i].gpu_ms);
+    if (i < laid.passes.size()) {
+      row.y = laid.passes[i].y;
+      row.row_height = laid.passes[i].height;
+    }
     model->push_back(row);
   }
   return model;
@@ -3144,6 +3151,20 @@ void SlintSystem::syncGameShell() {
       ui.set_settings_mono(settings.audio_mono != 0);
       ui.set_settings_mouse_sensitivity(settings.mouse_sensitivity);
     }
+    float hud_w = 1280.0f;
+    float hud_h = 720.0f;
+    if (m_window_system) {
+      const eastl::array<int, 2> logical = m_window_system->getLogicalWindowSize();
+      if (logical[0] >= 8 && logical[1] >= 8) {
+        hud_w = static_cast<float>(logical[0]);
+        hud_h = static_cast<float>(logical[1]);
+      }
+    }
+    const int settings_tab = ui.get_settings_tab();
+    ui.set_start_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudStart(hud_w, hud_h)));
+    ui.set_pause_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudPause(hud_w, hud_h)));
+    ui.set_settings_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(
+        layoutHudSettingsTab(hud_w, hud_h, settings_tab)));
     if (shell.startVisible() || shell.pauseVisible() ||
         shell.settingsVisible() || shell.subtitleVisible() ||
         shell.bodyVisible() || shell.fade() > 0.001f) {
@@ -3172,10 +3193,15 @@ void SlintSystem::syncFrameTimingUi() {
       ui.set_hud_draw_count(static_cast<int>(latest.draw_count));
       ui.set_hud_gpu_unreliable(timing->gpuTimingsUnreliable());
     };
+    const FrameTimingLayout timing_layout =
+        layoutFrameTiming(timing->gpuTimingsUnreliable(), static_cast<int>(latest.pass_count));
     if (m_window_component) {
       apply_hud_scalars(*m_window_component->operator->());
+      m_window_component->operator->()->set_hud_lines(
+          yogaPlaceModel<YogaPlace>(timing_layout.lines));
+      m_window_component->operator->()->set_hud_box_height(timing_layout.box.height);
       m_window_component->operator->()->set_hud_passes(
-          makeHudPasses<FrameTimingPassRow>(latest));
+          makeHudPasses<FrameTimingPassRow>(latest, timing_layout));
       const bool dock_open =
           m_dock_manager.findWidgetByPanelKind(DockPanelKind::profiler) != nullptr;
       m_window_component->operator->()->set_profiler_dock_open(dock_open);
@@ -3234,8 +3260,11 @@ void SlintSystem::syncFrameTimingUi() {
     }
     if (m_player_hud_component) {
       apply_hud_scalars(*m_player_hud_component->operator->());
+      m_player_hud_component->operator->()->set_hud_lines(
+          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(timing_layout.lines));
+      m_player_hud_component->operator->()->set_hud_box_height(timing_layout.box.height);
       m_player_hud_component->operator->()->set_hud_passes(
-          makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest));
+          makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest, timing_layout));
     }
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::syncFrameTimingUi] {}", e.what());
@@ -3711,6 +3740,13 @@ void SlintSystem::syncHierarchy() {
       LOG_WARN("[SlintSystem::syncHierarchy] truncated {} rows to {}",
                rows.size(), k_max_slint_hierarchy_rows);
     }
+    const float panel_w = std::max(m_window_component->operator->()->get_hierarchy_width(), 160.0f);
+    const float panel_h = std::max(m_window_component->operator->()->get_hierarchy_height(), 120.0f);
+    const float row_w = std::max(panel_w - 16.0f, 1.0f);
+    m_window_component->operator->()->set_hierarchy_chrome(
+        yogaPlaceModel<YogaPlace>(layoutHierarchyChrome(panel_w, panel_h)));
+    const std::vector<YogaFrame> stacked =
+        layoutStackedRows(static_cast<int>(row_count), k_yoga_row_height, row_w);
     for (size_t i = 0; i < row_count; ++i) {
       const EditorHierarchyTreeRow& row = rows[i];
       ::HierarchyTreeRow slint_row{};
@@ -3727,6 +3763,9 @@ void SlintSystem::syncHierarchy() {
           selection != nullptr &&
           selection->isSelected(static_cast<EntityId>(row.entity_id));
       slint_row.icons = makeHierarchyIconModel(row.icons);
+      const int icon_count = static_cast<int>(row.icons.size());
+      const float row_y = i < stacked.size() ? stacked[i].y : static_cast<float>(i) * k_yoga_row_height;
+      writeHierarchyPlaces(slint_row, row_w, row_y, row.depth, icon_count);
       tree_model->push_back(slint_row);
     }
     m_window_component->operator->()->set_hierarchy_tree_rows(tree_model);
@@ -9782,22 +9821,27 @@ void SlintSystem::tickSlintPreview() {
         continue;
       }
       surface.visible = true;
-      surface.logical_width = tile.content_rect.width - k_slint_preview_list_width;
+      surface.logical_width = m_preview_canvas_w > 1.0f
+                                 ? m_preview_canvas_w
+                                 : tile.content_rect.width - k_slint_preview_list_width;
       if (surface.logical_width < 1.0f) {
         surface.logical_width = 1.0f;
       }
-      surface.logical_height = tile.content_rect.height;
+      surface.logical_height = m_preview_canvas_h > 1.0f ? m_preview_canvas_h : tile.content_rect.height;
     }
     for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
       if (overlay.panel_kind != DockPanelKind::slint_preview || !overlay.content_rect.valid()) {
         continue;
       }
       surface.visible = true;
-      surface.logical_width = overlay.content_rect.width - k_slint_preview_list_width;
+      surface.logical_width = m_preview_canvas_w > 1.0f
+                                 ? m_preview_canvas_w
+                                 : overlay.content_rect.width - k_slint_preview_list_width;
       if (surface.logical_width < 1.0f) {
         surface.logical_width = 1.0f;
       }
-      surface.logical_height = overlay.content_rect.height;
+      surface.logical_height =
+          m_preview_canvas_h > 1.0f ? m_preview_canvas_h : overlay.content_rect.height;
     }
     }
   }
@@ -9831,8 +9875,22 @@ void SlintSystem::syncDockingWorkspace() {
   auto& component = *m_window_component;
   component->set_docking_visible(true);
 
-  const float host_w = component->get_docking_width();
-  const float host_h = component->get_docking_height();
+  float window_w = 1600.0f;
+  float window_h = 900.0f;
+  if (m_window_system) {
+    const eastl::array<int, 2> logical = m_window_system->getLogicalWindowSize();
+    if (logical[0] >= 8 && logical[1] >= 8) {
+      window_w = static_cast<float>(logical[0]);
+      window_h = static_cast<float>(logical[1]);
+    }
+  }
+  const std::vector<YogaFrame> shell = layoutEditorShell(window_w, window_h);
+  const float host_w = shell.size() > static_cast<std::size_t>(EditorShellSlots::dock_host)
+                           ? shell[EditorShellSlots::dock_host].width
+                           : component->get_docking_width();
+  const float host_h = shell.size() > static_cast<std::size_t>(EditorShellSlots::dock_host)
+                           ? shell[EditorShellSlots::dock_host].height
+                           : component->get_docking_height();
   // Slint layout can report sub-pixel jitter; avoid forcing a full-window Skia
   // composite every frame when only float noise changes.
   const bool size_changed =
@@ -9850,6 +9908,9 @@ void SlintSystem::syncDockingWorkspace() {
     m_pending_dock_layout_present = true;
   }
 
+  if (shell.size() > static_cast<std::size_t>(EditorShellSlots::dock_host)) {
+    component->set_shell_places(yogaPlaceModel<YogaPlace>(shell));
+  }
   m_dock_manager.setHostRect(makeDockRect(0.0f, 0.0f, host_w, host_h));
   const DockLayoutModel model = m_dock_manager.buildLayoutModel();
 
@@ -9916,6 +9977,25 @@ void SlintSystem::syncDockingWorkspace() {
     component->set_hierarchy_origin_y(vp_origin_y + hierarchy_rect.y);
     component->set_hierarchy_width(hierarchy_rect.width);
     component->set_hierarchy_height(hierarchy_rect.height);
+    component->set_hierarchy_chrome(yogaPlaceModel<YogaPlace>(
+        layoutHierarchyChrome(hierarchy_rect.width, hierarchy_rect.height)));
+    if (auto hierarchy_rows = std::dynamic_pointer_cast<slint::VectorModel<HierarchyTreeRow>>(
+            component->get_hierarchy_tree_rows())) {
+      const float row_w = std::max(hierarchy_rect.width - 16.0f, 1.0f);
+      const auto stacked = layoutStackedRows(static_cast<int>(hierarchy_rows->row_count()),
+                                             k_yoga_row_height, row_w);
+      for (std::size_t i = 0; i < hierarchy_rows->row_count(); ++i) {
+        const auto row = hierarchy_rows->row_data(i);
+        if (!row.has_value()) {
+          continue;
+        }
+        HierarchyTreeRow updated = *row;
+        const int icons = updated.icons ? static_cast<int>(updated.icons->row_count()) : 0;
+        const float y = i < stacked.size() ? stacked[i].y : static_cast<float>(i) * k_yoga_row_height;
+        writeHierarchyPlaces(updated, row_w, y, updated.depth, icons);
+        hierarchy_rows->set_row_data(i, updated);
+      }
+    }
   } else {
     m_cached_hierarchy_logical_rect = {};
     component->set_hierarchy_width(0.0f);
@@ -9938,6 +10018,84 @@ void SlintSystem::syncDockingWorkspace() {
     m_cached_browser_logical_rect = {};
     component->set_browser_width(0.0f);
     component->set_browser_height(0.0f);
+  }
+
+  float preview_w = 0.0f;
+  float preview_h = 0.0f;
+  for (const DockTileView& tile : model.tiles) {
+    if (tile.active_panel_kind == DockPanelKind::slint_preview && tile.content_rect.valid()) {
+      preview_w = tile.content_rect.width;
+      preview_h = tile.content_rect.height;
+    }
+  }
+  for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+    if (overlay.panel_kind == DockPanelKind::slint_preview && overlay.content_rect.valid()) {
+      preview_w = overlay.content_rect.width;
+      preview_h = overlay.content_rect.height;
+    }
+  }
+  if (preview_w > 1.0f && preview_h > 1.0f) {
+    component->set_slint_preview_panel_width(preview_w);
+    component->set_slint_preview_panel_height(preview_h);
+    int library_count = 0;
+    if (const auto library = component->get_slint_preview_library()) {
+      library_count = static_cast<int>(library->row_count());
+    }
+    int file_count = 0;
+    if (const auto files = component->get_slint_preview_files()) {
+      file_count = static_cast<int>(files->row_count());
+    }
+    const std::vector<YogaFrame> places = layoutPreviewPanel(preview_w, preview_h, library_count);
+    component->set_slint_preview_places(yogaPlaceModel<YogaPlace>(places));
+    const float list_w = places.size() > static_cast<std::size_t>(PreviewSlots::file_list)
+                             ? places[PreviewSlots::file_list].width
+                             : k_yoga_preview_list_width;
+    const float library_w = places.size() > static_cast<std::size_t>(PreviewSlots::library)
+                                ? places[PreviewSlots::library].width
+                                : k_yoga_preview_list_width;
+    component->set_slint_preview_file_places(
+        yogaPlaceModel<YogaPlace>(layoutStackedRows(file_count, k_yoga_row_height, list_w)));
+    component->set_slint_preview_library_places(
+        yogaPlaceModel<YogaPlace>(layoutLibraryRows(library_count, library_w)));
+    if (places.size() > static_cast<std::size_t>(PreviewSlots::canvas)) {
+      m_preview_canvas_w = places[PreviewSlots::canvas].width;
+      m_preview_canvas_h = places[PreviewSlots::canvas].height;
+    }
+    if (auto length_rows = std::dynamic_pointer_cast<slint::VectorModel<SlintLengthRow>>(
+            component->get_slint_preview_lengths())) {
+      std::vector<bool> plain;
+      plain.reserve(length_rows->row_count());
+      for (std::size_t i = 0; i < length_rows->row_count(); ++i) {
+        const auto row = length_rows->row_data(i);
+        plain.push_back(row.has_value() && row->plain);
+      }
+      const std::vector<LengthRowPlaces> laid =
+          layoutLengthRows(k_yoga_preview_inspector_width, plain);
+      for (std::size_t i = 0; i < length_rows->row_count() && i < laid.size(); ++i) {
+        auto row = length_rows->row_data(i);
+        if (!row.has_value()) {
+          continue;
+        }
+        SlintLengthRow updated = *row;
+        writeLengthPlace(updated, laid[i]);
+        length_rows->set_row_data(i, updated);
+      }
+    }
+    if (auto design_rows = std::dynamic_pointer_cast<slint::VectorModel<SlintDesignRow>>(
+            component->get_slint_preview_hierarchy())) {
+      const auto stacked = layoutStackedRows(static_cast<int>(design_rows->row_count()),
+                                             k_yoga_row_height, list_w);
+      for (std::size_t i = 0; i < design_rows->row_count(); ++i) {
+        auto row = design_rows->row_data(i);
+        if (!row.has_value()) {
+          continue;
+        }
+        SlintDesignRow updated = *row;
+        const float y = i < stacked.size() ? stacked[i].y : static_cast<float>(i) * k_yoga_row_height;
+        writeDesignRowPlace(updated, y, k_yoga_row_height);
+        design_rows->set_row_data(i, updated);
+      }
+    }
   }
 
   auto tile_existing = component->get_docking_tiles();
