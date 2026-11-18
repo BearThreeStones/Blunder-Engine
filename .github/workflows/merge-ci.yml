@@ -37,6 +37,23 @@ jobs:
           fetch-depth: 0
           submodules: true
 
+      - name: Free runner disk
+        run: |
+          set -euo pipefail
+          df -h
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /opt/hostedtoolcache \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /usr/local/share/boost \
+            /usr/local/graalvm
+          sudo docker image prune -af || true
+          sudo apt-get clean
+          df -h
+
       - name: Install build packages
         run: |
           sudo apt-get update
