@@ -157,15 +157,26 @@ inline FollowCameraPose stepFollowCamera(CameraFollowComponent& follow,
   const Vec3 framed = hybridFollow(look_at, follow.lagged_look_at, hybrid);
   const float framed_zoom = follow.lagged_zoom + (zoom - follow.lagged_zoom) * (1.0f - hybrid);
 
-  const float arm =
-      follow.near_arm_length +
-      (follow.far_arm_length - follow.near_arm_length) * framed_zoom;
+  float arm = follow.near_arm_length +
+              (follow.far_arm_length - follow.near_arm_length) * framed_zoom;
   const float pitch = glm::radians(
       follow.near_pitch_degrees +
       (follow.far_pitch_degrees - follow.near_pitch_degrees) * framed_zoom);
   const float fov =
       follow.near_fov_degrees +
       (follow.far_fov_degrees - follow.near_fov_degrees) * framed_zoom;
+
+  if (has_secondary) {
+    // Fit both bodies in a docked viewport, which is often narrower than 16:9.
+    const float reach = std::max(
+                            glm::length(Vec2(framed.x - primary.x, framed.y - primary.y)),
+                            glm::length(Vec2(framed.x - secondary.x, framed.y - secondary.y))) +
+                        0.75f;
+    const float half_h =
+        std::atan(std::tan(glm::radians(fov) * 0.5f) * (4.0f / 3.0f));
+    const float needed = reach / std::max(std::tan(half_h), 0.2f);
+    arm = std::max(arm, needed * 1.15f);
+  }
 
   Vec3 aim = framed;
   aim.z += follow.look_height;

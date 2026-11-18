@@ -352,6 +352,22 @@ void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
   setWorldPosition(scene, id, world + delta);
 }
 
+void holdDogOnLeash(SceneInstance& scene, EntityId dog_id, LeashComponent& leash,
+                    const Vec3& dog) {
+  if (!isValid(dog_id) || leash.points.size() < 2 ||
+      leash.path_length <= leash.max_length + 1.0e-3f) {
+    return;
+  }
+  const float excess = leash.path_length - leash.max_length;
+  const Vec3 anchor = leash.points[leash.points.size() - 2];
+  Vec3 to(anchor.x - dog.x, anchor.y - dog.y, 0.0f);
+  const float reach = glm::length(to);
+  if (reach < 1.0e-5f) {
+    return;
+  }
+  applyLeashDelta(scene, dog_id, (to / reach) * std::min(excess, reach));
+}
+
 }  // namespace
 
 TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position) {
@@ -505,15 +521,20 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
       dog = line->points.back();
       line_ends = true;
     };
-    takeLineEnds(1);
-    if (!line_ends) {
-      takeLineEnds(0);
-    }
-    if (!line_ends && leash.ends_set) {
-      handler = leash.end_a;
-      dog = leash.end_b;
-    } else if (!line_ends && (!has_dog || !has_handler)) {
-      return;
+    // The script writes a straight preview before this tick. Once both
+    // characters exist, their live positions are the rope. The preview is
+    // one frame behind the walk and was keeping the kid from being pulled.
+    if (!has_dog || !has_handler) {
+      takeLineEnds(1);
+      if (!line_ends) {
+        takeLineEnds(0);
+      }
+      if (!line_ends && leash.ends_set) {
+        handler = leash.end_a;
+        dog = leash.end_b;
+      } else if (!line_ends) {
+        return;
+      }
     }
     if (has_dog) {
       leash.dog_entity = dog_id;
@@ -561,12 +582,20 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
       dog = Vec3(scene.getWorldMatrix(dog_id)[3]);
       stepLeashWrap(leash, handler, dog, pivots);
       buildLeashVisual(leash);
-      if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
-        visual->points = leash.visual_points;
-      }
-      if (Line3DComponent* simulation = scene.getLine3D(rope_id, 1)) {
-        simulation->points = leash.points;
-      }
+    }
+    for (int hold = 0; hold < 4 && leash.path_length > leash.max_length + 1.0e-3f;
+         ++hold) {
+      holdDogOnLeash(scene, dog_id, leash, dog);
+      scene.ensureWorldMatrices();
+      dog = Vec3(scene.getWorldMatrix(dog_id)[3]);
+      stepLeashWrap(leash, handler, dog, pivots);
+      buildLeashVisual(leash);
+    }
+    if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
+      visual->points = leash.visual_points;
+    }
+    if (Line3DComponent* simulation = scene.getLine3D(rope_id, 1)) {
+      simulation->points = leash.points;
     }
   });
 }

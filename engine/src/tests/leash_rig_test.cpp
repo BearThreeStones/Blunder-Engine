@@ -256,7 +256,8 @@ int main() {
         yanked, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), dt, ropeMove());
     expect_true("yank fall marks the kid down", yanked.fallen);
     expect_true("fallen kid is dragged", yanked.dragging);
-    expect_true("drag moves the kid", drag.handler_delta.x > 1.0f);
+    expect_true("drag moves the kid", drag.handler_delta.x > 0.02f);
+    expect_true("drag does not teleport the overshoot", drag.handler_delta.x < 0.5f);
     expect_true("dog is sprung, not snapped the whole overshoot",
                 drag.dog_delta.x < -0.4f && drag.dog_delta.x > -2.0f);
   }
@@ -317,7 +318,7 @@ int main() {
     buildLeashVisual(standing);
     const Vec3 standing_mid = standing.visual_points[standing.visual_points.size() / 2];
     expect_true("4.5 m still sags when the kid is at rope height",
-                standing_mid.z < 0.97f);
+                standing_mid.z < 0.6f);
 
     LeashComponent taut_visual{};
     taut_visual.max_length = 8.0f;
@@ -425,6 +426,11 @@ int main() {
     taut_unique.max_length = 6.0f;
     taut.setLeash(taut_rope, taut_unique);
     submitScriptDrive(5.5f, 0);
+    WalkDrive frozen = currentWalkDrive();
+    frozen.kid_walk = 0.0f;
+    frozen.catch_up_ramp = 0.0f;
+    frozen.kid_pull_cap = 0.0f;
+    setWalkDrive(frozen);
     tickLeashes(taut, 1.0f / 60.0f, true);
     taut.setTransform(taut_dog, Vec3(10.4f, 0.0f, 0.0f), glm::identity<Quat>(),
                       Vec3(1.0f));
@@ -434,9 +440,52 @@ int main() {
     Quat unused_rot;
     expect_true("taut dog readable",
                 taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale));
-    expect_true("outward dog is sprung back", dog_pos.x < 10.2f);
-    expect_true("sprung dog is not dragged to the kid", dog_pos.x > 8.0f);
+    expect_true("outward dog is held at 6 m", dog_pos.x <= 6.05f && dog_pos.x > 5.4f);
+    taut.setTransform(taut_dog, Vec3(5.9f, 0.0f, 0.0f), glm::identity<Quat>(),
+                      Vec3(1.0f));
+    tickLeashes(taut, 1.0f / 60.0f, true);
+    expect_true("running back still springs the dog",
+                taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale) &&
+                    dog_pos.x < 5.89f);
     (void)taut_handler;
+
+    SceneInstance boom;
+    const EntityId boom_dog = boom.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    boom.addGroup(boom_dog, "Chocomel");
+    const EntityId boom_kid = boom.createEntity(
+        "Pinda", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    boom.addGroup(boom_kid, "Pinda");
+    boom.setCharacterController(boom_dog, CharacterControllerComponent{});
+    boom.setCharacterController(boom_kid, CharacterControllerComponent{});
+    const EntityId boom_rope = boom.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent boom_leash{};
+    boom_leash.max_length = 6.0f;
+    boom.setLeash(boom_rope, boom_leash);
+    for (int i = 0; i < 12; ++i) {
+      char pivot_name[32];
+      std::snprintf(pivot_name, sizeof(pivot_name), "HLP-leash_point.%d", i);
+      boom.createEntity(pivot_name, Vec3(1.0f + static_cast<float>(i), 0.2f, 0.0f),
+                        glm::identity<Quat>(), Vec3(1.0f));
+    }
+    submitScriptDrive(5.5f, 0);
+    tickLeashes(boom, 1.0f / 60.0f, true);
+    boom.setTransform(boom_dog, Vec3(40.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                      Vec3(1.0f));
+    tickLeashes(boom, 1.0f / 60.0f, true);
+    const LeashComponent* boom_solved = boom.getLeash(boom_rope);
+    int boom_pivots = 0;
+    if (boom_solved != nullptr) {
+      for (EntityId id : boom_solved->snapped) {
+        if (isValid(id)) {
+          ++boom_pivots;
+        }
+      }
+    }
+    expect_true("a teleport does not wrap twenty pivots",
+                boom_solved != nullptr && boom_pivots < 8 &&
+                    boom_solved->path_length <= 6.05f);
   }
 
   {

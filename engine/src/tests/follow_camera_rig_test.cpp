@@ -155,6 +155,7 @@ int main() {
     const FollowCameraPose apart = stepFollowCamera(
         far, Vec3(6.0f, 0.0f, 0.0f), true, Vec3(0.0f), 0.0f);
     expect_near("share 1.2 at 6 m", apart.look_at.x, 7.2f, 0.02f);
+    expect_true("apart arm fits both characters", apart.arm_length > 14.0f);
   }
 
   {
