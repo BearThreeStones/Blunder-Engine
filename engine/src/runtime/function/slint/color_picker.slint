@@ -1,5 +1,7 @@
 import { EditorTheme } from "editor_theme.slint";
 import { AxisNumberField } from "axis_number_field.slint";
+import { EditorFaces } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 /// HSV wheel + value bar + RGB/HSV/Linear channels + Hex. No I, eyedropper, swatches, or copy.
 export component ColorPicker inherits Rectangle {
@@ -28,6 +30,17 @@ export component ColorPicker inherits Rectangle {
     private property <color> current-color: hsv(root.hue, root.sat, root.val, root.show-alpha ? root.a : 1.0);
 
     width: 228px;
+    in-out property <[YogaPlace]> places: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <bool> placed: root.places.length >= 23 && root.places[0].height > 1px;
+    function reface() {
+        if (root.face-epoch == 0) { return; }
+        root.places = EditorFaces.color-picker(root.width, root.show-alpha);
+    }
+    changed width => { root.reface(); }
+    changed show-alpha => { root.reface(); }
+    changed face-epoch => { root.reface(); }
+    height: root.placed ? root.places[0].height : 360px;
     background: EditorTheme.window;
     border-width: 1px;
     border-color: EditorTheme.hairline;
@@ -148,6 +161,7 @@ export component ColorPicker inherits Rectangle {
     init => {
         root.sync-hsv-from-rgb();
         root.fill-ui-channels();
+        root.reface();
     }
 
     changed r => {
@@ -170,15 +184,9 @@ export component ColorPicker inherits Rectangle {
     }
     changed mode => { root.fill-ui-channels(); }
 
-    VerticalLayout {
-        padding: 8px;
-        spacing: 8px;
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-
             wheel := Rectangle {
+                x: root.placed ? root.places[1].x : 8px;
+                y: root.placed ? root.places[1].y : 8px;
                 width: root.wheel-size;
                 height: root.wheel-size;
                 border-radius: root.wheel-size / 2;
@@ -227,6 +235,8 @@ export component ColorPicker inherits Rectangle {
             }
 
             value-bar := Rectangle {
+                x: root.placed ? root.places[2].x : 148px;
+                y: root.placed ? root.places[2].y : 8px;
                 width: 14px;
                 height: root.wheel-size;
                 border-radius: 3px;
@@ -263,9 +273,11 @@ export component ColorPicker inherits Rectangle {
                     }
                 }
             }
-        }
 
         Rectangle {
+            x: root.placed ? root.places[3].x : 8px;
+            y: root.placed ? root.places[3].y : 148px;
+            width: root.placed ? root.places[3].width : 212px;
             height: 22px;
             border-radius: 3px;
             border-width: 1px;
@@ -273,12 +285,11 @@ export component ColorPicker inherits Rectangle {
             background: root.current-color;
         }
 
-        HorizontalLayout {
-            spacing: 4px;
-            height: 22px;
-
             mode-rgb := Rectangle {
-                horizontal-stretch: 1;
+                x: root.placed ? root.places[5].x : 8px;
+                y: root.placed ? root.places[5].y : 178px;
+                width: root.placed ? root.places[5].width : 68px;
+                height: 22px;
                 border-radius: 3px;
                 background: root.mode == 0 ? EditorTheme.button-pressed : EditorTheme.button;
                 TouchArea {
@@ -293,7 +304,10 @@ export component ColorPicker inherits Rectangle {
                 }
             }
             mode-hsv := Rectangle {
-                horizontal-stretch: 1;
+                x: root.placed ? root.places[6].x : 80px;
+                y: root.placed ? root.places[6].y : 178px;
+                width: root.placed ? root.places[6].width : 68px;
+                height: 22px;
                 border-radius: 3px;
                 background: root.mode == 1 ? EditorTheme.button-pressed : EditorTheme.button;
                 TouchArea {
@@ -308,7 +322,10 @@ export component ColorPicker inherits Rectangle {
                 }
             }
             mode-lin := Rectangle {
-                horizontal-stretch: 1;
+                x: root.placed ? root.places[7].x : 152px;
+                y: root.placed ? root.places[7].y : 178px;
+                width: root.placed ? root.places[7].width : 68px;
+                height: 22px;
                 border-radius: 3px;
                 background: root.mode == 2 ? EditorTheme.button-pressed : EditorTheme.button;
                 TouchArea {
@@ -322,126 +339,137 @@ export component ColorPicker inherits Rectangle {
                     }
                 }
             }
-        }
 
-        HorizontalLayout {
-            spacing: 6px;
-            height: EditorTheme.line;
-            Text {
-                text: root.mode == 0 ? "R" : (root.mode == 1 ? "H" : "R");
-                color: EditorTheme.muted;
-                font-size: 11px;
-                width: 12px;
-                vertical-alignment: center;
+        Text {
+            x: root.placed ? root.places[9].x : 8px;
+            y: root.placed ? root.places[9].y : 208px;
+            width: 12px;
+            height: 22px;
+            text: root.mode == 0 ? "R" : (root.mode == 1 ? "H" : "R");
+            color: EditorTheme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        AxisNumberField {
+            x: root.placed ? root.places[10].x : 26px;
+            y: root.placed ? root.places[10].y : 208px;
+            width: root.placed ? root.places[10].width : 194px;
+            height: 22px;
+            show-axis-label: false;
+            value <=> root.ui-0;
+            scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
+            live-edited => { root.read-ui-channels(); }
+            scrub-ended => { }
+            text-committed(t) => {
+                root.ui-0 = t.to-float();
+                root.read-ui-channels();
             }
-            AxisNumberField {
-                show-axis-label: false;
-                value <=> root.ui-0;
-                scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
-                live-edited => { root.read-ui-channels(); }
-                scrub-ended => { }
-                text-committed(t) => {
-                    root.ui-0 = t.to-float();
-                    root.read-ui-channels();
-                }
-                focus-changed(focused) => {
-                    if (!focused) { root.read-ui-channels(); }
-                }
+            focus-changed(focused) => {
+                if (!focused) { root.read-ui-channels(); }
             }
         }
-        HorizontalLayout {
-            spacing: 6px;
-            height: EditorTheme.line;
-            Text {
-                text: root.mode == 0 ? "G" : (root.mode == 1 ? "S" : "G");
-                color: EditorTheme.muted;
-                font-size: 11px;
-                width: 12px;
-                vertical-alignment: center;
+        Text {
+            x: root.placed ? root.places[12].x : 8px;
+            y: root.placed ? root.places[12].y : 238px;
+            width: 12px;
+            height: 22px;
+            text: root.mode == 0 ? "G" : (root.mode == 1 ? "S" : "G");
+            color: EditorTheme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        AxisNumberField {
+            x: root.placed ? root.places[13].x : 26px;
+            y: root.placed ? root.places[13].y : 238px;
+            width: root.placed ? root.places[13].width : 194px;
+            height: 22px;
+            show-axis-label: false;
+            value <=> root.ui-1;
+            scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
+            live-edited => { root.read-ui-channels(); }
+            scrub-ended => { }
+            text-committed(t) => {
+                root.ui-1 = t.to-float();
+                root.read-ui-channels();
             }
-            AxisNumberField {
-                show-axis-label: false;
-                value <=> root.ui-1;
-                scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
-                live-edited => { root.read-ui-channels(); }
-                scrub-ended => { }
-                text-committed(t) => {
-                    root.ui-1 = t.to-float();
-                    root.read-ui-channels();
-                }
-                focus-changed(focused) => {
-                    if (!focused) { root.read-ui-channels(); }
-                }
+            focus-changed(focused) => {
+                if (!focused) { root.read-ui-channels(); }
             }
         }
-        HorizontalLayout {
-            spacing: 6px;
-            height: EditorTheme.line;
-            Text {
-                text: root.mode == 0 ? "B" : (root.mode == 1 ? "V" : "B");
-                color: EditorTheme.muted;
-                font-size: 11px;
-                width: 12px;
-                vertical-alignment: center;
+        Text {
+            x: root.placed ? root.places[15].x : 8px;
+            y: root.placed ? root.places[15].y : 268px;
+            width: 12px;
+            height: 22px;
+            text: root.mode == 0 ? "B" : (root.mode == 1 ? "V" : "B");
+            color: EditorTheme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        AxisNumberField {
+            x: root.placed ? root.places[16].x : 26px;
+            y: root.placed ? root.places[16].y : 268px;
+            width: root.placed ? root.places[16].width : 194px;
+            height: 22px;
+            show-axis-label: false;
+            value <=> root.ui-2;
+            scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
+            live-edited => { root.read-ui-channels(); }
+            scrub-ended => { }
+            text-committed(t) => {
+                root.ui-2 = t.to-float();
+                root.read-ui-channels();
             }
-            AxisNumberField {
-                show-axis-label: false;
-                value <=> root.ui-2;
-                scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
-                live-edited => { root.read-ui-channels(); }
-                scrub-ended => { }
-                text-committed(t) => {
-                    root.ui-2 = t.to-float();
-                    root.read-ui-channels();
-                }
-                focus-changed(focused) => {
-                    if (!focused) { root.read-ui-channels(); }
-                }
+            focus-changed(focused) => {
+                if (!focused) { root.read-ui-channels(); }
             }
         }
-        if root.show-alpha: HorizontalLayout {
-            spacing: 6px;
-            height: EditorTheme.line;
-            Text {
-                text: "A";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                width: 12px;
-                vertical-alignment: center;
+        if root.show-alpha: Text {
+            x: root.placed ? root.places[18].x : 8px;
+            y: root.placed ? root.places[18].y : 298px;
+            width: 12px;
+            height: 22px;
+            text: "A";
+            color: EditorTheme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        if root.show-alpha: AxisNumberField {
+            x: root.placed ? root.places[19].x : 26px;
+            y: root.placed ? root.places[19].y : 298px;
+            width: root.placed ? root.places[19].width : 194px;
+            height: 22px;
+            show-axis-label: false;
+            value <=> root.ui-a;
+            scrub-sensitivity: root.mode == 2 ? 0.005 : 1.0;
+            live-edited => { root.read-ui-channels(); }
+            scrub-ended => { }
+            text-committed(t) => {
+                root.ui-a = t.to-float();
+                root.read-ui-channels();
             }
-            AxisNumberField {
-                show-axis-label: false;
-                value <=> root.ui-a;
-                scrub-sensitivity: root.mode == 2 ? 0.005 : 1.0;
-                live-edited => { root.read-ui-channels(); }
-                scrub-ended => { }
-                text-committed(t) => {
-                    root.ui-a = t.to-float();
-                    root.read-ui-channels();
-                }
-                focus-changed(focused) => {
-                    if (!focused) { root.read-ui-channels(); }
-                }
+            focus-changed(focused) => {
+                if (!focused) { root.read-ui-channels(); }
             }
         }
-
-        HorizontalLayout {
-            spacing: 6px;
-            height: EditorTheme.line;
-            Text {
-                text: "Hex";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                width: 28px;
-                vertical-alignment: center;
-            }
-            hex-input := TextInput {
-                horizontal-stretch: 1;
-                font-size: 11px;
-                color: EditorTheme.default-text;
-                text <=> root.hex-draft;
-                accepted => { root.hex-entered(self.text); }
-            }
+        Text {
+            x: root.placed ? root.places[21].x : 8px;
+            y: root.placed ? root.places[21].y : 298px;
+            width: 28px;
+            height: 22px;
+            text: "Hex";
+            color: EditorTheme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
         }
-    }
+        hex-input := TextInput {
+            x: root.placed ? root.places[22].x : 42px;
+            y: root.placed ? root.places[22].y : 298px;
+            width: root.placed ? root.places[22].width : 178px;
+            height: 22px;
+            font-size: 11px;
+            color: EditorTheme.default-text;
+            text <=> root.hex-draft;
+            accepted => { root.hex-entered(self.text); }
+        }
 }

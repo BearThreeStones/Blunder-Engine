@@ -157,6 +157,10 @@ export component EditorToolbarButton inherits EditorButton {
 }
 
 export component EditorSegmented inherits Rectangle {
+    in property <[string]> segments: [];
+    in property <int> selected: 0;
+    callback clicked(int);
+
     height: EditorTheme.line-lg;
     vertical-stretch: 0;
     horizontal-stretch: 0;
@@ -164,12 +168,37 @@ export component EditorSegmented inherits Rectangle {
     border-width: 1px;
     border-color: EditorTheme.hairline;
     background: EditorTheme.toolbar;
+    in-out property <[YogaPlace]> segment-places: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    function reface() {
+        if (root.face-epoch == 0) { return; }
+        root.segment-places = EditorFaces.segments(root.width, root.height, root.segments.length);
+    }
+    changed width => { root.reface(); }
+    changed segments => { root.reface(); }
+    changed face-epoch => { root.reface(); }
 
-    HorizontalLayout {
-        padding: 2px;
-        spacing: 2px;
-        alignment: center;
-        @children
+    for seg[index] in root.segments: Rectangle {
+        x: index < root.segment-places.length ? root.segment-places[index].x : 0px;
+        y: index < root.segment-places.length ? root.segment-places[index].y : 0px;
+        width: index < root.segment-places.length ? root.segment-places[index].width : 0px;
+        height: index < root.segment-places.length ? root.segment-places[index].height : 0px;
+        border-radius: 4px;
+        background: index == root.selected ? EditorTheme.button-pressed : transparent;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: seg;
+            color: EditorTheme.default-text;
+            font-size: EditorTheme.font;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.clicked(index); }
+        }
     }
 }
 
@@ -861,10 +890,10 @@ export component EditorVerticalScrollBar inherits Rectangle {
 
 export component EditorModalPanel inherits Rectangle {
     in property <length> panel-width: 420px;
+    in property <length> panel-height: 160px;
 
     width: panel-width;
-    // Not in a layout: unset height defaults to 100% of the dim overlay.
-    height: content.preferred-height;
+    height: panel-height;
     background: EditorTheme.window;
     border-radius: EditorTheme.radius-modal;
     border-width: 1px;
@@ -872,12 +901,7 @@ export component EditorModalPanel inherits Rectangle {
     drop-shadow-blur: 28px;
     drop-shadow-color: #00000088;
 
-    content := VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
-        alignment: start;
-        @children
-    }
+    @children
 }
 
 export component EditorMenuRow inherits Rectangle {

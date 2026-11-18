@@ -2,6 +2,7 @@
 
 #include "runtime/function/ui/layout/yoga_layout.h"
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -232,5 +233,47 @@ std::vector<YogaFrame> layoutRecipe(const YogaRecipeNode* nodes, int node_count,
 std::vector<YogaFrame> layoutBrowserGrid(float width, int count, float thumb, bool details);
 std::vector<YogaFrame> layoutBrowserCrumbs(float width, const std::vector<float>& text_widths);
 std::vector<YogaFrame> layoutBrowserTreeRow(float width, int depth);
+
+// frames[0] is the padded column. Later frames are the children, parent-relative.
+// A non-positive child height is omitted and does not take a gap.
+std::vector<YogaFrame> layoutPaddedColumn(float width, const std::vector<float>& heights, float pad,
+                                          float gap);
+// One frame per label, parent-relative to a row of `width`. align_end packs them to the right.
+std::vector<YogaFrame> layoutEndAlignedButtons(float width, float row_h,
+                                               const std::vector<std::string>& labels, bool align_end);
+// Color picker popup. Index 0 is the column; the rest are documented in color_picker.slint.
+std::vector<YogaFrame> layoutColorPicker(float width, bool show_alpha);
+// Equal segments inside EditorSegmented. One frame per segment.
+std::vector<YogaFrame> layoutSegmented(float width, float height, int count);
+// Project manager window. See ProjectSlots.
+std::vector<YogaFrame> layoutProjectManager(float width, float height, int project_count);
+
+struct ProjectSlots {
+  static constexpr int root = 0;
+  static constexpr int bar = 1;
+  static constexpr int wordmark = 2;
+  static constexpr int title_block = 3;
+  static constexpr int title = 4;
+  static constexpr int underline = 5;
+  static constexpr int rule_top = 6;
+  static constexpr int body = 7;
+  static constexpr int left = 8;
+  static constexpr int actions = 9;
+  static constexpr int create = 10;
+  static constexpr int import_btn = 11;
+  static constexpr int list = 12;
+  static constexpr int right = 13;
+  static constexpr int open = 14;
+  static constexpr int remove = 15;
+  static constexpr int rule_bottom = 16;
+  static constexpr int status = 17;
+  static constexpr int status_text = 18;
+  static constexpr int row_box = 19;
+  static constexpr int row_stride = 20;
+  static constexpr int row_name = 21;
+  static constexpr int row_path = 22;
+  static constexpr int row_date = 23;
+  static constexpr int count = 24;
+};
 
 }  // namespace Blunder

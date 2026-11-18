@@ -92,6 +92,30 @@ int main() {
     expect_true("an icon button centers the glyph",
                 icon.icon.width >= 14.0f - 0.1f && icon.icon.x > 0.0f &&
                     icon.icon.x + icon.icon.width < 28.0f);
+    const std::vector<YogaFrame> column = layoutPaddedColumn(200.0f, {22.0f, 0.0f, 22.0f}, 20.0f, 12.0f);
+    expect_true("a modal column skips an empty row and keeps the padding",
+                column.size() == 4 && column[0].height >= 20.0f + 22.0f + 12.0f + 22.0f + 20.0f - 0.1f &&
+                    column[1].y >= 20.0f - 0.1f && column[2].height < 0.1f &&
+                    column[3].y >= column[1].y + 22.0f + 12.0f - 0.1f);
+    const std::vector<YogaFrame> buttons =
+        layoutEndAlignedButtons(300.0f, 22.0f, {"Cancel", "Delete"}, true);
+    expect_true("dialog buttons pack to the end of the row",
+                buttons.size() == 2 && buttons[1].x > buttons[0].x &&
+                    buttons[1].x + buttons[1].width <= 300.0f + 0.1f &&
+                    buttons[1].x + buttons[1].width >= 300.0f - 0.1f);
+    const std::vector<YogaFrame> picker = layoutColorPicker(228.0f, false);
+    const std::vector<YogaFrame> picker_alpha = layoutColorPicker(228.0f, true);
+    expect_true("the color picker drops the alpha row without a gap",
+                picker.size() >= 21 && picker[17].height < 0.1f &&
+                    picker_alpha[17].height >= 22.0f - 0.1f &&
+                    picker[20].y + 0.1f < picker_alpha[20].y);
+    const std::vector<YogaFrame> projects = layoutProjectManager(1100.0f, 700.0f, 3);
+    expect_true("the project manager keeps the bar and the side actions",
+                projects.size() == static_cast<std::size_t>(ProjectSlots::count) &&
+                    projects[ProjectSlots::bar].height >= 48.0f - 0.1f &&
+                    projects[ProjectSlots::right].width >= 140.0f - 0.1f &&
+                    projects[ProjectSlots::open].y + 0.1f >= 34.0f &&
+                    projects[ProjectSlots::row_stride].height >= 62.0f - 0.1f);
     const std::vector<YogaFrame> lanes = layoutStackedRows(4, 18.0f, 200.0f);
     expect_true("profiler-style lanes keep a uniform stride",
                 lanes.size() == 4 && std::fabs(lanes[3].y - 54.0f) < 0.1f &&
