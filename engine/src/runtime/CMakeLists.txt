@@ -356,6 +356,8 @@ add_library(engine_runtime STATIC
     "function/scene/scene_instance.cpp"
     "function/scene/scene_serializer.h"
     "function/scene/scene_serializer.cpp"
+    "function/scene/scene_document.h"
+    "function/scene/scene_document.cpp"
     "function/scene/scene_system.h"
     "function/scene/scene_system.cpp"
     "function/scene/mesh_renderer_component.h"

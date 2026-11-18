@@ -3,6 +3,7 @@
 #include "EASTL/shared_ptr.h"
 
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/scene/scene_document.h"
 #include "runtime/resource/asset/asset.h"
 
 namespace Blunder {
@@ -19,8 +20,15 @@ class SceneAsset final : public Asset {
   const Scene& getScene() const { return m_scene; }
   Scene& getScene() { return m_scene; }
 
+  /// Original scene text and field index. Shared with the live instance.
+  void setDocument(eastl::shared_ptr<SceneDocument> document) {
+    m_document = eastl::move(document);
+  }
+  const eastl::shared_ptr<SceneDocument>& document() const { return m_document; }
+
  private:
   Scene m_scene;
+  eastl::shared_ptr<SceneDocument> m_document;
 };
 
 }  // namespace Blunder
