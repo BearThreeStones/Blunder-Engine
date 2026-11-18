@@ -57,8 +57,14 @@ void applySpec(YGNodeRef node, const YogaSpec& spec) {
   if (spec.padding_bottom != 0.0f) {
     YGNodeStyleSetPadding(node, YGEdgeBottom, spec.padding_bottom);
   }
+  if (spec.margin_top != 0.0f) {
+    YGNodeStyleSetMargin(node, YGEdgeTop, spec.margin_top);
+  }
   if (spec.gap != 0.0f) {
     YGNodeStyleSetGap(node, YGGutterAll, spec.gap);
+  }
+  if (spec.wrap) {
+    YGNodeStyleSetFlexWrap(node, YGWrapWrap);
   }
 }
 
