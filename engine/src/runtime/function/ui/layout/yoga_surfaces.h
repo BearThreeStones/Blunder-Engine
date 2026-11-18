@@ -276,4 +276,120 @@ struct ProjectSlots {
   static constexpr int count = 24;
 };
 
+// Transform toolbar. 0 is the strip. 1..3 move/rotate/scale, 4 and 6 are gaps, 5 and 7 are the
+// space and gizmo buttons.
+struct ToolStripSlots {
+  static constexpr int root = 0;
+  static constexpr int move = 1;
+  static constexpr int rotate = 2;
+  static constexpr int scale = 3;
+  static constexpr int gap_after_scale = 4;
+  static constexpr int space = 5;
+  static constexpr int gap_after_space = 6;
+  static constexpr int gizmos = 7;
+  static constexpr int count = 8;
+};
+
+// Animation-tree canvas. Header children are panel-relative. Node kind/id are row-relative.
+struct CanvasSlots {
+  static constexpr int root = 0;
+  static constexpr int header = 1;
+  static constexpr int title = 2;
+  static constexpr int dirty = 3;
+  static constexpr int save = 4;
+  static constexpr int close = 5;
+  static constexpr int guid = 6;
+  static constexpr int nodes_label = 7;
+  static constexpr int node_list = 8;
+  static constexpr int node_row = 9;
+  static constexpr int node_kind = 10;
+  static constexpr int node_id = 11;
+  static constexpr int node_stride = 12;
+  static constexpr int edges_label = 13;
+  static constexpr int edge_list = 14;
+  static constexpr int edge_row = 15;
+  static constexpr int edge_stride = 16;
+  static constexpr int count = 17;
+};
+
+// Attachment preview card. Header children are header-relative. Rows are content-relative.
+// Axis columns are relative to an axis row. Behaviour props repeat from `beh_prop` by `beh_stride`.
+struct CardSlots {
+  static constexpr int header = 0;
+  static constexpr int title = 1;
+  static constexpr int pin = 2;
+  static constexpr int close = 3;
+  static constexpr int rule = 4;
+  static constexpr int flick = 5;
+  static constexpr int content = 6;
+  static constexpr int pos_label = 7;
+  static constexpr int pos_row = 8;
+  static constexpr int rot_label = 9;
+  static constexpr int rot_row = 10;
+  static constexpr int scale_label = 11;
+  static constexpr int scale_row = 12;
+  static constexpr int mesh = 13;
+  static constexpr int cam_fov = 14;
+  static constexpr int cam_near = 15;
+  static constexpr int cam_far = 16;
+  static constexpr int cam_main = 17;
+  static constexpr int cam_remove = 18;
+  static constexpr int light_type = 19;
+  static constexpr int light_color = 20;
+  static constexpr int light_intensity = 21;
+  static constexpr int light_enabled = 22;
+  static constexpr int light_range = 23;
+  static constexpr int light_remove = 24;
+  static constexpr int skel_note = 25;
+  static constexpr int skel_remove = 26;
+  static constexpr int tree_open = 27;
+  static constexpr int tree_remove = 28;
+  static constexpr int beh_type = 29;
+  static constexpr int beh_prop = 30;
+  static constexpr int beh_stride = 31;
+  static constexpr int beh_remove = 32;
+  static constexpr int mod_type = 33;
+  static constexpr int mod_enabled = 34;
+  static constexpr int mod_bone = 35;
+  static constexpr int mod_remove = 36;
+  static constexpr int fog_enabled = 37;
+  static constexpr int fog_vol = 38;
+  static constexpr int fog_density = 39;
+  static constexpr int fog_falloff = 40;
+  static constexpr int fog_view = 41;
+  static constexpr int fog_albedo = 42;
+  static constexpr int fog_g = 43;
+  static constexpr int fog_remove = 44;
+  static constexpr int col_shape = 45;
+  static constexpr int col_body = 46;
+  static constexpr int col_layer = 47;
+  static constexpr int col_mask = 48;
+  static constexpr int col_hx = 49;
+  static constexpr int col_hy = 50;
+  static constexpr int col_hz = 51;
+  static constexpr int col_radius = 52;
+  static constexpr int col_cap_r = 53;
+  static constexpr int col_cap_h = 54;
+  static constexpr int col_remove = 55;
+  static constexpr int cct_radius = 56;
+  static constexpr int cct_height = 57;
+  static constexpr int cct_slope = 58;
+  static constexpr int cct_step = 59;
+  static constexpr int cct_snap = 60;
+  static constexpr int cct_skin = 61;
+  static constexpr int cct_mask = 62;
+  static constexpr int cct_remove = 63;
+  static constexpr int axis0 = 64;
+  static constexpr int axis1 = 65;
+  static constexpr int axis2 = 66;
+  static constexpr int count = 67;
+};
+
+std::vector<YogaFrame> layoutToolStrip();
+std::vector<YogaFrame> layoutMenuRows(float width, int count);
+std::vector<YogaFrame> layoutAnimationCanvas(float width, float height, int node_count,
+                                             int edge_count, bool dirty);
+std::vector<YogaFrame> layoutAttachmentCard(float width, float height, int kind, int shape,
+                                            int prop_count, std::string_view mesh_path);
+
 }  // namespace Blunder
