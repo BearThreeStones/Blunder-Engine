@@ -4,6 +4,7 @@
 #include "runtime/function/slint/slint_designer.h"
 #include "runtime/function/slint/slint_preview_bind.h"
 #include "runtime/function/slint/slint_system.h"
+#include "runtime/function/ui/layout/yoga_slint_bind.h"
 
 #include <slint-interpreter.h>
 
@@ -960,13 +961,22 @@ struct SlintPreview::Impl {
     if (hierarchy_next != hierarchy_sig || !hierarchy_model) {
       hierarchy_sig = hierarchy_next;
       hierarchy_model = std::make_shared<slint::VectorModel<SlintDesignRow>>();
+      const int row_count = document.ok ? static_cast<int>(document.nodes.size()) : 0;
+      const std::vector<YogaFrame> stacked =
+          layoutStackedRows(row_count, k_yoga_row_height, k_yoga_preview_list_width);
       if (document.ok) {
+        int index = 0;
         for (const DesignNode& node : document.nodes) {
           SlintDesignRow row;
           row.depth = node.depth;
           row.label = slint::SharedString(node.label.c_str());
           row.node = node.id;
+          const float y = static_cast<std::size_t>(index) < stacked.size()
+                              ? stacked[static_cast<std::size_t>(index)].y
+                              : static_cast<float>(index) * k_yoga_row_height;
+          writeDesignRowPlace(row, y, k_yoga_row_height);
           hierarchy_model->push_back(row);
+          ++index;
         }
       }
       changed = true;
