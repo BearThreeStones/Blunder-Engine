@@ -23,7 +23,33 @@ struct GameShellSettings {
   float ambience_volume{1.0f};
   float sfx_volume{1.0f};
   float ui_volume{1.0f};
+  /// Remembered. The shell does not change the picture for these.
+  int auto_save{1};
+  eastl::string shadow_quality{"DEFAULT"};
+  int dof{1};
+  int ss_aa{1};
+  int bass_cut{0};
+  float bass_freq{70.0f};
+  int audio_mono{0};
+  float mouse_sensitivity{1.0f};
 };
+
+enum class GameShellCommand : int {
+  None = 0,
+  NewGame = 1,
+  Continue = 2,
+  OpenSettings = 3,
+  Quit = 4,
+  Resume = 5,
+  SaveAndQuit = 6,
+  QuitToMenu = 7,
+  ApplySettings = 8,
+  CloseSettings = 9,
+  Credits = 10,
+  Escape = 11,
+};
+
+using GameFlowHook = void (*)(float delta_time);
 
 class GameShell final {
  public:
@@ -41,8 +67,10 @@ class GameShell final {
   bool startVisible() const { return m_screen == GameShellScreen::start; }
   bool pauseVisible() const { return m_screen == GameShellScreen::pause; }
   bool settingsVisible() const { return m_screen == GameShellScreen::settings; }
+  /// Logos, credits, and an explicit hold freeze the simulation. The editor
+  /// fly camera is a different host and is never locked from here.
   bool gameplayPaused() const {
-    return m_screen != GameShellScreen::gameplay;
+    return m_screen != GameShellScreen::gameplay || m_hold;
   }
   bool continueEnabled() const { return m_continue_enabled; }
   const GameShellSettings& settings() const { return m_settings; }
@@ -70,6 +98,7 @@ class GameShell final {
   void quitGame();
   void showSubtitle(const char* text, float duration_s);
   void triggerEnding();
+  void clearEnding();
   bool endingActive() const { return m_ending; }
   float endingBlend() const { return m_ending_blend; }
   void advanceEnding(float delta_time);
@@ -81,6 +110,23 @@ class GameShell final {
   static bool saveExists();
   /// Tests only. Empty restores `%LOCALAPPDATA%/Blunder/DogWalk`.
   static void setSaveDirectoryOverride(const char* path);
+
+  void setFlowHook(GameFlowHook hook) { m_flow_hook = hook; }
+  bool flowOwned() const { return m_flow_hook != nullptr; }
+  void noteCommand(GameShellCommand command) {
+    m_command = static_cast<int>(command);
+  }
+  int takeCommand();
+  void setScreen(GameShellScreen screen) { m_screen = screen; }
+  void setHold(bool hold) { m_hold = hold; }
+  bool hold() const { return m_hold; }
+  void setFade(float alpha);
+  float fade() const { return m_fade; }
+  void setBody(const char* text);
+  const eastl::string& body() const { return m_body; }
+  bool bodyVisible() const { return !m_body.empty(); }
+  void setQuitLabel(const char* text);
+  const eastl::string& quitLabel() const { return m_quit_label; }
 
  private:
   void loadSettingsFile();
@@ -101,6 +147,12 @@ class GameShell final {
   int m_cursor_frame{0};
   bool m_ending{false};
   float m_ending_blend{0.0f};
+  bool m_hold{false};
+  float m_fade{0.0f};
+  eastl::string m_body;
+  eastl::string m_quit_label{"Quit"};
+  int m_command{0};
+  GameFlowHook m_flow_hook{nullptr};
 };
 
 }  // namespace Blunder

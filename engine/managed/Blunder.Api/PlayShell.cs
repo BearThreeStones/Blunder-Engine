@@ -1,0 +1,160 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Blunder;
+
+/// <summary>
+/// Drives the existing player shell, fade, pause, and audio player.
+/// Pause does not lock the editor fly camera.
+/// </summary>
+public static class PlayShell
+{
+    public const int ScreenStart = 0;
+    public const int ScreenGameplay = 1;
+    public const int ScreenPause = 2;
+    public const int ScreenSettings = 3;
+
+    public const int CmdNone = 0;
+    public const int CmdNewGame = 1;
+    public const int CmdContinue = 2;
+    public const int CmdOpenSettings = 3;
+    public const int CmdQuit = 4;
+    public const int CmdResume = 5;
+    public const int CmdSaveAndQuit = 6;
+    public const int CmdQuitToMenu = 7;
+    public const int CmdApplySettings = 8;
+    public const int CmdCloseSettings = 9;
+    public const int CmdCredits = 10;
+    public const int CmdEscape = 11;
+
+    public const int BusSfx = 3;
+    public const int BusUi = 4;
+
+    static Action<float>? s_hook;
+
+    public static bool Active
+    {
+        get
+        {
+            if (!Native.IsRegistered)
+            {
+                return false;
+            }
+
+            return Native.blunder_shell_active(out int active) == Native.Ok && active != 0;
+        }
+    }
+
+    public static unsafe void SetHook(Action<float> hook)
+    {
+        s_hook = hook;
+        if (Native.IsRegistered)
+        {
+            Native.blunder_flow_set_hook(&OnFlow);
+        }
+    }
+
+    public static int Screen
+    {
+        get
+        {
+            if (Native.blunder_shell_get_screen(out int screen) != Native.Ok)
+            {
+                return ScreenGameplay;
+            }
+
+            return screen;
+        }
+        set => Native.blunder_shell_set_screen(value);
+    }
+
+    public static void SetFade(float alpha) => Native.blunder_shell_set_fade(alpha);
+
+    public static void SetBody(string text) => Native.blunder_shell_set_body(text);
+
+    public static void SetHold(bool hold) => Native.blunder_shell_set_hold(hold ? 1 : 0);
+
+    public static void SetEnding(bool active) => Native.blunder_shell_set_ending(active ? 1 : 0);
+
+    public static void SetSubtitle(string text, float seconds) =>
+        Native.blunder_shell_set_subtitle(text, seconds);
+
+    public static int TakeCommand()
+    {
+        if (Native.blunder_shell_take_command(out int command) != Native.Ok)
+        {
+            return CmdNone;
+        }
+
+        return command;
+    }
+
+    public static void SetQuitLabel(string text) => Native.blunder_shell_set_quit_label(text);
+
+    public static string PrefsLine()
+    {
+        if (Native.blunder_shell_prefs_line(out string line) != Native.Ok)
+        {
+            return "";
+        }
+
+        return line;
+    }
+
+    public static void Quit() => Native.blunder_shell_quit();
+
+    /// <summary>
+    /// Freezes behaviour tick on the player. Does not lock the editor fly camera.
+    /// </summary>
+    public static void SetPaused(bool paused) => Native.blunder_play_set_paused(paused ? 1 : 0);
+
+    public static bool PlayClip(string key, int bus, Vec3 position, bool spatial, bool loop) =>
+        Native.blunder_audio_play(
+            key, bus, position.X, position.Y, position.Z, spatial ? 1 : 0, loop ? 1 : 0) ==
+        Native.Ok;
+
+    public static bool TryPref(string key, out string value)
+    {
+        value = "";
+        string line = PrefsLine();
+        string needle = key + "=";
+        int at = line.IndexOf(needle, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return false;
+        }
+
+        int start = at + needle.Length;
+        int end = line.IndexOf(';', start);
+        value = end < 0 ? line.Substring(start) : line.Substring(start, end - start);
+        return true;
+    }
+
+    public static float PrefFloat(string key, float fallback)
+    {
+        if (!TryPref(key, out string text))
+        {
+            return fallback;
+        }
+
+        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+            ? value
+            : fallback;
+    }
+
+    public static int PrefInt(string key, int fallback)
+    {
+        if (!TryPref(key, out string text))
+        {
+            return fallback;
+        }
+
+        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? value
+            : fallback;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static void OnFlow(float deltaTime) => s_hook?.Invoke(deltaTime);
+}

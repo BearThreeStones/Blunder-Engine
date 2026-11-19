@@ -1997,6 +1997,21 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->line3d_set = &blunder_line3d_set;
   out->line3d_path_length = &blunder_line3d_path_length;
   out->camera_follow_set_framing = &blunder_camera_follow_set_framing;
+  out->flow_set_hook = &blunder_flow_set_hook;
+  out->shell_active = &blunder_shell_active;
+  out->shell_get_screen = &blunder_shell_get_screen;
+  out->shell_set_screen = &blunder_shell_set_screen;
+  out->shell_set_fade = &blunder_shell_set_fade;
+  out->shell_set_body = &blunder_shell_set_body;
+  out->shell_set_hold = &blunder_shell_set_hold;
+  out->shell_set_ending = &blunder_shell_set_ending;
+  out->shell_set_subtitle = &blunder_shell_set_subtitle;
+  out->shell_take_command = &blunder_shell_take_command;
+  out->shell_set_quit_label = &blunder_shell_set_quit_label;
+  out->shell_prefs_line = &blunder_shell_prefs_line;
+  out->shell_quit = &blunder_shell_quit;
+  out->play_set_paused = &blunder_play_set_paused;
+  out->audio_play = &blunder_audio_play;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2294,6 +2309,21 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(line3d_path_length, "blunder_line3d_path_length");
   BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_framing,
                           "blunder_camera_follow_set_framing");
+  BLUNDER_NATIVE_ABI_LOAD(flow_set_hook, "blunder_flow_set_hook");
+  BLUNDER_NATIVE_ABI_LOAD(shell_active, "blunder_shell_active");
+  BLUNDER_NATIVE_ABI_LOAD(shell_get_screen, "blunder_shell_get_screen");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_screen, "blunder_shell_set_screen");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_fade, "blunder_shell_set_fade");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_body, "blunder_shell_set_body");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_hold, "blunder_shell_set_hold");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_ending, "blunder_shell_set_ending");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_subtitle, "blunder_shell_set_subtitle");
+  BLUNDER_NATIVE_ABI_LOAD(shell_take_command, "blunder_shell_take_command");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_quit_label, "blunder_shell_set_quit_label");
+  BLUNDER_NATIVE_ABI_LOAD(shell_prefs_line, "blunder_shell_prefs_line");
+  BLUNDER_NATIVE_ABI_LOAD(shell_quit, "blunder_shell_quit");
+  BLUNDER_NATIVE_ABI_LOAD(play_set_paused, "blunder_play_set_paused");
+  BLUNDER_NATIVE_ABI_LOAD(audio_play, "blunder_audio_play");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

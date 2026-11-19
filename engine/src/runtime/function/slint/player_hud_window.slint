@@ -84,6 +84,10 @@ export component PlayerHudWindow inherits Window {
     in property <bool> shell-continue-enabled: false;
     in property <string> shell-subtitle: "";
     in property <bool> shell-subtitle-visible: false;
+    in property <float> shell-fade: 0;
+    in property <string> shell-body: "";
+    in property <bool> shell-body-visible: false;
+    in property <string> shell-pause-quit-label: "Quit";
     in property <float> shell-cursor-x: 0;
     in property <float> shell-cursor-y: 0;
     in property <int> shell-cursor-frame: 0;
@@ -95,6 +99,15 @@ export component PlayerHudWindow inherits Window {
     in-out property <float> settings-ambience-volume: 1.0;
     in-out property <float> settings-sfx-volume: 1.0;
     in-out property <float> settings-ui-volume: 1.0;
+    in-out property <int> settings-tab: 0;
+    in-out property <bool> settings-auto-save: true;
+    in-out property <string> settings-shadow: "DEFAULT";
+    in-out property <bool> settings-dof: true;
+    in-out property <bool> settings-ss-aa: true;
+    in-out property <bool> settings-bass-cut: false;
+    in-out property <float> settings-bass-freq: 70;
+    in-out property <bool> settings-mono: false;
+    in-out property <float> settings-mouse-sensitivity: 1;
 
     callback new-game-clicked();
     callback continue-clicked();
@@ -105,6 +118,7 @@ export component PlayerHudWindow inherits Window {
     callback save-clicked();
     callback quit-to-menu-clicked();
     callback quit-clicked();
+    callback credits-clicked();
 
     Rectangle {
         width: parent.width;
@@ -161,6 +175,7 @@ export component PlayerHudWindow inherits Window {
                     clicked => { root.continue-clicked(); }
                 }
                 ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
+                ShellButton { label: "Credits"; clicked => { root.credits-clicked(); } }
                 ShellButton { label: "Quit"; clicked => { root.quit-clicked(); } }
             }
         }
@@ -169,7 +184,7 @@ export component PlayerHudWindow inherits Window {
             width: 100%;
             height: 100%;
             background: #00000099;
-            z: 4;
+            z: 10;
             VerticalLayout {
                 alignment: center;
                 spacing: 12px;
@@ -181,7 +196,7 @@ export component PlayerHudWindow inherits Window {
                     horizontal-alignment: center;
                 }
                 ShellButton { label: "Resume"; clicked => { root.resume-clicked(); } }
-                ShellButton { label: "Save"; clicked => { root.save-clicked(); } }
+                ShellButton { label: root.shell-pause-quit-label; clicked => { root.save-clicked(); } }
                 ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
                 ShellButton { label: "Quit to Menu"; clicked => { root.quit-to-menu-clicked(); } }
             }
@@ -191,7 +206,7 @@ export component PlayerHudWindow inherits Window {
             width: 100%;
             height: 100%;
             background: #000000bb;
-            z: 5;
+            z: 11;
             VerticalLayout {
                 alignment: center;
                 spacing: 10px;
@@ -203,35 +218,178 @@ export component PlayerHudWindow inherits Window {
                     horizontal-alignment: center;
                 }
                 HorizontalLayout {
+                    alignment: center;
                     spacing: 8px;
+                    ShellButton { width: 110px; label: "General"; clicked => { root.settings-tab = 0; } }
+                    ShellButton { width: 110px; label: "Graphics"; clicked => { root.settings-tab = 1; } }
+                    ShellButton { width: 110px; label: "Sounds"; clicked => { root.settings-tab = 2; } }
+                    ShellButton { width: 110px; label: "Controls"; clicked => { root.settings-tab = 3; } }
+                }
+                if root.settings-tab == 0: VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    ShellButton {
+                        width: 220px;
+                        label: root.settings-auto-save ? "Auto-Save On" : "Auto-Save Off";
+                        clicked => { root.settings-auto-save = !root.settings-auto-save; }
+                    }
+                }
+                if root.settings-tab == 1: VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "Window";
+                            color: #dddddd;
+                            vertical-alignment: center;
+                            min-width: 90px;
+                        }
+                        ShellButton {
+                            width: 160px;
+                            label: root.settings-window-mode;
+                            clicked => {
+                                if (root.settings-window-mode == "WINDOWED") {
+                                    root.settings-window-mode = "BORDERLESS";
+                                } else if (root.settings-window-mode == "BORDERLESS") {
+                                    root.settings-window-mode = "FULLSCREEN";
+                                } else {
+                                    root.settings-window-mode = "WINDOWED";
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "Shadow";
+                            color: #dddddd;
+                            vertical-alignment: center;
+                            min-width: 90px;
+                        }
+                        ShellButton {
+                            width: 160px;
+                            label: root.settings-shadow;
+                            clicked => {
+                                root.settings-shadow = root.settings-shadow == "LOW" ? "DEFAULT" : "LOW";
+                            }
+                        }
+                    }
+                    ShellButton {
+                        width: 220px;
+                        label: root.settings-dof ? "Depth of Field On" : "Depth of Field Off";
+                        clicked => { root.settings-dof = !root.settings-dof; }
+                    }
+                    ShellButton {
+                        width: 220px;
+                        label: root.settings-ss-aa ? "Anti-Aliasing On" : "Anti-Aliasing Off";
+                        clicked => { root.settings-ss-aa = !root.settings-ss-aa; }
+                    }
+                }
+                if root.settings-tab == 2: VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    VolumeRow { label: "Master"; value <=> root.settings-master-volume; }
+                    VolumeRow { label: "Music"; value <=> root.settings-music-volume; }
+                    VolumeRow { label: "Ambience"; value <=> root.settings-ambience-volume; }
+                    VolumeRow { label: "SFX"; value <=> root.settings-sfx-volume; }
+                    VolumeRow { label: "UI"; value <=> root.settings-ui-volume; }
+                    ShellButton {
+                        width: 220px;
+                        label: root.settings-bass-cut ? "Cut Bass On" : "Cut Bass Off";
+                        clicked => { root.settings-bass-cut = !root.settings-bass-cut; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        Text {
+                            text: "Cut Freq";
+                            color: #dddddd;
+                            vertical-alignment: center;
+                            min-width: 90px;
+                        }
+                        ShellButton {
+                            width: 36px;
+                            label: "-";
+                            clicked => { root.settings-bass-freq = max(20.0, root.settings-bass-freq - 10); }
+                        }
+                        Text {
+                            text: "\{root.settings-bass-freq}";
+                            color: #f0f0f0;
+                            vertical-alignment: center;
+                            min-width: 48px;
+                        }
+                        ShellButton {
+                            width: 36px;
+                            label: "+";
+                            clicked => { root.settings-bass-freq = min(200.0, root.settings-bass-freq + 10); }
+                        }
+                    }
+                    ShellButton {
+                        width: 220px;
+                        label: root.settings-mono ? "Mono On" : "Mono Off";
+                        clicked => { root.settings-mono = !root.settings-mono; }
+                    }
+                }
+                if root.settings-tab == 3: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: center;
                     Text {
-                        text: "Window";
+                        text: "Mouse";
                         color: #dddddd;
                         vertical-alignment: center;
                         min-width: 90px;
                     }
                     ShellButton {
-                        width: 160px;
-                        label: root.settings-window-mode;
+                        width: 36px;
+                        label: "-";
                         clicked => {
-                            if (root.settings-window-mode == "WINDOWED") {
-                                root.settings-window-mode = "BORDERLESS";
-                            } else if (root.settings-window-mode == "BORDERLESS") {
-                                root.settings-window-mode = "FULLSCREEN";
-                            } else {
-                                root.settings-window-mode = "WINDOWED";
-                            }
+                            root.settings-mouse-sensitivity = max(0.1, root.settings-mouse-sensitivity - 0.1);
+                        }
+                    }
+                    Text {
+                        text: "\{root.settings-mouse-sensitivity}";
+                        color: #f0f0f0;
+                        vertical-alignment: center;
+                        min-width: 48px;
+                    }
+                    ShellButton {
+                        width: 36px;
+                        label: "+";
+                        clicked => {
+                            root.settings-mouse-sensitivity = min(3.0, root.settings-mouse-sensitivity + 0.1);
                         }
                     }
                 }
-                VolumeRow { label: "Master"; value <=> root.settings-master-volume; }
-                VolumeRow { label: "Music"; value <=> root.settings-music-volume; }
-                VolumeRow { label: "Ambience"; value <=> root.settings-ambience-volume; }
-                VolumeRow { label: "SFX"; value <=> root.settings-sfx-volume; }
-                VolumeRow { label: "UI"; value <=> root.settings-ui-volume; }
                 ShellButton { label: "Apply"; clicked => { root.apply-settings-clicked(); } }
                 ShellButton { label: "Back"; clicked => { root.close-settings-clicked(); } }
             }
+        }
+
+        if root.shell-body-visible: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000cc;
+            z: 8;
+            Text {
+                text: root.shell-body;
+                color: #f4e6c3;
+                font-size: 22px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                width: parent.width - 80px;
+                height: 100%;
+            }
+        }
+
+        if root.shell-fade > 0.001: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000;
+            opacity: root.shell-fade;
+            z: 30;
+            TouchArea { }
         }
 
         if root.shell-subtitle-visible: Rectangle {
