@@ -30,7 +30,7 @@ component ShellButton inherits Rectangle {
 component PlacedShell inherits ShellButton {
     in property <[YogaPlace]> places;
     in property <int> slot;
-    x: root.places.length > root.slot ? root.places[root.slot].x : (parent.width - self.width) / 2;
+    x: root.places.length > root.slot ? root.places[root.slot].x : 0px;
     y: root.places.length > root.slot ? root.places[root.slot].y : 180px;
     width: root.places.length > root.slot ? root.places[root.slot].width : 240px;
     height: root.places.length > root.slot ? root.places[root.slot].height : 36px;
@@ -39,7 +39,7 @@ component PlacedShell inherits ShellButton {
 component PlacedLabel inherits Text {
     in property <[YogaPlace]> places;
     in property <int> slot;
-    x: root.places.length > root.slot ? root.places[root.slot].x : (parent.width - self.width) / 2;
+    x: root.places.length > root.slot ? root.places[root.slot].x : 0px;
     y: root.places.length > root.slot ? root.places[root.slot].y : 80px;
     width: root.places.length > root.slot ? root.places[root.slot].width : 90px;
     height: root.places.length > root.slot ? root.places[root.slot].height : 28px;
