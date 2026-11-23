@@ -80,6 +80,12 @@ int main() {
   }
 
   {
+    const YogaAxisFace narrow = layoutAxisFace(52.0f, 22.0f, true, true, false);
+    const YogaAxisFace wide = layoutAxisFace(96.0f, 22.0f, true, true, false);
+    expect_true("a narrow axis cell keeps the number",
+                narrow.value.width >= 20.0f && narrow.value.x + narrow.value.width <= 52.0f + 0.1f);
+    expect_true("a wide axis cell still has the unit",
+                wide.unit.width >= 12.0f && wide.value.width >= 20.0f);
     const YogaButtonFace save = layoutButtonFace(64.0f, 22.0f, "Save", false, 10.0f);
     const YogaButtonFace hug = layoutButtonFace(0.0f, 22.0f, "Save", false, 10.0f);
     expect_true("a fixed button stays wide enough for its label",

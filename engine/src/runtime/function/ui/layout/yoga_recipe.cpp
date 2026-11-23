@@ -327,10 +327,12 @@ YogaAxisFace layoutAxisFace(float width, float height, bool show_label, bool sho
   value.height = 16.0f;
   value.flex_grow = 1.0f;
   value.flex_shrink = 1.0f;
-  value.min_width = 8.0f;
+  value.min_width = box_w >= 48.0f ? 24.0f : 8.0f;
   specs.push_back(value);
   int unit_index = -1;
-  if (show_unit) {
+  // A narrow column keeps the digits. The unit can go; the number cannot.
+  const bool room_for_unit = show_unit && box_w >= 72.0f;
+  if (room_for_unit) {
     unit_index = static_cast<int>(specs.size());
     YogaSpec unit = node(1, YogaDirection::row);
     fixedBox(unit, 16.0f, 16.0f);

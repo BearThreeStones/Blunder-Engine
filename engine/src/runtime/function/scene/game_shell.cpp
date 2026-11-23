@@ -137,14 +137,15 @@ void GameShell::onPlayerBoot() {
     AudioSystem::instance().applyBusVolumes(volumes);
   }
   m_continue_enabled = saveExists();
-  if (g_runtime_global_context.skipGameShell()) {
-    newGame();
-  } else if (m_flow_hook != nullptr) {
-    // Game C# owns logos. Cover the title until that timer finishes.
+  if (m_flow_hook != nullptr) {
+    // Game C# owns the logo cover and the New Game intro. A direct launch
+    // must not skip both and drop into the walk.
     m_screen = GameShellScreen::start;
     m_fade = 1.0f;
     m_hold = false;
     g_runtime_global_context.setPlayPaused(true);
+  } else if (g_runtime_global_context.skipGameShell()) {
+    newGame();
   } else {
     m_screen = GameShellScreen::start;
     g_runtime_global_context.setPlayPaused(true);
@@ -175,8 +176,7 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
       m_subtitle.clear();
     }
   }
-  const bool script_lap = m_flow_hook != nullptr &&
-                         !g_runtime_global_context.skipGameShell();
+  const bool script_lap = m_flow_hook != nullptr;
   if (script_lap) {
     if (esc_pressed && m_command == static_cast<int>(GameShellCommand::None)) {
       noteCommand(GameShellCommand::Escape);

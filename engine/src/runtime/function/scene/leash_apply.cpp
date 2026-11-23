@@ -456,9 +456,11 @@ void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
       g_runtime_global_context.isPlayPaused()) {
     return;
   }
-  float dt = delta_time;
-  if (dt > 0.05f) {
-    dt = 0.05f;
+  // A hitch must not integrate a multi-second step. A 10 Hz frame is 0.1 s
+  // and still has to travel the full meters per second, so it is split below.
+  float remain = delta_time;
+  if (remain > 0.1f) {
+    remain = 0.1f;
   }
   scene.ensureWorldMatrices();
   EntityId dog_id = k_invalid_entity_id;
@@ -484,20 +486,27 @@ void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
   rates.plain = drive.pose == 0;
   rates.ice = drive.ice != 0;
   rates.pose = drive.pose;
-  const ChocomelMoveStep step = stepChocomelMove(
-      cct->move_plan, cct->move_heading, stick, drive.dog_cap, dt, rates);
-  cct->move_plan = step.plan;
-  cct->move_heading = step.heading;
-  float vz = cct->velocity.z;
-  if (cct->on_floor) {
-    if (vz < 0.0f) {
-      vz = 0.0f;
+  ChocomelMoveStep step{};
+  while (remain > 1.0e-6f) {
+    const float dt = remain > 0.05f ? 0.05f : remain;
+    remain -= dt;
+    step = stepChocomelMove(cct->move_plan, cct->move_heading, stick, drive.dog_cap, dt,
+                            rates);
+    cct->move_plan = step.plan;
+    cct->move_heading = step.heading;
+    float vz = cct->velocity.z;
+    if (cct->on_floor) {
+      if (vz < 0.0f) {
+        vz = 0.0f;
+      }
+    } else {
+      vz -= 9.81f * dt;
     }
-  } else {
-    vz -= 9.81f * dt;
+    cct->velocity = Vec3(step.moved.x, step.moved.y, vz);
+    applyLeashDelta(scene, dog_id, Vec3(step.moved.x, step.moved.y, 0.0f) * dt +
+                                       Vec3(0.0f, 0.0f, vz * dt));
+    scene.ensureWorldMatrices();
   }
-  cct->velocity = Vec3(step.moved.x, step.moved.y, vz);
-  applyLeashDelta(scene, dog_id, cct->velocity * dt);
   applyDogGait(scene, dog_id, step);
 }
 

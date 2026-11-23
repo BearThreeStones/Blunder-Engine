@@ -68,11 +68,23 @@ export component AxisNumberField inherits Rectangle {
         height: root.face.value.height;
         background: transparent;
 
-        if !root.editing: Text {
+        if !root.editing && root.face.value.width >= 12px: Text {
             x: 0px;
             y: 0px;
             width: 100%;
             height: 100%;
+            text: root.mixed ? "—" : (Math.round(root.value * 1000) / 1000);
+            color: #e0e0e0;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if !root.editing && root.face.value.width < 12px: Text {
+            x: 12px;
+            y: 1px;
+            width: max(parent.width - 14px, 8px);
+            height: 16px;
             text: root.mixed ? "—" : (Math.round(root.value * 1000) / 1000);
             color: #e0e0e0;
             font-size: 11px;

@@ -22,8 +22,7 @@ int blunder_shell_active(int* out_active) {
   }
   const bool active =
       Blunder::g_runtime_global_context.hostMode() ==
-          Blunder::EngineHostMode::Player &&
-      !Blunder::g_runtime_global_context.skipGameShell();
+      Blunder::EngineHostMode::Player;
   *out_active = active ? 1 : 0;
   return BLUNDER_ENGINE_OK;
 }
