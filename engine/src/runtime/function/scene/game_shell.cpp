@@ -246,7 +246,7 @@ void GameShell::newGame() {
   m_wordmark_rise = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle("Let's walk.", 2.5f);
+  showSubtitle("\xE5\x87\xBA\xE5\x8F\x91\xE4\xBA\x86", 2.5f);
 }
 
 void GameShell::continueGame() {
@@ -257,7 +257,7 @@ void GameShell::continueGame() {
   writePendingContinue();
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle("Welcome back.", 2.0f);
+  showSubtitle("\xE6\xAC\xA2\xE8\xBF\x8E\xE5\x9B\x9E\xE6\x9D\xA5", 2.0f);
 }
 
 void GameShell::openSettings() {
@@ -350,7 +350,7 @@ void GameShell::triggerEnding() {
   m_ending = true;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
-  showSubtitle("The end.", 4.0f);
+  showSubtitle("\xE7\xBB\x93\xE6\x9D\x9F", 4.0f);
 }
 
 void GameShell::advanceEnding(float delta_time) {
@@ -392,6 +392,14 @@ void GameShell::noteSupport() {
   m_settings.window_mode = "WINDOWED";
   applyWindowSettings();
   writeSettingsFile();
+}
+
+void GameShell::pauseQuitAction() {
+  if (flowOwned()) {
+    noteCommand(m_can_save ? GameShellCommand::SaveAndQuit : GameShellCommand::Quit);
+    return;
+  }
+  saveGame();
 }
 
 void GameShell::resetSettingsPage(int tab) {

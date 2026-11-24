@@ -436,6 +436,16 @@ int blunder_gameplay_input_was_jump_pressed(int* out_pressed) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_gameplay_input_get_mouse_delta(float* out_x, float* out_y) {
+  if (out_x == nullptr || out_y == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const GameplayInputSnapshot snap = gameplayInputState().current();
+  *out_x = snap.mouse_dx;
+  *out_y = snap.mouse_dy;
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_message_register(const char* name, BlunderMessageId* out_id) {
   if (out_id == nullptr) {
     return BLUNDER_ENGINE_ERROR;
@@ -2010,10 +2020,11 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->shell_set_quit_label = &blunder_shell_set_quit_label;
   out->shell_prefs_line = &blunder_shell_prefs_line;
   out->shell_quit = &blunder_shell_quit;
-  out->shell_set_flag = &blunder_shell_set_flag;
-  out->shell_query = &blunder_shell_query;
   out->play_set_paused = &blunder_play_set_paused;
   out->audio_play = &blunder_audio_play;
+  out->shell_set_flag = &blunder_shell_set_flag;
+  out->shell_query = &blunder_shell_query;
+  out->gameplay_input_get_mouse_delta = &blunder_gameplay_input_get_mouse_delta;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2324,10 +2335,12 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(shell_set_quit_label, "blunder_shell_set_quit_label");
   BLUNDER_NATIVE_ABI_LOAD(shell_prefs_line, "blunder_shell_prefs_line");
   BLUNDER_NATIVE_ABI_LOAD(shell_quit, "blunder_shell_quit");
-  BLUNDER_NATIVE_ABI_LOAD(shell_set_flag, "blunder_shell_set_flag");
-  BLUNDER_NATIVE_ABI_LOAD(shell_query, "blunder_shell_query");
   BLUNDER_NATIVE_ABI_LOAD(play_set_paused, "blunder_play_set_paused");
   BLUNDER_NATIVE_ABI_LOAD(audio_play, "blunder_audio_play");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_flag, "blunder_shell_set_flag");
+  BLUNDER_NATIVE_ABI_LOAD(shell_query, "blunder_shell_query");
+  BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_mouse_delta,
+                          "blunder_gameplay_input_get_mouse_delta");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

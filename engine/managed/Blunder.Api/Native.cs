@@ -12,6 +12,7 @@ internal static unsafe class Native
 {
     public const int Ok = 0;
     public const int Error = 1;
+    public const int AbiVersion = 19;
 
     static BlunderNativeAbi s_abi;
     static bool s_registered;
@@ -27,6 +28,14 @@ internal static unsafe class Native
         {
             throw new ArgumentException(
                 "BlunderNativeAbi is incomplete: every entry point must be non-null.",
+                nameof(abi));
+        }
+
+        int version = abi.engine_abi_version();
+        if (version < AbiVersion)
+        {
+            throw new ArgumentException(
+                "BlunderNativeAbi version " + version + " is older than " + AbiVersion + ".",
                 nameof(abi));
         }
 
@@ -216,6 +225,7 @@ internal static unsafe class Native
         abi.shell_quit != null &&
         abi.shell_set_flag != null &&
         abi.shell_query != null &&
+        abi.gameplay_input_get_mouse_delta != null &&
         abi.play_set_paused != null &&
         abi.audio_play != null;
 
@@ -443,6 +453,12 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.lifecycle_clear_hooks();
+    }
+
+    public static int blunder_gameplay_input_get_mouse_delta(float* outX, float* outY)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_get_mouse_delta(outX, outY);
     }
 
     public static int blunder_gameplay_input_get_move(float* outX, float* outY)

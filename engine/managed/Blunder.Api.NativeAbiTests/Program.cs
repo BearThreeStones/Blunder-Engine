@@ -320,6 +320,7 @@ static unsafe class Program
         abi.shell_query = &StubShellQuery;
         abi.play_set_paused = &StubPlaySetPaused;
         abi.audio_play = &StubAudioPlay;
+        abi.gameplay_input_get_mouse_delta = &StubMouseDelta;
 
         Native.Register(in abi);
 
@@ -2304,6 +2305,22 @@ static unsafe class Program
     static int StubPlaySetPaused(int paused)
     {
         _ = paused;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMouseDelta(float* x, float* y)
+    {
+        if (x != null)
+        {
+            *x = 0f;
+        }
+
+        if (y != null)
+        {
+            *y = 0f;
+        }
+
         return Native.Ok;
     }
 

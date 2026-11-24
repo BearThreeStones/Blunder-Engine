@@ -18,6 +18,17 @@ public static class InputController
     public static InputMode CurrentMode { get; set; } = InputMode.Mouse;
     public static bool BypassControls { get; set; }
     public static float MouseSensitivity { get; set; } = 1f;
+
+    /// <summary>
+    /// Relative mouse motion scaled by <see cref="MouseSensitivity"/>.
+    /// Keyboard <see cref="GetMove"/> is not scaled.
+    /// </summary>
+    public static Vec2 GetMouseDelta()
+    {
+        float sens = MouseSensitivity < 0f ? 0f : MouseSensitivity;
+        Vec2 delta = Input.GetMouseDelta();
+        return new Vec2(delta.X * sens, delta.Y * sens);
+    }
     public static float InnerDeadzone { get; set; } = DefaultInnerDeadzone;
     public static float OuterDeadzone { get; set; } = DefaultOuterDeadzone;
     public static Vec2 MovementVector { get; private set; }
@@ -40,14 +51,7 @@ public static class InputController
         }
 
         Vec2 stick = Input.GetMove();
-        float sens = MouseSensitivity < 0f ? 0f : MouseSensitivity;
-        stick = new Vec2(stick.X * sens, stick.Y * sens);
         float mag = MathF.Sqrt(stick.X * stick.X + stick.Y * stick.Y);
-        if (mag > 1f)
-        {
-            stick = new Vec2(stick.X / mag, stick.Y / mag);
-            mag = 1f;
-        }
         if (mag <= InnerDeadzone)
         {
             MovementVector = default;

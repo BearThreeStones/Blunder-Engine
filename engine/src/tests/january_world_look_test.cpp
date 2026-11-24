@@ -285,6 +285,15 @@ void expect_original_screens() {
               GameShell::instance().settings().window_mode == "WINDOWED");
 
   GameShell::instance().setFlowHook(nullptr);
+  std::filesystem::remove(GameShell::savePath().c_str());
+  expect_true("unhooked pause starts without a save", !GameShell::saveExists());
+  GameShell::instance().pauseQuitAction();
+  expect_true("unhooked pause still writes the save", GameShell::saveExists());
+  GameShell::instance().setFlowHook(idle_flow);
+  GameShell::instance().setCanSave(false);
+  GameShell::instance().pauseQuitAction();
+  expect_true("hooked pause quit does not save",
+              GameShell::instance().takeCommand() == static_cast<int>(GameShellCommand::Quit));
   GameShell::setSaveDirectoryOverride(nullptr);
   g_runtime_global_context.setSkipGameShell(false);
   std::filesystem::remove_all(tmp);

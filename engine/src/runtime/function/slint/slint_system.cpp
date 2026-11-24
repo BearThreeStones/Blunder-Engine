@@ -2112,18 +2112,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       component->on_resume_clicked([note_or]() {
         note_or(GameShellCommand::Resume, []() { GameShell::instance().resume(); });
       });
-      component->on_save_clicked([]() {
-        GameShell& shell = GameShell::instance();
-        if (shell.flowOwned()) {
-          shell.noteCommand(shell.canSave() ? GameShellCommand::SaveAndQuit
-                                            : GameShellCommand::Quit);
-        } else if (shell.canSave()) {
-          shell.saveGame();
-          shell.quitGame();
-        } else {
-          shell.quitGame();
-        }
-      });
+      component->on_save_clicked([]() { GameShell::instance().pauseQuitAction(); });
       component->on_quit_to_menu_clicked([note_or]() {
         note_or(GameShellCommand::QuitToMenu,
                 []() { GameShell::instance().quitToMenu(); });

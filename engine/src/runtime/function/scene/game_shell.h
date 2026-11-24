@@ -96,6 +96,8 @@ class GameShell final {
   bool supportNoted() const { return m_support_noted; }
   const eastl::string& supportUrl() const { return m_support_url; }
   void noteSupport();
+  /// No flow hook: the pause button still writes the save.
+  void pauseQuitAction();
   void resetSettingsPage(int tab);
   const GameShellSettings& settings() const { return m_settings; }
   GameShellSettings& settings() { return m_settings; }

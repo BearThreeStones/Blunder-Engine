@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 18
+#define BLUNDER_ENGINE_C_ABI_VERSION 19
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;
@@ -89,6 +89,8 @@ BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_move(float* out_x,
                                                          float* out_y);
 BLUNDER_ENGINE_C_API int blunder_gameplay_input_was_jump_pressed(
     int* out_pressed);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_mouse_delta(float* out_x,
+                                                                float* out_y);
 
 typedef uint32_t BlunderMessageId;
 
@@ -871,11 +873,13 @@ typedef struct BlunderNativeAbi {
   int (*shell_set_quit_label)(const char* text);
   int (*shell_prefs_line)(char* out, int capacity);
   int (*shell_quit)(void);
-  int (*shell_set_flag)(int kind, int value);
-  int (*shell_query)(int kind, int* out_int, float* out_float);
   int (*play_set_paused)(int paused);
   int (*audio_play)(const char* key, int bus, float x, float y, float z,
                     int spatial, int loop);
+  /// Appended in version 19. Older tables keep play_set_paused and audio_play.
+  int (*shell_set_flag)(int kind, int value);
+  int (*shell_query)(int kind, int* out_int, float* out_float);
+  int (*gameplay_input_get_mouse_delta)(float* out_x, float* out_y);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).
