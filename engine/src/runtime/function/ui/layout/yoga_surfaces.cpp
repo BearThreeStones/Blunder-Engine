@@ -599,15 +599,15 @@ std::vector<YogaFrame> layoutHudSettingsTab(float window_w, float window_h, int 
   if (tab == 0) {
     slot_of[HudSettingsSlots::auto_save] = add(0, 220.0f, 36.0f);
   } else if (tab == 1) {
-    const int window_row = add_row(0, 258.0f, 36.0f);
-    slot_of[HudSettingsSlots::window_label] = add(window_row, 90.0f, 28.0f);
-    slot_of[HudSettingsSlots::window_button] = add(window_row, 160.0f, 36.0f);
-    const int resolution_row = add_row(0, 258.0f, 36.0f);
-    slot_of[HudSettingsSlots::resolution_label] = add(resolution_row, 90.0f, 28.0f);
-    slot_of[HudSettingsSlots::resolution_button] = add(resolution_row, 160.0f, 36.0f);
-    const int shadow_row = add_row(0, 258.0f, 36.0f);
-    slot_of[HudSettingsSlots::shadow_label] = add(shadow_row, 90.0f, 28.0f);
-    slot_of[HudSettingsSlots::shadow_button] = add(shadow_row, 160.0f, 36.0f);
+    const int window_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::window_label] = add(window_row, 168.0f, 28.0f);
+    slot_of[HudSettingsSlots::window_button] = add(window_row, 184.0f, 36.0f);
+    const int resolution_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::resolution_label] = add(resolution_row, 168.0f, 28.0f);
+    slot_of[HudSettingsSlots::resolution_button] = add(resolution_row, 184.0f, 36.0f);
+    const int shadow_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::shadow_label] = add(shadow_row, 168.0f, 28.0f);
+    slot_of[HudSettingsSlots::shadow_button] = add(shadow_row, 184.0f, 36.0f);
     slot_of[HudSettingsSlots::dof] = add(0, 220.0f, 36.0f);
     slot_of[HudSettingsSlots::aa] = add(0, 220.0f, 36.0f);
   } else if (tab == 2) {
@@ -630,8 +630,8 @@ std::vector<YogaFrame> layoutHudSettingsTab(float window_w, float window_h, int 
     slot_of[HudSettingsSlots::move_label] = add(0, 240.0f, 28.0f);
     slot_of[HudSettingsSlots::pause_label] = add(0, 240.0f, 28.0f);
     slot_of[HudSettingsSlots::bark_label] = add(0, 240.0f, 28.0f);
-    const int mouse_row = add_row(0, 280.0f, 36.0f);
-    slot_of[HudSettingsSlots::mouse_label] = add(mouse_row, 120.0f, 28.0f);
+    const int mouse_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::mouse_label] = add(mouse_row, 176.0f, 28.0f);
     slot_of[HudSettingsSlots::mouse_minus] = add(mouse_row, 36.0f, 28.0f);
     slot_of[HudSettingsSlots::mouse_value] = add(mouse_row, 48.0f, 28.0f);
     slot_of[HudSettingsSlots::mouse_plus] = add(mouse_row, 36.0f, 28.0f);

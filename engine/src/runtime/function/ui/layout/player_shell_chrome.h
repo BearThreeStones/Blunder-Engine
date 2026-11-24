@@ -87,6 +87,10 @@ std::vector<std::string> shellTitleLabels();
 std::vector<std::string> shellPauseLabels(bool can_save);
 std::vector<std::string> shellSettingsLabels(const ShellChromeState& state);
 const char* shellBubbleName(ShellBubble bubble);
+const char* shellDogWalkFontFileName();
+const char* shellDogWalkFontFamily();
+/// First existing original Dog Walk font file. Empty when this machine has none.
+std::string shellDogWalkFontPath();
 bool shellSettingAppliesNow(const char* key);
 float shellTextWidth(const char* utf8, float font_px);
 bool shellLabelFits(const ShellControl& control);

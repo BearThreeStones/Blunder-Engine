@@ -3,52 +3,54 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 namespace Blunder {
 namespace {
 
-const char* kContinue = "\xE7\xBB\xA7\xE7\xBB\xAD";
-const char* kNewGame = "\xE6\x96\xB0\xE6\xB8\xB8\xE6\x88\x8F";
-const char* kSettings = "\xE8\xAE\xBE\xE7\xBD\xAE";
-const char* kCredits = "\xE5\x88\xB6\xE4\xBD\x9C\xE4\xBA\xBA\xE5\x91\x98";
-const char* kQuit = "\xE9\x80\x80\xE5\x87\xBA";
-const char* kSupport = "\xE6\x94\xAF\xE6\x8C\x81";
-const char* kVersion = "\xE7\x89\x88\xE6\x9C\xAC v1.0.2";
-const char* kBackToTitle = "\xE5\x9B\x9E\xE6\xA0\x87\xE9\xA2\x98";
-const char* kSaveAndQuit = "\xE4\xBF\x9D\xE5\xAD\x98\xE5\xB9\xB6\xE9\x80\x80\xE5\x87\xBA";
-const char* kGeneral = "\xE5\xB8\xB8\xE8\xA7\x84";
-const char* kPicture = "\xE7\x94\xBB\xE9\x9D\xA2";
-const char* kSound = "\xE5\xA3\xB0\xE9\x9F\xB3";
-const char* kControls = "\xE6\x93\x8D\xE4\xBD\x9C";
-const char* kAutoSave = "\xE8\x87\xAA\xE5\x8A\xA8\xE5\xAD\x98\xE6\xA1\xA3";
-const char* kFullscreen = "\xE5\x85\xA8\xE5\xB1\x8F";
-const char* kBorderless = "\xE6\x97\xA0\xE8\xBE\xB9\xE6\xA1\x86";
-const char* kWindowed = "\xE7\xAA\x97\xE5\x8F\xA3";
-const char* kResolution = "\xE5\x88\x86\xE8\xBE\xA8\xE7\x8E\x87";
-const char* kShadow = "\xE9\x98\xB4\xE5\xBD\xB1";
-const char* kDof = "\xE6\x99\xAF\xE6\xB7\xB1";
-const char* kAa = "\xE6\x8A\x97\xE9\x94\xAF\xE9\xBD\xBF";
-const char* kMaster = "\xE6\x80\xBB\xE9\x9F\xB3\xE9\x87\x8F";
-const char* kMusic = "\xE9\x9F\xB3\xE4\xB9\x90";
-const char* kAmbience = "\xE7\x8E\xAF\xE5\xA2\x83";
-const char* kSfx = "\xE9\x9F\xB3\xE6\x95\x88";
-const char* kUi = "\xE7\x95\x8C\xE9\x9D\xA2";
-const char* kBass = "\xE5\x88\x87\xE4\xBD\x8E\xE9\xA2\x91";
-const char* kFreq = "\xE5\x88\x87\xE9\xA2\x91\xE7\x8E\x87";
-const char* kMono = "\xE5\x8D\x95\xE5\xA3\xB0\xE9\x81\x93";
-const char* kMouse = "\xE9\xBC\xA0\xE6\xA0\x87\xE7\x81\xB5\xE6\x95\x8F\xE5\xBA\xA6";
-const char* kMove = "\xE7\xA7\xBB\xE5\x8A\xA8";
-const char* kPause = "\xE6\x9A\x82\xE5\x81\x9C";
-const char* kBark = "\xE5\x8F\xAB / \xE4\xBA\x92\xE5\x8A\xA8";
-const char* kReset = "\xE9\x87\x8D\xE7\xBD\xAE";
-const char* kBack = "\xE8\xBF\x94\xE5\x9B\x9E";
-const char* kOn = "\xE5\xBC\x80";
-const char* kOff = "\xE5\x85\xB3";
-const char* kLow = "\xE4\xBD\x8E";
-const char* kDefault = "\xE9\xBB\x98\xE8\xAE\xA4";
-const char* kBranch = "\xE6\xA0\x91\xE6\x9E\x9D";
-const char* kSnowman = "\xE9\x9B\xAA\xE4\xBA\xBA";
-const char* kTreat = "\xE7\x82\xB9\xE5\xBF\x83";
+const char* kContinue = "Continue";
+const char* kNewGame = "New Game";
+const char* kSettings = "Settings";
+const char* kCredits = "Credits";
+const char* kQuit = "Quit";
+const char* kSupport = "Support";
+const char* kVersion = "v1.0.2";
+const char* kBackToTitle = "Main Menu";
+const char* kSaveAndQuit = "Save & Quit";
+const char* kGeneral = "General";
+const char* kPicture = "Graphics";
+const char* kSound = "Sounds";
+const char* kControls = "Controls";
+const char* kAutoSave = "Auto-Save";
+const char* kFullscreen = "Fullscreen";
+const char* kBorderless = "Borderless";
+const char* kWindowed = "Windowed";
+const char* kWindowField = "Window";
+const char* kResolution = "Resolution";
+const char* kShadow = "Shadow Quality";
+const char* kDof = "Depth of Field";
+const char* kAa = "Anti-Aliasing";
+const char* kMaster = "Master";
+const char* kMusic = "Music";
+const char* kAmbience = "Ambience";
+const char* kSfx = "SFX";
+const char* kUi = "UI";
+const char* kBass = "Cut Bass";
+const char* kFreq = "Cut Freq";
+const char* kMono = "Mono";
+const char* kMouse = "Mouse Sensitivity";
+const char* kMove = "Move";
+const char* kPause = "Pause";
+const char* kBark = "Bark / Interact";
+const char* kReset = "Reset";
+const char* kBack = "Back";
+const char* kOn = "On";
+const char* kOff = "Off";
+const char* kLow = "LOW";
+const char* kDefault = "DEFAULT";
+const char* kBranch = "Branch";
+const char* kSnowman = "Snowman";
+const char* kTreat = "Treat";
 
 std::string withState(const char* label, bool on) {
   std::string text = label;
@@ -83,6 +85,30 @@ void addPlaced(std::vector<ShellControl>& out, const std::string& name, bool ena
 }
 
 }  // namespace
+
+const char* shellDogWalkFontFileName() {
+  return "chocotini-regular.otf";
+}
+
+const char* shellDogWalkFontFamily() {
+  return "Chocotini";
+}
+
+std::string shellDogWalkFontPath() {
+  const std::filesystem::path candidates[] = {
+      std::filesystem::path("E:/Godot Projects/dogwalk-repo/pro/game/source/user_interface") /
+          shellDogWalkFontFileName(),
+      std::filesystem::path("E:/Godot Projects/dogwalk-repo/pro/dogwalk-(4.4)/source/user_interface") /
+          shellDogWalkFontFileName(),
+  };
+  for (const std::filesystem::path& path : candidates) {
+    std::error_code error;
+    if (std::filesystem::is_regular_file(path, error)) {
+      return path.string();
+    }
+  }
+  return {};
+}
 
 float shellTextWidth(const char* utf8, float font_px) {
   float width = 0.0f;
@@ -156,7 +182,7 @@ std::vector<std::string> shellSettingsLabels(const ShellChromeState& state) {
   labels[HudSettingsSlots::tab_sounds] = kSound;
   labels[HudSettingsSlots::tab_controls] = kControls;
   labels[HudSettingsSlots::auto_save] = withState(kAutoSave, state.auto_save);
-  labels[HudSettingsSlots::window_label] = kWindowed;
+  labels[HudSettingsSlots::window_label] = kWindowField;
   labels[HudSettingsSlots::window_button] = windowWord(state.window_mode);
   labels[HudSettingsSlots::shadow_label] = kShadow;
   labels[HudSettingsSlots::shadow_button] =

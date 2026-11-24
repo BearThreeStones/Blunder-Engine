@@ -39,10 +39,6 @@ void expect_near(const char* label, float actual, float expected,
   }
 }
 
-bool same_bytes(const std::string& text, const unsigned char* bytes, std::size_t n) {
-  return text.size() == n && std::memcmp(text.data(), bytes, n) == 0;
-}
-
 bool has_name(const Blunder::ShellChromeView& view, const std::string& name) {
   for (const Blunder::ShellControl& control : view.controls) {
     if (control.name == name) {
@@ -71,29 +67,24 @@ void idle_flow(float) {}
 
 void expect_original_screens() {
   using namespace Blunder;
-  const unsigned char k_continue[] = {0xE7, 0xBB, 0xA7, 0xE7, 0xBB, 0xAD};
-  const unsigned char k_new_game[] = {0xE6, 0x96, 0xB0, 0xE6, 0xB8, 0xB8, 0xE6, 0x88, 0x8F};
-  const unsigned char k_settings[] = {0xE8, 0xAE, 0xBE, 0xE7, 0xBD, 0xAE};
-  const unsigned char k_credits[] = {0xE5, 0x88, 0xB6, 0xE4, 0xBD, 0x9C, 0xE4, 0xBA, 0xBA, 0xE5, 0x91, 0x98};
-  const unsigned char k_quit[] = {0xE9, 0x80, 0x80, 0xE5, 0x87, 0xBA};
-  const unsigned char k_back_title[] = {0xE5, 0x9B, 0x9E, 0xE6, 0xA0, 0x87, 0xE9, 0xA2, 0x98};
-  const unsigned char k_save_quit[] = {0xE4, 0xBF, 0x9D, 0xE5, 0xAD, 0x98, 0xE5, 0xB9, 0xB6, 0xE9, 0x80, 0x80, 0xE5, 0x87, 0xBA};
-  const unsigned char k_save_game[] = {0xE4, 0xBF, 0x9D, 0xE5, 0xAD, 0x98, 0xE6, 0xB8, 0xB8, 0xE6, 0x88, 0x8F};
-  const unsigned char k_load_game[] = {0xE8, 0xAF, 0xBB, 0xE5, 0x8F, 0x96, 0xE6, 0xB8, 0xB8, 0xE6, 0x88, 0x8F};
-  const std::string save_game(reinterpret_cast<const char*>(k_save_game), sizeof(k_save_game));
-  const std::string load_game(reinterpret_cast<const char*>(k_load_game), sizeof(k_load_game));
   const std::vector<std::string> title_names = shellTitleLabels();
   expect_true("seven title controls", title_names.size() == 7);
-  expect_true("continue is the chinese name",
-              same_bytes(title_names[0], k_continue, sizeof(k_continue)));
-  expect_true("new game is the chinese name",
-              same_bytes(title_names[1], k_new_game, sizeof(k_new_game)));
-  expect_true("settings is the chinese name",
-              same_bytes(title_names[2], k_settings, sizeof(k_settings)));
-  expect_true("credits is the chinese name",
-              same_bytes(title_names[3], k_credits, sizeof(k_credits)));
-  expect_true("quit is the chinese name",
-              same_bytes(title_names[4], k_quit, sizeof(k_quit)));
+  expect_true("continue is the original name", title_names[0] == "Continue");
+  expect_true("new game is the original name", title_names[1] == "New Game");
+  expect_true("settings is the original name", title_names[2] == "Settings");
+  expect_true("credits is the original name", title_names[3] == "Credits");
+  expect_true("quit is the original name", title_names[4] == "Quit");
+  expect_true("support is the original name", title_names[5] == "Support");
+  expect_true("version is the original name", title_names[6] == "v1.0.2");
+  expect_true("dog walk font file",
+              std::string(shellDogWalkFontFileName()) == "chocotini-regular.otf");
+  expect_true("dog walk font family",
+              std::string(shellDogWalkFontFamily()) == "Chocotini");
+  const std::string font_path = shellDogWalkFontPath();
+  if (!font_path.empty()) {
+    expect_true("dog walk font path is the original file",
+                font_path.find("chocotini-regular.otf") != std::string::npos);
+  }
 
   ShellChromeState state;
   state.screen = ShellChromeScreen::title;
@@ -106,8 +97,7 @@ void expect_original_screens() {
     expect_true("title name order", title.controls[i].name == title_names[i]);
   }
   expect_true("continue disabled without a save", !title.controls.empty() && !title.controls[0].enabled);
-  expect_true("focus starts on new game",
-              same_bytes(title.focus_name, k_new_game, sizeof(k_new_game)));
+  expect_true("focus starts on new game", title.focus_name == "New Game");
   expect_true("title labels fit 960x640", fits_window(title));
   expect_true("wordmark is on the title", title.wordmark_visible && !title.wordmark_rising);
   expect_true("no opening subtitle on the title", !title.subtitle_visible);
@@ -118,13 +108,11 @@ void expect_original_screens() {
   state.continue_enabled = true;
   title = presentShellChrome(state, 960.0f, 640.0f);
   expect_true("continue enabled from the fake save", title.controls[0].enabled);
-  expect_true("focus moves to continue",
-              same_bytes(title.focus_name, k_continue, sizeof(k_continue)));
+  expect_true("focus moves to continue", title.focus_name == "Continue");
 
   state.return_focus_settings = true;
   title = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("closing settings returns focus",
-              same_bytes(title.focus_name, k_settings, sizeof(k_settings)));
+  expect_true("closing settings returns focus", title.focus_name == "Settings");
 
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::pause;
@@ -135,18 +123,15 @@ void expect_original_screens() {
   for (std::size_t i = 0; i < pause_quit.size() && i < pause.controls.size(); ++i) {
     expect_true("pause name", pause.controls[i].name == pause_quit[i]);
   }
-  expect_true("pause quit is quit", same_bytes(pause.controls[3].name, k_quit, sizeof(k_quit)));
-  expect_true("pause focus is continue",
-              same_bytes(pause.focus_name, k_continue, sizeof(k_continue)));
-  expect_true("pause hides save game", !has_name(pause, save_game));
-  expect_true("pause hides load game", !has_name(pause, load_game));
+  expect_true("pause quit is quit", pause.controls[3].name == "Quit");
+  expect_true("pause focus is continue", pause.focus_name == "Continue");
+  expect_true("pause hides save game", !has_name(pause, "Save Game"));
+  expect_true("pause hides load game", !has_name(pause, "Load Game"));
   expect_true("pause labels fit 960x640", fits_window(pause));
   state.can_save = true;
   pause = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("pause can save",
-              same_bytes(pause.controls[3].name, k_save_quit, sizeof(k_save_quit)));
-  expect_true("back to title stays second",
-              same_bytes(pause.controls[1].name, k_back_title, sizeof(k_back_title)));
+  expect_true("pause can save", pause.controls[3].name == "Save & Quit");
+  expect_true("main menu stays second", pause.controls[1].name == "Main Menu");
 
   for (int tab = 0; tab < 4; ++tab) {
     state = ShellChromeState{};
@@ -158,6 +143,11 @@ void expect_original_screens() {
     expect_true("settings page has back", has_name(page, shellSettingsLabels(state)[HudSettingsSlots::back]));
   }
   state.settings_tab = 0;
+  const std::vector<std::string> settings_names = shellSettingsLabels(state);
+  expect_true("general tab", settings_names[HudSettingsSlots::tab_general] == "General");
+  expect_true("graphics tab", settings_names[HudSettingsSlots::tab_graphics] == "Graphics");
+  expect_true("sounds tab", settings_names[HudSettingsSlots::tab_sounds] == "Sounds");
+  expect_true("controls tab", settings_names[HudSettingsSlots::tab_controls] == "Controls");
   expect_true("general page is auto save",
               has_name(presentShellChrome(state, 960.0f, 640.0f),
                        shellSettingsLabels(state)[HudSettingsSlots::auto_save]));
@@ -203,7 +193,7 @@ void expect_original_screens() {
   state.walked = false;
   ShellChromeView intro = presentShellChrome(state, 960.0f, 640.0f);
   expect_true("branch bubble shows while picking it up",
-              intro.bubble == ShellBubble::branch && !intro.bubble_name.empty());
+              intro.bubble == ShellBubble::branch && intro.bubble_name == "Branch");
   expect_true("opening subtitle shows", intro.subtitle_visible);
   expect_true("wordmark rises on a new game", intro.wordmark_visible && intro.wordmark_rising);
   state.walked = true;
@@ -212,13 +202,15 @@ void expect_original_screens() {
   state.bubble = ShellBubble::snowman;
   state.subtitle = false;
   ShellChromeView walk = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("snowman bubble shows for a missing piece", walk.bubble == ShellBubble::snowman);
+  expect_true("snowman bubble shows for a missing piece",
+              walk.bubble == ShellBubble::snowman && walk.bubble_name == "Snowman");
   expect_true("walk cursor hides the system arrow",
               walk.cursor_visible && walk.cursor_walk && walk.system_cursor_hidden);
   expect_true("wordmark is gone after the leash comes off", !walk.wordmark_visible);
   state.bubble = ShellBubble::treat;
   expect_true("treat bubble shows at the ending",
-              presentShellChrome(state, 960.0f, 640.0f).bubble == ShellBubble::treat);
+              presentShellChrome(state, 960.0f, 640.0f).bubble == ShellBubble::treat &&
+                  presentShellChrome(state, 960.0f, 640.0f).bubble_name == "Treat");
 
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::gameplay;
@@ -231,7 +223,7 @@ void expect_original_screens() {
   state.screen = ShellChromeScreen::credits;
   ShellChromeView credits = presentShellChrome(state, 960.0f, 640.0f);
   expect_true("credits are text", !credits.credits_video && !credits.controls.empty() &&
-                                      same_bytes(credits.controls[0].name, k_credits, sizeof(k_credits)));
+                                      credits.controls[0].name == "Credits");
   expect_near("each credit card keeps the original length", credits.credit_slide_seconds, 4.3f, 0.01f);
   expect_true("credit text fits 960x640", fits_window(credits));
 

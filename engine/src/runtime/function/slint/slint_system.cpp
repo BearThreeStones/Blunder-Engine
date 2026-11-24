@@ -2058,6 +2058,18 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
+      const std::string dogwalk_font = shellDogWalkFontPath();
+      if (!dogwalk_font.empty()) {
+        if (std::optional<slint::SharedString> font_error =
+                component->window().window_handle().register_font_from_path(
+                    slint::SharedString(dogwalk_font.c_str()))) {
+          LOG_WARN("[SlintSystem] Dog Walk font {} failed: {}", dogwalk_font,
+                   font_error->data());
+        } else {
+          LOG_INFO("[SlintSystem] Dog Walk font {} ({})", shellDogWalkFontFileName(),
+                   dogwalk_font);
+        }
+      }
       auto note_or = [](GameShellCommand command, auto fallback) {
         if (GameShell::instance().flowOwned()) {
           GameShell::instance().noteCommand(command);
