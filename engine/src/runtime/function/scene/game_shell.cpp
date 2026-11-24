@@ -1,5 +1,7 @@
 #include "runtime/function/scene/game_shell.h"
 
+#include "runtime/function/ui/layout/player_shell_chrome.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -137,21 +139,19 @@ void GameShell::onPlayerBoot() {
     AudioSystem::instance().applyBusVolumes(volumes);
   }
   m_continue_enabled = saveExists();
-  if (m_flow_hook != nullptr) {
-    // Game C# owns the logo cover and the New Game intro. A direct launch
-    // must not skip both and drop into the walk.
-    m_screen = GameShellScreen::start;
-    m_fade = 1.0f;
-    m_hold = false;
-    g_runtime_global_context.setPlayPaused(true);
-  } else if (g_runtime_global_context.skipGameShell()) {
-    newGame();
-  } else {
-    m_screen = GameShellScreen::start;
-    g_runtime_global_context.setPlayPaused(true);
-  }
+  // Editor Play (--play-ipc) and a direct launch both hold the cover.
+  // skipGameShell does not jump into the walk.
+  (void)g_runtime_global_context.skipGameShell();
+  m_cover = true;
+  m_cover_age = 0.0f;
+  m_screen = GameShellScreen::start;
+  m_fade = 1.0f;
+  m_hold = true;
+  m_wordmark_visible = false;
+  m_wordmark_rising = false;
+  g_runtime_global_context.setPlayPaused(true);
   if (g_runtime_global_context.m_window_system) {
-    SDL_HideCursor();
+    SDL_ShowCursor();
   }
 }
 
@@ -164,12 +164,36 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
     return;
   }
   onPlayerBoot();
-  m_continue_enabled = saveExists();
+  if (!flowOwned()) {
+    m_continue_enabled = saveExists();
+  }
   m_cursor_x = cursor_x;
   m_cursor_y = cursor_y;
   const float mag = glm::clamp(std::sqrt(move_x * move_x + move_y * move_y),
                                0.0f, 1.0f);
-  m_cursor_frame = mag < 0.15f ? 0 : (mag < 0.45f ? 1 : (mag < 0.75f ? 2 : 3));
+  if (m_walked && m_screen == GameShellScreen::gameplay && !m_cover) {
+    m_cursor_frame = mag < 0.15f ? 1 : (mag < 0.45f ? 2 : 3);
+  } else {
+    m_cursor_frame = 0;
+  }
+  if (m_wordmark_rising) {
+    m_wordmark_rise = glm::clamp(m_wordmark_rise + delta_time, 0.0f, 1.0f);
+  } else {
+    m_wordmark_rise = 0.0f;
+  }
+  if (m_cover) {
+    m_cover_age += delta_time;
+    if (m_cover_age >= kShellCoverSeconds) {
+      m_cover = false;
+      if (!flowOwned()) {
+        m_fade = 0.0f;
+        m_hold = false;
+        m_screen = GameShellScreen::start;
+        m_wordmark_visible = true;
+        m_wordmark_rising = false;
+      }
+    }
+  }
   if (!m_subtitle.empty()) {
     m_subtitle_age += delta_time;
     if (m_subtitle_age >= m_subtitle_duration) {
@@ -182,7 +206,7 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
       noteCommand(GameShellCommand::Escape);
     }
     m_flow_hook(delta_time);
-  } else if (esc_pressed) {
+  } else if (esc_pressed && !m_cover) {
     if (m_screen == GameShellScreen::gameplay) {
       m_screen = GameShellScreen::pause;
       g_runtime_global_context.setPlayPaused(true);
@@ -190,6 +214,19 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
       resume();
     } else if (m_screen == GameShellScreen::settings) {
       closeSettings();
+    }
+  }
+  if (m_cover) {
+    m_screen = GameShellScreen::start;
+    m_fade = 1.0f;
+    m_hold = true;
+    m_wordmark_visible = false;
+  }
+  if (g_runtime_global_context.m_window_system) {
+    if (m_walked && m_screen == GameShellScreen::gameplay && !m_cover) {
+      SDL_HideCursor();
+    } else {
+      SDL_ShowCursor();
     }
   }
   // Pause freezes behaviour tick. It does not lock the editor fly camera.
@@ -202,6 +239,11 @@ void GameShell::newGame() {
   m_hold = false;
   m_fade = 0.0f;
   m_body.clear();
+  m_cover = false;
+  m_focus_settings = false;
+  m_wordmark_visible = true;
+  m_wordmark_rising = true;
+  m_wordmark_rise = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
   showSubtitle("Let's walk.", 2.5f);
@@ -223,9 +265,12 @@ void GameShell::openSettings() {
   m_screen = GameShellScreen::settings;
 }
 
-void GameShell::closeSettings() { m_screen = m_settings_return; }
+void GameShell::closeSettings() {
+  m_screen = m_settings_return;
+  m_focus_settings = m_screen == GameShellScreen::start;
+}
 
-void GameShell::applySettings() {
+void GameShell::commitSettings() {
   writeSettingsFile();
   applyWindowSettings();
   AudioBusVolumes volumes;
@@ -235,6 +280,10 @@ void GameShell::applySettings() {
   volumes.sfx = m_settings.sfx_volume;
   volumes.ui = m_settings.ui_volume;
   AudioSystem::instance().applyBusVolumes(volumes);
+}
+
+void GameShell::applySettings() {
+  commitSettings();
   // Picture toggles and bass/mono stay stored. Game C# closes the page
   // when it owns the lap, so the return screen is the one it chose.
   if (!flowOwned()) {
@@ -262,6 +311,11 @@ void GameShell::quitToMenu() {
   m_hold = false;
   m_fade = 0.0f;
   m_body.clear();
+  m_cover = false;
+  m_walked = false;
+  m_wordmark_visible = true;
+  m_wordmark_rising = false;
+  m_focus_settings = false;
   m_screen = GameShellScreen::start;
   g_runtime_global_context.setPlayPaused(true);
 }
@@ -312,6 +366,57 @@ void GameShell::showSubtitle(const char* text, float duration_s) {
   m_subtitle = text ? text : "";
   m_subtitle_age = 0.0f;
   m_subtitle_duration = duration_s;
+}
+
+void GameShell::setWordmark(bool visible, bool rising) {
+  if (rising && !m_wordmark_rising) {
+    m_wordmark_rise = 0.0f;
+  }
+  m_wordmark_visible = visible;
+  m_wordmark_rising = rising;
+}
+
+void GameShell::setWordmarkRising(bool rising) {
+  if (rising && !m_wordmark_rising) {
+    m_wordmark_rise = 0.0f;
+  }
+  m_wordmark_rising = rising;
+  if (rising) {
+    m_wordmark_visible = true;
+  }
+}
+
+void GameShell::noteSupport() {
+  m_support_noted = true;
+  m_support_url = kShellSupportUrl;
+  m_settings.window_mode = "WINDOWED";
+  applyWindowSettings();
+  writeSettingsFile();
+}
+
+void GameShell::resetSettingsPage(int tab) {
+  if (tab == 0) {
+    m_settings.auto_save = 1;
+  } else if (tab == 1) {
+    m_settings.window_mode = "WINDOWED";
+    m_settings.resolution_x = 1920;
+    m_settings.resolution_y = 1080;
+    m_settings.shadow_quality = "DEFAULT";
+    m_settings.dof = 1;
+    m_settings.ss_aa = 1;
+  } else if (tab == 2) {
+    m_settings.master_volume = 1.0f;
+    m_settings.music_volume = 1.0f;
+    m_settings.ambience_volume = 1.0f;
+    m_settings.sfx_volume = 1.0f;
+    m_settings.ui_volume = 1.0f;
+    m_settings.bass_cut = 0;
+    m_settings.bass_freq = 70.0f;
+    m_settings.audio_mono = 0;
+  } else if (tab == 3) {
+    m_settings.mouse_sensitivity = 1.0f;
+  }
+  commitSettings();
 }
 
 void GameShell::loadSettingsFile() {
@@ -413,9 +518,8 @@ void GameShell::applyWindowSettings() {
   if (windows == nullptr) {
     return;
   }
-  windows->applyGameShellWindow(m_settings.window_mode.c_str(),
-                                m_settings.resolution_x,
-                                m_settings.resolution_y);
+  // Resolution is remembered and does not resize the picture.
+  windows->applyGameShellWindow(m_settings.window_mode.c_str(), 0, 0);
 }
 
 void GameShell::writePendingContinue() const {

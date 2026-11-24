@@ -539,6 +539,8 @@ BLUNDER_ENGINE_C_API int blunder_shell_take_command(int* out_command);
 BLUNDER_ENGINE_C_API int blunder_shell_set_quit_label(const char* text);
 BLUNDER_ENGINE_C_API int blunder_shell_prefs_line(char* out, int capacity);
 BLUNDER_ENGINE_C_API int blunder_shell_quit(void);
+BLUNDER_ENGINE_C_API int blunder_shell_set_flag(int kind, int value);
+BLUNDER_ENGINE_C_API int blunder_shell_query(int kind, int* out_int, float* out_float);
 BLUNDER_ENGINE_C_API int blunder_play_set_paused(int paused);
 BLUNDER_ENGINE_C_API int blunder_audio_play(const char* key, int bus, float x,
                                             float y, float z, int spatial,
@@ -869,6 +871,8 @@ typedef struct BlunderNativeAbi {
   int (*shell_set_quit_label)(const char* text);
   int (*shell_prefs_line)(char* out, int capacity);
   int (*shell_quit)(void);
+  int (*shell_set_flag)(int kind, int value);
+  int (*shell_query)(int kind, int* out_int, float* out_float);
   int (*play_set_paused)(int paused);
   int (*audio_play)(const char* key, int bus, float x, float y, float z,
                     int spatial, int loop);

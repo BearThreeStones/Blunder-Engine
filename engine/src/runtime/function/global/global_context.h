@@ -77,8 +77,8 @@ class RuntimeGlobalContext {
   bool isPlayPaused() const { return m_play_paused; }
   void setPlayPaused(bool paused) { m_play_paused = paused; }
 
-  /// Editor Play (`engine_player --play-ipc`): skip the start overlay and walk.
-  /// Standalone Player keeps New Game / Continue / Settings / Quit.
+  /// Kept for older call sites. Player boot no longer skips the cover for
+  /// `--play-ipc`.
   bool skipGameShell() const { return m_skip_game_shell; }
   void setSkipGameShell(bool skip) { m_skip_game_shell = skip; }
 

@@ -40,7 +40,14 @@ public static class InputController
         }
 
         Vec2 stick = Input.GetMove();
+        float sens = MouseSensitivity < 0f ? 0f : MouseSensitivity;
+        stick = new Vec2(stick.X * sens, stick.Y * sens);
         float mag = MathF.Sqrt(stick.X * stick.X + stick.Y * stick.Y);
+        if (mag > 1f)
+        {
+            stick = new Vec2(stick.X / mag, stick.Y / mag);
+            mag = 1f;
+        }
         if (mag <= InnerDeadzone)
         {
             MovementVector = default;

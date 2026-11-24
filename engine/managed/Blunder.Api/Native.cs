@@ -214,6 +214,8 @@ internal static unsafe class Native
         abi.shell_set_quit_label != null &&
         abi.shell_prefs_line != null &&
         abi.shell_quit != null &&
+        abi.shell_set_flag != null &&
+        abi.shell_query != null &&
         abi.play_set_paused != null &&
         abi.audio_play != null;
 
@@ -2101,6 +2103,25 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.shell_quit();
+    }
+
+    public static int blunder_shell_set_flag(int kind, int value)
+    {
+        EnsureRegistered();
+        return s_abi.shell_set_flag(kind, value);
+    }
+
+    public static int blunder_shell_query(int kind, out int number, out float scalar)
+    {
+        EnsureRegistered();
+        number = 0;
+        scalar = 0f;
+        int value = 0;
+        float age = 0f;
+        int rc = s_abi.shell_query(kind, &value, &age);
+        number = value;
+        scalar = age;
+        return rc;
     }
 
     public static int blunder_play_set_paused(int paused)

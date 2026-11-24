@@ -2010,6 +2010,8 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->shell_set_quit_label = &blunder_shell_set_quit_label;
   out->shell_prefs_line = &blunder_shell_prefs_line;
   out->shell_quit = &blunder_shell_quit;
+  out->shell_set_flag = &blunder_shell_set_flag;
+  out->shell_query = &blunder_shell_query;
   out->play_set_paused = &blunder_play_set_paused;
   out->audio_play = &blunder_audio_play;
 }
@@ -2322,6 +2324,8 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(shell_set_quit_label, "blunder_shell_set_quit_label");
   BLUNDER_NATIVE_ABI_LOAD(shell_prefs_line, "blunder_shell_prefs_line");
   BLUNDER_NATIVE_ABI_LOAD(shell_quit, "blunder_shell_quit");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_flag, "blunder_shell_set_flag");
+  BLUNDER_NATIVE_ABI_LOAD(shell_query, "blunder_shell_query");
   BLUNDER_NATIVE_ABI_LOAD(play_set_paused, "blunder_play_set_paused");
   BLUNDER_NATIVE_ABI_LOAD(audio_play, "blunder_audio_play");
 
