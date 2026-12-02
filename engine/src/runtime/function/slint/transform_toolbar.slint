@@ -1,5 +1,65 @@
-import { EditorTheme, EditorToolbarButton } from "editor_controls.slint";
-import { EditorGlyphs } from "editor_icons.slint";
+import { EditorTheme } from "editor_controls.slint";
+
+// Fixed 28×24 slots. Paths (not SVG images) so the glyphs stay in the slot:
+// usvg drops some Godot compound paths, and a `width: 100%` child was stretching
+// the checked tool into an empty bar.
+component GizmoToolButton inherits Rectangle {
+    in property <bool> checked: false;
+    in property <string> commands;
+    in property <bool> stroke-glyph: false;
+    in property <string> label: "";
+
+    callback clicked();
+
+    width: 28px;
+    min-width: 28px;
+    max-width: 28px;
+    height: 24px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: EditorTheme.radius-ctl;
+    border-width: 1px;
+    border-color: root.checked ? EditorTheme.accent-line : EditorTheme.hairline;
+    background: root.checked ? EditorTheme.accent : EditorTheme.button;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    if !root.stroke-glyph: Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.checked ? EditorTheme.accent-text : EditorTheme.icon;
+        fill-rule: evenodd;
+        commands: root.commands;
+    }
+    if root.stroke-glyph: Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.checked ? EditorTheme.accent-text : EditorTheme.icon;
+        stroke-width: 1.5px;
+        commands: root.commands;
+    }
+
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
 export component TransformToolbar inherits Rectangle {
     in property <int> transform-mode: 0;
@@ -10,9 +70,13 @@ export component TransformToolbar inherits Rectangle {
     callback gizmo-space-toggled();
     callback scene-gizmos-toggled();
 
+    // 4+4 padding, five 28px buttons, four 2px gaps, two 6px spacers.
+    width: 172px;
+    min-width: 172px;
+    max-width: 172px;
     height: 32px;
-    width: strip.preferred-width;
     horizontal-stretch: 0;
+    vertical-stretch: 0;
     clip: false;
     background: EditorTheme.toolbar.with-alpha(88%);
     border-radius: EditorTheme.radius-surface;
@@ -21,7 +85,11 @@ export component TransformToolbar inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-color: #00000066;
 
-    strip := HorizontalLayout {
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         padding-left: 4px;
         padding-right: 4px;
         padding-top: 4px;
@@ -29,41 +97,52 @@ export component TransformToolbar inherits Rectangle {
         spacing: 2px;
         alignment: start;
 
-        EditorToolbarButton {
-            icon: EditorGlyphs.tool-move;
+        GizmoToolButton {
+            label: "Move";
             checked: root.transform-mode == 1;
+            commands: "M8 6a2 2 0 1 0 .01 0z M8 1a1 1 0 0 0-.691.291l-2 2 1.414 1.414 1.293-1.293 1.293 1.293 1.414-1.414-2-2A1 1 0 0 0 8 1z M3.309 5.291l-2 2a1 1 0 0 0 0 1.414l2 2 1.414-1.414L3.43 7.998l1.293-1.293-1.414-1.414z M12.723 5.291l-1.414 1.414 1.293 1.293-1.293 1.293 1.414 1.414 2-2a1 1 0 0 0 0-1.414l-2-2z M6.723 11.291l-1.414 1.414 2 2a1 1 0 0 0 1.414 0l2-2-1.414-1.414-1.293 1.293-1.293-1.293z";
             clicked => { root.transform-mode-selected(1); }
         }
-        EditorToolbarButton {
-            icon: EditorGlyphs.tool-rotate;
+        GizmoToolButton {
+            label: "Rotate";
             checked: root.transform-mode == 2;
+            commands: "M8 6a2 2 0 1 0 .01 0z M8 1a7 7 0 0 0-4.982 11.998H1.911v2h4a1 1 0 0 0 .97-1.242l-1-4-1.94.486.28 1.121a5 5 0 1 1 7.223.168l1.416 1.416A7 7 0 0 0 8 1z";
             clicked => { root.transform-mode-selected(2); }
         }
-        EditorToolbarButton {
-            icon: EditorGlyphs.tool-scale;
+        GizmoToolButton {
+            label: "Scale";
             checked: root.transform-mode == 3;
+            commands: "M8 6a2 2 0 1 0 .01 0z M9 1a1 1 0 0 0 0 2h2.586l-1.293 1.293 1.414 1.414L13 4.414V7a1 1 0 0 0 2 0V2a1 1 0 0 0-1-1z M3 9a1 1 0 0 0-2 0v5a1 1 0 0 0 1 1h5a1 1 0 0 0 0-2H4.414l1.293-1.293-1.414-1.414L3 11.586V9z";
             clicked => { root.transform-mode-selected(3); }
         }
 
         Rectangle {
             width: 6px;
+            height: 1px;
             horizontal-stretch: 0;
         }
 
-        EditorToolbarButton {
-            icon: root.gizmo-space-global ? EditorGlyphs.space-global : EditorGlyphs.space-local;
+        GizmoToolButton {
+            label: root.gizmo-space-global ? "Global" : "Local";
+            stroke-glyph: root.gizmo-space-global;
+            commands: root.gizmo-space-global
+                ? "M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M2 8a6.5 2 0 0 0 12 0 M8 2c-3 4-3 8 0 12 M8 2c3 4 3 8 0 12"
+                : "M1.553 4.104A1 1 0 0 0 1 5v6a1 1 0 0 0 .553.895l6 3a1 1 0 0 0 .894 0l6-3A1 1 0 0 0 15 11V5a1 1 0 0 0-.553-.894l-6-3a1 1 0 0 0-.894 0z M8 3.104l3.764 1.882L8 6.868 4.236 4.986z M3 6.604l4 2v3.766l-4-2z";
             clicked => { root.gizmo-space-toggled(); }
         }
 
         Rectangle {
             width: 6px;
+            height: 1px;
             horizontal-stretch: 0;
         }
 
-        EditorToolbarButton {
-            icon: root.scene-gizmos-visible ? EditorGlyphs.gizmos-visible : EditorGlyphs.gizmos-hidden;
+        GizmoToolButton {
+            label: root.scene-gizmos-visible ? "Gizmos" : "Show Gizmos";
             checked: root.scene-gizmos-visible;
-            tooltip: root.scene-gizmos-visible ? "Gizmos" : "Show Gizmos";
+            commands: root.scene-gizmos-visible
+                ? "M8 3C5.5 3 2.5 4 1.05 7.7a1 1 0 0 0 0 .6C2.5 12 5.5 13 8 13s5.5-1 6.95-4.7a1 1 0 0 0 0-.6C13.5 4 10.5 3 8 3zm0 1.25a3.75 3.75 0 1 1 0 7.5 3.75 3.75 0 0 1 0-7.5zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"
+                : "m2.9609 7.7266-1.9219.54883c.31999 1.12.8236 2.0593 1.4316 2.8398l-.83398.58377 1.4141 1.163875.84375-.84375c.98585.74762 2.0766.800875 3.1055.980875v.9999h2v-.9999c1.0288-.17998 2.1196-.233275 3.1055-.980875l.84375.84375 1.4141-1.163875-.83398-.58377c.60804-.78055 1.1117-1.7199 1.4316-2.8398l-1.9219-.54883c-.8756 3.0646-3.5391 4.2734-5.0391 4.2734s-4.1635-1.2088-5.0391-4.2734z";
             clicked => { root.scene-gizmos-toggled(); }
         }
     }

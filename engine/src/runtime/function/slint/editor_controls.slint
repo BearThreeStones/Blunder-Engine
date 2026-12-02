@@ -15,7 +15,8 @@ export component EditorButton inherits Rectangle {
     in property <bool> colorize-icon: true;
     callback clicked();
 
-    private property <bool> icon-only: root.text == "" && root.icon.width > 0;
+    // Empty text is an icon slot even when the image reports width 0.
+    private property <bool> icon-only: root.text == "";
 
     accessible-role: button;
     accessible-label: root.tooltip != "" ? root.tooltip : root.text;
@@ -39,19 +40,21 @@ export component EditorButton inherits Rectangle {
             : (ta.pressed ? EditorTheme.button-pressed : (ta.has-hover ? EditorTheme.button-hover : EditorTheme.button));
     opacity: root.enabled ? 1.0 : 0.45;
 
+    // No x/y and no percent size: this layout is what gives the button its width.
+    // A width: 100% child here is what stretched the gizmo tools into empty bars.
     VerticalLayout {
-        width: 100%;
-        height: 100%;
         alignment: center;
-        padding-left: root.icon-only ? 0px : 10px;
-        padding-right: root.icon-only ? 0px : 10px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        padding-left: root.icon-only ? 4px : 10px;
+        padding-right: root.icon-only ? 4px : 10px;
 
         HorizontalLayout {
             alignment: center;
             spacing: 4px;
             vertical-stretch: 0;
 
-            if root.icon.width > 0: Rectangle {
+            if root.icon-only || root.icon.width > 0: Rectangle {
                 width: 14px;
                 height: 14px;
                 vertical-stretch: 0;
@@ -90,8 +93,10 @@ export component EditorButton inherits Rectangle {
     }
 
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
@@ -122,6 +127,7 @@ export component EditorButton inherits Rectangle {
 
 export component EditorToolbarButton inherits EditorButton {
     height: 24px;
+    width: 28px;
     min-width: 28px;
     max-width: 28px;
     horizontal-stretch: 0;
@@ -182,13 +188,17 @@ export component EditorFoldout inherits Rectangle {
     callback toggled();
 
     height: EditorTheme.line-lg;
+    horizontal-stretch: 1;
     border-radius: EditorTheme.radius-ctl;
     background: ta.has-hover ? EditorTheme.toolbar : transparent;
 
     // TouchArea behind the row so header children (Remove) keep their own hits.
+    // x/y take it out of preferred-size so width/height 100% cannot stretch the row.
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => {
             root.expanded = !root.expanded;
@@ -197,6 +207,10 @@ export component EditorFoldout inherits Rectangle {
     }
 
     HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 6px;

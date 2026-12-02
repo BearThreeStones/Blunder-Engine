@@ -215,6 +215,30 @@ int main() {
   expect_true("editor_controls has no check unicode",
               !contains(controls, "\xE2\x9C\x93"));
 
+  const std::string toolbar = read_file(slint_dir / "transform_toolbar.slint");
+  expect_true("transform_toolbar readable", !toolbar.empty());
+  expect_true("gizmo toolbar is a fixed 172px strip",
+              contains(toolbar, "width: 172px;") &&
+                  contains(toolbar, "max-width: 172px;"));
+  expect_true("gizmo tool slots are 28px",
+              contains(toolbar, "width: 28px;") &&
+                  contains(toolbar, "max-width: 28px;"));
+  expect_true("gizmo toolbar draws path glyphs",
+              contains(toolbar, "Path {") && contains(toolbar, "commands:"));
+  for (const char* label : {"Move", "Rotate", "Scale", "Global", "Gizmos"}) {
+    if (!contains(toolbar, label)) {
+      std::fprintf(stderr, "FAIL transform_toolbar missing label: %s\n", label);
+      ++g_failures;
+    }
+  }
+  expect_true("foldout row fills its header",
+              contains(controls, "width: parent.width;") &&
+                  contains(controls, "export component EditorFoldout"));
+  const std::string fields = read_file(slint_dir / "axis_number_field.slint");
+  expect_true("axis letters keep a fixed slot",
+              contains(fields, "min-width: 12px;") &&
+                  !contains(fields, "font-weight: 700"));
+
   if (g_failures == 0) {
     std::printf("godot_editor_icons_test: all passed (%d svgs)\n", svg_count);
     return 0;
