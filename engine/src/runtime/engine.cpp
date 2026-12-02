@@ -20,6 +20,8 @@
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/follow_camera_apply.h"
+#include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/playtest_status.h"
 #include "runtime/function/scene/scene_system.h"
@@ -608,6 +610,29 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 #endif
       const GameplayInputSnapshot snap = gameplayInputState().sample(keys);
       if (keys.player_host) {
+        float cursor_x = 0.0f;
+        float cursor_y = 0.0f;
+        SDL_GetMouseState(&cursor_x, &cursor_y);
+        uint32_t window_w = 1;
+        uint32_t window_h = 1;
+        if (g_runtime_global_context.m_window_system) {
+          const eastl::array<int, 2> size =
+              g_runtime_global_context.m_window_system->getWindowSize();
+          window_w = static_cast<uint32_t>(size[0] > 0 ? size[0] : 1);
+          window_h = static_cast<uint32_t>(size[1] > 0 ? size[1] : 1);
+        }
+        static bool s_esc_was_down = false;
+        bool esc_down = kb != nullptr && kb[SDL_SCANCODE_ESCAPE];
+#if defined(_WIN32)
+        esc_down = esc_down || ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0);
+#endif
+        const bool esc_pressed = esc_down && !s_esc_was_down;
+        s_esc_was_down = esc_down;
+        GameShell::instance().tick(delta_time, true, esc_pressed, snap.move_x,
+                                   snap.move_y, cursor_x, cursor_y, window_w,
+                                   window_h);
+      }
+      if (keys.player_host) {
         static int s_move_diag_frames = 0;
         static int s_move_diag_enabled = -1;
         if (s_move_diag_enabled < 0) {
@@ -813,6 +838,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           tickFollowCameras(*follow_scene, delta_time);
         }
         tickLeashes(*follow_scene, delta_time, player_host);
+        tickJanuaryWorldLook(*follow_scene, delta_time,
+                             g_runtime_global_context.isPlayPaused());
       }
     }
 
