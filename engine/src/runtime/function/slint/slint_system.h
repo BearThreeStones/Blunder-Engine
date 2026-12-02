@@ -39,6 +39,7 @@
 namespace Blunder {
 
 class UiHost;
+class SlintReadonlyPreview;
 
 
 
@@ -236,6 +237,8 @@ class SlintSystem final : public IEditorUiPresentation {
   bool frameTimingHudVisible() const;
   void toggleFrameTimingHud();
   void toggleProfilerDock();
+  void toggleSlintPreviewDock();
+  void syncSlintReadonlyPreview();
   void syncFrameTimingUi();
 
   /// Viewport-only VRS rate-mask overlay (not persisted).
@@ -675,6 +678,11 @@ class SlintSystem final : public IEditorUiPresentation {
   bool m_project_manager_mode{false};
   bool m_player_hud_mode{false};
   int m_profiler_selected_index{-1};
+  // Owned here. A unique_ptr would be destroyed from EASTL make_shared in
+  // other TUs, which cannot see this type.
+  SlintReadonlyPreview* m_slint_preview{nullptr};
+  float m_slint_preview_content_w{0.0f};
+  float m_slint_preview_content_h{0.0f};
   ViewportLogicalRect m_cached_viewport_logical_rect{};
   BrowserLogicalRect m_cached_browser_logical_rect{};
   BrowserLogicalRect m_cached_hierarchy_logical_rect{};

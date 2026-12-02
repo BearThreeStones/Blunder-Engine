@@ -30,6 +30,7 @@ namespace {
 Blunder::BlunderEngine* g_engine = nullptr;
 Blunder::EditorSessionLaunch g_launch{};
 bool g_mcp = false;
+bool g_mcp_listen = false;
 bool g_mcp_saw_initialize = false;
 bool g_mcp_saw_tools_list = false;
 bool g_mcp_engine_attempted = false;
@@ -150,7 +151,7 @@ bool ensureMcpEngine() {
   }
 }
 
-void dispatchMcp(const std::string& message) {
+void dispatchMcp(const std::string& message, bool to_listen) {
   if (message.find("\"method\":\"initialize\"") != std::string::npos ||
       message.find("\"method\": \"initialize\"") != std::string::npos) {
     g_mcp_saw_initialize = true;
@@ -170,7 +171,11 @@ void dispatchMcp(const std::string& message) {
   const std::string reply =
       Blunder::mcpHandleMessage(message, g_launch, host);
   if (!reply.empty()) {
-    Blunder::mcpWriteMessage(reply);
+    if (to_listen) {
+      Blunder::mcpListenWriteMessage(reply);
+    } else {
+      Blunder::mcpWriteMessage(reply);
+    }
   }
 }
 
@@ -187,7 +192,7 @@ bool pumpMcp(bool block_for_one) {
   if (!Blunder::mcpReadMessage(message)) {
     return false;
   }
-  dispatchMcp(message);
+  dispatchMcp(message, false);
   return true;
 }
 
@@ -207,6 +212,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
       }
       std::cerr << g_launch.error.c_str() << '\n';
       return SDL_APP_FAILURE;
+    }
+
+    if (g_launch.adapter == Blunder::MachineAdapterKind::mcp_attach) {
+      *appstate = nullptr;
+      const int rc = Blunder::mcpRunAttachStdio();
+      return rc == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
     }
 
     g_mcp = g_launch.adapter == Blunder::MachineAdapterKind::mcp;
@@ -252,6 +263,15 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
       return result.exit_code == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
     }
 
+    if (Blunder::mcpShouldListenOnLaunch(g_launch)) {
+      g_mcp_listen = Blunder::mcpListenStart();
+      if (g_mcp_listen) {
+        LOG_INFO("[MCP] listen {}", Blunder::mcpListenPipeName());
+      } else {
+        LOG_WARN("[MCP] listen skipped (another editor already hosts it)");
+      }
+    }
+
     return SDL_APP_CONTINUE;
   } catch (const std::exception& e) {
     std::cerr << "SDL_AppInit failed: " << e.what() << std::endl;
@@ -284,6 +304,12 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
       if (!engine) {
         SDL_Delay(5);
         return SDL_APP_CONTINUE;
+      }
+    }
+    if (g_mcp_listen) {
+      std::string message;
+      while (Blunder::mcpListenTakeMessage(message)) {
+        dispatchMcp(message, true);
       }
     }
     if (!engine) {
@@ -340,6 +366,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
 
 void SDL_AppQuit(void* appstate, SDL_AppResult result) {
   (void)result;
+  Blunder::mcpListenStop();
   auto* engine = static_cast<Blunder::BlunderEngine*>(appstate);
   if (!engine) {
     engine = g_engine;
