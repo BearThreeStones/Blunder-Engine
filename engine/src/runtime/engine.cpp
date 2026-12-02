@@ -583,9 +583,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = kb[SDL_SCANCODE_SPACE];
       }
 #if defined(_WIN32)
-      // SDL keyboard state tracks the focused window. Poll OS keys only while
-      // engine_player has input focus. Editor-foreground WASD must not move Play.
-      if (keys.player_host && keys.focused) {
+      // SDL keyboard state tracks the focused window. Poll OS keys in
+      // engine_player even when the editor still has focus (Play / project
+      // manager). Editor process does not enter this branch (player_host false).
+      if (keys.player_host) {
         auto async_down = [](int vk) -> bool {
           return (GetAsyncKeyState(vk) & 0x8000) != 0;
         };
@@ -757,6 +758,9 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         phases.set("behaviourAnimMs", behaviour.anim_ms);
         phases.set("animEvalMs", behaviour.anim_eval_ms);
         phases.set("animSampleMs", behaviour.anim_sample_ms);
+        phases.set("animSampleFindBoneMs", behaviour.anim_sample_find_bone_ms);
+        phases.flag("animSampleFindBoneN",
+                    static_cast<int>(behaviour.anim_sample_find_bone_n));
         phases.set("animModifierMs", behaviour.anim_modifier_ms);
         phases.set("animRebuildMs", behaviour.anim_rebuild_ms);
         phases.set("animRebuildResizeMs", behaviour.anim_rebuild_resize_ms);

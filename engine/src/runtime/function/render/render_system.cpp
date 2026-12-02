@@ -214,6 +214,11 @@ bool parseLookatEnv(const char* env, Vec3& eye, Vec3& target) {
 }
 
 bool playUsesWorldAabbCamera() {
+  // Windowed player presents the scene Main Camera. LOOKAT / world AABB is
+  // the headless screenshot / frame-pack path only.
+  if (!g_runtime_global_context.isHeadless()) {
+    return false;
+  }
   Vec3 unused_eye;
   Vec3 unused_target;
   if (parseLookatEnv(std::getenv("BLUNDER_PLAY_LOOKAT"), unused_eye,
@@ -221,8 +226,7 @@ bool playUsesWorldAabbCamera() {
     return false;
   }
   return playFrameAabbRequested() ||
-         (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
-          g_runtime_global_context.isHeadless());
+         (g_runtime_global_context.hostMode() == EngineHostMode::Player);
 }
 
 bool editorOverlayAaEnabled() {
@@ -2485,7 +2489,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     Vec3 play_lookat_target;
     const bool has_play_lookat = parseLookatEnv(
         std::getenv("BLUNDER_PLAY_LOOKAT"), play_lookat_eye, play_lookat_target);
-    if (has_play_lookat && m_editor_camera != nullptr) {
+    if (has_play_lookat && g_runtime_global_context.isHeadless() &&
+        m_editor_camera != nullptr) {
       m_editor_camera->setViewportRect(
           0, 0, static_cast<float>(offscreen_extent.width),
           static_cast<float>(offscreen_extent.height),
@@ -2536,6 +2541,17 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       if (!cam.ok) {
         pollViewportPresent();
         return;
+      }
+      {
+        static EntityId s_logged_play_camera = k_invalid_entity_id;
+        if (s_logged_play_camera != cam.entity_id) {
+          s_logged_play_camera = cam.entity_id;
+          const Entity* entity = scene->getEntity(cam.entity_id);
+          const CameraComponent* cc = scene->getCamera(cam.entity_id);
+          LOG_INFO("[RenderSystem] play camera '{}' id={} is_main={}",
+                   entity ? entity->getName().c_str() : "?", cam.entity_id,
+                   (cc && cc->is_main) ? 1 : 0);
+        }
       }
       view = cam.view;
       projection = cam.projection;

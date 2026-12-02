@@ -75,6 +75,8 @@ struct BehaviourFrameTrace {
   double anim_ms{0};
   double anim_eval_ms{0};
   double anim_sample_ms{0};
+  double anim_sample_find_bone_ms{0};
+  uint32_t anim_sample_find_bone_n{0};
   double anim_modifier_ms{0};
   double anim_rebuild_ms{0};
   double anim_rebuild_resize_ms{0};
