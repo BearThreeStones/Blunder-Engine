@@ -94,6 +94,8 @@ int main() {
                 !dockPanelOpensNativeOsWindow(DockPanelKind::viewport));
     expect_true("profiler skips native OS float",
                 !dockPanelOpensNativeOsWindow(DockPanelKind::profiler));
+    expect_true("slint preview stays in-host",
+                !dockPanelOpensNativeOsWindow(DockPanelKind::slint_preview));
     expect_true("console uses native OS float",
                 dockPanelOpensNativeOsWindow(DockPanelKind::console));
 

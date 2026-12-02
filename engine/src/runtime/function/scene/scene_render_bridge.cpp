@@ -200,6 +200,13 @@ PreparedMeshGpu prepareMeshGpu(
         if (joint_n > gpu_skin_trace.sync_patch_palette_joints_max) {
           gpu_skin_trace.sync_patch_palette_joints_max = joint_n;
         }
+        PhysicsFrameTrace& gpu_skin_trace = PhysicsFrameTrace::current();
+        ++gpu_skin_trace.sync_patch_gpu_skin_n;
+        const uint32_t joint_n =
+            static_cast<uint32_t>(prepared.gpu_bone_palette.size());
+        if (joint_n > gpu_skin_trace.sync_patch_palette_joints_max) {
+          gpu_skin_trace.sync_patch_palette_joints_max = joint_n;
+        }
       } else {
         ++PhysicsFrameTrace::current().sync_patch_cpu_skin_n;
         {
