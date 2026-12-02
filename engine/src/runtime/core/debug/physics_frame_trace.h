@@ -23,6 +23,13 @@ struct PhysicsFrameTrace {
   double record_pack_ms{0};
   double record_instance_ms{0};
   double record_upload_ms{0};
+  double record_cull_ms{0};
+  double record_shadow_ms{0};
+  double record_gbuffer_ms{0};
+  double record_lighting_ms{0};
+  double record_cmd_ms{0};
+  uint32_t record_gpu_driven_skip_n{0};
+  uint64_t record_gpu_driven_draw_gen{0};
   double pump_ms{0};
   double pump_tex_ms{0};
   double pump_mesh_ms{0};
@@ -68,6 +75,8 @@ struct BehaviourFrameTrace {
   double anim_ms{0};
   double anim_eval_ms{0};
   double anim_sample_ms{0};
+  double anim_sample_find_bone_ms{0};
+  uint32_t anim_sample_find_bone_n{0};
   double anim_modifier_ms{0};
   double anim_rebuild_ms{0};
   double anim_rebuild_resize_ms{0};

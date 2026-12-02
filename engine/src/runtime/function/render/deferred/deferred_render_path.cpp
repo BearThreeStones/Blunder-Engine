@@ -11,6 +11,7 @@
 #include <vulkan/vulkan.h>
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
@@ -2573,6 +2574,7 @@ void DeferredRenderPath::recordGBufferPass(
   }
 
   if (viewport_stream || stream == SecondaryStream::immediate) {
+    PhysicsFrameTimer shadow_timer(&PhysicsFrameTrace::record_shadow_ms);
     if (viewport_stream) {
       GpuPassScope gpu(frameGpuQueries(), command_buffer,
                        GpuTimestampZone::internal_shadow);
@@ -2592,6 +2594,7 @@ void DeferredRenderPath::recordGBufferPass(
   }
 
   {
+    PhysicsFrameTimer gbuffer_timer(&PhysicsFrameTrace::record_gbuffer_ms);
     VkClearValue clears[k_gbuffer_plane_count + 1]{};
     clears[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
     clears[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
@@ -2623,44 +2626,46 @@ void DeferredRenderPath::recordGBufferPass(
     SecondaryCommandBufferPool::execute(command_buffer, gbuffer_secondary);
     vkCmdEndRenderPass(command_buffer);
     m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-  }
 
-  const bool late = record_gpu && gpu_driven->latePassEnabled() &&
-                    m_gbuffer_load_render_pass != VK_NULL_HANDLE;
-  if (late) {
-    gpu_driven->recordBuildHiZ(command_buffer, frame_index,
-                               m_offscreen->getDepthImageView(slot_index),
-                               extent.width, extent.height,
-                               m_offscreen->getDepthImage(slot_index));
-    gpu_driven->resolveLateOcclusion(command_buffer, frame_index,
-                                     frame_state.projection * frame_state.view,
-                                     frame_state.camera_position);
-    VkRenderPassBeginInfo load_begin{};
-    load_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    load_begin.renderPass = m_gbuffer_load_render_pass;
-    load_begin.framebuffer = slot.gbuffer_framebuffer;
-    load_begin.renderArea.extent = extent;
-    vkCmdBeginRenderPass(command_buffer, &load_begin, VK_SUBPASS_CONTENTS_INLINE);
-    m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-    bindViewportScissor(command_buffer, extent.width, extent.height);
-    gpu_driven->recordGBufferIndirect(command_buffer, frame_index, frame_state,
-                                      true, m_fallback_texture);
-    vkCmdEndRenderPass(command_buffer);
-    m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-  }
+    const bool late = record_gpu && gpu_driven->latePassEnabled() &&
+                      m_gbuffer_load_render_pass != VK_NULL_HANDLE;
+    if (late) {
+      gpu_driven->recordBuildHiZ(command_buffer, frame_index,
+                                 m_offscreen->getDepthImageView(slot_index),
+                                 extent.width, extent.height,
+                                 m_offscreen->getDepthImage(slot_index));
+      gpu_driven->resolveLateOcclusion(command_buffer, frame_index,
+                                       frame_state.projection * frame_state.view,
+                                       frame_state.camera_position);
+      VkRenderPassBeginInfo load_begin{};
+      load_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+      load_begin.renderPass = m_gbuffer_load_render_pass;
+      load_begin.framebuffer = slot.gbuffer_framebuffer;
+      load_begin.renderArea.extent = extent;
+      vkCmdBeginRenderPass(command_buffer, &load_begin,
+                           VK_SUBPASS_CONTENTS_INLINE);
+      m_offscreen->setDepthLayout(
+          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+      bindViewportScissor(command_buffer, extent.width, extent.height);
+      gpu_driven->recordGBufferIndirect(command_buffer, frame_index, frame_state,
+                                        true, m_fallback_texture);
+      vkCmdEndRenderPass(command_buffer);
+      m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    }
 
-  if (m_mesh_shadows != nullptr && m_mesh_shadows->vsmEnabled()) {
-    m_mesh_shadows->recordPageMark(
-        command_buffer, m_offscreen->getDepthImageView(slot_index),
-        m_offscreen->getDepthImage(slot_index), extent.width, extent.height,
-        glm::inverse(frame_state.projection * frame_state.view), frame_index);
-  }
+    if (m_mesh_shadows != nullptr && m_mesh_shadows->vsmEnabled()) {
+      m_mesh_shadows->recordPageMark(
+          command_buffer, m_offscreen->getDepthImageView(slot_index),
+          m_offscreen->getDepthImage(slot_index), extent.width, extent.height,
+          glm::inverse(frame_state.projection * frame_state.view), frame_index);
+    }
 
-  if (record_gpu && (viewport_stream || late)) {
-    gpu_driven->recordBuildHiZ(command_buffer, frame_index,
-                               m_offscreen->getDepthImageView(slot_index),
-                               extent.width, extent.height,
-                               m_offscreen->getDepthImage(slot_index));
+    if (record_gpu && (viewport_stream || late)) {
+      gpu_driven->recordBuildHiZ(command_buffer, frame_index,
+                                 m_offscreen->getDepthImageView(slot_index),
+                                 extent.width, extent.height,
+                                 m_offscreen->getDepthImage(slot_index));
+    }
   }
 }
 
@@ -2670,6 +2675,7 @@ void DeferredRenderPath::recordLightingPass(
     const ForwardOpaqueDraw* transparent_draws,
     uint32_t transparent_draw_count, uint32_t frame_index,
     GpuDrivenRenderer* gpu_driven, SecondaryStream stream, bool draw_overlays) {
+  PhysicsFrameTimer lighting_timer(&PhysicsFrameTrace::record_lighting_ms);
   VkExtent2D extent{};
   uint32_t slot_index = 0;
   if (!prepareViewportRecord(frame_index, &extent, &slot_index)) {

@@ -214,6 +214,11 @@ bool parseLookatEnv(const char* env, Vec3& eye, Vec3& target) {
 }
 
 bool playUsesWorldAabbCamera() {
+  // Windowed player presents the scene Main Camera. LOOKAT / world AABB is
+  // the headless screenshot / frame-pack path only.
+  if (!g_runtime_global_context.isHeadless()) {
+    return false;
+  }
   Vec3 unused_eye;
   Vec3 unused_target;
   if (parseLookatEnv(std::getenv("BLUNDER_PLAY_LOOKAT"), unused_eye,
@@ -221,8 +226,7 @@ bool playUsesWorldAabbCamera() {
     return false;
   }
   return playFrameAabbRequested() ||
-         (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
-          g_runtime_global_context.isHeadless());
+         (g_runtime_global_context.hostMode() == EngineHostMode::Player);
 }
 
 bool editorOverlayAaEnabled() {
@@ -919,6 +923,7 @@ bool RenderSystem::addGpuDrivenDraw(
   draw.double_sided = double_sided;
   draw.entity_id = entity_id;
   m_gpu_driven_draws.push_back(eastl::move(draw));
+  bumpGpuDrivenDrawGeneration();
   return true;
 }
 
@@ -1102,7 +1107,10 @@ void RenderSystem::clearTransparentMeshDraws() {
   m_transparent_mesh_draws.clear();
 }
 
-void RenderSystem::clearGpuDrivenDraws() { m_gpu_driven_draws.clear(); }
+void RenderSystem::clearGpuDrivenDraws() {
+  m_gpu_driven_draws.clear();
+  bumpGpuDrivenDrawGeneration();
+}
 
 void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                                       GpuMesh* gpu_mesh,
@@ -1155,6 +1163,7 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
+    bumpGpuDrivenDrawGeneration();
     return;
   }
   add_scan();
@@ -1979,6 +1988,7 @@ bool RenderSystem::pumpTextureLoader() {
   if (!m_texture_loader->consumeResidencyChanged()) {
     return false;
   }
+  bumpGpuDrivenDrawGeneration();
   m_defer_viewport_for_texture_residency = true;
   m_mesh_draw_textures_dirty = true;
   // Bust packed identity so Editor scene_static rehashes bindless indices.
@@ -2097,6 +2107,7 @@ void RenderSystem::refreshMeshDrawTextures() {
     refresh_draw(draw);
   }
   if (changed) {
+    bumpGpuDrivenDrawGeneration();
     if (m_gpu_driven_renderer) {
       m_gpu_driven_renderer->invalidatePackedIdentity();
     }
@@ -2162,6 +2173,9 @@ void RenderSystem::recordViewportGraph(
     uint32_t frame_index, bool host_is_player) {
   if (!m_forward_path && !m_deferred_path) {
     return;
+  }
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->setDrawListGeneration(m_gpu_driven_draw_generation);
   }
 
   OffscreenRenderTarget* offscreen = vkOffscreenRt(this);
@@ -2366,21 +2380,24 @@ void RenderSystem::recordViewportGraph(
     }
   });
 
-  const FrameGraphCompileResult compiled = graph.compile();
-  if (!compiled.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
-              static_cast<int>(compiled.reason));
-  }
-  ViewportSceneAllocator allocator;
-  const FrameGraphAllocateResult allocated = graph.allocate(allocator);
-  if (!allocated.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
-              static_cast<int>(allocated.reason));
-  }
-  const FrameGraphPlanBarriersResult planned = graph.planBarriers();
-  if (!planned.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
-              static_cast<int>(planned.reason));
+  {
+    PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+    const FrameGraphCompileResult compiled = graph.compile();
+    if (!compiled.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
+                static_cast<int>(compiled.reason));
+    }
+    ViewportSceneAllocator allocator;
+    const FrameGraphAllocateResult allocated = graph.allocate(allocator);
+    if (!allocated.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
+                static_cast<int>(allocated.reason));
+    }
+    const FrameGraphPlanBarriersResult planned = graph.planBarriers();
+    if (!planned.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
+                static_cast<int>(planned.reason));
+    }
   }
   vulkan_backend::VulkanFrameGraphRecorder recorder;
   recorder.bind(&graph, command_buffer);
@@ -2472,7 +2489,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     Vec3 play_lookat_target;
     const bool has_play_lookat = parseLookatEnv(
         std::getenv("BLUNDER_PLAY_LOOKAT"), play_lookat_eye, play_lookat_target);
-    if (has_play_lookat && m_editor_camera != nullptr) {
+    if (has_play_lookat && g_runtime_global_context.isHeadless() &&
+        m_editor_camera != nullptr) {
       m_editor_camera->setViewportRect(
           0, 0, static_cast<float>(offscreen_extent.width),
           static_cast<float>(offscreen_extent.height),
@@ -2523,6 +2541,17 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       if (!cam.ok) {
         pollViewportPresent();
         return;
+      }
+      {
+        static EntityId s_logged_play_camera = k_invalid_entity_id;
+        if (s_logged_play_camera != cam.entity_id) {
+          s_logged_play_camera = cam.entity_id;
+          const Entity* entity = scene->getEntity(cam.entity_id);
+          const CameraComponent* cc = scene->getCamera(cam.entity_id);
+          LOG_INFO("[RenderSystem] play camera '{}' id={} is_main={}",
+                   entity ? entity->getName().c_str() : "?", cam.entity_id,
+                   (cc && cc->is_main) ? 1 : 0);
+        }
       }
       view = cam.view;
       projection = cam.projection;
@@ -2925,17 +2954,20 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   bool preview_recorded = false;
   {
     PhysicsFrameTimer record_timer(&PhysicsFrameTrace::record_ms);
-    vkResetCommandBuffer(command_buffer, 0);
+    {
+      PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+      vkResetCommandBuffer(command_buffer, 0);
 
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    vkBeginCommandBuffer(command_buffer, &begin_info);
-    if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
-      timing->beginGpuSlot(command_buffer, m_current_frame);
-    }
+      VkCommandBufferBeginInfo begin_info{};
+      begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+      vkBeginCommandBuffer(command_buffer, &begin_info);
+      if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
+        timing->beginGpuSlot(command_buffer, m_current_frame);
+      }
 
-    if (m_overlay_system) {
-      m_overlay_system->begin_sync(frame_state, m_current_frame);
+      if (m_overlay_system) {
+        m_overlay_system->begin_sync(frame_state, m_current_frame);
+      }
     }
 
     // Editor viewport shading + overlays + Copy Sink (ADR 0067 / 0068 / 0069).
@@ -2960,7 +2992,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       timing->collectTracy(command_buffer);
     }
 
-    vkEndCommandBuffer(command_buffer);
+    {
+      PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+      vkEndCommandBuffer(command_buffer);
+    }
   }
   phases.mark("recordMs");
 
