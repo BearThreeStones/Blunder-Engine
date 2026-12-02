@@ -99,8 +99,9 @@ struct FrameTimingLayout {
 };
 
 struct HudStartSlots {
+  // Continue, New Game, Settings, Credits, Quit.
   static constexpr int button0 = 0;
-  static constexpr int count = 7;
+  static constexpr int count = 5;
 };
 
 struct HudPauseSlots {

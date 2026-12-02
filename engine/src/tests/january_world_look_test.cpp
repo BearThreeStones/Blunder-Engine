@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -68,14 +69,15 @@ void idle_flow(float) {}
 void expect_original_screens() {
   using namespace Blunder;
   const std::vector<std::string> title_names = shellTitleLabels();
-  expect_true("seven title controls", title_names.size() == 7);
+  expect_true("five title controls", title_names.size() == 5);
   expect_true("continue is the original name", title_names[0] == "Continue");
   expect_true("new game is the original name", title_names[1] == "New Game");
   expect_true("settings is the original name", title_names[2] == "Settings");
   expect_true("credits is the original name", title_names[3] == "Credits");
   expect_true("quit is the original name", title_names[4] == "Quit");
-  expect_true("support is the original name", title_names[5] == "Support");
-  expect_true("version is the original name", title_names[6] == "v1.0.2");
+  expect_true("title has no support row or version label",
+              std::find(title_names.begin(), title_names.end(), "Support") == title_names.end() &&
+                  std::find(title_names.begin(), title_names.end(), "v1.0.2") == title_names.end());
   expect_true("dog walk font file",
               std::string(shellDogWalkFontFileName()) == "chocotini-regular.otf");
   expect_true("dog walk font family",
@@ -99,7 +101,12 @@ void expect_original_screens() {
   expect_true("continue disabled without a save", !title.controls.empty() && !title.controls[0].enabled);
   expect_true("focus starts on new game", title.focus_name == "New Game");
   expect_true("title labels fit 960x640", fits_window(title));
-  expect_true("wordmark is on the title", title.wordmark_visible && !title.wordmark_rising);
+  expect_true("flat wordmark is hidden on the title",
+              !title.wordmark_visible && !title.wordmark_rising);
+  expect_true("title column is on the left",
+              !title.controls.empty() && title.controls[0].x < 960.0f * 0.1f &&
+                  title.controls[0].y > 640.0f * 0.4f);
+  expect_true("no title control is named support", !has_name(title, "Support"));
   expect_true("no opening subtitle on the title", !title.subtitle_visible);
   expect_true("no bubble on the title", title.bubble == ShellBubble::none);
   expect_true("menu cursor is visible", title.cursor_visible && !title.cursor_walk && !title.system_cursor_hidden);

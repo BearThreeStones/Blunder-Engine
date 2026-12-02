@@ -537,14 +537,34 @@ std::vector<YogaFrame> centeredColumn(float window_w, float window_h, float gap,
 }  // namespace
 
 std::vector<YogaFrame> layoutHudStart(float window_w, float window_h) {
-  return centeredColumn(window_w, window_h, 10.0f,
-                        {{240.0f, 36.0f},
-                         {240.0f, 36.0f},
-                         {240.0f, 36.0f},
-                         {240.0f, 36.0f},
-                         {240.0f, 36.0f},
-                         {240.0f, 36.0f},
-                         {240.0f, 28.0f}});
+  // main_menu.tscn: VBox at ~1.1% from the left, top at ~53% of the height.
+  // Plain left-aligned text rows, no centered column.
+  const float width = std::max(window_w, 1.0f);
+  const float height = std::max(window_h, 1.0f);
+  const float item_h = std::clamp(height * 0.068f, 36.0f, 72.0f);
+  const float item_w = std::max(240.0f, width * 0.2f);
+  const float gap = std::max(6.0f, height * 0.012f);
+  constexpr int kItems = HudStartSlots::count;
+  const float total = item_h * static_cast<float>(kItems) + gap * static_cast<float>(kItems - 1);
+  const float margin = 8.0f;
+  const float top = std::max(0.0f, std::min(height * 0.533f, height - total - margin));
+
+  std::vector<YogaSpec> specs(static_cast<std::size_t>(kItems) + 1);
+  specs[0] = node(-1, YogaDirection::column);
+  box(specs[0], width, height);
+  specs[0].justify = YogaJustify::start;
+  specs[0].align = YogaItemAlign::start;
+  specs[0].gap = gap;
+  specs[0].padding_left = width * 0.011f;
+  specs[0].padding_top = top;
+  for (int i = 0; i < kItems; ++i) {
+    YogaSpec& item = specs[static_cast<std::size_t>(i) + 1];
+    item = node(0, YogaDirection::row);
+    box(item, item_w, item_h);
+    item.min_width = item_w;
+    item.min_height = item_h;
+  }
+  return childrenOf(layoutYoga(specs), 1, kItems);
 }
 
 std::vector<YogaFrame> layoutHudPause(float window_w, float window_h) {

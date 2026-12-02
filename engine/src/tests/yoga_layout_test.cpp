@@ -66,7 +66,9 @@ int main() {
     const std::vector<YogaFrame> sounds = layoutHudSettingsTab(800.0f, 800.0f, 2);
     expect_true("hud buttons are not crushed in a small window",
                 hud.size() == static_cast<std::size_t>(HudStartSlots::count) &&
+                    HudStartSlots::count == 5 &&
                     hud[1].width >= 240.0f - 0.1f && hud[1].height >= 36.0f - 0.1f &&
+                    hud[0].x < 200.0f * 0.1f && hud[1].y > hud[0].y &&
                     pause.size() == static_cast<std::size_t>(HudPauseSlots::count) &&
                     pause[HudPauseSlots::button0].width >= 240.0f - 0.1f &&
                     sounds.size() == static_cast<std::size_t>(HudSettingsSlots::count) &&

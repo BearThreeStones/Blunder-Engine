@@ -13,8 +13,6 @@ const char* kNewGame = "New Game";
 const char* kSettings = "Settings";
 const char* kCredits = "Credits";
 const char* kQuit = "Quit";
-const char* kSupport = "Support";
-const char* kVersion = "v1.0.2";
 const char* kBackToTitle = "Main Menu";
 const char* kPaused = "Paused.";
 const char* kSaveGame = "Save Game";
@@ -99,6 +97,8 @@ const char* shellDogWalkFontFamily() {
 
 std::string shellDogWalkFontPath() {
   const std::filesystem::path candidates[] = {
+      std::filesystem::path("D:/Dev/dogwalk-repo/pro/game/source/user_interface") /
+          shellDogWalkFontFileName(),
       std::filesystem::path("E:/Godot Projects/dogwalk-repo/pro/game/source/user_interface") /
           shellDogWalkFontFileName(),
       std::filesystem::path("E:/Godot Projects/dogwalk-repo/pro/dogwalk-(4.4)/source/user_interface") /
@@ -145,7 +145,7 @@ bool shellLabelFits(const ShellControl& control) {
 }
 
 std::vector<std::string> shellTitleLabels() {
-  return {kContinue, kNewGame, kSettings, kCredits, kQuit, kSupport, kVersion};
+  return {kContinue, kNewGame, kSettings, kCredits, kQuit};
 }
 
 std::vector<std::string> shellPauseLabels(bool can_save) {
@@ -232,7 +232,9 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
   view.cover_visible =
       state.screen == ShellChromeScreen::cover && state.cover_age < kShellCoverSeconds;
   view.continue_mask = state.continue_mask;
-  view.wordmark_visible = state.wordmark_visible && !view.cover_visible;
+  // The 3D PR-logo is the title, so the flat wordmark is hidden on it.
+  view.wordmark_visible = state.wordmark_visible && !view.cover_visible &&
+                          state.screen != ShellChromeScreen::title;
   view.wordmark_rising = view.wordmark_visible && state.wordmark_rising;
   const bool playing =
       state.screen == ShellChromeScreen::gameplay && !state.continue_mask;
