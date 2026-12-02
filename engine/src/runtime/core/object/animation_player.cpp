@@ -96,33 +96,35 @@ void AnimationPlayer::injectClipData(const eastl::string& guid,
   if (guid.empty()) {
     return;
   }
-  m_injected_clips[guid] = eastl::move(clip);
+  m_injected_clips[guid] =
+      eastl::make_unique<AnimationClipData>(eastl::move(clip));
 }
 
-bool AnimationPlayer::resolveClip(const eastl::string& guid,
-                                  AnimationClipData& out_clip) {
+const AnimationClipData* AnimationPlayer::resolveClip(
+    const eastl::string& guid) {
   const auto injected = m_injected_clips.find(guid);
-  if (injected != m_injected_clips.end()) {
-    out_clip = injected->second;
-    return true;
+  if (injected != m_injected_clips.end() && injected->second) {
+    return injected->second.get();
   }
-  if (m_resolver != nullptr) {
-    if (!m_resolver(m_resolver_userdata, guid, out_clip)) {
-      return false;
-    }
-    m_injected_clips[guid] = out_clip;
-    return true;
+  if (m_resolver == nullptr) {
+    return nullptr;
   }
-  return false;
+  AnimationClipData loaded;
+  if (!m_resolver(m_resolver_userdata, guid, loaded)) {
+    return nullptr;
+  }
+  eastl::unique_ptr<AnimationClipData>& stored = m_injected_clips[guid];
+  stored = eastl::make_unique<AnimationClipData>(eastl::move(loaded));
+  return stored.get();
 }
 
-bool AnimationPlayer::resolveClipForName(const eastl::string& name,
-                                         AnimationClipData& out_clip) {
+const AnimationClipData* AnimationPlayer::resolveClipForName(
+    const eastl::string& name) {
   eastl::string guid;
   if (!getClipGuid(name, guid)) {
-    return false;
+    return nullptr;
   }
-  return resolveClip(guid, out_clip);
+  return resolveClip(guid);
 }
 
 void AnimationPlayer::beginClip(const eastl::string& name,
@@ -141,18 +143,17 @@ void AnimationPlayer::resetMethodDispatchClock(float clock) {
   m_method_prev_clock = clock;
 }
 
-bool AnimationPlayer::resolveDominantClip(AnimationClipData& out_clip) const {
+const AnimationClipData* AnimationPlayer::resolveDominantClip() const {
   if (m_tree_blocks_sampling) {
-    return false;
+    return nullptr;
   }
   if (hasActiveSlot()) {
-    return resolveSlotClip(getDominantSlotIndex(), out_clip);
+    return resolveSlotClip(getDominantSlotIndex());
   }
   if (m_has_current_clip) {
-    out_clip = m_current_clip;
-    return true;
+    return &m_current_clip;
   }
-  return false;
+  return nullptr;
 }
 
 void AnimationPlayer::dispatchDominantMethodKeysCrossed(float prev_time,
@@ -161,11 +162,11 @@ void AnimationPlayer::dispatchDominantMethodKeysCrossed(float prev_time,
   if (!isValid(m_owner_object_id)) {
     return;
   }
-  AnimationClipData clip;
-  if (!resolveDominantClip(clip)) {
+  const AnimationClipData* clip = resolveDominantClip();
+  if (clip == nullptr) {
     return;
   }
-  dispatchAnimationMethodKeysCrossed(m_owner_object_id, clip, prev_time,
+  dispatchAnimationMethodKeysCrossed(m_owner_object_id, *clip, prev_time,
                                      new_time, m_loop);
 }
 
@@ -251,32 +252,30 @@ void AnimationPlayer::sampleOntoSkeleton(Skeleton& skeleton) {
   if (m_tree_blocks_sampling) {
     return;
   }
-  AnimationClipData clip0;
-  AnimationClipData clip1;
-  const bool has_slot0 = resolveSlotClip(0, clip0);
-  const bool has_slot1 = resolveSlotClip(1, clip1);
+  const AnimationClipData* clip0 = resolveSlotClip(0);
+  const AnimationClipData* clip1 = resolveSlotClip(1);
 
-  if (has_slot0 && has_slot1) {
+  if (clip0 != nullptr && clip1 != nullptr) {
     {
       BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
-      blendClipsOntoSkeleton(skeleton, clip0, m_slot_positions[0], clip1,
+      blendClipsOntoSkeleton(skeleton, *clip0, m_slot_positions[0], *clip1,
                              m_slot_positions[1], m_blend_weight);
     }
     applyModifiersThenNotifyPoseApplied(skeleton);
     return;
   }
-  if (has_slot0) {
+  if (clip0 != nullptr) {
     {
       BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
-      sampleClipOntoSkeleton(skeleton, clip0, m_slot_positions[0]);
+      sampleClipOntoSkeleton(skeleton, *clip0, m_slot_positions[0]);
     }
     applyModifiersThenNotifyPoseApplied(skeleton);
     return;
   }
-  if (has_slot1) {
+  if (clip1 != nullptr) {
     {
       BehaviourFrameTimer sample_timer(&BehaviourFrameTrace::anim_sample_ms);
-      sampleClipOntoSkeleton(skeleton, clip1, m_slot_positions[1]);
+      sampleClipOntoSkeleton(skeleton, *clip1, m_slot_positions[1]);
     }
     applyModifiersThenNotifyPoseApplied(skeleton);
     return;
@@ -307,23 +306,23 @@ bool AnimationPlayer::play(const eastl::string& name) {
     return false;
   }
 
-  AnimationClipData clip;
-  if (!resolveClip(guid, clip)) {
+  const AnimationClipData* clip = resolveClip(guid);
+  if (clip == nullptr) {
     return false;
   }
 
   clearCrossfade();
-  beginClip(name, clip);
+  beginClip(name, *clip);
   return true;
 }
 
 bool AnimationPlayer::snapPlay(const eastl::string& name) {
-  AnimationClipData clip;
-  if (!resolveClipForName(name, clip)) {
+  const AnimationClipData* clip = resolveClipForName(name);
+  if (clip == nullptr) {
     return false;
   }
 
-  snapPlayWithClip(name, clip);
+  snapPlayWithClip(name, *clip);
   return true;
 }
 
@@ -347,20 +346,20 @@ void AnimationPlayer::stop() {
   resetMethodDispatchClock(0.0f);
 }
 
-bool AnimationPlayer::resolveSlotClip(int slot_index,
-                                      AnimationClipData& out_clip) const {
+const AnimationClipData* AnimationPlayer::resolveSlotClip(
+    int slot_index) const {
   if (slot_index < 0 || slot_index >= k_slot_count) {
-    return false;
+    return nullptr;
   }
   const eastl::string& name = m_slot_clip_names[slot_index];
   if (name.empty()) {
-    return false;
+    return nullptr;
   }
   eastl::string guid;
   if (!getClipGuid(name, guid)) {
-    return false;
+    return nullptr;
   }
-  return const_cast<AnimationPlayer*>(this)->resolveClip(guid, out_clip);
+  return const_cast<AnimationPlayer*>(this)->resolveClip(guid);
 }
 
 bool AnimationPlayer::hasActiveSlot() const {
@@ -373,26 +372,26 @@ bool AnimationPlayer::hasActiveSlot() const {
 }
 
 void AnimationPlayer::advanceSlot(int slot_index, float delta_seconds) {
-  AnimationClipData clip;
-  if (!resolveSlotClip(slot_index, clip) || clip.duration <= 0.0f) {
+  const AnimationClipData* clip = resolveSlotClip(slot_index);
+  if (clip == nullptr || clip->duration <= 0.0f) {
     return;
   }
 
   float& position = m_slot_positions[slot_index];
   position += delta_seconds;
-  if (position < clip.duration) {
+  if (position < clip->duration) {
     return;
   }
 
   if (m_loop) {
-    position = std::fmod(position, clip.duration);
+    position = std::fmod(position, clip->duration);
     if (position < 0.0f) {
-      position += clip.duration;
+      position += clip->duration;
     }
     return;
   }
 
-  position = clip.duration;
+  position = clip->duration;
 }
 
 bool AnimationPlayer::setSlot(int slot_index, const eastl::string& name) {
@@ -460,8 +459,8 @@ bool AnimationPlayer::beginCrossfade(const eastl::string& name,
     return false;
   }
 
-  AnimationClipData clip;
-  if (!resolveClip(guid, clip)) {
+  const AnimationClipData* clip = resolveClip(guid);
+  if (clip == nullptr) {
     return false;
   }
 
@@ -484,9 +483,9 @@ bool AnimationPlayer::beginCrossfade(const eastl::string& name,
   }
 
   m_current_clip_name = name;
-  m_current_clip = clip;
+  m_current_clip = *clip;
   m_has_current_clip = true;
-  m_clip_length = clip.duration;
+  m_clip_length = clip->duration;
   m_playing = true;
 
   m_crossfade_active = true;

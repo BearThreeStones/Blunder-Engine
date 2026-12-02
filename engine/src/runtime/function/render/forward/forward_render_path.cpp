@@ -289,18 +289,18 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
       m_skinned_bone_palette_buffers[i] = eastl::make_unique<VulkanBuffer>();
       m_skinned_bone_palette_buffers[i]->create(
           m_vk_allocator, sizeof(GpuSkinPaletteData),
-          VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
     }
 
     VkDescriptorPoolSize skinned_pool_sizes[4]{};
     skinned_pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    skinned_pool_sizes[0].descriptorCount = total_opaque_sets * 2u;
+    skinned_pool_sizes[0].descriptorCount = total_opaque_sets;
     skinned_pool_sizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     skinned_pool_sizes[1].descriptorCount = total_opaque_sets * 4u;
     skinned_pool_sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
     skinned_pool_sizes[2].descriptorCount = total_opaque_sets;
     skinned_pool_sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    skinned_pool_sizes[3].descriptorCount = total_opaque_sets;
+    skinned_pool_sizes[3].descriptorCount = total_opaque_sets * 2u;
 
     VkDescriptorPoolCreateInfo skinned_pool_info{};
     skinned_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -362,7 +362,7 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
       writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       writes[1].dstSet = skinned_sets[i];
       writes[1].dstBinding = 3;
-      writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
       writes[1].descriptorCount = 1;
       writes[1].pBufferInfo = &bone_buffer_info;
       vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
@@ -383,16 +383,18 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
       m_skinned_shadow_bone_palette_buffers[i] = eastl::make_unique<VulkanBuffer>();
       m_skinned_shadow_bone_palette_buffers[i]->create(
           m_vk_allocator, sizeof(GpuSkinPaletteData),
-          VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
     }
 
-    VkDescriptorPoolSize skinned_shadow_pool_sizes[1]{};
+    VkDescriptorPoolSize skinned_shadow_pool_sizes[2]{};
     skinned_shadow_pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    skinned_shadow_pool_sizes[0].descriptorCount = total_opaque_sets * 2u;
+    skinned_shadow_pool_sizes[0].descriptorCount = total_opaque_sets;
+    skinned_shadow_pool_sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    skinned_shadow_pool_sizes[1].descriptorCount = total_opaque_sets;
 
     VkDescriptorPoolCreateInfo skinned_shadow_pool_info{};
     skinned_shadow_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    skinned_shadow_pool_info.poolSizeCount = 1;
+    skinned_shadow_pool_info.poolSizeCount = 2;
     skinned_shadow_pool_info.pPoolSizes = skinned_shadow_pool_sizes;
     skinned_shadow_pool_info.maxSets = total_opaque_sets;
     VkDescriptorPool skinned_shadow_pool = VK_NULL_HANDLE;
@@ -451,7 +453,7 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
       writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       writes[1].dstSet = skinned_shadow_sets[i];
       writes[1].dstBinding = 1;
-      writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
       writes[1].descriptorCount = 1;
       writes[1].pBufferInfo = &bone_buffer_info;
       vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);

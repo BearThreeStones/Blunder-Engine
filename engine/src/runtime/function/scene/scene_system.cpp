@@ -47,19 +47,19 @@ void coverMeshRendererAncestors(const SceneInstance& instance,
 }  // namespace
 
 bool SceneSystem::needsMeshAttach(const SceneInstance& instance,
-                                  const Scene& scene) const {
+                                  const Scene& /*scene*/) const {
   eastl::unordered_set<EntityId> covered;
   coverMeshRendererAncestors(instance, covered);
-  for (const SceneEntityDefinition& definition : scene.getEntities()) {
-    if (definition.mesh_virtual_path.empty()) {
-      continue;
+  bool needed = false;
+  instance.forEachEntity([&](EntityId id, const Entity& entity) {
+    if (needed || entity.isTombstoned() || entity.getMeshVirtualPath().empty()) {
+      return;
     }
-    const EntityId entity_id = instance.findEntityByName(definition.name);
-    if (!isValid(entity_id) || covered.find(entity_id) == covered.end()) {
-      return true;
+    if (covered.find(id) == covered.end()) {
+      needed = true;
     }
-  }
-  return false;
+  });
+  return needed;
 }
 
 bool SceneSystem::needsMeshAttach(const SceneInstance& instance) const {

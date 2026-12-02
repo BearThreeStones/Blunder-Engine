@@ -425,6 +425,9 @@ bool AnimationTree::setAdd2ClipName(const eastl::string& name) {
 }
 
 void AnimationTree::setAdd2Weight(float weight) {
+  if (m_add2_weight == weight) {
+    return;
+  }
   m_add2_weight = weight;
   if (m_active) {
     refreshBoundSkeleton();
@@ -527,7 +530,15 @@ void AnimationTree::clearBlendSpacePoints(const eastl::string& node_name) {
 
 void AnimationTree::setBlendSpaceScalar(const eastl::string& node_name,
                                         float scalar) {
-  m_blend_space_scalars[node_name] = scalar;
+  const auto it = m_blend_space_scalars.find(node_name);
+  if (it != m_blend_space_scalars.end()) {
+    if (it->second == scalar) {
+      return;
+    }
+    it->second = scalar;
+  } else {
+    m_blend_space_scalars[node_name] = scalar;
+  }
   if (m_active) {
     refreshBoundSkeleton();
   }
@@ -586,7 +597,15 @@ void AnimationTree::clearBlendSpace2DPoints(const eastl::string& node_name) {
 
 void AnimationTree::setBlendSpace2DParam(const eastl::string& node_name, float x,
                                          float y) {
-  m_blend_space_2d_params[node_name] = {x, y};
+  const auto it = m_blend_space_2d_params.find(node_name);
+  if (it != m_blend_space_2d_params.end()) {
+    if (it->second.x == x && it->second.y == y) {
+      return;
+    }
+    it->second = {x, y};
+  } else {
+    m_blend_space_2d_params[node_name] = {x, y};
+  }
   if (m_active) {
     refreshBoundSkeleton();
   }
@@ -645,7 +664,11 @@ void AnimationTree::setBlend2Amount(const eastl::string& node_name,
   if (it == m_blend2_nodes.end()) {
     return;
   }
-  it->second.amount = clampUnit(amount);
+  const float clamped = clampUnit(amount);
+  if (it->second.amount == clamped) {
+    return;
+  }
+  it->second.amount = clamped;
   if (m_active) {
     refreshBoundSkeleton();
   }
@@ -1692,9 +1715,9 @@ void AnimationTree::advance(float delta_seconds) {
     was_oneshot = m_oneshot_active;
     if (was_oneshot) {
       ended_oneshot_clip_name = m_oneshot_clip_name;
-      AnimationClipData oneshot_clip;
-      if (resolveClipForName(ended_oneshot_clip_name, oneshot_clip)) {
-        ended_oneshot_duration = oneshot_clip.duration;
+      if (const AnimationClipData* oneshot_clip =
+              resolveClipForName(ended_oneshot_clip_name)) {
+        ended_oneshot_duration = oneshot_clip->duration;
       }
     }
 
@@ -1714,13 +1737,8 @@ void AnimationTree::advance(float delta_seconds) {
 
     if (m_oneshot_active) {
       m_oneshot_time += scaled_delta;
-      AnimationClipData clip;
-      if (resolveClipForName(m_oneshot_clip_name, clip) &&
-          m_oneshot_time >= clip.duration) {
-        m_oneshot_active = false;
-        m_oneshot_clip_name.clear();
-        m_oneshot_time = 0.0f;
-      } else if (!resolveClipForName(m_oneshot_clip_name, clip)) {
+      const AnimationClipData* clip = resolveClipForName(m_oneshot_clip_name);
+      if (clip == nullptr || m_oneshot_time >= clip->duration) {
         m_oneshot_active = false;
         m_oneshot_clip_name.clear();
         m_oneshot_time = 0.0f;
@@ -1739,12 +1757,12 @@ void AnimationTree::advance(float delta_seconds) {
              ended_oneshot_duration > 0.0f &&
              m_animation_player != nullptr &&
              isValid(m_animation_player->getOwnerObjectId())) {
-    AnimationClipData oneshot_clip;
-    if (resolveClipForName(ended_oneshot_clip_name, oneshot_clip)) {
+    if (const AnimationClipData* oneshot_clip =
+            resolveClipForName(ended_oneshot_clip_name)) {
       const bool looping =
           m_animation_player != nullptr && m_animation_player->isLooping();
       dispatchAnimationMethodKeysCrossed(m_animation_player->getOwnerObjectId(),
-                                         oneshot_clip, prev_clock,
+                                         *oneshot_clip, prev_clock,
                                          ended_oneshot_duration, looping);
     }
     resetMethodDispatchClock(new_clock);
@@ -1775,31 +1793,31 @@ void AnimationTree::dispatchDominantMethodKeysCrossed(float prev_time,
     return;
   }
 
-  AnimationClipData clip;
-  if (!resolveDominantBaseClip(clip)) {
+  const AnimationClipData* clip = resolveDominantBaseClip();
+  if (clip == nullptr) {
     return;
   }
 
   const bool looping =
       m_animation_player != nullptr && m_animation_player->isLooping();
-  dispatchAnimationMethodKeysCrossed(owner_id, clip, prev_time, new_time,
+  dispatchAnimationMethodKeysCrossed(owner_id, *clip, prev_time, new_time,
                                      looping);
 }
 
-bool AnimationTree::resolveDominantBaseClip(AnimationClipData& out_clip) const {
+const AnimationClipData* AnimationTree::resolveDominantBaseClip() const {
   if (m_oneshot_active && !m_oneshot_clip_name.empty()) {
-    return resolveClipForName(m_oneshot_clip_name, out_clip);
+    return resolveClipForName(m_oneshot_clip_name);
   }
 
   if (m_clip_play_active && !m_clip_play_clip_name.empty()) {
-    return resolveClipForName(m_clip_play_clip_name, out_clip);
+    return resolveClipForName(m_clip_play_clip_name);
   }
 
   if (!m_base_blend_space_2d_node.empty()) {
     const BlendSpace2DParam param =
         getBlendSpace2DParam(m_base_blend_space_2d_node);
     return resolveDominantBlendSpace2DClip(m_base_blend_space_2d_node, param.x,
-                                           param.y, out_clip);
+                                           param.y);
   }
 
   if (!m_base_blend_space_node.empty()) {
@@ -1814,34 +1832,34 @@ bool AnimationTree::resolveDominantBaseClip(AnimationClipData& out_clip) const {
             neighbors.blend_weight > 0.5f) {
           dominant = neighbors.right;
         }
-        return resolveClipForName(dominant->clip_name, out_clip);
+        return resolveClipForName(dominant->clip_name);
       }
     }
   }
 
   if (!m_base_blend2_node.empty()) {
-    return resolveDominantBlend2Clip(m_base_blend2_node, out_clip);
+    return resolveDominantBlend2Clip(m_base_blend2_node);
   }
 
   if (!m_sample_clip_name.empty()) {
-    return resolveClipForName(m_sample_clip_name, out_clip);
+    return resolveClipForName(m_sample_clip_name);
   }
 
-  return false;
+  return nullptr;
 }
 
-bool AnimationTree::resolveDominantBlend2Clip(const eastl::string& node_name,
-                                              AnimationClipData& out_clip) const {
+const AnimationClipData* AnimationTree::resolveDominantBlend2Clip(
+    const eastl::string& node_name) const {
   const auto it = m_blend2_nodes.find(node_name);
   if (it == m_blend2_nodes.end()) {
-    return false;
+    return nullptr;
   }
   const eastl::string& clip_name =
       it->second.amount > 0.5f ? it->second.clip_b : it->second.clip_a;
   if (clip_name.empty()) {
-    return false;
+    return nullptr;
   }
-  return resolveClipForName(clip_name, out_clip);
+  return resolveClipForName(clip_name);
 }
 
 bool AnimationTree::sampleBlend2OntoSkeleton(Skeleton& skeleton,
@@ -1850,35 +1868,33 @@ bool AnimationTree::sampleBlend2OntoSkeleton(Skeleton& skeleton,
   if (it == m_blend2_nodes.end()) {
     return false;
   }
-  AnimationClipData clip_a;
-  AnimationClipData clip_b;
-  if (!resolveClipForName(it->second.clip_a, clip_a) ||
-      !resolveClipForName(it->second.clip_b, clip_b)) {
+  const AnimationClipData* clip_a = resolveClipForName(it->second.clip_a);
+  const AnimationClipData* clip_b = resolveClipForName(it->second.clip_b);
+  if (clip_a == nullptr || clip_b == nullptr) {
     return false;
   }
   AnimationBoneFilter filter;
   filter.enabled = it->second.bone_filter_enabled;
   filter.bones = &it->second.bone_filter;
-  blendClipsOntoSkeleton(skeleton, clip_a, m_sample_time, clip_b, m_sample_time,
-                         it->second.amount,
+  blendClipsOntoSkeleton(skeleton, *clip_a, m_sample_time, *clip_b,
+                         m_sample_time, it->second.amount,
                          it->second.bone_filter_enabled ? &filter : nullptr);
   return true;
 }
 
-bool AnimationTree::resolveDominantBlendSpace2DClip(
-    const eastl::string& node_name, float x, float y,
-    AnimationClipData& out_clip) const {
+const AnimationClipData* AnimationTree::resolveDominantBlendSpace2DClip(
+    const eastl::string& node_name, float x, float y) const {
   const auto space_it = m_blend_spaces_2d.find(node_name);
   if (space_it == m_blend_spaces_2d.end() || space_it->second.empty()) {
-    return false;
+    return nullptr;
   }
   const BlendSpace2DBlend blend = resolveBlendSpace2D(space_it->second, x, y);
   if (blend.point_count <= 0) {
-    return false;
+    return nullptr;
   }
   const int dominant = dominantBlendSpace2DIndex(blend);
   return resolveClipForName(
-      space_it->second[static_cast<size_t>(dominant)].clip_name, out_clip);
+      space_it->second[static_cast<size_t>(dominant)].clip_name);
 }
 
 bool AnimationTree::sampleBlendSpace1DOntoSkeleton(
@@ -1894,22 +1910,24 @@ bool AnimationTree::sampleBlendSpace1DOntoSkeleton(
     return false;
   }
 
-  AnimationClipData left_clip;
-  if (!resolveClipForName(neighbors.left->clip_name, left_clip)) {
+  const AnimationClipData* left_clip =
+      resolveClipForName(neighbors.left->clip_name);
+  if (left_clip == nullptr) {
     return false;
   }
 
   if (neighbors.left == neighbors.right) {
-    sampleClipOntoSkeleton(skeleton, left_clip, m_sample_time);
+    sampleClipOntoSkeleton(skeleton, *left_clip, m_sample_time);
     return true;
   }
 
-  AnimationClipData right_clip;
-  if (!resolveClipForName(neighbors.right->clip_name, right_clip)) {
+  const AnimationClipData* right_clip =
+      resolveClipForName(neighbors.right->clip_name);
+  if (right_clip == nullptr) {
     return false;
   }
 
-  blendClipsOntoSkeleton(skeleton, left_clip, m_sample_time, right_clip,
+  blendClipsOntoSkeleton(skeleton, *left_clip, m_sample_time, *right_clip,
                          m_sample_time, neighbors.blend_weight);
   return true;
 }
@@ -1926,54 +1944,54 @@ bool AnimationTree::sampleBlendSpace2DOntoSkeleton(
     return false;
   }
 
-  AnimationClipData clip0;
-  if (!resolveClipForName(
-          space_it->second[static_cast<size_t>(blend.i0)].clip_name, clip0)) {
+  const AnimationClipData* clip0 = resolveClipForName(
+      space_it->second[static_cast<size_t>(blend.i0)].clip_name);
+  if (clip0 == nullptr) {
     return false;
   }
 
   if (blend.point_count == 1) {
-    sampleClipOntoSkeleton(skeleton, clip0, m_sample_time);
+    sampleClipOntoSkeleton(skeleton, *clip0, m_sample_time);
     return true;
   }
 
-  AnimationClipData clip1;
-  if (!resolveClipForName(
-          space_it->second[static_cast<size_t>(blend.i1)].clip_name, clip1)) {
+  const AnimationClipData* clip1 = resolveClipForName(
+      space_it->second[static_cast<size_t>(blend.i1)].clip_name);
+  if (clip1 == nullptr) {
     return false;
   }
 
   if (blend.point_count == 2) {
-    blendClipsOntoSkeleton(skeleton, clip0, m_sample_time, clip1, m_sample_time,
-                           blend.w1);
+    blendClipsOntoSkeleton(skeleton, *clip0, m_sample_time, *clip1,
+                           m_sample_time, blend.w1);
     return true;
   }
 
-  AnimationClipData clip2;
-  if (!resolveClipForName(
-          space_it->second[static_cast<size_t>(blend.i2)].clip_name, clip2)) {
+  const AnimationClipData* clip2 = resolveClipForName(
+      space_it->second[static_cast<size_t>(blend.i2)].clip_name);
+  if (clip2 == nullptr) {
     return false;
   }
 
-  blendThreeClipsOntoSkeleton(skeleton, clip0, m_sample_time, blend.w0, clip1,
-                              m_sample_time, blend.w1, clip2, m_sample_time,
+  blendThreeClipsOntoSkeleton(skeleton, *clip0, m_sample_time, blend.w0, *clip1,
+                              m_sample_time, blend.w1, *clip2, m_sample_time,
                               blend.w2);
   return true;
 }
 
 void AnimationTree::sampleBaseOntoSkeleton(Skeleton& skeleton) {
   if (m_oneshot_active && !m_oneshot_clip_name.empty()) {
-    AnimationClipData clip;
-    if (resolveClipForName(m_oneshot_clip_name, clip)) {
-      sampleClipOntoSkeleton(skeleton, clip, m_oneshot_time);
+    if (const AnimationClipData* clip =
+            resolveClipForName(m_oneshot_clip_name)) {
+      sampleClipOntoSkeleton(skeleton, *clip, m_oneshot_time);
       return;
     }
   }
 
   if (m_clip_play_active && !m_clip_play_clip_name.empty()) {
-    AnimationClipData clip;
-    if (resolveClipForName(m_clip_play_clip_name, clip)) {
-      sampleClipOntoSkeleton(skeleton, clip, m_clip_play_time);
+    if (const AnimationClipData* clip =
+            resolveClipForName(m_clip_play_clip_name)) {
+      sampleClipOntoSkeleton(skeleton, *clip, m_clip_play_time);
       return;
     }
   }
@@ -2004,11 +2022,11 @@ void AnimationTree::sampleBaseOntoSkeleton(Skeleton& skeleton) {
   if (m_sample_clip_name.empty()) {
     return;
   }
-  AnimationClipData clip;
-  if (!resolveClipForName(m_sample_clip_name, clip)) {
+  const AnimationClipData* clip = resolveClipForName(m_sample_clip_name);
+  if (clip == nullptr) {
     return;
   }
-  sampleClipOntoSkeleton(skeleton, clip, m_sample_time);
+  sampleClipOntoSkeleton(skeleton, *clip, m_sample_time);
 }
 
 void AnimationTree::samplePoseOntoSkeleton(Skeleton& skeleton) {
@@ -2025,13 +2043,13 @@ void AnimationTree::samplePoseOntoSkeleton(Skeleton& skeleton) {
   sampleBaseOntoSkeleton(skeleton);
 
   if (m_add2_weight > 0.0f && !m_add2_clip_name.empty()) {
-    AnimationClipData add2_clip;
-    if (resolveClipForName(m_add2_clip_name, add2_clip)) {
+    if (const AnimationClipData* add2_clip =
+            resolveClipForName(m_add2_clip_name)) {
       AnimationBoneFilter filter;
       filter.enabled = m_add2_bone_filter_enabled;
       filter.bones = &m_add2_bone_filter;
       applyAdditiveClipOntoSkeleton(
-          skeleton, add2_clip, m_add2_time, m_add2_weight,
+          skeleton, *add2_clip, m_add2_time, m_add2_weight,
           m_add2_bone_filter_enabled ? &filter : nullptr);
     }
   }
@@ -2093,17 +2111,17 @@ float AnimationTree::getDominantBasePlaybackPosition() const {
 
 float AnimationTree::getDominantBaseClipLength() const {
   if (m_oneshot_active && !m_oneshot_clip_name.empty()) {
-    AnimationClipData clip;
-    if (resolveClipForName(m_oneshot_clip_name, clip)) {
-      return clip.duration;
+    if (const AnimationClipData* clip =
+            resolveClipForName(m_oneshot_clip_name)) {
+      return clip->duration;
     }
     return 0.0f;
   }
 
   if (m_clip_play_active && !m_clip_play_clip_name.empty()) {
-    AnimationClipData clip;
-    if (resolveClipForName(m_clip_play_clip_name, clip)) {
-      return clip.duration;
+    if (const AnimationClipData* clip =
+            resolveClipForName(m_clip_play_clip_name)) {
+      return clip->duration;
     }
     return 0.0f;
   }
@@ -2113,12 +2131,11 @@ float AnimationTree::getDominantBaseClipLength() const {
 
 float AnimationTree::getBaseLayerClipLength() const {
   if (!m_base_blend_space_2d_node.empty()) {
-    AnimationClipData clip;
     const BlendSpace2DParam param =
         getBlendSpace2DParam(m_base_blend_space_2d_node);
-    if (resolveDominantBlendSpace2DClip(m_base_blend_space_2d_node, param.x,
-                                        param.y, clip)) {
-      return clip.duration;
+    if (const AnimationClipData* clip = resolveDominantBlendSpace2DClip(
+            m_base_blend_space_2d_node, param.x, param.y)) {
+      return clip->duration;
     }
   }
 
@@ -2134,25 +2151,25 @@ float AnimationTree::getBaseLayerClipLength() const {
             neighbors.blend_weight > 0.5f) {
           dominant = neighbors.right;
         }
-        AnimationClipData clip;
-        if (resolveClipForName(dominant->clip_name, clip)) {
-          return clip.duration;
+        if (const AnimationClipData* clip =
+                resolveClipForName(dominant->clip_name)) {
+          return clip->duration;
         }
       }
     }
   }
 
   if (!m_base_blend2_node.empty()) {
-    AnimationClipData clip;
-    if (resolveDominantBlend2Clip(m_base_blend2_node, clip)) {
-      return clip.duration;
+    if (const AnimationClipData* clip =
+            resolveDominantBlend2Clip(m_base_blend2_node)) {
+      return clip->duration;
     }
   }
 
   if (!m_sample_clip_name.empty()) {
-    AnimationClipData clip;
-    if (resolveClipForName(m_sample_clip_name, clip)) {
-      return clip.duration;
+    if (const AnimationClipData* clip =
+            resolveClipForName(m_sample_clip_name)) {
+      return clip->duration;
     }
   }
 
@@ -2173,12 +2190,12 @@ bool AnimationTree::resolveClipGuid(const eastl::string& name,
   return m_animation_player->getClipGuid(name, out_guid);
 }
 
-bool AnimationTree::resolveClipForName(const eastl::string& name,
-                                     AnimationClipData& out_clip) const {
+const AnimationClipData* AnimationTree::resolveClipForName(
+    const eastl::string& name) const {
   if (m_animation_player == nullptr) {
-    return false;
+    return nullptr;
   }
-  return m_animation_player->resolveClipForName(name, out_clip);
+  return m_animation_player->resolveClipForName(name);
 }
 
 }  // namespace Blunder
