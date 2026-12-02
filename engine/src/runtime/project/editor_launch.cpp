@@ -70,6 +70,7 @@ EditorSessionLaunch resolveEditorSessionLaunch(
   bool headless = false;
   bool windowed = false;
   bool mcp = false;
+  bool mcp_attach = false;
   eastl::string scene;
   MachineCliArgs cli;
 
@@ -88,6 +89,10 @@ EditorSessionLaunch resolveEditorSessionLaunch(
     }
     if (eq(arg, "--windowed")) {
       windowed = true;
+      continue;
+    }
+    if (eq(arg, "--mcp-attach")) {
+      mcp_attach = true;
       continue;
     }
     if (eq(arg, "--mcp")) {
@@ -318,6 +323,20 @@ EditorSessionLaunch resolveEditorSessionLaunch(
     return failLaunch(k_request_launch_adapter_conflict,
                       "Pass --mcp or a CLI verb, not both.");
   }
+  if (mcp_attach && (mcp || cli_adapter)) {
+    return failLaunch(k_request_launch_adapter_conflict,
+                      "Pass --mcp-attach alone, not with --mcp or a CLI verb.");
+  }
+
+  if (mcp_attach) {
+    EditorSessionLaunch options;
+    options.ok = true;
+    options.headless = true;
+    options.adapter = MachineAdapterKind::mcp_attach;
+    options.project_root = cli_root;
+    options.scene = scene;
+    return options;
+  }
 
   const bool adapter = mcp || cli_adapter;
   if (cli_adapter && windowed) {
@@ -358,6 +377,11 @@ EditorSessionLaunch resolveEditorSessionLaunch(
     options.adapter = MachineAdapterKind::cli;
   }
   return options;
+}
+
+bool mcpShouldListenOnLaunch(const EditorSessionLaunch& launch) {
+  return launch.ok && !launch.headless &&
+         launch.adapter == MachineAdapterKind::none;
 }
 
 }  // namespace Blunder

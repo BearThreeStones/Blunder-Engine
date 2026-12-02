@@ -524,6 +524,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         // rehashed, so hydrate after the first pack used to leave chrome/BLEND
         // on the instance SSBO. Bust the fingerprint, not only the present.
         if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
+          render->bumpGpuDrivenDrawGeneration();
           render->invalidateGpuDrivenOcclusion();
           render->requestViewportRedraw();
         }
@@ -582,9 +583,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = kb[SDL_SCANCODE_SPACE];
       }
 #if defined(_WIN32)
-      // SDL keyboard state tracks the focused window. Poll OS keys only while
-      // engine_player has input focus. Editor-foreground WASD must not move Play.
-      if (keys.player_host && keys.focused) {
+      // SDL keyboard state tracks the focused window. Poll OS keys in
+      // engine_player even when the editor still has focus (Play / project
+      // manager). Editor process does not enter this branch (player_host false).
+      if (keys.player_host) {
         auto async_down = [](int vk) -> bool {
           return (GetAsyncKeyState(vk) & 0x8000) != 0;
         };
@@ -756,9 +758,21 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         phases.set("behaviourAnimMs", behaviour.anim_ms);
         phases.set("animEvalMs", behaviour.anim_eval_ms);
         phases.set("animSampleMs", behaviour.anim_sample_ms);
+        phases.set("animSampleFindBoneMs", behaviour.anim_sample_find_bone_ms);
+        phases.flag("animSampleFindBoneN",
+                    static_cast<int>(behaviour.anim_sample_find_bone_n));
         phases.set("animModifierMs", behaviour.anim_modifier_ms);
         phases.set("animRebuildMs", behaviour.anim_rebuild_ms);
+        phases.set("animRebuildResizeMs", behaviour.anim_rebuild_resize_ms);
+        phases.set("animRebuildGlobalMs", behaviour.anim_rebuild_global_ms);
+        phases.set("animRebuildPaletteMs", behaviour.anim_rebuild_palette_ms);
+        phases.set("animRebuildLocalMs", behaviour.anim_rebuild_local_ms);
+        phases.set("animRebuildParentMs", behaviour.anim_rebuild_parent_ms);
         phases.set("animPoseAppliedMs", behaviour.anim_pose_applied_ms);
+        phases.flag("animRebuildBones",
+                    static_cast<int>(behaviour.anim_rebuild_bones));
+        phases.flag("animRebuildGlobalCalls",
+                    static_cast<int>(behaviour.anim_rebuild_global_calls));
         phases.flag("behaviourObjects",
                     static_cast<int>(behaviour.objects_visited));
         phases.flag("behaviourTicked",
@@ -821,6 +835,28 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("pumpTexMs", physics_frame.pump_tex_ms);
       phases.set("pumpMeshMs", physics_frame.pump_mesh_ms);
       phases.set("syncRestMs", physics_frame.sync_rest_ms);
+      phases.set("syncPatchMs", physics_frame.sync_patch_ms);
+      phases.set("syncPatchPrepareMs", physics_frame.sync_patch_prepare_ms);
+      phases.set("syncPatchKeyMs", physics_frame.sync_patch_key_ms);
+      phases.set("syncPatchSkeletonMs", physics_frame.sync_patch_skeleton_ms);
+      phases.set("syncPatchLookupMs", physics_frame.sync_patch_lookup_ms);
+      phases.set("syncPatchCpuSkinMs", physics_frame.sync_patch_cpu_skin_ms);
+      phases.set("syncPatchUploadMs", physics_frame.sync_patch_upload_ms);
+      phases.set("syncPatchPaletteMs", physics_frame.sync_patch_palette_ms);
+      phases.set("syncPatchScanMs", physics_frame.sync_patch_scan_ms);
+      phases.set("syncPatchWriteMs", physics_frame.sync_patch_write_ms);
+      phases.flag("syncPatchScanN",
+                  static_cast<int>(physics_frame.sync_patch_scan_n));
+      phases.flag("syncPatchSkinnedN",
+                  static_cast<int>(physics_frame.sync_patch_skinned_n));
+      phases.flag("syncPatchExtraN",
+                  static_cast<int>(physics_frame.sync_patch_extra_n));
+      phases.flag("syncPatchGpuSkinN",
+                  static_cast<int>(physics_frame.sync_patch_gpu_skin_n));
+      phases.flag("syncPatchCpuSkinN",
+                  static_cast<int>(physics_frame.sync_patch_cpu_skin_n));
+      phases.flag("syncPatchPaletteJointsMax",
+                  static_cast<int>(physics_frame.sync_patch_palette_joints_max));
       phases.set("meshLoaderMs", physics_frame.mesh_loader_ms);
       phases.set("bindStreamedMs", physics_frame.bind_streamed_ms);
       phases.set("colliderSyncMs", physics_frame.collider_sync_ms);
@@ -836,7 +872,24 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     } else {
       phases.flag("renderRan", 0);
     }
-    phases.set("recordMs", PhysicsFrameTrace::current().record_ms);
+    {
+      const PhysicsFrameTrace& rec = PhysicsFrameTrace::current();
+      phases.set("recordMs", rec.record_ms);
+      phases.set("recordCopyMs", rec.record_copy_ms);
+      phases.set("recordSortMs", rec.record_sort_ms);
+      phases.set("recordHashIdentityMs", rec.record_hash_identity_ms);
+      phases.set("recordHashTransformMs", rec.record_hash_transform_ms);
+      phases.set("recordPackMs", rec.record_pack_ms);
+      phases.set("recordInstanceMs", rec.record_instance_ms);
+      phases.set("recordUploadMs", rec.record_upload_ms);
+      phases.set("recordCullMs", rec.record_cull_ms);
+      phases.set("recordShadowMs", rec.record_shadow_ms);
+      phases.set("recordGBufferMs", rec.record_gbuffer_ms);
+      phases.set("recordLightingMs", rec.record_lighting_ms);
+      phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
+    }
     phases.mark("renderMs");
     if (m_skip_renderer_after_defer) {
       m_skip_renderer_after_defer = false;
@@ -846,7 +899,24 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
   } else if (!defer_heavy && !m_skip_renderer_after_defer) {
     // Player host: no Slint chrome — still drive the render tick (drawable size).
     rendererTick(delta_time);
-    phases.set("recordMs", PhysicsFrameTrace::current().record_ms);
+    {
+      const PhysicsFrameTrace& rec = PhysicsFrameTrace::current();
+      phases.set("recordMs", rec.record_ms);
+      phases.set("recordCopyMs", rec.record_copy_ms);
+      phases.set("recordSortMs", rec.record_sort_ms);
+      phases.set("recordHashIdentityMs", rec.record_hash_identity_ms);
+      phases.set("recordHashTransformMs", rec.record_hash_transform_ms);
+      phases.set("recordPackMs", rec.record_pack_ms);
+      phases.set("recordInstanceMs", rec.record_instance_ms);
+      phases.set("recordUploadMs", rec.record_upload_ms);
+      phases.set("recordCullMs", rec.record_cull_ms);
+      phases.set("recordShadowMs", rec.record_shadow_ms);
+      phases.set("recordGBufferMs", rec.record_gbuffer_ms);
+      phases.set("recordLightingMs", rec.record_lighting_ms);
+      phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
+    }
   }
   if (!slint_system && m_skip_renderer_after_defer) {
     m_skip_renderer_after_defer = false;
