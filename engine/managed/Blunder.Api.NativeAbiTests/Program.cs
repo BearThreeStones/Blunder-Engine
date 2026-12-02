@@ -316,8 +316,11 @@ static unsafe class Program
         abi.shell_set_quit_label = &StubShellSetQuitLabel;
         abi.shell_prefs_line = &StubShellPrefsLine;
         abi.shell_quit = &StubShellQuit;
+        abi.shell_set_flag = &StubShellSetFlag;
+        abi.shell_query = &StubShellQuery;
         abi.play_set_paused = &StubPlaySetPaused;
         abi.audio_play = &StubAudioPlay;
+        abi.gameplay_input_get_mouse_delta = &StubMouseDelta;
 
         Native.Register(in abi);
 
@@ -2274,9 +2277,50 @@ static unsafe class Program
     static int StubShellQuit() => Native.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetFlag(int kind, int value)
+    {
+        _ = kind;
+        _ = value;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellQuery(int kind, int* number, float* scalar)
+    {
+        _ = kind;
+        if (number != null)
+        {
+            *number = 0;
+        }
+
+        if (scalar != null)
+        {
+            *scalar = 0f;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubPlaySetPaused(int paused)
     {
         _ = paused;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMouseDelta(float* x, float* y)
+    {
+        if (x != null)
+        {
+            *x = 0f;
+        }
+
+        if (y != null)
+        {
+            *y = 0f;
+        }
+
         return Native.Ok;
     }
 

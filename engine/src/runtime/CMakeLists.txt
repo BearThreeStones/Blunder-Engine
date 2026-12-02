@@ -50,6 +50,8 @@ add_library(engine_runtime STATIC
     "function/ui/layout/yoga_layout.cpp"
     "function/ui/layout/yoga_surfaces.h"
     "function/ui/layout/yoga_surfaces.cpp"
+    "function/ui/layout/player_shell_chrome.h"
+    "function/ui/layout/player_shell_chrome.cpp"
     "function/ui/layout/yoga_recipe.cpp"
     "function/ui/layout/editor_faces_bind.cpp"
     "function/ui/docking/dock_types.h"

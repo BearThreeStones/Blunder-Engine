@@ -16,6 +16,17 @@ public static unsafe class Input
         return new Vec2(x, y);
     }
 
+    public static unsafe Vec2 GetMouseDelta()
+    {
+        float x = 0f, y = 0f;
+        if (Native.blunder_gameplay_input_get_mouse_delta(&x, &y) != Native.Ok)
+        {
+            throw new InvalidOperationException("gameplay_input_get_mouse_delta failed");
+        }
+
+        return new Vec2(x, y);
+    }
+
     public static bool WasJumpPressed()
     {
         int pressed = 0;
