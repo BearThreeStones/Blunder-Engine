@@ -37,6 +37,10 @@ bool commandLineHasMcpFlag() {
   const wchar_t* found = cmd;
   while ((found = wcsstr(found, L"--mcp")) != nullptr) {
     const bool start_ok = found == cmd || isCommandLineArgBoundary(found[-1]);
+    if (start_ok && wcsncmp(found, L"--mcp-attach", 12) == 0 &&
+        isCommandLineArgBoundary(found[12])) {
+      return true;
+    }
     const bool end_ok = isCommandLineArgBoundary(found[5]);
     if (start_ok && end_ok) {
       return true;

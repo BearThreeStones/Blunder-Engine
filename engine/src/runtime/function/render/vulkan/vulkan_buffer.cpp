@@ -92,7 +92,7 @@ SkinnedVertex::getAttributeDescriptions() {
 
   attribute_descriptions[4].binding = 0;
   attribute_descriptions[4].location = 4;
-  attribute_descriptions[4].format = VK_FORMAT_R32G32B32A32_SINT;
+  attribute_descriptions[4].format = VK_FORMAT_R32G32B32A32_SFLOAT;
   attribute_descriptions[4].offset =
       static_cast<uint32_t>(offsetof(SkinnedVertex, joint_indices));
 
