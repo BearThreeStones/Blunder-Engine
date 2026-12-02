@@ -552,7 +552,6 @@ void Object::writeLocalTransformToStore() {
   }
   store->setTransform(m_entity_id, m_local_position, m_local_rotation,
                       m_local_scale);
-  store->markTransformsDirty();
 }
 
 void Object::applyNormalizedRotation(const Quat& rotation) {

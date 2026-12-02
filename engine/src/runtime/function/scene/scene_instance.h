@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EASTL/sort.h"
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
 #include "EASTL/vector.h"
@@ -77,6 +78,14 @@ class SceneInstance final : public IEntityStore {
 
   void markTransformsDirty() override { m_world_matrices_dirty = true; }
   bool isWorldMatricesDirty() const { return m_world_matrices_dirty; }
+  /// Topology / mesh-bind identity for draw-list reuse. Bumps when mesh
+  /// renderers, streamed binds, or visibility change. Camera TRS and mesh
+  /// pose changes do not bump: Player follow-cam / idle CCT would otherwise
+  /// rebuild every se-world draw every tick. Pose patches use
+  /// consumeChangedMeshWorldIds().
+  uint64_t sceneGeneration() const { return m_scene_generation; }
+  /// Unique mesh renderer entities whose world matrix changed since last consume.
+  eastl::vector<EntityId> consumeChangedMeshWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
   bool consumePhysicsDirty() {
     const bool dirty = m_physics_dirty;
@@ -216,14 +225,22 @@ class SceneInstance final : public IEntityStore {
   Object* ensureBoundObject(EntityId entity_id);
   void releaseBoundObject(EntityId entity_id);
   eastl::string getDefaultAnimationClipName(EntityId entity_id) const;
-  /// Walks entity parents for a bound Object with a Skeleton.
-  Skeleton* findSkeletonForEntity(EntityId entity_id) const;
+  /// Walks entity parents for a bound Object with a Skeleton. Prefers a host
+  /// that owns AnimationTree / AnimationPlayer over a nearer rest Skeleton.
+  /// When `required_bones` > 0, skips hosts with fewer bones than the mesh
+  /// joint list (Chocomel 318-joint GEO must not bind Pinda's 215-bone tree).
+  Skeleton* findSkeletonForEntity(EntityId entity_id,
+                                  size_t required_bones = 0) const;
 
  private:
   EntityId indexToId(size_t index) const;
   size_t idToIndex(EntityId id) const;
   bool validateParentChains() const;
   void rebuildWorldMatrices();
+  void updateWorldMatricesForEntityAndDescendants(EntityId id);
+  void noteChangedMeshWorld(size_t index, const Mat4& previous,
+                            const Mat4& next);
+  Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
   SceneInstance* m_parent_instance{nullptr};
@@ -249,26 +266,32 @@ class SceneInstance final : public IEntityStore {
   bool m_world_matrices_dirty{true};
   bool m_instantiate_completed{false};
   bool m_physics_dirty{true};
+  uint64_t m_scene_generation{0};
+  eastl::vector<EntityId> m_changed_mesh_world_ids;
+
+  void bumpSceneGeneration() { ++m_scene_generation; }
 };
 
 /// Prefer Main camera; else first camera in ascending EntityId order (stable).
+/// Walks `m_cameras`, not every entity. EntityId is slot index + 1, so sorting
+/// by id matches `idToIndex` / `forEachEntity` order.
 inline ResolvedPlayCamera resolvePlayCameraFromScene(const SceneInstance& scene,
                                                      float aspect) {
   eastl::vector<PlayCameraResolveInput> cams;
-  scene.forEachEntity([&](EntityId id, const Entity&) {
+  scene.forEachCamera([&](EntityId id, const CameraComponent& cam) {
     if (!scene.isActiveInHierarchy(id)) {
-      return;
-    }
-    const CameraComponent* cam = scene.getCamera(id);
-    if (cam == nullptr) {
       return;
     }
     PlayCameraResolveInput in;
     in.entity_id = id;
     in.world = scene.getWorldMatrix(id);
-    in.camera = *cam;
+    in.camera = cam;
     cams.push_back(in);
   });
+  eastl::sort(cams.begin(), cams.end(),
+              [](const PlayCameraResolveInput& a, const PlayCameraResolveInput& b) {
+                return a.entity_id < b.entity_id;
+              });
   return resolvePlayCamera(cams.data(), cams.size(), aspect);
 }
 

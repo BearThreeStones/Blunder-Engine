@@ -35,6 +35,7 @@
 #include <slang.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -49,6 +50,7 @@
 #include "EASTL/memory.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/input_present_trace.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/resource/asset/mesh_asset.h"
 #include "runtime/core/math/geometry.h"
 #include "runtime/core/math/math_types.h"
@@ -212,6 +214,11 @@ bool parseLookatEnv(const char* env, Vec3& eye, Vec3& target) {
 }
 
 bool playUsesWorldAabbCamera() {
+  // Windowed player presents the scene Main Camera. LOOKAT / world AABB is
+  // the headless screenshot / frame-pack path only.
+  if (!g_runtime_global_context.isHeadless()) {
+    return false;
+  }
   Vec3 unused_eye;
   Vec3 unused_target;
   if (parseLookatEnv(std::getenv("BLUNDER_PLAY_LOOKAT"), unused_eye,
@@ -219,8 +226,7 @@ bool playUsesWorldAabbCamera() {
     return false;
   }
   return playFrameAabbRequested() ||
-         (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
-          g_runtime_global_context.isHeadless());
+         (g_runtime_global_context.hostMode() == EngineHostMode::Player);
 }
 
 bool editorOverlayAaEnabled() {
@@ -596,10 +602,11 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   skinned_shadow_pipeline_desc.enable_depth_write = true;
   skinned_shadow_pipeline_desc.depth_compare_op = rhi::CompareOp::Less;
   skinned_shadow_pipeline_desc.depth_only_subpass = true;
-  fillSequentialExpectedBindings(
+  fillSkinnedShadowExpectedBindings(
       skinned_shadow_pipeline_desc.expected_descriptor_bindings,
+      skinned_shadow_pipeline_desc.expected_descriptor_sets,
       &skinned_shadow_pipeline_desc.expected_descriptor_binding_count,
-      k_skinned_shadow_descriptor_binding_count);
+      skinned_shadow_pipeline_desc.expected_descriptor_kinds);
   m_skinned_shadow_pipeline =
       eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
   m_skinned_shadow_pipeline->bind(vkCtx(this), vkBackend(this)->nativeSlangCompiler());
@@ -916,6 +923,7 @@ bool RenderSystem::addGpuDrivenDraw(
   draw.double_sided = double_sided;
   draw.entity_id = entity_id;
   m_gpu_driven_draws.push_back(eastl::move(draw));
+  bumpGpuDrivenDrawGeneration();
   return true;
 }
 
@@ -1099,7 +1107,67 @@ void RenderSystem::clearTransparentMeshDraws() {
   m_transparent_mesh_draws.clear();
 }
 
-void RenderSystem::clearGpuDrivenDraws() { m_gpu_driven_draws.clear(); }
+void RenderSystem::clearGpuDrivenDraws() {
+  m_gpu_driven_draws.clear();
+  bumpGpuDrivenDrawGeneration();
+}
+
+void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
+                                      GpuMesh* gpu_mesh,
+                                      eastl::vector<glm::mat4> gpu_bone_palette) {
+  if (entity_id == k_invalid_entity_id) {
+    return;
+  }
+  PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
+  const auto scan_t0 = std::chrono::steady_clock::now();
+  uint32_t scanned = 0;
+  auto add_scan = [&]() {
+    trace.sync_patch_scan_ms += std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - scan_t0)
+                                    .count();
+    trace.sync_patch_scan_n += scanned;
+  };
+  auto write_forward = [&](OpaqueMeshDraw& draw) {
+    add_scan();
+    PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
+    draw.model = model;
+    if (gpu_mesh != nullptr) {
+      draw.gpu_mesh = gpu_mesh;
+    }
+    draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
+  };
+  for (OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
+    ++scanned;
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    write_forward(draw);
+    return;
+  }
+  for (OpaqueMeshDraw& draw : m_transparent_mesh_draws) {
+    ++scanned;
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    write_forward(draw);
+    return;
+  }
+  for (GpuDrivenDraw& draw : m_gpu_driven_draws) {
+    ++scanned;
+    if (draw.entity_id != entity_id) {
+      continue;
+    }
+    add_scan();
+    PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
+    draw.model = model;
+    if (gpu_mesh != nullptr) {
+      draw.gpu_mesh = gpu_mesh;
+    }
+    bumpGpuDrivenDrawGeneration();
+    return;
+  }
+  add_scan();
+}
 
 void RenderSystem::clearGpuMeshes() {
   for (auto& [key, mesh] : m_gpu_meshes) {
@@ -1568,17 +1636,17 @@ void RenderSystem::dropInFlightMeshes() {
   }
 }
 
-void RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
+bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
   MeshLoader* loader = g_runtime_global_context.m_mesh_loader.get();
   if (loader == nullptr) {
-    return;
+    return false;
   }
   loader->tick();
   if (scene_instance != nullptr) {
     scene_instance->bindStreamedMeshes(*loader);
   }
   if (!loader->isGpuEnabled() || !isVulkanBackend() || vkAlloc(this) == nullptr) {
-    return;
+    return false;
   }
   uint32_t uploaded = 0;
   const uint32_t budget = loader->gpuBudget();
@@ -1603,6 +1671,7 @@ void RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
       loader->markGpuFailed(key);
     }
   }
+  return uploaded > 0u;
 }
 
 void RenderSystem::resizeOffscreenIfNeeded(uint32_t width, uint32_t height) {
@@ -1896,6 +1965,7 @@ void RenderSystem::invalidateGpuDrivenOcclusion() {
 }
 
 void RenderSystem::notifyActiveSceneChanged() {
+  invalidateMeshDrawListSync();
   requestViewportRedraw();
   requestSceneCameraFocus();
   if (m_volumetric_fog_pass) {
@@ -1910,20 +1980,66 @@ void RenderSystem::notifyActiveSceneChanged() {
   }
 }
 
-void RenderSystem::pumpTextureLoader() {
+bool RenderSystem::pumpTextureLoader() {
   if (!m_texture_loader) {
-    return;
+    return false;
   }
   m_texture_loader->tick();
-  if (m_texture_loader->consumeResidencyChanged()) {
-    m_defer_viewport_for_texture_residency = true;
-    // Bust packed identity so Editor scene_static rehashes bindless indices.
-    // Avoid full HiZ invalidate — residency churn would otherwise drop survivors
-    // to clear-color gray for a frame (and more under CPU present).
-    if (m_gpu_driven_renderer) {
-      m_gpu_driven_renderer->invalidatePackedIdentity();
-    }
+  if (!m_texture_loader->consumeResidencyChanged()) {
+    return false;
   }
+  bumpGpuDrivenDrawGeneration();
+  m_defer_viewport_for_texture_residency = true;
+  m_mesh_draw_textures_dirty = true;
+  // Bust packed identity so Editor scene_static rehashes bindless indices.
+  // Avoid full HiZ invalidate — residency churn would otherwise drop survivors
+  // to clear-color gray for a frame (and more under CPU present).
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->invalidatePackedIdentity();
+  }
+  return true;
+}
+
+bool RenderSystem::canReuseMeshDrawList(const SceneInstance* scene,
+                                        uint64_t scene_generation,
+                                        bool gpu_meshes_uploaded,
+                                        bool world_matrices_dirty,
+                                        bool pose_overlay,
+                                        bool placement_preview) const {
+  if (!m_mesh_draw_list_synced || gpu_meshes_uploaded || world_matrices_dirty) {
+    return false;
+  }
+  if (scene != m_synced_scene_instance ||
+      scene_generation != m_synced_scene_generation) {
+    return false;
+  }
+  if (pose_overlay || m_synced_had_pose_overlay) {
+    return false;
+  }
+  if (placement_preview || m_synced_had_preview) {
+    return false;
+  }
+  return true;
+}
+
+void RenderSystem::recordMeshDrawListSync(SceneInstance* scene,
+                                          uint64_t scene_generation,
+                                          bool pose_overlay,
+                                          bool placement_preview) {
+  m_mesh_draw_list_synced = true;
+  m_synced_scene_instance = scene;
+  m_synced_scene_generation = scene_generation;
+  m_synced_had_pose_overlay = pose_overlay;
+  m_synced_had_preview = placement_preview;
+  ++m_mesh_draw_list_rebuild_count;
+  m_mesh_draw_textures_dirty = true;
+}
+
+void RenderSystem::invalidateMeshDrawListSync() {
+  m_mesh_draw_list_synced = false;
+  m_synced_scene_instance = nullptr;
+  m_synced_had_pose_overlay = false;
+  m_synced_had_preview = false;
 }
 
 void RenderSystem::refreshMeshDrawTextures() {
@@ -1991,6 +2107,7 @@ void RenderSystem::refreshMeshDrawTextures() {
     refresh_draw(draw);
   }
   if (changed) {
+    bumpGpuDrivenDrawGeneration();
     if (m_gpu_driven_renderer) {
       m_gpu_driven_renderer->invalidatePackedIdentity();
     }
@@ -2009,9 +2126,6 @@ void RenderSystem::refreshMeshDrawTextures() {
 void RenderSystem::tick(float delta_time, uint32_t target_width,
                         uint32_t target_height) {
   pumpTextureLoader();
-  // syncSceneToRender runs before tick; residency that completed after the
-  // draw snapshot must rebind before pack/draw or albedo stays on slot 0.
-  refreshMeshDrawTextures();
   if (g_runtime_global_context.m_mesh_loader) {
     if (g_runtime_global_context.m_mesh_loader->consumeResidencyChanged()) {
       requestViewportRedraw();
@@ -2059,6 +2173,9 @@ void RenderSystem::recordViewportGraph(
     uint32_t frame_index, bool host_is_player) {
   if (!m_forward_path && !m_deferred_path) {
     return;
+  }
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->setDrawListGeneration(m_gpu_driven_draw_generation);
   }
 
   OffscreenRenderTarget* offscreen = vkOffscreenRt(this);
@@ -2263,21 +2380,24 @@ void RenderSystem::recordViewportGraph(
     }
   });
 
-  const FrameGraphCompileResult compiled = graph.compile();
-  if (!compiled.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
-              static_cast<int>(compiled.reason));
-  }
-  ViewportSceneAllocator allocator;
-  const FrameGraphAllocateResult allocated = graph.allocate(allocator);
-  if (!allocated.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
-              static_cast<int>(allocated.reason));
-  }
-  const FrameGraphPlanBarriersResult planned = graph.planBarriers();
-  if (!planned.ok) {
-    LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
-              static_cast<int>(planned.reason));
+  {
+    PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+    const FrameGraphCompileResult compiled = graph.compile();
+    if (!compiled.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
+                static_cast<int>(compiled.reason));
+    }
+    ViewportSceneAllocator allocator;
+    const FrameGraphAllocateResult allocated = graph.allocate(allocator);
+    if (!allocated.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
+                static_cast<int>(allocated.reason));
+    }
+    const FrameGraphPlanBarriersResult planned = graph.planBarriers();
+    if (!planned.ok) {
+      LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
+                static_cast<int>(planned.reason));
+    }
   }
   vulkan_backend::VulkanFrameGraphRecorder recorder;
   recorder.bind(&graph, command_buffer);
@@ -2328,14 +2448,6 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   // are already off. Skip the per-frame GPU pick rebuild that uses that camera.
   const bool authorship_pick =
       playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
-  if (authorship_pick && m_overlay_system &&
-      g_runtime_global_context.m_scene_system) {
-    SceneInstance* scene =
-        g_runtime_global_context.m_scene_system->getActiveInstance();
-    if (scene != nullptr) {
-      m_overlay_system->rebuildPickInstancesIfNeeded(*scene, *this);
-    }
-  }
 
   if (authorship_pick && g_runtime_global_context.m_viewport_pick) {
     g_runtime_global_context.m_viewport_pick->tickDeferredPickRequest();
@@ -2377,7 +2489,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     Vec3 play_lookat_target;
     const bool has_play_lookat = parseLookatEnv(
         std::getenv("BLUNDER_PLAY_LOOKAT"), play_lookat_eye, play_lookat_target);
-    if (has_play_lookat && m_editor_camera != nullptr) {
+    if (has_play_lookat && g_runtime_global_context.isHeadless() &&
+        m_editor_camera != nullptr) {
       m_editor_camera->setViewportRect(
           0, 0, static_cast<float>(offscreen_extent.width),
           static_cast<float>(offscreen_extent.height),
@@ -2428,6 +2541,17 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       if (!cam.ok) {
         pollViewportPresent();
         return;
+      }
+      {
+        static EntityId s_logged_play_camera = k_invalid_entity_id;
+        if (s_logged_play_camera != cam.entity_id) {
+          s_logged_play_camera = cam.entity_id;
+          const Entity* entity = scene->getEntity(cam.entity_id);
+          const CameraComponent* cc = scene->getCamera(cam.entity_id);
+          LOG_INFO("[RenderSystem] play camera '{}' id={} is_main={}",
+                   entity ? entity->getName().c_str() : "?", cam.entity_id,
+                   (cc && cc->is_main) ? 1 : 0);
+        }
       }
       view = cam.view;
       projection = cam.projection;
@@ -2708,6 +2832,14 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     return;
   }
 
+  if (authorship_pick && m_overlay_system && active_scene != nullptr) {
+    m_overlay_system->rebuildPickInstancesIfNeeded(*active_scene, *this);
+  }
+  if (m_mesh_draw_textures_dirty) {
+    refreshMeshDrawTextures();
+    m_mesh_draw_textures_dirty = false;
+  }
+
   if (skip_camera_only_zero_copy) {
     phases.flag("skip", 2);
     pollViewportPresent();
@@ -2817,44 +2949,54 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   phases.mark("drawListMs");
   VkCommandBuffer command_buffer =
       m_mesh_pipeline->nativePipeline()->getCommandBuffer(m_current_frame);
-  vkResetCommandBuffer(command_buffer, 0);
-
-  VkCommandBufferBeginInfo begin_info{};
-  begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-  vkBeginCommandBuffer(command_buffer, &begin_info);
-  if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
-    timing->beginGpuSlot(command_buffer, m_current_frame);
-  }
-
-  if (m_overlay_system) {
-    m_overlay_system->begin_sync(frame_state, m_current_frame);
-  }
-
-  // Editor viewport shading + overlays + Copy Sink (ADR 0067 / 0068 / 0069).
-  // Camera Preview below uses a dedicated DeferredRenderPath after execute.
-  recordViewportGraph(
-      command_buffer, frame_state, opaque_draws.data(),
-      static_cast<uint32_t>(opaque_draws.size()), transparent_draws.data(),
-      static_cast<uint32_t>(transparent_draws.size()), m_current_frame,
-      host_is_player);
-  if (m_deferred_path && m_viewport_layout_source != nullptr && !host_is_player) {
-    static_cast<SlintSystem*>(m_viewport_layout_source)
-        ->syncFroxelViewportStats(
-            m_deferred_path->froxelDroppedLightAssignments(),
-            m_deferred_path->froxelDroppedLightAssignmentsTotal());
-  }
-
   uint32_t preview_width = 0;
   uint32_t preview_height = 0;
-  const bool preview_recorded = recordCameraPreviewPass(
-      command_buffer, frame_state, opaque_draws, transparent_draws, m_current_frame,
-      preview_width, preview_height);
+  bool preview_recorded = false;
+  {
+    PhysicsFrameTimer record_timer(&PhysicsFrameTrace::record_ms);
+    {
+      PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+      vkResetCommandBuffer(command_buffer, 0);
 
-  if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
-    timing->collectTracy(command_buffer);
+      VkCommandBufferBeginInfo begin_info{};
+      begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+      vkBeginCommandBuffer(command_buffer, &begin_info);
+      if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
+        timing->beginGpuSlot(command_buffer, m_current_frame);
+      }
+
+      if (m_overlay_system) {
+        m_overlay_system->begin_sync(frame_state, m_current_frame);
+      }
+    }
+
+    // Editor viewport shading + overlays + Copy Sink (ADR 0067 / 0068 / 0069).
+    // Camera Preview below uses a dedicated DeferredRenderPath after execute.
+    recordViewportGraph(
+        command_buffer, frame_state, opaque_draws.data(),
+        static_cast<uint32_t>(opaque_draws.size()), transparent_draws.data(),
+        static_cast<uint32_t>(transparent_draws.size()), m_current_frame,
+        host_is_player);
+    if (m_deferred_path && m_viewport_layout_source != nullptr && !host_is_player) {
+      static_cast<SlintSystem*>(m_viewport_layout_source)
+          ->syncFroxelViewportStats(
+              m_deferred_path->froxelDroppedLightAssignments(),
+              m_deferred_path->froxelDroppedLightAssignmentsTotal());
+    }
+
+    preview_recorded = recordCameraPreviewPass(
+        command_buffer, frame_state, opaque_draws, transparent_draws, m_current_frame,
+        preview_width, preview_height);
+
+    if (FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get()) {
+      timing->collectTracy(command_buffer);
+    }
+
+    {
+      PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
+      vkEndCommandBuffer(command_buffer);
+    }
   }
-
-  vkEndCommandBuffer(command_buffer);
   phases.mark("recordMs");
 
   VkSubmitInfo submit_info{};

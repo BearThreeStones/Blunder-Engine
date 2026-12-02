@@ -1,6 +1,8 @@
 #include "runtime/function/job/job_system.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/log/log_access.h"
+#include "runtime/core/log/log_system.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
 #include "runtime/function/global/global_context.h"
@@ -8,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 
 namespace Blunder {
 
@@ -193,8 +196,20 @@ void JobSystem::runJob(const JobItem& item) {
   const auto start = std::chrono::steady_clock::now();
   try {
     item.function(item.job_data);
+  } catch (const std::exception& e) {
+    // Texture/mesh CPU jobs can throw std::bad_alloc on huge assets. abort()
+    // raised the CRT dialog during Play; drop the job instead.
+    if (LogSystem* log = getLogSystem()) {
+      log->log(LogSystem::LogLevel::error, "[JobSystem] job threw: {}", e.what());
+    } else {
+      std::fprintf(stderr, "[JobSystem] job threw: %s\n", e.what());
+    }
   } catch (...) {
-    std::abort();
+    if (LogSystem* log = getLogSystem()) {
+      log->log(LogSystem::LogLevel::error, "[JobSystem] job threw unknown exception");
+    } else {
+      std::fprintf(stderr, "[JobSystem] job threw unknown exception\n");
+    }
   }
   if (timing != nullptr) {
     const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
