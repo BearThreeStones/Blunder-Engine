@@ -2254,6 +2254,33 @@ target_precompile_headers(dock_tab_activation_test
 add_test(NAME dock_tab_activation_test
          COMMAND dock_tab_activation_test)
 
+add_executable(slint_readonly_preview_test
+    "slint_readonly_preview_test.cpp"
+)
+
+target_link_libraries(slint_readonly_preview_test
+    PRIVATE engine_runtime Slint::Slint
+)
+
+target_include_directories(slint_readonly_preview_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_readonly_preview_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
+if(MSVC)
+    target_compile_options(slint_readonly_preview_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(slint_readonly_preview_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME slint_readonly_preview_test
+         COMMAND slint_readonly_preview_test)
+
 add_executable(editor_session_restore_test
     "editor_session_restore_test.cpp"
 )

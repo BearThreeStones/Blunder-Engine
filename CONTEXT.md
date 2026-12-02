@@ -774,6 +774,10 @@ _Avoid_: Mixing OS DisplayDialog chrome with Editor Theme for the same flows; mo
 The content inside a docked or floating window frame (Hierarchy rows, Inspector sections, Content Browser grid, History list, Console list). The Editor Shell is the frame around it, not this content.
 _Avoid_: Treating the dock tab well as interior; calling the whole panel including tabs the interior
 
+**Slint readonly preview**:
+A docked editor panel that shows an exported Window `.slint` file through the Slint interpreter. It opens from the View menu, starts on `project_manager.slint`, can switch among the other exported Window files in the editor UI directory, sizes the preview to the panel, and reloads when one of those files is saved. A failed compile leaves the last good image up and shows the compiler errors in the panel. The running editor does not push its properties into that preview.
+_Avoid_: Binding editor state into the preview; a visual designer; a second UI description format; treating a non-Window component as a preview document
+
 **Interior freeze (Hierarchy)**:
 Hierarchy Panel keeps its authored interior *structure*: 22px row geometry, gutter, chevrons, Hierarchy Line (`#737373`), and square selection rectangles. Color is not frozen: the selected row derives from the **Editor accent** (soft fill, accent-tinted text) instead of the authored `#3a3a4a` / `#bde7ff`, and the panel surface fill and default window text follow Editor Theme Window so it occupies Base 2.
 _Avoid_: Restyling Hierarchy Line or row geometry; rounding the selection rectangle; a second hardcoded selection color beside the accent token; leaving a hardcoded non-Window island behind the dock frame
