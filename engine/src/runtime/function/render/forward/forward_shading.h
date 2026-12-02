@@ -31,8 +31,9 @@ struct GpuSceneLight {
 };
 
 /// GPU bone palette SSBO shared with skinned shaders; see k_max_gpu_skin_joints.
-/// Memory is 512 column-major mat4 = 2048 float4 columns. Shaders bind this as
-/// StructuredBuffer<float4> and index joint i at i*4 (see gpu_skin_palette.slang).
+/// Memory is 512 column-major mat4 = 32 KiB. Shaders bind this as
+/// ByteAddressBuffer and Load4 at joint*64 + col*16, then blend GLM columns
+/// (see gpu_skin_palette.slang). Do not rebuild a float4x4 from the columns.
 struct GpuSkinPaletteData {
   glm::mat4 joint_matrices[k_max_gpu_skin_joints];
 };

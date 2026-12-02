@@ -9,14 +9,14 @@
 namespace Blunder {
 
 /// Max joint matrices in the GPU skinning storage buffer
-/// (512 × 64 B = 32 KiB, uploaded as 2048 float4 columns). Covers Chocomel
-/// 318 / Pinda 215. Not a UBO. Do not bind as StructuredBuffer<float4x4>.
+/// (512 × 64 B = 32 KiB). Covers Chocomel 318 / Pinda 215. Not a UBO.
+/// Shaders bind this as ByteAddressBuffer and Load4 at joint*64 + col*16,
+/// then blend GLM columns (c0*px+c1*py+c2*pz+c3*pw).
 constexpr uint32_t k_max_gpu_skin_joints = 512;
 
-/// Cooked Final with skin payload → GPU skinning; Intermediate-only → CPU Fast Path.
-inline bool shouldUseGpuSkinning(const MeshAsset& mesh_asset) {
-  return mesh_asset.hasCookedFinalSkin();
-}
+/// CPU skin is the default (Chocomel GPU path still tears the live mesh).
+/// BLUNDER_FORCE_GPU_SKIN=1 restores cooked-final GPU skinning.
+bool shouldUseGpuSkinning(const MeshAsset& mesh_asset);
 
 /// Joint palette: global_pose * inverse_bind per glTF joint slot (matches CPU path).
 void buildGpuBonePalette(const Skeleton& skeleton, const MeshSkinData& skin_data,
@@ -26,7 +26,7 @@ void buildGpuBonePalette(const Skeleton& skeleton, const MeshSkinData& skin_data
 void packSkinnedMeshVertices(const MeshAsset& mesh_asset,
                              eastl::vector<SkinnedMeshVertex>& out_vertices);
 
-/// CPU mirror of `blendSkinMatrix` + position multiply in pbr_skinned.slang (positions only).
+/// CPU mirror of `skinPoint` in gpu_skin_palette.slang (positions only).
 void applyGpuReferenceSkinning(const Skeleton& skeleton, const MeshSkinData& skin_data,
                                const eastl::vector<MeshVertex>& bind_vertices,
                                eastl::vector<Vec3>& out_positions);

@@ -25,7 +25,7 @@ struct GBufferUniformData
 ConstantBuffer<GBufferUniformData> ubo;
 
 [[vk::binding(1, 0)]]
-StructuredBuffer<float4> bonePalette;
+ByteAddressBuffer bonePalette;
 
 [[vk::binding(0, 1)]]
 Texture2D<float4> bindlessTextures[];
@@ -87,11 +87,11 @@ float4 sampleBindless(uint index, float2 uv)
 VertexOutput vertexMain(VertexInput input)
 {
     VertexOutput output;
-    float4x4 skinMatrix = blendSkinMatrix(
-        bonePalette, input.inWeights,
-        skinJointIndicesFromFloat(input.inJointIndices));
-    float4 skinnedPos = mul(skinMatrix, float4(input.inPosition, 1.0));
-    float3 skinnedNormal = mul((float3x3)skinMatrix, input.inNormal);
+    int4 joints = skinJointIndicesFromFloat(input.inJointIndices);
+    float4 skinnedPos = skinPoint(
+        bonePalette, input.inWeights, joints, float4(input.inPosition, 1.0));
+    float3 skinnedNormal =
+        skinNormal(bonePalette, input.inWeights, joints, input.inNormal);
 
     float4 worldPos = mul(ubo.model, skinnedPos);
     float4 viewPos = mul(ubo.view, worldPos);
