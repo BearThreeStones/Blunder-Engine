@@ -104,8 +104,10 @@ struct HudStartSlots {
 };
 
 struct HudPauseSlots {
-  static constexpr int button0 = 0;
-  static constexpr int count = 4;
+  /// "Paused." label. Not a button.
+  static constexpr int title = 0;
+  static constexpr int button0 = 1;
+  static constexpr int count = 7;
 };
 
 // Indices are the player HUD settings-places slots. Tab content is filled for

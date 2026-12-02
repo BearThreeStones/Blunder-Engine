@@ -119,19 +119,29 @@ void expect_original_screens() {
   state.can_save = false;
   ShellChromeView pause = presentShellChrome(state, 960.0f, 640.0f);
   const std::vector<std::string> pause_quit = shellPauseLabels(false);
-  expect_true("pause order without a save", pause.controls.size() == 4);
-  for (std::size_t i = 0; i < pause_quit.size() && i < pause.controls.size(); ++i) {
-    expect_true("pause name", pause.controls[i].name == pause_quit[i]);
+  // Slot 0 is the "Paused." label. Buttons follow in pause.tscn order.
+  expect_true("pause title", pause_quit.size() == 7 && pause_quit[0] == "Paused.");
+  expect_true("pause order without a save", pause.controls.size() == 6);
+  for (std::size_t i = 0; i < pause.controls.size() && i + 1 < pause_quit.size(); ++i) {
+    expect_true("pause name", pause.controls[i].name == pause_quit[i + 1]);
   }
-  expect_true("pause quit is quit", pause.controls[3].name == "Quit");
+  expect_true("pause is the original order",
+              pause.controls[0].name == "Continue" &&
+                  pause.controls[1].name == "Save Game" &&
+                  pause.controls[2].name == "Load Game" &&
+                  pause.controls[3].name == "Main Menu" &&
+                  pause.controls[4].name == "Settings");
+  expect_true("pause quit is quit", pause.controls[5].name == "Quit");
   expect_true("pause focus is continue", pause.focus_name == "Continue");
-  expect_true("pause hides save game", !has_name(pause, "Save Game"));
-  expect_true("pause hides load game", !has_name(pause, "Load Game"));
+  expect_true("pause focus slot skips the title", pause.focus_slot == 1);
+  expect_true("pause shows save game", has_name(pause, "Save Game"));
+  expect_true("pause shows load game", has_name(pause, "Load Game"));
+  expect_true("pause title is not a button", !has_name(pause, "Paused."));
   expect_true("pause labels fit 960x640", fits_window(pause));
   state.can_save = true;
   pause = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("pause can save", pause.controls[3].name == "Save & Quit");
-  expect_true("main menu stays second", pause.controls[1].name == "Main Menu");
+  expect_true("pause can save", pause.controls[5].name == "Save & Quit");
+  expect_true("main menu is fourth", pause.controls[3].name == "Main Menu");
 
   for (int tab = 0; tab < 4; ++tab) {
     state = ShellChromeState{};

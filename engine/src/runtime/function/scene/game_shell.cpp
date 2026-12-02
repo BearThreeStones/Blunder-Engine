@@ -350,7 +350,6 @@ void GameShell::triggerEnding() {
   m_ending = true;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
-  showSubtitle("The end.", 4.0f);
 }
 
 void GameShell::advanceEnding(float delta_time) {
