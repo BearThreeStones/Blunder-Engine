@@ -1059,11 +1059,11 @@ void test_edit_method_scrub_markers_without_behaviour_handling() {
   controller.tick(0.3f);
 
   // Method keys remain on clip for Edit markers/logs; Behaviour handling is Play-only.
-  AnimationClipData loaded;
-  expect_true("resolve clip", player->resolveClipForName("idle", loaded));
+  const AnimationClipData* loaded = player->resolveClipForName("idle");
+  expect_true("resolve clip", loaded != nullptr);
   expect_true("method marker present",
-              loaded.method_keys.size() == 1 &&
-                  loaded.method_keys[0].name == "FootStep");
+              loaded != nullptr && loaded->method_keys.size() == 1 &&
+                  loaded->method_keys[0].name == "FootStep");
   expect_true("scrub without behaviour handling", g_tick_calls == 0);
 
   ObjectDB::clear();

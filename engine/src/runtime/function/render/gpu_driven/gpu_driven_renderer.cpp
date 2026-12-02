@@ -12,6 +12,7 @@
 #include "EASTL/algorithm.h"
 #include "EASTL/sort.h"
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_shading.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_cull.h"
@@ -2048,38 +2049,69 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                                       const ForwardFrameState& frame_state,
                                       bool enable_hiz, bool copy_hud_counts) {
   frame %= k_frames;
-  eastl::vector<GpuDrivenDraw> sorted;
   const GpuDrivenDraw* pack_draws = draws;
   uint32_t pack_count = count;
-  if (draws != nullptr && count > 1) {
+  PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
+  trace.record_gpu_driven_draw_gen = m_source_draw_generation;
+  const bool can_skip =
+      draws != nullptr && count > 1 && m_identity_fingerprint != 0 &&
+      m_source_draw_generation == m_sorted_draw_generation &&
+      m_sorted_draws.size() == count;
+  if (can_skip) {
+    pack_draws = m_sorted_draws.data();
+    pack_count = static_cast<uint32_t>(m_sorted_draws.size());
+    trace.record_gpu_driven_skip_n = 1;
+  } else if (draws != nullptr && count > 1) {
     // One batch per unique GpuMesh. Entity order switches meshes every
     // instance (SE-world ~10k) and hits k_max_mesh_batches=512 after ~575
     // draws, dropping the forest and overflowing some record paths.
-    sorted.assign(draws, draws + count);
-    eastl::sort(sorted.begin(), sorted.end(),
-                [](const GpuDrivenDraw& a, const GpuDrivenDraw& b) {
-                  if (a.gpu_mesh != b.gpu_mesh) {
-                    return a.gpu_mesh < b.gpu_mesh;
-                  }
-                  return a.entity_id < b.entity_id;
-                });
-    pack_draws = sorted.data();
-    pack_count = static_cast<uint32_t>(sorted.size());
+    {
+      PhysicsFrameTimer copy_timer(&PhysicsFrameTrace::record_copy_ms);
+      m_sorted_draws.assign(draws, draws + count);
+    }
+    {
+      PhysicsFrameTimer sort_timer(&PhysicsFrameTrace::record_sort_ms);
+      eastl::sort(m_sorted_draws.begin(), m_sorted_draws.end(),
+                  [](const GpuDrivenDraw& a, const GpuDrivenDraw& b) {
+                    if (a.gpu_mesh != b.gpu_mesh) {
+                      return a.gpu_mesh < b.gpu_mesh;
+                    }
+                    return a.entity_id < b.entity_id;
+                  });
+    }
+    pack_draws = m_sorted_draws.data();
+    pack_count = static_cast<uint32_t>(m_sorted_draws.size());
+    m_sorted_draw_generation = m_source_draw_generation;
+  } else {
+    m_sorted_draws.clear();
+    m_sorted_draw_generation = m_source_draw_generation;
   }
   uint64_t identity = m_identity_fingerprint;
   uint64_t transforms = m_transform_fingerprint;
-  if (!frame_state.scene_static || identity == 0) {
-    identity = hashDrawIdentity(pack_draws, pack_count);
-    transforms = hashDrawTransforms(pack_draws, pack_count);
+  if (!can_skip && (!frame_state.scene_static || identity == 0)) {
+    {
+      PhysicsFrameTimer hash_id_timer(&PhysicsFrameTrace::record_hash_identity_ms);
+      identity = hashDrawIdentity(pack_draws, pack_count);
+    }
+    {
+      PhysicsFrameTimer hash_xf_timer(&PhysicsFrameTrace::record_hash_transform_ms);
+      transforms = hashDrawTransforms(pack_draws, pack_count);
+    }
   }
   bool packed_identity_changed = false;
   if (identity != m_identity_fingerprint) {
-    packDraws(pack_draws, pack_count, frame_state);
+    {
+      PhysicsFrameTimer pack_timer(&PhysicsFrameTrace::record_pack_ms);
+      packDraws(pack_draws, pack_count, frame_state);
+    }
     m_identity_fingerprint = identity;
     m_transform_fingerprint = transforms;
     packed_identity_changed = true;
   } else if (transforms != m_transform_fingerprint) {
-    updateInstanceTransforms(pack_draws, pack_count);
+    {
+      PhysicsFrameTimer instance_timer(&PhysicsFrameTrace::record_instance_ms);
+      updateInstanceTransforms(pack_draws, pack_count);
+    }
     m_transform_fingerprint = transforms;
   }
   if (m_instance_count == 0) {
@@ -2116,95 +2148,105 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                  glm::vec4(k_live_lighting_ambient_floor));
   }
 
-  const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
-  if (packed_identity_changed || lights != m_lights_fingerprint) {
-    uint64_t mask_hash = 14695981039346656037ull;
-    for (uint32_t i = 0; i < m_instance_count; ++i) {
-      const uint32_t mask = gpuDrivenLightMask(
-          frame_state, m_packed_draws[i].entity_id, scene_lights, scene_light_count);
-      m_instance_cpu[i].light_mask = mask;
-      mask_hash = hashMix(mask_hash, mask);
+  {
+    PhysicsFrameTimer cull_timer(&PhysicsFrameTrace::record_cull_ms);
+    const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
+    if (packed_identity_changed || lights != m_lights_fingerprint) {
+      uint64_t mask_hash = 14695981039346656037ull;
+      for (uint32_t i = 0; i < m_instance_count; ++i) {
+        const uint32_t mask = gpuDrivenLightMask(
+            frame_state, m_packed_draws[i].entity_id, scene_lights,
+            scene_light_count);
+        m_instance_cpu[i].light_mask = mask;
+        mask_hash = hashMix(mask_hash, mask);
+      }
+      m_mask_fingerprint = mask_hash;
+      m_lights_fingerprint = lights;
     }
-    m_mask_fingerprint = mask_hash;
-    m_lights_fingerprint = lights;
+    m_packed_fingerprint = identity ^ transforms ^ m_mask_fingerprint;
   }
-  m_packed_fingerprint = identity ^ transforms ^ m_mask_fingerprint;
 
   FrameBuffers& buffers = m_frames[frame];
-  if (m_uploaded_fingerprint[frame] != m_packed_fingerprint) {
-    buffers.instances->upload(m_instance_cpu.data(),
-                              sizeof(GpuDrivenInstanceGpu) * m_instance_count);
-    m_uploaded_fingerprint[frame] = m_packed_fingerprint;
+  {
+    PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::record_upload_ms);
+    if (m_uploaded_fingerprint[frame] != m_packed_fingerprint) {
+      buffers.instances->upload(m_instance_cpu.data(),
+                                sizeof(GpuDrivenInstanceGpu) * m_instance_count);
+      m_uploaded_fingerprint[frame] = m_packed_fingerprint;
+    }
+    if (m_uploaded_identity_fingerprint[frame] != m_identity_fingerprint) {
+      if (m_meshlet_count > 0) {
+        buffers.meshlets->upload(m_meshlet_cpu.data(),
+                                 sizeof(GpuDrivenMeshletGpu) * m_meshlet_count);
+      }
+      if (!m_batch_base_cpu.empty()) {
+        buffers.batch_bases->upload(m_batch_base_cpu.data(),
+                                    sizeof(uint32_t) * m_batch_base_cpu.size());
+      }
+      if (!m_unique_count_cpu.empty()) {
+        buffers.unique_counts->upload(m_unique_count_cpu.data(),
+                                      sizeof(uint32_t) * m_unique_count_cpu.size());
+        buffers.unique_firsts->upload(m_unique_first_cpu.data(),
+                                      sizeof(uint32_t) * m_unique_first_cpu.size());
+      }
+      if (!m_compact_base_cpu.empty()) {
+        buffers.compact_bases->upload(
+            m_compact_base_cpu.data(),
+            sizeof(uint32_t) * m_compact_base_cpu.size());
+        buffers.unique_batch->upload(m_unique_batch_cpu.data(),
+                                     sizeof(uint32_t) * m_unique_batch_cpu.size());
+        buffers.unique_expanded->upload(
+            m_unique_expanded_cpu.data(),
+            sizeof(uint32_t) * m_unique_expanded_cpu.size());
+      }
+      m_uploaded_identity_fingerprint[frame] = m_identity_fingerprint;
+    }
+
+    buffers.view_ubo->upload(&view_ubo, sizeof(view_ubo));
+
+    GpuDrivenGBufferUniformData gbuffer_ubo{};
+    gbuffer_ubo.view = frame_state.view;
+    gbuffer_ubo.projection = frame_state.projection;
+    buffers.gbuffer_ubo->upload(&gbuffer_ubo, sizeof(gbuffer_ubo));
+
+    GpuDrivenShadowUniformData shadow_ubo{};
+    shadow_ubo.light_view = frame_state.light_view;
+    shadow_ubo.light_projection = frame_state.light_projection;
+    buffers.shadow_ubo->upload(&shadow_ubo, sizeof(shadow_ubo));
   }
-  if (m_uploaded_identity_fingerprint[frame] != m_identity_fingerprint) {
-    if (m_meshlet_count > 0) {
-      buffers.meshlets->upload(m_meshlet_cpu.data(),
-                               sizeof(GpuDrivenMeshletGpu) * m_meshlet_count);
+
+  {
+    PhysicsFrameTimer cull_timer(&PhysicsFrameTrace::record_cull_ms);
+    const bool can_cull = m_meshlet_count > 0 && m_unique_meshlet_count > 0 &&
+                         m_cull_pipeline != VK_NULL_HANDLE &&
+                         m_emit_pipeline != VK_NULL_HANDLE;
+    if (can_cull) {
+      dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
+                   frame_state.projection * frame_state.view,
+                   frame_state.camera_position, enable_hiz, false, false, false,
+                   nullptr, 0u);
+      dispatchEmit(cmd, frame, false);
+      if (copy_hud_counts) {
+        copyHudCounts(cmd, frame);
+      }
+    } else if (copy_hud_counts) {
+      m_hud_copied_batches[frame] = 0;
     }
-    if (!m_batch_base_cpu.empty()) {
-      buffers.batch_bases->upload(m_batch_base_cpu.data(),
-                                  sizeof(uint32_t) * m_batch_base_cpu.size());
-    }
-    if (!m_unique_count_cpu.empty()) {
-      buffers.unique_counts->upload(m_unique_count_cpu.data(),
-                                    sizeof(uint32_t) * m_unique_count_cpu.size());
-      buffers.unique_firsts->upload(m_unique_first_cpu.data(),
-                                    sizeof(uint32_t) * m_unique_first_cpu.size());
-    }
-    if (!m_compact_base_cpu.empty()) {
-      buffers.compact_bases->upload(
-          m_compact_base_cpu.data(),
-          sizeof(uint32_t) * m_compact_base_cpu.size());
-      buffers.unique_batch->upload(m_unique_batch_cpu.data(),
-                                   sizeof(uint32_t) * m_unique_batch_cpu.size());
-      buffers.unique_expanded->upload(
-          m_unique_expanded_cpu.data(),
-          sizeof(uint32_t) * m_unique_expanded_cpu.size());
-    }
-    m_uploaded_identity_fingerprint[frame] = m_identity_fingerprint;
+    cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
+                     VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                         VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
+                         VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT);
+    cmdBufferBarrier(cmd, buffers.gbuffer_ubo->getBuffer(),
+                     VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                     VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
+                     VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                     VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
   }
-
-  buffers.view_ubo->upload(&view_ubo, sizeof(view_ubo));
-
-  GpuDrivenGBufferUniformData gbuffer_ubo{};
-  gbuffer_ubo.view = frame_state.view;
-  gbuffer_ubo.projection = frame_state.projection;
-  buffers.gbuffer_ubo->upload(&gbuffer_ubo, sizeof(gbuffer_ubo));
-
-  GpuDrivenShadowUniformData shadow_ubo{};
-  shadow_ubo.light_view = frame_state.light_view;
-  shadow_ubo.light_projection = frame_state.light_projection;
-  buffers.shadow_ubo->upload(&shadow_ubo, sizeof(shadow_ubo));
-
-  const bool can_cull = m_meshlet_count > 0 && m_unique_meshlet_count > 0 &&
-                       m_cull_pipeline != VK_NULL_HANDLE &&
-                       m_emit_pipeline != VK_NULL_HANDLE;
-  if (can_cull) {
-    dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
-                 frame_state.projection * frame_state.view,
-                 frame_state.camera_position, enable_hiz, false, false, false,
-                 nullptr, 0u);
-    dispatchEmit(cmd, frame, false);
-    if (copy_hud_counts) {
-      copyHudCounts(cmd, frame);
-    }
-  } else if (copy_hud_counts) {
-    m_hud_copied_batches[frame] = 0;
-  }
-  cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                   VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                       VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
-                       VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT);
-  cmdBufferBarrier(cmd, buffers.gbuffer_ubo->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
 }
 
 void GpuDrivenRenderer::recordShadowCull(VkCommandBuffer cmd, uint32_t frame,
