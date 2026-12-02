@@ -177,6 +177,7 @@ add_library(engine_runtime STATIC
     "core/object/object_db.cpp"
     "platform/window/window_system.h"
     "platform/window/window_system.cpp"
+    "platform/window/window_raise.h"
     "platform/file_system/file_system.h"
     "platform/file_system/file_system.cpp"
     "project/project_file.h"
