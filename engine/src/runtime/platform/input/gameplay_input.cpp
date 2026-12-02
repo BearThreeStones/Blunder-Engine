@@ -13,10 +13,11 @@ void GameplayInputState::reset() {
 
 GameplayInputSnapshot GameplayInputState::sample(const GameplayInputKeys& keys) {
   const bool cine_suppressed = cineSegmentService().isGameplayInputSuppressed();
-  // Play keyboard is authoritative only while engine_player has input focus.
-  // Editor-foreground WASD must stay idle. Also gate on host, pause, and CINE.
+  // engine_player only. Editor process stays idle (player_host false) so
+  // Edit-mode WASD can still fly. Do not require SDL focus: editor Play keeps
+  // the editor window focused and would zero GetMove otherwise.
   const bool authoritative =
-      keys.player_host && keys.focused && !keys.paused && !cine_suppressed;
+      keys.player_host && !keys.paused && !cine_suppressed;
 
   if (!authoritative) {
     m_space_was_down = keys.space;

@@ -97,6 +97,22 @@ void fillSequentialExpectedBindings(uint32_t* bindings, uint32_t* count,
   }
 }
 
+void fillSkinnedShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                       uint32_t* count,
+                                       ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  bindings[0] = 0;
+  sets[0] = 0;
+  kinds[0] = ShaderDescriptorKind::UniformBuffer;
+  bindings[1] = 1;
+  sets[1] = 0;
+  kinds[1] = ShaderDescriptorKind::StorageBuffer;
+  *count = k_skinned_shadow_descriptor_binding_count;
+}
+
 void fillPbrMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                  uint32_t* count, bool skinned,
                                  ShaderDescriptorKind* kinds) {
@@ -115,7 +131,7 @@ void fillPbrMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
   push(0, 1, ShaderDescriptorKind::SampledImage);
   push(0, 2, ShaderDescriptorKind::Sampler);
   if (skinned) {
-    push(0, 3, ShaderDescriptorKind::UniformBuffer);
+    push(0, 3, ShaderDescriptorKind::StorageBuffer);
     push(0, 4, ShaderDescriptorKind::SampledImage);
     push(0, 5, ShaderDescriptorKind::StorageBuffer);
     push(0, 6, ShaderDescriptorKind::SampledImage);
@@ -149,7 +165,7 @@ void fillGBufferExpectedBindings(uint32_t* bindings, uint32_t* sets,
   };
   push(0, 0, ShaderDescriptorKind::UniformBuffer);
   if (skinned) {
-    push(0, 1, ShaderDescriptorKind::UniformBuffer);
+    push(0, 1, ShaderDescriptorKind::StorageBuffer);
   }
   push(1, 0, ShaderDescriptorKind::SampledImage);
   push(1, 1, ShaderDescriptorKind::Sampler);

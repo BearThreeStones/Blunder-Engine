@@ -27,6 +27,7 @@ Tests that only pull ClassDB/Object (not SceneInstance/Vulkan) stay small and do
 ```powershell
 .\build\vs2026-debug\bin\Debug\engine_editor.exe --project-root "<project>" --scene "assets/Scenes/root.scene.asset" diagnose --subject live
 .\build\vs2026-debug\bin\Debug\engine_editor.exe --mcp --project-root "<project>" --scene "assets/Scenes/root.scene.asset"
+.\build\vs2026-debug\bin\Debug\engine_editor.exe --mcp-attach
 ```
 
 ## .NET scripting host
