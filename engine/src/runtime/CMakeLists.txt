@@ -305,6 +305,7 @@ add_library(engine_runtime STATIC
     "function/scene/character_controller_component.h"
     "function/physics/physics_manager.h"
     "function/physics/physics_manager.cpp"
+    "function/physics/physics_shapecast_trace.h"
     "function/scene/light_eval.h"
     "function/scene/light_eval.cpp"
     "function/scene/scene_starter.h"
