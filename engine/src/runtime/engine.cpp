@@ -524,6 +524,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         // rehashed, so hydrate after the first pack used to leave chrome/BLEND
         // on the instance SSBO. Bust the fingerprint, not only the present.
         if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
+          render->bumpGpuDrivenDrawGeneration();
           render->invalidateGpuDrivenOcclusion();
           render->requestViewportRedraw();
         }
@@ -582,9 +583,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = kb[SDL_SCANCODE_SPACE];
       }
 #if defined(_WIN32)
-      // SDL keyboard state tracks the focused window. Poll OS keys only while
-      // engine_player has input focus. Editor-foreground WASD must not move Play.
-      if (keys.player_host && keys.focused) {
+      // SDL keyboard state tracks the focused window. Poll OS keys in
+      // engine_player even when the editor still has focus (Play / project
+      // manager). Editor process does not enter this branch (player_host false).
+      if (keys.player_host) {
         auto async_down = [](int vk) -> bool {
           return (GetAsyncKeyState(vk) & 0x8000) != 0;
         };
@@ -756,6 +758,9 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         phases.set("behaviourAnimMs", behaviour.anim_ms);
         phases.set("animEvalMs", behaviour.anim_eval_ms);
         phases.set("animSampleMs", behaviour.anim_sample_ms);
+        phases.set("animSampleFindBoneMs", behaviour.anim_sample_find_bone_ms);
+        phases.flag("animSampleFindBoneN",
+                    static_cast<int>(behaviour.anim_sample_find_bone_n));
         phases.set("animModifierMs", behaviour.anim_modifier_ms);
         phases.set("animRebuildMs", behaviour.anim_rebuild_ms);
         phases.set("animRebuildResizeMs", behaviour.anim_rebuild_resize_ms);
@@ -882,6 +887,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("recordGBufferMs", rec.record_gbuffer_ms);
       phases.set("recordLightingMs", rec.record_lighting_ms);
       phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
     }
     phases.mark("renderMs");
     if (m_skip_renderer_after_defer) {
@@ -907,6 +914,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       phases.set("recordGBufferMs", rec.record_gbuffer_ms);
       phases.set("recordLightingMs", rec.record_lighting_ms);
       phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
     }
   }
   if (!slint_system && m_skip_renderer_after_defer) {
