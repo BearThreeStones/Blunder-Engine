@@ -285,6 +285,33 @@ int main() {
     expect_true("heatmap t above cap stays 1", occupancyHeatColorT(80) == 1.0f);
   }
 
+  {
+    SceneInstance scene;
+    const EntityId near_id = scene.createEntity(
+        "Near", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    LightComponent near_light{};
+    near_light.type = LightType::spot;
+    near_light.enabled = true;
+    near_light.range = 10.0f;
+    scene.setLight(near_id, near_light);
+    const EntityId far_id = scene.createEntity(
+        "Far", Vec3(80.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    LightComponent far_light{};
+    far_light.type = LightType::spot;
+    far_light.enabled = true;
+    far_light.range = 10.0f;
+    scene.setLight(far_id, far_light);
+    scene.tick(0.0f);
+    const Vec3 camera(0.0f, 0.0f, 2.0f);
+    EvaluatedLight clustered[8];
+    const size_t culled =
+        buildClusteredPointSpotList(scene, clustered, 8, &camera);
+    expect_true("distance cull keeps the near spot only",
+                culled == 1 && clustered[0].entity_id == near_id);
+    const size_t all = buildClusteredPointSpotList(scene, clustered, 8);
+    expect_true("null camera keeps both spots", all == 2);
+  }
+
   if (g_failures > 0) {
     std::fprintf(stderr, "froxel_grid_test: %d failure(s)\n", g_failures);
     return 1;

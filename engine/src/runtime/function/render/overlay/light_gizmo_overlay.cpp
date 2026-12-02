@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vulkan/vulkan.h>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -35,6 +36,64 @@
 #include "runtime/function/scene/scene_system.h"
 
 namespace Blunder {
+
+namespace {
+
+bool matricesClose(const glm::mat4& a, const glm::mat4& b) {
+  float scale = 1.0f;
+  for (int col = 0; col < 4; ++col) {
+    for (int row = 0; row < 4; ++row) {
+      scale = std::max(scale, std::fabs(a[col][row]));
+      scale = std::max(scale, std::fabs(b[col][row]));
+    }
+  }
+  const float eps = 1.0e-4f * scale;
+  for (int col = 0; col < 4; ++col) {
+    for (int row = 0; row < 4; ++row) {
+      if (std::fabs(a[col][row] - b[col][row]) > eps) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+uint64_t mixWireFingerprint(uint64_t hash, uint64_t value) {
+  hash ^= value;
+  return hash * 1099511628211ull;
+}
+
+uint64_t mixWireFloat(uint64_t hash, float value) {
+  uint32_t bits = 0;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return mixWireFingerprint(hash, bits);
+}
+
+uint64_t collisionWireFingerprint(const SceneInstance& scene,
+                                  const EditorSelectionSystem* selection) {
+  uint64_t hash = scene.sceneGeneration();
+  hash = mixWireFingerprint(
+      hash, selection != nullptr ? static_cast<uint64_t>(selection->getPrimarySelection())
+                                 : 0ull);
+  scene.forEachCollider([&](EntityId id, const ColliderComponent&) {
+    const Vec3 pos = Vec3(scene.getWorldMatrix(id)[3]);
+    hash = mixWireFingerprint(hash, static_cast<uint64_t>(id));
+    hash = mixWireFloat(hash, pos.x);
+    hash = mixWireFloat(hash, pos.y);
+    hash = mixWireFloat(hash, pos.z);
+  });
+  scene.forEachCharacterController(
+      [&](EntityId id, const CharacterControllerComponent&) {
+        const Vec3 pos = Vec3(scene.getWorldMatrix(id)[3]);
+        hash = mixWireFingerprint(hash, static_cast<uint64_t>(id));
+        hash = mixWireFloat(hash, pos.x);
+        hash = mixWireFloat(hash, pos.y);
+        hash = mixWireFloat(hash, pos.z);
+      });
+  return hash;
+}
+
+}  // namespace
 
 namespace {
 
@@ -194,6 +253,16 @@ void LightGizmoOverlay::draw_screen(VkCommandBuffer cmd,
       g_runtime_global_context.m_render_system != nullptr &&
       g_runtime_global_context.m_render_system->areCollisionGizmosVisible();
   if (draw_collision) {
+    const uint64_t fingerprint = collisionWireFingerprint(*scene, selection);
+    const bool reuse_collision =
+        pose_overlay == nullptr && m_collision_cache_valid &&
+        m_collision_scene == scene && m_collision_fingerprint == fingerprint &&
+        matricesClose(state.view, m_collision_view) &&
+        matricesClose(state.projection, m_collision_proj);
+    if (reuse_collision) {
+      m_batch.stream().append(m_collision_cache);
+    } else {
+    const uint32_t collision_begin = m_batch.stream().size();
     scene->forEachCollider([&](EntityId entity_id, const ColliderComponent& collider) {
       if (!scene->isActiveInHierarchy(entity_id)) {
         return;
@@ -240,6 +309,14 @@ void LightGizmoOverlay::draw_screen(VkCommandBuffer cmd,
                          transformPoint(world, b + offset), glm::vec3(0.0f), color);
           });
         });
+    const auto& built = m_batch.stream().commands();
+    m_collision_cache.assign(built.begin() + collision_begin, built.end());
+    m_collision_view = state.view;
+    m_collision_proj = state.projection;
+    m_collision_scene = scene;
+    m_collision_fingerprint = fingerprint;
+    m_collision_cache_valid = pose_overlay == nullptr;
+    }
   }
 
   m_batch.flush(cmd, state, k_line_width_px);

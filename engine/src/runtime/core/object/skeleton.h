@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
 #include "EASTL/vector.h"
@@ -48,6 +50,7 @@ class Skeleton {
   /// Animation Pipeline buffers (Global Pose + Matrix Palette). Invalidated when
   /// Local Pose or inverse bind changes; filled by `rebuildPoseBuffers`.
   bool hasValidPoseBuffers() const { return m_pose_buffers_valid; }
+  uint64_t poseRevision() const { return m_pose_revision; }
   void invalidatePoseBuffers();
   void rebuildPoseBuffers();
 
@@ -75,6 +78,7 @@ class Skeleton {
   eastl::vector<Mat4> m_global_pose_cache;
   eastl::vector<Mat4> m_matrix_palette;
   bool m_pose_buffers_valid{false};
+  uint64_t m_pose_revision{0};
   /// Lazy first-match name → index. Dirty after addBone. Destroying the
   /// Skeleton (Object::clearSkeleton) drops the table. There is no bone rename.
   mutable eastl::unordered_map<eastl::string, int> m_name_to_index;

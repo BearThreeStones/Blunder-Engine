@@ -60,8 +60,15 @@ void fillEvaluatedLight(EntityId entity_id, const LightComponent& light,
 size_t gatherLightsForMesh(const SceneInstance& scene, EntityId mesh_id,
                            EvaluatedLight* out_lights, size_t out_capacity);
 
+/// Point and spot lights farther than `range` (plus 1 m) from `camera` are
+/// dropped. Directional and area lights are not distance-culled. A null camera
+/// keeps every candidate.
+bool punctualLightReachesCamera(const Vec3& light_position, float range_world,
+                                const Vec3& camera_position);
+
 size_t buildDeferredLightList(const SceneInstance& scene,
-                               EvaluatedLight* out_lights, size_t out_capacity);
+                               EvaluatedLight* out_lights, size_t out_capacity,
+                               const Vec3* camera_position = nullptr);
 
 /// Directional/area only, filtered before `out_capacity` (fullscreen deferred UBO).
 size_t buildDeferredFullscreenLightList(const SceneInstance& scene,

@@ -11,6 +11,8 @@
 #include <cstdlib>
 #include <filesystem>
 
+#include "EASTL/hash_map.h"
+
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
@@ -202,45 +204,62 @@ PreparedMeshGpu prepareMeshGpu(
           gpu_skin_trace.sync_patch_palette_joints_max = joint_n;
         }
       } else {
-        ++PhysicsFrameTrace::current().sync_patch_cpu_skin_n;
+        eastl::string skinned_key = cache_key + "#skinned";
+        GpuMesh* existing_skinned = nullptr;
         {
-          PhysicsFrameTimer cpu_timer(&PhysicsFrameTrace::sync_patch_cpu_skin_ms);
-          if (!skeleton->hasValidPoseBuffers()) {
-            skeleton->rebuildPoseBuffers();
-          }
-          applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
-                           renderer.mesh->getVertices(),
-                           skinned_vertices_scratch);
+          PhysicsFrameTimer lookup_timer(&PhysicsFrameTrace::sync_patch_lookup_ms);
+          existing_skinned = render_system->findUploadedGpuMesh(skinned_key);
         }
-        {
-          static int s_logged_cpu_skin = 0;
-          const size_t joint_n = renderer.mesh->getSkinData().joint_to_bone.size();
-          if (s_logged_cpu_skin < 8 && (joint_n >= 300 || s_logged_cpu_skin < 3)) {
-            ++s_logged_cpu_skin;
-            float max_off = 0.0f;
-            if (skeleton->hasValidPoseBuffers()) {
-              const eastl::vector<Mat4>& palette = skeleton->getMatrixPalette();
-              for (const Mat4& joint : palette) {
-                const Mat4 delta = joint - Mat4(1.0f);
-                for (int column = 0; column < 4; ++column) {
-                  for (int row = 0; row < 4; ++row) {
-                    max_off = std::max(max_off, std::fabs(delta[column][row]));
+        static eastl::hash_map<eastl::string, uint64_t> s_uploaded_pose_revision;
+        const auto uploaded_rev = s_uploaded_pose_revision.find(skinned_key);
+        if (existing_skinned != nullptr && skeleton->hasValidPoseBuffers() &&
+            uploaded_rev != s_uploaded_pose_revision.end() &&
+            uploaded_rev->second == skeleton->poseRevision()) {
+          prepared.gpu_mesh = existing_skinned;
+        } else {
+          ++PhysicsFrameTrace::current().sync_patch_cpu_skin_n;
+          {
+            PhysicsFrameTimer cpu_timer(&PhysicsFrameTrace::sync_patch_cpu_skin_ms);
+            if (!skeleton->hasValidPoseBuffers()) {
+              skeleton->rebuildPoseBuffers();
+            }
+            applyCpuSkinning(*skeleton, renderer.mesh->getSkinData(),
+                             renderer.mesh->getVertices(),
+                             skinned_vertices_scratch);
+          }
+          {
+            static int s_logged_cpu_skin = 0;
+            const size_t joint_n = renderer.mesh->getSkinData().joint_to_bone.size();
+            if (s_logged_cpu_skin < 8 && (joint_n >= 300 || s_logged_cpu_skin < 3)) {
+              ++s_logged_cpu_skin;
+              float max_off = 0.0f;
+              if (skeleton->hasValidPoseBuffers()) {
+                const eastl::vector<Mat4>& palette = skeleton->getMatrixPalette();
+                for (const Mat4& joint : palette) {
+                  const Mat4 delta = joint - Mat4(1.0f);
+                  for (int column = 0; column < 4; ++column) {
+                    for (int row = 0; row < 4; ++row) {
+                      max_off = std::max(max_off, std::fabs(delta[column][row]));
+                    }
                   }
                 }
               }
+              LOG_INFO("[CpuSkin] joints={} bones={} verts={} max_off_identity={:.5f}",
+                       joint_n, skeleton->getBoneCount(),
+                       skinned_vertices_scratch.size(), max_off);
             }
-            LOG_INFO("[CpuSkin] joints={} bones={} verts={} max_off_identity={:.5f}",
-                     joint_n, skeleton->getBoneCount(),
-                     skinned_vertices_scratch.size(), max_off);
           }
-        }
-        {
-          PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::sync_patch_upload_ms);
-          prepared.gpu_mesh = render_system->updateOrUploadSkinnedGpuMesh(
-              cache_key, skinned_vertices_scratch.data(),
-              skinned_vertices_scratch.size() * sizeof(MeshVertex),
-              renderer.mesh->getIndices().data(),
-              renderer.mesh->getIndexCount());
+          {
+            PhysicsFrameTimer upload_timer(&PhysicsFrameTrace::sync_patch_upload_ms);
+            prepared.gpu_mesh = render_system->updateOrUploadSkinnedGpuMesh(
+                cache_key, skinned_vertices_scratch.data(),
+                skinned_vertices_scratch.size() * sizeof(MeshVertex),
+                renderer.mesh->getIndices().data(),
+                renderer.mesh->getIndexCount());
+          }
+          if (prepared.gpu_mesh != nullptr) {
+            s_uploaded_pose_revision[skinned_key] = skeleton->poseRevision();
+          }
         }
       }
     }

@@ -252,6 +252,11 @@ class SlintSystem final : public IEditorUiPresentation {
 
   /// Marks the central viewport logical rect dirty for partial Skia composite.
   void markViewportDirtyRegion();
+  /// Marks the frame-timing overlay only, so a still viewport does not
+  /// repaint the whole window to refresh the HUD numbers.
+  void markFrameTimingHudDirtyRegion();
+  bool viewportFrameReady() const { return m_viewport_frame_ready; }
+  bool viewportImageDirty() const { return m_viewport_image_dirty; }
   /// Forces the next Skia composite to repaint the full window.
   void markFullSkiaRefresh();
   /// Live document swapped: next zero-copy present must rebind the Viewport

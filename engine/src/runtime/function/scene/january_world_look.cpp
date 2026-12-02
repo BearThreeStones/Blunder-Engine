@@ -1,5 +1,7 @@
 #include "runtime/function/scene/january_world_look.h"
 
+#include "runtime/core/base/macro.h"
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -247,6 +249,10 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
     scene.setLight(id, eastl::move(light));
     attach_to_area(authored.parent_area, id, authored.energy);
   }
+  LOG_INFO(
+      "[JanuaryWorldLook] scene file keeps one directional (disabled here); "
+      "authored load adds {} directionals and {} spots",
+      k_dogwalk_directional_count, k_dogwalk_spot_count);
 
   const EntityId snow_id = scene.createEntity(
       "JanuarySnow", choc_pos, glm::identity<Quat>(), Vec3(1.0f));

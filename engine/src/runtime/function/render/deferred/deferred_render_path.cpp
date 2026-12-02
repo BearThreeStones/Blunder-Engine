@@ -1649,8 +1649,8 @@ void DeferredRenderPath::uploadLightingUniforms(
   EvaluatedLight clustered[k_max_clustered_lights];
   size_t clustered_count = 0;
   if (scene != nullptr) {
-    clustered_count = buildClusteredPointSpotList(*scene, clustered,
-                                                  k_max_clustered_lights);
+    clustered_count = buildClusteredPointSpotList(
+        *scene, clustered, k_max_clustered_lights, &frame_state.camera_position);
   }
   m_uploaded_clustered_light_count = static_cast<uint32_t>(clustered_count);
   ubo.clustered_params = glm::vec4(

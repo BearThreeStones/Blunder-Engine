@@ -688,23 +688,21 @@ void SlintSystem::SlintWindowAdapter::compositeFrame() {
     }
   }
 
-  // Player HUD: borrowed VkImage pixels change every GPU frame without the Slint
-  // Image handle changing. Keep partial dirty-rects enabled so compositeFrame can
-  // re-mark the full-window Image each present. When the frame-timing overlay is
-  // on, force a full refresh so the overlay is not erased by an Image-only dirty
-  // rect (see profiler Player HUD paint fix).
-  const bool player_hud_overlay =
-      m_owner && m_owner->isPlayerHudMode() && m_owner->frameTimingHudVisible();
+  // A new viewport image dirties the viewport rect. The frame-timing overlay
+  // is a separate small rect so idle HUD updates do not repaint the window.
   const bool forced_full_refresh =
-      (m_owner && m_owner->consumePendingFullSkiaRefresh()) || player_hud_overlay;
+      m_owner && m_owner->consumePendingFullSkiaRefresh();
+  const bool viewport_image_ready =
+      m_owner && (m_owner->viewportFrameReady() || m_owner->viewportImageDirty());
   if (forced_full_refresh) {
 #if BLUNDER_SLINT_FORK_SKIA
     m_renderer->force_full_refresh();
 #endif
   } else if (m_owner && m_owner->slintPartialCompositeEnabled()) {
-    // Re-mark immediately before render — dirty state can be stale after layout.
-    // Player HUD uses the cached full-window rect as the viewport dirty region.
-    m_owner->markViewportDirtyRegion();
+    if (viewport_image_ready) {
+      m_owner->markViewportDirtyRegion();
+    }
+    m_owner->markFrameTimingHudDirtyRegion();
   }
 
   InputPresentPhaseTrace phases("composite-phases");
@@ -2266,6 +2264,46 @@ void SlintSystem::markViewportDirtyRegion() {
   m_window_adapter->markSkiaDirtyRegion(vp_x, vp_y, vp_w, vp_h);
 }
 
+void SlintSystem::markFrameTimingHudDirtyRegion() {
+  if (!frameTimingHudVisible() || !slintPartialCompositeEnabled() ||
+      !m_window_adapter) {
+    return;
+  }
+  float vp_x = 0.0f;
+  float vp_y = 0.0f;
+  float vp_w = 0.0f;
+  float vp_h = 0.0f;
+  if (m_window_component) {
+    const auto& ui = *m_window_component;
+    vp_w = ui->get_viewport_width();
+    vp_h = ui->get_viewport_height();
+    if (vp_w > 0.0f && vp_h > 0.0f) {
+      vp_x = ui->get_viewport_origin_x();
+      vp_y = ui->get_viewport_origin_y();
+    }
+  }
+  if (vp_w <= 0.0f || vp_h <= 0.0f) {
+    const ViewportLogicalRect& viewport = m_cached_viewport_logical_rect;
+    vp_x = static_cast<float>(viewport.x);
+    vp_y = static_cast<float>(viewport.y);
+    vp_w = static_cast<float>(viewport.width);
+    vp_h = static_cast<float>(viewport.height);
+  }
+  if (vp_w <= 0.0f || vp_h <= 0.0f) {
+    return;
+  }
+  // frame_timing_hud.slint is 268px wide and grows with the pass list.
+  constexpr float k_hud_w = 288.0f;
+  constexpr float k_hud_h = 480.0f;
+  const float width = std::min(k_hud_w, vp_w);
+  const float height = std::min(k_hud_h, vp_h);
+  const float y = vp_y + 8.0f;
+  const float x = m_player_hud_mode
+                      ? vp_x + 8.0f
+                      : vp_x + std::max(0.0f, vp_w - width - 8.0f);
+  m_window_adapter->markSkiaDirtyRegion(x, y, width, height);
+}
+
 void SlintSystem::markFullSkiaRefresh() { m_pending_full_skia_refresh = true; }
 
 void SlintSystem::forceNextViewportImageBind() {
@@ -2497,12 +2535,12 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
         s_logged_first_zero_copy = true;
       }
       static bool s_zero_copy_needs_initial_full_refresh = true;
-      if (size_changed || s_zero_copy_needs_initial_full_refresh ||
-          (m_player_hud_mode && frameTimingHudVisible())) {
+      if (size_changed || s_zero_copy_needs_initial_full_refresh) {
         markFullSkiaRefresh();
         s_zero_copy_needs_initial_full_refresh = false;
       } else if (slintPartialCompositeEnabled()) {
         markViewportDirtyRegion();
+        markFrameTimingHudDirtyRegion();
       } else {
         markFullSkiaRefresh();
       }
@@ -2650,10 +2688,11 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
     }
     if (request_skia_composite) {
       logViewportPresentPathOnce(false);
-      if (size_changed || (m_player_hud_mode && frameTimingHudVisible())) {
+      if (size_changed) {
         markFullSkiaRefresh();
       } else if (slintPartialCompositeEnabled()) {
         markViewportDirtyRegion();
+        markFrameTimingHudDirtyRegion();
       } else {
         markFullSkiaRefresh();
       }
@@ -11037,7 +11076,7 @@ void SlintSystem::beginFrame() {
       syncFrameTimingUi();
       syncGameShell();
       if (frameTimingHudVisible()) {
-        markFullSkiaRefresh();
+        markFrameTimingHudDirtyRegion();
         if (m_window_adapter) {
           m_window_adapter->request_redraw();
         }
