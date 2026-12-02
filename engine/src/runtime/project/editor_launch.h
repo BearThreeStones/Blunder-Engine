@@ -18,6 +18,7 @@ enum class MachineAdapterKind : uint8_t {
   none = 0,
   mcp,
   cli,
+  mcp_attach,
 };
 
 struct MachineCliArgs {
@@ -85,9 +86,16 @@ bool isMachineCliVerb(const char* arg);
 /// the joined path exists); else Debug `compiled_project_root` when allowed
 /// and this is not a CLI/MCP adapter launch.
 /// `--mcp` or a CLI verb implies Headless unless `--mcp --windowed`.
+/// `--mcp-attach` is a stdio bridge to the windowed editor pipe; it does not
+/// open a Session and does not require `--project-root`.
 /// Adapters require `--project-root`. CLI + `--windowed` stays forbidden.
 EditorSessionLaunch resolveEditorSessionLaunch(
     int argc, char** argv, bool debug_build,
     const std::filesystem::path& compiled_project_root);
+
+/// Windowed `engine_editor` (double-click, Project Manager, `--project-root`)
+/// hosts the local MCP named-pipe / Unix-socket server. Headless, `--mcp`
+/// stdio, CLI, and `--mcp-attach` do not.
+bool mcpShouldListenOnLaunch(const EditorSessionLaunch& launch);
 
 }  // namespace Blunder
