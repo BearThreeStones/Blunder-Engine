@@ -267,9 +267,8 @@ class AnimationTree {
   /// Resolve a clip logical name to its GUID via the co-located AnimationPlayer map.
   bool resolveClipGuid(const eastl::string& name, eastl::string& out_guid) const;
 
-  /// Resolve clip data for a mapped logical name (injected clips or resolver).
-  bool resolveClipForName(const eastl::string& name,
-                          AnimationClipData& out_clip) const;
+  /// Pointer into the player's stored clip. Do not keep across inject/erase.
+  const AnimationClipData* resolveClipForName(const eastl::string& name) const;
 
  private:
   void syncPlayerSamplingBlock();
@@ -279,7 +278,7 @@ class AnimationTree {
   float getDominantBaseClipLength() const;
   /// Clip length of the StateMachine / BlendSpace base layer (not OneShot / Clip Play).
   float getBaseLayerClipLength() const;
-  bool resolveDominantBaseClip(AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveDominantBaseClip() const;
   void dispatchDominantMethodKeysCrossed(float prev_time, float new_time);
   void resetMethodDispatchClock(float clock = 0.0f);
   void sampleBaseOntoSkeleton(Skeleton& skeleton);
@@ -296,16 +295,15 @@ class AnimationTree {
   bool sampleBlendSpace2DOntoSkeleton(Skeleton& skeleton,
                                       const eastl::string& node_name, float x,
                                       float y);
-  bool resolveDominantBlendSpace2DClip(const eastl::string& node_name, float x,
-                                       float y,
-                                       AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveDominantBlendSpace2DClip(
+      const eastl::string& node_name, float x, float y) const;
   bool consumeTimeSeek();
   void samplePoseOntoSkeleton(Skeleton& skeleton);
   void refreshBoundSkeleton();
   bool sampleBlend2OntoSkeleton(Skeleton& skeleton,
                                 const eastl::string& node_name);
-  bool resolveDominantBlend2Clip(const eastl::string& node_name,
-                                 AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveDominantBlend2Clip(
+      const eastl::string& node_name) const;
 
   AnimationPlayer* m_animation_player{nullptr};
   Skeleton* m_sampling_skeleton{nullptr};

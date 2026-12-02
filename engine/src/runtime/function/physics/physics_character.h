@@ -13,6 +13,7 @@ struct PhysicsCharacterMove {
   Fixed snap_length = Fixed::from_int(1) / Fixed::from_int(5);
   Fixed skin = Fixed::from_int(1) / Fixed::from_int(25);
   uint32_t mask = kDefaultColliderMask;
+  bool was_on_floor = false;
 };
 
 struct PhysicsCharacterResult {

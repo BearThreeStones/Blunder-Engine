@@ -1,5 +1,6 @@
 #include "runtime/function/physics/physics_manager.h"
 
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/entity.h"
@@ -208,15 +209,18 @@ void PhysicsManager::tick(float dt, bool play_host, bool paused) {
     if (scene == nullptr) {
       continue;
     }
-    scene->forEachCollider([&](EntityId entity_id,
-                               const ColliderComponent& collider) {
-      // Static poses are written at rebuild and by setTransform. Re-uploading
-      // every se-world COL mesh each Player tick is hundreds of ms in Debug.
-      if (collider.body_kind == ColliderBodyKind::Static) {
-        return;
-      }
-      syncEntityPose(*scene, entity_id);
-    });
+    {
+      PhysicsFrameTimer collider_sync(&PhysicsFrameTrace::collider_sync_ms);
+      scene->forEachCollider([&](EntityId entity_id,
+                                 const ColliderComponent& collider) {
+        // Static poses are written at rebuild and by setTransform. Re-uploading
+        // every se-world COL mesh each Player tick is hundreds of ms in Debug.
+        if (collider.body_kind == ColliderBodyKind::Static) {
+          return;
+        }
+        syncEntityPose(*scene, entity_id);
+      });
+    }
     if (!play_host || paused) {
       continue;
     }
@@ -298,6 +302,7 @@ bool PhysicsManager::moveAndSlide(SceneInstance& scene, EntityId entity_id,
   move.snap_length = fixedFromFloat(controller->snap_length);
   move.skin = fixedFromFloat(controller->skin);
   move.mask = controller->mask;
+  move.was_on_floor = controller->on_floor;
   const PhysicsCharacterResult result = Blunder::moveAndSlide(*world, move);
   controller->on_floor = result.on_floor;
   controller->on_wall = result.on_wall;

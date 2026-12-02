@@ -1,7 +1,10 @@
 #include "runtime/engine.h"
 
+#include <chrono>
+
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/input_present_trace.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/event/application_event.h"
 #include "runtime/core/event/key_event.h"
 #include "runtime/core/event/mouse_event.h"
@@ -455,6 +458,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
   CpuZoneScope tick_zone(timing, "tick");
 
   InputPresentPhaseTrace phases("frame-phases");
+  PhysicsFrameTrace::current().reset();
+  BehaviourFrameTrace::current().reset();
   finalizePendingWindowResize();
 
   g_runtime_global_context.m_memory_system.beginFrame();
@@ -519,6 +524,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         // rehashed, so hydrate after the first pack used to leave chrome/BLEND
         // on the instance SSBO. Bust the fingerprint, not only the present.
         if (RenderSystem* render = g_runtime_global_context.m_render_system.get()) {
+          render->bumpGpuDrivenDrawGeneration();
           render->invalidateGpuDrivenOcclusion();
           render->requestViewportRedraw();
         }
@@ -577,9 +583,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = kb[SDL_SCANCODE_SPACE];
       }
 #if defined(_WIN32)
-      // SDL keyboard state tracks the focused window. Poll OS keys only while
-      // engine_player has input focus. Editor-foreground WASD must not move Play.
-      if (keys.player_host && keys.focused) {
+      // SDL keyboard state tracks the focused window. Poll OS keys in
+      // engine_player even when the editor still has focus (Play / project
+      // manager). Editor process does not enter this branch (player_host false).
+      if (keys.player_host) {
         auto async_down = [](int vk) -> bool {
           return (GetAsyncKeyState(vk) & 0x8000) != 0;
         };
@@ -641,7 +648,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     phases.mark("layersMs");
 
     if (g_runtime_global_context.m_scene_system) {
+      const auto scene_tick1_t0 = std::chrono::steady_clock::now();
       g_runtime_global_context.m_scene_system->tick(delta_time);
+      phases.set("sceneTick1Ms",
+                 std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - scene_tick1_t0)
+                     .count());
       if (g_runtime_global_context.hostMode() == EngineHostMode::Editor &&
           g_runtime_global_context.m_animation_preview) {
         // Hitch / layout-defer frames report multi-second dt; a 0.5s idle clip
@@ -679,43 +691,105 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     }
     phases.mark("sceneTickMs");
 
-    if (g_runtime_global_context.m_physics_manager &&
-        g_runtime_global_context.m_scene_system) {
-      SceneInstance* physics_scene =
-          g_runtime_global_context.m_scene_system->getActiveInstance();
-      if (physics_scene != nullptr) {
-        g_runtime_global_context.m_physics_manager->ensureWorld(*physics_scene);
+    {
+      const auto physics_tick_t0 = std::chrono::steady_clock::now();
+      if (g_runtime_global_context.m_physics_manager &&
+          g_runtime_global_context.m_scene_system) {
+        SceneInstance* physics_scene =
+            g_runtime_global_context.m_scene_system->getActiveInstance();
+        if (physics_scene != nullptr) {
+          g_runtime_global_context.m_physics_manager->ensureWorld(*physics_scene);
+        }
+        const bool play_host =
+            g_runtime_global_context.hostMode() == EngineHostMode::Player;
+        g_runtime_global_context.m_physics_manager->tick(
+            delta_time, play_host, g_runtime_global_context.isPlayPaused());
       }
-      const bool play_host =
-          g_runtime_global_context.hostMode() == EngineHostMode::Player;
-      g_runtime_global_context.m_physics_manager->tick(
-          delta_time, play_host, g_runtime_global_context.isPlayPaused());
+      phases.set("physicsTickMs",
+                 std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - physics_tick_t0)
+                     .count());
     }
     phases.mark("physicsMs");
 
     // Drive Behaviour Ready/Tick when CoreCLR ScriptHost is running.
     // Ready is once-per-peer (BehaviourSlot::ready_invoked). Pause skips Tick.
-    if (g_runtime_global_context.m_dotnet_host &&
-        g_runtime_global_context.m_dotnet_host->isRunning()) {
-      struct TickArgs {
-        float dt;
-        bool paused;
-      } tick_args{delta_time, g_runtime_global_context.isPlayPaused()};
-      ObjectDB::forEach(
-          [](Object* object, void* user) {
-            const auto* args = static_cast<const TickArgs*>(user);
-            if (object != nullptr && object->hasEntity() &&
-                g_runtime_global_context.m_scene_system) {
-              SceneInstance* scene =
-                  g_runtime_global_context.m_scene_system->getActiveInstance();
-              if (scene != nullptr &&
-                  !scene->isActiveInHierarchy(object->getEntityId())) {
-                return;
+    {
+      const auto behaviour_t0 = std::chrono::steady_clock::now();
+      if (g_runtime_global_context.m_dotnet_host &&
+          g_runtime_global_context.m_dotnet_host->isRunning()) {
+        struct TickArgs {
+          float dt;
+          bool paused;
+        } tick_args{delta_time, g_runtime_global_context.isPlayPaused()};
+        ObjectDB::forEach(
+            [](Object* object, void* user) {
+              const auto* args = static_cast<const TickArgs*>(user);
+              BehaviourFrameTrace& behaviour = BehaviourFrameTrace::current();
+              ++behaviour.objects_visited;
+              const auto walk_t0 = std::chrono::steady_clock::now();
+              if (object != nullptr && object->hasEntity() &&
+                  g_runtime_global_context.m_scene_system) {
+                SceneInstance* scene =
+                    g_runtime_global_context.m_scene_system->getActiveInstance();
+                if (scene != nullptr &&
+                    !scene->isActiveInHierarchy(object->getEntityId())) {
+                  behaviour.walk_ms +=
+                      std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - walk_t0)
+                          .count();
+                  return;
+                }
               }
-            }
-            tickObjectAnimationPlayFrame(object, args->dt, args->paused);
-          },
-          &tick_args);
+              behaviour.walk_ms += std::chrono::duration<double, std::milli>(
+                                       std::chrono::steady_clock::now() - walk_t0)
+                                       .count();
+              ++behaviour.objects_ticked;
+              tickObjectAnimationPlayFrame(object, args->dt, args->paused);
+            },
+            &tick_args);
+      }
+      phases.set("behaviourMs",
+                 std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - behaviour_t0)
+                     .count());
+      {
+        const BehaviourFrameTrace& behaviour = BehaviourFrameTrace::current();
+        phases.set("behaviourWalkMs", behaviour.walk_ms);
+        phases.set("behaviourTickMs", behaviour.tick_ms);
+        phases.set("behaviourAnimMs", behaviour.anim_ms);
+        phases.set("animEvalMs", behaviour.anim_eval_ms);
+        phases.set("animSampleMs", behaviour.anim_sample_ms);
+        phases.set("animSampleFindBoneMs", behaviour.anim_sample_find_bone_ms);
+        phases.flag("animSampleFindBoneN",
+                    static_cast<int>(behaviour.anim_sample_find_bone_n));
+        phases.set("animModifierMs", behaviour.anim_modifier_ms);
+        phases.set("animRebuildMs", behaviour.anim_rebuild_ms);
+        phases.set("animRebuildResizeMs", behaviour.anim_rebuild_resize_ms);
+        phases.set("animRebuildGlobalMs", behaviour.anim_rebuild_global_ms);
+        phases.set("animRebuildPaletteMs", behaviour.anim_rebuild_palette_ms);
+        phases.set("animRebuildLocalMs", behaviour.anim_rebuild_local_ms);
+        phases.set("animRebuildParentMs", behaviour.anim_rebuild_parent_ms);
+        phases.set("animPoseAppliedMs", behaviour.anim_pose_applied_ms);
+        phases.flag("animRebuildBones",
+                    static_cast<int>(behaviour.anim_rebuild_bones));
+        phases.flag("animRebuildGlobalCalls",
+                    static_cast<int>(behaviour.anim_rebuild_global_calls));
+        phases.flag("behaviourObjects",
+                    static_cast<int>(behaviour.objects_visited));
+        phases.flag("behaviourTicked",
+                    static_cast<int>(behaviour.objects_ticked));
+        phases.flag("bhN", static_cast<int>(behaviour.call_count));
+        for (uint32_t i = 0; i < behaviour.call_count && i < 8; ++i) {
+          char key[16];
+          std::snprintf(key, sizeof(key), "bh%u", i);
+          phases.setStr(key, behaviour.calls[i].name);
+          std::snprintf(key, sizeof(key), "bh%uMs", i);
+          phases.set(key, behaviour.calls[i].ms);
+          std::snprintf(key, sizeof(key), "bh%uN", i);
+          phases.flag(key, static_cast<int>(behaviour.calls[i].count));
+        }
+      }
     }
     phases.mark("behaviourMs");
 
@@ -729,7 +803,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       ZoneScopedN("scene-sync");
       if (g_runtime_global_context.m_scene_system &&
           g_runtime_global_context.m_render_system) {
+        const auto scene_tick2_t0 = std::chrono::steady_clock::now();
         g_runtime_global_context.m_scene_system->tick(delta_time);
+        phases.set("sceneTick2Ms",
+                   std::chrono::duration<double, std::milli>(
+                       std::chrono::steady_clock::now() - scene_tick2_t0)
+                       .count());
         SceneInstance* instance =
             g_runtime_global_context.m_scene_system->getActiveInstance();
         PlacementPreviewController* preview =
@@ -746,6 +825,44 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       }
     }
     phases.mark("syncMs");
+    {
+      const PhysicsFrameTrace& physics_frame = PhysicsFrameTrace::current();
+      phases.flag("physicsSteps", static_cast<int>(physics_frame.steps));
+      phases.set("physicsStepMs", physics_frame.step_ms);
+      phases.flag("rebuilds", static_cast<int>(physics_frame.rebuilds));
+      phases.set("rebuildMs", physics_frame.rebuild_ms);
+      phases.set("shapecastMs", physics_frame.shapecast_ms);
+      phases.flag("shapecastCount", static_cast<int>(physics_frame.shapecasts));
+      phases.set("pumpMs", physics_frame.pump_ms);
+      phases.set("pumpTexMs", physics_frame.pump_tex_ms);
+      phases.set("pumpMeshMs", physics_frame.pump_mesh_ms);
+      phases.set("syncRestMs", physics_frame.sync_rest_ms);
+      phases.set("syncPatchMs", physics_frame.sync_patch_ms);
+      phases.set("syncPatchPrepareMs", physics_frame.sync_patch_prepare_ms);
+      phases.set("syncPatchKeyMs", physics_frame.sync_patch_key_ms);
+      phases.set("syncPatchSkeletonMs", physics_frame.sync_patch_skeleton_ms);
+      phases.set("syncPatchLookupMs", physics_frame.sync_patch_lookup_ms);
+      phases.set("syncPatchCpuSkinMs", physics_frame.sync_patch_cpu_skin_ms);
+      phases.set("syncPatchUploadMs", physics_frame.sync_patch_upload_ms);
+      phases.set("syncPatchPaletteMs", physics_frame.sync_patch_palette_ms);
+      phases.set("syncPatchScanMs", physics_frame.sync_patch_scan_ms);
+      phases.set("syncPatchWriteMs", physics_frame.sync_patch_write_ms);
+      phases.flag("syncPatchScanN",
+                  static_cast<int>(physics_frame.sync_patch_scan_n));
+      phases.flag("syncPatchSkinnedN",
+                  static_cast<int>(physics_frame.sync_patch_skinned_n));
+      phases.flag("syncPatchExtraN",
+                  static_cast<int>(physics_frame.sync_patch_extra_n));
+      phases.flag("syncPatchGpuSkinN",
+                  static_cast<int>(physics_frame.sync_patch_gpu_skin_n));
+      phases.flag("syncPatchCpuSkinN",
+                  static_cast<int>(physics_frame.sync_patch_cpu_skin_n));
+      phases.flag("syncPatchPaletteJointsMax",
+                  static_cast<int>(physics_frame.sync_patch_palette_joints_max));
+      phases.set("meshLoaderMs", physics_frame.mesh_loader_ms);
+      phases.set("bindStreamedMs", physics_frame.bind_streamed_ms);
+      phases.set("colliderSyncMs", physics_frame.collider_sync_ms);
+    }
   }
 
   calculateFPS(delta_time);
@@ -757,6 +874,24 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     } else {
       phases.flag("renderRan", 0);
     }
+    {
+      const PhysicsFrameTrace& rec = PhysicsFrameTrace::current();
+      phases.set("recordMs", rec.record_ms);
+      phases.set("recordCopyMs", rec.record_copy_ms);
+      phases.set("recordSortMs", rec.record_sort_ms);
+      phases.set("recordHashIdentityMs", rec.record_hash_identity_ms);
+      phases.set("recordHashTransformMs", rec.record_hash_transform_ms);
+      phases.set("recordPackMs", rec.record_pack_ms);
+      phases.set("recordInstanceMs", rec.record_instance_ms);
+      phases.set("recordUploadMs", rec.record_upload_ms);
+      phases.set("recordCullMs", rec.record_cull_ms);
+      phases.set("recordShadowMs", rec.record_shadow_ms);
+      phases.set("recordGBufferMs", rec.record_gbuffer_ms);
+      phases.set("recordLightingMs", rec.record_lighting_ms);
+      phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
+    }
     phases.mark("renderMs");
     if (m_skip_renderer_after_defer) {
       m_skip_renderer_after_defer = false;
@@ -766,6 +901,24 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
   } else if (!defer_heavy && !m_skip_renderer_after_defer) {
     // Player host: no Slint chrome — still drive the render tick (drawable size).
     rendererTick(delta_time);
+    {
+      const PhysicsFrameTrace& rec = PhysicsFrameTrace::current();
+      phases.set("recordMs", rec.record_ms);
+      phases.set("recordCopyMs", rec.record_copy_ms);
+      phases.set("recordSortMs", rec.record_sort_ms);
+      phases.set("recordHashIdentityMs", rec.record_hash_identity_ms);
+      phases.set("recordHashTransformMs", rec.record_hash_transform_ms);
+      phases.set("recordPackMs", rec.record_pack_ms);
+      phases.set("recordInstanceMs", rec.record_instance_ms);
+      phases.set("recordUploadMs", rec.record_upload_ms);
+      phases.set("recordCullMs", rec.record_cull_ms);
+      phases.set("recordShadowMs", rec.record_shadow_ms);
+      phases.set("recordGBufferMs", rec.record_gbuffer_ms);
+      phases.set("recordLightingMs", rec.record_lighting_ms);
+      phases.set("recordCmdMs", rec.record_cmd_ms);
+      phases.set("recordGpuDrivenSkipN", rec.record_gpu_driven_skip_n);
+      phases.set("recordGpuDrivenDrawGen", rec.record_gpu_driven_draw_gen);
+    }
   }
   if (!slint_system && m_skip_renderer_after_defer) {
     m_skip_renderer_after_defer = false;

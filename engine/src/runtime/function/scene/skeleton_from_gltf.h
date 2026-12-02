@@ -22,8 +22,9 @@ eastl::string gltfNodeDisplayName(const cgltf_node* node);
 
 void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton);
 
-/// Fills an empty Skeleton from the entity mesh Intermediate glTF. Returns
-/// true when named bones were written. Does not spawn glTF child entities.
+/// Fills a Skeleton from the entity mesh Intermediate glTF. Replaces bones
+/// when the existing count does not match the skin. Returns true when named
+/// bones were written. Does not spawn glTF child entities.
 bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
                                    SceneInstance& scene, EntityId entity_id,
                                    Skeleton& skeleton);

@@ -97,33 +97,37 @@ bool readGltfPrimitive(const std::filesystem::path& absolute,
 
 void cpuReadJob(void* job_data) {
   RequestRecord* record = static_cast<RequestRecord*>(job_data);
-  eastl::vector<MeshVertex> vertices;
-  eastl::vector<uint32_t> indices;
-  MeshSkinData skin_data;
-  MeshletPayload meshlets;
-  bool ok = false;
-  if (!record->cooked_path.empty() &&
-      readMeshCookFile(record->cooked_path, vertices, indices, &skin_data,
-                       &meshlets)) {
-    ok = !vertices.empty() && !indices.empty();
-  }
-  if (!ok && !record->source_path.empty()) {
-    vertices.clear();
-    indices.clear();
-    skin_data = {};
-    meshlets = {};
-    ok = readGltfPrimitive(record->source_path, record->mesh_index,
-                           record->primitive_index, vertices, indices);
-  }
-  if (!ok) {
+  try {
+    eastl::vector<MeshVertex> vertices;
+    eastl::vector<uint32_t> indices;
+    MeshSkinData skin_data;
+    MeshletPayload meshlets;
+    bool ok = false;
+    if (!record->cooked_path.empty() &&
+        readMeshCookFile(record->cooked_path, vertices, indices, &skin_data,
+                         &meshlets)) {
+      ok = !vertices.empty() && !indices.empty();
+    }
+    if (!ok && !record->source_path.empty()) {
+      vertices.clear();
+      indices.clear();
+      skin_data = {};
+      meshlets = {};
+      ok = readGltfPrimitive(record->source_path, record->mesh_index,
+                             record->primitive_index, vertices, indices);
+    }
+    if (!ok) {
+      record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+      return;
+    }
+    record->vertices = eastl::move(vertices);
+    record->indices = eastl::move(indices);
+    record->skin_data = eastl::move(skin_data);
+    record->meshlets = eastl::move(meshlets);
+    record->cpu_state.store(k_cpu_done, std::memory_order_release);
+  } catch (...) {
     record->cpu_state.store(k_cpu_failed, std::memory_order_release);
-    return;
   }
-  record->vertices = eastl::move(vertices);
-  record->indices = eastl::move(indices);
-  record->skin_data = eastl::move(skin_data);
-  record->meshlets = eastl::move(meshlets);
-  record->cpu_state.store(k_cpu_done, std::memory_order_release);
 }
 
 }  // namespace

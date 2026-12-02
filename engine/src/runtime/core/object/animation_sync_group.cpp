@@ -124,8 +124,8 @@ bool AnimationSyncGroupService::fire(
     return false;
   }
 
-  eastl::vector<AnimationClipData> resolved_clips;
-  resolved_clips.resize(instructions.size());
+  eastl::vector<const AnimationClipData*> resolved_clips;
+  resolved_clips.resize(instructions.size(), nullptr);
 
   for (size_t i = 0; i < instructions.size(); ++i) {
     const SyncGroupFireInstruction& instruction = instructions[i];
@@ -144,8 +144,9 @@ bool AnimationSyncGroupService::fire(
       return false;
     }
 
-    if (!instruction.player->resolveClipForName(instruction.clip_name,
-                                                resolved_clips[i])) {
+    resolved_clips[i] =
+        instruction.player->resolveClipForName(instruction.clip_name);
+    if (resolved_clips[i] == nullptr) {
       return false;
     }
   }
@@ -163,7 +164,7 @@ bool AnimationSyncGroupService::fire(
     }
 
     instruction.player->snapPlayWithClip(instruction.clip_name,
-                                         resolved_clips[i]);
+                                         *resolved_clips[i]);
     if (instruction.has_seek) {
       instruction.player->seekPlayback(instruction.seek_seconds);
     }
