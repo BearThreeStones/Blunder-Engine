@@ -209,7 +209,8 @@ int main() {
     expect_true("ending shot near EndingCamera",
                 glm::length(cam_pos - k_dogwalk_camera_shots[1].xform.position) <
                     0.2f);
-    expect_true("ending subtitle", GameShell::instance().subtitleVisible());
+    expect_true("ending does not set the end line",
+                GameShell::instance().subtitle() != "The end.");
 
     scene.clear();
     ObjectDB::clear();

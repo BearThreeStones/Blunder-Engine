@@ -27,6 +27,8 @@ public static class PlayShell
     public const int CmdCloseSettings = 9;
     public const int CmdCredits = 10;
     public const int CmdEscape = 11;
+    public const int CmdSaveGame = 12;
+    public const int CmdLoadGame = 13;
 
     public const int BubbleNone = 0;
     public const int BubbleBranch = 1;

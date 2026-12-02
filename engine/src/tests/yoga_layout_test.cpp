@@ -68,7 +68,7 @@ int main() {
                 hud.size() == static_cast<std::size_t>(HudStartSlots::count) &&
                     hud[1].width >= 240.0f - 0.1f && hud[1].height >= 36.0f - 0.1f &&
                     pause.size() == static_cast<std::size_t>(HudPauseSlots::count) &&
-                    pause[1].width >= 240.0f - 0.1f &&
+                    pause[HudPauseSlots::button0].width >= 240.0f - 0.1f &&
                     sounds.size() == static_cast<std::size_t>(HudSettingsSlots::count) &&
                     sounds[static_cast<std::size_t>(HudSettingsSlots::volume0 + 1)].width >= 36.0f - 0.1f &&
                     sounds[static_cast<std::size_t>(HudSettingsSlots::apply)].y >

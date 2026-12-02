@@ -47,6 +47,8 @@ enum class GameShellCommand : int {
   CloseSettings = 9,
   Credits = 10,
   Escape = 11,
+  SaveGame = 12,
+  LoadGame = 13,
 };
 
 using GameFlowHook = void (*)(float delta_time);

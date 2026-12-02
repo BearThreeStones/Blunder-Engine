@@ -16,6 +16,9 @@ const char* kQuit = "Quit";
 const char* kSupport = "Support";
 const char* kVersion = "v1.0.2";
 const char* kBackToTitle = "Main Menu";
+const char* kPaused = "Paused.";
+const char* kSaveGame = "Save Game";
+const char* kLoadGame = "Load Game";
 const char* kSaveAndQuit = "Save & Quit";
 const char* kGeneral = "General";
 const char* kPicture = "Graphics";
@@ -146,7 +149,9 @@ std::vector<std::string> shellTitleLabels() {
 }
 
 std::vector<std::string> shellPauseLabels(bool can_save) {
-  return {kContinue, kBackToTitle, kSettings, can_save ? kSaveAndQuit : kQuit};
+  // Index 0 is the "Paused." label. The rest are buttons in pause.tscn order.
+  return {kPaused,    kContinue, kSaveGame, kLoadGame, kBackToTitle,
+          kSettings,  can_save ? kSaveAndQuit : kQuit};
 }
 
 const char* shellBubbleName(ShellBubble bubble) {
@@ -252,8 +257,11 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
   } else if (state.screen == ShellChromeScreen::pause) {
     const std::vector<std::string> names = shellPauseLabels(state.can_save);
     const std::vector<YogaFrame> frames = layoutHudPause(window_w, window_h);
-    for (std::size_t i = 0; i < names.size() && i < frames.size(); ++i) {
-      addPlaced(view.controls, names[i], true, frames[i]);
+    // Slot 0 is the title label, not a control.
+    for (std::size_t i = HudPauseSlots::button0;
+         i < names.size() && i < frames.size(); ++i) {
+      const bool enabled = names[i] != kLoadGame || state.continue_enabled;
+      addPlaced(view.controls, names[i], enabled, frames[i]);
     }
   } else if (state.screen == ShellChromeScreen::settings) {
     const std::vector<std::string> names = shellSettingsLabels(state);

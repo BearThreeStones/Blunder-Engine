@@ -548,8 +548,13 @@ std::vector<YogaFrame> layoutHudStart(float window_w, float window_h) {
 }
 
 std::vector<YogaFrame> layoutHudPause(float window_w, float window_h) {
+  // Slot 0 is the "Paused." label, then Continue, Save Game, Load Game,
+  // Main Menu, Settings, and the quit button (pause.tscn order).
   return centeredColumn(window_w, window_h, 10.0f,
-                        {{240.0f, 36.0f},
+                        {{240.0f, 48.0f},
+                         {240.0f, 36.0f},
+                         {240.0f, 36.0f},
+                         {240.0f, 36.0f},
                          {240.0f, 36.0f},
                          {240.0f, 36.0f},
                          {240.0f, 36.0f}});

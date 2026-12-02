@@ -303,7 +303,13 @@ void GameShell::saveGame() {
   m_continue_enabled = true;
 }
 
-void GameShell::loadGame() { continueGame(); }
+void GameShell::loadGame() {
+  // continueGame() starts a new game when no save exists. Load must not.
+  if (!m_continue_enabled) {
+    return;
+  }
+  continueGame();
+}
 
 void GameShell::quitToMenu() {
   m_ending = false;
@@ -350,7 +356,6 @@ void GameShell::triggerEnding() {
   m_ending = true;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
-  showSubtitle("The end.", 4.0f);
 }
 
 void GameShell::advanceEnding(float delta_time) {
