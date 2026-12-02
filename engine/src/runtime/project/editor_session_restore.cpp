@@ -37,6 +37,8 @@ const char* panelKindYaml(DockPanelKind kind) {
       return "console";
     case DockPanelKind::profiler:
       return "profiler";
+    case DockPanelKind::slint_preview:
+      return "slint_preview";
     case DockPanelKind::custom:
     default:
       return "custom";
@@ -145,7 +147,7 @@ void emitNode(YAML::Emitter& emitter, const DockLayoutNodeSnapshot& node) {
     emitter << YAML::Key << "active" << YAML::Value << node.active_index;
     emitter << YAML::Key << "widgets" << YAML::Value << YAML::BeginSeq;
     for (const DockPanelKind kind : node.widgets) {
-      if (kind == DockPanelKind::profiler) {
+      if (kind == DockPanelKind::profiler || kind == DockPanelKind::slint_preview) {
         continue;
       }
       emitter << panelKindYaml(kind);
@@ -288,7 +290,8 @@ void emitDock(YAML::Emitter& emitter, const DockLayoutSnapshot& dock) {
   emitter << YAML::EndSeq;
   emitter << YAML::Key << "auto_hide" << YAML::Value << YAML::BeginSeq;
   for (const DockAutoHideSnapshot& entry : dock.auto_hide) {
-    if (entry.kind == DockPanelKind::profiler) {
+    if (entry.kind == DockPanelKind::profiler ||
+        entry.kind == DockPanelKind::slint_preview) {
       continue;
     }
     emitter << YAML::BeginMap;
