@@ -2350,6 +2350,19 @@ target_precompile_headers(dock_tab_activation_test
 add_test(NAME dock_tab_activation_test
          COMMAND dock_tab_activation_test)
 
+add_executable(yoga_layout_test
+    "yoga_layout_test.cpp"
+    "../runtime/function/ui/layout/yoga_layout.cpp"
+    "../runtime/function/ui/layout/yoga_surfaces.cpp"
+    "../runtime/function/ui/layout/yoga_recipe.cpp"
+)
+target_link_libraries(yoga_layout_test PRIVATE yogacore)
+target_include_directories(yoga_layout_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+if(MSVC)
+    target_compile_options(yoga_layout_test PRIVATE /Zc:preprocessor)
+endif()
+add_test(NAME yoga_layout_test COMMAND yoga_layout_test)
+
 add_executable(editor_session_restore_test
     "editor_session_restore_test.cpp"
 )

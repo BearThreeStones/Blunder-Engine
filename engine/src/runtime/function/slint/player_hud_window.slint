@@ -1,4 +1,5 @@
 import { EditorTheme } from "editor_controls.slint";
+import { YogaPlace } from "yoga_place.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 
 component ShellButton inherits Rectangle {
@@ -26,33 +27,49 @@ component ShellButton inherits Rectangle {
     }
 }
 
-component VolumeRow inherits HorizontalLayout {
+component VolumeBits inherits Rectangle {
+    width: 100%;
+    height: 100%;
     in property <string> label: "";
     in-out property <float> value: 1.0;
-    spacing: 8px;
+    in property <YogaPlace> label-place;
+    in property <YogaPlace> minus-place;
+    in property <YogaPlace> value-place;
+    in property <YogaPlace> plus-place;
+
     Text {
-        text: label;
+        x: root.label-place.x;
+        y: root.label-place.y;
+        width: root.label-place.width;
+        height: root.label-place.height;
+        text: root.label;
         color: #dddddd;
         font-size: 14px;
         vertical-alignment: center;
-        min-width: 90px;
     }
     ShellButton {
-        width: 36px;
-        height: 28px;
+        x: root.minus-place.x;
+        y: root.minus-place.y;
+        width: root.minus-place.width;
+        height: root.minus-place.height;
         label: "-";
         clicked => { root.value = max(0.0, root.value - 0.1); }
     }
     Text {
+        x: root.value-place.x;
+        y: root.value-place.y;
+        width: root.value-place.width;
+        height: root.value-place.height;
         text: "\{root.value}";
         color: #f0f0f0;
         font-size: 14px;
         vertical-alignment: center;
-        min-width: 48px;
     }
     ShellButton {
-        width: 36px;
-        height: 28px;
+        x: root.plus-place.x;
+        y: root.plus-place.y;
+        width: root.plus-place.width;
+        height: root.plus-place.height;
         label: "+";
         clicked => { root.value = min(1.0, root.value + 0.1); }
     }
@@ -120,6 +137,12 @@ export component PlayerHudWindow inherits Window {
     callback quit-clicked();
     callback credits-clicked();
 
+    in property <[YogaPlace]> start-places;
+    in property <[YogaPlace]> pause-places;
+    in property <[YogaPlace]> settings-places;
+    in property <[YogaPlace]> hud-lines;
+    in property <length> hud-box-height: 110px;
+
     Rectangle {
         width: parent.width;
         height: parent.height;
@@ -141,6 +164,8 @@ export component PlayerHudWindow inherits Window {
             x: 8px;
             y: 8px;
             z: 1;
+            lines: root.hud-lines;
+            box-height: root.hud-box-height;
             hud-visible: root.frame-timing-hud-visible;
             fps: root.hud-fps;
             cpu-text: root.hud-cpu-text;

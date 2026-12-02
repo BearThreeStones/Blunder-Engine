@@ -9,6 +9,7 @@
 #include "runtime/function/ui/docking/dock_floating.h"
 #include "runtime/function/ui/docking/dock_guide_hit.h"
 #include "runtime/function/ui/docking/dock_layout_snapshot.h"
+#include "runtime/function/ui/layout/yoga_layout.h"
 #include "runtime/function/ui/docking/dock_widget.h"
 
 namespace Blunder {
@@ -444,21 +445,54 @@ void DockManager::splitChildRects(const std::shared_ptr<DockNode>& node, const D
                                   DockRect& out_second) const {
   const float handle = m_metrics.splitter_thickness;
   const float ratio = node->splitRatio();
-  if (node->splitDirection() == SplitDirection::horizontal) {
-    const float avail = std::max(0.0f, rect.width - handle);
-    const float first_w = avail * ratio;
-    const float second_w = avail - first_w;
-    out_first = makeDockRect(rect.x, rect.y, first_w, rect.height);
-    out_handle = makeDockRect(rect.x + first_w, rect.y, handle, rect.height);
-    out_second = makeDockRect(rect.x + first_w + handle, rect.y, second_w, rect.height);
+  const bool horizontal = node->splitDirection() == SplitDirection::horizontal;
+  const float avail = std::max(0.0f, (horizontal ? rect.width : rect.height) - handle);
+  const float first_main = avail * ratio;
+  const float second_main = avail - first_main;
+  const float min_main = horizontal ? m_metrics.pane_min_width : m_metrics.pane_min_height;
+  std::vector<YogaSpec> specs(4);
+  specs[0].width = rect.width;
+  specs[0].height = rect.height;
+  specs[0].direction = horizontal ? YogaDirection::row : YogaDirection::column;
+  specs[0].flex_shrink = 0.0f;
+  for (int i = 1; i < 4; ++i) {
+    specs[static_cast<std::size_t>(i)].parent = 0;
+    specs[static_cast<std::size_t>(i)].flex_shrink = i == 2 ? 0.0f : 1.0f;
+  }
+  if (horizontal) {
+    specs[1].width = first_main;
+    specs[1].height = rect.height;
+    specs[1].min_width = min_main;
+    specs[2].width = handle;
+    specs[2].height = rect.height;
+    specs[2].min_width = handle;
+    specs[3].width = second_main;
+    specs[3].height = rect.height;
+    specs[3].min_width = min_main;
+  } else {
+    specs[1].width = rect.width;
+    specs[1].height = first_main;
+    specs[1].min_height = min_main;
+    specs[2].width = rect.width;
+    specs[2].height = handle;
+    specs[2].min_height = handle;
+    specs[3].width = rect.width;
+    specs[3].height = second_main;
+    specs[3].min_height = min_main;
+  }
+  const std::vector<YogaFrame> frames = layoutYoga(specs);
+  if (frames.size() < 4) {
+    out_first = rect;
+    out_handle = {};
+    out_second = {};
     return;
   }
-  const float avail = std::max(0.0f, rect.height - handle);
-  const float first_h = avail * ratio;
-  const float second_h = avail - first_h;
-  out_first = makeDockRect(rect.x, rect.y, rect.width, first_h);
-  out_handle = makeDockRect(rect.x, rect.y + first_h, rect.width, handle);
-  out_second = makeDockRect(rect.x, rect.y + first_h + handle, rect.width, second_h);
+  out_first = makeDockRect(rect.x + frames[1].x, rect.y + frames[1].y, frames[1].width,
+                           frames[1].height);
+  out_handle = makeDockRect(rect.x + frames[2].x, rect.y + frames[2].y, frames[2].width,
+                            frames[2].height);
+  out_second = makeDockRect(rect.x + frames[3].x, rect.y + frames[3].y, frames[3].width,
+                            frames[3].height);
 }
 
 void DockManager::solveNode(const std::shared_ptr<DockNode>& node, const DockRect& rect,
@@ -516,12 +550,32 @@ void DockManager::appendFloatingFrame(const std::shared_ptr<DockNode>& node,
 void DockManager::appendContainerTile(const std::shared_ptr<DockNode>& node,
                                       const DockRect& rect, bool floating, int z_order,
                                       DockLayoutModel& model) const {
-  const float tab_h = std::min(m_metrics.chrome_bar_height, rect.height);
+  const float tab_h = m_metrics.chrome_bar_height;
+  const float content_h = std::max(0.0f, rect.height - tab_h);
+  std::vector<YogaSpec> column(3);
+  column[0].width = rect.width;
+  column[0].height = rect.height;
+  column[0].direction = YogaDirection::column;
+  column[0].flex_shrink = 0.0f;
+  column[1].parent = 0;
+  column[1].width = rect.width;
+  column[1].height = tab_h;
+  column[1].min_height = tab_h;
+  column[1].flex_shrink = 0.0f;
+  column[2].parent = 0;
+  column[2].width = rect.width;
+  column[2].height = content_h;
+  column[2].min_height = m_metrics.content_min_height;
+  column[2].flex_shrink = 1.0f;
+  const std::vector<YogaFrame> column_frames = layoutYoga(column);
+  const YogaFrame tab_frame = column_frames.size() > 1 ? column_frames[1] : YogaFrame{};
+  const YogaFrame content_frame = column_frames.size() > 2 ? column_frames[2] : YogaFrame{};
   DockTileView tile;
   tile.node_id = node->id();
-  tile.tab_bar_rect = makeDockRect(rect.x, rect.y, rect.width, tab_h);
-  tile.content_rect =
-      makeDockRect(rect.x, rect.y + tab_h, rect.width, std::max(0.0f, rect.height - tab_h));
+  tile.tab_bar_rect =
+      makeDockRect(rect.x + tab_frame.x, rect.y + tab_frame.y, tab_frame.width, tab_frame.height);
+  tile.content_rect = makeDockRect(rect.x + content_frame.x, rect.y + content_frame.y,
+                                   content_frame.width, content_frame.height);
   tile.floating = floating;
   tile.z_order = z_order;
   if (auto active = node->activeWidget()) {
@@ -534,16 +588,27 @@ void DockManager::appendContainerTile(const std::shared_ptr<DockNode>& node,
   if (widgets.empty()) {
     return;
   }
-  float tab_w = m_metrics.tab_width;
-  const float max_w = rect.width / static_cast<float>(widgets.size());
-  if (tab_w > max_w) {
-    tab_w = max_w;
+  std::vector<YogaSpec> tabs(widgets.size() + 1);
+  tabs[0].width = rect.width;
+  tabs[0].height = tab_frame.height;
+  tabs[0].direction = YogaDirection::row;
+  tabs[0].flex_shrink = 0.0f;
+  for (size_t i = 0; i < widgets.size(); ++i) {
+    YogaSpec& child = tabs[i + 1];
+    child.parent = 0;
+    child.width = m_metrics.tab_width;
+    child.min_width = m_metrics.tab_min_width;
+    child.height = tab_frame.height;
+    child.flex_shrink = 1.0f;
   }
+  const std::vector<YogaFrame> tab_frames = layoutYoga(tabs);
   for (size_t i = 0; i < widgets.size(); ++i) {
     const auto& widget = widgets[i];
     if (!widget) {
       continue;
     }
+    const YogaFrame frame =
+        i + 1 < tab_frames.size() ? tab_frames[i + 1] : YogaFrame{};
     DockTabView tab;
     tab.widget_id = widget->id();
     tab.container_id = node->id();
@@ -552,7 +617,8 @@ void DockManager::appendContainerTile(const std::shared_ptr<DockNode>& node,
     tab.active = static_cast<int>(i) == node->activeIndex();
     tab.show_pin = testAutoHideFlag(m_auto_hide_config, DockAutoHideFlag::dock_area_has_pin_button) &&
                    hasDockWidgetFeature(widget->features(), DockWidgetFeature::pinnable);
-    tab.rect = makeDockRect(rect.x + static_cast<float>(i) * tab_w, rect.y, tab_w, tab_h);
+    tab.rect = makeDockRect(rect.x + frame.x, rect.y + tab_frame.y + frame.y, frame.width,
+                            frame.height);
     model.tabs.push_back(tab);
   }
 }

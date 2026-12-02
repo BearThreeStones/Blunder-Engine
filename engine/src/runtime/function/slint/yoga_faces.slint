@@ -1,0 +1,48 @@
+import { YogaPlace } from "yoga_place.slint";
+
+export struct ButtonFace {
+    width: length,
+    height: length,
+    icon: YogaPlace,
+    label: YogaPlace,
+    extra: YogaPlace,
+}
+
+export struct FieldRow {
+    label: YogaPlace,
+    extra: YogaPlace,
+    field: YogaPlace,
+    inner: YogaPlace,
+    trail: YogaPlace,
+}
+
+export struct AxisFace {
+    axis: YogaPlace,
+    value: YogaPlace,
+    unit: YogaPlace,
+    slider: YogaPlace,
+    value-row: YogaPlace,
+}
+
+// Facebook Yoga results for editor controls and dock panel interiors.
+export global EditorFaces {
+    in-out property <int> epoch: 0;
+
+    callback button-face(string, bool, length, length, length) -> ButtonFace;
+    callback field-row(length, length, length, length, length, length) -> FieldRow;
+    callback axis-face(length, length, bool, bool, bool) -> AxisFace;
+    callback chip-face(string, int, length, length) -> ButtonFace;
+    callback name-cell(length, length, length) -> FieldRow;
+    callback panel(int, length, length, [bool], [int]) -> [YogaPlace];
+    // Padded column. The first frame is the outer box. Later frames are the children.
+    callback column(length, [length], length, length) -> [YogaPlace];
+    // One frame per label, packed from the start or the end of the row.
+    callback end-row(length, length, [string], bool) -> [YogaPlace];
+    callback color-picker(length, bool) -> [YogaPlace];
+    callback segments(length, length, int) -> [YogaPlace];
+    callback projects(length, length, int) -> [YogaPlace];
+    callback toolbar() -> [YogaPlace];
+    callback menu(length, int) -> [YogaPlace];
+    callback canvas(length, length, int, int, bool) -> [YogaPlace];
+    callback card(length, length, int, int, int, string) -> [YogaPlace];
+}
