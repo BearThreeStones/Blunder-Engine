@@ -97,13 +97,14 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
   const bool gpu_skinned = !gpu_bone_palette.empty();
   if (!gpu_skinned && gpu_mesh->hasMeshlets() &&
       gpu_mesh->getMeshletIndexBuffer() != nullptr) {
-    render_system->addGpuDrivenDraw(
-        gpu_mesh, material, base_color_texture, metallic_roughness_texture,
-        normal_texture, occlusion_texture, draw_renderer.world_matrix,
-        draw_renderer.alpha_cutoff,
-        material ? material->getAlphaMode() : draw_renderer.alpha_mode,
-        draw_renderer.double_sided, entity_id);
-    return;
+    if (render_system->addGpuDrivenDraw(
+            gpu_mesh, material, base_color_texture, metallic_roughness_texture,
+            normal_texture, occlusion_texture, draw_renderer.world_matrix,
+            draw_renderer.alpha_cutoff,
+            material ? material->getAlphaMode() : draw_renderer.alpha_mode,
+            draw_renderer.double_sided, entity_id)) {
+      return;
+    }
   }
 
   render_system->addOpaqueMeshDraw(
@@ -328,9 +329,12 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
     if (renderer == nullptr || !renderer->mesh || renderer->mesh->isSkinned()) {
       continue;
     }
-    patchOneDrawPose(render_system, scene_instance, entity_id, *renderer,
-                     overlay, skinned_vertices_scratch,
-                     gpu_skinned_vertices_scratch, bone_palette_scratch);
+    if (!scene_instance->isActiveInHierarchy(entity_id)) {
+      continue;
+    }
+    const glm::mat4 model =
+        worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
+    render_system->updateMeshDrawPose(entity_id, model, nullptr, {});
   }
 }
 
@@ -411,6 +415,7 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
   // Walking Chocomel+Pinda dirties every GEO child world matrix (88 + 32 nodes,
   // plus primitives). Old cap 64 forced a full se-world resubmit (~70 ms).
   // Still rebuild when thousands of static meshes move; a character rig must not.
+  // Play pose overlay is applied on the patch path; it must not force a rebuild.
   constexpr size_t k_pose_patch_limit = 512;
   if (render_system->canReuseMeshDrawList(
           scene_instance, scene_instance->sceneGeneration(), gpu_meshes_uploaded,

@@ -793,7 +793,8 @@ void PlaySessionController::ingestPlayPoses() {
   if (records.empty()) {
     return;
   }
-  m_pose_overlay.clear();
+  // Player sends TRS diffs after the first snapshot. Replace-all would drop
+  // stopped movers back to the edit pose.
   const PlayIpcPosesRecord& latest = records.back();
   for (const PlayIpcPoseEntity& entity : latest.entities) {
     if (entity.name.empty()) {

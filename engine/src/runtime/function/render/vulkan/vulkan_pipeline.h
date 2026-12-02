@@ -24,6 +24,7 @@ struct VulkanPipelineCreateInfo {
   bool enable_depth_write{false};
   VkCompareOp depth_compare_op{VK_COMPARE_OP_LESS_OR_EQUAL};
   bool enable_depth_bias{false};
+  bool enable_depth_clamp{true};
   float depth_bias_constant_factor{0.0f};
   float depth_bias_slope_factor{0.0f};
   bool enable_skinned_vertex_input{false};

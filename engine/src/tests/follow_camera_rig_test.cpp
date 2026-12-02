@@ -246,6 +246,30 @@ int main() {
   expect_true("follow does not lock editor fly", before == editor.getFocalPoint());
   expect_true("editor camera not interaction-locked", !editor.isInteractionLocked());
 
+  {
+    SceneInstance missing;
+    scenes->setActiveInstance(&missing);
+    const EntityId hung_dog = missing.createEntity(
+        "Chocomel", Vec3(1.0f, 2.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    missing.addGroup(hung_dog, "Chocomel");
+    const EntityId hung_cam = missing.createEntity(
+        "Main Camera", Vec3(0.0f, 0.0f, 8.0f), glm::identity<Quat>(), Vec3(1.0f));
+    CameraComponent hung_camera{};
+    hung_camera.is_main = true;
+    missing.setCamera(hung_cam, hung_camera);
+    missing.ensureWorldMatrices();
+    ensureFollowCamera(missing);
+    const CameraFollowComponent* hung = missing.getCameraFollow(hung_cam);
+    expect_true("ensure hangs follow Unique", hung != nullptr && hung->enabled);
+    expect_true("ensure magnet on", hung != nullptr && hung->magnet.enabled);
+    expect_near("ensure magnet radius 3", hung != nullptr ? hung->magnet.radius : 0.0f,
+                3.0f);
+    ensureFollowCamera(missing);
+    expect_true("ensure follow is idempotent",
+                missing.getCameraFollow(hung_cam) == hung);
+    scenes->setActiveInstance(&scene);
+  }
+
   DebugDraw::reset();
   scenes->setActiveInstance(nullptr);
   g_runtime_global_context.m_scene_system.reset();

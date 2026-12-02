@@ -17,6 +17,7 @@
 #include <SDL3/SDL_video.h>
 
 #include "runtime/core/log/log_system.h"
+#include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/platform/window/window_system.h"
 
@@ -126,9 +127,22 @@ void GameShell::onPlayerBoot() {
   ensureDir(saveDirectory());
   loadSettingsFile();
   applyWindowSettings();
+  {
+    AudioBusVolumes volumes;
+    volumes.master = m_settings.master_volume;
+    volumes.music = m_settings.music_volume;
+    volumes.ambience = m_settings.ambience_volume;
+    volumes.sfx = m_settings.sfx_volume;
+    volumes.ui = m_settings.ui_volume;
+    AudioSystem::instance().applyBusVolumes(volumes);
+  }
   m_continue_enabled = saveExists();
-  m_screen = GameShellScreen::start;
-  g_runtime_global_context.setPlayPaused(true);
+  if (g_runtime_global_context.skipGameShell()) {
+    newGame();
+  } else {
+    m_screen = GameShellScreen::start;
+    g_runtime_global_context.setPlayPaused(true);
+  }
   if (g_runtime_global_context.m_window_system) {
     SDL_HideCursor();
   }
@@ -197,6 +211,13 @@ void GameShell::closeSettings() { m_screen = m_settings_return; }
 void GameShell::applySettings() {
   writeSettingsFile();
   applyWindowSettings();
+  AudioBusVolumes volumes;
+  volumes.master = m_settings.master_volume;
+  volumes.music = m_settings.music_volume;
+  volumes.ambience = m_settings.ambience_volume;
+  volumes.sfx = m_settings.sfx_volume;
+  volumes.ui = m_settings.ui_volume;
+  AudioSystem::instance().applyBusVolumes(volumes);
   closeSettings();
 }
 
