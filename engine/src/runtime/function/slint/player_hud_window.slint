@@ -75,6 +75,38 @@ component VolumeBits inherits Rectangle {
     }
 }
 
+component VolumeRow inherits HorizontalLayout {
+    in property <string> label: "";
+    in-out property <float> value: 1.0;
+    spacing: 8px;
+    Text {
+        text: label;
+        color: #dddddd;
+        font-size: 14px;
+        vertical-alignment: center;
+        min-width: 90px;
+    }
+    ShellButton {
+        width: 36px;
+        height: 28px;
+        label: "-";
+        clicked => { root.value = max(0.0, root.value - 0.1); }
+    }
+    Text {
+        text: "\{root.value}";
+        color: #f0f0f0;
+        font-size: 14px;
+        vertical-alignment: center;
+        min-width: 48px;
+    }
+    ShellButton {
+        width: 36px;
+        height: 28px;
+        label: "+";
+        clicked => { root.value = min(1.0, root.value + 0.1); }
+    }
+}
+
 /// HUD-only Slint root for windowed Player. Not the editor shell.
 export component PlayerHudWindow inherits Window {
     title: "Blunder Player";
