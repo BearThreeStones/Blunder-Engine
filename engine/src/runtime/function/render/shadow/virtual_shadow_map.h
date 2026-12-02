@@ -27,11 +27,24 @@ inline constexpr uint32_t k_vsm_virtual_pages =
     k_vsm_level_count * k_vsm_pages_per_level;
 inline constexpr uint32_t k_vsm_physical_pages = 512u;
 inline constexpr uint32_t k_vsm_unmarked_page = 0xFFFFFFFFu;
+/// Keep unmarked physical pages sampleable for this many compact ticks so a
+/// faster Play camera does not flash fully-lit holes. Frame-counted, not wall
+/// time: at 3 FPS a delay of 2 held ~600 ms; at 14 FPS it held ~140 ms.
+inline constexpr uint32_t k_vsm_reuse_delay_frames = 8u;
 inline constexpr uint32_t k_max_point_shadow_maps = 8u;
 inline constexpr uint32_t k_max_spot_shadow_maps = 8u;
 inline constexpr uint32_t k_local_shadow_map_size = 512u;
 inline constexpr float k_vsm_near_plane = 0.05f;
 inline constexpr float k_vsm_far_plane = 2048.0f;
+/// `shadowParams.x` (0.002) is a perspective cube/spot NDC bias. On this
+/// linear 2048-deep map it is ~4 m, which lifted canopy shadows off the
+/// trunks and left a lit gap. Five centimetres stays inside the raster slope
+/// bias and still registers a branch.
+inline constexpr float k_vsm_receiver_bias_world = 0.05f;
+/// Look-at sits this far up-light of the camera. An eye on the camera clips
+/// every caster between the sun and the lens, so those trees never reach the
+/// page and the ground under them stays fully lit.
+inline constexpr float k_vsm_light_eye_back = 256.0f;
 inline constexpr float k_point_shadow_near = 0.05f;
 
 /// axis_x.w packing shared with pbr / deferred lighting shaders.
@@ -66,10 +79,11 @@ inline uint64_t vsmPhysicalPoolBytes() {
          k_vsm_page_texels * 4ull;
 }
 
-/// Camera-centered light view looking along `light_dir` (shine / emit, sun
-/// onto the scene). Pass `-L`, not shading L: lookAt is −Z forward so
-/// `glm::orthoZO` near/far contain casters. The old +Z basis plus looking
-/// toward the sun left every page frustum empty.
+/// Light view looking along `light_dir` (shine / emit, sun onto the scene),
+/// with the eye `k_vsm_light_eye_back` up-light of `camera_pos`. Pass `-L`,
+/// not shading L: lookAt is −Z forward so `glm::orthoZO` near/far contain
+/// casters. The clipmap stays centered on the camera in light XY because the
+/// offset is only along the shine axis.
 inline glm::mat4 makeVsmLightView(const glm::vec3& light_dir,
                                   const glm::vec3& camera_pos) {
   glm::vec3 z = glm::length(light_dir) > 1e-4f ? glm::normalize(light_dir)
@@ -78,7 +92,17 @@ inline glm::mat4 makeVsmLightView(const glm::vec3& light_dir,
   if (std::abs(glm::dot(z, up)) > 0.95f) {
     up = kWorldForward;
   }
-  return glm::lookAt(camera_pos, camera_pos + z, up);
+  const glm::vec3 eye = camera_pos - z * k_vsm_light_eye_back;
+  return glm::lookAt(eye, eye + z, up);
+}
+
+/// Compare depth for a receiver. Matches `sampleVsmPages`: pull the receiver
+/// `k_vsm_receiver_bias_world` toward the light, then map with the page near/far.
+inline float vsmReceiverCompareDepth(float light_view_z) {
+  const float dist = -light_view_z - k_vsm_receiver_bias_world;
+  const float z = (dist - k_vsm_near_plane) /
+                  (k_vsm_far_plane - k_vsm_near_plane);
+  return std::clamp(z, 0.0f, 1.0f);
 }
 
 /// Finest clipmap page, in light-space units. Snapping the eye to this grid
@@ -119,6 +143,25 @@ inline glm::mat4 makeVsmLightViewSnapped(const glm::vec3& light_dir,
   const glm::vec3 snapped = glm::vec3(
       glm::inverse(abs_view) * glm::vec4(sx, sy, cam_light.z, 1.0f));
   return makeVsmLightView(light_dir, snapped);
+}
+
+/// Hold the previous snap until the camera walks this far (in finest pages)
+/// from it. nearbyint flips at 0.5; 0.6 pages of hysteresis stops that edge
+/// from oscillating while the follow camera creeps.
+inline constexpr float k_vsm_snap_hold_pages = 0.6f;
+
+/// True when `camera_pos` is still inside the hold radius of `snap_xy`.
+/// `light_dir` must be the same shine vector passed to `makeVsmLightViewSnapped`.
+inline bool vsmKeepSnap(const glm::vec2& snap_xy, const glm::vec3& light_dir,
+                        const glm::vec3& camera_pos,
+                        float hold_pages = k_vsm_snap_hold_pages) {
+  const glm::mat4 abs_view = makeVsmLightView(light_dir, glm::vec3(0.0f));
+  const glm::vec3 cam_light = vsmWorldToLight(abs_view, camera_pos);
+  const float page = vsmFinestPageSize();
+  const float dx = cam_light.x - snap_xy.x;
+  const float dy = cam_light.y - snap_xy.y;
+  const float hold = hold_pages * page;
+  return (dx * dx + dy * dy) < (hold * hold);
 }
 
 /// Returns false when the light-space point is outside the clipmap level.
@@ -175,6 +218,41 @@ inline bool vsmMarkWorldPage(const glm::mat4& light_view,
   }
   page_flags[index] = 1u;
   return true;
+}
+
+/// Host mirror of `sampleVsmPages`. The finest mapped clipmap that contains
+/// the receiver wins. A hole falls through to the next coarser page. Only a
+/// miss at every level is the fully-lit sentinel.
+inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
+                                   const glm::vec3& world,
+                                   const uint32_t* page_table) {
+  if (page_table == nullptr) {
+    return k_vsm_unmarked_page;
+  }
+  const glm::vec3 light_pos = vsmWorldToLight(light_view, world);
+  for (uint32_t level = k_vsm_first_level; level <= k_vsm_last_level; ++level) {
+    uint32_t page_x = 0;
+    uint32_t page_y = 0;
+    glm::vec2 uv(0.0f);
+    if (!vsmLightToPage(light_pos, level, page_x, page_y, uv)) {
+      continue;
+    }
+    const uint32_t virt = vsmVirtualPageIndex(level, page_x, page_y);
+    if (page_table[virt] == k_vsm_unmarked_page) {
+      continue;
+    }
+    return page_table[virt];
+  }
+  return k_vsm_unmarked_page;
+}
+
+/// Keep 2x2 PCF taps inside the physical page. Border-white is fully lit.
+inline glm::vec2 vsmInsetPageUv(glm::vec2 page_uv, float texel) {
+  const float lo = texel;
+  const float hi = 1.0f - texel;
+  page_uv.x = std::clamp(page_uv.x, lo, hi);
+  page_uv.y = std::clamp(page_uv.y, lo, hi);
+  return page_uv;
 }
 
 struct VsmCompactResult {
@@ -325,9 +403,13 @@ inline glm::mat4 vsmPageViewProjection(const glm::mat4& light_view,
   const float right = left + page_size;
   const float bottom = -radius + static_cast<float>(page_y) * page_size;
   const float top = bottom + page_size;
-  glm::mat4 proj = glm::orthoZO(left, right, bottom, top, k_vsm_near_plane,
+  // Vulkan's NDC y=-1 is the top of the attachment. Swap the ortho Y range so
+  // light-space bottom is the bottom of the page. Negating only proj[1][1]
+  // mirrors an off-center page through Y=0 and clips it, which drew blank
+  // pages and shadow blobs that did not sit on the trunks. The sampler flips
+  // page UV.y to match this.
+  glm::mat4 proj = glm::orthoZO(left, right, top, bottom, k_vsm_near_plane,
                                 k_vsm_far_plane);
-  proj[1][1] *= -1.0f;
   return proj * light_view;
 }
 
@@ -368,6 +450,7 @@ struct VsmCacheSlot {
   int32_t abs_y{0};
   uint32_t level{0};
   uint32_t occupied{0};
+  uint32_t used_frame{0};
 };
 
 struct VsmCacheResult {
@@ -384,6 +467,12 @@ inline bool vsmPageKeyEqual(const VsmCacheSlot& slot, const VsmMarkedPageKey& ke
 /// Keep physical pages whose absolute key is still marked. Newly assigned
 /// pages, and every kept page when `invalidate_content` is set, are listed in
 /// `redraw_phys`. `drop_cache` forgets keys (light axes changed).
+/// `reuse_delay` keeps an unmarked slot occupied for that many frames so the
+/// other in-flight FIF can still sample it. Delayed virt entries are restored
+/// only when that index is still free — a snap reuses clipmap cells, and
+/// writing the old physical over the new mapping made `sampleVsmPages` read
+/// empty/stale depth (fully lit). Last clipmap level is assigned first so a
+/// fine stamp hole still has a coarse page. 0 is the old immediate-evict path.
 inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                            uint32_t marked_count,
                                            uint32_t* page_table,
@@ -393,7 +482,9 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                            uint32_t* redraw_phys,
                                            uint32_t redraw_capacity,
                                            bool drop_cache,
-                                           bool invalidate_content) {
+                                           bool invalidate_content,
+                                           uint32_t frame = 0,
+                                           uint32_t reuse_delay = 0) {
   VsmCacheResult result{};
   if (page_table == nullptr || slots == nullptr || physical_capacity == 0u) {
     return result;
@@ -437,6 +528,11 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                          static_cast<uint32_t>(dx * dx + dy * dy)});
   }
   std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    const bool a_fallback = a.key.level == k_vsm_last_level;
+    const bool b_fallback = b.key.level == k_vsm_last_level;
+    if (a_fallback != b_fallback) {
+      return a_fallback;
+    }
     if (a.level_local != b.level_local) {
       return a.level_local < b.level_local;
     }
@@ -473,12 +569,20 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
         if (reserved[s] != 0u) {
           continue;
         }
+        if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
+            (frame - slots[s].used_frame) < reuse_delay) {
+          continue;
+        }
         phys = s;
         reserved[s] = 1u;
         found = true;
         break;
       }
       if (!found) {
+        if (result.assigned > 0u) {
+          --result.assigned;
+        }
+        ++result.overflow;
         continue;
       }
       redraw = true;
@@ -489,6 +593,7 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     slot.abs_y = items[r].key.abs_y;
     slot.level = items[r].key.level;
     slot.occupied = 1u;
+    slot.used_frame = frame;
     page_table[slot.virt] = phys;
     if (physical_to_virtual != nullptr) {
       physical_to_virtual[phys] = slot.virt;
@@ -499,6 +604,17 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
   }
   for (uint32_t s = 0; s < physical_capacity; ++s) {
     if (reserved[s] != 0u) {
+      continue;
+    }
+    if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
+        (frame - slots[s].used_frame) < reuse_delay) {
+      if (slots[s].virt < k_vsm_virtual_pages &&
+          page_table[slots[s].virt] == k_vsm_unmarked_page) {
+        page_table[slots[s].virt] = s;
+        if (physical_to_virtual != nullptr) {
+          physical_to_virtual[s] = slots[s].virt;
+        }
+      }
       continue;
     }
     slots[s].occupied = 0u;

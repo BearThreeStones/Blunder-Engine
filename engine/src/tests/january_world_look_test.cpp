@@ -165,6 +165,18 @@ int main() {
                 GameShell::instance().settings().window_mode == "BORDERLESS");
     GameShell::instance().newGame();
     expect_true("new game unpauses", !GameShell::instance().gameplayPaused());
+    GameShell::instance().reset();
+    g_runtime_global_context.setSkipGameShell(true);
+    GameShell::instance().onPlayerBoot();
+    expect_true("play-ipc skips start overlay", !GameShell::instance().startVisible());
+    expect_true("play-ipc unpauses", !GameShell::instance().gameplayPaused());
+    expect_true("play-ipc let's walk", GameShell::instance().subtitleVisible());
+    g_runtime_global_context.setSkipGameShell(false);
+    GameShell::instance().reset();
+    GameShell::instance().onPlayerBoot();
+    expect_true("standalone keeps start overlay", GameShell::instance().startVisible());
+    GameShell::instance().newGame();
+    expect_true("standalone new game unpauses", !GameShell::instance().gameplayPaused());
     GameShell::instance().saveGame();
     expect_true("save exists", GameShell::saveExists());
     GameShell::instance().quitToMenu();

@@ -1,11 +1,17 @@
 #include "runtime/function/scene/leash_apply.h"
 
+#include "EASTL/string.h"
+#include "EASTL/vector.h"
+
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
+#include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/terrain_speed.h"
+#include "runtime/function/script/dotnet_host.h"
+#include "runtime/platform/input/gameplay_input.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -36,23 +42,6 @@ bool resolveLeashEnd(const SceneInstance& scene, EntityId entity_id,
   return found;
 }
 
-void collectLeashPivots(const SceneInstance& scene, const eastl::string& group,
-                        eastl::vector<LeashPivotSample>& out_pivots) {
-  out_pivots.clear();
-  if (group.empty()) {
-    return;
-  }
-  scene.forEachEntity([&](EntityId id, const Entity&) {
-    if (!scene.isActiveInHierarchy(id) || !scene.isInGroup(id, group)) {
-      return;
-    }
-    LeashPivotSample sample{};
-    sample.id = id;
-    sample.position = Vec3(scene.getWorldMatrix(id)[3]);
-    out_pivots.push_back(sample);
-  });
-}
-
 bool findActiveGroupMember(const SceneInstance& scene, const char* group,
                            EntityId& out_id) {
   bool found = false;
@@ -64,6 +53,54 @@ bool findActiveGroupMember(const SceneInstance& scene, const char* group,
     found = true;
   });
   return found;
+}
+
+SceneInstance* g_leash_pivot_scene = nullptr;
+size_t g_leash_pivot_n = 0;
+eastl::string g_leash_pivot_first_name;
+eastl::vector<EntityId> g_leash_pivot_ids;
+
+eastl::string leashPivotFirstName(const SceneInstance& scene) {
+  if (scene.getEntityCount() == 0) {
+    return {};
+  }
+  const Entity* entity = scene.getEntity(scene.getEntityIdAtIndex(0));
+  return entity != nullptr ? entity->getName() : eastl::string();
+}
+
+bool leashPivotsCachedFor(const SceneInstance& scene) {
+  return g_leash_pivot_scene == &scene &&
+         g_leash_pivot_n == scene.getEntityCount() &&
+         g_leash_pivot_first_name == leashPivotFirstName(scene);
+}
+
+void collectLeashPivots(const SceneInstance& scene, const eastl::string& group,
+                        eastl::vector<LeashPivotSample>& out_pivots) {
+  out_pivots.clear();
+  if (group.empty()) {
+    return;
+  }
+  auto take = [&](EntityId id) {
+    if (!scene.isActiveInHierarchy(id)) {
+      return;
+    }
+    LeashPivotSample sample{};
+    sample.id = id;
+    sample.position = Vec3(scene.getWorldMatrix(id)[3]);
+    out_pivots.push_back(sample);
+  };
+  if (group == "LeashPivots" && leashPivotsCachedFor(scene)) {
+    for (EntityId id : g_leash_pivot_ids) {
+      take(id);
+    }
+    return;
+  }
+  scene.forEachEntity([&](EntityId id, const Entity&) {
+    if (!scene.isInGroup(id, group)) {
+      return;
+    }
+    take(id);
+  });
 }
 
 void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
@@ -82,6 +119,19 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
   const Mat4 parent_world = scene.getWorldMatrix(parent);
   const Vec3 local = Vec3(glm::inverse(parent_world) * Vec4(world, 1.0f));
   scene.setTransform(id, local, rotation, scale);
+}
+
+bool looksLikeLeashPivotName(const eastl::string& name) {
+  if (name.empty()) {
+    return false;
+  }
+  if (name.find("leash_pivots") != eastl::string::npos ||
+      name.find("TreePivot") != eastl::string::npos ||
+      name.find("birch_tree") != eastl::string::npos) {
+    return true;
+  }
+  return name.find("LI-boulder") != eastl::string::npos &&
+         name.find("small") == eastl::string::npos;
 }
 
 void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
@@ -144,9 +194,72 @@ void ensureSceneLeash(SceneInstance& scene) {
   scene.setLeash(rope, unique);
 }
 
+void ensureLeashPivots(SceneInstance& scene) {
+  if (leashPivotsCachedFor(scene)) {
+    return;
+  }
+  g_leash_pivot_ids.clear();
+  scene.forEachEntity([&](EntityId id, const Entity& entity) {
+    if (!scene.isActiveInHierarchy(id)) {
+      return;
+    }
+    if (!scene.isInGroup(id, "LeashPivots")) {
+      if (!looksLikeLeashPivotName(entity.getName())) {
+        return;
+      }
+      scene.addGroup(id, "LeashPivots");
+    }
+    g_leash_pivot_ids.push_back(id);
+  });
+  g_leash_pivot_scene = &scene;
+  g_leash_pivot_n = scene.getEntityCount();
+  g_leash_pivot_first_name = leashPivotFirstName(scene);
+}
+
+void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
+  if (!apply || delta_time <= 0.0f || g_runtime_global_context.isPlayPaused()) {
+    return;
+  }
+  if (DotNetHost* dotnet = g_runtime_global_context.m_dotnet_host.get()) {
+    if (dotnet->isRunning()) {
+      return;
+    }
+  }
+  float dt = delta_time;
+  if (dt > 0.05f) {
+    dt = 0.05f;
+  }
+  scene.ensureWorldMatrices();
+  EntityId dog_id = k_invalid_entity_id;
+  if (!findActiveGroupMember(scene, "Chocomel", dog_id)) {
+    return;
+  }
+  CharacterControllerComponent* cct = scene.getCharacterController(dog_id);
+  if (cct == nullptr) {
+    return;
+  }
+  const Vec3 pos = Vec3(scene.getWorldMatrix(dog_id)[3]);
+  const GameplayInputSnapshot snap = gameplayInputState().current();
+  const TerrainKind terrain = probeTerrain(scene, pos);
+  const Vec2 horiz = integrateChocomelHorizontal(
+      Vec2(cct->velocity.x, cct->velocity.y),
+      Vec2(snap.move_x * kChocomelSpeed, snap.move_y * kChocomelSpeed), terrain, dt);
+  float vz = cct->velocity.z;
+  if (cct->on_floor) {
+    if (vz < 0.0f) {
+      vz = 0.0f;
+    }
+  } else {
+    vz -= 9.81f * dt;
+  }
+  cct->velocity = Vec3(horiz.x, horiz.y, vz);
+  applyLeashDelta(scene, dog_id, cct->velocity * dt);
+}
+
 void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
+  ensureLeashPivots(scene);
   scene.forEachLeash([&](EntityId, LeashComponent& leash) {
     if (!leash.enabled) {
       return;

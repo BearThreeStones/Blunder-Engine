@@ -32,6 +32,41 @@ bool resolveFollowTarget(const SceneInstance& scene, EntityId entity_id,
 
 }  // namespace
 
+void ensureFollowCamera(SceneInstance& scene) {
+  bool any = false;
+  scene.forEachCameraFollow([&](EntityId, const CameraFollowComponent&) { any = true; });
+  if (any) {
+    return;
+  }
+
+  EntityId cam = scene.findEntityByName("Main Camera");
+  if (!isValid(cam) || scene.getCamera(cam) == nullptr) {
+    cam = k_invalid_entity_id;
+    scene.forEachCamera([&](EntityId id, const CameraComponent& camera) {
+      if (!isValid(cam) && camera.is_main) {
+        cam = id;
+      }
+    });
+  }
+  if (!isValid(cam) || scene.getCamera(cam) == nullptr) {
+    return;
+  }
+
+  CameraFollowComponent follow{};
+  follow.primary_group = "Chocomel";
+  follow.secondary_group = "Pinda";
+  follow.leash_length = 5.0f;
+  follow.dof_enabled = true;
+  follow.magnet.enabled = true;
+  follow.magnet.radius = 3.0f;
+  Vec3 dog{0.0f};
+  if (resolveFollowTarget(scene, k_invalid_entity_id, "Chocomel", dog)) {
+    follow.magnet.center = dog;
+    follow.magnet.interest = dog;
+  }
+  scene.setCameraFollow(cam, follow);
+}
+
 void tickFollowCameras(SceneInstance& scene, float delta_time) {
   scene.ensureWorldMatrices();
   scene.forEachCameraFollow([&](EntityId id, CameraFollowComponent& follow) {

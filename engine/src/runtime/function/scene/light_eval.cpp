@@ -289,6 +289,7 @@ EntityId pickDirectionalShadowCaster(const SceneInstance& scene) {
     EntityId id;
   };
   eastl::vector<Candidate> candidates;
+  EntityId named_sun = k_invalid_entity_id;
   scene.forEachLight([&](EntityId id, const LightComponent& light) {
     if (!scene.isActiveInHierarchy(id)) {
       return;
@@ -300,7 +301,14 @@ EntityId pickDirectionalShadowCaster(const SceneInstance& scene) {
       return;
     }
     candidates.push_back(Candidate{id});
+    const Entity* entity = scene.getEntity(id);
+    if (entity != nullptr && entity->getName() == "Sun") {
+      named_sun = id;
+    }
   });
+  if (isValid(named_sun)) {
+    return named_sun;
+  }
   eastl::sort(candidates.begin(), candidates.end(),
               [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
   if (candidates.empty()) {

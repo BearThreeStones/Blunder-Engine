@@ -223,13 +223,21 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     g_mcp = g_launch.adapter == Blunder::MachineAdapterKind::mcp;
     if (g_mcp) {
       // Cursor closes stdio if JSON-RPC `initialize` is later than ~1.1s.
-      // Answer handshake before Slang/project/GPU boot.
+      // Answer handshake before Slang/project/GPU boot. Headless --mcp does
+      // not create an OS window and does not load --scene until tools/list.
       *appstate = nullptr;
+      Blunder::mcpCaptureStdioHandles();
+      Blunder::mcpDetachCrtStdio();
+      mcpBreadcrumb("mcp wait initialize (no window, no scene)");
+      std::fputs("[MCP] waiting for JSON-RPC initialize on stdin\n", stderr);
+      std::fflush(stderr);
       while (!g_mcp_saw_initialize) {
         if (!pumpMcp(true)) {
+          mcpBreadcrumb("mcp initialize read failed");
           return SDL_APP_FAILURE;
         }
       }
+      mcpBreadcrumb("mcp initialize ok");
       while (Blunder::mcpStdinHasBytes()) {
         if (!pumpMcp(false)) {
           break;

@@ -137,8 +137,12 @@ void GameShell::onPlayerBoot() {
     AudioSystem::instance().applyBusVolumes(volumes);
   }
   m_continue_enabled = saveExists();
-  m_screen = GameShellScreen::start;
-  g_runtime_global_context.setPlayPaused(true);
+  if (g_runtime_global_context.skipGameShell()) {
+    newGame();
+  } else {
+    m_screen = GameShellScreen::start;
+    g_runtime_global_context.setPlayPaused(true);
+  }
   if (g_runtime_global_context.m_window_system) {
     SDL_HideCursor();
   }

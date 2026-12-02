@@ -920,19 +920,26 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
               g_runtime_global_context.m_scene_system->getActiveInstance()) {
         const bool player_host =
             g_runtime_global_context.hostMode() == EngineHostMode::Player;
+        ensureFollowCamera(*follow_scene);
         if (player_host) {
+          tickChocomelWalk(*follow_scene, delta_time, true);
           tickFollowCameras(*follow_scene, delta_time);
         }
+        phases.mark("followMs");
         tickLeashes(*follow_scene, delta_time, player_host);
+        phases.mark("leashMs");
         tickJanuaryWorldLook(*follow_scene, delta_time,
                              g_runtime_global_context.isPlayPaused());
+        phases.mark("januaryMs");
         tickFebruaryWorldContent(*follow_scene, delta_time,
                                  g_runtime_global_context.isPlayPaused());
         if (player_host) {
           applyFebruaryCameraShots(*follow_scene, delta_time);
         }
+        phases.mark("februaryMs");
         tickDogWalkAudio(follow_scene, delta_time,
                          g_runtime_global_context.isPlayPaused(), player_host);
+        phases.mark("audioMs");
       }
     }
 

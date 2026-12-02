@@ -1164,7 +1164,14 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
-    bumpGpuDrivenDrawGeneration();
+    // Pose-only: patch packed GPU instances. Bumping generation forced a
+    // se-world copy/sort/pack (~400–750 ms in Debug) on every walk frame.
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->patchInstanceWorld(entity_id, model);
+    }
+    if (m_mesh_shadows) {
+      m_mesh_shadows->patchCasterWorld(entity_id, model);
+    }
     return;
   }
   add_scan();
@@ -1674,6 +1681,17 @@ bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance,
       loader->markGpuFailed(key);
     }
   }
+  if (uploaded > 0u) {
+    // The first Play sync can run before meshlets exist. Those draws miss the
+    // GPU-driven list, fill the 256 opaque slots, and the forest is dropped.
+    // A later GPU upload used to only invalidate the packed identity, so the
+    // draw list was never rebuilt and Play stayed on that sparse set.
+    invalidateMeshDrawListSync();
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->invalidatePackedIdentity();
+    }
+    requestViewportRedraw();
+  }
   return uploaded > 0u;
 }
 
@@ -2058,14 +2076,12 @@ bool RenderSystem::canReuseMeshDrawList(const SceneInstance* scene,
                                         bool world_matrices_dirty,
                                         bool pose_overlay,
                                         bool placement_preview) const {
+  (void)pose_overlay;
   if (!m_mesh_draw_list_synced || gpu_meshes_uploaded || world_matrices_dirty) {
     return false;
   }
   if (scene != m_synced_scene_instance ||
       scene_generation != m_synced_scene_generation) {
-    return false;
-  }
-  if (pose_overlay || m_synced_had_pose_overlay) {
     return false;
   }
   if (placement_preview || m_synced_had_preview) {
@@ -2872,7 +2888,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   const bool scene_changed =
       m_viewport_render_generation != m_last_rendered_viewport_generation ||
       active_scene != m_last_rendered_scene_instance;
-  frame_state.scene_static = !host_is_player && !scene_changed;
+  // Player camera always moves; the packed mesh *set* does not. Treating Player
+  // as never-static rebuilt VSM casters and lighting masks every frame.
+  frame_state.scene_static = !scene_changed;
   const bool heatmap_changed = frame_state.shading.froxel_occupancy_heatmap !=
                                m_last_rendered_froxel_heatmap;
   const bool vrs_mask_changed =
@@ -2894,12 +2912,30 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   // interaction. Skipping that record keeps presenting the origin-grid
   // frame while Unique gizmos sit on the courtyard.
   const bool skip_camera_only_zero_copy = false;
+  // Texture residency sets the dirty bit from pumpTextureLoader, which runs
+  // before this idle check. Returning here left draws on the fallback slot,
+  // and the coverage clip then deleted untextured birch cards.
+  const bool textures_dirty = m_mesh_draw_textures_dirty;
+  if (textures_dirty) {
+    refreshMeshDrawTextures();
+    m_mesh_draw_textures_dirty = false;
+  }
+  if (host_is_player) {
+    static uint32_t s_play_draw_log = 0;
+    if (s_play_draw_log < 8u || (s_play_draw_log % 240u) == 0u) {
+      LOG_INFO("[Play] opaque={} transparent={} gpu_draws={} packed_batches={}",
+               static_cast<uint32_t>(m_opaque_mesh_draws.size()),
+               static_cast<uint32_t>(m_transparent_mesh_draws.size()),
+               static_cast<uint32_t>(m_gpu_driven_draws.size()), packed_batches);
+    }
+    ++s_play_draw_log;
+  }
   // Player is a game view: idle skip is editor-only (static camera + generation).
   // Behaviour TRS and CPU skin still update the draw list; without a record the
   // last presented swapchain image stays frozen.
-  if (!host_is_player && !m_force_viewport_render && !viewport_target_changed &&
-      !camera_changed && !scene_changed && !heatmap_changed &&
-      !vrs_mask_changed) {
+  if (!host_is_player && !textures_dirty && !m_force_viewport_render &&
+      !viewport_target_changed && !camera_changed && !scene_changed &&
+      !heatmap_changed && !vrs_mask_changed) {
     phases.flag("skip", 1);
     harvestReadyGpuTimestamps(vkSync(this), m_gpu_driven_renderer.get());
     pollViewportPresent();
@@ -2908,10 +2944,6 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
 
   if (authorship_pick && m_overlay_system && active_scene != nullptr) {
     m_overlay_system->rebuildPickInstancesIfNeeded(*active_scene, *this);
-  }
-  if (m_mesh_draw_textures_dirty) {
-    refreshMeshDrawTextures();
-    m_mesh_draw_textures_dirty = false;
   }
 
   if (skip_camera_only_zero_copy) {

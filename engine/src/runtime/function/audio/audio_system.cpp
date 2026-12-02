@@ -107,6 +107,7 @@ void AudioSystem::shutdown() {
   std::lock_guard<std::mutex> lock(g_audio_mutex);
   m_voices.clear();
   m_clips.clear();
+  m_missing_keys.clear();
   m_initialized = false;
 }
 
@@ -122,11 +123,13 @@ void AudioSystem::addSearchRoot(const char* path) {
     }
   }
   m_roots.push_back(root);
+  m_missing_keys.clear();
 }
 
 void AudioSystem::clearSearchRoots() {
   std::lock_guard<std::mutex> lock(g_audio_mutex);
   m_roots.clear();
+  m_missing_keys.clear();
 }
 
 void AudioSystem::applyBusVolumes(const AudioBusVolumes& volumes) {
@@ -279,6 +282,11 @@ AudioClipId AudioSystem::loadClip(const char* key) {
       return i + 1;
     }
   }
+  for (const eastl::string& missing : m_missing_keys) {
+    if (missing == name) {
+      return k_invalid_audio_clip;
+    }
+  }
   const eastl::string path = resolveClipPath(key);
   Clip clip;
   clip.key = name;
@@ -286,13 +294,9 @@ AudioClipId AudioSystem::loadClip(const char* key) {
     m_clips.push_back(eastl::move(clip));
     return static_cast<AudioClipId>(m_clips.size());
   }
-  uint32_t hash = 2166136261u;
-  for (char c : name) {
-    hash ^= static_cast<uint8_t>(c);
-    hash *= 16777619u;
-  }
-  const float hz = 220.0f + static_cast<float>(hash % 480);
-  return internTone(name, hz, 0.35f);
+  m_missing_keys.push_back(name);
+  LOG_WARN("[Audio] missing clip '{}'; leaving source silent", key);
+  return k_invalid_audio_clip;
 }
 
 AudioClipId AudioSystem::makeTone(const char* key, float hz, float seconds) {
@@ -348,9 +352,6 @@ AudioSourceId AudioSystem::createSource(const AudioSourceDesc& desc) {
   voice.looping = desc.looping;
   voice.random_pitch = desc.random_pitch < 1.0f ? 1.0f : desc.random_pitch;
   voice.play_pitch = voice.pitch;
-  if (desc.autoplay) {
-    voice.playing = true;
-  }
   m_voices.push_back(eastl::move(voice));
   return m_voices.back().id;
 }
@@ -407,16 +408,32 @@ void AudioSystem::chooseClip(Voice& voice) {
   voice.cursor = 0.0f;
 }
 
+bool AudioSystem::clipHasAudioUnlocked(AudioClipId id) const {
+  if (id == 0 || id > m_clips.size()) {
+    return false;
+  }
+  return m_clips[id - 1].samples.size() >= 2;
+}
+
 void AudioSystem::play(AudioSourceId id, bool restart) {
   std::lock_guard<std::mutex> lock(g_audio_mutex);
   Voice* voice = findVoice(id);
   if (voice == nullptr) {
     return;
   }
-  if (restart || !voice->playing || voice->active_clip == k_invalid_audio_clip) {
+  if (voice->clips.empty()) {
+    voice->playing = false;
+    voice->active_clip = k_invalid_audio_clip;
+    return;
+  }
+  if (restart || !voice->playing || !clipHasAudioUnlocked(voice->active_clip)) {
     chooseClip(*voice);
   }
-  voice->playing = voice->active_clip != k_invalid_audio_clip;
+  if (!clipHasAudioUnlocked(voice->active_clip)) {
+    voice->playing = false;
+    return;
+  }
+  voice->playing = true;
 }
 
 void AudioSystem::stop(AudioSourceId id) {
@@ -481,6 +498,21 @@ const char* AudioSystem::sourceName(AudioSourceId id) const {
 uint32_t AudioSystem::sourceCount() const {
   std::lock_guard<std::mutex> lock(g_audio_mutex);
   return static_cast<uint32_t>(m_voices.size());
+}
+
+uint32_t AudioSystem::sourceClipCount(AudioSourceId id) const {
+  std::lock_guard<std::mutex> lock(g_audio_mutex);
+  const Voice* voice = findVoice(id);
+  if (voice == nullptr) {
+    return 0;
+  }
+  uint32_t n = 0;
+  for (const AudioClipId clip : voice->clips) {
+    if (clipHasAudioUnlocked(clip)) {
+      ++n;
+    }
+  }
+  return n;
 }
 
 uint32_t AudioSystem::playingCount() const {
@@ -548,12 +580,17 @@ void AudioSystem::mixFrames(float* interleaved_stereo, int frames) {
   }
 
   for (Voice& voice : m_voices) {
-    if (!voice.playing || voice.active_clip == k_invalid_audio_clip ||
+    if (!voice.playing) {
+      continue;
+    }
+    if (voice.active_clip == k_invalid_audio_clip ||
         voice.active_clip > m_clips.size()) {
+      voice.playing = false;
       continue;
     }
     const Clip& clip = m_clips[voice.active_clip - 1];
     if (clip.samples.size() < 2) {
+      voice.playing = false;
       continue;
     }
     const int clip_frames = static_cast<int>(clip.samples.size() / 2);
