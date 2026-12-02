@@ -260,7 +260,8 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
     // Slot 0 is the title label, not a control.
     for (std::size_t i = HudPauseSlots::button0;
          i < names.size() && i < frames.size(); ++i) {
-      addPlaced(view.controls, names[i], true, frames[i]);
+      const bool enabled = names[i] != kLoadGame || state.continue_enabled;
+      addPlaced(view.controls, names[i], enabled, frames[i]);
     }
   } else if (state.screen == ShellChromeScreen::settings) {
     const std::vector<std::string> names = shellSettingsLabels(state);

@@ -136,12 +136,15 @@ void expect_original_screens() {
   expect_true("pause focus slot skips the title", pause.focus_slot == 1);
   expect_true("pause shows save game", has_name(pause, "Save Game"));
   expect_true("pause shows load game", has_name(pause, "Load Game"));
+  expect_true("load stays off without a save", !pause.controls[2].enabled);
   expect_true("pause title is not a button", !has_name(pause, "Paused."));
   expect_true("pause labels fit 960x640", fits_window(pause));
   state.can_save = true;
+  state.continue_enabled = true;
   pause = presentShellChrome(state, 960.0f, 640.0f);
   expect_true("pause can save", pause.controls[5].name == "Save & Quit");
   expect_true("main menu is fourth", pause.controls[3].name == "Main Menu");
+  expect_true("load turns on with a save", pause.controls[2].enabled);
 
   for (int tab = 0; tab < 4; ++tab) {
     state = ShellChromeState{};

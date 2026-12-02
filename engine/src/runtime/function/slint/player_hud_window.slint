@@ -294,7 +294,7 @@ export component PlayerHudWindow inherits Window {
             }
             PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 1; focus-slot: root.shell-focus; clicked => { root.resume-clicked(); } }
             PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 2; focus-slot: root.shell-focus; clicked => { root.save-game-clicked(); } }
-            PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 3; focus-slot: root.shell-focus; clicked => { root.load-game-clicked(); } }
+            PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 3; focus-slot: root.shell-focus; enabled: root.shell-continue-enabled; clicked => { root.load-game-clicked(); } }
             PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 4; focus-slot: root.shell-focus; clicked => { root.quit-to-menu-clicked(); } }
             PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 5; focus-slot: root.shell-focus; clicked => { root.open-settings-clicked(); } }
             PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 6; focus-slot: root.shell-focus; clicked => { root.save-clicked(); } }
