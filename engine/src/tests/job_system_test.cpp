@@ -1,6 +1,7 @@
 #include "runtime/function/job/job_system.h"
 
 #include <cstdio>
+#include <stdexcept>
 #include <thread>
 
 namespace {
@@ -30,6 +31,11 @@ void fillSlots(uint32_t begin, uint32_t end, void* job_data) {
   for (uint32_t i = begin; i < end; ++i) {
     slots[i] = static_cast<int>(i + 1);
   }
+}
+
+void throwJob(void* job_data) {
+  (void)job_data;
+  throw std::runtime_error("job boom");
 }
 
 void runBufferBatch(Blunder::JobSystem& jobs, const char* label) {
@@ -100,6 +106,9 @@ int main() {
     runBufferBatch(jobs, "zero workers buffer batch");
     runParallelFor(jobs, "zero workers parallelFor");
     runEdgeCases(jobs);
+    jobs.submit(&throwJob, nullptr);
+    jobs.wait();
+    expect_true("throwing job does not abort wait", jobs.isInitialized());
     jobs.shutdown();
     expect_true("zero workers shutdown", !jobs.isInitialized());
   }
@@ -115,6 +124,9 @@ int main() {
     runBufferBatch(jobs, "default workers buffer batch");
     runParallelFor(jobs, "default workers parallelFor");
     runEdgeCases(jobs);
+    jobs.submit(&throwJob, nullptr);
+    jobs.wait();
+    expect_true("throwing job on workers does not abort", jobs.isInitialized());
     jobs.shutdown();
     expect_true("default workers shutdown", !jobs.isInitialized());
   }

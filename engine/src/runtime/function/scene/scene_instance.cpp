@@ -2,6 +2,7 @@
 #include "runtime/function/scene/scene_instance.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/boot_work_heartbeat.h"
 #include "runtime/core/log/log_system.h"
 #include "runtime/core/object/object.h"
@@ -413,14 +414,42 @@ bool SceneInstance::instantiate(const Scene& scene) {
     }
   }
 
+  // Duplicate names (two SubRoot, two Chocomel) exist across Uniques.
+  // Global last-wins parented Chocomel GEO under Pinda. Nearest previous
+  // definition with that name keeps each Unique's own subtree.
+  eastl::unordered_map<eastl::string, eastl::vector<size_t>> parent_name_indices;
+  parent_name_indices.reserve(scene.getEntities().size());
+  for (size_t i = 0; i < scene.getEntities().size(); ++i) {
+    parent_name_indices[scene.getEntities()[i].name].push_back(i);
+  }
+
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
     const SceneEntityDefinition& definition = scene.getEntities()[i];
     if (definition.parent_name.empty()) {
       continue;
     }
 
-    const auto parent_it = m_name_to_id.find(definition.parent_name);
-    if (parent_it == m_name_to_id.end()) {
+    EntityId parent_id = k_invalid_entity_id;
+    const auto parent_it = parent_name_indices.find(definition.parent_name);
+    if (parent_it != parent_name_indices.end()) {
+      const eastl::vector<size_t>& matches = parent_it->second;
+      for (size_t k = matches.size(); k > 0; --k) {
+        const size_t candidate = matches[k - 1];
+        if (candidate < i) {
+          parent_id = ids[candidate];
+          break;
+        }
+      }
+      if (!isValid(parent_id)) {
+        for (size_t candidate : matches) {
+          if (candidate != i) {
+            parent_id = ids[candidate];
+            break;
+          }
+        }
+      }
+    }
+    if (!isValid(parent_id)) {
       LOG_WARN("[SceneInstance] entity '{}' parent '{}' not found in scene '{}'",
                definition.name.c_str(), definition.parent_name.c_str(),
                m_source_path.c_str());
@@ -429,7 +458,7 @@ bool SceneInstance::instantiate(const Scene& scene) {
 
     Entity* entity = getEntity(ids[i]);
     if (entity != nullptr) {
-      entity->setParentId(parent_it->second);
+      entity->setParentId(parent_id);
     }
   }
 
@@ -524,11 +553,11 @@ void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer)
 
 void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
   for (auto& entry : m_mesh_renderers) {
-    if (isOmittedFromDocument(entry.first)) {
-      continue;
-    }
     MeshRendererComponent& renderer = entry.second;
     if (renderer.mesh || renderer.pending_mesh_key.empty()) {
+      continue;
+    }
+    if (isOmittedFromDocument(entry.first)) {
       continue;
     }
     if (loader.isFailed(renderer.pending_mesh_key)) {
@@ -843,7 +872,7 @@ EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
   m_entities.push_back(entity);
   const EntityId id = indexToId(m_entities.size() - 1u);
   if (!m_entities.back().getName().empty()) {
-    m_name_to_id[m_entities.back().getName()] = id;
+    m_name_to_id.emplace(m_entities.back().getName(), id);
   }
 
   m_world_matrices.resize(m_entities.size(), Mat4(1.0f));
@@ -876,8 +905,7 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
   entity->setPosition(position);
   entity->setRotation(rotation);
   entity->setScale(scale);
-  markTransformsDirty();
-  ensureWorldMatrices();
+  updateWorldMatricesForEntityAndDescendants(id);
   if (g_runtime_global_context.m_physics_manager) {
     g_runtime_global_context.m_physics_manager->syncEntityPose(*this, id);
   }
@@ -1242,16 +1270,35 @@ void SceneInstance::releaseBoundObject(EntityId entity_id) {
   ObjectDB::destroy(object_id);
 }
 
-Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id) const {
+Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id,
+                                               size_t required_bones) const {
   Skeleton* empty_fallback = nullptr;
+  Skeleton* first_with_bones = nullptr;
+  Skeleton* first_matching = nullptr;
+  Skeleton* anim_host = nullptr;
+  Skeleton* matching_anim_host = nullptr;
   EntityId current = entity_id;
   while (isValid(current)) {
     if (Object* object = findBoundObject(current)) {
       if (Skeleton* skeleton = object->getSkeleton()) {
         if (skeleton->getBoneCount() > 0) {
-          return skeleton;
-        }
-        if (empty_fallback == nullptr) {
+          if (first_with_bones == nullptr) {
+            first_with_bones = skeleton;
+          }
+          const bool matches = required_bones == 0 ||
+                               skeleton->getBoneCount() >= required_bones;
+          if (matches && first_matching == nullptr) {
+            first_matching = skeleton;
+          }
+          if (object->hasAnimationTree() || object->hasAnimationPlayer()) {
+            if (anim_host == nullptr) {
+              anim_host = skeleton;
+            }
+            if (matches && matching_anim_host == nullptr) {
+              matching_anim_host = skeleton;
+            }
+          }
+        } else if (empty_fallback == nullptr) {
           empty_fallback = skeleton;
         }
       }
@@ -1261,6 +1308,18 @@ Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id) const {
       break;
     }
     current = entity->getParentId();
+  }
+  if (matching_anim_host != nullptr) {
+    return matching_anim_host;
+  }
+  if (first_matching != nullptr) {
+    return first_matching;
+  }
+  if (anim_host != nullptr) {
+    return anim_host;
+  }
+  if (first_with_bones != nullptr) {
+    return first_with_bones;
   }
   return empty_fallback;
 }
@@ -1307,29 +1366,134 @@ eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
   return changed;
 }
 
-void SceneInstance::rebuildWorldMatrices() {
+void SceneInstance::noteChangedMeshWorld(size_t index, const Mat4& previous,
+                                         const Mat4& next) {
+  const float* previous_cells = &previous[0][0];
+  const float* next_cells = &next[0][0];
+  bool same = true;
+  for (int cell = 0; cell < 16; ++cell) {
+    if (previous_cells[cell] != next_cells[cell]) {
+      same = false;
+      break;
+    }
+  }
+  if (same) {
+    return;
+  }
+  const EntityId id = indexToId(index);
+  if (m_mesh_renderers.find(id) == m_mesh_renderers.end() ||
+      isOmittedFromDocument(id)) {
+    return;
+  }
+  m_changed_mesh_world_ids.push_back(id);
+}
+
+Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {
+  eastl::vector<size_t> chain;
+  EntityId current = id;
+  while (isValid(current)) {
+    const size_t index = idToIndex(current);
+    if (index >= m_entities.size()) {
+      break;
+    }
+    chain.push_back(index);
+    current = m_entities[index].getParentId();
+    if (chain.size() > m_entities.size()) {
+      break;
+    }
+  }
   const Mat4 scene_to_world = getSceneToWorldMatrix();
-  auto note_mesh_world = [this](size_t index, const Mat4& previous,
-                                const Mat4& next) {
-    const float* previous_cells = &previous[0][0];
-    const float* next_cells = &next[0][0];
-    bool same = true;
-    for (int cell = 0; cell < 16; ++cell) {
-      if (previous_cells[cell] != next_cells[cell]) {
-        same = false;
-        break;
-      }
+  Mat4 world = scene_to_world;
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+    const Entity& entity = m_entities[*it];
+    if (!entity.isEnabled()) {
+      world = scene_to_world;
+      continue;
     }
-    if (same) {
-      return;
+    world = world * entity.getLocalMatrix();
+  }
+  return world;
+}
+
+void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
+  if (!isValid(id)) {
+    return;
+  }
+  const size_t root_index = idToIndex(id);
+  const size_t n = m_entities.size();
+  if (root_index >= n || root_index >= m_world_matrices.size()) {
+    return;
+  }
+
+  eastl::vector<size_t> child_head(n, SIZE_MAX);
+  eastl::vector<size_t> child_next;
+  eastl::vector<size_t> child_index;
+  child_next.reserve(n);
+  child_index.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    const EntityId parent_id = m_entities[i].getParentId();
+    if (!isValid(parent_id)) {
+      continue;
     }
-    const EntityId id = indexToId(index);
-    if (m_mesh_renderers.find(id) == m_mesh_renderers.end() ||
-        isOmittedFromDocument(id)) {
-      return;
+    const size_t parent_index = idToIndex(parent_id);
+    if (parent_index >= n) {
+      continue;
     }
-    m_changed_mesh_world_ids.push_back(id);
+    child_next.push_back(child_head[parent_index]);
+    child_index.push_back(i);
+    child_head[parent_index] = child_next.size() - 1;
+  }
+
+  const Mat4 scene_to_world = getSceneToWorldMatrix();
+  auto write_index = [&](size_t index, const Mat4& parent_world) {
+    const Mat4 previous = m_world_matrices[index];
+    const Entity& entity = m_entities[index];
+    if (!entity.isEnabled()) {
+      m_world_matrices[index] = scene_to_world;
+    } else {
+      m_world_matrices[index] = parent_world * entity.getLocalMatrix();
+    }
+    noteChangedMeshWorld(index, previous, m_world_matrices[index]);
   };
+
+  Mat4 parent_world = scene_to_world;
+  const EntityId parent_id = m_entities[root_index].getParentId();
+  if (isValid(parent_id)) {
+    const size_t parent_index = idToIndex(parent_id);
+    if (m_world_matrices_dirty || parent_index >= m_world_matrices.size()) {
+      parent_world = composeWorldFromLocals(parent_id);
+    } else {
+      parent_world = m_world_matrices[parent_index];
+    }
+  }
+
+  eastl::vector<size_t> stack;
+  eastl::vector<char> seen(n, 0);
+  stack.push_back(root_index);
+  while (!stack.empty()) {
+    const size_t index = stack.back();
+    stack.pop_back();
+    if (seen[index]) {
+      continue;
+    }
+    seen[index] = 1;
+    if (index == root_index) {
+      write_index(index, parent_world);
+    } else {
+      const EntityId node_parent = m_entities[index].getParentId();
+      const size_t parent_index = idToIndex(node_parent);
+      write_index(index, m_world_matrices[parent_index]);
+    }
+    for (size_t edge = child_head[index]; edge != SIZE_MAX;
+         edge = child_next[edge]) {
+      stack.push_back(child_index[edge]);
+    }
+  }
+}
+
+void SceneInstance::rebuildWorldMatrices() {
+  PhysicsFrameSample sample(&PhysicsFrameTrace::rebuild_ms, &PhysicsFrameTrace::rebuilds);
+  const Mat4 scene_to_world = getSceneToWorldMatrix();
 
   eastl::vector<bool> resolved(m_entities.size(), false);
   bool progress = true;
@@ -1344,7 +1508,7 @@ void SceneInstance::rebuildWorldMatrices() {
       const Mat4 previous = m_world_matrices[i];
       if (!entity.isEnabled()) {
         m_world_matrices[i] = scene_to_world;
-        note_mesh_world(i, previous, m_world_matrices[i]);
+        noteChangedMeshWorld(i, previous, m_world_matrices[i]);
         resolved[i] = true;
         progress = true;
         continue;
@@ -1363,7 +1527,7 @@ void SceneInstance::rebuildWorldMatrices() {
         m_world_matrices[i] = scene_to_world * local_to_scene;
       }
 
-      note_mesh_world(i, previous, m_world_matrices[i]);
+      noteChangedMeshWorld(i, previous, m_world_matrices[i]);
       resolved[i] = true;
       progress = true;
     }
@@ -1375,7 +1539,7 @@ void SceneInstance::rebuildWorldMatrices() {
                m_entities[i].getName().c_str(), m_source_path.c_str());
       const Mat4 previous = m_world_matrices[i];
       m_world_matrices[i] = scene_to_world * m_entities[i].getLocalMatrix();
-      note_mesh_world(i, previous, m_world_matrices[i]);
+      noteChangedMeshWorld(i, previous, m_world_matrices[i]);
     }
   }
 

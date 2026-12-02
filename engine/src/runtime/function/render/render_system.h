@@ -169,6 +169,10 @@ class RenderSystem final {
   void clearOpaqueMeshDraws();
   void clearTransparentMeshDraws();
   void clearGpuDrivenDraws();
+  /// Bump when a GPU-driven draw is added, removed, or its transform / material
+  /// changes. `uploadAndCull` skips copy/sort/hash while this stays still.
+  void bumpGpuDrivenDrawGeneration() { ++m_gpu_driven_draw_generation; }
+  uint64_t gpuDrivenDrawGeneration() const { return m_gpu_driven_draw_generation; }
   /// Patch model / GPU skin palette on an already-synced draw. No texture walk.
   void updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                           GpuMesh* gpu_mesh,
@@ -292,6 +296,7 @@ class RenderSystem final {
   eastl::vector<OpaqueMeshDraw> m_opaque_mesh_draws;
   eastl::vector<OpaqueMeshDraw> m_transparent_mesh_draws;
   eastl::vector<GpuDrivenDraw> m_gpu_driven_draws;
+  uint64_t m_gpu_driven_draw_generation{0};
   eastl::shared_ptr<MaterialAsset> m_inspector_material;
   uint32_t m_current_frame{0};
   bool m_pending_scene_camera_focus{false};

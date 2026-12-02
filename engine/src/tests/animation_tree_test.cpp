@@ -147,12 +147,12 @@ void test_tree_resolves_clip_data_via_player_map() {
   player.setClipGuid("LOOP-chocomel-walk", walk_guid);
   player.injectClipData(walk_guid, make_test_clip("LOOP-chocomel-walk", 1.25f));
 
-  AnimationClipData clip;
-  expect_true("resolve clip for name",
-              tree.resolveClipForName("LOOP-chocomel-walk", clip));
-  expect_true("clip duration", clip.duration == 1.25f);
+  const AnimationClipData* clip =
+      tree.resolveClipForName("LOOP-chocomel-walk");
+  expect_true("resolve clip for name", clip != nullptr);
+  expect_true("clip duration", clip != nullptr && clip->duration == 1.25f);
   expect_true("missing clip fails",
-              !tree.resolveClipForName("missing-clip", clip));
+              tree.resolveClipForName("missing-clip") == nullptr);
 }
 
 void test_object_tree_resolves_through_hosted_player() {
@@ -180,10 +180,11 @@ void test_object_tree_resolves_through_hosted_player() {
               tree->resolveClipGuid("LOOP-chocomel-walk", resolved_guid));
   expect_true("guid from hosted player", resolved_guid == walk_guid);
 
-  AnimationClipData clip;
-  expect_true("object tree resolves clip",
-              tree->resolveClipForName("LOOP-chocomel-walk", clip));
-  expect_true("clip duration from hosted player", clip.duration == 2.0f);
+  const AnimationClipData* clip =
+      tree->resolveClipForName("LOOP-chocomel-walk");
+  expect_true("object tree resolves clip", clip != nullptr);
+  expect_true("clip duration from hosted player",
+              clip != nullptr && clip->duration == 2.0f);
 
   ObjectDB::clear();
 }

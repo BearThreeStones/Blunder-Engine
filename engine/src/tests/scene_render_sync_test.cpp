@@ -144,6 +144,52 @@ int main() {
                 render.meshDrawListRebuildCount() > after_move);
   }
 
+  {
+    SceneInstance scene;
+    const EntityId body = scene.createEntity(
+        "Body", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    const EntityId hat = scene.createEntity(
+        "Hat", Vec3(0.0f, 0.0f, 1.0f), glm::identity<Quat>(), Vec3(1.0f), body);
+    const EntityId face = scene.createEntity(
+        "Face", Vec3(0.0f, 1.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f), body);
+    MeshRendererComponent hat_renderer{};
+    hat_renderer.mesh = makeUnitMesh();
+    scene.setMeshRenderer(hat, eastl::move(hat_renderer));
+    MeshRendererComponent face_renderer{};
+    face_renderer.mesh = makeUnitMesh();
+    scene.setMeshRenderer(face, eastl::move(face_renderer));
+    scene.tick(0.0f);
+    expect_true("hat/face setup left matrices clean",
+                !scene.isWorldMatricesDirty());
+    (void)scene.consumeChangedMeshWorldIds();
+
+    scene.setTransform(body, Vec3(4.0f, 5.0f, 6.0f), glm::identity<Quat>(),
+                       Vec3(1.0f));
+    expect_true("setTransform does not dirty whole world",
+                !scene.isWorldMatricesDirty());
+    const Mat4 body_world = scene.getWorldMatrix(body);
+    const Mat4 hat_world = scene.getWorldMatrix(hat);
+    const Mat4 face_world = scene.getWorldMatrix(face);
+    expect_true("body world ready before return",
+                body_world[3][0] == 4.0f && body_world[3][1] == 5.0f &&
+                    body_world[3][2] == 6.0f);
+    expect_true("hat stays on body before tick",
+                hat_world[3][0] == 4.0f && hat_world[3][1] == 5.0f &&
+                    hat_world[3][2] == 7.0f);
+    expect_true("face stays on body before tick",
+                face_world[3][0] == 4.0f && face_world[3][1] == 6.0f &&
+                    face_world[3][2] == 6.0f);
+    const eastl::vector<EntityId> changed = scene.consumeChangedMeshWorldIds();
+    bool hat_noted = false;
+    bool face_noted = false;
+    for (EntityId changed_id : changed) {
+      hat_noted = hat_noted || changed_id == hat;
+      face_noted = face_noted || changed_id == face;
+    }
+    expect_true("hat mesh id queued for pose patch", hat_noted);
+    expect_true("face mesh id queued for pose patch", face_noted);
+  }
+
   g_runtime_global_context.m_logger_system.reset();
 
   if (g_failures == 0) {

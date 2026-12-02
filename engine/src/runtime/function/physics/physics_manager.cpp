@@ -1,5 +1,6 @@
 #include "runtime/function/physics/physics_manager.h"
 
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/entity.h"
@@ -208,15 +209,18 @@ void PhysicsManager::tick(float dt, bool play_host, bool paused) {
     if (scene == nullptr) {
       continue;
     }
-    scene->forEachCollider([&](EntityId entity_id,
-                               const ColliderComponent& collider) {
-      // Static poses are written at rebuild and by setTransform. Re-uploading
-      // every se-world COL mesh each Player tick is hundreds of ms in Debug.
-      if (collider.body_kind == ColliderBodyKind::Static) {
-        return;
-      }
-      syncEntityPose(*scene, entity_id);
-    });
+    {
+      PhysicsFrameTimer collider_sync(&PhysicsFrameTrace::collider_sync_ms);
+      scene->forEachCollider([&](EntityId entity_id,
+                                 const ColliderComponent& collider) {
+        // Static poses are written at rebuild and by setTransform. Re-uploading
+        // every se-world COL mesh each Player tick is hundreds of ms in Debug.
+        if (collider.body_kind == ColliderBodyKind::Static) {
+          return;
+        }
+        syncEntityPose(*scene, entity_id);
+      });
+    }
     if (!play_host || paused) {
       continue;
     }
