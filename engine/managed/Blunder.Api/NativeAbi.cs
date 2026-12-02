@@ -250,6 +250,9 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<int, int> play_set_paused;
     public delegate* unmanaged[Cdecl]<byte*, int, float, float, float, int, int, int>
         audio_play;
+    public delegate* unmanaged[Cdecl]<int, int, int> shell_set_flag;
+    public delegate* unmanaged[Cdecl]<int, int*, float*, int> shell_query;
+    public delegate* unmanaged[Cdecl]<float*, float*, int> gameplay_input_get_mouse_delta;
 }
 
 /// <summary>

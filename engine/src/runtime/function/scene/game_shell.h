@@ -6,7 +6,7 @@
 
 namespace Blunder {
 
-/// Player-only Slint game shell. Editor Play does not host this, so fly stays.
+/// Player-only Slint game shell. Editor fly is a different host.
 enum class GameShellScreen {
   start,
   gameplay,
@@ -56,15 +56,17 @@ class GameShell final {
   static GameShell& instance();
 
   void reset();
-  /// Player host only. First show is the start overlay; gameplay is paused
-  /// unless RuntimeGlobalContext::skipGameShell() (editor Play / --play-ipc).
+  /// Player host only. Editor Play and a direct launch both hold the cover.
+  /// `--play-ipc` does not skip it.
   void onPlayerBoot();
   void tick(float delta_time, bool player_host, bool esc_pressed,
             float move_x, float move_y, float cursor_x, float cursor_y,
             uint32_t window_w, uint32_t window_h);
 
   GameShellScreen screen() const { return m_screen; }
-  bool startVisible() const { return m_screen == GameShellScreen::start; }
+  bool startVisible() const {
+    return m_screen == GameShellScreen::start && !m_cover;
+  }
   bool pauseVisible() const { return m_screen == GameShellScreen::pause; }
   bool settingsVisible() const { return m_screen == GameShellScreen::settings; }
   /// Logos, credits, and an explicit hold freeze the simulation. The editor
@@ -73,6 +75,30 @@ class GameShell final {
     return m_screen != GameShellScreen::gameplay || m_hold;
   }
   bool continueEnabled() const { return m_continue_enabled; }
+  /// Game C# sets this. A hooked shell does not replace it from the save file.
+  void setContinueEnabled(bool enabled) { m_continue_enabled = enabled; }
+  bool canSave() const { return m_can_save; }
+  void setCanSave(bool can_save) { m_can_save = can_save; }
+  int bubble() const { return m_bubble; }
+  void setBubble(int bubble) { m_bubble = bubble; }
+  bool wordmarkVisible() const { return m_wordmark_visible && !m_cover; }
+  bool wordmarkRising() const { return m_wordmark_rising && wordmarkVisible(); }
+  float wordmarkRise() const { return m_wordmark_rise; }
+  void setWordmark(bool visible, bool rising);
+  void setWordmarkVisible(bool visible) { m_wordmark_visible = visible; }
+  void setWordmarkRising(bool rising);
+  bool walked() const { return m_walked; }
+  void setWalked(bool walked) { m_walked = walked; }
+  bool coverVisible() const { return m_cover; }
+  float coverAge() const { return m_cover_age; }
+  bool returnFocusSettings() const { return m_focus_settings; }
+  void setReturnFocusSettings(bool enabled) { m_focus_settings = enabled; }
+  bool supportNoted() const { return m_support_noted; }
+  const eastl::string& supportUrl() const { return m_support_url; }
+  void noteSupport();
+  /// No flow hook: the pause button still writes the save.
+  void pauseQuitAction();
+  void resetSettingsPage(int tab);
   const GameShellSettings& settings() const { return m_settings; }
   GameShellSettings& settings() { return m_settings; }
 
@@ -90,6 +116,7 @@ class GameShell final {
   void continueGame();
   void openSettings();
   void closeSettings();
+  void commitSettings();
   void applySettings();
   void resume();
   void saveGame();
@@ -153,6 +180,17 @@ class GameShell final {
   eastl::string m_quit_label{"Quit"};
   int m_command{0};
   GameFlowHook m_flow_hook{nullptr};
+  bool m_can_save{false};
+  int m_bubble{0};
+  bool m_wordmark_visible{false};
+  bool m_wordmark_rising{false};
+  float m_wordmark_rise{0.0f};
+  bool m_walked{false};
+  bool m_cover{true};
+  float m_cover_age{0.0f};
+  bool m_focus_settings{false};
+  bool m_support_noted{false};
+  eastl::string m_support_url;
 };
 
 }  // namespace Blunder

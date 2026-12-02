@@ -99,15 +99,13 @@ struct FrameTimingLayout {
 };
 
 struct HudStartSlots {
-  static constexpr int title = 0;
-  static constexpr int button0 = 1;
-  static constexpr int count = 6;
+  static constexpr int button0 = 0;
+  static constexpr int count = 7;
 };
 
 struct HudPauseSlots {
-  static constexpr int title = 0;
-  static constexpr int button0 = 1;
-  static constexpr int count = 5;
+  static constexpr int button0 = 0;
+  static constexpr int count = 4;
 };
 
 // Indices are the player HUD settings-places slots. Tab content is filled for
@@ -138,7 +136,12 @@ struct HudSettingsSlots {
   static constexpr int mouse_plus = 41;
   static constexpr int apply = 42;
   static constexpr int back = 43;
-  static constexpr int count = 44;
+  static constexpr int resolution_label = 44;
+  static constexpr int resolution_button = 45;
+  static constexpr int move_label = 46;
+  static constexpr int pause_label = 47;
+  static constexpr int bark_label = 48;
+  static constexpr int count = 49;
 };
 
 // Fixed chrome heights shared with editor_theme.slint and DockChromeMetrics.

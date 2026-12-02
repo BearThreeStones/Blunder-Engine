@@ -534,13 +534,20 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
   }
 
   const Vec3 nearest = leashNearestFromHandler(leash, dog);
-  Vec3 dir = nearest - Vec3(handler.x, handler.y, 0.0f);
-  dir.z = 0.0f;
-  const float dir_len = glm::length(dir);
+  Vec3 aim = nearest - Vec3(handler.x, handler.y, 0.0f);
+  aim.z = 0.0f;
+  float dir_len = glm::length(aim);
+  const Vec3 to_dog(dog.x - handler.x, dog.y - handler.y, 0.0f);
+  const float to_dog_len = glm::length(to_dog);
+  // A pivot sitting on the kid makes the first segment ~0, so the kid never
+  // walks or gets pulled while the rest of the rope is already long.
+  if (dir_len < 0.05f && to_dog_len > 0.05f) {
+    aim = to_dog;
+    dir_len = to_dog_len;
+  }
+  Vec3 dir = Vec3(0.0f);
   if (dir_len > 1e-5f) {
-    dir /= dir_len;
-  } else {
-    dir = Vec3(0.0f);
+    dir = aim / dir_len;
   }
 
   const Vec3 flat_motion(dog_motion.x, dog_motion.y, 0.0f);
@@ -553,6 +560,9 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
 
   // The first segment is short once the rope is wrapped. Catch-up and the
   // pull follow the whole path, or the kid stands still while L climbs.
+  // A straight rope uses the live end gap. stepLeashForces can be called
+  // with a new handler before path_length is rebuilt. A wrap uses the
+  // polyline, which is longer than the first segment.
   // A straight rope uses the live end gap. stepLeashForces can be called
   // with a new handler before path_length is rebuilt. A wrap uses the
   // polyline, which is longer than the first segment.
@@ -613,25 +623,16 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
       const float closing = glm::dot(motion, to_anchor);
       const bool away = closing < -0.15f * std::max(dt, 1.0e-3f);
       const bool toward_anchor = closing > 0.15f * std::max(dt, 1.0e-3f);
-      int wraps = 0;
-      for (EntityId id : leash.snapped) {
-        if (isValid(id)) {
-          ++wraps;
-        }
-      }
       float use_excess = 0.0f;
       float use_slowdown = 0.0f;
+      // Hold only on the real overshoot. A wrapped rope under the band must
+      // not reel the dog in: that dropped speed to 0 and shortened L to ~1.4.
       if (away && leash.path_length > leash.max_length + 0.35f) {
         use_excess = excess;
         use_slowdown = slowdown;
       } else if (toward_anchor && excess > 0.0f) {
         use_excess = excess;
         use_slowdown = slowdown;
-      } else if (wraps > 0 && !away) {
-        // Wrapped and stopped (or coming back). The path can be under the
-        // band, which is why a dog at L4.9 p1 never sprung.
-        use_excess = std::max(leash.locking_threshold, 0.25f);
-        use_slowdown = 1.0f;
       }
       const float spring_scale = std::clamp(dt * 60.0f, 0.0f, 4.0f);
       forces.dog_delta += (to_anchor / anchor_len) *
