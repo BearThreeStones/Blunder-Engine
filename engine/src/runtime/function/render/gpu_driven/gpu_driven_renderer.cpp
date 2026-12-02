@@ -2049,20 +2049,29 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                                       const ForwardFrameState& frame_state,
                                       bool enable_hiz, bool copy_hud_counts) {
   frame %= k_frames;
-  eastl::vector<GpuDrivenDraw> sorted;
   const GpuDrivenDraw* pack_draws = draws;
   uint32_t pack_count = count;
-  if (draws != nullptr && count > 1) {
+  PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
+  trace.record_gpu_driven_draw_gen = m_source_draw_generation;
+  const bool can_skip =
+      draws != nullptr && count > 1 && m_identity_fingerprint != 0 &&
+      m_source_draw_generation == m_sorted_draw_generation &&
+      m_sorted_draws.size() == count;
+  if (can_skip) {
+    pack_draws = m_sorted_draws.data();
+    pack_count = static_cast<uint32_t>(m_sorted_draws.size());
+    trace.record_gpu_driven_skip_n = 1;
+  } else if (draws != nullptr && count > 1) {
     // One batch per unique GpuMesh. Entity order switches meshes every
     // instance (SE-world ~10k) and hits k_max_mesh_batches=512 after ~575
     // draws, dropping the forest and overflowing some record paths.
     {
       PhysicsFrameTimer copy_timer(&PhysicsFrameTrace::record_copy_ms);
-      sorted.assign(draws, draws + count);
+      m_sorted_draws.assign(draws, draws + count);
     }
     {
       PhysicsFrameTimer sort_timer(&PhysicsFrameTrace::record_sort_ms);
-      eastl::sort(sorted.begin(), sorted.end(),
+      eastl::sort(m_sorted_draws.begin(), m_sorted_draws.end(),
                   [](const GpuDrivenDraw& a, const GpuDrivenDraw& b) {
                     if (a.gpu_mesh != b.gpu_mesh) {
                       return a.gpu_mesh < b.gpu_mesh;
@@ -2070,12 +2079,16 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                     return a.entity_id < b.entity_id;
                   });
     }
-    pack_draws = sorted.data();
-    pack_count = static_cast<uint32_t>(sorted.size());
+    pack_draws = m_sorted_draws.data();
+    pack_count = static_cast<uint32_t>(m_sorted_draws.size());
+    m_sorted_draw_generation = m_source_draw_generation;
+  } else {
+    m_sorted_draws.clear();
+    m_sorted_draw_generation = m_source_draw_generation;
   }
   uint64_t identity = m_identity_fingerprint;
   uint64_t transforms = m_transform_fingerprint;
-  if (!frame_state.scene_static || identity == 0) {
+  if (!can_skip && (!frame_state.scene_static || identity == 0)) {
     {
       PhysicsFrameTimer hash_id_timer(&PhysicsFrameTrace::record_hash_identity_ms);
       identity = hashDrawIdentity(pack_draws, pack_count);

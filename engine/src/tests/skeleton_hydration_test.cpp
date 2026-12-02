@@ -4,6 +4,8 @@
 #include "runtime/core/object/skeleton.h"
 #include "runtime/function/editor/inspector_add_ops.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/entity.h"
+#include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/scene.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
@@ -298,6 +300,13 @@ int main() {
     Skeleton* used = instance.findSkeletonForEntity(child_id);
     expect_true("child skins from parent bones",
                 used != nullptr && used->findBoneIndex("hips") >= 0);
+
+    child->ensureSkeleton()->addBone("rest_root", -1);
+    used = instance.findSkeletonForEntity(child_id);
+    expect_true("anim host wins over child rest bones",
+                used == object->getSkeleton());
+    expect_true("anim host still named hips",
+                used != nullptr && used->findBoneIndex("hips") >= 0);
   }
 
   {
@@ -359,6 +368,68 @@ int main() {
     scene_system.shutdown();
     g_runtime_global_context.m_asset_registry.reset();
     registry->shutdown();
+  }
+
+  {
+    Scene scene;
+    auto add = [&](const char* name, const char* parent) {
+      SceneEntityDefinition def;
+      def.name = name;
+      if (parent != nullptr && parent[0] != '\0') {
+        def.parent_name = parent;
+      }
+      scene.getEntities().push_back(eastl::move(def));
+    };
+    add("Hero", "");
+    add("SubRoot", "Hero");
+    add("Geo", "SubRoot");
+    add("Kid", "");
+    add("SubRoot", "Kid");
+    add("Geo", "SubRoot");
+
+    SceneInstance instance;
+    instance.instantiate(scene);
+    const EntityId hero = instance.findEntityByName("Hero");
+    const EntityId kid = instance.findEntityByName("Kid");
+    EntityId hero_sub = k_invalid_entity_id;
+    EntityId kid_sub = k_invalid_entity_id;
+    instance.forEachChild(hero, [&](EntityId id, const Entity& entity) {
+      if (entity.getName() == "SubRoot") {
+        hero_sub = id;
+      }
+    });
+    instance.forEachChild(kid, [&](EntityId id, const Entity& entity) {
+      if (entity.getName() == "SubRoot") {
+        kid_sub = id;
+      }
+    });
+    EntityId hero_geo = k_invalid_entity_id;
+    EntityId kid_geo = k_invalid_entity_id;
+    instance.forEachChild(hero_sub, [&](EntityId id, const Entity& entity) {
+      if (entity.getName() == "Geo") {
+        hero_geo = id;
+      }
+    });
+    instance.forEachChild(kid_sub, [&](EntityId id, const Entity& entity) {
+      if (entity.getName() == "Geo") {
+        kid_geo = id;
+      }
+    });
+    expect_true(
+        "duplicate SubRoot stays under own Unique",
+        isValid(hero) && isValid(kid) && isValid(hero_sub) && isValid(kid_sub) &&
+            hero_sub != kid_sub &&
+            instance.getEntity(hero_sub) != nullptr &&
+            instance.getEntity(hero_sub)->getParentId() == hero &&
+            instance.getEntity(kid_sub) != nullptr &&
+            instance.getEntity(kid_sub)->getParentId() == kid &&
+            isValid(hero_geo) && isValid(kid_geo) &&
+            instance.getEntity(hero_geo) != nullptr &&
+            instance.getEntity(hero_geo)->getParentId() == hero_sub &&
+            instance.getEntity(kid_geo) != nullptr &&
+            instance.getEntity(kid_geo)->getParentId() == kid_sub);
+    expect_true("findEntityByName keeps first Unique",
+                instance.findEntityByName("SubRoot") == hero_sub);
   }
 
   assets.shutdown();

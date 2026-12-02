@@ -20,6 +20,15 @@ double elapsedMs(std::chrono::steady_clock::time_point t0) {
 
 }  // namespace
 
+void Skeleton::clear() {
+  m_bones.clear();
+  m_global_pose_cache.clear();
+  m_matrix_palette.clear();
+  m_pose_buffers_valid = false;
+  m_name_to_index.clear();
+  m_name_index_dirty = true;
+}
+
 int Skeleton::addBone(eastl::string name, int parent_index) {
   if (parent_index >= static_cast<int>(m_bones.size())) {
     return -1;
@@ -30,16 +39,44 @@ int Skeleton::addBone(eastl::string name, int parent_index) {
   bone.pose_local = bone.rest_local;
   m_bones.push_back(eastl::move(bone));
   invalidatePoseBuffers();
+  invalidateNameIndex();
   return static_cast<int>(m_bones.size()) - 1;
 }
 
-int Skeleton::findBoneIndex(const eastl::string& name) const {
-  for (size_t i = 0; i < m_bones.size(); ++i) {
-    if (m_bones[i].name == name) {
-      return static_cast<int>(i);
-    }
+void Skeleton::invalidateNameIndex() {
+  m_name_index_dirty = true;
+}
+
+void Skeleton::ensureNameIndex() const {
+  if (!m_name_index_dirty) {
+    return;
   }
-  return -1;
+  m_name_to_index.clear();
+  m_name_to_index.reserve(m_bones.size());
+  for (size_t i = 0; i < m_bones.size(); ++i) {
+    // insert/emplace keeps the first index when names collide.
+    m_name_to_index.emplace(m_bones[i].name, static_cast<int>(i));
+  }
+  m_name_index_dirty = false;
+}
+
+int Skeleton::findBoneIndex(const eastl::string& name) const {
+  BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
+  if (!trace.in_advance) {
+    ensureNameIndex();
+    const auto it = m_name_to_index.find(name);
+    if (it == m_name_to_index.end()) {
+      return -1;
+    }
+    return it->second;
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  ensureNameIndex();
+  const auto it = m_name_to_index.find(name);
+  const int index = it == m_name_to_index.end() ? -1 : it->second;
+  trace.anim_sample_find_bone_ms += elapsedMs(t0);
+  ++trace.anim_sample_find_bone_n;
+  return index;
 }
 
 const eastl::string& Skeleton::getBoneName(size_t index) const {

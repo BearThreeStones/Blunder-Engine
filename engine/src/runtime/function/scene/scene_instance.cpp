@@ -414,14 +414,42 @@ bool SceneInstance::instantiate(const Scene& scene) {
     }
   }
 
+  // Duplicate names (two SubRoot, two Chocomel) exist across Uniques.
+  // Global last-wins parented Chocomel GEO under Pinda. Nearest previous
+  // definition with that name keeps each Unique's own subtree.
+  eastl::unordered_map<eastl::string, eastl::vector<size_t>> parent_name_indices;
+  parent_name_indices.reserve(scene.getEntities().size());
+  for (size_t i = 0; i < scene.getEntities().size(); ++i) {
+    parent_name_indices[scene.getEntities()[i].name].push_back(i);
+  }
+
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
     const SceneEntityDefinition& definition = scene.getEntities()[i];
     if (definition.parent_name.empty()) {
       continue;
     }
 
-    const auto parent_it = m_name_to_id.find(definition.parent_name);
-    if (parent_it == m_name_to_id.end()) {
+    EntityId parent_id = k_invalid_entity_id;
+    const auto parent_it = parent_name_indices.find(definition.parent_name);
+    if (parent_it != parent_name_indices.end()) {
+      const eastl::vector<size_t>& matches = parent_it->second;
+      for (size_t k = matches.size(); k > 0; --k) {
+        const size_t candidate = matches[k - 1];
+        if (candidate < i) {
+          parent_id = ids[candidate];
+          break;
+        }
+      }
+      if (!isValid(parent_id)) {
+        for (size_t candidate : matches) {
+          if (candidate != i) {
+            parent_id = ids[candidate];
+            break;
+          }
+        }
+      }
+    }
+    if (!isValid(parent_id)) {
       LOG_WARN("[SceneInstance] entity '{}' parent '{}' not found in scene '{}'",
                definition.name.c_str(), definition.parent_name.c_str(),
                m_source_path.c_str());
@@ -430,7 +458,7 @@ bool SceneInstance::instantiate(const Scene& scene) {
 
     Entity* entity = getEntity(ids[i]);
     if (entity != nullptr) {
-      entity->setParentId(parent_it->second);
+      entity->setParentId(parent_id);
     }
   }
 
@@ -525,11 +553,11 @@ void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer)
 
 void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
   for (auto& entry : m_mesh_renderers) {
-    if (isOmittedFromDocument(entry.first)) {
-      continue;
-    }
     MeshRendererComponent& renderer = entry.second;
     if (renderer.mesh || renderer.pending_mesh_key.empty()) {
+      continue;
+    }
+    if (isOmittedFromDocument(entry.first)) {
       continue;
     }
     if (loader.isFailed(renderer.pending_mesh_key)) {
@@ -844,7 +872,7 @@ EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
   m_entities.push_back(entity);
   const EntityId id = indexToId(m_entities.size() - 1u);
   if (!m_entities.back().getName().empty()) {
-    m_name_to_id[m_entities.back().getName()] = id;
+    m_name_to_id.emplace(m_entities.back().getName(), id);
   }
 
   m_world_matrices.resize(m_entities.size(), Mat4(1.0f));
@@ -1242,16 +1270,35 @@ void SceneInstance::releaseBoundObject(EntityId entity_id) {
   ObjectDB::destroy(object_id);
 }
 
-Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id) const {
+Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id,
+                                               size_t required_bones) const {
   Skeleton* empty_fallback = nullptr;
+  Skeleton* first_with_bones = nullptr;
+  Skeleton* first_matching = nullptr;
+  Skeleton* anim_host = nullptr;
+  Skeleton* matching_anim_host = nullptr;
   EntityId current = entity_id;
   while (isValid(current)) {
     if (Object* object = findBoundObject(current)) {
       if (Skeleton* skeleton = object->getSkeleton()) {
         if (skeleton->getBoneCount() > 0) {
-          return skeleton;
-        }
-        if (empty_fallback == nullptr) {
+          if (first_with_bones == nullptr) {
+            first_with_bones = skeleton;
+          }
+          const bool matches = required_bones == 0 ||
+                               skeleton->getBoneCount() >= required_bones;
+          if (matches && first_matching == nullptr) {
+            first_matching = skeleton;
+          }
+          if (object->hasAnimationTree() || object->hasAnimationPlayer()) {
+            if (anim_host == nullptr) {
+              anim_host = skeleton;
+            }
+            if (matches && matching_anim_host == nullptr) {
+              matching_anim_host = skeleton;
+            }
+          }
+        } else if (empty_fallback == nullptr) {
           empty_fallback = skeleton;
         }
       }
@@ -1261,6 +1308,18 @@ Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id) const {
       break;
     }
     current = entity->getParentId();
+  }
+  if (matching_anim_host != nullptr) {
+    return matching_anim_host;
+  }
+  if (first_matching != nullptr) {
+    return first_matching;
+  }
+  if (anim_host != nullptr) {
+    return anim_host;
+  }
+  if (first_with_bones != nullptr) {
+    return first_with_bones;
   }
   return empty_fallback;
 }
