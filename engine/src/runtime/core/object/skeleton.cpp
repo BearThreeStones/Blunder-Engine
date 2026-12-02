@@ -298,30 +298,12 @@ Mat4 Skeleton::computeGlobalMatrix(size_t index, bool use_pose) const {
     return Mat4(1.0f);
   }
   const Bone& bone = m_bones[index];
-  if (!g_time_pose_rebuild) {
-    const Mat4 local =
-        boneTransformToMatrix(use_pose ? bone.pose_local : bone.rest_local);
-    if (bone.parent_index >= 0) {
-      return computeGlobalMatrix(static_cast<size_t>(bone.parent_index),
-                                 use_pose) *
-             local;
-    }
-    return local;
-  }
-
-  BehaviourFrameTrace& trace = BehaviourFrameTrace::current();
-  ++trace.anim_rebuild_global_calls;
-  const auto local_t0 = std::chrono::steady_clock::now();
   const Mat4 local =
       boneTransformToMatrix(use_pose ? bone.pose_local : bone.rest_local);
-  trace.anim_rebuild_local_ms += elapsedMs(local_t0);
   if (bone.parent_index >= 0) {
-    const Mat4 parent = computeGlobalMatrix(
-        static_cast<size_t>(bone.parent_index), use_pose);
-    const auto mul_t0 = std::chrono::steady_clock::now();
-    const Mat4 out = parent * local;
-    trace.anim_rebuild_parent_ms += elapsedMs(mul_t0);
-    return out;
+    return computeGlobalMatrix(static_cast<size_t>(bone.parent_index),
+                               use_pose) *
+           local;
   }
   return local;
 }
