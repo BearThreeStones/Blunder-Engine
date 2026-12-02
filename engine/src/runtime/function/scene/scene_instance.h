@@ -225,8 +225,12 @@ class SceneInstance final : public IEntityStore {
   Object* ensureBoundObject(EntityId entity_id);
   void releaseBoundObject(EntityId entity_id);
   eastl::string getDefaultAnimationClipName(EntityId entity_id) const;
-  /// Walks entity parents for a bound Object with a Skeleton.
-  Skeleton* findSkeletonForEntity(EntityId entity_id) const;
+  /// Walks entity parents for a bound Object with a Skeleton. Prefers a host
+  /// that owns AnimationTree / AnimationPlayer over a nearer rest Skeleton.
+  /// When `required_bones` > 0, skips hosts with fewer bones than the mesh
+  /// joint list (Chocomel 318-joint GEO must not bind Pinda's 215-bone tree).
+  Skeleton* findSkeletonForEntity(EntityId entity_id,
+                                  size_t required_bones = 0) const;
 
  private:
   EntityId indexToId(size_t index) const;

@@ -20,6 +20,15 @@ double elapsedMs(std::chrono::steady_clock::time_point t0) {
 
 }  // namespace
 
+void Skeleton::clear() {
+  m_bones.clear();
+  m_global_pose_cache.clear();
+  m_matrix_palette.clear();
+  m_pose_buffers_valid = false;
+  m_name_to_index.clear();
+  m_name_index_dirty = true;
+}
+
 int Skeleton::addBone(eastl::string name, int parent_index) {
   if (parent_index >= static_cast<int>(m_bones.size())) {
     return -1;

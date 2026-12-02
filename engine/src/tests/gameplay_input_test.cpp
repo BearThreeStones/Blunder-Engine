@@ -116,7 +116,7 @@ int main() {
     expect_true("nonplayer idle jump", !snap.jump_pressed);
   }
 
-  // Unfocused Player stays idle (editor window foreground)
+  // Unfocused Player still samples (editor Play keeps the editor focused)
   {
     state.reset();
     auto k = base;
@@ -124,12 +124,10 @@ int main() {
     k.w = true;
     k.space = true;
     auto snap = state.sample(k);
-    expect_true("unfocus player idle move", near0(snap.move_x) && near0(snap.move_y));
-    expect_true("unfocus player idle jump", !snap.jump_pressed);
-    k.focused = true;
-    auto refocus = state.sample(k);
-    expect_true("refocus move y", near1(refocus.move_y));
-    expect_true("refocus no buffered jump", !refocus.jump_pressed);
+    expect_true("unfocus player move y", near1(snap.move_y) && near0(snap.move_x));
+    expect_true("unfocus player jump edge", snap.jump_pressed);
+    auto held = state.sample(k);
+    expect_true("unfocus jump held not edge", !held.jump_pressed);
   }
 
   // Pause discards jump; resume no buffered edge

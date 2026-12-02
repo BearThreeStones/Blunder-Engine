@@ -18,6 +18,9 @@ class Skeleton {
  public:
   size_t getBoneCount() const { return m_bones.size(); }
 
+  /// Drops bones, pose caches, and the name index. Safe to populate again.
+  void clear();
+
   /// Returns stable bone index, or -1 if `parent_index` is invalid.
   int addBone(eastl::string name, int parent_index = -1);
   int findBoneIndex(const eastl::string& name) const;
