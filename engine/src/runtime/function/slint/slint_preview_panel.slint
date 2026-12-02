@@ -1,0 +1,87 @@
+import { EditorTheme, EditorButton } from "editor_controls.slint";
+
+// Toolbar is 28px. Error strip is 72px when text is set.
+// SlintSystem subtracts the same heights when sizing the snapshot.
+export component SlintPreviewPanel inherits Rectangle {
+    in property <image> preview-image;
+    in property <bool> has-image: false;
+    in property <string> file-name: "";
+    in property <bool> can-prev: false;
+    in property <bool> can-next: false;
+    in property <string> error-text: "";
+    callback prev-requested();
+    callback next-requested();
+
+    background: EditorTheme.window;
+    clip: true;
+
+    VerticalLayout {
+        spacing: 0;
+
+        Rectangle {
+            height: 28px;
+            background: EditorTheme.toolbar;
+
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 6px;
+                alignment: start;
+
+                EditorButton {
+                    text: "Prev";
+                    enabled: root.can-prev;
+                    clicked => { root.prev-requested(); }
+                }
+
+                Text {
+                    text: root.file-name == "" ? "No Window .slint" : root.file-name;
+                    color: EditorTheme.default-text;
+                    font-size: EditorTheme.font;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                EditorButton {
+                    text: "Next";
+                    enabled: root.can-next;
+                    clicked => { root.next-requested(); }
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            background: EditorTheme.viewport;
+            clip: true;
+
+            if root.has-image: Image {
+                width: 100%;
+                height: 100%;
+                source: root.preview-image;
+                image-fit: contain;
+            }
+
+            if !root.has-image: Text {
+                width: 100%;
+                height: 100%;
+                text: "No preview";
+                color: EditorTheme.muted;
+                font-size: EditorTheme.font;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.error-text != "": error-strip := Text {
+            height: 72px;
+            text: root.error-text;
+            color: #F07178;
+            font-size: EditorTheme.font-sm;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+}
