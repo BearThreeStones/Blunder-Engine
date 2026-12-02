@@ -802,6 +802,8 @@ void VulkanContext::createLogicalDevice() {
   enabled_features.samplerAnisotropy =
       supported_features2.features.samplerAnisotropy;
   enabled_features.geometryShader = supported_features2.features.geometryShader;
+  enabled_features.vertexPipelineStoresAndAtomics =
+      supported_features2.features.vertexPipelineStoresAndAtomics;
   enabled_features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
   enabled_features.multiDrawIndirect =
       supported_features2.features.multiDrawIndirect;

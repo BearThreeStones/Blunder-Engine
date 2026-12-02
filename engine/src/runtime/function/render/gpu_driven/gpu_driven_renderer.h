@@ -45,6 +45,11 @@ class GpuDrivenRenderer final {
   void invalidateSceneOcclusion();
   /// Force packDraws / instance upload without resetting Hi-Z pyramids.
   void invalidatePackedIdentity();
+  /// RenderSystem draw-list generation. Unchanged + packed identity means
+  /// `uploadAndCull` reuses the last sorted list and skips copy/sort/hash.
+  void setDrawListGeneration(uint64_t generation) {
+    m_source_draw_generation = generation;
+  }
 
   void uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                      const GpuDrivenDraw* draws, uint32_t count,
@@ -282,6 +287,9 @@ class GpuDrivenRenderer final {
   VmaAllocation m_dummy_hiz_alloc{VK_NULL_HANDLE};
   VkImageView m_dummy_hiz_view{VK_NULL_HANDLE};
 
+  eastl::vector<GpuDrivenDraw> m_sorted_draws;
+  uint64_t m_source_draw_generation{0};
+  uint64_t m_sorted_draw_generation{~0ull};
   eastl::vector<GpuDrivenDraw> m_packed_draws;
   eastl::vector<MeshBatch> m_batches;
   eastl::vector<GpuDrivenInstanceGpu> m_instance_cpu;
