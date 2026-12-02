@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EASTL/string.h"
+#include "EASTL/unordered_map.h"
 #include "EASTL/vector.h"
 
 #include "runtime/core/math/math_types.h"
@@ -16,6 +17,9 @@ struct BoneTransform {
 class Skeleton {
  public:
   size_t getBoneCount() const { return m_bones.size(); }
+
+  /// Drops bones, pose caches, and the name index. Safe to populate again.
+  void clear();
 
   /// Returns stable bone index, or -1 if `parent_index` is invalid.
   int addBone(eastl::string name, int parent_index = -1);
@@ -61,12 +65,20 @@ class Skeleton {
   };
 
   Mat4 computeGlobalMatrix(size_t index, bool use_pose) const;
+  void fillGlobalPose(size_t index, char* filled);
   static Mat4 boneTransformToMatrix(const BoneTransform& transform);
+
+  void invalidateNameIndex();
+  void ensureNameIndex() const;
 
   eastl::vector<Bone> m_bones;
   eastl::vector<Mat4> m_global_pose_cache;
   eastl::vector<Mat4> m_matrix_palette;
   bool m_pose_buffers_valid{false};
+  /// Lazy first-match name → index. Dirty after addBone. Destroying the
+  /// Skeleton (Object::clearSkeleton) drops the table. There is no bone rename.
+  mutable eastl::unordered_map<eastl::string, int> m_name_to_index;
+  mutable bool m_name_index_dirty{true};
 };
 
 }  // namespace Blunder
