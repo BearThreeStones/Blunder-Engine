@@ -2,6 +2,7 @@
 
 #include "EASTL/hash_map.h"
 #include "EASTL/string.h"
+#include "EASTL/unique_ptr.h"
 #include "EASTL/vector.h"
 
 #include "runtime/resource/asset/asset_descriptor.h"
@@ -43,8 +44,9 @@ class AnimationPlayer {
   void setClipResolver(AnimationClipResolveFn resolver, void* userdata);
   void injectClipData(const eastl::string& guid, AnimationClipData clip);
 
-  /// Resolve clip data for a mapped logical name (injected clips or resolver).
-  bool resolveClipForName(const eastl::string& name, AnimationClipData& out_clip);
+  /// Pointer into heap-owned clip data. Survives inject of other clips.
+  /// Invalidated if this guid is injected again or erased.
+  const AnimationClipData* resolveClipForName(const eastl::string& name);
 
   bool play(const eastl::string& name);
   /// Play with optional crossfade. fade_seconds <= 0 is a hard cut (Phase 1).
@@ -132,11 +134,11 @@ class AnimationPlayer {
     void* userdata{nullptr};
   };
 
-  bool resolveClip(const eastl::string& guid, AnimationClipData& out_clip);
-  bool resolveDominantClip(AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveClip(const eastl::string& guid);
+  const AnimationClipData* resolveDominantClip() const;
   void dispatchDominantMethodKeysCrossed(float prev_time, float new_time);
   void resetMethodDispatchClock(float clock = 0.0f);
-  bool resolveSlotClip(int slot_index, AnimationClipData& out_clip) const;
+  const AnimationClipData* resolveSlotClip(int slot_index) const;
   bool hasActiveSlot() const;
   void advanceSlot(int slot_index, float delta_seconds);
   void beginClip(const eastl::string& name, const AnimationClipData& clip);
@@ -151,7 +153,8 @@ class AnimationPlayer {
   static constexpr int k_slot_count = 2;
 
   eastl::hash_map<eastl::string, eastl::string> m_name_to_guid;
-  eastl::hash_map<eastl::string, AnimationClipData> m_injected_clips;
+  eastl::hash_map<eastl::string, eastl::unique_ptr<AnimationClipData>>
+      m_injected_clips;
   AnimationClipResolveFn m_resolver{nullptr};
   void* m_resolver_userdata{nullptr};
 

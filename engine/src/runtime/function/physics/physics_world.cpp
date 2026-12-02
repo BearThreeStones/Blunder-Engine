@@ -1,6 +1,7 @@
 #include "function/physics/physics_world.h"
 
 #include "function/physics/physics_collision.h"
+#include "core/debug/physics_frame_trace.h"
 
 #include <cassert>
 #include <utility>
@@ -746,6 +747,7 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
                              Fixed sphere_radius, Fixed capsule_radius, Fixed capsule_half_height,
                              FixedVec3 direction, Fixed max_distance, uint32_t mask, bool collide_with_areas,
                              PhysicsQueryHit& out_hit) const {
+  PhysicsFrameSample sample(&PhysicsFrameTrace::shapecast_ms, &PhysicsFrameTrace::shapecasts);
   out_hit = {};
   if (sweep_shape == PhysicsSweepShape::TriangleMesh || sweep_shape == PhysicsSweepShape::Ray) {
     return false;
@@ -873,6 +875,7 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
 }
 
 void PhysicsWorld::step(Fixed dt) {
+  PhysicsFrameSample sample(&PhysicsFrameTrace::step_ms, &PhysicsFrameTrace::steps);
   for (RigidBodyState& body : m_impl->bodies) {
     if (!body.alive) {
       continue;
