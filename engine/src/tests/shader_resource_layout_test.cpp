@@ -11,6 +11,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 
 #ifdef _WIN32
 #include <process.h>
@@ -94,6 +96,18 @@ bool layoutMatchesGBuffer(const Blunder::ShaderResourceLayout& layout,
                                               sets, kinds);
 }
 
+bool layoutMatchesSkinnedShadow(const Blunder::ShaderResourceLayout& layout) {
+  uint32_t expected[Blunder::k_max_expected_descriptor_bindings];
+  uint32_t sets[Blunder::k_max_expected_descriptor_bindings];
+  Blunder::ShaderDescriptorKind
+      kinds[Blunder::k_max_expected_descriptor_bindings]{};
+  uint32_t expected_count = 0;
+  Blunder::fillSkinnedShadowExpectedBindings(expected, sets, &expected_count,
+                                             kinds);
+  return Blunder::shaderResourceBindingsMatch(layout, expected, expected_count,
+                                              sets, kinds);
+}
+
 bool layoutMatchesDeferredLighting(
     const Blunder::ShaderResourceLayout& layout) {
   uint32_t expected[Blunder::k_max_expected_descriptor_bindings];
@@ -114,6 +128,189 @@ bool layoutUsesSet(const Blunder::ShaderResourceLayout& layout, uint32_t set) {
     }
   }
   return false;
+}
+
+// True when SPIR-V has an array of matrices with ArrayStride < 64 (Slang
+// StructuredBuffer<float4x4> bug: stride 16, overlapping columns, torn skin).
+bool spirvMatrixArrayHasTinyStride(const eastl::vector<uint8_t>& spirv,
+                                   uint32_t* out_stride) {
+  if (out_stride != nullptr) {
+    *out_stride = 0;
+  }
+  if (spirv.size() < 20 || (spirv.size() % 4) != 0) {
+    return true;
+  }
+  const uint32_t* words = reinterpret_cast<const uint32_t*>(spirv.data());
+  const uint32_t count = static_cast<uint32_t>(spirv.size() / 4);
+  if (words[0] != 0x07230203u) {
+    return true;
+  }
+
+  std::unordered_set<uint32_t> matrix_types;
+  std::unordered_map<uint32_t, uint32_t> array_element;
+  std::unordered_map<uint32_t, uint32_t> array_stride;
+
+  uint32_t i = 5;
+  while (i < count) {
+    const uint32_t first = words[i];
+    const uint32_t wc = first >> 16;
+    const uint32_t op = first & 0xffffu;
+    if (wc == 0 || i + wc > count) {
+      break;
+    }
+    if (op == 24u && wc >= 4u) {
+      matrix_types.insert(words[i + 1]);
+    } else if ((op == 28u && wc >= 4u) || (op == 29u && wc >= 3u)) {
+      array_element[words[i + 1]] = words[i + 2];
+    } else if (op == 71u && wc >= 4u && words[i + 2] == 6u) {
+      array_stride[words[i + 1]] = words[i + 3];
+    }
+    i += wc;
+  }
+
+  for (const auto& entry : array_element) {
+    uint32_t elem = entry.second;
+    bool matrixish = matrix_types.count(elem) != 0;
+    if (!matrixish) {
+      auto nested = array_element.find(elem);
+      if (nested != array_element.end() &&
+          matrix_types.count(nested->second) != 0) {
+        matrixish = true;
+      }
+    }
+    if (!matrixish) {
+      continue;
+    }
+    auto stride = array_stride.find(entry.first);
+    if (stride != array_stride.end() && stride->second < 64u) {
+      if (out_stride != nullptr) {
+        *out_stride = stride->second;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// ByteAddressBuffer palettes are a runtime array of uint with ArrayStride 4.
+bool spirvUintRuntimeArrayStride(const eastl::vector<uint8_t>& spirv,
+                                 uint32_t* out_stride) {
+  if (out_stride != nullptr) {
+    *out_stride = 0;
+  }
+  if (spirv.size() < 20 || (spirv.size() % 4) != 0) {
+    return false;
+  }
+  const uint32_t* words = reinterpret_cast<const uint32_t*>(spirv.data());
+  const uint32_t count = static_cast<uint32_t>(spirv.size() / 4);
+  if (words[0] != 0x07230203u) {
+    return false;
+  }
+
+  std::unordered_set<uint32_t> uint_types;
+  std::unordered_map<uint32_t, uint32_t> runtime_elem;
+  std::unordered_map<uint32_t, uint32_t> array_stride;
+
+  uint32_t i = 5;
+  while (i < count) {
+    const uint32_t first = words[i];
+    const uint32_t wc = first >> 16;
+    const uint32_t op = first & 0xffffu;
+    if (wc == 0 || i + wc > count) {
+      break;
+    }
+    if (op == 21u && wc >= 4u && words[i + 2] == 32u && words[i + 3] == 0u) {
+      uint_types.insert(words[i + 1]);
+    } else if ((op == 28u && wc >= 4u) || (op == 29u && wc >= 3u)) {
+      runtime_elem[words[i + 1]] = words[i + 2];
+    } else if (op == 71u && wc >= 4u && words[i + 2] == 6u) {
+      array_stride[words[i + 1]] = words[i + 3];
+    }
+    i += wc;
+  }
+
+  for (const auto& entry : runtime_elem) {
+    if (uint_types.count(entry.second) == 0) {
+      continue;
+    }
+    auto stride = array_stride.find(entry.first);
+    if (stride == array_stride.end()) {
+      continue;
+    }
+    if (out_stride != nullptr) {
+      *out_stride = stride->second;
+    }
+    return true;
+  }
+  return false;
+}
+
+// StructuredBuffer<float4> palette must be 16-byte columns. Stride 64 would
+// make joint i at i*4 skip whole matrices.
+bool spirvFloat4RuntimeArrayStride(const eastl::vector<uint8_t>& spirv,
+                                   uint32_t* out_stride) {
+  if (out_stride != nullptr) {
+    *out_stride = 0;
+  }
+  if (spirv.size() < 20 || (spirv.size() % 4) != 0) {
+    return false;
+  }
+  const uint32_t* words = reinterpret_cast<const uint32_t*>(spirv.data());
+  const uint32_t count = static_cast<uint32_t>(spirv.size() / 4);
+  if (words[0] != 0x07230203u) {
+    return false;
+  }
+
+  std::unordered_set<uint32_t> float_types;
+  std::unordered_set<uint32_t> vec4_types;
+  std::unordered_map<uint32_t, uint32_t> runtime_elem;
+  std::unordered_map<uint32_t, uint32_t> array_stride;
+
+  uint32_t i = 5;
+  while (i < count) {
+    const uint32_t first = words[i];
+    const uint32_t wc = first >> 16;
+    const uint32_t op = first & 0xffffu;
+    if (wc == 0 || i + wc > count) {
+      break;
+    }
+    if (op == 22u && wc >= 3u && words[i + 2] == 32u) {
+      float_types.insert(words[i + 1]);
+    } else if (op == 23u && wc >= 4u && words[i + 3] == 4u &&
+               float_types.count(words[i + 2]) != 0) {
+      vec4_types.insert(words[i + 1]);
+    } else if ((op == 28u && wc >= 4u) || (op == 29u && wc >= 3u)) {
+      runtime_elem[words[i + 1]] = words[i + 2];
+    } else if (op == 71u && wc >= 4u && words[i + 2] == 6u) {
+      array_stride[words[i + 1]] = words[i + 3];
+    }
+    i += wc;
+  }
+
+  for (const auto& entry : runtime_elem) {
+    if (vec4_types.count(entry.second) == 0) {
+      continue;
+    }
+    auto stride = array_stride.find(entry.first);
+    if (stride == array_stride.end()) {
+      continue;
+    }
+    if (out_stride != nullptr) {
+      *out_stride = stride->second;
+    }
+    return true;
+  }
+  return false;
+}
+
+bool spirvPaletteLoadLayoutOk(const eastl::vector<uint8_t>& spirv) {
+  uint32_t float4_stride = 0;
+  if (spirvFloat4RuntimeArrayStride(spirv, &float4_stride) &&
+      float4_stride == 16u) {
+    return true;
+  }
+  uint32_t uint_stride = 0;
+  return spirvUintRuntimeArrayStride(spirv, &uint_stride) && uint_stride == 4u;
 }
 
 }  // namespace
@@ -214,8 +411,8 @@ int main() {
     fillPbrMeshExpectedBindings(bindings, sets, &count, true, kinds);
     expect_true("skinned pbr expected count",
                 count == k_skinned_pbr_descriptor_binding_count);
-    expect_true("skinned pbr bone ubo", sets[3] == 0 && bindings[3] == 3 &&
-                kinds[3] == ShaderDescriptorKind::UniformBuffer);
+    expect_true("skinned pbr bone ssbo", sets[3] == 0 && bindings[3] == 3 &&
+                kinds[3] == ShaderDescriptorKind::StorageBuffer);
     expect_true("skinned pbr set1 textures", sets[8] == 1 && bindings[8] == 0 &&
                 kinds[8] == ShaderDescriptorKind::SampledImage);
     expect_true("skinned pbr set1 samplers", sets[9] == 1 && bindings[9] == 1 &&
@@ -240,8 +437,8 @@ int main() {
     fillGBufferExpectedBindings(bindings, sets, &count, true, kinds);
     expect_true("skinned gbuffer expected count",
                 count == k_skinned_gbuffer_descriptor_binding_count);
-    expect_true("skinned gbuffer bone ubo", sets[1] == 0 && bindings[1] == 1 &&
-                kinds[1] == ShaderDescriptorKind::UniformBuffer);
+    expect_true("skinned gbuffer bone ssbo", sets[1] == 0 && bindings[1] == 1 &&
+                kinds[1] == ShaderDescriptorKind::StorageBuffer);
     expect_true("skinned gbuffer set1 textures",
                 sets[2] == 1 && bindings[2] == 0 &&
                 kinds[2] == ShaderDescriptorKind::SampledImage);
@@ -320,6 +517,12 @@ int main() {
     }
     expect_true("pbr_skinned.slang compact set 0 plus bindless set 1",
                 layoutMatchesPbr(skinned.layout, true));
+    uint32_t skin_stride = 0;
+    expect_true("pbr_skinned.slang palette is not a stride-16 matrix array",
+                !spirvMatrixArrayHasTinyStride(skinned.vertex.spirv_code,
+                                               &skin_stride));
+    expect_true("pbr_skinned.slang palette is byte-address or float4 columns",
+                spirvPaletteLoadLayoutOk(skinned.vertex.spirv_code));
   }
 
   {
@@ -338,14 +541,19 @@ int main() {
     const SlangCompiler::GraphicsProgramResult skinned_shadow =
         compiler.compileGraphicsProgram(
             "engine/shaders/shadow_depth_skinned.slang");
-    if (!layoutHasSequentialBindings(
-            skinned_shadow.layout, k_skinned_shadow_descriptor_binding_count)) {
+    if (!layoutMatchesSkinnedShadow(skinned_shadow.layout)) {
       dumpBindings("shadow_depth_skinned.slang", skinned_shadow.layout);
     }
-    expect_true("shadow_depth_skinned.slang bindings 0-1",
-                layoutHasSequentialBindings(
-                    skinned_shadow.layout,
-                    k_skinned_shadow_descriptor_binding_count));
+    expect_true("shadow_depth_skinned.slang ubo plus bone ssbo",
+                layoutMatchesSkinnedShadow(skinned_shadow.layout));
+    uint32_t shadow_stride = 0;
+    expect_true(
+        "shadow_depth_skinned.slang palette is not a stride-16 matrix array",
+        !spirvMatrixArrayHasTinyStride(skinned_shadow.vertex.spirv_code,
+                                       &shadow_stride));
+    expect_true(
+        "shadow_depth_skinned.slang palette is byte-address or float4 columns",
+        spirvPaletteLoadLayoutOk(skinned_shadow.vertex.spirv_code));
   }
 
   {
@@ -395,6 +603,13 @@ int main() {
                 layoutMatchesGBuffer(skinned_gbuffer.layout, true));
     expect_true("gbuffer_skinned.slang does not match static gbuffer layout",
                 !layoutMatchesGBuffer(skinned_gbuffer.layout, false));
+    uint32_t gbuffer_stride = 0;
+    expect_true(
+        "gbuffer_skinned.slang palette is not a stride-16 matrix array",
+        !spirvMatrixArrayHasTinyStride(skinned_gbuffer.vertex.spirv_code,
+                                       &gbuffer_stride));
+    expect_true("gbuffer_skinned.slang palette is byte-address or float4 columns",
+                spirvPaletteLoadLayoutOk(skinned_gbuffer.vertex.spirv_code));
   }
 
   {

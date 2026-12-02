@@ -1,6 +1,28 @@
 #include "runtime/function/scene/gpu_skinning.h"
 
+#include <cstdlib>
+
+#include <glm/vec4.hpp>
+
 namespace Blunder {
+
+bool shouldUseGpuSkinning(const MeshAsset& mesh_asset) {
+  // Chocomel rest+converted walk is intact on the CPU palette (gpu_skinning_test).
+  // GPU skin still tears the live mesh; keep GPU behind an explicit opt-in until
+  // a capture of Chocomel is one piece. BLUNDER_FORCE_CPU_SKIN remains a no-op
+  // alias for the default.
+  static const int mode = []() {
+    const char* force_gpu = std::getenv("BLUNDER_FORCE_GPU_SKIN");
+    if (force_gpu != nullptr && force_gpu[0] != '\0' && force_gpu[0] != '0') {
+      return 1;
+    }
+    return 0;
+  }();
+  if (mode == 0) {
+    return false;
+  }
+  return mesh_asset.hasCookedFinalSkin();
+}
 
 void buildGpuBonePalette(const Skeleton& skeleton, const MeshSkinData& skin_data,
                          eastl::vector<Mat4>& out_joint_matrices) {
@@ -116,7 +138,11 @@ void packSkinnedMeshVertices(const MeshAsset& mesh_asset,
     out_vertex.normal = bind_vertex.normal;
     out_vertex.uv = bind_vertex.uv;
     out_vertex.tangent = bind_vertex.tangent;
-    out_vertex.joint_indices = influence.joint_indices;
+    out_vertex.joint_indices = glm::vec4(
+        static_cast<float>(influence.joint_indices.x),
+        static_cast<float>(influence.joint_indices.y),
+        static_cast<float>(influence.joint_indices.z),
+        static_cast<float>(influence.joint_indices.w));
     out_vertex.weights = influence.weights;
     out_vertex.color = bind_vertex.color;
   }

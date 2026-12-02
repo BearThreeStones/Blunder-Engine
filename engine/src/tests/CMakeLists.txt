@@ -1573,6 +1573,29 @@ target_precompile_headers(editor_launch_test
 add_test(NAME editor_launch_test
          COMMAND editor_launch_test)
 
+add_executable(mcp_listen_test
+    "mcp_listen_test.cpp"
+)
+
+target_link_libraries(mcp_listen_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(mcp_listen_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(mcp_listen_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(mcp_listen_test
+  REUSE_FROM engine_runtime
+)
+
+add_test(NAME mcp_listen_test
+         COMMAND mcp_listen_test)
+
 add_executable(machine_adapter_test
     "machine_adapter_test.cpp"
 )
@@ -2182,6 +2205,33 @@ target_precompile_headers(dock_tab_activation_test
 
 add_test(NAME dock_tab_activation_test
          COMMAND dock_tab_activation_test)
+
+add_executable(slint_readonly_preview_test
+    "slint_readonly_preview_test.cpp"
+)
+
+target_link_libraries(slint_readonly_preview_test
+    PRIVATE engine_runtime Slint::Slint
+)
+
+target_include_directories(slint_readonly_preview_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_readonly_preview_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
+if(MSVC)
+    target_compile_options(slint_readonly_preview_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(slint_readonly_preview_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME slint_readonly_preview_test
+         COMMAND slint_readonly_preview_test)
 
 add_executable(editor_session_restore_test
     "editor_session_restore_test.cpp"
@@ -2916,6 +2966,7 @@ add_executable(gpu_skinning_test
 target_link_libraries(gpu_skinning_test
     PRIVATE engine_runtime
     PRIVATE blunder_engine_c_static
+    PRIVATE cgltf
 )
 
 target_include_directories(gpu_skinning_test
