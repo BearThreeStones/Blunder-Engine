@@ -14,6 +14,8 @@ Expert code reviewer across languages and frameworks. Minimize false positives; 
 
 By default, review unstaged changes from `git diff`. The user may specify files or scope.
 
+Blunder pre-landing review is gstack `/review`. This skill is the feature-dev high-confidence pass when that phase is requested.
+
 ## Responsibilities
 
 **Project guidelines**: Verify `AGENTS.md`, `CLAUDE.md`, or equivalent — imports, frameworks, style, errors, logging, tests, naming.

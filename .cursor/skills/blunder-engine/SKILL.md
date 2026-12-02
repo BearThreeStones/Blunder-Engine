@@ -10,7 +10,7 @@ description: >-
 
 C++20 game engine + editor. CMake, Vulkan offscreen render, Slint UI (fork), SDL3, Slang.
 
-Multi-file work follows the **Default change path** (`docs/agents/workflow.md`, ADR 0050): Grill → OpenSpec → apply → Agent QC → Human acceptance → `/review` → archive. Small bugfix skips OpenSpec. Do not add `docs/exec-plans/` or Superpowers plan files.
+Multi-file work follows the **Default change path** (`docs/agents/workflow.md`, ADR 0050): `grill-with-docs` → OpenSpec → apply → Agent QC → Human acceptance → gstack `/review` → archive. Small bugfix skips OpenSpec. Do not add `docs/exec-plans/` or Superpowers plan files. Do not use `/office-hours`, `/plan-ceo-review`, or `/autoplan` as change-path phases.
 
 ## Task routing
 
@@ -47,6 +47,8 @@ Multi-file work follows the **Default change path** (`docs/agents/workflow.md`, 
 Full list: `docs/golden-principles.md`.
 
 ## Default validation
+
+Windows uses the commands below. On Linux, configure and build with `docs/agents/cursor-cloud.md` instead of `build/vs2026-debug`.
 
 1. `cmake --build build/vs2026-debug --config Debug --target engine_editor`
 2. Run relevant tests (`ctest --test-dir build/vs2026-debug -C Debug -R <stem> --output-on-failure`). Compiling a `*_test` target is not a Test run. If no test name matches the edited basename stems, the `engine_editor` build is enough.

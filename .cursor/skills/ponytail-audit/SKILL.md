@@ -9,4 +9,4 @@ description: >
   not apply fixes.
 ---
 
-This skill is the git submodule file `.cursor/vendor/ponytail/skills/ponytail-audit/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/ponytail-audit/`. Update: `git submodule update --remote` on the vendor checkout, then commit the new pin.
+This skill is the git submodule file `.cursor/vendor/ponytail/skills/ponytail-audit/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/ponytail-audit/`. Do not update or commit the submodule pin from this skill.
