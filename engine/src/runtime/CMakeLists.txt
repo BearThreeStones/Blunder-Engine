@@ -68,6 +68,7 @@ add_library(engine_runtime STATIC
     "platform/window/child_window_registry.cpp"
     "function/slint/slint_system.h"
     "function/slint/slint_system.cpp"
+    "function/slint/slint_readonly_preview.cpp"
     "function/slint/slint_console_panel.cpp"
     "function/slint/slint_attachment_preview.cpp"
     "core/log/log_access.h"
@@ -417,6 +418,7 @@ slint_target_sources(engine_runtime
     "function/slint/viewport_projection_toggle.slint"
     "function/slint/frame_timing_hud.slint"
     "function/slint/profiler_panel.slint"
+    "function/slint/slint_preview_panel.slint"
     "function/slint/editor_window.slint"
     "function/slint/transform_toolbar.slint"
     "function/slint/animation_window_panel.slint"
@@ -525,6 +527,11 @@ option(BLUNDER_PACKAGED_BUILD
 if(NOT DEFINED BLUNDER_DEFAULT_PROJECT_ROOT OR BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     set(BLUNDER_DEFAULT_PROJECT_ROOT "E:/Blunder Projects/Test")
 endif()
+target_compile_definitions(engine_runtime
+    PRIVATE
+        "BLUNDER_SLINT_UI_DIR=R\"(${CMAKE_CURRENT_SOURCE_DIR}/function/slint)\""
+)
+
 if(NOT BLUNDER_PACKAGED_BUILD AND NOT BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     target_compile_definitions(engine_runtime
         PUBLIC
