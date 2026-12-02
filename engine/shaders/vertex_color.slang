@@ -31,8 +31,11 @@ float3 applyVertexColorToAlbedo(float3 albedo, float4 vc, float hasAlbedoMap,
     }
     if (packedSingleChannelMask(vc.rgb))
     {
-        if (hasAlbedoMap > 0.5)
+        if (hasAlbedoMap > 0.5 || vc.a > 0.5)
         {
+            // A=1 is birch COLOR_0: G is a coverage hint, not the albedo.
+            // Multiplying by G turned the card into a few dark pixels in Play
+            // whenever the atlas was still the fallback slot.
             return albedo;
         }
         float cover = max(vc.r, max(vc.g, vc.b));
@@ -52,6 +55,14 @@ float3 applyVertexColorToAlbedo(float3 albedo, float4 vc, float hasAlbedoMap,
 void clipPackedVertexColorCoverage(float4 vc, float hasAlbedoMap)
 {
     if (hasAlbedoMap > 0.5)
+    {
+        return;
+    }
+    // Birch COLOR_0 is a G coverage mask with A=1. Without the atlas, clipping
+    // that mask deletes the leaf cards. A stays 1 on those vertices, so keep
+    // the paper card until the albedo slot is bound and this function returns
+    // above. Atlas cutout is the mask-mode clip, not this one.
+    if (vc.a > 0.5)
     {
         return;
     }

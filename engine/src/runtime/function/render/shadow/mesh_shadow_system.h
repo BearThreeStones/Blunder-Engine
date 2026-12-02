@@ -58,6 +58,11 @@ class MeshShadowSystem final {
 
   void writeSamplingDescriptors(VkDevice device, VkDescriptorSet set,
                                 uint32_t first_binding, uint32_t frame) const;
+  /// Host memcpy of this frame's page table is not visible to the lighting
+  /// fragment shader without this barrier. One of the two frames then kept
+  /// reading zeros, so every receiver sampled physical page 0 and the far
+  /// half of Play went dark.
+  void barrierPageTable(VkCommandBuffer cmd, uint32_t frame) const;
   void applySamplingUniforms(ShadowSamplingUniform& sampling) const;
 
   bool meshShadersEnabled() const { return m_mesh_shaders; }

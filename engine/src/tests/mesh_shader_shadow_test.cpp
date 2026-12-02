@@ -130,9 +130,38 @@ int main() {
     expect_true("page ortho keeps caster in clip XY",
                 ndc.x >= -1.0f && ndc.x <= 1.0f && ndc.y >= -1.0f &&
                     ndc.y <= 1.0f);
+    const glm::vec3 offset_world(40.0f, -25.0f, 6.0f);
+    const glm::vec3 offset_light = vsmWorldToLight(view, offset_world);
+    uint32_t offset_x = 0;
+    uint32_t offset_y = 0;
+    glm::vec2 offset_uv(0.0f);
+    expect_true(
+        "off-center caster is in the clipmap",
+        vsmLightToPage(offset_light, k_vsm_first_level, offset_x, offset_y,
+                       offset_uv));
+    const glm::mat4 offset_vp =
+        vsmPageViewProjection(view, k_vsm_first_level, offset_x, offset_y);
+    const glm::vec4 offset_clip = offset_vp * glm::vec4(offset_world, 1.0f);
+    const glm::vec3 offset_ndc = glm::vec3(offset_clip) / offset_clip.w;
+    expect_true("off-center page keeps caster in clip XY",
+                offset_ndc.x >= -1.0f && offset_ndc.x <= 1.0f &&
+                    offset_ndc.y >= -1.0f && offset_ndc.y <= 1.0f);
     const float stored = vsmLightSpaceClipDepth(light_pos.z);
     expect_true("clip depth helper matches stored range",
                 stored > 0.0f && stored < 1.0f);
+    const glm::vec3 camera_light = vsmWorldToLight(view, camera);
+    expect_true("light eye sits up-light of the camera",
+                camera_light.z < -k_vsm_light_eye_back + 1.0f);
+    const float ground_z = -10.0f;
+    const float canopy_z = ground_z + 4.0f;
+    const float ground_d = vsmLightSpaceClipDepth(ground_z);
+    const float canopy_d = vsmLightSpaceClipDepth(canopy_z);
+    const float legacy_ref = ground_d - 0.002f;
+    expect_true("legacy 0.002 bias lifts a 4m canopy off the ground",
+                legacy_ref <= canopy_d + 1.0e-5f);
+    const float seated = vsmReceiverCompareDepth(ground_z);
+    expect_true("5cm bias keeps a 4m canopy in front of the ground",
+                seated > canopy_d);
   }
 
   {
@@ -379,8 +408,21 @@ int main() {
     const uint32_t neighbor =
         vsmVirtualPageIndex(k_vsm_first_level, page_x + 1u, page_y);
     table[neighbor] = 7u;
-    expect_true("neighbor page fills a stamp hole",
-                vsmSampleTableSlot(view, world, table.data()) == 7u);
+    expect_true("neighbor page is not this receiver",
+                vsmSampleTableSlot(view, world, table.data()) == k_vsm_unmarked_page);
+    uint32_t coarse_x = 0;
+    uint32_t coarse_y = 0;
+    glm::vec2 coarse_uv(0.0f);
+    expect_true(
+        "probe is inside a coarser clipmap",
+        vsmLightToPage(vsmWorldToLight(view, world), k_vsm_last_level, coarse_x,
+                       coarse_y, coarse_uv));
+    table[vsmVirtualPageIndex(k_vsm_last_level, coarse_x, coarse_y)] = 9u;
+    expect_true("missing fine page samples the coarse page",
+                vsmSampleTableSlot(view, world, table.data()) == 9u);
+    table[vsmVirtualPageIndex(k_vsm_first_level, page_x, page_y)] = 3u;
+    expect_true("exact page is the sample",
+                vsmSampleTableSlot(view, world, table.data()) == 3u);
     const glm::vec2 inset = vsmInsetPageUv(glm::vec2(0.0f, 1.0f), 1.0f / 128.0f);
     expect_true("page UV inset keeps PCF off the white border",
                 inset.x > 0.0f && inset.y < 1.0f);

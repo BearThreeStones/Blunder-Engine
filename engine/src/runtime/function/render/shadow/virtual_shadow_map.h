@@ -36,6 +36,15 @@ inline constexpr uint32_t k_max_spot_shadow_maps = 8u;
 inline constexpr uint32_t k_local_shadow_map_size = 512u;
 inline constexpr float k_vsm_near_plane = 0.05f;
 inline constexpr float k_vsm_far_plane = 2048.0f;
+/// `shadowParams.x` (0.002) is a perspective cube/spot NDC bias. On this
+/// linear 2048-deep map it is ~4 m, which lifted canopy shadows off the
+/// trunks and left a lit gap. Five centimetres stays inside the raster slope
+/// bias and still registers a branch.
+inline constexpr float k_vsm_receiver_bias_world = 0.05f;
+/// Look-at sits this far up-light of the camera. An eye on the camera clips
+/// every caster between the sun and the lens, so those trees never reach the
+/// page and the ground under them stays fully lit.
+inline constexpr float k_vsm_light_eye_back = 256.0f;
 inline constexpr float k_point_shadow_near = 0.05f;
 
 /// axis_x.w packing shared with pbr / deferred lighting shaders.
@@ -70,10 +79,11 @@ inline uint64_t vsmPhysicalPoolBytes() {
          k_vsm_page_texels * 4ull;
 }
 
-/// Camera-centered light view looking along `light_dir` (shine / emit, sun
-/// onto the scene). Pass `-L`, not shading L: lookAt is −Z forward so
-/// `glm::orthoZO` near/far contain casters. The old +Z basis plus looking
-/// toward the sun left every page frustum empty.
+/// Light view looking along `light_dir` (shine / emit, sun onto the scene),
+/// with the eye `k_vsm_light_eye_back` up-light of `camera_pos`. Pass `-L`,
+/// not shading L: lookAt is −Z forward so `glm::orthoZO` near/far contain
+/// casters. The clipmap stays centered on the camera in light XY because the
+/// offset is only along the shine axis.
 inline glm::mat4 makeVsmLightView(const glm::vec3& light_dir,
                                   const glm::vec3& camera_pos) {
   glm::vec3 z = glm::length(light_dir) > 1e-4f ? glm::normalize(light_dir)
@@ -82,7 +92,17 @@ inline glm::mat4 makeVsmLightView(const glm::vec3& light_dir,
   if (std::abs(glm::dot(z, up)) > 0.95f) {
     up = kWorldForward;
   }
-  return glm::lookAt(camera_pos, camera_pos + z, up);
+  const glm::vec3 eye = camera_pos - z * k_vsm_light_eye_back;
+  return glm::lookAt(eye, eye + z, up);
+}
+
+/// Compare depth for a receiver. Matches `sampleVsmPages`: pull the receiver
+/// `k_vsm_receiver_bias_world` toward the light, then map with the page near/far.
+inline float vsmReceiverCompareDepth(float light_view_z) {
+  const float dist = -light_view_z - k_vsm_receiver_bias_world;
+  const float z = (dist - k_vsm_near_plane) /
+                  (k_vsm_far_plane - k_vsm_near_plane);
+  return std::clamp(z, 0.0f, 1.0f);
 }
 
 /// Finest clipmap page, in light-space units. Snapping the eye to this grid
@@ -200,9 +220,9 @@ inline bool vsmMarkWorldPage(const glm::mat4& light_view,
   return true;
 }
 
-/// Host mirror of `sampleVsmPages` table walk. Finest mapped page, else a
-/// 4-neighbor at that level, else coarser. `k_vsm_unmarked_page` is the shader
-/// fully-lit miss.
+/// Host mirror of `sampleVsmPages`. The finest mapped clipmap that contains
+/// the receiver wins. A hole falls through to the next coarser page. Only a
+/// miss at every level is the fully-lit sentinel.
 inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
                                    const glm::vec3& world,
                                    const uint32_t* page_table) {
@@ -218,24 +238,10 @@ inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
       continue;
     }
     const uint32_t virt = vsmVirtualPageIndex(level, page_x, page_y);
-    if (page_table[virt] != k_vsm_unmarked_page) {
-      return page_table[virt];
+    if (page_table[virt] == k_vsm_unmarked_page) {
+      continue;
     }
-    const int32_t nx[4] = {1, -1, 0, 0};
-    const int32_t ny[4] = {0, 0, 1, -1};
-    for (int32_t i = 0; i < 4; ++i) {
-      const int32_t x = static_cast<int32_t>(page_x) + nx[i];
-      const int32_t y = static_cast<int32_t>(page_y) + ny[i];
-      if (x < 0 || y < 0 || x >= static_cast<int32_t>(k_vsm_pages_per_axis) ||
-          y >= static_cast<int32_t>(k_vsm_pages_per_axis)) {
-        continue;
-      }
-      const uint32_t neighbor = vsmVirtualPageIndex(
-          level, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-      if (page_table[neighbor] != k_vsm_unmarked_page) {
-        return page_table[neighbor];
-      }
-    }
+    return page_table[virt];
   }
   return k_vsm_unmarked_page;
 }
@@ -397,9 +403,13 @@ inline glm::mat4 vsmPageViewProjection(const glm::mat4& light_view,
   const float right = left + page_size;
   const float bottom = -radius + static_cast<float>(page_y) * page_size;
   const float top = bottom + page_size;
-  glm::mat4 proj = glm::orthoZO(left, right, bottom, top, k_vsm_near_plane,
+  // Vulkan's NDC y=-1 is the top of the attachment. Swap the ortho Y range so
+  // light-space bottom is the bottom of the page. Negating only proj[1][1]
+  // mirrors an off-center page through Y=0 and clips it, which drew blank
+  // pages and shadow blobs that did not sit on the trunks. The sampler flips
+  // page UV.y to match this.
+  glm::mat4 proj = glm::orthoZO(left, right, top, bottom, k_vsm_near_plane,
                                 k_vsm_far_plane);
-  proj[1][1] *= -1.0f;
   return proj * light_view;
 }
 

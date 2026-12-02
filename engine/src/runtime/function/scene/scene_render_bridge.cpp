@@ -97,13 +97,14 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
   const bool gpu_skinned = !gpu_bone_palette.empty();
   if (!gpu_skinned && gpu_mesh->hasMeshlets() &&
       gpu_mesh->getMeshletIndexBuffer() != nullptr) {
-    render_system->addGpuDrivenDraw(
-        gpu_mesh, material, base_color_texture, metallic_roughness_texture,
-        normal_texture, occlusion_texture, draw_renderer.world_matrix,
-        draw_renderer.alpha_cutoff,
-        material ? material->getAlphaMode() : draw_renderer.alpha_mode,
-        draw_renderer.double_sided, entity_id);
-    return;
+    if (render_system->addGpuDrivenDraw(
+            gpu_mesh, material, base_color_texture, metallic_roughness_texture,
+            normal_texture, occlusion_texture, draw_renderer.world_matrix,
+            draw_renderer.alpha_cutoff,
+            material ? material->getAlphaMode() : draw_renderer.alpha_mode,
+            draw_renderer.double_sided, entity_id)) {
+      return;
+    }
   }
 
   render_system->addOpaqueMeshDraw(

@@ -82,6 +82,7 @@ class AudioSystem final {
   AudioBus sourceBus(AudioSourceId id) const;
   const char* sourceName(AudioSourceId id) const;
   uint32_t sourceCount() const;
+  uint32_t sourceClipCount(AudioSourceId id) const;
   uint32_t playingCount() const;
   AudioSourceId findSource(const char* name) const;
   AudioClipId sourceActiveClip(AudioSourceId id) const;
@@ -130,12 +131,14 @@ class AudioSystem final {
   bool decodeFile(const eastl::string& path, Clip& out);
   eastl::string resolveClipPath(const char* key) const;
   void chooseClip(Voice& voice);
+  bool clipHasAudioUnlocked(AudioClipId id) const;
   uint32_t nextRand();
   float rand01();
   bool m_initialized{false};
   bool m_device_open{false};
   void* m_stream{nullptr};
   eastl::vector<eastl::string> m_roots;
+  eastl::vector<eastl::string> m_missing_keys;
   eastl::vector<Clip> m_clips;
   eastl::vector<Voice> m_voices;
   uint32_t m_next_clip{1};

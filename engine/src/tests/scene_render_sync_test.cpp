@@ -88,6 +88,10 @@ int main() {
         "pose overlay does not force draw-list rebuild",
         render.canReuseMeshDrawList(&scene, scene.sceneGeneration(), false,
                                     false, true, false));
+    expect_true(
+        "streamed GpuMesh upload must not reuse the sparse draw list",
+        !render.canReuseMeshDrawList(&scene, scene.sceneGeneration(), true,
+                                     false, false, false));
 
     const EntityId cam = scene.createEntity(
         "Cam", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));

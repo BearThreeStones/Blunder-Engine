@@ -207,7 +207,7 @@ void ensureDogWalkAudio(SceneInstance* scene, bool player_host) {
     for (uint16_t c = 0; c < src.clip_count; ++c) {
       audio.addSourceClip(id, audio.loadClip(k_dogwalk_audio_clips[src.clip_offset + c]));
     }
-    if (desc.autoplay) {
+    if (desc.autoplay && audio.sourceClipCount(id) > 0) {
       audio.play(id, true);
     }
     Placed placed;
@@ -257,7 +257,9 @@ void ensureDogWalkAudio(SceneInstance* scene, bool player_host) {
     if (SDL_WasInit(SDL_INIT_VIDEO)) {
       audio.initialize(true);
     }
-    audio.play(state().intro, true);
+    if (audio.sourceClipCount(state().intro) > 0) {
+      audio.play(state().intro, true);
+    }
   }
 }
 
@@ -351,11 +353,17 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
     if (!placed.footstep) {
       continue;
     }
+    if (audio.sourceClipCount(placed.id) == 0) {
+      if (audio.isPlaying(placed.id)) {
+        audio.stop(placed.id);
+      }
+      continue;
+    }
     if (moving) {
       if (!audio.isPlaying(placed.id)) {
-        audio.play(placed.id, true);
+        audio.play(placed.id, false);
       }
-    } else {
+    } else if (audio.isPlaying(placed.id)) {
       audio.stop(placed.id);
     }
   }
@@ -371,13 +379,15 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
     for (int i = 0; i < k_layer_count; ++i) {
       audio.stop(state().layers[i]);
     }
-    if (!audio.isPlaying(state().outro)) {
-      audio.play(state().outro, true);
+    if (audio.sourceClipCount(state().outro) > 0 &&
+        !audio.isPlaying(state().outro)) {
+      audio.play(state().outro, false);
     }
     state().gameplay_music = false;
   } else if (menu || !player_host) {
-    if (player_host && !audio.isPlaying(state().intro)) {
-      audio.play(state().intro, true);
+    if (player_host && audio.sourceClipCount(state().intro) > 0 &&
+        !audio.isPlaying(state().intro)) {
+      audio.play(state().intro, false);
     }
     if (!player_host) {
       audio.stop(state().intro);
@@ -394,7 +404,9 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
     audio.stop(state().outro);
     if (!state().gameplay_music) {
       for (int i = 0; i < k_layer_count; ++i) {
-        audio.play(state().layers[i], true);
+        if (audio.sourceClipCount(state().layers[i]) > 0) {
+          audio.play(state().layers[i], false);
+        }
       }
       state().gameplay_music = true;
     }
