@@ -18,6 +18,7 @@ import { ConsolePanel, ConsoleRow } from "console_panel.slint";
 import { CameraPreviewPanel } from "camera_preview_panel.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 import { ProfilerPanel, ProfilerFrameBar, ProfilerLaneRow } from "profiler_panel.slint";
+import { SlintPreviewPanel } from "slint_preview_panel.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
 import { AnimationTreeCanvasPanel, AnimationTreeCanvasNodeRow, AnimationTreeCanvasEdgeRow } from "animation_tree_canvas_panel.slint";
 import { FloatingPanelWindow } from "floating_panel_window.slint";
@@ -456,6 +457,15 @@ export component MainEditorWindow inherits Window {
     in property <string> profiler-inspect-detail: "";
     callback profiler-dock-toggled();
     callback profiler-frame-clicked(int);
+
+    in property <[string]> slint-preview-files: [];
+    in property <int> slint-preview-selected-index: -1;
+    in property <image> slint-preview-image;
+    in property <bool> slint-preview-has-image: false;
+    in property <string> slint-preview-error: "";
+    in property <string> slint-preview-status: "";
+    callback slint-preview-file-selected(int);
+    callback slint-preview-focus-requested();
     in property <int> froxel-dropped-lights: 0;
     in property <bool> viewport-image-ready: false;
     callback viewport-projection-toggled();
@@ -1116,6 +1126,18 @@ export component MainEditorWindow inherits Window {
                         frame-clicked(index) => { root.profiler-frame-clicked(index); }
                     }
 
+                    if tile.active-panel-kind == 8: SlintPreviewPanel {
+                        width: 100%;
+                        height: 100%;
+                        files: root.slint-preview-files;
+                        selected-index: root.slint-preview-selected-index;
+                        preview-image: root.slint-preview-image;
+                        has-preview: root.slint-preview-has-image;
+                        error-text: root.slint-preview-error;
+                        status-text: root.slint-preview-status;
+                        file-selected(index) => { root.slint-preview-file-selected(index); }
+                    }
+
                     if tile.active-panel-kind == 0: Text {
                         x: 10px;
                         y: 8px;
@@ -1270,6 +1292,18 @@ export component MainEditorWindow inherits Window {
                     height: overlay.content-height;
                     clip: true;
                     background: transparent;
+
+                    if overlay.panel-kind == 8: SlintPreviewPanel {
+                        width: 100%;
+                        height: 100%;
+                        files: root.slint-preview-files;
+                        selected-index: root.slint-preview-selected-index;
+                        preview-image: root.slint-preview-image;
+                        has-preview: root.slint-preview-has-image;
+                        error-text: root.slint-preview-error;
+                        status-text: root.slint-preview-status;
+                        file-selected(index) => { root.slint-preview-file-selected(index); }
+                    }
 
                     if overlay.panel-kind == 2: HierarchyPanel {
                         width: 100%;
@@ -1783,7 +1817,7 @@ export component MainEditorWindow inherits Window {
             x: root.view-menu-anchor-x;
             y: root.view-menu-anchor-y;
             width: 240px;
-            height: 216px;
+            height: 242px;
             background: EditorTheme.window;
             border-color: EditorTheme.hairline;
             border-width: 1px;
@@ -1897,6 +1931,32 @@ export component MainEditorWindow inherits Window {
                             vertical-alignment: center;
                             overflow: elide;
                             text: root.profiler-dock-open ? "Profiler Dock ✓" : "Profiler Dock (F4)";
+                            color: EditorTheme.default-text;
+                            font-size: 12px;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 26px;
+                    background: slint-preview-touch.has-hover ? EditorTheme.tab-hover : transparent;
+                    border-radius: 2px;
+
+                    slint-preview-touch := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        clicked => {
+                            root.view-menu-visible = false;
+                            root.slint-preview-focus-requested();
+                        }
+
+                        Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            text: "Slint Preview";
                             color: EditorTheme.default-text;
                             font-size: 12px;
                         }

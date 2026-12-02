@@ -40,6 +40,7 @@ enum class DockPanelKind : uint8_t {
   animation,
   console,
   profiler,
+  slint_preview,
 };
 
 /// Viewport and Profiler stay in-host. Native OS float has no ProfilerPanel.

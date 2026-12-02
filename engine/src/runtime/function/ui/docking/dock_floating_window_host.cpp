@@ -1,5 +1,8 @@
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
 
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
+
 #include <glm/vec2.hpp>
 
 #include "runtime/core/base/macro.h"
@@ -682,6 +685,11 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_close_widget(widget_id);
       }
     });
+    component->on_slint_preview_file_selected([this](int index) {
+      if (m_callbacks.on_slint_preview_file_selected) {
+        m_callbacks.on_slint_preview_file_selected(index);
+      }
+    });
     component->on_title_move_pressed([this, node_id, window](float x, float y) {
       if (m_callbacks.on_floating_pressed) {
         const glm::vec2 dock = toDockLocal(window, x, y);
@@ -1358,6 +1366,66 @@ bool DockFloatingWindowHost::processEvent(const SDL_Event& event) {
     return m_slint_system->processSlintAdapterEvent(adapter, event);
   }
   return false;
+}
+
+bool DockFloatingWindowHost::slintPreviewImageSize(float& width, float& height) const {
+  for (const auto& pair : m_entries) {
+    const FloatEntry& entry = pair.second;
+    if (entry.panel_kind != DockPanelKind::slint_preview || entry.sdl_window == nullptr) {
+      continue;
+    }
+    int window_w = 0;
+    int window_h = 0;
+    if (!SDL_GetWindowSize(entry.sdl_window, &window_w, &window_h)) {
+      return false;
+    }
+    width = static_cast<float>(window_w) - k_slint_preview_list_width;
+    height = static_cast<float>(window_h) - k_slint_preview_float_chrome;
+    return width >= 1.0f && height >= 1.0f;
+  }
+  return false;
+}
+
+void DockFloatingWindowHost::applySlintPreview(
+    const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+    const slint::Image& image, bool has_image, bool push_image,
+    const slint::SharedString& error_text, const slint::SharedString& status_text,
+    std::uint64_t generation) {
+  eastl::vector<DockId> nodes;
+  for (const auto& pair : m_entries) {
+    if (pair.second.panel_kind == DockPanelKind::slint_preview) {
+      nodes.push_back(pair.first);
+    }
+  }
+  eastl::sort(nodes.begin(), nodes.end());
+  const bool same_nodes = nodes.size() == m_slint_preview_nodes.size() &&
+                          eastl::equal(nodes.begin(), nodes.end(), m_slint_preview_nodes.begin());
+  if (generation == m_slint_preview_generation && same_nodes && !push_image &&
+      m_slint_preview_pushed_image == has_image) {
+    return;
+  }
+  for (const DockId node_id : nodes) {
+    auto* component = componentFor(node_id);
+    if (component == nullptr || !*component) {
+      continue;
+    }
+    auto& ui = *(*component)->operator->();
+    if (files) {
+      ui.set_slint_preview_files(files);
+    }
+    ui.set_slint_preview_selected_index(selected_index);
+    ui.set_slint_preview_has_image(has_image);
+    ui.set_slint_preview_error(error_text);
+    ui.set_slint_preview_status(status_text);
+    if (push_image || !same_nodes) {
+      ui.set_slint_preview_image(image);
+    }
+  }
+  m_slint_preview_generation = generation;
+  m_slint_preview_nodes = eastl::move(nodes);
+  if (push_image) {
+    m_slint_preview_pushed_image = has_image;
+  }
 }
 
 }  // namespace Blunder

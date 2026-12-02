@@ -4,6 +4,7 @@
 #include "runtime/function/ui/docking/dock_node.h"
 #include "runtime/function/ui/docking/dock_widget.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/function/slint/slint_preview.h"
 #include "runtime/project/editor_session_restore.h"
 
 #include <cmath>
@@ -101,6 +102,17 @@ int main() {
     expect_true("default inject has console", hasPanel(manager, DockPanelKind::console));
     expect_true("default inject has animation",
                 hasPanel(manager, DockPanelKind::animation));
+    expect_true("default inject has slint preview",
+                hasPanel(manager, DockPanelKind::slint_preview));
+    expect_true("slint window export",
+                slintSourceExportsWindow(
+                    "export component ProjectManagerWindow inherits Window {}"));
+    expect_true("slint rectangle is not a window",
+                !slintSourceExportsWindow(
+                    "export component EditorButton inherits Rectangle {}"));
+    expect_true("commented window export is ignored",
+                !slintSourceExportsWindow(
+                    "// export component Hidden inherits Window {}\nexport component Row inherits Rectangle {}"));
     expect_true("animation split ratio is 0.86",
                 manager.root() && manager.root()->isSplit() &&
                     nearly_equal(manager.root()->splitRatio(), 0.86f));

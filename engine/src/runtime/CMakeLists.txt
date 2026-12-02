@@ -68,6 +68,7 @@ add_library(engine_runtime STATIC
     "platform/window/child_window_registry.cpp"
     "function/slint/slint_system.h"
     "function/slint/slint_system.cpp"
+    "function/slint/slint_preview.cpp"
     "function/slint/slint_console_panel.cpp"
     "function/slint/slint_attachment_preview.cpp"
     "core/log/log_access.h"
@@ -474,6 +475,7 @@ if(MSVC)
     )
     set_source_files_properties(
         "function/slint/slint_system.cpp"
+        "function/slint/slint_preview.cpp"
         "function/slint/slint_console_panel.cpp"
         PROPERTIES
             COMPILE_OPTIONS "/Zm400;/bigobj"

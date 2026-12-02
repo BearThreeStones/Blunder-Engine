@@ -6,11 +6,19 @@ import { FilesystemHistoryHost, HistoryRow } from "history_panel.slint";
 import { DockChromeBar, DockChromeMetrics, DockTab } from "docking_panel.slint";
 import { AnimationWindowPanel, ClipAnatomyRow, ClipAnatomyKey } from "animation_window_panel.slint";
 import { ConsolePanel, ConsoleRow } from "console_panel.slint";
+import { SlintPreviewPanel } from "slint_preview_panel.slint";
 
 export component FloatingPanelWindow inherits Window {
     in property <int> node-id: 0;
     in property <int> panel-kind: 0;
     in property <string> title-text: "";
+    in property <[string]> slint-preview-files: [];
+    in property <int> slint-preview-selected-index: -1;
+    in property <image> slint-preview-image;
+    in property <bool> slint-preview-has-image: false;
+    in property <string> slint-preview-error: "";
+    in property <string> slint-preview-status: "";
+    callback slint-preview-file-selected(int);
     in property <[DockTab]> tabs: [];
 
     in property <[HierarchyTreeRow]> hierarchy-tree-rows: [];
@@ -643,6 +651,18 @@ export component FloatingPanelWindow inherits Window {
                 search-edited => { root.console-search-edited(); }
                 row-selected(i) => { root.console-row-selected(i); }
             }
+            }
+
+            if root.panel-kind == 8 : SlintPreviewPanel {
+                width: 100%;
+                height: 100%;
+                files: root.slint-preview-files;
+                selected-index: root.slint-preview-selected-index;
+                preview-image: root.slint-preview-image;
+                has-preview: root.slint-preview-has-image;
+                error-text: root.slint-preview-error;
+                status-text: root.slint-preview-status;
+                file-selected(index) => { root.slint-preview-file-selected(index); }
             }
 
             if root.panel-kind == 5 : AnimationWindowPanel {

@@ -37,6 +37,8 @@ const char* panelKindYaml(DockPanelKind kind) {
       return "console";
     case DockPanelKind::profiler:
       return "profiler";
+    case DockPanelKind::slint_preview:
+      return "slint_preview";
     case DockPanelKind::custom:
     default:
       return "custom";
@@ -70,6 +72,10 @@ bool parsePanelKind(const std::string& name, DockPanelKind& out) {
   }
   if (name == "custom") {
     out = DockPanelKind::custom;
+    return true;
+  }
+  if (name == "slint_preview") {
+    out = DockPanelKind::slint_preview;
     return true;
   }
   return false;

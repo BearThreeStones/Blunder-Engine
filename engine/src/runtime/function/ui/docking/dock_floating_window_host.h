@@ -437,9 +437,16 @@ class DockFloatingWindowHost final {
         on_anim_preview_anatomy_filter_changed;
     std::function<void(const slint::SharedString&)>
         on_anim_preview_anatomy_group_toggled;
+    std::function<void(int)> on_slint_preview_file_selected;
   };
 
   void setCallbacks(Callbacks callbacks) { m_callbacks = eastl::move(callbacks); }
+
+  bool slintPreviewImageSize(float& width, float& height) const;
+  void applySlintPreview(const std::shared_ptr<slint::Model<slint::SharedString>>& files,
+                         int selected_index, const slint::Image& image, bool has_image,
+                         bool push_image, const slint::SharedString& error_text,
+                         const slint::SharedString& status_text, std::uint64_t generation);
 
   void initialize(WindowSystem* window_system, SlintSystem* slint_system);
   void shutdown();
@@ -469,6 +476,9 @@ class DockFloatingWindowHost final {
   float m_docking_origin_x{0.0f};
   float m_docking_origin_y{0.0f};
   Callbacks m_callbacks;
+  std::uint64_t m_slint_preview_generation{0};
+  bool m_slint_preview_pushed_image{false};
+  eastl::vector<DockId> m_slint_preview_nodes;
   eastl::hash_map<DockId, FloatEntry> m_entries;
 };
 

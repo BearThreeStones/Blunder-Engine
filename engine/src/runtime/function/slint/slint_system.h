@@ -28,6 +28,7 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/slint/slint_preview.h"
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
 #include "runtime/function/ui/docking/dock_manager.h"
 #include "runtime/function/ui/editor_ui_presentation.h"
@@ -574,6 +575,9 @@ class SlintSystem final : public IEditorUiPresentation {
         override;
 
     void setPendingChildWindow(SDL_Window* window) { m_pending_child_window = window; }
+    void armOffscreen(std::unique_ptr<slint::platform::WindowAdapter>* pending) {
+      m_offscreen_pending = pending;
+    }
     void unregisterChildAdapter(SDL_Window* window);
     SlintWindowAdapter* adapterForWindowId(SDL_WindowID window_id) const;
 
@@ -583,6 +587,7 @@ class SlintSystem final : public IEditorUiPresentation {
     WindowSystem* m_window_system{nullptr};
     SlintWindowAdapter* m_window_adapter{nullptr};
     SDL_Window* m_pending_child_window{nullptr};
+    std::unique_ptr<slint::platform::WindowAdapter>* m_offscreen_pending{nullptr};
     eastl::vector<SlintWindowAdapter*> m_child_adapters;
     uint64_t m_vk_instance{0};
     uint64_t m_vk_physical_device{0};
@@ -604,6 +609,20 @@ class SlintSystem final : public IEditorUiPresentation {
   void cacheLayoutRects();
   void cacheViewportLogicalRectOnly();
   void seedDockingWorkspace();
+  void tickSlintPreview();
+  void focusSlintPreviewDock();
+
+ public:
+  void armOffscreenWindowAdapter(std::unique_ptr<slint::platform::WindowAdapter>& pending);
+  void clearOffscreenWindowAdapter();
+  void publishSlintPreviewToFloating(
+      const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+      const slint::Image& image, bool has_image, bool push_image,
+      const slint::SharedString& error_text, const slint::SharedString& status_text,
+      std::uint64_t generation);
+
+ private:
+  friend class SlintPreview;
   void noteDockLayoutSettled();
   void syncDockingWorkspace();
   void enlargeProfilerDock();
@@ -674,6 +693,7 @@ class SlintSystem final : public IEditorUiPresentation {
   WindowSystem* m_window_system{nullptr};
   SlintWindowAdapter* m_window_adapter{nullptr};
   std::optional<slint::ComponentHandle<MainEditorWindow>> m_window_component;
+  SlintPreview m_slint_preview;
   std::optional<slint::ComponentHandle<::BlunderPlayerHud::PlayerHudWindow>>
       m_player_hud_component;
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>
