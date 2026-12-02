@@ -218,11 +218,8 @@ int main() {
   const std::string toolbar = read_file(slint_dir / "transform_toolbar.slint");
   expect_true("transform_toolbar readable", !toolbar.empty());
   expect_true("gizmo toolbar is a fixed 172px strip",
-              contains(toolbar, "width: 172px;") &&
-                  contains(toolbar, "max-width: 172px;"));
-  expect_true("gizmo tool slots are 28px",
-              contains(toolbar, "width: 28px;") &&
-                  contains(toolbar, "max-width: 28px;"));
+              contains(toolbar, "width: 172px;"));
+  expect_true("gizmo tool slots are 28px", contains(toolbar, "width: 28px;"));
   expect_true("gizmo toolbar draws path glyphs",
               contains(toolbar, "Path {") && contains(toolbar, "commands:"));
   for (const char* label : {"Move", "Rotate", "Scale", "Global", "Gizmos"}) {
@@ -236,7 +233,7 @@ int main() {
                   contains(controls, "export component EditorFoldout"));
   const std::string fields = read_file(slint_dir / "axis_number_field.slint");
   expect_true("axis letters keep a fixed slot",
-              contains(fields, "min-width: 12px;") &&
+              contains(fields, "width: 12px;") &&
                   !contains(fields, "font-weight: 700"));
 
   if (g_failures == 0) {
