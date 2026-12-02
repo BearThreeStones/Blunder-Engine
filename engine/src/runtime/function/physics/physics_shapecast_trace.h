@@ -73,7 +73,7 @@ struct ShapecastScope {
 
 inline bool enabled() { return inputPresentTraceEnabled(); }
 
-inline void beginBehaviourTick() { current() = {}; }
+inline void beginBehaviourTick() { current() = Tick{}; }
 
 inline void setKind(Kind kind) { currentKind() = kind; }
 

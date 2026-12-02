@@ -77,18 +77,22 @@ PhysicsCharacterResult moveAndSlide(const PhysicsWorld& world, const PhysicsChar
   }
 
   if (move.snap_length.raw() > 0) {
-    PhysicsQueryHit floor{};
-    const FixedVec3 down(Fixed::zero(), Fixed::zero(), Fixed::from_int(-1));
-    ShapecastTrace::setKind(ShapecastTrace::Kind::Snap);
-    if (shapecastCharacter(world, move, result.pose, down, move.snap_length, floor)) {
-      const Fixed up_dot = dot(floor.normal, worldUp());
-      if (up_dot.raw() >= walkableDot().raw()) {
-        Fixed travel = floor.distance - move.skin;
-        if (travel.raw() < 0) {
-          travel = Fixed::zero();
+    if (remaining_len_sq_start.raw() == 0 && move.was_on_floor) {
+      result.on_floor = true;
+    } else {
+      PhysicsQueryHit floor{};
+      const FixedVec3 down(Fixed::zero(), Fixed::zero(), Fixed::from_int(-1));
+      ShapecastTrace::setKind(ShapecastTrace::Kind::Snap);
+      if (shapecastCharacter(world, move, result.pose, down, move.snap_length, floor)) {
+        const Fixed up_dot = dot(floor.normal, worldUp());
+        if (up_dot.raw() >= walkableDot().raw()) {
+          Fixed travel = floor.distance - move.skin;
+          if (travel.raw() < 0) {
+            travel = Fixed::zero();
+          }
+          result.pose.position = result.pose.position + down * travel;
+          result.on_floor = true;
         }
-        result.pose.position = result.pose.position + down * travel;
-        result.on_floor = true;
       }
     }
   }

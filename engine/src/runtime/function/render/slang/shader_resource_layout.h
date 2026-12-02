@@ -36,8 +36,8 @@ constexpr uint32_t k_pbr_descriptor_binding_count = 9;
 constexpr uint32_t k_skinned_pbr_descriptor_binding_count = 10;
 constexpr uint32_t k_shadow_descriptor_binding_count = 1;
 constexpr uint32_t k_skinned_shadow_descriptor_binding_count = 2;
-/// Deferred G-buffer geometry: set 0 mesh UBO (+ bone palette when skinned),
-/// set 1 Bindless textures + samplers.
+/// Deferred G-buffer geometry: set 0 mesh UBO (+ bone palette SSBO when
+/// skinned), set 1 Bindless textures + samplers.
 constexpr uint32_t k_gbuffer_descriptor_binding_count = 3;
 constexpr uint32_t k_skinned_gbuffer_descriptor_binding_count = 4;
 /// Deferred lighting: UBO, 3 G-buffer planes, depth, shadow map, shadow sampler,
@@ -70,6 +70,10 @@ bool shaderResourceBindingsMatch(const ShaderResourceLayout& layout,
 
 void fillSequentialExpectedBindings(uint32_t* bindings, uint32_t* count,
                                     uint32_t n);
+
+void fillSkinnedShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                       uint32_t* count,
+                                       ShaderDescriptorKind* kinds);
 
 void fillPbrMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                  uint32_t* count, bool skinned,
