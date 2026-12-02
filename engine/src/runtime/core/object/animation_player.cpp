@@ -96,14 +96,15 @@ void AnimationPlayer::injectClipData(const eastl::string& guid,
   if (guid.empty()) {
     return;
   }
-  m_injected_clips[guid] = eastl::move(clip);
+  m_injected_clips[guid] =
+      eastl::make_unique<AnimationClipData>(eastl::move(clip));
 }
 
 const AnimationClipData* AnimationPlayer::resolveClip(
     const eastl::string& guid) {
   const auto injected = m_injected_clips.find(guid);
-  if (injected != m_injected_clips.end()) {
-    return &injected->second;
+  if (injected != m_injected_clips.end() && injected->second) {
+    return injected->second.get();
   }
   if (m_resolver == nullptr) {
     return nullptr;
@@ -112,9 +113,9 @@ const AnimationClipData* AnimationPlayer::resolveClip(
   if (!m_resolver(m_resolver_userdata, guid, loaded)) {
     return nullptr;
   }
-  AnimationClipData& stored = m_injected_clips[guid];
-  stored = eastl::move(loaded);
-  return &stored;
+  eastl::unique_ptr<AnimationClipData>& stored = m_injected_clips[guid];
+  stored = eastl::make_unique<AnimationClipData>(eastl::move(loaded));
+  return stored.get();
 }
 
 const AnimationClipData* AnimationPlayer::resolveClipForName(

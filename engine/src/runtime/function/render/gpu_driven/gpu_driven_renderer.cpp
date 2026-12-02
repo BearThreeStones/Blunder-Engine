@@ -2049,20 +2049,29 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                                       const ForwardFrameState& frame_state,
                                       bool enable_hiz, bool copy_hud_counts) {
   frame %= k_frames;
-  eastl::vector<GpuDrivenDraw> sorted;
   const GpuDrivenDraw* pack_draws = draws;
   uint32_t pack_count = count;
-  if (draws != nullptr && count > 1) {
+  PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
+  trace.record_gpu_driven_draw_gen = m_source_draw_generation;
+  const bool can_skip =
+      draws != nullptr && count > 1 && m_identity_fingerprint != 0 &&
+      m_source_draw_generation == m_sorted_draw_generation &&
+      m_sorted_draws.size() == count;
+  if (can_skip) {
+    pack_draws = m_sorted_draws.data();
+    pack_count = static_cast<uint32_t>(m_sorted_draws.size());
+    trace.record_gpu_driven_skip_n = 1;
+  } else if (draws != nullptr && count > 1) {
     // One batch per unique GpuMesh. Entity order switches meshes every
     // instance (SE-world ~10k) and hits k_max_mesh_batches=512 after ~575
     // draws, dropping the forest and overflowing some record paths.
     {
       PhysicsFrameTimer copy_timer(&PhysicsFrameTrace::record_copy_ms);
-      sorted.assign(draws, draws + count);
+      m_sorted_draws.assign(draws, draws + count);
     }
     {
       PhysicsFrameTimer sort_timer(&PhysicsFrameTrace::record_sort_ms);
-      eastl::sort(sorted.begin(), sorted.end(),
+      eastl::sort(m_sorted_draws.begin(), m_sorted_draws.end(),
                   [](const GpuDrivenDraw& a, const GpuDrivenDraw& b) {
                     if (a.gpu_mesh != b.gpu_mesh) {
                       return a.gpu_mesh < b.gpu_mesh;
@@ -2070,12 +2079,16 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                     return a.entity_id < b.entity_id;
                   });
     }
-    pack_draws = sorted.data();
-    pack_count = static_cast<uint32_t>(sorted.size());
+    pack_draws = m_sorted_draws.data();
+    pack_count = static_cast<uint32_t>(m_sorted_draws.size());
+    m_sorted_draw_generation = m_source_draw_generation;
+  } else {
+    m_sorted_draws.clear();
+    m_sorted_draw_generation = m_source_draw_generation;
   }
   uint64_t identity = m_identity_fingerprint;
   uint64_t transforms = m_transform_fingerprint;
-  if (!frame_state.scene_static || identity == 0) {
+  if (!can_skip && (!frame_state.scene_static || identity == 0)) {
     {
       PhysicsFrameTimer hash_id_timer(&PhysicsFrameTrace::record_hash_identity_ms);
       identity = hashDrawIdentity(pack_draws, pack_count);
@@ -2135,19 +2148,23 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                  glm::vec4(k_live_lighting_ambient_floor));
   }
 
-  const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
-  if (packed_identity_changed || lights != m_lights_fingerprint) {
-    uint64_t mask_hash = 14695981039346656037ull;
-    for (uint32_t i = 0; i < m_instance_count; ++i) {
-      const uint32_t mask = gpuDrivenLightMask(
-          frame_state, m_packed_draws[i].entity_id, scene_lights, scene_light_count);
-      m_instance_cpu[i].light_mask = mask;
-      mask_hash = hashMix(mask_hash, mask);
+  {
+    PhysicsFrameTimer cull_timer(&PhysicsFrameTrace::record_cull_ms);
+    const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
+    if (packed_identity_changed || lights != m_lights_fingerprint) {
+      uint64_t mask_hash = 14695981039346656037ull;
+      for (uint32_t i = 0; i < m_instance_count; ++i) {
+        const uint32_t mask = gpuDrivenLightMask(
+            frame_state, m_packed_draws[i].entity_id, scene_lights,
+            scene_light_count);
+        m_instance_cpu[i].light_mask = mask;
+        mask_hash = hashMix(mask_hash, mask);
+      }
+      m_mask_fingerprint = mask_hash;
+      m_lights_fingerprint = lights;
     }
-    m_mask_fingerprint = mask_hash;
-    m_lights_fingerprint = lights;
+    m_packed_fingerprint = identity ^ transforms ^ m_mask_fingerprint;
   }
-  m_packed_fingerprint = identity ^ transforms ^ m_mask_fingerprint;
 
   FrameBuffers& buffers = m_frames[frame];
   {
@@ -2198,35 +2215,38 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
     buffers.shadow_ubo->upload(&shadow_ubo, sizeof(shadow_ubo));
   }
 
-  const bool can_cull = m_meshlet_count > 0 && m_unique_meshlet_count > 0 &&
-                       m_cull_pipeline != VK_NULL_HANDLE &&
-                       m_emit_pipeline != VK_NULL_HANDLE;
-  if (can_cull) {
-    dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
-                 frame_state.projection * frame_state.view,
-                 frame_state.camera_position, enable_hiz, false, false, false,
-                 nullptr, 0u);
-    dispatchEmit(cmd, frame, false);
-    if (copy_hud_counts) {
-      copyHudCounts(cmd, frame);
+  {
+    PhysicsFrameTimer cull_timer(&PhysicsFrameTrace::record_cull_ms);
+    const bool can_cull = m_meshlet_count > 0 && m_unique_meshlet_count > 0 &&
+                         m_cull_pipeline != VK_NULL_HANDLE &&
+                         m_emit_pipeline != VK_NULL_HANDLE;
+    if (can_cull) {
+      dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
+                   frame_state.projection * frame_state.view,
+                   frame_state.camera_position, enable_hiz, false, false, false,
+                   nullptr, 0u);
+      dispatchEmit(cmd, frame, false);
+      if (copy_hud_counts) {
+        copyHudCounts(cmd, frame);
+      }
+    } else if (copy_hud_counts) {
+      m_hud_copied_batches[frame] = 0;
     }
-  } else if (copy_hud_counts) {
-    m_hud_copied_batches[frame] = 0;
+    cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
+                     VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                         VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
+                         VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT);
+    cmdBufferBarrier(cmd, buffers.gbuffer_ubo->getBuffer(),
+                     VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                     VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
+                     VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                     VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
   }
-  cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                   VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                       VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
-                       VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT);
-  cmdBufferBarrier(cmd, buffers.gbuffer_ubo->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
 }
 
 void GpuDrivenRenderer::recordShadowCull(VkCommandBuffer cmd, uint32_t frame,
