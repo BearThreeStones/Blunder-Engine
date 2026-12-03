@@ -120,6 +120,11 @@ std::shared_ptr<DockWidget> DockManager::detachWidget(DockId widget_id) {
 }
 
 void DockManager::closeWidget(DockId widget_id) {
+  if (const auto widget = findWidget(widget_id)) {
+    if (widget->panelKind() == DockPanelKind::extension) {
+      return;
+    }
+  }
   if (auto* entry = findAutoHideEntry(widget_id)) {
     if (testAutoHideFlag(m_auto_hide_config, DockAutoHideFlag::close_button_collapses)) {
       collapseAutoHide(widget_id);
@@ -1646,6 +1651,22 @@ void DockManager::injectMissingDefaultPanels() {
                DockSlot::bottom);
     if (m_root && m_root->isSplit()) {
       m_root->setSplitRatio(0.86f);
+    }
+  }
+
+  if (!findWidgetByPanelKind(DockPanelKind::extension)) {
+    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::extension),
+                               DockPanelKind::extension);
+    if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+      if (const auto home = browser->ownerContainer()) {
+        dockWidget(home->id(), DockSlot::right, widget);
+      } else {
+        dockToRoot(widget, DockSlot::right);
+      }
+    } else if (const auto home = viewport_container()) {
+      dockWidget(home->id(), DockSlot::right, widget);
+    } else {
+      dockToRoot(widget, DockSlot::right);
     }
   }
 }

@@ -105,6 +105,30 @@ int main() {
                 hasPanel(manager, DockPanelKind::animation));
     expect_true("default inject has slint preview",
                 hasPanel(manager, DockPanelKind::slint_preview));
+    const auto extension = manager.findWidgetByPanelKind(DockPanelKind::extension);
+    const auto browser_for_extension =
+        manager.findWidgetByPanelKind(DockPanelKind::content_browser);
+    expect_true("default inject has extension", extension != nullptr);
+    expect_true(
+        "extension title",
+        extension && extension->title() == "Extension");
+    expect_true(
+        "extension sits to the right of the content browser",
+        extension && browser_for_extension && extension->ownerContainer() &&
+            browser_for_extension->ownerContainer() &&
+            extension->ownerContainer() != browser_for_extension->ownerContainer() &&
+            extension->ownerContainer()->parent() &&
+            extension->ownerContainer()->parent() ==
+                browser_for_extension->ownerContainer()->parent() &&
+            extension->ownerContainer()->parent()->splitDirection() ==
+                SplitDirection::horizontal &&
+            extension->ownerContainer()->parent()->second() ==
+                extension->ownerContainer());
+    if (extension) {
+      manager.closeWidget(extension->id());
+      expect_true("extension cannot be removed while running",
+                  hasPanel(manager, DockPanelKind::extension));
+    }
     expect_true("slint window export",
                 slintSourceExportsWindow(
                     "export component ProjectManagerWindow inherits Window {}"));

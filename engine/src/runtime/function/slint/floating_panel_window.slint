@@ -7,6 +7,7 @@ import { DockChromeBar, DockChromeMetrics, DockTab } from "docking_panel.slint";
 import { AnimationWindowPanel, ClipAnatomyRow, ClipAnatomyKey } from "animation_window_panel.slint";
 import { ConsolePanel, ConsoleRow } from "console_panel.slint";
 import { SlintPreviewPanel, SlintDesignRow, SlintLengthRow } from "slint_preview_panel.slint";
+import { ExtensionPanel } from "extension_panel.slint";
 
 export component FloatingPanelWindow inherits Window {
     in property <int> node-id: 0;
@@ -687,6 +688,11 @@ export component FloatingPanelWindow inherits Window {
                 component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
                 save-requested => { root.slint-preview-save-requested(); }
                 discard-requested => { root.slint-preview-discard-requested(); }
+            }
+
+            if root.panel-kind == 9 : ExtensionPanel {
+                width: 100%;
+                height: 100%;
             }
 
             if root.panel-kind == 5 : AnimationWindowPanel {
