@@ -699,6 +699,37 @@ export component Demo inherits Window {
     expect_true("an empty external panel does not load", empty.present && !empty.ok);
   }
 
+  {
+    const fs::path slint_dir = fs::path(BLUNDER_REPO_ROOT) / "engine" / "src" / "runtime" /
+                               "function" / "slint";
+    auto read_text = [](const fs::path& path) {
+      std::ifstream in(path);
+      std::ostringstream buffer;
+      buffer << in.rdbuf();
+      return buffer.str();
+    };
+    const std::string controls = read_text(slint_dir / "editor_controls.slint");
+    const std::string editor = read_text(slint_dir / "editor_window.slint");
+    const std::string hud = read_text(slint_dir / "player_hud_window.slint");
+    const std::string designer = read_text(slint_dir / "slint_designer.cpp");
+    expect_true("shared menu row, close button, and inline field exist",
+                controls.find("export component EditorMenuRow") != std::string::npos &&
+                    controls.find("export component EditorCloseButton") != std::string::npos &&
+                    controls.find("export component EditorInlineText") != std::string::npos);
+    expect_true("the editor view menu uses the shared row",
+                editor.find("EditorMenuRow") != std::string::npos);
+    expect_true("player HUD stays on its own controls",
+                hud.find("EditorMenuRow") == std::string::npos &&
+                    hud.find("EditorCloseButton") == std::string::npos &&
+                    hud.find("EditorInlineText") == std::string::npos);
+    expect_true("designer libraries keep the editor controls already named",
+                designer.find("\"EditorButton\"") != std::string::npos &&
+                    designer.find("\"EditorTextField\"") != std::string::npos &&
+                    designer.find("\"EditorToggle\"") != std::string::npos &&
+                    designer.find("EditorMenuRow") == std::string::npos &&
+                    designer.find("EditorCloseButton") == std::string::npos);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     g_runtime_global_context.m_logger_system.reset();

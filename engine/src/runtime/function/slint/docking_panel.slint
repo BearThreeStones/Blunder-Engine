@@ -1,4 +1,5 @@
-import { DockChromeCloseIcon, DockChromePinIcon, DockChromeMinimizeIcon } from "dock_chrome_icons.slint";
+import { EditorCloseButton } from "editor_controls.slint";
+import { DockChromePinIcon, DockChromeMinimizeIcon } from "dock_chrome_icons.slint";
 import { EditorTheme } from "editor_theme.slint";
 
 // Keep in sync with DockLayoutMetrics::chrome_bar_height in dock_manager.h
@@ -228,18 +229,13 @@ export component DockTabsLayer inherits Rectangle {
             }
         }
 
-        close-area := TouchArea {
+        EditorCloseButton {
             x: parent.width - 20px;
             width: 18px;
             y: 0;
             height: parent.height;
             clicked => {
                 root.widget-closed(tab.widget-id);
-            }
-            DockChromeCloseIcon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                icon-color: close-area.has-hover ? EditorTheme.default-text : EditorTheme.icon;
             }
         }
     }
@@ -331,27 +327,12 @@ export component DockChromeBar inherits Rectangle {
         }
     }
 
-    if root.show-window-close: window-close-touch := TouchArea {
+    if root.show-window-close: EditorCloseButton {
         x: parent.width - root.window-close-width;
         width: root.window-close-width;
         height: parent.height;
+        danger: true;
         clicked => { root.window-close-pressed(); }
-
-        Rectangle {
-            width: parent.width;
-            height: 18px;
-            y: (parent.height - self.height) / 2;
-            background: window-close-touch.has-hover ? #c44 : transparent;
-            border-radius: 2px;
-
-            DockChromeCloseIcon {
-                width: 10px;
-                height: 10px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                icon-color: window-close-touch.has-hover ? EditorTheme.default-text : EditorTheme.icon;
-            }
-        }
     }
 }
 
@@ -872,19 +853,14 @@ export component DockAutoHideTabsLayer inherits Rectangle {
             }
         }
 
-        unpin-touch := TouchArea {
+        EditorCloseButton {
             x: parent.width - 14px;
             y: 2px;
             width: 12px;
             height: 12px;
+            icon-size: 8px;
             clicked => {
                 root.tab-unpin-pressed(tab.widget-id);
-            }
-            DockChromeCloseIcon {
-                icon-size: 8px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                icon-color: unpin-touch.has-hover ? EditorTheme.default-text : EditorTheme.icon;
             }
         }
     }
@@ -941,16 +917,11 @@ export component DockAutoHideOverlaysLayer inherits Rectangle {
                 }
             }
 
-            if overlay.show-close: close-touch := TouchArea {
+            if overlay.show-close: EditorCloseButton {
                 x: parent.width - 18px;
                 width: 16px;
                 height: parent.height;
                 clicked => { root.overlay-close-pressed(overlay.widget-id); }
-                DockChromeCloseIcon {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    icon-color: close-touch.has-hover ? EditorTheme.default-text : EditorTheme.icon;
-                }
             }
         }
 

@@ -1,4 +1,4 @@
-import { EditorTheme, EditorSlider, EditorButton, EditorSearchField } from "editor_controls.slint";
+import { EditorTheme, EditorSlider, EditorButton, EditorMenuRow, EditorInlineText, EditorSearchField } from "editor_controls.slint";
 import {
     EditorGlyphs,
     EditorIconFolder,
@@ -609,40 +609,25 @@ export component ContentBrowser {
                                             border-radius: 3px;
                                             border-width: renaming ? 1px : 0px;
                                             border-color: EditorTheme.accent;
-                                            rename-input := TextInput {
+                                            rename-input := EditorInlineText {
                                                 visible: renaming;
                                                 enabled: renaming;
                                                 x: 4px;
                                                 width: parent.width - 8px;
                                                 height: 100%;
                                                 text <=> rename-draft;
-                                                color: EditorTheme.default-text;
-                                                font-size: 10px;
-                                                single-line: true;
+                                                text-size: 10px;
+                                                focus-when-shown: true;
                                                 changed visible => {
                                                     if (self.visible) {
                                                         rename-draft = root.inline-rename-buffer;
-                                                        grid-rename-focus-timer.running = true;
                                                     }
                                                 }
-                                                accepted => {
-                                                    root.inline-rename-commit(self.text);
+                                                accepted(text) => {
+                                                    root.inline-rename-commit(text);
                                                 }
-                                                key-pressed(event) => {
-                                                    if (event.text == Key.Escape) {
-                                                        root.inline-rename-cancel();
-                                                        return accept;
-                                                    }
-                                                    return reject;
-                                                }
-                                            }
-                                            grid-rename-focus-timer := Timer {
-                                                interval: 16ms;
-                                                running: false;
-                                                triggered => {
-                                                    rename-input.focus();
-                                                    rename-input.select-all();
-                                                    self.running = false;
+                                                escape-pressed => {
+                                                    root.inline-rename-cancel();
                                                 }
                                             }
                                             Text {
@@ -706,40 +691,25 @@ export component ContentBrowser {
                                             border-radius: 3px;
                                             border-width: renaming ? 1px : 0px;
                                             border-color: EditorTheme.accent;
-                                            details-rename-input := TextInput {
+                                            details-rename-input := EditorInlineText {
                                                 visible: renaming;
                                                 enabled: renaming;
                                                 x: 4px;
                                                 width: parent.width - 8px;
                                                 height: 100%;
                                                 text <=> rename-draft;
-                                                color: EditorTheme.default-text;
-                                                font-size: 11px;
-                                                single-line: true;
+                                                text-size: 11px;
+                                                focus-when-shown: true;
                                                 changed visible => {
                                                     if (self.visible) {
                                                         rename-draft = root.inline-rename-buffer;
-                                                        details-rename-focus-timer.running = true;
                                                     }
                                                 }
-                                                accepted => {
-                                                    root.inline-rename-commit(self.text);
+                                                accepted(text) => {
+                                                    root.inline-rename-commit(text);
                                                 }
-                                                key-pressed(event) => {
-                                                    if (event.text == Key.Escape) {
-                                                        root.inline-rename-cancel();
-                                                        return accept;
-                                                    }
-                                                    return reject;
-                                                }
-                                            }
-                                            details-rename-focus-timer := Timer {
-                                                interval: 16ms;
-                                                running: false;
-                                                triggered => {
-                                                    details-rename-input.focus();
-                                                    details-rename-input.select-all();
-                                                    self.running = false;
+                                                escape-pressed => {
+                                                    root.inline-rename-cancel();
                                                 }
                                             }
                                             Text {
@@ -939,103 +909,43 @@ export component ContentBrowser {
                 padding: 4px;
                 spacing: 0px;
 
-                view-xl := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 128 ? "✓  " : "    ") + "Extra Large Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 128px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-xl.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 128 ? "✓  " : "    ") + "Extra Large Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-lg := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 104 ? "✓  " : "    ") + "Large Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 104px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-lg.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 104 ? "✓  " : "    ") + "Large Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-md := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 80 ? "✓  " : "    ") + "Medium Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 80px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-md.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 80 ? "✓  " : "    ") + "Medium Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-sm := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 48 ? "✓  " : "    ") + "Small Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 48px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-sm.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 48 ? "✓  " : "    ") + "Small Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-dt := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (root.details-view ? "✓  " : "    ") + "Details";
                     clicked => {
                         root.details-view = true;
                         root.view-menu-visible = false;
-                    }
-                    Rectangle {
-                        background: view-dt.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (root.details-view ? "✓  " : "    ") + "Details";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
                     }
                 }
             }

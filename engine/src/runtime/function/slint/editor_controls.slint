@@ -1,5 +1,6 @@
 import { EditorTheme } from "editor_theme.slint";
 import { EditorGlyphs } from "editor_icons.slint";
+import { DockChromeCloseIcon } from "dock_chrome_icons.slint";
 
 export { EditorTheme }
 
@@ -792,5 +793,131 @@ export component EditorModalPanel inherits Rectangle {
         spacing: 12px;
         alignment: start;
         @children
+    }
+}
+
+export component EditorMenuRow inherits Rectangle {
+    in property <string> text: "";
+    callback clicked();
+
+    height: 26px;
+    border-radius: 2px;
+    background: row-touch.has-hover ? EditorTheme.tab-hover : transparent;
+
+    row-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.clicked(); }
+
+        Text {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.text;
+            color: EditorTheme.default-text;
+            font-size: 12px;
+        }
+    }
+}
+
+export component EditorCloseButton inherits Rectangle {
+    in property <length> icon-size: 10px;
+    in property <bool> danger: false;
+    in property <bool> pointer: false;
+    in property <color> hover-fill: transparent;
+    in property <length> corner-radius: 2px;
+    in property <bool> use-glyph: false;
+    in property <image> glyph;
+    in property <color> glyph-color: EditorTheme.icon;
+    in property <bool> brighten-glyph: true;
+    callback clicked();
+
+    background: transparent;
+
+    close-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: root.pointer ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+
+        Rectangle {
+            width: 100%;
+            height: root.danger ? 18px : parent.height;
+            y: root.danger ? (parent.height - self.height) / 2 : 0px;
+            border-radius: root.corner-radius;
+            background: close-touch.has-hover
+                ? (root.danger ? #c44 : root.hover-fill)
+                : transparent;
+
+            if !root.use-glyph: DockChromeCloseIcon {
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon-color: root.brighten-glyph && close-touch.has-hover
+                    ? EditorTheme.default-text
+                    : root.glyph-color;
+            }
+
+            if root.use-glyph: Image {
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.glyph;
+                colorize: root.brighten-glyph && close-touch.has-hover
+                    ? EditorTheme.default-text
+                    : root.glyph-color;
+                image-fit: contain;
+            }
+        }
+    }
+}
+
+export component EditorInlineText inherits Rectangle {
+    in-out property <string> text: "";
+    in property <bool> enabled: true;
+    in property <length> text-size: 12px;
+    in property <bool> focus-when-shown: false;
+    callback accepted(string);
+    callback escape-pressed();
+
+    changed visible => {
+        if (root.visible && root.focus-when-shown) {
+            focus-timer.running = true;
+        }
+    }
+
+    input := TextInput {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        color: EditorTheme.default-text;
+        font-size: root.text-size;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.accepted(self.text); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.escape-pressed();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    focus-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            input.focus();
+            input.select-all();
+            self.running = false;
+        }
     }
 }
