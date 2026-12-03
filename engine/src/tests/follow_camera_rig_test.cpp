@@ -69,9 +69,18 @@ int main() {
     zone.interest = Vec3(10.0f, 0.0f, 0.0f);
     zone.position_override = 1.0f;
     const Vec3 outside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(20.0f, 0.0f, 0.0f));
+    const Vec3 outer_ring = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(3.4f, 0.0f, 0.0f));
+    const Vec3 edge_75 = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(3.0f, 0.0f, 0.0f));
+    const Vec3 mid_inside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(1.5f, 0.0f, 0.0f));
     const Vec3 inside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(0.0f, 0.0f, 0.0f));
+    zone.position_override = 2.0f;
+    const Vec3 capped = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(0.0f, 0.0f, 0.0f));
     expect_near("magnet outside no pull", outside.x, 0.0f);
-    expect_true("magnet inside pulls", inside.x > 5.0f);
+    expect_near("magnet outer ring (85% radius) no pull", outer_ring.x, 0.0f);
+    expect_near("magnet 75% boundary no pull", edge_75.x, 0.0f);
+    expect_near("magnet mid inside blends", mid_inside.x, 4.0f);
+    expect_near("magnet center caps at 0.8", inside.x, 8.0f);
+    expect_near("magnet override still caps at 0.8", capped.x, 8.0f);
   }
 
   {
