@@ -69,6 +69,7 @@ add_library(engine_runtime STATIC
     "function/slint/slint_system.h"
     "function/slint/slint_system.cpp"
     "function/slint/slint_preview.cpp"
+    "function/slint/slint_hot_refresh.cpp"
     "function/slint/slint_preview_bind.cpp"
     "function/slint/slint_designer.cpp"
     "function/slint/slint_console_panel.cpp"
@@ -478,6 +479,7 @@ if(MSVC)
     set_source_files_properties(
         "function/slint/slint_system.cpp"
         "function/slint/slint_preview.cpp"
+        "function/slint/slint_hot_refresh.cpp"
         "function/slint/slint_preview_bind.cpp"
         "function/slint/slint_console_panel.cpp"
         PROPERTIES

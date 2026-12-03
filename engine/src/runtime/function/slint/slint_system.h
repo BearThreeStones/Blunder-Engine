@@ -28,6 +28,7 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/slint/slint_hot_refresh.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
 #include "runtime/function/ui/docking/dock_manager.h"
@@ -628,6 +629,8 @@ class SlintSystem final : public IEditorUiPresentation {
 
  private:
   friend class SlintPreview;
+  friend class SlintHotRefresh;
+  friend struct SlintHotRefreshImpl;
   void noteDockLayoutSettled();
   void syncDockingWorkspace();
   void enlargeProfilerDock();
@@ -699,6 +702,7 @@ class SlintSystem final : public IEditorUiPresentation {
   SlintWindowAdapter* m_window_adapter{nullptr};
   std::optional<slint::ComponentHandle<MainEditorWindow>> m_window_component;
   SlintPreview m_slint_preview;
+  SlintHotRefresh m_slint_hot_refresh;
   std::optional<slint::ComponentHandle<::BlunderPlayerHud::PlayerHudWindow>>
       m_player_hud_component;
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>

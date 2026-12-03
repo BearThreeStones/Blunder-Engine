@@ -5,6 +5,7 @@
 #include "runtime/function/ui/docking/dock_widget.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/function/slint/slint_designer.h"
+#include "runtime/function/slint/slint_hot_refresh.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/project/editor_session_restore.h"
 
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -472,6 +474,94 @@ export component Demo inherits Window {
 
     std::error_code ec;
     fs::remove_all(root, ec);
+  }
+
+  {
+    const fs::path dir = fs::path(BLUNDER_REPO_ROOT) / "engine" / "src" / "runtime" /
+                         "function" / "slint";
+    expect_true("extension panel is a hot-refresh target",
+                slintHotRefreshTarget(dir, dir / "extension_panel.slint") ==
+                    SlintHotTarget::extension);
+    expect_true("editor window is a hot-refresh target",
+                slintHotRefreshTarget(dir, dir / "editor_window.slint") ==
+                    SlintHotTarget::editor_window);
+    expect_true("floating window is a hot-refresh target",
+                slintHotRefreshTarget(dir, dir / "floating_panel_window.slint") ==
+                    SlintHotTarget::editor_window);
+    expect_true("project manager is a hot-refresh target",
+                slintHotRefreshTarget(dir, dir / "project_manager.slint") ==
+                    SlintHotTarget::editor_window);
+    expect_true("player hud is not hot-refreshed",
+                slintHotRefreshTarget(dir, dir / "player_hud_window.slint") ==
+                    SlintHotTarget::none);
+    expect_true("docking is not hot-refreshed",
+                slintHotRefreshTarget(dir, dir / "docking_panel.slint") == SlintHotTarget::none);
+    expect_true("menus are not hot-refreshed",
+                slintHotRefreshTarget(dir, dir / "piercing_menu.slint") == SlintHotTarget::none);
+    expect_true("a file outside the editor directory is not hot-refreshed",
+                slintHotRefreshTarget(dir, dir / ".." / "outside.slint") == SlintHotTarget::none);
+    expect_true(
+        "an escaped import is refused",
+        slintHotImportLeavesDirectory(dir, dir / "extension_panel.slint",
+                                      "import { X } from \"../outside.slint\";\n"));
+    expect_true(
+        "a package import is refused",
+        slintHotImportLeavesDirectory(dir, dir / "extension_panel.slint",
+                                      "import { X } from \"@external/package.slint\";\n"));
+    expect_true("an editor import stays inside",
+                !slintHotImportLeavesDirectory(
+                    dir, dir / "extension_panel.slint",
+                    "import { EditorTheme } from \"editor_theme.slint\";\n"));
+
+    SlintHotWatch watch;
+    const auto first_stamp = fs::file_time_type::min();
+    const auto saved_stamp = fs::file_time_type::max();
+    expect_true("the first sight of a file does not refresh",
+                watch.consider("extension_panel.slint", first_stamp, SlintHotTarget::extension) ==
+                    SlintHotTarget::none);
+    expect_true("an unchanged file does not refresh",
+                watch.consider("extension_panel.slint", first_stamp, SlintHotTarget::extension) ==
+                    SlintHotTarget::none);
+    expect_true("a saved file is ready to refresh",
+                watch.consider("extension_panel.slint", saved_stamp, SlintHotTarget::extension) ==
+                    SlintHotTarget::extension);
+
+    const std::string extension_source = [&] {
+      std::ifstream in(dir / "extension_panel.slint", std::ios::binary);
+      std::ostringstream buffer;
+      buffer << in.rdbuf();
+      return buffer.str();
+    }();
+    const SlintHotCompile compiled =
+        slintHotCompileSource(dir, dir / "extension_panel.slint", extension_source);
+    expect_true("extension panel compiles in the interpreter", compiled.ok);
+    const SlintHotCompile broken = slintHotCompileSource(
+        dir, dir / "extension_panel.slint",
+        "export component ExtensionPanel inherits Rectangle {\n    Text { text: \"unterminated }\n}\n");
+    expect_true("a broken extension panel does not compile", !broken.ok && !broken.error.empty());
+    SlintHotPicture picture;
+    picture.has_picture = true;
+    picture.error = "previous";
+    slintHotNoteCompile(picture, broken);
+    expect_true("a compile error keeps the last picture",
+                picture.has_picture && picture.error == broken.error);
+    slintHotNoteCompile(picture, compiled);
+    expect_true("a successful compile clears the error and keeps the picture",
+                picture.has_picture && picture.error.empty());
+    const SlintHotCompile docking = slintHotCompileSource(
+        dir, dir / "docking_panel.slint",
+        "export component Dock inherits Window { Text { text: \"no\"; } }\n");
+    expect_true("docking is not compiled for hot refresh", !docking.ok);
+
+    const fs::path hot_cpp = dir / "slint_hot_refresh.cpp";
+    std::ifstream hot_in(hot_cpp);
+    std::ostringstream hot_buffer;
+    hot_buffer << hot_in.rdbuf();
+    const std::string hot_text = hot_buffer.str();
+    expect_true("hot refresh does not rerun startup registration",
+                hot_text.find("injectMissingDefaultPanels") == std::string::npos);
+    expect_true("hot refresh does not rebind callbacks",
+                hot_text.find("set_callback") == std::string::npos);
   }
 
   if (g_failures != 0) {
