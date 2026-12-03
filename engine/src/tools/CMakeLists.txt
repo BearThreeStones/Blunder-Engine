@@ -40,6 +40,20 @@ target_precompile_headers(se_world_flatten
 
 blunder_copy_runtime_dlls(se_world_flatten)
 
+add_executable(slint_binding_gen
+    "slint_binding_gen/main.cpp"
+    "../runtime/function/slint/slint_binding_generator.cpp"
+)
+
+target_include_directories(slint_binding_gen
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(slint_binding_gen PRIVATE /Zc:preprocessor)
+endif()
+
 add_custom_target(cook-assets
     COMMAND $<TARGET_FILE:asset_compiler> --project-root "${CMAKE_SOURCE_DIR}"
     DEPENDS asset_compiler

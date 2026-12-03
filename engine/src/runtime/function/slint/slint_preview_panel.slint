@@ -1,5 +1,7 @@
 import { EditorTheme } from "editor_theme.slint";
 import { YogaPlace } from "yoga_place.slint";
+import { SlintDesignerInspectorPanel, SlintLengthRow } from "slint_designer_inspector_panel.slint";
+export { SlintLengthRow }
 
 export struct SlintDesignRow {
     depth: int,
@@ -9,24 +11,8 @@ export struct SlintDesignRow {
     row-height: length,
 }
 
-export struct SlintLengthRow {
-    slot: int,
-    plain: bool,
-    name: string,
-    text: string,
-    px: float,
-    row-y: length,
-    row-height: length,
-    field-x: length,
-    field-y: length,
-    field-width: length,
-    handle-x: length,
-    handle-width: length,
-}
-
-// Same dock panel as the preview. Hierarchy, canvas, inspector, and the
-// component library edit a new page. The picture is still the interpreter.
-// Editor UI is not opened here.
+// Same dock panel as the preview. Hierarchy, canvas, separate designer inspector,
+// and the component library edit any open .slint file.
 export component SlintPreviewPanel inherits Rectangle {
     in property <[string]> files: [];
     in property <int> selected-index: -1;
@@ -42,13 +28,44 @@ export component SlintPreviewPanel inherits Rectangle {
     in property <bool> dirty: false;
     in property <bool> switch-ask: false;
 
+    in property <string> designer-node-label: "";
+    in property <bool> designer-has-selection: false;
+    in property <bool> designer-has-property: false;
+    in property <int> designer-property-count: 0;
+    in property <string> designer-property-name: "";
+    in property <string> designer-property-type: "";
+    in property <string> designer-status-text: "";
+    in-out property <string> designer-control-name: "";
+    in-out property <string> designer-control-type: "";
+    in-out property <int> designer-property-index: 0;
+    in-out property <bool> designer-prop-in-out: false;
+    in-out property <string> designer-prop-default: "";
+    in-out property <string> designer-layout-width: "";
+    in-out property <string> designer-layout-height: "";
+    in-out property <string> designer-layout-x: "";
+    in-out property <string> designer-layout-y: "";
+    in-out property <string> designer-control-text: "";
+    in-out property <string> designer-new-prop-name: "";
+    in-out property <string> designer-new-prop-type: "string";
+    in-out property <bool> designer-new-prop-in-out: false;
+    in-out property <string> designer-new-prop-default: "";
+
     callback file-selected(int);
     callback node-selected(int);
+    callback canvas-clicked(float, float);
     callback length-changed(int, string);
     callback component-dropped(string);
     callback new-page-requested();
     callback save-requested();
     callback discard-requested();
+    callback control-name-committed(string);
+    callback control-type-committed(string);
+    callback property-index-selected(int);
+    callback property-direction-toggled(bool);
+    callback property-default-committed(string);
+    callback layout-field-committed(string, string);
+    callback control-text-committed(string);
+    callback add-property-requested(string, string, bool, string);
 
     // PreviewSlots in yoga_surfaces.h. File and library rows are separate models.
     in property <[YogaPlace]> places;
@@ -387,6 +404,14 @@ export component SlintPreviewPanel inherits Rectangle {
                 visible: root.has-preview;
             }
 
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => {
+                    root.canvas-clicked(self.mouse-x / 1px, self.mouse-y / 1px);
+                }
+            }
+
             if !root.has-preview && root.error-text == "": Text {
                 x: 12px;
                 y: 12px;
@@ -433,153 +458,45 @@ export component SlintPreviewPanel inherits Rectangle {
             background: EditorTheme.hairline;
         }
 
-        Rectangle {
+        SlintDesignerInspectorPanel {
             x: root.placed ? root.places[5].x : parent.width - root.inspector-width;
             y: 0px;
             width: root.inspector-width;
             height: root.placed ? root.places[5].height : parent.height;
-            background: EditorTheme.app-bar;
-
-                Text {
-                    x: root.placed ? root.places[17].x : 0px;
-                    y: root.placed ? root.places[17].y : 0px;
-                    width: root.placed ? root.places[17].width : parent.width;
-                    height: root.placed ? root.places[17].height : 28px;
-                    text: "  " + (root.node-label == "" ? "Inspector" : root.node-label);
-                    color: EditorTheme.default-text;
-                    font-size: 12px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-                Rectangle {
-                    x: root.placed ? root.places[18].x : 0px;
-                    y: root.placed ? root.places[18].y : 28px;
-                    width: parent.width;
-                    height: 1px;
-                    background: EditorTheme.hairline;
-                }
-
-                if root.lengths.length == 0: Rectangle {
-                    x: 8px;
-                    y: 36px;
-                    width: parent.width - 16px;
-                    height: 36px;
-
-                    Text {
-                        x: 8px;
-                        y: 8px;
-                        width: parent.width - 16px;
-                        text: "No length on this element";
-                        color: EditorTheme.muted;
-                        font-size: 11px;
-                        wrap: word-wrap;
-                    }
-                }
-
-                Rectangle {
-                    x: root.placed ? root.places[19].x : 0px;
-                    y: root.placed ? root.places[19].y : 29px;
-                    width: root.placed ? root.places[19].width : parent.width;
-                    height: root.placed ? root.places[19].height : parent.height - 29px;
-                    clip: true;
-
-                    length-list := Rectangle {
-                        width: parent.width;
-                        height: parent.height;
-
-                        for row in root.lengths: Rectangle {
-                            x: 0px;
-                            y: row.row-height > 0px ? row.row-y : 0px;
-                            width: parent.width;
-                            height: row.row-height > 0px ? row.row-height : (row.plain ? 52px : 36px);
-
-                                Text {
-                                    x: 6px;
-                                    y: 0px;
-                                    width: parent.width - 12px;
-                                    height: 16px;
-                                    text: row.name;
-                                    color: EditorTheme.muted;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
-
-                                if !row.plain: Text {
-                                    x: row.field-width > 0px ? row.field-x : 6px;
-                                    y: row.field-y > 0px ? row.field-y : 18px;
-                                    width: row.field-width > 0px ? row.field-width : parent.width - 12px;
-                                    height: 16px;
-                                    text: row.text;
-                                    color: EditorTheme.default-text;
-                                    font-size: 11px;
-                                    wrap: no-wrap;
-                                    overflow: elide;
-                                }
-
-                                if row.plain: Rectangle {
-                                        x: row.field-width > 0px ? row.field-x : 6px;
-                                        y: row.field-y > 0px ? row.field-y : 22px;
-                                        width: row.field-width > 0px ? row.field-width : parent.width - 32px;
-                                        height: 22px;
-                                        background: EditorTheme.field;
-                                        border-radius: 2px;
-
-                                        length-input := TextInput {
-                                            x: 4px;
-                                            width: parent.width - 8px;
-                                            height: parent.height;
-                                            text: row.text;
-                                            single-line: true;
-                                            font-size: 12px;
-                                            color: EditorTheme.default-text;
-                                            vertical-alignment: center;
-                                            property <bool> armed: false;
-                                            accepted => { root.length-changed(row.slot, self.text); }
-                                            changed has-focus => {
-                                                if self.has-focus {
-                                                    armed = true;
-                                                }
-                                                if !self.has-focus && armed {
-                                                    root.length-changed(row.slot, self.text);
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Press and release only. The drag itself is the window pointer.
-                                    handle := TouchArea {
-                                        x: row.handle-width > 0px ? row.handle-x : parent.width - 22px;
-                                        y: row.field-y > 0px ? row.field-y : 22px;
-                                        width: row.handle-width > 0px ? row.handle-width : 16px;
-                                        height: 22px;
-                                        mouse-cursor: MouseCursor.ew-resize;
-
-                                        Rectangle {
-                                            width: 10px;
-                                            height: 16px;
-                                            x: 3px;
-                                            y: 3px;
-                                            border-radius: 2px;
-                                            background: EditorTheme.accent;
-                                        }
-
-                                        pointer-event(event) => {
-                                            if (event.button == PointerEventButton.left &&
-                                                event.kind == PointerEventKind.down) {
-                                                root.length-changed(row.slot, "@drag");
-                                            }
-                                            if (event.kind == PointerEventKind.up ||
-                                                event.kind == PointerEventKind.cancel) {
-                                                root.length-changed(row.slot, "@end");
-                                            }
-                                        }
-                                    }
-                        }
-                    }
-                }
+            designer-node-label: root.designer-node-label == "" ? root.node-label : root.designer-node-label;
+            designer-has-selection: root.designer-has-selection;
+            designer-has-property: root.designer-has-property;
+            designer-property-count: root.designer-property-count;
+            designer-property-name: root.designer-property-name;
+            designer-property-type: root.designer-property-type;
+            designer-status-text: root.designer-status-text;
+            designer-control-name <=> root.designer-control-name;
+            designer-control-type <=> root.designer-control-type;
+            designer-property-index <=> root.designer-property-index;
+            designer-prop-in-out <=> root.designer-prop-in-out;
+            designer-prop-default <=> root.designer-prop-default;
+            designer-layout-width <=> root.designer-layout-width;
+            designer-layout-height <=> root.designer-layout-height;
+            designer-layout-x <=> root.designer-layout-x;
+            designer-layout-y <=> root.designer-layout-y;
+            designer-control-text <=> root.designer-control-text;
+            designer-new-prop-name <=> root.designer-new-prop-name;
+            designer-new-prop-type <=> root.designer-new-prop-type;
+            designer-new-prop-in-out <=> root.designer-new-prop-in-out;
+            designer-new-prop-default <=> root.designer-new-prop-default;
+            lengths: root.lengths;
+            control-name-committed(name) => { root.control-name-committed(name); }
+            control-type-committed(kind) => { root.control-type-committed(kind); }
+            property-index-selected(idx) => { root.property-index-selected(idx); }
+            property-direction-toggled(in-out) => { root.property-direction-toggled(in-out); }
+            property-default-committed(val) => { root.property-default-committed(val); }
+            layout-field-committed(prop, val) => { root.layout-field-committed(prop, val); }
+            length-changed(slot, text) => { root.length-changed(slot, text); }
+            control-text-committed(txt) => { root.control-text-committed(txt); }
+            add-property-requested(name, kind, in-out, def) => {
+                root.add-property-requested(name, kind, in-out, def);
             }
+        }
 
     if root.switch-ask: Rectangle {
         width: 100%;

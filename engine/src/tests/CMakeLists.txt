@@ -4280,6 +4280,32 @@ if(EXISTS "${PHYSICS_GOLDEN_REFERENCE_DUMP}")
              COMMAND physics_golden_suite --compare "${PHYSICS_GOLDEN_REFERENCE_DUMP}")
 endif()
 
+add_executable(slint_designer_inspector_test
+    "slint_designer_inspector_test.cpp"
+    "../runtime/function/slint/slint_designer.cpp"
+    "../runtime/function/slint/slint_binding_generator.cpp"
+    "../runtime/function/ui/layout/yoga_layout.cpp"
+)
+
+target_include_directories(slint_designer_inspector_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_designer_inspector_test
+    PRIVATE BLUNDER_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+)
+
+target_link_libraries(slint_designer_inspector_test
+    PRIVATE yogacore
+)
+
+if(MSVC)
+    target_compile_options(slint_designer_inspector_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME slint_designer_inspector_test
+         COMMAND slint_designer_inspector_test)
+
 # GNU ld is left-to-right on static archives and includes whole TUs.
 # global_context.cpp calls blunder_native_abi_fill_from_process, so the
 # C-ABI archive must appear *after* engine_runtime on the link line.

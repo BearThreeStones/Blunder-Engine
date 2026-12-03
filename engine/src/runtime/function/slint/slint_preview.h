@@ -34,9 +34,10 @@ struct SlintPreviewSurface {
 // True when `source` exports a component that inherits Window.
 bool slintSourceExportsWindow(std::string_view source);
 
-// Renders the page currently shown. Live C++ properties are pushed into that
-// preview only. Plain pixel lengths and library drops edit the open page.
-// Editor UI stays source-edited. The running editor window is not rebuilt.
+// Renders the .slint file currently shown. Live C++ properties are pushed into that
+// preview only. The designer inspector edits only the selected control, writes back
+// to that control's .slint file, and runs the binding generator. The live window is
+// never patched.
 class SlintPreview {
  public:
   SlintPreview();
@@ -47,6 +48,7 @@ class SlintPreview {
 
   void selectFile(int index);
   void selectNode(int node);
+  void clickCanvas(float x, float y);
   // `pointer_x` is the logical window position. "@drag" starts a handle drag and
   // "@end" finishes it; any other text is typed into the field.
   void handleLengthEdit(int slot, std::string_view text, float pointer_x);
@@ -55,6 +57,15 @@ class SlintPreview {
   void updateLengthScrub(float pointer_x);
   void endLengthScrub();
   void dropComponent(std::string_view kind);
+  void commitControlName(std::string_view name);
+  void commitControlType(std::string_view type);
+  void selectPropertyIndex(int index);
+  void togglePropertyDirection(bool is_in_out);
+  void commitPropertyDefault(std::string_view value);
+  void commitLayoutField(std::string_view field, std::string_view text);
+  void commitControlText(std::string_view text);
+  void addProperty(std::string_view name, std::string_view type, bool is_in_out,
+                   std::string_view default_value);
   void newPage();
   void save();
   void discard();

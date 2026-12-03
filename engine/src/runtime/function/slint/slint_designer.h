@@ -1,5 +1,9 @@
 #pragma once
 
+#include "runtime/function/slint/slint_binding_generator.h"
+
+#include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,17 +21,56 @@ struct DesignLength {
   std::size_t value_end{0};
 };
 
+// One declared property on a control (`in` / `in-out` / `out` / `private` / plain).
+struct DesignProperty {
+  std::string name;
+  std::string type;
+  std::string direction;  // "in", "in-out", "out", "private", or ""
+  bool in_out{false};
+  bool has_default{false};
+  std::string default_value;
+  std::size_t stmt_begin{0};
+  std::size_t stmt_end{0};
+  std::size_t dir_begin{0};
+  std::size_t dir_end{0};
+  std::size_t type_begin{0};
+  std::size_t type_end{0};
+  std::size_t name_begin{0};
+  std::size_t name_end{0};
+  std::size_t default_begin{0};
+  std::size_t default_end{0};
+};
+
+// The `text:` assignment on a control, if present.
+struct DesignText {
+  bool present{false};
+  bool plain_string{false};
+  std::string value;
+  std::string raw;
+  std::size_t value_begin{0};
+  std::size_t value_end{0};
+};
+
 struct DesignNode {
   int id{0};
   int parent{-1};
   int depth{0};
+  bool is_root{false};
   std::string kind;
+  std::string base_kind;
   std::string name;
   std::string label;
   bool layout{false};
+  std::size_t name_begin{0};
+  std::size_t name_end{0};
+  std::size_t name_assign_end{0};
+  std::size_t kind_begin{0};
+  std::size_t kind_end{0};
   std::size_t body_open{0};
   std::size_t body_close{0};
+  std::vector<DesignProperty> properties;
   std::vector<DesignLength> lengths;
+  DesignText text;
 };
 
 struct DesignDocument {
@@ -42,15 +85,33 @@ struct DesignEdit {
   int selected{-1};
 };
 
+struct DesignRect {
+  int node{-1};
+  float x{0.0f};
+  float y{0.0f};
+  float width{0.0f};
+  float height{0.0f};
+};
+
+struct DesignCommitResult {
+  bool wrote{false};
+  bool generated{false};
+  std::string error;
+  DesignEdit edit;
+  SlintGenerationResult generation;
+};
+
+using DesignFileWriterFn =
+    std::function<bool(const std::filesystem::path&, std::string_view, std::string&)>;
+using DesignGeneratorFn = std::function<SlintGenerationResult(const std::filesystem::path&)>;
+
+// Parses any `.slint` component file (Window, Rectangle, panel, or bare component).
 DesignDocument parseDesignDocument(std::string_view source);
 
 // Player HUD is not hot-refreshed. Every other editor source file is.
-// The designer does not use this to decide what it may open.
 bool designFileIsEditor(std::string_view filename);
 
-// True for editor UI sources, including editor_window.slint,
-// floating_panel_window.slint, project_manager.slint, and the other panels.
-// The designer must not open or write these. Hot refresh is unchanged.
+// True for built-in editor UI source filenames.
 bool designFileIsEditorUi(std::string_view filename);
 
 // An empty Window with no children.
@@ -58,12 +119,19 @@ std::string designEmptyPageSource();
 
 // Rectangle, Text, YogaColumn, and YogaRow. Older pages may still contain
 // VerticalLayout and HorizontalLayout; those are placed by Yoga too.
-// The editor control library stays hidden on every file.
 std::vector<std::string> designLibrary(std::string_view filename);
 
 // Compile-only copy. Layout nodes become Rectangles and children receive
-// x/y from Yoga. The stored page is unchanged.
+// x/y from Yoga. The stored file is unchanged.
 std::string placeDesignSource(std::string_view source, float page_width, float page_height);
+
+// Computes logical hit-test rectangles for every node in `document`.
+std::vector<DesignRect> computeDesignHitRects(const DesignDocument& document, float page_width,
+                                              float page_height);
+
+// Returns the deepest control containing `(click_x, click_y)`, or -1 if none.
+int hitTestDesignNode(const DesignDocument& document, float page_width, float page_height,
+                      float click_x, float click_y);
 
 std::vector<int> designNodePath(const DesignDocument& document, int node);
 int designNodeAt(const DesignDocument& document, const std::vector<int>& path);
@@ -71,13 +139,49 @@ int designNodeAt(const DesignDocument& document, const std::vector<int>& path);
 // Writes one plain px value. Min 0. Expressions and other non-plain values are refused.
 DesignEdit setDesignLength(std::string source, int node, int slot, double px);
 
+// Writes or inserts one layout length (`width`, `height`, `x`, `y`, `preferred-width`,
+// `preferred-height`) on the selected control. Refuses non-plain existing expressions.
+DesignEdit setDesignLayoutLength(std::string source, int node, std::string_view prop_name,
+                                 double px);
+
+// Edits the selected control's identifier (`id := Kind`) or root component name.
+DesignEdit setDesignControlName(std::string source, int node, std::string_view new_name);
+
+// Edits the selected control's type (`Kind` for children, `inherits <Base>` for root).
+DesignEdit setDesignControlType(std::string source, int node, std::string_view new_type);
+
+// Edits one declared property on the selected control: name, type, `in` vs `in-out`, default.
+DesignEdit setDesignPropertyName(std::string source, int node, int prop_slot,
+                                 std::string_view new_name);
+DesignEdit setDesignPropertyType(std::string source, int node, int prop_slot,
+                                 std::string_view new_type);
+DesignEdit setDesignPropertyDirection(std::string source, int node, int prop_slot, bool is_in_out);
+DesignEdit setDesignPropertyDefault(std::string source, int node, int prop_slot,
+                                    std::string_view new_default);
+
+// Edits or inserts `text: "...";` on the selected control.
+DesignEdit setDesignControlText(std::string source, int node, std::string_view new_text);
+
+// Adds `in property <type> name: default;` or `in-out property <type> name: default;`
+// to the selected control.
+DesignEdit addDesignProperty(std::string source, int node, std::string_view name,
+                             std::string_view type, bool is_in_out,
+                             std::string_view default_value);
+
 // Parses a confirmed number. Empty or non-numeric text is refused. Negatives clamp to 0.
 bool parseDesignNumber(std::string_view text, double& px);
 
-// Inserts one runtime element into the selected layout, or the Window when that
-// selection is not a layout. Refuses editor UI files.
+// Inserts one runtime element into the selected layout, or the root component when that
+// selection is not a layout. Works on any open `.slint` file.
 DesignEdit insertDesignElement(std::string source, std::string_view filename, int selected_node,
                                std::string_view kind);
+
+// Writes `edit.source` back into `slint_file` and then runs the generator.
+// If the edit was not applied or the write fails, the generator is NOT invoked.
+DesignCommitResult commitDesignEditAndGenerate(const std::filesystem::path& slint_file,
+                                               DesignEdit edit,
+                                               const DesignFileWriterFn& writer = {},
+                                               const DesignGeneratorFn& generator = {});
 
 // True when the file on disk is no longer the baseline this edit started from.
 bool designDiskChanged(std::string_view baseline, std::string_view disk);
