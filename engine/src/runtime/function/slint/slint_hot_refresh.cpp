@@ -522,6 +522,33 @@ ExternalPanelLoad inspectExternalPanelFile(const std::filesystem::path& file) {
   return result;
 }
 
+SlintHotFollowup slintHotRefreshFollowup(const std::filesystem::path& file, bool compiled_ok) {
+  SlintHotFollowup follow;
+  if (!compiled_ok) {
+    return follow;
+  }
+  const std::string name = file.filename().string();
+  const bool external_panel =
+      name == "panel.slint" && file.parent_path().filename() == "extensions";
+  if (name == "extension_panel.slint" || external_panel) {
+    follow.redraw = true;
+    follow.reapply_dock = true;
+    return follow;
+  }
+  if (name == "project_manager.slint") {
+    follow.redraw = true;
+    follow.rebind_callbacks = true;
+    return follow;
+  }
+  if (name == "editor_window.slint" || name == "floating_panel_window.slint") {
+    follow.redraw = true;
+    follow.reapply_dock = true;
+    follow.rebind_callbacks = true;
+    return follow;
+  }
+  return follow;
+}
+
 SlintHotTarget SlintHotWatch::consider(const std::string& key,
                                         std::filesystem::file_time_type stamp,
                                         SlintHotTarget target) {
@@ -727,10 +754,87 @@ struct SlintHotRefreshImpl {
       frame.picture.has_picture = true;
       frame.picture.error.clear();
       ++frame.generation;
+      const SlintHotFollowup follow = slintHotRefreshFollowup(file, true);
+      if (follow.reapply_dock || follow.rebind_callbacks) {
+        system.applyHotRefreshFollowup(file);
+      }
       LOG_INFO("[SlintHotRefresh] redrawn {}", file.filename().string());
     } catch (const std::exception& ex) {
       frame.picture.error = ex.what();
       ++frame.generation;
+      LOG_WARN("[SlintHotRefresh] {} kept the last picture: {}", file.filename().string(),
+               ex.what());
+    }
+  }
+
+  void refreshExternal(SlintSystem& system) {
+    if (system.m_project_manager_mode || !system.m_window_component) {
+      return;
+    }
+    std::filesystem::path executable_dir;
+    if (FileSystem* file_system = g_runtime_global_context.m_file_system.get()) {
+      executable_dir = file_system->getExecutableDir();
+    }
+    const std::filesystem::path file = externalPanelSlintPath(executable_dir);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec) || ec) {
+      return;
+    }
+    const auto stamp = std::filesystem::last_write_time(file, ec);
+    if (ec) {
+      return;
+    }
+    if (watch.consider(file.generic_string(), stamp, SlintHotTarget::extension) ==
+        SlintHotTarget::none) {
+      return;
+    }
+    const std::string source = readFile(file);
+    if (source.empty() || slintHotImportLeavesDirectory(file.parent_path(), file, source)) {
+      system.m_external_panel_error =
+          source.empty() ? "The saved file is empty."
+                         : "The panel does not load a file outside its folder.";
+      system.publishExternalPanelImage();
+      LOG_WARN("[SlintHotRefresh] {} kept the last picture: {}", file.filename().string(),
+               system.m_external_panel_error);
+      return;
+    }
+    float width = 360.0f;
+    float height = 200.0f;
+    float scale = 1.0f;
+    if (system.m_window_adapter) {
+      scale = system.m_window_adapter->window().scale_factor();
+      if (scale < 0.1f) {
+        scale = 1.0f;
+      }
+    }
+    const DockLayoutModel model = system.m_dock_manager.buildLayoutModel();
+    for (const DockTileView& tile : model.tiles) {
+      if (tile.active_panel_kind == DockPanelKind::external_panel && tile.content_rect.valid()) {
+        width = tile.content_rect.width;
+        height = tile.content_rect.height;
+        break;
+      }
+    }
+    fitSurface(width, height);
+    try {
+      std::string prepare_error;
+      const std::string prepared = prepareExternalSource(source, prepare_error);
+      if (prepared.empty()) {
+        throw std::runtime_error(prepare_error.empty() ? "Compile failed." : prepare_error);
+      }
+      system.m_external_panel_image =
+          renderSource(system, file.parent_path(), file, prepared, width, height, scale);
+      system.m_external_panel_has_image = true;
+      system.m_external_panel_error.clear();
+      system.publishExternalPanelImage();
+      system.applyHotRefreshFollowup(file);
+      if (system.m_window_adapter) {
+        system.m_window_adapter->request_redraw();
+      }
+      LOG_INFO("[SlintHotRefresh] redrawn {}", file.filename().string());
+    } catch (const std::exception& ex) {
+      system.m_external_panel_error = ex.what();
+      system.publishExternalPanelImage();
       LOG_WARN("[SlintHotRefresh] {} kept the last picture: {}", file.filename().string(),
                ex.what());
     }
@@ -768,6 +872,7 @@ void SlintHotRefresh::tick(SlintSystem& system) {
       }
       m_impl->redraw(system, file, target, source);
     }
+    m_impl->refreshExternal(system);
     m_impl->publish(system);
   } catch (const std::exception& ex) {
     LOG_ERROR("[SlintHotRefresh] {}", ex.what());

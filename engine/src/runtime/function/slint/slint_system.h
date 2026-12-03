@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -613,6 +614,9 @@ class SlintSystem final : public IEditorUiPresentation {
   void seedDockingWorkspace();
   // Loads extensions/panel.slint beside the executable. Missing or broken files are skipped.
   void loadExternalPanel();
+  void bindEditorWindowCallbacks();
+  void applyHotRefreshFollowup(const std::filesystem::path& file);
+  void rebindProjectManagerCallbacks();
   void tickSlintPreview();
   void focusSlintPreviewDock();
   bool slintPreviewDockIsActive();
@@ -714,6 +718,18 @@ class SlintSystem final : public IEditorUiPresentation {
       m_player_hud_component;
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>
       m_project_manager_component;
+  ProjectManagerCallback m_pm_on_open;
+  ProjectManagerCallback m_pm_on_remove;
+  ProjectManagerCallback m_pm_on_show_create;
+  ProjectManagerCallback m_pm_on_show_import;
+  ProjectManagerCallback m_pm_on_create_browse;
+  ProjectManagerCallback m_pm_on_create_confirm;
+  ProjectManagerCallback m_pm_on_create_cancel;
+  ProjectManagerCallback m_pm_on_import_browse;
+  ProjectManagerCallback m_pm_on_import_confirm;
+  ProjectManagerCallback m_pm_on_import_cancel;
+  ProjectManagerIntCallback m_pm_on_selection;
+  bool m_pm_callbacks_set{false};
   bool m_project_manager_mode{false};
   bool m_player_hud_mode{false};
   int m_profiler_selected_index{-1};

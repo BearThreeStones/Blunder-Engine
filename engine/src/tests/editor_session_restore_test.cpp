@@ -578,10 +578,76 @@ export component Demo inherits Window {
     std::ostringstream hot_buffer;
     hot_buffer << hot_in.rdbuf();
     const std::string hot_text = hot_buffer.str();
-    expect_true("hot refresh does not rerun startup registration",
-                hot_text.find("injectMissingDefaultPanels") == std::string::npos);
-    expect_true("hot refresh does not rebind callbacks",
-                hot_text.find("set_callback") == std::string::npos);
+    const fs::path system_cpp = dir / "slint_system.cpp";
+    std::ifstream system_in(system_cpp);
+    std::ostringstream system_buffer;
+    system_buffer << system_in.rdbuf();
+    const std::string system_text = system_buffer.str();
+    const SlintHotFollowup failed = slintHotRefreshFollowup(dir / "editor_window.slint", false);
+    expect_true("a compile error does not redraw, redock, or rebind",
+                !failed.redraw && !failed.reapply_dock && !failed.rebind_callbacks);
+    const SlintHotFollowup editor = slintHotRefreshFollowup(dir / "editor_window.slint", true);
+    expect_true("a saved editor window redraws, redocks, and rebinds",
+                editor.redraw && editor.reapply_dock && editor.rebind_callbacks);
+    const SlintHotFollowup extension_follow =
+        slintHotRefreshFollowup(dir / "extension_panel.slint", true);
+    expect_true("a saved extension panel redraws and redocks",
+                extension_follow.redraw && extension_follow.reapply_dock &&
+                    !extension_follow.rebind_callbacks);
+    const SlintHotFollowup floating =
+        slintHotRefreshFollowup(dir / "floating_panel_window.slint", true);
+    expect_true("a saved floating window redraws, redocks, and rebinds",
+                floating.redraw && floating.reapply_dock && floating.rebind_callbacks);
+    const SlintHotFollowup project = slintHotRefreshFollowup(dir / "project_manager.slint", true);
+    expect_true("a saved project manager redraws and rebinds",
+                project.redraw && !project.reapply_dock && project.rebind_callbacks);
+    const SlintHotFollowup external_follow =
+        slintHotRefreshFollowup(dir / "extensions" / "panel.slint", true);
+    expect_true("a saved external panel redraws and redocks",
+                external_follow.redraw && external_follow.reapply_dock &&
+                    !external_follow.rebind_callbacks);
+    const SlintHotFollowup hud = slintHotRefreshFollowup(dir / "player_hud_window.slint", true);
+    expect_true("the player HUD is not hot-refreshed",
+                !hud.redraw && !hud.reapply_dock && !hud.rebind_callbacks);
+    expect_true("hot refresh reapplies docks and callbacks without reloading the process",
+                hot_text.find("applyHotRefreshFollowup") != std::string::npos &&
+                    system_text.find("reapplyDefaultPlacement") != std::string::npos &&
+                    system_text.find("bindEditorWindowCallbacks") != std::string::npos &&
+                    hot_text.find("relaunch") == std::string::npos &&
+                    system_text.find("relaunch") == std::string::npos);
+  }
+
+  {
+    DockManager manager;
+    manager.injectMissingDefaultPanels();
+    manager.dockBesideContentBrowser(
+        manager.createWidget("Panel", DockPanelKind::external_panel));
+    const auto extension_before = manager.findWidgetByPanelKind(DockPanelKind::extension);
+    const auto external_before = manager.findWidgetByPanelKind(DockPanelKind::external_panel);
+    const DockId extension_id = extension_before ? extension_before->id() : k_invalid_dock_id;
+    const DockId external_id = external_before ? external_before->id() : k_invalid_dock_id;
+    manager.reapplyDefaultPlacement();
+    const auto extension = manager.findWidgetByPanelKind(DockPanelKind::extension);
+    const auto external = manager.findWidgetByPanelKind(DockPanelKind::external_panel);
+    const auto browser = manager.findWidgetByPanelKind(DockPanelKind::content_browser);
+    expect_true("reapply keeps the extension widget",
+                extension && extension->id() == extension_id);
+    expect_true("reapply keeps the external panel widget",
+                external && external->id() == external_id);
+    expect_true(
+        "reapply puts the external panel to the right of the extension panel",
+        external && extension && browser && external->ownerContainer() &&
+            extension->ownerContainer() && browser->ownerContainer() &&
+            external->ownerContainer()->parent() &&
+            external->ownerContainer()->parent() == extension->ownerContainer()->parent() &&
+            external->ownerContainer()->parent()->splitDirection() == SplitDirection::horizontal &&
+            external->ownerContainer()->parent()->first() == extension->ownerContainer() &&
+            external->ownerContainer()->parent()->second() == external->ownerContainer() &&
+            browser->ownerContainer()->parent() &&
+            browser->ownerContainer()->parent()->second() == extension->ownerContainer()->parent());
+    expect_true("reapply keeps the animation split ratio",
+                manager.root() && manager.root()->isSplit() &&
+                    nearly_equal(manager.root()->splitRatio(), 0.86f));
   }
 
   {

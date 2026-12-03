@@ -150,14 +150,20 @@ class DockManager final {
   DockLayoutSnapshot captureLayoutSnapshot() const;
   bool applyLayoutSnapshot(const DockLayoutSnapshot& snapshot);
   void injectMissingDefaultPanels();
+  // Puts the default editor panels back in their startup slots and keeps the
+  // same widget objects. An external panel that was loaded is placed again.
+  void reapplyDefaultPlacement();
   // Right of the Extension panel when that panel exists, otherwise right of the
   // content browser. Same split the Extension panel uses.
   void dockBesideContentBrowser(const std::shared_ptr<DockWidget>& widget);
+  void reapplyPanelBesideContentBrowser(DockPanelKind kind);
   // Removes a panel even when closeWidget refuses it. Startup only.
   void detachPanelKind(DockPanelKind kind);
 
  private:
   DockId nextId() { return m_next_id++; }
+  std::shared_ptr<DockWidget> takePooledWidget(DockPanelKind kind);
+  std::shared_ptr<DockWidget> takeReapplyWidget(DockPanelKind kind);
 
   void splitChildRects(const std::shared_ptr<DockNode>& node, const DockRect& rect,
                        DockRect& out_first, DockRect& out_handle,
@@ -223,6 +229,7 @@ class DockManager final {
                            bool expanded, float span);
 
   DockId m_next_id{1};
+  eastl::vector<std::shared_ptr<DockWidget>> m_reapply_pool;
   std::shared_ptr<DockNode> m_root;
   eastl::vector<std::shared_ptr<DockNode>> m_floating_nodes;
   eastl::vector<DockAutoHideEntry> m_auto_hide_entries;
