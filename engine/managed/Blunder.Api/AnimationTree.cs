@@ -1,7 +1,7 @@
 namespace Blunder;
 
 /// <summary>
-/// Managed façade for an Object's co-located AnimationTree (C-ABI v12).
+/// Managed façade for an Object's co-located AnimationTree (C-ABI v18).
 /// </summary>
 public sealed class AnimationTree
 {
@@ -123,5 +123,102 @@ public sealed class AnimationTree
             return value;
         }
         set => Native.blunder_animation_tree_set_add2_weight(_owner.Id, value);
+    }
+
+    public void SetTimeSeekRequest(float seconds) =>
+        Native.blunder_animation_tree_set_time_seek_request(_owner.Id, seconds);
+
+    public float GetTimeSeekRequest()
+    {
+        if (Native.blunder_animation_tree_get_time_seek_request(_owner.Id, out float value) !=
+            Native.Ok)
+        {
+            return -1f;
+        }
+
+        return value;
+    }
+
+    public bool TimeSeekExplicitElapse
+    {
+        get
+        {
+            if (Native.blunder_animation_tree_get_time_seek_explicit_elapse(
+                    _owner.Id, out int enabled) != Native.Ok)
+            {
+                return false;
+            }
+
+            return enabled != 0;
+        }
+        set => Native.blunder_animation_tree_set_time_seek_explicit_elapse(
+            _owner.Id, value ? 1 : 0);
+    }
+
+    public bool SetBlend2Clips(string nodeName, string clipA, string clipB) =>
+        Native.blunder_animation_tree_set_blend2_clips(_owner.Id, nodeName, clipA, clipB) ==
+        Native.Ok;
+
+    public void SetBlend2Amount(string nodeName, float amount) =>
+        Native.blunder_animation_tree_set_blend2_amount(_owner.Id, nodeName, amount);
+
+    public float GetBlend2Amount(string nodeName)
+    {
+        if (Native.blunder_animation_tree_get_blend2_amount(
+                _owner.Id, nodeName, out float amount) != Native.Ok)
+        {
+            return 0f;
+        }
+
+        return amount;
+    }
+
+    public void SetBlend2BoneFilterEnabled(string nodeName, bool enabled) =>
+        Native.blunder_animation_tree_set_blend2_bone_filter_enabled(
+            _owner.Id, nodeName, enabled ? 1 : 0);
+
+    public bool AddBlend2BoneFilterBone(string nodeName, string bone) =>
+        Native.blunder_animation_tree_add_blend2_bone_filter_bone(_owner.Id, nodeName, bone) ==
+        Native.Ok;
+
+    public void ClearBlend2BoneFilter(string nodeName) =>
+        Native.blunder_animation_tree_clear_blend2_bone_filter(_owner.Id, nodeName);
+
+    public bool AddBlendSpacePoint(string nodeName, string clipName, float scalar) =>
+        Native.blunder_animation_tree_add_blend_space_point(
+            _owner.Id, nodeName, clipName, scalar) == Native.Ok;
+
+    public bool AddBlendSpace2DPoint(string nodeName, string clipName, float x, float y) =>
+        Native.blunder_animation_tree_add_blend_space_2d_point(
+            _owner.Id, nodeName, clipName, x, y) == Native.Ok;
+
+    public bool SetStateClip(string stateName, string clipName) =>
+        Native.blunder_animation_tree_set_state_clip(_owner.Id, stateName, clipName) ==
+        Native.Ok;
+
+    public bool SetStateBlendSpace(string stateName, string nodeName) =>
+        Native.blunder_animation_tree_set_state_blend_space(_owner.Id, stateName, nodeName) ==
+        Native.Ok;
+
+    public bool SetStateBlendSpace2D(string stateName, string nodeName) =>
+        Native.blunder_animation_tree_set_state_blend_space_2d(
+            _owner.Id, stateName, nodeName) == Native.Ok;
+
+    public bool SetStateBlend2(string stateName, string nodeName) =>
+        Native.blunder_animation_tree_set_state_blend2(_owner.Id, stateName, nodeName) ==
+        Native.Ok;
+
+    public string CurrentState
+    {
+        get
+        {
+            if (Native.blunder_animation_tree_get_current_state(_owner.Id, out string name) !=
+                Native.Ok)
+            {
+                return "";
+            }
+
+            return name;
+        }
     }
 }

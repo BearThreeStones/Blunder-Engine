@@ -198,6 +198,60 @@ int main() {
                   BLUNDER_ENGINE_OK);
   expect_true("oneshot active", object->getAnimationTree()->isOneShotActive());
 
+  expect_true("set time seek",
+              blunder_animation_tree_set_time_seek_request(id, 0.25f) ==
+                  BLUNDER_ENGINE_OK);
+  float seek = -1.0f;
+  expect_true("get time seek",
+              blunder_animation_tree_get_time_seek_request(id, &seek) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("time seek value", float_near(seek, 0.25f));
+  expect_true("set time seek explicit",
+              blunder_animation_tree_set_time_seek_explicit_elapse(id, 1) ==
+                  BLUNDER_ENGINE_OK);
+  int explicit_elapse = 0;
+  expect_true("get time seek explicit",
+              blunder_animation_tree_get_time_seek_explicit_elapse(
+                  id, &explicit_elapse) == BLUNDER_ENGINE_OK);
+  expect_true("explicit elapse true", explicit_elapse == 1);
+
+  expect_true("set blend2 clips",
+              blunder_animation_tree_set_blend2_clips(id, "is_right", "idle",
+                                                      "walk") ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("set blend2 amount",
+              blunder_animation_tree_set_blend2_amount(id, "is_right", 0.4f) ==
+                  BLUNDER_ENGINE_OK);
+  float blend2 = 0.0f;
+  expect_true("get blend2 amount",
+              blunder_animation_tree_get_blend2_amount(id, "is_right",
+                                                       &blend2) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("blend2 amount", float_near(blend2, 0.4f));
+  expect_true("blend2 filter on",
+              blunder_animation_tree_set_blend2_bone_filter_enabled(
+                  id, "is_right", 1) == BLUNDER_ENGINE_OK);
+  expect_true("blend2 filter bone",
+              blunder_animation_tree_add_blend2_bone_filter_bone(
+                  id, "is_right", "P-ear-1-L") == BLUNDER_ENGINE_OK);
+  expect_true("state clip Idle",
+              blunder_animation_tree_set_state_clip(id, "Idle", "idle") ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("start Idle",
+              blunder_animation_tree_start(id, "Idle") == BLUNDER_ENGINE_OK);
+  char state_buf[64] = {};
+  expect_true("get current state",
+              blunder_animation_tree_get_current_state(
+                  id, state_buf, static_cast<int>(sizeof(state_buf))) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("current Idle", std::strcmp(state_buf, "Idle") == 0);
+
+  int spring_index = -1;
+  expect_true("add SpringBone",
+              blunder_skeleton_modifier_add(id, "SpringBone", &spring_index) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("spring index", spring_index >= 0);
+
   const SyncGroupId group = animationSyncGroupService().create();
   expect_true("sync group join",
               animationSyncGroupService().join(group,

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v17 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v18 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -204,6 +204,29 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, float, float, int> camera_follow_set_pan;
     public delegate* unmanaged[Cdecl]<ulong, int, float, float, float, float, float, float, float, float, float, int>
         camera_follow_set_magnet;
+    public delegate* unmanaged[Cdecl]<ulong, float, int> animation_tree_set_time_seek_request;
+    public delegate* unmanaged[Cdecl]<ulong, float*, int> animation_tree_get_time_seek_request;
+    public delegate* unmanaged[Cdecl]<ulong, int, int> animation_tree_set_time_seek_explicit_elapse;
+    public delegate* unmanaged[Cdecl]<ulong, int*, int> animation_tree_get_time_seek_explicit_elapse;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, byte*, int> animation_tree_set_blend2_clips;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, float, int> animation_tree_set_blend2_amount;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, float*, int> animation_tree_get_blend2_amount;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int, int>
+        animation_tree_set_blend2_bone_filter_enabled;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>
+        animation_tree_add_blend2_bone_filter_bone;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int> animation_tree_clear_blend2_bone_filter;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, float, int>
+        animation_tree_add_blend_space_point;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, float, float, int>
+        animation_tree_add_blend_space_2d_point;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_clip;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend_space;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>
+        animation_tree_set_state_blend_space_2d;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend2;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int, int> animation_tree_get_current_state;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
 }
 
 /// <summary>

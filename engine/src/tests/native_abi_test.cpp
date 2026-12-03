@@ -316,6 +316,14 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.camera_follow_set_pan != nullptr);
   expect_true((std::string(label) + ": camera_follow_set_magnet").c_str(),
               abi.camera_follow_set_magnet != nullptr);
+  expect_true((std::string(label) + ": animation_tree_set_time_seek_request").c_str(),
+              abi.animation_tree_set_time_seek_request != nullptr);
+  expect_true((std::string(label) + ": animation_tree_set_blend2_clips").c_str(),
+              abi.animation_tree_set_blend2_clips != nullptr);
+  expect_true((std::string(label) + ": animation_tree_get_current_state").c_str(),
+              abi.animation_tree_get_current_state != nullptr);
+  expect_true((std::string(label) + ": skeleton_modifier_add").c_str(),
+              abi.skeleton_modifier_add != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -335,7 +343,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 17", BLUNDER_ENGINE_C_ABI_VERSION >= 17);
+  expect_true("abi version >= 18", BLUNDER_ENGINE_C_ABI_VERSION >= 18);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;

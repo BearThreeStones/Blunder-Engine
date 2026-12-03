@@ -13,6 +13,7 @@
 #include "runtime/core/object/skeleton_look_at_modifier.h"
 #include "runtime/core/object/skeleton_modifier.h"
 #include "runtime/core/object/skeleton_paper_mouth_modifier.h"
+#include "runtime/core/object/skeleton_modifier_catalog.h"
 #include "runtime/core/object/skeleton_spring_bone_modifier.h"
 #include "runtime/core/reflection/class_db.h"
 #include "runtime/core/reflection/lifecycle.h"
@@ -66,6 +67,29 @@ AnimationTree* animationTreeForObject(BlunderObjectId id) {
     return nullptr;
   }
   return object->getAnimationTree();
+}
+
+AnimationTree* ensureAnimationTreeForObject(BlunderObjectId id) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  if (object == nullptr) {
+    return nullptr;
+  }
+  return object->ensureAnimationTree();
+}
+
+bool copyAbiString(const eastl::string& src, char* out, int capacity) {
+  if (out == nullptr || capacity <= 0) {
+    return false;
+  }
+  out[0] = '\0';
+  const size_t n = static_cast<size_t>(capacity - 1) < src.size()
+                       ? static_cast<size_t>(capacity - 1)
+                       : src.size();
+  if (n > 0) {
+    std::memcpy(out, src.c_str(), n);
+  }
+  out[n] = '\0';
+  return true;
 }
 
 void pose_applied_c_abi_bridge(AnimationPlayer& /*player*/, void* userdata) {
@@ -1481,6 +1505,267 @@ int blunder_log(int severity, const char* text, const char* stack) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_animation_tree_set_time_seek_request(BlunderObjectId id,
+                                                 float seconds) {
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  tree->setTimeSeekRequest(seconds);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_get_time_seek_request(BlunderObjectId id,
+                                                 float* out_seconds) {
+  if (out_seconds == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_seconds = tree->getTimeSeekRequest();
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_set_time_seek_explicit_elapse(BlunderObjectId id,
+                                                         int enabled) {
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  tree->setTimeSeekExplicitElapse(enabled != 0);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_get_time_seek_explicit_elapse(BlunderObjectId id,
+                                                         int* out_enabled) {
+  if (out_enabled == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_enabled = tree->getTimeSeekExplicitElapse() ? 1 : 0;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_set_blend2_clips(BlunderObjectId id,
+                                            const char* node_name,
+                                            const char* clip_a,
+                                            const char* clip_b) {
+  if (node_name == nullptr || clip_a == nullptr || clip_b == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->setBlend2Clips(eastl::string(node_name), eastl::string(clip_a),
+                              eastl::string(clip_b))
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_set_blend2_amount(BlunderObjectId id,
+                                             const char* node_name,
+                                             float amount) {
+  if (node_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  tree->setBlend2Amount(eastl::string(node_name), amount);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_get_blend2_amount(BlunderObjectId id,
+                                             const char* node_name,
+                                             float* out_amount) {
+  if (node_name == nullptr || out_amount == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_amount = tree->getBlend2Amount(eastl::string(node_name));
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_set_blend2_bone_filter_enabled(
+    BlunderObjectId id, const char* node_name, int enabled) {
+  if (node_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  tree->setBlend2BoneFilterEnabled(eastl::string(node_name), enabled != 0);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_add_blend2_bone_filter_bone(BlunderObjectId id,
+                                                       const char* node_name,
+                                                       const char* bone) {
+  if (node_name == nullptr || bone == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->addBlend2BoneFilterBone(eastl::string(node_name),
+                                       eastl::string(bone))
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_clear_blend2_bone_filter(BlunderObjectId id,
+                                                    const char* node_name) {
+  if (node_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  tree->clearBlend2BoneFilter(eastl::string(node_name));
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_animation_tree_add_blend_space_point(BlunderObjectId id,
+                                                 const char* node_name,
+                                                 const char* clip_name,
+                                                 float scalar) {
+  if (node_name == nullptr || clip_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->addBlendSpacePoint(eastl::string(node_name),
+                                  eastl::string(clip_name), scalar)
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_add_blend_space_2d_point(BlunderObjectId id,
+                                                    const char* node_name,
+                                                    const char* clip_name,
+                                                    float x, float y) {
+  if (node_name == nullptr || clip_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->addBlendSpace2DPoint(eastl::string(node_name),
+                                    eastl::string(clip_name), x, y)
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_set_state_clip(BlunderObjectId id,
+                                          const char* state_name,
+                                          const char* clip_name) {
+  if (state_name == nullptr || clip_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->setStateClip(eastl::string(state_name), eastl::string(clip_name))
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_set_state_blend_space(BlunderObjectId id,
+                                                 const char* state_name,
+                                                 const char* node_name) {
+  if (state_name == nullptr || node_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->setStateBlendSpace(eastl::string(state_name),
+                                  eastl::string(node_name))
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_set_state_blend_space_2d(BlunderObjectId id,
+                                                    const char* state_name,
+                                                    const char* node_name) {
+  if (state_name == nullptr || node_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->setStateBlendSpace2D(eastl::string(state_name),
+                                    eastl::string(node_name))
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_set_state_blend2(BlunderObjectId id,
+                                            const char* state_name,
+                                            const char* node_name) {
+  if (state_name == nullptr || node_name == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return tree->setStateBlend2(eastl::string(state_name), eastl::string(node_name))
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_animation_tree_get_current_state(BlunderObjectId id, char* out_name,
+                                             int name_capacity) {
+  AnimationTree* tree = ensureAnimationTreeForObject(id);
+  if (tree == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return copyAbiString(tree->getCurrentStateName(), out_name, name_capacity)
+             ? BLUNDER_ENGINE_OK
+             : BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_skeleton_modifier_add(BlunderObjectId id, const char* type_name,
+                                  int* out_index) {
+  if (type_name == nullptr || out_index == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  if (object == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  eastl::unique_ptr<SkeletonModifier> created =
+      SkeletonModifierCatalog::construct(type_name);
+  if (created == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  if (object->addSkeletonModifier(eastl::move(created)) == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_index = static_cast<int>(object->getSkeletonModifierCount()) - 1;
+  return BLUNDER_ENGINE_OK;
+}
+
 void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   if (out == nullptr) {
     return;
@@ -1669,6 +1954,38 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->camera_follow_set_mode = &blunder_camera_follow_set_mode;
   out->camera_follow_set_pan = &blunder_camera_follow_set_pan;
   out->camera_follow_set_magnet = &blunder_camera_follow_set_magnet;
+  out->animation_tree_set_time_seek_request =
+      &blunder_animation_tree_set_time_seek_request;
+  out->animation_tree_get_time_seek_request =
+      &blunder_animation_tree_get_time_seek_request;
+  out->animation_tree_set_time_seek_explicit_elapse =
+      &blunder_animation_tree_set_time_seek_explicit_elapse;
+  out->animation_tree_get_time_seek_explicit_elapse =
+      &blunder_animation_tree_get_time_seek_explicit_elapse;
+  out->animation_tree_set_blend2_clips = &blunder_animation_tree_set_blend2_clips;
+  out->animation_tree_set_blend2_amount =
+      &blunder_animation_tree_set_blend2_amount;
+  out->animation_tree_get_blend2_amount =
+      &blunder_animation_tree_get_blend2_amount;
+  out->animation_tree_set_blend2_bone_filter_enabled =
+      &blunder_animation_tree_set_blend2_bone_filter_enabled;
+  out->animation_tree_add_blend2_bone_filter_bone =
+      &blunder_animation_tree_add_blend2_bone_filter_bone;
+  out->animation_tree_clear_blend2_bone_filter =
+      &blunder_animation_tree_clear_blend2_bone_filter;
+  out->animation_tree_add_blend_space_point =
+      &blunder_animation_tree_add_blend_space_point;
+  out->animation_tree_add_blend_space_2d_point =
+      &blunder_animation_tree_add_blend_space_2d_point;
+  out->animation_tree_set_state_clip = &blunder_animation_tree_set_state_clip;
+  out->animation_tree_set_state_blend_space =
+      &blunder_animation_tree_set_state_blend_space;
+  out->animation_tree_set_state_blend_space_2d =
+      &blunder_animation_tree_set_state_blend_space_2d;
+  out->animation_tree_set_state_blend2 = &blunder_animation_tree_set_state_blend2;
+  out->animation_tree_get_current_state =
+      &blunder_animation_tree_get_current_state;
+  out->skeleton_modifier_add = &blunder_skeleton_modifier_add;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -1926,6 +2243,41 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_pan, "blunder_camera_follow_set_pan");
   BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_magnet,
                           "blunder_camera_follow_set_magnet");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_time_seek_request,
+                          "blunder_animation_tree_set_time_seek_request");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_get_time_seek_request,
+                          "blunder_animation_tree_get_time_seek_request");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_time_seek_explicit_elapse,
+                          "blunder_animation_tree_set_time_seek_explicit_elapse");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_get_time_seek_explicit_elapse,
+                          "blunder_animation_tree_get_time_seek_explicit_elapse");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_blend2_clips,
+                          "blunder_animation_tree_set_blend2_clips");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_blend2_amount,
+                          "blunder_animation_tree_set_blend2_amount");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_get_blend2_amount,
+                          "blunder_animation_tree_get_blend2_amount");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_blend2_bone_filter_enabled,
+                          "blunder_animation_tree_set_blend2_bone_filter_enabled");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_add_blend2_bone_filter_bone,
+                          "blunder_animation_tree_add_blend2_bone_filter_bone");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_clear_blend2_bone_filter,
+                          "blunder_animation_tree_clear_blend2_bone_filter");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_add_blend_space_point,
+                          "blunder_animation_tree_add_blend_space_point");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_add_blend_space_2d_point,
+                          "blunder_animation_tree_add_blend_space_2d_point");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_state_clip,
+                          "blunder_animation_tree_set_state_clip");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_state_blend_space,
+                          "blunder_animation_tree_set_state_blend_space");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_state_blend_space_2d,
+                          "blunder_animation_tree_set_state_blend_space_2d");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_set_state_blend2,
+                          "blunder_animation_tree_set_state_blend2");
+  BLUNDER_NATIVE_ABI_LOAD(animation_tree_get_current_state,
+                          "blunder_animation_tree_get_current_state");
+  BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_add, "blunder_skeleton_modifier_add");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;
