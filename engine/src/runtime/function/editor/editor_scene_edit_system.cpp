@@ -215,37 +215,25 @@ bool EditorSceneEditSystem::saveActiveScene() {
     return false;
   }
 
-  Scene scene;
-  if (!instance->exportToScene(scene)) {
-    LOG_ERROR("[EditorSceneEdit] exportToScene failed");
-    return false;
-  }
-
+  eastl::string guid;
   if (m_asset_manager) {
     const eastl::shared_ptr<SceneAsset> asset =
         m_asset_manager->loadScene(m_active_scene_virtual_path);
     if (asset) {
-      if (scene.getGuid().empty()) {
-        scene.setGuid(asset->getScene().getGuid());
-      }
-      if (!scene.getName().empty()) {
-        scene.setName(asset->getScene().getName());
-      } else if (!asset->getScene().getName().empty()) {
-        scene.setName(asset->getScene().getName());
-      }
+      guid = asset->getScene().getGuid();
     }
   }
 
   AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
   if (registry != nullptr) {
     (void)registry->ensureSceneAssetRegistered(m_active_scene_virtual_path);
-    if (scene.getGuid().empty()) {
-      scene.setGuid(registry->findGuidForPath(m_active_scene_virtual_path));
+    if (guid.empty()) {
+      guid = registry->findGuidForPath(m_active_scene_virtual_path);
     }
   }
 
   eastl::string json_text;
-  if (!SceneSerializer::serialize(scene, json_text, registry)) {
+  if (!SceneSerializer::writeInstance(*instance, guid, json_text, registry)) {
     LOG_ERROR("[EditorSceneEdit] serialize failed");
     return false;
   }
@@ -259,6 +247,9 @@ bool EditorSceneEditSystem::saveActiveScene() {
   }
 
   m_dirty = false;
+  if (m_asset_manager) {
+    m_asset_manager->invalidateSceneCache(m_active_scene_virtual_path);
+  }
   if (g_runtime_global_context.m_document_history) {
     g_runtime_global_context.m_document_history->markSaveBaseline();
   }
@@ -590,16 +581,26 @@ SceneAssetOpResult EditorSceneEditSystem::exportLiveSceneToNewPath(
     return result;
   }
 
-  Scene scene;
-  if (!instance->exportToScene(scene)) {
-    LOG_ERROR("[EditorSceneEdit] Save As exportToScene failed");
+  const eastl::string guid = registry->allocateGuid();
+  eastl::string json_text;
+  if (!SceneSerializer::writeInstance(*instance, guid, json_text, registry)) {
+    LOG_ERROR("[EditorSceneEdit] Save As serialize failed");
     return result;
   }
-
-  scene.setGuid(registry->allocateGuid());
-  scene.setName(entityStemFromAssetPath(virtual_path));
-  if (!writeSceneDocument(virtual_path, scene)) {
+  const std::filesystem::path absolute =
+      resolveSceneAssetAbsolute(m_file_system, virtual_path);
+  if (absolute.empty()) {
     return result;
+  }
+  m_file_system->ensureParentDirectory(absolute);
+  if (!m_file_system->writeText(absolute, json_text)) {
+    LOG_ERROR("[EditorSceneEdit] Save As write failed: {}",
+              absolute.generic_string().c_str());
+    return result;
+  }
+  (void)registry->ensureSceneAssetRegistered(virtual_path);
+  if (m_asset_manager) {
+    m_asset_manager->invalidateSceneCache(virtual_path);
   }
 
   instance->setSourcePath(virtual_path);
