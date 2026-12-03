@@ -1938,6 +1938,19 @@ void RenderSystem::shutdown() {
     m_shadow_pipeline.reset();
   }
 
+  if (m_skinned_mesh_pipeline) {
+    m_skinned_mesh_pipeline->shutdown();
+    m_skinned_mesh_pipeline.reset();
+  }
+  if (m_skinned_transparent_pipeline) {
+    m_skinned_transparent_pipeline->shutdown();
+    m_skinned_transparent_pipeline.reset();
+  }
+  if (m_skinned_shadow_pipeline) {
+    m_skinned_shadow_pipeline->shutdown();
+    m_skinned_shadow_pipeline.reset();
+  }
+
   if (m_shadow_map) {
     m_shadow_map->shutdown();
     m_shadow_map.reset();

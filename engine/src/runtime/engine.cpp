@@ -21,6 +21,7 @@
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/february_world_content.h"
 #include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/playtest_status.h"
@@ -89,6 +90,38 @@ void focusEditorCameraOnActiveScene() {
   if (g_runtime_global_context.m_render_system) {
     g_runtime_global_context.m_render_system->requestSceneCameraFocus();
   }
+}
+
+void dumpPlayerProfilerIfRequested() {
+  const char* path = std::getenv("BLUNDER_PROFILER_DUMP");
+  if (path == nullptr || path[0] == '\0') {
+    return;
+  }
+  FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get();
+  if (timing == nullptr) {
+    return;
+  }
+  const FrameTimingSlot& slot = timing->ring().latest();
+  FILE* file = std::fopen(path, "wb");
+  if (file == nullptr) {
+    return;
+  }
+  const bool playable =
+      slot.fps >= 20.0f || (slot.fps <= 0.0f && slot.cpu_ms > 0.0f &&
+                            slot.cpu_ms < 50.0f) ||
+      slot.cpu_ms < 50.0f;
+  std::fprintf(file,
+               "{\"cpu_ms\":%.3f,\"gpu_ms\":%.3f,\"fps\":%.3f,"
+               "\"instances\":%u,\"lights\":%u,\"batches\":%u,\"draws\":%u,"
+               "\"playable\":%s}\n",
+               static_cast<double>(slot.cpu_ms),
+               static_cast<double>(slot.gpu_ms),
+               static_cast<double>(slot.fps), slot.instance_count,
+               slot.light_count, slot.batch_count, slot.draw_count,
+               playable ? "true" : "false");
+  std::fclose(file);
+  LOG_INFO("[BlunderEngine] profiler dump {} cpu_ms={:.2f} fps={:.1f}", path,
+           slot.cpu_ms, slot.fps);
 }
 
 void activateEditorScene(const eastl::string& virtual_path) {
@@ -840,6 +873,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         tickLeashes(*follow_scene, delta_time, player_host);
         tickJanuaryWorldLook(*follow_scene, delta_time,
                              g_runtime_global_context.isPlayPaused());
+        tickFebruaryWorldContent(*follow_scene, delta_time,
+                                 g_runtime_global_context.isPlayPaused());
+        if (player_host) {
+          applyFebruaryCameraShots(*follow_scene, delta_time);
+        }
       }
     }
 
@@ -1039,6 +1077,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         if (s_player_frames >= max_frames) {
           LOG_INFO("[BlunderEngine] Player smoke exit after {} frames",
                    s_player_frames);
+          dumpPlayerProfilerIfRequested();
           return false;
         }
       }
@@ -1050,6 +1089,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     should_window_close =
         should_window_close ||
         g_runtime_global_context.m_window_system->shouldClose();
+  }
+  if (should_window_close &&
+      g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    dumpPlayerProfilerIfRequested();
   }
 
   return !should_window_close;

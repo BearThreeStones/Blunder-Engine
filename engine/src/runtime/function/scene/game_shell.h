@@ -68,6 +68,10 @@ class GameShell final {
   void quitToMenu();
   void quitGame();
   void showSubtitle(const char* text, float duration_s);
+  void triggerEnding();
+  bool endingActive() const { return m_ending; }
+  float endingBlend() const { return m_ending_blend; }
+  void advanceEnding(float delta_time);
 
   static eastl::string saveDirectory();
   static eastl::string savePath();
@@ -94,6 +98,8 @@ class GameShell final {
   float m_cursor_x{0.0f};
   float m_cursor_y{0.0f};
   int m_cursor_frame{0};
+  bool m_ending{false};
+  float m_ending_blend{0.0f};
 };
 
 }  // namespace Blunder

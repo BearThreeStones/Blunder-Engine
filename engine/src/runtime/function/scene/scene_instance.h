@@ -19,6 +19,7 @@
 #include "runtime/function/scene/fog_component.h"
 #include "runtime/function/scene/gpu_particle_component.h"
 #include "runtime/function/scene/light_area_component.h"
+#include "runtime/function/scene/world_content_component.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/play_camera_resolve.h"
@@ -321,6 +322,64 @@ class SceneInstance final : public IEntityStore {
       fn(entry.first, entry.second);
     }
   }
+
+  void setBird(EntityId id, BirdComponent bird);
+  BirdComponent* getBird(EntityId id);
+  const BirdComponent* getBird(EntityId id) const;
+  template <typename Fn>
+  void forEachBird(const Fn& fn) {
+    for (auto& entry : m_birds) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setCollectible(EntityId id, CollectibleComponent item);
+  CollectibleComponent* getCollectible(EntityId id);
+  template <typename Fn>
+  void forEachCollectible(const Fn& fn) {
+    for (auto& entry : m_collectibles) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setPath3D(EntityId id, Path3DComponent path);
+  const Path3DComponent* getPath3D(EntityId id) const;
+  void setPathFollow(EntityId id, PathFollowComponent follow);
+  PathFollowComponent* getPathFollow(EntityId id);
+  template <typename Fn>
+  void forEachPathFollow(const Fn& fn) {
+    for (auto& entry : m_path_follows) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setLabel3D(EntityId id, Label3DComponent label);
+  Label3DComponent* getLabel3D(EntityId id);
+  template <typename Fn>
+  void forEachLabel3D(const Fn& fn) {
+    for (auto& entry : m_labels) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setCameraShot(EntityId id, CameraShotComponent shot);
+  const CameraShotComponent* getCameraShot(EntityId id) const;
+  void setSnowman(EntityId id, SnowmanComponent snowman);
+  SnowmanComponent* getSnowman(EntityId id);
+  void setGate(EntityId id, GateComponent gate);
+  GateComponent* getGate(EntityId id);
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -393,6 +452,14 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, GpuParticleCollisionBoxComponent>
       m_particle_collision_boxes;
   eastl::unordered_map<EntityId, MultiMeshComponent> m_multimeshes;
+  eastl::unordered_map<EntityId, BirdComponent> m_birds;
+  eastl::unordered_map<EntityId, CollectibleComponent> m_collectibles;
+  eastl::unordered_map<EntityId, Path3DComponent> m_paths;
+  eastl::unordered_map<EntityId, PathFollowComponent> m_path_follows;
+  eastl::unordered_map<EntityId, Label3DComponent> m_labels;
+  eastl::unordered_map<EntityId, CameraShotComponent> m_camera_shots;
+  eastl::unordered_map<EntityId, SnowmanComponent> m_snowmen;
+  eastl::unordered_map<EntityId, GateComponent> m_gates;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;

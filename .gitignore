@@ -90,6 +90,9 @@ slint-sdk/
 profiling/nsight/reports/*.nsys-rep
 profiling/nsight/reports/*.sqlite
 
+# Generated DogWalk player folder / zip / installer
+/dist/
+
 # Local agent/editor scratch files
 agent-tools/
 agent-transcripts/
