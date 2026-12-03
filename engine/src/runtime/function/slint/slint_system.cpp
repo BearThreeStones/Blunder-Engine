@@ -2057,10 +2057,24 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
-      component->on_new_game_clicked([]() { GameShell::instance().newGame(); });
-      component->on_continue_clicked([]() { GameShell::instance().continueGame(); });
-      component->on_open_settings_clicked(
-          []() { GameShell::instance().openSettings(); });
+      auto note_or = [](GameShellCommand command, auto fallback) {
+        if (GameShell::instance().flowOwned()) {
+          GameShell::instance().noteCommand(command);
+        } else {
+          fallback();
+        }
+      };
+      component->on_new_game_clicked([note_or]() {
+        note_or(GameShellCommand::NewGame, []() { GameShell::instance().newGame(); });
+      });
+      component->on_continue_clicked([note_or]() {
+        note_or(GameShellCommand::Continue,
+                []() { GameShell::instance().continueGame(); });
+      });
+      component->on_open_settings_clicked([note_or]() {
+        note_or(GameShellCommand::OpenSettings,
+                []() { GameShell::instance().openSettings(); });
+      });
       component->on_apply_settings_clicked([this]() {
         if (!m_player_hud_component) {
           return;
@@ -2075,15 +2089,44 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         settings.ambience_volume = ui.get_settings_ambience_volume();
         settings.sfx_volume = ui.get_settings_sfx_volume();
         settings.ui_volume = ui.get_settings_ui_volume();
+        settings.auto_save = ui.get_settings_auto_save() ? 1 : 0;
+        settings.shadow_quality = ui.get_settings_shadow().data();
+        settings.dof = ui.get_settings_dof() ? 1 : 0;
+        settings.ss_aa = ui.get_settings_ss_aa() ? 1 : 0;
+        settings.bass_cut = ui.get_settings_bass_cut() ? 1 : 0;
+        settings.bass_freq = ui.get_settings_bass_freq();
+        settings.audio_mono = ui.get_settings_mono() ? 1 : 0;
+        settings.mouse_sensitivity = ui.get_settings_mouse_sensitivity();
+        // Window mode and bus volumes apply. Picture and extra sound
+        // toggles stay stored on the shell.
         GameShell::instance().applySettings();
+        if (GameShell::instance().flowOwned()) {
+          GameShell::instance().noteCommand(GameShellCommand::ApplySettings);
+        }
       });
-      component->on_close_settings_clicked(
-          []() { GameShell::instance().closeSettings(); });
-      component->on_resume_clicked([]() { GameShell::instance().resume(); });
-      component->on_save_clicked([]() { GameShell::instance().saveGame(); });
-      component->on_quit_to_menu_clicked(
-          []() { GameShell::instance().quitToMenu(); });
-      component->on_quit_clicked([]() { GameShell::instance().quitGame(); });
+      component->on_close_settings_clicked([note_or]() {
+        note_or(GameShellCommand::CloseSettings,
+                []() { GameShell::instance().closeSettings(); });
+      });
+      component->on_resume_clicked([note_or]() {
+        note_or(GameShellCommand::Resume, []() { GameShell::instance().resume(); });
+      });
+      component->on_save_clicked([note_or]() {
+        note_or(GameShellCommand::SaveAndQuit,
+                []() { GameShell::instance().saveGame(); });
+      });
+      component->on_quit_to_menu_clicked([note_or]() {
+        note_or(GameShellCommand::QuitToMenu,
+                []() { GameShell::instance().quitToMenu(); });
+      });
+      component->on_quit_clicked([note_or]() {
+        note_or(GameShellCommand::Quit, []() { GameShell::instance().quitGame(); });
+      });
+      component->on_credits_clicked([]() {
+        if (GameShell::instance().flowOwned()) {
+          GameShell::instance().noteCommand(GameShellCommand::Credits);
+        }
+      });
       component->show();
       m_player_hud_component = component;
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
@@ -3084,6 +3127,10 @@ void SlintSystem::syncGameShell() {
     ui.set_shell_continue_enabled(shell.continueEnabled());
     ui.set_shell_subtitle(slint::SharedString(shell.subtitle().c_str()));
     ui.set_shell_subtitle_visible(shell.subtitleVisible());
+    ui.set_shell_fade(shell.fade());
+    ui.set_shell_body(slint::SharedString(shell.body().c_str()));
+    ui.set_shell_body_visible(shell.bodyVisible());
+    ui.set_shell_pause_quit_label(slint::SharedString(shell.quitLabel().c_str()));
     ui.set_shell_cursor_x(shell.cursorX());
     ui.set_shell_cursor_y(shell.cursorY());
     ui.set_shell_cursor_frame(shell.cursorFrame());
@@ -3098,6 +3145,14 @@ void SlintSystem::syncGameShell() {
       ui.set_settings_ambience_volume(settings.ambience_volume);
       ui.set_settings_sfx_volume(settings.sfx_volume);
       ui.set_settings_ui_volume(settings.ui_volume);
+      ui.set_settings_auto_save(settings.auto_save != 0);
+      ui.set_settings_shadow(slint::SharedString(settings.shadow_quality.c_str()));
+      ui.set_settings_dof(settings.dof != 0);
+      ui.set_settings_ss_aa(settings.ss_aa != 0);
+      ui.set_settings_bass_cut(settings.bass_cut != 0);
+      ui.set_settings_bass_freq(settings.bass_freq);
+      ui.set_settings_mono(settings.audio_mono != 0);
+      ui.set_settings_mouse_sensitivity(settings.mouse_sensitivity);
     }
     float hud_w = 1280.0f;
     float hud_h = 720.0f;
@@ -3113,7 +3168,8 @@ void SlintSystem::syncGameShell() {
     ui.set_settings_places(
         yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudSettings(hud_w, hud_h)));
     if (shell.startVisible() || shell.pauseVisible() ||
-        shell.settingsVisible() || shell.subtitleVisible()) {
+        shell.settingsVisible() || shell.subtitleVisible() ||
+        shell.bodyVisible() || shell.fade() > 0.001f) {
       markFullSkiaRefresh();
     }
   } catch (const std::exception& e) {

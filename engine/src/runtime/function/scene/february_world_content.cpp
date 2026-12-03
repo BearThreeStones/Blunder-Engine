@@ -19,6 +19,7 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/path3d_math.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/world_content_component.h"
@@ -419,6 +420,11 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
       });
     }
 
+    const bool script_lap =
+        GameShell::instance().flowOwned() &&
+        g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+        !g_runtime_global_context.skipGameShell();
+    if (!script_lap) {
     CollectibleComponent* held = nullptr;
     scene.forEachCollectible([&](EntityId, CollectibleComponent& item) {
       if (item.state == CollectibleState::held) {
@@ -534,6 +540,7 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
       if (gate != nullptr && gate->opened) {
         gate->open_t = glm::clamp(gate->open_t + delta_time, 0.0f, 1.0f);
       }
+    }
     }
   }
 

@@ -522,6 +522,28 @@ BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int slot,
 BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id, int slot,
                                                     float* out_length);
 
+typedef void (*BlunderFlowHook)(float delta_time);
+/// Drive the existing player shell, fade, pause, and audio player.
+/// Pause does not lock the editor fly camera.
+BLUNDER_ENGINE_C_API int blunder_flow_set_hook(BlunderFlowHook hook);
+BLUNDER_ENGINE_C_API int blunder_shell_active(int* out_active);
+BLUNDER_ENGINE_C_API int blunder_shell_get_screen(int* out_screen);
+BLUNDER_ENGINE_C_API int blunder_shell_set_screen(int screen);
+BLUNDER_ENGINE_C_API int blunder_shell_set_fade(float alpha);
+BLUNDER_ENGINE_C_API int blunder_shell_set_body(const char* text);
+BLUNDER_ENGINE_C_API int blunder_shell_set_hold(int hold);
+BLUNDER_ENGINE_C_API int blunder_shell_set_ending(int active);
+BLUNDER_ENGINE_C_API int blunder_shell_set_subtitle(const char* text,
+                                                   float seconds);
+BLUNDER_ENGINE_C_API int blunder_shell_take_command(int* out_command);
+BLUNDER_ENGINE_C_API int blunder_shell_set_quit_label(const char* text);
+BLUNDER_ENGINE_C_API int blunder_shell_prefs_line(char* out, int capacity);
+BLUNDER_ENGINE_C_API int blunder_shell_quit(void);
+BLUNDER_ENGINE_C_API int blunder_play_set_paused(int paused);
+BLUNDER_ENGINE_C_API int blunder_audio_play(const char* key, int bus, float x,
+                                            float y, float z, int spatial,
+                                            int loop);
+
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
                                          const char* method_name,
@@ -834,6 +856,22 @@ typedef struct BlunderNativeAbi {
   int (*camera_follow_set_framing)(BlunderObjectId id, float close_share,
                                    float far_share, float zoom_out,
                                    float max_leash);
+  int (*flow_set_hook)(BlunderFlowHook hook);
+  int (*shell_active)(int* out_active);
+  int (*shell_get_screen)(int* out_screen);
+  int (*shell_set_screen)(int screen);
+  int (*shell_set_fade)(float alpha);
+  int (*shell_set_body)(const char* text);
+  int (*shell_set_hold)(int hold);
+  int (*shell_set_ending)(int active);
+  int (*shell_set_subtitle)(const char* text, float seconds);
+  int (*shell_take_command)(int* out_command);
+  int (*shell_set_quit_label)(const char* text);
+  int (*shell_prefs_line)(char* out, int capacity);
+  int (*shell_quit)(void);
+  int (*play_set_paused)(int paused);
+  int (*audio_play)(const char* key, int bus, float x, float y, float z,
+                    int spatial, int loop);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).
