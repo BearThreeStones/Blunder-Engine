@@ -605,6 +605,19 @@ int main() {
     expect_true("pose t.x",
                 ctrl.poseOverlay().find(eastl::string("Hero"))->second.t[0] ==
                     3.f);
+    PlayIpcPosesRecord more;
+    PlayIpcPoseEntity other;
+    other.name = "Other";
+    other.t[0] = 9.f;
+    more.entities.push_back(other);
+    fake.pending_poses.push_back(more);
+    ctrl.poll();
+    expect_true("diff pose keeps Hero",
+                ctrl.poseOverlay().find(eastl::string("Hero")) !=
+                    ctrl.poseOverlay().end());
+    expect_true("diff pose merges Other",
+                ctrl.poseOverlay().find(eastl::string("Other")) !=
+                    ctrl.poseOverlay().end());
     expect_true("stop clears overlay", ctrl.stop());
     expect_true("overlay empty after stop", ctrl.poseOverlay().empty());
   }

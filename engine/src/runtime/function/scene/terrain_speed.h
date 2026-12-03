@@ -91,11 +91,13 @@ inline Vec2 integrateChocomelHorizontal(Vec2 current, Vec2 target, TerrainKind t
     return current;
   }
   if (terrain == TerrainKind::Ice) {
-    return current + (target - current) * (kChocomelAccelIce * dt);
+    const float alpha = std::min(kChocomelAccelIce * dt, 1.0f);
+    return current + (target - current) * alpha;
   }
   const float prev_len = glm::length(current);
   const float target_len = glm::length(target);
-  const float new_len = prev_len + (target_len - prev_len) * (kChocomelAccel * dt);
+  const float alpha = std::min(kChocomelAccel * dt, 1.0f);
+  const float new_len = prev_len + (target_len - prev_len) * alpha;
   if (target_len > 1e-5f) {
     return (target / target_len) * new_len;
   }

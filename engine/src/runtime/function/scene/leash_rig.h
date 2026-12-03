@@ -46,8 +46,11 @@ inline constexpr float kLeashWalkSpeed = 3.0f;
 /// Horizontal pair in engine Z-up (Godot leash uses XZ because Y is up).
 inline Vec2 leashGround(const Vec3& p) { return Vec2(p.x, p.y); }
 
+/// Keep XY for wrap; keep the character's Z so the ribbon is not buried at a
+/// world-space 0.5 m slab while Chocomel/Pinda stand on raised snow (~1.8 m).
 inline Vec3 leashAtHeight(const Vec3& p, float height) {
-  return Vec3(p.x, p.y, height);
+  (void)height;
+  return Vec3(p.x, p.y, p.z);
 }
 
 inline float leashCross2(const Vec2& a, const Vec2& b) {

@@ -102,7 +102,11 @@ void applyAreaEnergies(SceneInstance& scene, LightAreaComponent& area) {
     light->intensity =
         dimmedLightEnergy(area.authored_energy[i], area.dimming_target_factor,
                           area.factor);
-    light->enabled = light->intensity > 1e-4f;
+    // Directionals keep their shadow caster slot even when dimmed. Toggling
+    // enabled here made the VSM / directional pass appear to flash each frame.
+    if (light->type != LightType::directional) {
+      light->enabled = light->intensity > 1e-4f;
+    }
   }
 }
 

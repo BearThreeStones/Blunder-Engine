@@ -304,6 +304,13 @@ void waitPlayPoses(MachineAdapterHost& host, PlaySessionController& play,
 
 void paintCollisionObservation(MachineAdapterHost& host, CaptureResult& still,
                                const MeshPreviewCameraFrame& framing_hint) {
+  // BLUNDER_CAPTURE_COLLISION=0 leaves the Play still without the cyan
+  // collider wireframe so a shadow check can see the ground.
+  const char* collision = std::getenv("BLUNDER_CAPTURE_COLLISION");
+  if (collision != nullptr && collision[0] == '0') {
+    still.ok = !still.rgba.empty() && still.width > 0 && still.height > 0;
+    return;
+  }
   MeshPreviewCameraFrame framing = still.framing;
   if (!framing.ok) {
     framing = framing_hint.ok ? framing_hint : defaultCollisionCaptureFraming();
@@ -1179,7 +1186,9 @@ void dispatchMachineAdapter(const EditorSessionLaunch& launch,
       PlaySessionRequest req;
       req.project_root = host.project_root;
       req.scene = launch.scene.c_str();
-      req.headless = true;
+      // A windowed editor must spawn the real Play window (scene follow
+      // camera). Headless hosts keep the AABB capture.
+      req.headless = g_runtime_global_context.isHeadless();
       if (!play.play(req)) {
         out.issues = play.lastIssues();
         fail(out, play.lastRequestFailure().empty()

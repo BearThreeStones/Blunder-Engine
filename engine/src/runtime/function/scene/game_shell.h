@@ -30,7 +30,8 @@ class GameShell final {
   static GameShell& instance();
 
   void reset();
-  /// Player host only. First show is the start overlay; gameplay is paused.
+  /// Player host only. First show is the start overlay; gameplay is paused
+  /// unless RuntimeGlobalContext::skipGameShell() (editor Play / --play-ipc).
   void onPlayerBoot();
   void tick(float delta_time, bool player_host, bool esc_pressed,
             float move_x, float move_y, float cursor_x, float cursor_y,

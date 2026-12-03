@@ -35,6 +35,7 @@
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/platform/input/input_system.h"
 // #include "runtime/function/particle/particle_manager.h"
+#include "runtime/function/audio/audio_system.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -403,6 +404,7 @@ void RuntimeGlobalContext::startSystems(
   }
 
   m_physics_manager = eastl::make_shared<PhysicsManager>();
+  AudioSystem::instance().initialize(false);
 
   // m_world_manager = eastl::make_shared<WorldManager>();
   // m_world_manager->initialize();
@@ -658,6 +660,7 @@ void RuntimeGlobalContext::shutdownSystems() {
   }
 
   m_window_system.reset();
+  AudioSystem::instance().shutdown();
 
   if (m_headless_sdl_owned) {
     SDL_Quit();

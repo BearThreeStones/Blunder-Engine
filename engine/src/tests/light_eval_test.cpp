@@ -360,6 +360,14 @@ int main() {
     expect_true("first shadow directional wins",
                 pickDirectionalShadowCaster(scene) == a);
 
+    LightComponent sun_light = first;
+    const EntityId sun = scene.createEntity("Sun", Vec3(2, 0, 8),
+                                            glm::identity<Quat>(), Vec3(1));
+    scene.setLight(sun, sun_light);
+    expect_true("named Sun wins over lower-id directional",
+                pickDirectionalShadowCaster(scene) == sun);
+    scene.clearLight(sun);
+
     LightComponent disabled;
     disabled.type = LightType::directional;
     disabled.enabled = false;

@@ -60,7 +60,7 @@ void writeOpaqueShadowBinding(VkDevice device, VkDescriptorSet descriptor_set,
                               ShadowMapTarget* shadow_map,
                               VulkanTexture* fallback_texture,
                               MeshShadowSystem* mesh_shadows,
-                              uint32_t sampling_first_binding) {
+                              uint32_t sampling_first_binding, uint32_t frame) {
   VkDescriptorImageInfo shadow_image_info{};
   VkDescriptorImageInfo shadow_sampler_info{};
   if (shadow_map != nullptr) {
@@ -96,7 +96,7 @@ void writeOpaqueShadowBinding(VkDevice device, VkDescriptorSet descriptor_set,
   vkUpdateDescriptorSets(device, 2, shadow_writes, 0, nullptr);
   if (mesh_shadows != nullptr) {
     mesh_shadows->writeSamplingDescriptors(device, descriptor_set,
-                                           sampling_first_binding);
+                                           sampling_first_binding, frame);
   }
 }
 
@@ -210,7 +210,8 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
     vkUpdateDescriptorSets(device, 1, &ubo_write, 0, nullptr);
 
     writeOpaqueShadowBinding(device, opaque_sets[i], m_shadow_map,
-                             m_fallback_texture, m_mesh_shadows, 3);
+                             m_fallback_texture, m_mesh_shadows, 3,
+                             i % VulkanSync::k_max_frames_in_flight);
   }
 
   if (m_shadow_pipeline != nullptr) {
@@ -368,7 +369,8 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
       vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
 
       writeOpaqueShadowBinding(device, skinned_sets[i], m_shadow_map,
-                               m_fallback_texture, m_mesh_shadows, 4);
+                               m_fallback_texture, m_mesh_shadows, 4,
+                               i % VulkanSync::k_max_frames_in_flight);
     }
   }
 

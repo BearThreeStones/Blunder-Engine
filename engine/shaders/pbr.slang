@@ -61,6 +61,7 @@ Texture2D<float4> bindlessTextures[];
 [[vk::binding(1, 1)]]
 SamplerState bindlessSamplers[];
 
+// VSM compare bias lives in shadow_sampling.slang (5 cm, not shadowParams.x).
 #include "shadow_sampling.slang"
 
 struct VertexInput

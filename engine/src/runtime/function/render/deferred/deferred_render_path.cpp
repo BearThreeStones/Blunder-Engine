@@ -440,7 +440,7 @@ void DeferredRenderPath::createRenderPasses() {
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &color_ref;
 
-    VkSubpassDependency dependencies[2]{};
+    VkSubpassDependency dependencies[3]{};
     dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[0].dstSubpass = 0;
     dependencies[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
@@ -451,6 +451,21 @@ void DeferredRenderPath::createRenderPasses() {
         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
     dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     dependencies[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+    // By-region attachment deps do not cover host-written buffers. Without
+    // this, one frames-in-flight slot keeps sampling a zero page table / UBO
+    // and the far half of Play toggles between lit snow and a solid shadow.
+    dependencies[2].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[2].dstSubpass = 0;
+    dependencies[2].srcStageMask = VK_PIPELINE_STAGE_HOST_BIT |
+                                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                   VK_PIPELINE_STAGE_TRANSFER_BIT;
+    dependencies[2].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependencies[2].srcAccessMask = VK_ACCESS_HOST_WRITE_BIT |
+                                    VK_ACCESS_SHADER_WRITE_BIT |
+                                    VK_ACCESS_TRANSFER_WRITE_BIT;
+    dependencies[2].dstAccessMask =
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
+    dependencies[2].dependencyFlags = 0;
     dependencies[1].srcSubpass = 0;
     dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -469,7 +484,7 @@ void DeferredRenderPath::createRenderPasses() {
     rp_info.pAttachments = &color;
     rp_info.subpassCount = 1;
     rp_info.pSubpasses = &subpass;
-    rp_info.dependencyCount = 2;
+    rp_info.dependencyCount = 3;
     rp_info.pDependencies = dependencies;
 
     const VkResult result =
@@ -565,7 +580,7 @@ void DeferredRenderPath::createLightingVrsRenderPass() {
   subpass.colorAttachmentCount = 1;
   subpass.pColorAttachments = &color_ref;
 
-  VkSubpassDependency2 dependencies[2]{};
+  VkSubpassDependency2 dependencies[3]{};
   dependencies[0].sType = VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2;
   dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
   dependencies[0].dstSubpass = 0;
@@ -584,6 +599,19 @@ void DeferredRenderPath::createLightingVrsRenderPass() {
       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
       VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR;
   dependencies[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+  dependencies[2].sType = VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2;
+  dependencies[2].srcSubpass = VK_SUBPASS_EXTERNAL;
+  dependencies[2].dstSubpass = 0;
+  dependencies[2].srcStageMask = VK_PIPELINE_STAGE_HOST_BIT |
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT;
+  dependencies[2].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dependencies[2].srcAccessMask = VK_ACCESS_HOST_WRITE_BIT |
+                                  VK_ACCESS_SHADER_WRITE_BIT |
+                                  VK_ACCESS_TRANSFER_WRITE_BIT;
+  dependencies[2].dstAccessMask =
+      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
+  dependencies[2].dependencyFlags = 0;
   dependencies[1].sType = VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2;
   dependencies[1].srcSubpass = 0;
   dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
@@ -610,7 +638,7 @@ void DeferredRenderPath::createLightingVrsRenderPass() {
   rp_info.pAttachments = attachments;
   rp_info.subpassCount = 1;
   rp_info.pSubpasses = &subpass;
-  rp_info.dependencyCount = 2;
+  rp_info.dependencyCount = 3;
   rp_info.pDependencies = dependencies;
 
   const VkResult result =
@@ -1794,8 +1822,47 @@ void DeferredRenderPath::uploadLightingUniforms(
   m_froxel_fill_ubos[frame_index]->upload(&fill, sizeof(fill));
 }
 
+void DeferredRenderPath::barrierLightingHostWrites(VkCommandBuffer cmd,
+                                                   uint32_t frame_index) const {
+  if (cmd == VK_NULL_HANDLE || frame_index >= m_lighting_uniform_buffers.size()) {
+    return;
+  }
+  const VkPipelineStageFlags fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  auto barrier = [&](const eastl::unique_ptr<VulkanBuffer>& buffer,
+                     VkAccessFlags dst) {
+    if (!buffer) {
+      return;
+    }
+    cmdBufferBarrier(cmd, buffer->getBuffer(), VK_ACCESS_HOST_WRITE_BIT, dst,
+                     VK_PIPELINE_STAGE_HOST_BIT, fragment);
+  };
+  barrier(m_lighting_uniform_buffers[frame_index], VK_ACCESS_UNIFORM_READ_BIT);
+  if (frame_index < m_receiver_mask_buffers.size()) {
+    barrier(m_receiver_mask_buffers[frame_index], VK_ACCESS_SHADER_READ_BIT);
+  }
+  if (frame_index < m_clustered_light_buffers.size()) {
+    barrier(m_clustered_light_buffers[frame_index], VK_ACCESS_SHADER_READ_BIT);
+  }
+  if (frame_index < m_clustered_mask_buffers.size()) {
+    barrier(m_clustered_mask_buffers[frame_index], VK_ACCESS_SHADER_READ_BIT);
+  }
+  if (m_mesh_shadows != nullptr) {
+    m_mesh_shadows->barrierPageTable(cmd, frame_index);
+  }
+}
+
 void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
                                                   uint32_t slot_index) {
+  // G-buffer images stay on this slot, but the VSM page table is a different
+  // host-written buffer per frame. Refresh that binding even when the slot
+  // matches, or one frame keeps sampling the table from before the first fill.
+  if (m_vk_context != nullptr && m_mesh_shadows != nullptr &&
+      frame_index < m_lighting_descriptor_sets.size() &&
+      m_lighting_descriptor_sets[frame_index] != VK_NULL_HANDLE) {
+    m_mesh_shadows->writeSamplingDescriptors(
+        m_vk_context->getDevice(), m_lighting_descriptor_sets[frame_index], 12,
+        frame_index);
+  }
   if (frame_index < m_lighting_desc_slot.size() &&
       m_lighting_desc_slot[frame_index] == slot_index) {
     return;
@@ -1852,7 +1919,7 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
   vkUpdateDescriptorSets(device, 6, writes, 0, nullptr);
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->writeSamplingDescriptors(
-        device, m_lighting_descriptor_sets[frame_index], 12);
+        device, m_lighting_descriptor_sets[frame_index], 12, frame_index);
   }
   if (frame_index < m_lighting_desc_slot.size()) {
     m_lighting_desc_slot[frame_index] = slot_index;
@@ -2731,6 +2798,7 @@ void DeferredRenderPath::recordLightingPass(
   {
     uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
                            frame_index, gpu_driven);
+    barrierLightingHostWrites(command_buffer, frame_index);
     writeLightingDescriptors(frame_index, slot_index);
     writeFroxelDescriptors(frame_index);
     if (stream == SecondaryStream::viewport) {

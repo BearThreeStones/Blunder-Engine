@@ -75,6 +75,21 @@ if ($LASTEXITCODE -ge 8) {
     throw "robocopy project failed: $LASTEXITCODE"
 }
 
+$godotAudio = "E:\Godot Projects\dogwalk-repo\pro\game\assets"
+$packedAudio = Join-Path $OutDir "project\Audio"
+if (Test-Path $godotAudio) {
+    New-Item -ItemType Directory -Force -Path $packedAudio | Out-Null
+    foreach ($bucket in @("music", "sfx")) {
+        $src = Join-Path $godotAudio $bucket
+        if (Test-Path $src) {
+            & $robocopy $src (Join-Path $packedAudio $bucket) /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+            if ($LASTEXITCODE -ge 8) {
+                throw "robocopy audio $bucket failed: $LASTEXITCODE"
+            }
+        }
+    }
+}
+
 @"
 {
   "projectRoot": "project",
