@@ -559,6 +559,7 @@ void SceneInstance::clear() {
   m_camera_shots.clear();
   m_snowmen.clear();
   m_gates.clear();
+  m_lines.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -1021,6 +1022,28 @@ void SceneInstance::setGate(EntityId id, GateComponent gate) {
 GateComponent* SceneInstance::getGate(EntityId id) {
   const auto it = m_gates.find(id);
   return it == m_gates.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setLine3D(EntityId id, int slot, Line3DComponent line) {
+  if (!isValid(id) || slot < 0 || slot > 7) {
+    return;
+  }
+  eastl::vector<Line3DSlot>& slots = m_lines[id];
+  if (slots.size() <= static_cast<size_t>(slot)) {
+    slots.resize(static_cast<size_t>(slot) + 1);
+  }
+  slots[static_cast<size_t>(slot)].used = true;
+  slots[static_cast<size_t>(slot)].line = eastl::move(line);
+}
+
+Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) {
+  const auto it = m_lines.find(id);
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
 }
 
 void SceneInstance::setLeash(EntityId id, LeashComponent leash) {

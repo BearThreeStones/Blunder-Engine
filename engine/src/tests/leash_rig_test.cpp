@@ -13,6 +13,9 @@
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/terrain_speed.h"
+#include "runtime/function/scene/walk_drive.h"
+#include "runtime/core/object/object.h"
+#include "runtime/core/reflection/engine_c_abi.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -37,6 +40,47 @@ void expect_near(const char* label, float actual, float expected, float eps = 1e
     std::fprintf(stderr, "FAIL %s (got %f want %f)\n", label, actual, expected);
     ++g_failures;
   }
+}
+
+Blunder::LeashMove ropeMove(float kid_walk = 3.0f, float pull_cap = 4.0f) {
+  Blunder::LeashMove move{};
+  move.kid_walk = kid_walk;
+  move.pull_start = 4.4f;
+  move.pull_full = 5.5f;
+  move.pull_cap = pull_cap;
+  move.spring_power = 0.2f;
+  move.yank_fall = 5.5f;
+  move.catch_up_distance = 2.5f;
+  move.catch_up_ramp = 0.5f;
+  return move;
+}
+
+void submitScriptDrive(float cap, int pose) {
+  Blunder::WalkDrive drive{};
+  drive.active = true;
+  drive.dog_cap = cap;
+  drive.accel = 4.8f;
+  drive.turn_angle = 1.2f;
+  drive.turn_full = 0.75f;
+  drive.walk_match = 0.85f;
+  drive.run_factor = 3.85f / 5.5f;
+  drive.move_gate = 0.2f;
+  drive.leash_max = 6.0f;
+  drive.sag_gone = 5.1f;
+  drive.spring_power = 0.2f;
+  drive.kid_walk = 3.0f;
+  drive.pull_start = 4.4f;
+  drive.pull_full = 5.5f;
+  drive.kid_pull_cap = 4.0f;
+  drive.yank_fall = 5.5f;
+  drive.catch_up_distance = 2.5f;
+  drive.catch_up_ramp = 0.5f;
+  drive.camera_close = 0.4f;
+  drive.camera_far = 1.2f;
+  drive.camera_zoom_near = 2.0f;
+  drive.camera_leash_max = 6.0f;
+  drive.pose = pose;
+  Blunder::setWalkDrive(drive);
 }
 
 }  // namespace
@@ -108,11 +152,13 @@ int main() {
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, Vec3(10.0f, 0.0f, 0.0f), none);
     const LeashForces held =
-        stepLeashForces(leash, handler, Vec3(10.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f);
+        stepLeashForces(leash, handler, Vec3(10.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f,
+                        ropeMove());
     expect_true("still dog is not dragged", glm::length(held.dog_delta) < 1e-4f);
 
     const LeashForces sprung = stepLeashForces(
-        leash, handler, Vec3(10.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), 1.0f / 60.0f);
+        leash, handler, Vec3(10.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), 1.0f / 60.0f,
+        ropeMove());
     expect_near("spring back power 0.2", sprung.dog_delta.x, -0.9f, 0.05f);
     expect_true("spring is not a 4m drag", sprung.dog_delta.x > -2.0f);
   }
@@ -125,7 +171,7 @@ int main() {
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, Vec3(5.4f, 0.0f, 0.0f), none);
     const LeashForces pull = stepLeashForces(leash, handler, Vec3(5.4f, 0.0f, 0.0f),
-                                             Vec3(0.0f, 0.0f, 0.0f), 0.25f);
+                                             Vec3(0.0f, 0.0f, 0.0f), 0.25f, ropeMove());
     expect_true("taut starts pull factor", leash.pull_factor > 0.5f);
     expect_true("stamina still up so not drag", !leash.dragging);
     (void)pull;
@@ -133,7 +179,8 @@ int main() {
     const Vec3 dog_motion(1.0f, 0.0f, 0.0f);
     leash.prev_dog = Vec3(5.4f, 0.0f, 0.0f);
     const LeashForces yanked =
-        stepLeashForces(leash, handler, Vec3(6.4f, 0.0f, 0.0f), dog_motion, 0.25f);
+        stepLeashForces(leash, handler, Vec3(6.4f, 0.0f, 0.0f), dog_motion, 0.25f,
+                        ropeMove());
     expect_true("moving dog pulls handler +x", yanked.handler_delta.x > 0.05f);
   }
 
@@ -145,24 +192,44 @@ int main() {
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, dog, none);
     const LeashForces catch_up =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f);
+        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, ropeMove());
     expect_true("slack kid walks toward dog", catch_up.handler_delta.x > 0.2f);
     expect_true("catch-up does not yank dog", glm::length(catch_up.dog_delta) < 1e-4f);
 
     const LeashForces close = stepLeashForces(leash, Vec3(2.3f, 0.0f, 0.0f),
-                                              dog, Vec3(0.0f), 0.25f);
+                                              dog, Vec3(0.0f), 0.25f, ropeMove());
     expect_true("inside catch-up range kid slows",
                 close.handler_delta.x < catch_up.handler_delta.x);
 
     const LeashForces snow = stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f,
-                                             TerrainKind::Snow);
+                                             ropeMove(2.0f, 1.5f));
     const LeashForces ice = stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f,
-                                            TerrainKind::Ice);
+                                            ropeMove(0.0f, 8.0f));
     expect_true("snow catch-up slower than ground",
                 snow.handler_delta.x > 0.1f &&
                     snow.handler_delta.x < catch_up.handler_delta.x);
     expect_true("ice catch-up does not self-walk",
                 std::fabs(ice.handler_delta.x) < 1e-4f);
+
+    LeashMove pulled = ropeMove(0.0f, 8.0f);
+    pulled.slide_cap = 8.0f;
+    pulled.pull_back_past = 6.0f;
+    LeashComponent stretched{};
+    stretched.max_length = 6.0f;
+    eastl::vector<LeashPivotSample> none_ice;
+    stepLeashWrap(stretched, handler, Vec3(7.0f, 0.0f, 0.0f), none_ice);
+    const LeashForces back = stepLeashForces(
+        stretched, handler, Vec3(7.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f, pulled);
+    expect_near("ice pulls the kid back past 6 m", back.handler_delta.x, 1.0f, 0.05f);
+
+    LeashMove sliding = ropeMove(40.0f, 8.0f);
+    sliding.slide_cap = 8.0f;
+    LeashComponent fast{};
+    fast.max_length = 30.0f;
+    stepLeashWrap(fast, handler, Vec3(20.0f, 0.0f, 0.0f), none_ice);
+    const LeashForces capped = stepLeashForces(
+        fast, handler, Vec3(20.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f, sliding);
+    expect_near("ice slide cap is 8", capped.handler_delta.x, 8.0f, 0.05f);
   }
 
   {
@@ -173,7 +240,8 @@ int main() {
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, Vec3(8.0f, 0.0f, 0.0f), none);
     const LeashForces standing =
-        stepLeashForces(leash, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f);
+        stepLeashForces(leash, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f,
+                        ropeMove());
     expect_true("empty stamina does not drag", !leash.dragging);
     expect_true("standing past max does not snap the kid",
                 glm::length(standing.handler_delta) < 1.0f);
@@ -184,7 +252,7 @@ int main() {
     stepLeashWrap(yanked, handler, Vec3(8.0f, 0.0f, 0.0f), none);
     const float dt = 1.0f / 60.0f;
     const LeashForces drag = stepLeashForces(
-        yanked, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), dt);
+        yanked, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), dt, ropeMove());
     expect_true("yank fall marks the kid down", yanked.fallen);
     expect_true("fallen kid is dragged", yanked.dragging);
     expect_true("drag moves the kid", drag.handler_delta.x > 1.0f);
@@ -200,14 +268,14 @@ int main() {
     const Vec3 handler(0.0f, 0.0f, 0.0f);
     stepLeashWrap(leash, handler, Vec3(5.5f, 0.0f, 0.0f), none);
     const float before = leash.stamina;
-    stepLeashForces(leash, handler, Vec3(5.5f, 0.0f, 0.0f), Vec3(0.0f), 1.0f);
+    stepLeashForces(leash, handler, Vec3(5.5f, 0.0f, 0.0f), Vec3(0.0f), 1.0f, ropeMove());
     expect_true("taut drains stamina", leash.stamina < before);
     leash.points.front() = handler;
     leash.points.back() = Vec3(1.0f, 0.0f, 0.0f);
     leash.path_length = 1.0f;
     leash.leash_limit_reached = false;
     const float drained = leash.stamina;
-    stepLeashForces(leash, handler, Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f);
+    stepLeashForces(leash, handler, Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f, ropeMove());
     expect_true("slack recovers stamina", leash.stamina > drained);
   }
 
@@ -241,7 +309,8 @@ int main() {
     expect_true("short rope sags", slack_mid.z < 0.7f);
 
     LeashComponent taut_visual{};
-    taut_visual.max_length = 6.0f;
+    taut_visual.max_length = 8.0f;
+    taut_visual.sag_gone = 5.1f;
     taut_visual.points.push_back(Vec3(0.0f, 0.0f, 1.0f));
     taut_visual.points.push_back(Vec3(5.1f, 0.0f, 1.0f));
     taut_visual.prev_handler = Vec3(0.0f, 0.0f, -2.0f);
@@ -344,6 +413,7 @@ int main() {
     LeashComponent taut_unique{};
     taut_unique.max_length = 6.0f;
     taut.setLeash(taut_rope, taut_unique);
+    submitScriptDrive(5.5f, 0);
     tickLeashes(taut, 1.0f / 60.0f, true);
     taut.setTransform(taut_dog, Vec3(10.4f, 0.0f, 0.0f), glm::identity<Quat>(),
                       Vec3(1.0f));
@@ -376,6 +446,7 @@ int main() {
                 DebugDraw::commandCount() > 0u);
     DebugDraw::reset();
 
+    submitScriptDrive(5.5f, 0);
     tickLeashes(auto_rope, 0.25f, true);
     Vec3 handler_pos;
     Vec3 unused_scale;
@@ -400,6 +471,57 @@ int main() {
     expect_true("saved visual shows before the simulation runs",
                 DebugDraw::commandCount() > 0u);
     DebugDraw::reset();
+  }
+
+  {
+    SceneInstance line_scene;
+    scenes->setActiveInstance(&line_scene);
+    const EntityId line_rope = line_scene.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    Object* line_object = line_scene.ensureBoundObject(line_rope);
+    expect_true("line object bound", line_object != nullptr);
+    if (line_object == nullptr) {
+      scenes->setActiveInstance(&scene);
+    } else {
+    line_scene.setLeash(line_rope, LeashComponent{});
+    const BlunderObjectId line_id =
+        static_cast<BlunderObjectId>(line_object->getId());
+    const float ends[6] = {0.0f, 0.0f, 1.0f, 4.0f, 0.0f, 1.0f};
+    expect_true(
+        "visible line takes the two ends",
+        blunder_line3d_set(line_id, 0, 1, 0.03f, 1.0f, 0.341f, 0.24f, 1.0f, 2,
+                           ends) == BLUNDER_ENGINE_OK);
+    expect_true(
+        "simulation line is a second generic slot",
+        blunder_line3d_set(line_id, 1, 0, 0.03f, 1.0f, 1.0f, 1.0f, 1.0f, 2, ends) ==
+            BLUNDER_ENGINE_OK);
+    tickLeashes(line_scene, 1.0f / 60.0f, false);
+    const LeashComponent* solved = line_scene.getLeash(line_rope);
+    const Line3DComponent* visual = line_scene.getLine3D(line_rope, 0);
+    const Line3DComponent* simulation = line_scene.getLine3D(line_rope, 1);
+    expect_true("engine solved into the visible line",
+                solved != nullptr && visual != nullptr && visual->visible &&
+                    visual->points.size() >= 2);
+    expect_true("simulation line stays hidden",
+                simulation != nullptr && !simulation->visible &&
+                    simulation->points.size() >= 2);
+    DebugDraw::reset();
+    drawLeashRibbons(line_scene);
+    expect_true("visible line draws", DebugDraw::commandCount() > 0u);
+    DebugDraw::reset();
+    expect_true(
+        "hiding the visible slot draws nothing",
+        blunder_line3d_set(line_id, 0, 0, 0.03f, 1.0f, 0.341f, 0.24f, 1.0f, -1,
+                           nullptr) == BLUNDER_ENGINE_OK);
+    drawLeashRibbons(line_scene);
+    expect_true("hidden lines stay hidden", DebugDraw::commandCount() == 0u);
+    DebugDraw::reset();
+    float path = -1.0f;
+    expect_true("script can read the line length",
+                blunder_line3d_path_length(line_id, 1, &path) == BLUNDER_ENGINE_OK &&
+                    path > 3.0f);
+    scenes->setActiveInstance(&scene);
+    }
   }
 
   {
@@ -434,6 +556,7 @@ int main() {
         "PindaKid", Vec3(0.0f, 8.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
     straight.addGroup(kid, "Pinda");
     stick_x(true);
+    submitScriptDrive(5.5f, 0);
     for (int i = 0; i < 180; ++i) {
       tickChocomelWalk(straight, dt, true);
     }
@@ -459,6 +582,7 @@ int main() {
     pull_leash.path_length = 5.8f;
     pulling.setLeash(pull_rope, pull_leash);
     stick_x(true);
+    submitScriptDrive(3.0f, 1);
     for (int i = 0; i < 180; ++i) {
       tickChocomelWalk(pulling, dt, true);
     }
@@ -476,6 +600,7 @@ int main() {
         "PindaKid", Vec3(0.5f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
     pushing.addGroup(push_kid, "Pinda");
     stick_x(true);
+    submitScriptDrive(2.0f, 2);
     float push_speed = 0.0f;
     for (int i = 0; i < 18; ++i) {
       push_speed = horizontal_step(pushing, push_dog, dt);

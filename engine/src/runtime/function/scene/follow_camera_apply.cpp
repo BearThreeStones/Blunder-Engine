@@ -74,13 +74,6 @@ void tickFollowCameras(SceneInstance& scene, float delta_time) {
     if (!follow.enabled) {
       return;
     }
-    if (follow.primary_group == "Chocomel" && follow.secondary_group == "Pinda") {
-      follow.max_leash_length = 6.0f;
-      follow.zoom_out_threshold = 2.0f;
-      follow.close_share = 0.4f;
-      follow.far_share = 1.2f;
-      follow.magnet.enabled = false;
-    }
 
     Vec3 primary{0.0f};
     Vec3 secondary{0.0f};

@@ -103,8 +103,8 @@ static unsafe class Program
     static int Main()
     {
         Expect(
-            sizeof(BlunderNativeAbi) == 155 * sizeof(nint),
-            "BlunderNativeAbi layout size is 155 pointers");
+            sizeof(BlunderNativeAbi) == 159 * sizeof(nint),
+            "BlunderNativeAbi layout size is 159 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -299,6 +299,10 @@ static unsafe class Program
         abi.animation_tree_set_state_blend2 = &StubAnimationTreeSetStateBlend2;
         abi.animation_tree_get_current_state = &StubAnimationTreeGetCurrentState;
         abi.skeleton_modifier_add = &StubSkeletonModifierAdd;
+        abi.walk_submit = &StubWalkSubmit;
+        abi.line3d_set = &StubLine3DSet;
+        abi.line3d_path_length = &StubLine3DPathLength;
+        abi.camera_follow_set_framing = &StubCameraFollowSetFraming;
 
         Native.Register(in abi);
 
@@ -2094,6 +2098,59 @@ static unsafe class Program
         }
 
         WriteUtf8(s_currentTreeState, outName, capacity);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWalkSubmit(WalkDriveValues* drive) =>
+        drive == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DSet(
+        ulong id, int slot, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
+    {
+        if (id == 0 || slot < 0)
+        {
+            return Native.Error;
+        }
+
+        _ = visible;
+        _ = width;
+        _ = r;
+        _ = g;
+        _ = b;
+        _ = a;
+        _ = pointCount;
+        _ = xyz;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DPathLength(ulong id, int slot, float* outLength)
+    {
+        if (id == 0 || slot < 0 || outLength == null)
+        {
+            return Native.Error;
+        }
+
+        *outLength = 0f;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetFraming(
+        ulong id, float closeShare, float farShare, float zoomOut, float maxLeash)
+    {
+        if (id == 0)
+        {
+            return Native.Error;
+        }
+
+        _ = closeShare;
+        _ = farShare;
+        _ = zoomOut;
+        _ = maxLeash;
         return Native.Ok;
     }
 

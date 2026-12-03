@@ -34,6 +34,32 @@ void expect_near(const char* label, float actual, float expected, float eps = 1e
   }
 }
 
+Blunder::ChocomelMoveRates groundRates() {
+  Blunder::ChocomelMoveRates rates{};
+  rates.accel = 4.8f;
+  rates.turn_angle = 1.2f;
+  rates.turn_full = 0.75f;
+  rates.walk_match = 0.85f;
+  rates.run_factor = 3.85f / 5.5f;
+  rates.trot_factor = 0.25f;
+  rates.move_gate = 0.2f;
+  rates.plain = true;
+  return rates;
+}
+
+Blunder::LeashMove ropeMove(float kid_walk, float pull_cap) {
+  Blunder::LeashMove move{};
+  move.kid_walk = kid_walk;
+  move.pull_start = 4.4f;
+  move.pull_full = 5.5f;
+  move.pull_cap = pull_cap;
+  move.spring_power = 0.2f;
+  move.yank_fall = 5.5f;
+  move.catch_up_distance = 2.5f;
+  move.catch_up_ramp = 0.5f;
+  return move;
+}
+
 }  // namespace
 
 int main() {
@@ -61,49 +87,44 @@ int main() {
   }
 
   {
-    expect_near("pinda ground walk", pindaWalkSpeed(TerrainKind::None), 3.0f);
-    expect_near("pinda snow walk", pindaWalkSpeed(TerrainKind::Snow), 2.0f);
-    expect_near("pinda ice walk", pindaWalkSpeed(TerrainKind::Ice), 0.0f);
-    expect_near("pinda ground pull", pindaPullCap(TerrainKind::None), 4.0f);
-    expect_near("pinda snow pull", pindaPullCap(TerrainKind::Snow), 1.5f);
-    expect_near("pinda ice pull", pindaPullCap(TerrainKind::Ice), 10.0f);
-  }
-
-  {
+    const float speed = 5.5f;
     const Vec2 still(0.0f, 0.0f);
-    const Vec2 target(kChocomelSpeed, 0.0f);
+    const Vec2 target(speed, 0.0f);
     const float dt = 1.0f / 60.0f;
-    const Vec2 ground = integrateChocomelHorizontal(still, target, TerrainKind::None, dt);
-    const Vec2 snow = integrateChocomelHorizontal(still, target, TerrainKind::Snow, dt);
-    const Vec2 ice = integrateChocomelHorizontal(still, target, TerrainKind::Ice, dt);
-    expect_near("ground accel 4.8", ground.x, kChocomelSpeed * kChocomelAccel * dt);
+    const Vec2 ground = integrateChocomelHorizontal(still, target, 4.8f, false, dt);
+    const Vec2 snow = integrateChocomelHorizontal(still, target, 4.8f, false, dt);
+    const Vec2 ice = integrateChocomelHorizontal(still, target, 1.0f, true, dt);
+    expect_near("ground accel 4.8", ground.x, speed * 4.8f * dt);
     expect_near("snow same as ground", snow.x, ground.x);
-    expect_near("ice accel 1.0", ice.x, kChocomelSpeed * kChocomelAccelIce * dt);
+    expect_near("ice accel 1.0", ice.x, speed * 1.0f * dt);
     expect_true("ice slower than ground", ice.x < ground.x - 0.05f);
   }
 
   {
-    expect_near("straight turn scale", chocomelTurnScale(0.0f), 1.0f);
-    expect_near("full turn scale", chocomelTurnScale(1.2f), 0.75f);
-    expect_near("past full turn stays 0.75", chocomelTurnScale(3.0f), 0.75f);
+    const float speed = 5.5f;
+    const ChocomelMoveRates rates = groundRates();
+    expect_near("straight turn scale", chocomelTurnScale(0.0f, 1.2f, 0.75f), 1.0f);
+    expect_near("full turn scale", chocomelTurnScale(1.2f, 1.2f, 0.75f), 0.75f);
+    expect_near("past full turn stays 0.75", chocomelTurnScale(3.0f, 1.2f, 0.75f), 0.75f);
     const ChocomelMoveStep straight = stepChocomelMove(
-        Vec2(kChocomelSpeed, 0.0f), Vec2(1.0f, 0.0f), Vec2(1.0f, 0.0f), kChocomelSpeed,
-        1.0f / 60.0f, TerrainKind::None);
-    expect_near("straight holds 5.5", straight.speed, kChocomelSpeed, 0.02f);
+        Vec2(speed, 0.0f), Vec2(1.0f, 0.0f), Vec2(1.0f, 0.0f), speed, 1.0f / 60.0f, rates);
+    expect_near("straight holds the script cap", straight.speed, speed, 0.02f);
     const ChocomelMoveStep turned = stepChocomelMove(
-        Vec2(kChocomelSpeed, 0.0f), Vec2(1.0f, 0.0f), Vec2(-1.0f, 0.0f), kChocomelSpeed,
-        1.0f / 60.0f, TerrainKind::None);
-    expect_near("full turn shows 4.125", turned.speed, kChocomelSpeed * 0.75f, 0.05f);
+        Vec2(speed, 0.0f), Vec2(1.0f, 0.0f), Vec2(-1.0f, 0.0f), speed, 1.0f / 60.0f, rates);
+    expect_near("full turn shows 0.75 of the cap", turned.speed, speed * 0.75f, 0.05f);
     expect_near("walk clip at 0.85 is scale 1",
-                chocomelWalkTimeScale(kChocomelWalkMatch, 0.0f, true), 1.0f);
-    expect_near("run gait at 3.85", chocomelGaitBlend(3.85f, kChocomelSpeed), 1.0f);
-    expect_near("just under 3.85 is trot", chocomelGaitBlend(3.84f, kChocomelSpeed), 0.5f);
-    expect_near("pull cap", chocomelSpeedCap(5.8f, 6.0f, 0.5f, 4.0f, Vec2(1.0f, 0.0f),
-                                            Vec2(-1.0f, 0.0f), 0.0f),
-                kChocomelSpeedPulling);
-    expect_near("push cap", chocomelSpeedCap(1.0f, 6.0f, 0.5f, 0.4f, Vec2(1.0f, 0.0f),
-                                            Vec2(0.4f, 0.0f), 0.0f),
-                kChocomelSpeedPushing);
+                chocomelWalkTimeScale(0.85f, 0.0f, true, 0.85f), 1.0f);
+    expect_near("run gait at 3.85",
+                chocomelGaitBlend(3.85f, speed, rates.run_factor, rates.trot_factor), 1.0f);
+    expect_near("just under 3.85 is trot",
+                chocomelGaitBlend(3.84f, speed, rates.run_factor, rates.trot_factor), 0.5f);
+    ChocomelMoveRates pulling = rates;
+    pulling.plain = false;
+    pulling.pose = 1;
+    const ChocomelMoveStep pull_step = stepChocomelMove(
+        Vec2(3.0f, 0.0f), Vec2(1.0f, 0.0f), Vec2(1.0f, 0.0f), 3.0f, 1.0f / 60.0f, pulling);
+    expect_near("script pull cap is honored", pull_step.speed, 3.0f, 0.05f);
+    expect_true("pull pose is the script's", pull_step.pose == 1);
   }
 
   {
@@ -115,11 +136,11 @@ int main() {
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, dog, none);
     const LeashForces ground =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, TerrainKind::None);
+        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, ropeMove(3.0f, 4.0f));
     const LeashForces snow =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, TerrainKind::Snow);
+        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, ropeMove(2.0f, 1.5f));
     const LeashForces ice =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, TerrainKind::Ice);
+        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, ropeMove(0.0f, 8.0f));
     expect_true("ground kid walks", ground.handler_delta.x > 0.2f);
     expect_true("snow kid slower", snow.handler_delta.x > 0.1f &&
                                        snow.handler_delta.x < ground.handler_delta.x);

@@ -227,6 +227,12 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend2;
     public delegate* unmanaged[Cdecl]<ulong, byte*, int, int> animation_tree_get_current_state;
     public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
+    public delegate* unmanaged[Cdecl]<WalkDriveValues*, int> walk_submit;
+    public delegate* unmanaged[Cdecl]<ulong, int, int, float, float, float, float, float, int, float*, int>
+        line3d_set;
+    public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, float, int>
+        camera_follow_set_framing;
 }
 
 /// <summary>

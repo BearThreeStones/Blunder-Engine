@@ -46,6 +46,12 @@ add_library(engine_runtime STATIC
     "function/ui/viewport/ui_viewport_bridge.h"
     "function/ui/viewport/viewport_input_layer.cpp"
     "function/ui/viewport/viewport_input_layer.h"
+    "function/ui/layout/yoga_layout.h"
+    "function/ui/layout/yoga_layout.cpp"
+    "function/ui/layout/yoga_surfaces.h"
+    "function/ui/layout/yoga_surfaces.cpp"
+    "function/ui/layout/yoga_recipe.cpp"
+    "function/ui/layout/editor_faces_bind.cpp"
     "function/ui/docking/dock_types.h"
     "function/ui/docking/dock_widget.h"
     "function/ui/docking/dock_widget.cpp"
@@ -546,6 +552,7 @@ target_link_libraries(engine_runtime
         SDL3::SDL3
     PRIVATE
         cgltf
+        yogacore
         assimp
         stb
         vma
@@ -607,6 +614,7 @@ add_library(blunder_engine_c_static STATIC
     "core/reflection/engine_c_abi_physics.cpp"
     "core/reflection/engine_c_abi_debug_draw.cpp"
     "core/reflection/engine_c_abi_camera.cpp"
+    "core/reflection/engine_c_abi_walk.cpp"
 )
 target_include_directories(blunder_engine_c_static
     PUBLIC
@@ -631,6 +639,7 @@ add_library(blunder_engine_c SHARED
     "core/reflection/engine_c_abi_physics.cpp"
     "core/reflection/engine_c_abi_debug_draw.cpp"
     "core/reflection/engine_c_abi_camera.cpp"
+    "core/reflection/engine_c_abi_walk.cpp"
 )
 target_include_directories(blunder_engine_c
     PUBLIC

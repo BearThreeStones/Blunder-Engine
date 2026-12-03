@@ -1993,6 +1993,10 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->animation_tree_get_current_state =
       &blunder_animation_tree_get_current_state;
   out->skeleton_modifier_add = &blunder_skeleton_modifier_add;
+  out->walk_submit = &blunder_walk_submit;
+  out->line3d_set = &blunder_line3d_set;
+  out->line3d_path_length = &blunder_line3d_path_length;
+  out->camera_follow_set_framing = &blunder_camera_follow_set_framing;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2285,6 +2289,11 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(animation_tree_get_current_state,
                           "blunder_animation_tree_get_current_state");
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_add, "blunder_skeleton_modifier_add");
+  BLUNDER_NATIVE_ABI_LOAD(walk_submit, "blunder_walk_submit");
+  BLUNDER_NATIVE_ABI_LOAD(line3d_set, "blunder_line3d_set");
+  BLUNDER_NATIVE_ABI_LOAD(line3d_path_length, "blunder_line3d_path_length");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_framing,
+                          "blunder_camera_follow_set_framing");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

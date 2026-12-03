@@ -1,0 +1,45 @@
+#pragma once
+
+namespace Blunder {
+
+/// One frame of walk, leash, and camera inputs from the game script.
+/// The engine applies this. It does not own the DogWalk numbers.
+struct WalkDrive final {
+  bool active{false};
+  float dog_cap{0.0f};
+  float accel{0.0f};
+  float turn_angle{0.0f};
+  float turn_full{1.0f};
+  float walk_match{1.0f};
+  float run_factor{1.0f};
+  float move_gate{0.2f};
+  float leash_max{0.0f};
+  float sag_gone{0.0f};
+  float spring_power{0.0f};
+  float kid_walk{0.0f};
+  float pull_start{0.0f};
+  float pull_full{0.0f};
+  float kid_pull_cap{0.0f};
+  float slide_cap{0.0f};
+  float pull_back_past{0.0f};
+  float yank_fall{0.0f};
+  float catch_up_distance{0.0f};
+  float catch_up_ramp{0.0f};
+  float camera_close{0.0f};
+  float camera_far{0.0f};
+  float camera_zoom_near{0.0f};
+  float camera_leash_max{0.0f};
+  int pose{0};
+  int ice{0};
+  /// When use_stick is set, the engine integrates this stick instead of the
+  /// live gameplay pad. Tests leave it clear and keep driving the pad.
+  float stick_x{0.0f};
+  float stick_y{0.0f};
+  int use_stick{0};
+};
+
+WalkDrive currentWalkDrive();
+void setWalkDrive(const WalkDrive& drive);
+void clearWalkDrive();
+
+}  // namespace Blunder

@@ -38,6 +38,11 @@ struct DockLayoutMetrics {
   float floating_grip{14.0f};
   float floating_min_width{160.0f};
   float floating_min_height{120.0f};
+  // Yoga floors. Panes and tabs keep these sizes when the window is small.
+  float pane_min_width{120.0f};
+  float pane_min_height{80.0f};
+  float tab_min_width{72.0f};
+  float content_min_height{48.0f};
   float auto_hide_strip_thickness{28.0f};
   float auto_hide_tab_span{72.0f};
   float auto_hide_default_span{280.0f};

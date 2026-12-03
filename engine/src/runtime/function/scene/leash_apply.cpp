@@ -13,10 +13,12 @@
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/terrain_speed.h"
+#include "runtime/function/scene/walk_drive.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cstring>
 
 namespace Blunder {
@@ -129,6 +131,23 @@ bool looksLikeLeashPivotName(const eastl::string& name) {
   return name.find("HLP-leash_point") != eastl::string::npos;
 }
 
+WalkDrive g_walk_drive{};
+
+LeashMove leashMoveFromDrive(const WalkDrive& drive) {
+  LeashMove move{};
+  move.kid_walk = drive.kid_walk;
+  move.pull_start = drive.pull_start;
+  move.pull_full = drive.pull_full;
+  move.pull_cap = drive.kid_pull_cap;
+  move.spring_power = drive.spring_power;
+  move.slide_cap = drive.slide_cap;
+  move.pull_back_past = drive.pull_back_past;
+  move.yank_fall = drive.yank_fall;
+  move.catch_up_distance = drive.catch_up_distance;
+  move.catch_up_ramp = drive.catch_up_ramp;
+  return move;
+}
+
 void applyDogGait(SceneInstance& scene, EntityId dog_id, const ChocomelMoveStep& step) {
   auto present = [&](Object* object) {
     if (object == nullptr || object->getAnimationTree() == nullptr) {
@@ -140,10 +159,10 @@ void applyDogGait(SceneInstance& scene, EntityId dog_id, const ChocomelMoveStep&
     AnimationTree* tree = object->getAnimationTree();
     tree->setBlendSpaceScalar("movement_speed", step.gait);
     const char* state = "Idle";
-    if (step.speed >= kChocomelMoveGate) {
-      if (std::fabs(step.cap - kChocomelSpeedPushing) < 1e-3f) {
+    if (step.speed >= step.move_gate) {
+      if (step.pose == 2) {
         state = "Pushing Pinda";
-      } else if (std::fabs(step.cap - kChocomelSpeedPulling) < 1e-3f) {
+      } else if (step.pose == 1) {
         state = "Pulling";
       } else {
         state = "Moving";
@@ -249,8 +268,16 @@ void ensureLeashPivots(SceneInstance& scene) {
   g_leash_pivot_first_name = leashPivotFirstName(scene);
 }
 
+WalkDrive currentWalkDrive() { return g_walk_drive; }
+
+void setWalkDrive(const WalkDrive& drive) { g_walk_drive = drive; }
+
+void clearWalkDrive() { g_walk_drive = WalkDrive{}; }
+
 void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
-  if (!apply || delta_time <= 0.0f || g_runtime_global_context.isPlayPaused()) {
+  const WalkDrive drive = currentWalkDrive();
+  if (!apply || !drive.active || delta_time <= 0.0f ||
+      g_runtime_global_context.isPlayPaused()) {
     return;
   }
   float dt = delta_time;
@@ -266,37 +293,23 @@ void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
   if (cct == nullptr) {
     return;
   }
-  const Vec3 pos = Vec3(scene.getWorldMatrix(dog_id)[3]);
   const GameplayInputSnapshot snap = gameplayInputState().current();
-  const Vec2 stick(snap.move_x, snap.move_y);
-  const TerrainKind terrain = probeTerrain(scene, pos);
-
-  float leash_len = 0.0f;
-  float leash_max = 6.0f;
-  float locking = 0.5f;
-  scene.forEachLeash([&](EntityId, const LeashComponent& leash) {
-    leash_len = leash.path_length;
-    leash_max = leash.max_length;
-    locking = leash.locking_threshold;
-  });
-
-  float kid_speed = 0.0f;
-  float kid_distance = 1.0e9f;
-  Vec2 to_kid(0.0f);
-  EntityId kid_id = k_invalid_entity_id;
-  if (findActiveGroupMember(scene, "Pinda", kid_id)) {
-    const Vec3 kid = Vec3(scene.getWorldMatrix(kid_id)[3]);
-    to_kid = Vec2(kid.x - pos.x, kid.y - pos.y);
-    kid_distance = glm::length(to_kid);
-    if (const CharacterControllerComponent* kid_cct = scene.getCharacterController(kid_id)) {
-      kid_speed = glm::length(Vec2(kid_cct->velocity.x, kid_cct->velocity.y));
-    }
+  Vec2 stick(snap.move_x, snap.move_y);
+  if (drive.use_stick != 0) {
+    stick = Vec2(drive.stick_x, drive.stick_y);
   }
-
-  const float cap = chocomelSpeedCap(leash_len, leash_max, locking, kid_distance, stick,
-                                     to_kid, kid_speed);
-  const ChocomelMoveStep step =
-      stepChocomelMove(cct->move_plan, cct->move_heading, stick, cap, dt, terrain);
+  ChocomelMoveRates rates{};
+  rates.accel = drive.accel;
+  rates.turn_angle = drive.turn_angle;
+  rates.turn_full = drive.turn_full;
+  rates.walk_match = drive.walk_match;
+  rates.run_factor = drive.run_factor;
+  rates.move_gate = drive.move_gate > 0.0f ? drive.move_gate : 0.2f;
+  rates.plain = drive.pose == 0;
+  rates.ice = drive.ice != 0;
+  rates.pose = drive.pose;
+  const ChocomelMoveStep step = stepChocomelMove(
+      cct->move_plan, cct->move_heading, stick, drive.dog_cap, dt, rates);
   cct->move_plan = step.plan;
   cct->move_heading = step.heading;
   float vz = cct->velocity.z;
@@ -316,7 +329,7 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
   ensureLeashPivots(scene);
-  scene.forEachLeash([&](EntityId, LeashComponent& leash) {
+  scene.forEachLeash([&](EntityId rope_id, LeashComponent& leash) {
     if (!leash.enabled) {
       return;
     }
@@ -330,11 +343,43 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
         resolveLeashEnd(scene, leash.dog_entity, leash.dog_group, dog_id, dog);
     const bool has_handler = resolveLeashEnd(
         scene, leash.handler_entity, leash.handler_group, handler_id, handler);
-    if (!has_dog || !has_handler) {
+    bool line_ends = false;
+    auto takeLineEnds = [&](int slot) {
+      const Line3DComponent* line = scene.getLine3D(rope_id, slot);
+      if (line == nullptr || line->points.size() < 2) {
+        return;
+      }
+      handler = line->points.front();
+      dog = line->points.back();
+      line_ends = true;
+    };
+    takeLineEnds(1);
+    if (!line_ends) {
+      takeLineEnds(0);
+    }
+    if (!line_ends && leash.ends_set) {
+      handler = leash.end_a;
+      dog = leash.end_b;
+    } else if (!line_ends && (!has_dog || !has_handler)) {
       return;
     }
-    leash.dog_entity = dog_id;
-    leash.handler_entity = handler_id;
+    if (has_dog) {
+      leash.dog_entity = dog_id;
+    }
+    if (has_handler) {
+      leash.handler_entity = handler_id;
+    }
+
+    const WalkDrive drive = currentWalkDrive();
+    if (drive.active) {
+      if (drive.leash_max > 0.0f) {
+        leash.max_length = drive.leash_max;
+      }
+      if (drive.sag_gone > 0.0f) {
+        leash.sag_gone = drive.sag_gone;
+      }
+      sanitizeLeashComponent(leash);
+    }
 
     eastl::vector<LeashPivotSample> pivots;
     collectLeashPivots(scene, leash.pivot_group, pivots);
@@ -342,14 +387,19 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
         leash.prev_initialized ? dog - leash.prev_dog : Vec3(0.0f);
     stepLeashWrap(leash, handler, dog, pivots);
     buildLeashVisual(leash);
+    if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
+      visual->points = leash.visual_points;
+    }
+    if (Line3DComponent* simulation = scene.getLine3D(rope_id, 1)) {
+      simulation->points = leash.points;
+    }
 
-    if (!apply_forces) {
+    if (!apply_forces || !drive.active || !has_dog || !has_handler) {
       return;
     }
 
-    const TerrainKind terrain = probeTerrain(scene, handler);
-    const LeashForces forces =
-        stepLeashForces(leash, handler, dog, dog_motion, delta_time, terrain);
+    const LeashForces forces = stepLeashForces(
+        leash, handler, dog, dog_motion, delta_time, leashMoveFromDrive(drive));
     applyLeashDelta(scene, handler_id, forces.handler_delta);
     applyLeashDelta(scene, dog_id, forces.dog_delta);
     if (glm::length(forces.handler_delta) > 1e-6f ||
@@ -359,7 +409,26 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
       dog = Vec3(scene.getWorldMatrix(dog_id)[3]);
       stepLeashWrap(leash, handler, dog, pivots);
       buildLeashVisual(leash);
+      if (Line3DComponent* visual = scene.getLine3D(rope_id, 0)) {
+        visual->points = leash.visual_points;
+      }
+      if (Line3DComponent* simulation = scene.getLine3D(rope_id, 1)) {
+        simulation->points = leash.points;
+      }
     }
+  });
+}
+
+void drawLine3Ds(SceneInstance& scene) {
+  scene.forEachLine3D([&](EntityId, int, Line3DComponent& line) {
+    if (!line.visible || line.points.size() < 2) {
+      return;
+    }
+    const float width_px = std::max(line.width * 100.0f, 1.0f);
+    for (size_t i = 0; i + 1 < line.points.size(); ++i) {
+      DebugDraw::line(line.points[i], line.points[i + 1], line.color, 0.0f, width_px);
+    }
+    DebugDraw::markGameplayOverlay();
   });
 }
 
@@ -367,7 +436,7 @@ void drawLeashRibbons(SceneInstance& scene) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
   scene.forEachLeash([&](EntityId id, LeashComponent& leash) {
-    if (!leash.enabled) {
+    if (!leash.enabled || scene.getLine3D(id, 0) != nullptr) {
       return;
     }
     if (leash.visual_points.size() >= 2) {
@@ -384,6 +453,7 @@ void drawLeashRibbons(SceneInstance& scene) {
     saved.visual_points.push_back(Vec3(world * Vec4(collar, 1.0f)));
     submitLeashRibbon(saved);
   });
+  drawLine3Ds(scene);
 }
 
 }  // namespace Blunder

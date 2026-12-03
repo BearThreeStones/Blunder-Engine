@@ -13,6 +13,7 @@
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/environment_component.h"
@@ -380,6 +381,24 @@ class SceneInstance final : public IEntityStore {
   SnowmanComponent* getSnowman(EntityId id);
   void setGate(EntityId id, GateComponent gate);
   GateComponent* getGate(EntityId id);
+
+  /// Slot is an index on this entity. Path3D and PathFollow are separate.
+  void setLine3D(EntityId id, int slot, Line3DComponent line);
+  Line3DComponent* getLine3D(EntityId id, int slot);
+  template <typename Fn>
+  void forEachLine3D(const Fn& fn) {
+    for (auto& entry : m_lines) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
+        if (!entry.second[slot].used) {
+          continue;
+        }
+        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+      }
+    }
+  }
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -460,6 +479,11 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, CameraShotComponent> m_camera_shots;
   eastl::unordered_map<EntityId, SnowmanComponent> m_snowmen;
   eastl::unordered_map<EntityId, GateComponent> m_gates;
+  struct Line3DSlot final {
+    bool used{false};
+    Line3DComponent line{};
+  };
+  eastl::unordered_map<EntityId, eastl::vector<Line3DSlot>> m_lines;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;

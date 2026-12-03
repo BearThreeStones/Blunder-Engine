@@ -324,6 +324,14 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.animation_tree_get_current_state != nullptr);
   expect_true((std::string(label) + ": skeleton_modifier_add").c_str(),
               abi.skeleton_modifier_add != nullptr);
+  expect_true((std::string(label) + ": walk_submit").c_str(),
+              abi.walk_submit != nullptr);
+  expect_true((std::string(label) + ": line3d_set").c_str(),
+              abi.line3d_set != nullptr);
+  expect_true((std::string(label) + ": line3d_path_length").c_str(),
+              abi.line3d_path_length != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_framing").c_str(),
+              abi.camera_follow_set_framing != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {

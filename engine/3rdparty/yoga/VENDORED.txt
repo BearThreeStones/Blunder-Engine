@@ -1,0 +1,7 @@
+Facebook Yoga 3.2.2
+Upstream: https://github.com/facebook/yoga
+Tag: v3.2.2
+Commit: 8e31207cf5d5e6bd9ec06b55a5a5b2d492dde2d9
+License: MIT (see LICENSE). Current Yoga is MIT, not BSD.
+Contents: C++ sources under yoga/. Built as the static library yogacore.
+No prebuilt binary is checked in.
