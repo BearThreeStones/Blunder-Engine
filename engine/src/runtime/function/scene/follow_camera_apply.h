@@ -8,4 +8,9 @@ class SceneInstance;
 /// Call once per Play frame after Behaviour TRS. Does not lock EditorCamera.
 void tickFollowCameras(SceneInstance& scene, float delta_time);
 
+/// Queue leash + magnet DebugDraw for enabled CameraFollow Uniques.
+/// Does not write camera pose, DOF, or EditorCamera. Editor always draws;
+/// Play draws only when the caller already enabled debug draw.
+void debugDrawFollowCameras(SceneInstance& scene);
+
 }  // namespace Blunder

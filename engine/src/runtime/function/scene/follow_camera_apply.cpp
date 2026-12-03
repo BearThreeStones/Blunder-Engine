@@ -1,6 +1,7 @@
 #include "runtime/function/scene/follow_camera_apply.h"
 
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/follow_camera_debug.h"
 #include "runtime/function/scene/follow_camera_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 
@@ -67,6 +68,29 @@ void tickFollowCameras(SceneInstance& scene, float delta_time) {
         camera->dof_amount = follow.dof_amount;
       }
     }
+  });
+}
+
+void debugDrawFollowCameras(SceneInstance& scene) {
+  scene.ensureWorldMatrices();
+  scene.forEachCameraFollow([&](EntityId id, CameraFollowComponent& follow) {
+    if (!follow.enabled) {
+      return;
+    }
+
+    Vec3 primary{0.0f};
+    Vec3 secondary{0.0f};
+    const bool has_primary =
+        resolveFollowTarget(scene, follow.primary_entity, follow.primary_group, primary);
+    const bool has_secondary = resolveFollowTarget(
+        scene, follow.secondary_entity, follow.secondary_group, secondary);
+    const Vec3 camera = Vec3(scene.getWorldMatrix(id)[3]);
+    const float leash =
+        has_primary ? followCameraDebugLeashRadius(follow, primary, has_secondary,
+                                                   secondary)
+                    : 0.0f;
+    submitFollowCameraDebugDraw(has_primary ? primary : camera, camera, leash,
+                                has_primary, follow.magnet);
   });
 }
 

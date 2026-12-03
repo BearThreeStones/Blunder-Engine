@@ -21,6 +21,8 @@
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/function/render/overlay/debug_draw.h"
+#include "runtime/function/render/overlay/editor_overlay_policy.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/editor/placement_preview_controller.h"
 #include "runtime/function/script/dotnet_host.h"
@@ -823,6 +825,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         PlacementPreviewController* preview =
             g_runtime_global_context.m_placement_preview.get();
         const bool preview_visible = preview != nullptr && preview->isVisible();
+        if (instance != nullptr &&
+            debugDrawVisible(g_runtime_global_context.hostMode(),
+                             DebugDraw::inGameEnabled())) {
+          debugDrawFollowCameras(*instance);
+        }
         if (instance != nullptr || preview_visible) {
           syncSceneToRender(g_runtime_global_context.m_render_system.get(),
                             instance);

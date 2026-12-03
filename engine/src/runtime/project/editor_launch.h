@@ -66,6 +66,15 @@ struct MachineCliArgs {
   float sphere_radius{0.5f};
   float capsule_radius{0.5f};
   float capsule_half_height{0.5f};
+  eastl::string primary_group;
+  float leash_length{0.0f};
+  bool has_leash_length{false};
+  bool magnet_enabled{false};
+  bool has_magnet{false};
+  float magnet_x{0.0f};
+  float magnet_y{0.0f};
+  float magnet_z{0.0f};
+  float magnet_radius{3.0f};
 };
 
 struct EditorSessionLaunch {
