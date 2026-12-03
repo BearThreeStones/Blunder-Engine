@@ -15,7 +15,10 @@
 #include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
+#include "runtime/function/scene/environment_component.h"
 #include "runtime/function/scene/fog_component.h"
+#include "runtime/function/scene/gpu_particle_component.h"
+#include "runtime/function/scene/light_area_component.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/play_camera_resolve.h"
@@ -155,6 +158,7 @@ class SceneInstance final : public IEntityStore {
 
   void setLight(EntityId id, LightComponent light);
   const LightComponent* getLight(EntityId id) const;
+  LightComponent* getLight(EntityId id);
   void clearLight(EntityId id);
   template <typename Fn>
   void forEachLight(const Fn& fn) const {
@@ -242,6 +246,81 @@ class SceneInstance final : public IEntityStore {
       fn(entry.first, entry.second);
     }
   }
+
+  void setEnvironment(EntityId id, EnvironmentComponent environment);
+  const EnvironmentComponent* getEnvironment(EntityId id) const;
+  void clearEnvironment(EntityId id);
+  template <typename Fn>
+  void forEachEnvironment(const Fn& fn) const {
+    for (const auto& entry : m_environments) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setLightArea(EntityId id, LightAreaComponent area);
+  LightAreaComponent* getLightArea(EntityId id);
+  const LightAreaComponent* getLightArea(EntityId id) const;
+  template <typename Fn>
+  void forEachLightArea(const Fn& fn) {
+    for (auto& entry : m_light_areas) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+  template <typename Fn>
+  void forEachLightArea(const Fn& fn) const {
+    for (const auto& entry : m_light_areas) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setGpuParticle(EntityId id, GpuParticleComponent particles);
+  GpuParticleComponent* getGpuParticle(EntityId id);
+  const GpuParticleComponent* getGpuParticle(EntityId id) const;
+  template <typename Fn>
+  void forEachGpuParticle(const Fn& fn) {
+    for (auto& entry : m_gpu_particles) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setGpuParticleCollisionBox(EntityId id,
+                                  GpuParticleCollisionBoxComponent box);
+  const GpuParticleCollisionBoxComponent* getGpuParticleCollisionBox(
+      EntityId id) const;
+  template <typename Fn>
+  void forEachGpuParticleCollisionBox(const Fn& fn) const {
+    for (const auto& entry : m_particle_collision_boxes) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setMultiMesh(EntityId id, MultiMeshComponent mesh);
+  MultiMeshComponent* getMultiMesh(EntityId id);
+  const MultiMeshComponent* getMultiMesh(EntityId id) const;
+  template <typename Fn>
+  void forEachMultiMesh(const Fn& fn) {
+    for (auto& entry : m_multimeshes) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -308,6 +387,12 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, CharacterControllerComponent> m_character_controllers;
   eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
   eastl::unordered_map<EntityId, LeashComponent> m_leashes;
+  eastl::unordered_map<EntityId, EnvironmentComponent> m_environments;
+  eastl::unordered_map<EntityId, LightAreaComponent> m_light_areas;
+  eastl::unordered_map<EntityId, GpuParticleComponent> m_gpu_particles;
+  eastl::unordered_map<EntityId, GpuParticleCollisionBoxComponent>
+      m_particle_collision_boxes;
+  eastl::unordered_map<EntityId, MultiMeshComponent> m_multimeshes;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;

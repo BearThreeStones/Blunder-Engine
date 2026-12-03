@@ -10,6 +10,8 @@ namespace Blunder;
 public static class Persist
 {
     public const float AutoSaveInterval = 5f;
+
+    public static float SecondsUntilAutoSave => s_timer;
     public const string DefaultKey = "0";
 
     public static string SaveDirectory { get; set; } =

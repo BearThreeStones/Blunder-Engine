@@ -19,6 +19,7 @@
 #include "runtime/core/reflection/lifecycle.h"
 #include "runtime/core/reflection/message_dispatch.h"
 #include "runtime/core/reflection/variant.h"
+#include "runtime/function/scene/playtest_status.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include "EASTL/hash_map.h"
@@ -1485,6 +1486,12 @@ int blunder_cine_is_gameplay_input_suppressed(int* out_value) {
 int blunder_log(int severity, const char* text, const char* stack) {
   if (text == nullptr) {
     return BLUNDER_ENGINE_ERROR;
+  }
+  // Playtest title note. Kept out of the console ring so it does not bury
+  // gameplay logs.
+  if (std::strncmp(text, "PT ", 3) == 0) {
+    setPlaytestNote(text + 3);
+    return BLUNDER_ENGINE_OK;
   }
   ConsoleSeverity console_sev = ConsoleSeverity::Log;
   switch (severity) {

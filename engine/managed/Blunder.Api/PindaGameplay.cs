@@ -68,6 +68,10 @@ public sealed class PindaGameplay
     public const string ClipOpenGate = "CINE-pinda-celebrate_gate";
     public const string ClipOpening = "CINE-pinda-intro";
 
+    public static string LatestState { get; private set; } = "CatchingUp";
+    public static int LatestLoco { get; private set; }
+    public static string LatestMessage { get; private set; } = "none";
+
     public PindaCharacterState CharacterState { get; private set; } =
         PindaCharacterState.CatchingUp;
 
@@ -102,6 +106,7 @@ public sealed class PindaGameplay
         bool started = tree.Start(CatchingUp);
         CharacterState = PindaCharacterState.CatchingUp;
         AnimationState = CatchingUp;
+        Publish();
         return started || catchUp;
     }
 
@@ -152,6 +157,7 @@ public sealed class PindaGameplay
             tree.SetBlendSpace2DParam(StuckSpace, 0f, 0f);
         }
 
+        Publish();
         return true;
     }
 
@@ -166,6 +172,7 @@ public sealed class PindaGameplay
         CharacterState = PindaCharacterState.Interaction;
         Interaction = interaction;
         AnimationState = anim;
+        Publish();
         return true;
     }
 
@@ -177,11 +184,13 @@ public sealed class PindaGameplay
 
     public void OnDogLocomotion(AnimationTree tree, bool walking)
     {
+        LatestMessage = walking ? "PindaWalk" : "PindaIdle";
         if (CharacterState is PindaCharacterState.Cinematic
             or PindaCharacterState.Gate
             or PindaCharacterState.Interaction
             or PindaCharacterState.Stuck)
         {
+            Publish();
             return;
         }
 
@@ -191,6 +200,15 @@ public sealed class PindaGameplay
         }
 
         tree.SetBlendSpaceScalar("Locomotion", walking ? 1f : 0f);
+        LatestLoco = walking ? 1 : 0;
+        Publish();
+    }
+
+    void Publish()
+    {
+        LatestState = CharacterState == PindaCharacterState.Interaction
+            ? "Interaction/" + Interaction
+            : CharacterState.ToString();
     }
 
     static string AnimFor(PindaCharacterState state, PindaInteraction interaction) =>

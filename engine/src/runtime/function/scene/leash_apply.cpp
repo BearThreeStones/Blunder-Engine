@@ -84,21 +84,6 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
   scene.setTransform(id, local, rotation, scale);
 }
 
-TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position) {
-  PhysicsManager* physics = g_runtime_global_context.m_physics_manager.get();
-  if (physics == nullptr) {
-    return TerrainKind::None;
-  }
-  PhysicsSceneHit hit{};
-  const Vec3 origin = position + Vec3(0.0f, 0.0f, kTerrainRayLift);
-  if (!physics->raycast(scene, origin, Vec3(0.0f, 0.0f, -1.0f), kTerrainRayLength,
-                        0xFFFFFFFFu, true, hit) ||
-      !hit.hit || !hit.is_area) {
-    return TerrainKind::None;
-  }
-  return terrainKindFromGroups(hit.groups);
-}
-
 void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
   if (glm::length(delta) <= 1e-6f) {
     return;
@@ -115,6 +100,21 @@ void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
 }
 
 }  // namespace
+
+TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position) {
+  PhysicsManager* physics = g_runtime_global_context.m_physics_manager.get();
+  if (physics == nullptr) {
+    return TerrainKind::None;
+  }
+  PhysicsSceneHit hit{};
+  const Vec3 origin = position + Vec3(0.0f, 0.0f, kTerrainRayLift);
+  if (!physics->raycast(scene, origin, Vec3(0.0f, 0.0f, -1.0f), kTerrainRayLength,
+                        0xFFFFFFFFu, true, hit) ||
+      !hit.hit || !hit.is_area) {
+    return TerrainKind::None;
+  }
+  return terrainKindFromGroups(hit.groups);
+}
 
 void ensureSceneLeash(SceneInstance& scene) {
   bool any = false;

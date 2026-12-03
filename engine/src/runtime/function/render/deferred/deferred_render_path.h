@@ -85,6 +85,15 @@ struct DeferredLightingUniformData {
   glm::vec4 clustered_params{0.0f};
   GpuSceneLight lights[k_max_deferred_light_list];
   ShadowSamplingUniform shadow_sampling{};
+  glm::mat4 view_projection{1.0f};
+  glm::vec4 paper_chocomel{0.0f};
+  glm::vec4 paper_pinda{0.0f};
+  glm::vec4 sky_top_energy{0.0f};
+  glm::vec4 sky_horizon_curve{0.0f};
+  glm::vec4 look_flags{0.0f};
+  glm::vec4 ssr_params{0.0f};
+  glm::vec4 glow_lut{0.0f};
+  glm::vec4 sky_sun{0.0f};
 };
 
 /// Compute UBO shared with engine/shaders/vrs_sobel.slang (std140).
