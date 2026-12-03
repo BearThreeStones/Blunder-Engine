@@ -1,19 +1,5 @@
-#include "runtime/core/log/log_system.h"
-#include "runtime/core/object/object_db.h"
-#include "runtime/core/reflection/class_db.h"
-#include "runtime/function/global/global_context.h"
-#include "runtime/function/physics/physics_manager.h"
-#include "runtime/function/physics/physics_types.h"
-#include "runtime/function/scene/collider_component.h"
-#include "runtime/function/scene/leash_component.h"
-#include "runtime/function/scene/leash_rig.h"
-#include "runtime/function/scene/scene_instance.h"
-#include "runtime/function/scene/scene_system.h"
-#include "runtime/function/scene/terrain_speed.h"
+#include "runtime/function/scene/terrain_query.h"
 
-#include <glm/gtc/quaternion.hpp>
-
-#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -27,176 +13,33 @@ void expect_true(const char* label, bool ok) {
   }
 }
 
-void expect_near(const char* label, float actual, float expected, float eps = 1e-3f) {
-  if (std::fabs(actual - expected) > eps) {
-    std::fprintf(stderr, "FAIL %s (got %f want %f)\n", label, actual, expected);
-    ++g_failures;
-  }
-}
-
 }  // namespace
 
 int main() {
   using namespace Blunder;
 
-  {
-    eastl::vector<eastl::string> none;
-    expect_true("empty groups are ground",
-                terrainKindFromGroups(none) == TerrainKind::None);
-    eastl::vector<eastl::string> snow;
-    snow.push_back("Chocomel");
-    snow.push_back("TerrainSnow");
-    expect_true("snow group", terrainKindFromGroups(snow) == TerrainKind::Snow);
-    eastl::vector<eastl::string> ice;
-    ice.push_back("TerrainIce");
-    expect_true("ice group", terrainKindFromGroups(ice) == TerrainKind::Ice);
-    eastl::vector<eastl::string> both;
-    both.push_back("TerrainSnow");
-    both.push_back("TerrainIce");
-    expect_true("ice before snow", terrainKindFromGroups(both) == TerrainKind::Ice);
-    expect_true("name ice",
-                terrainKindFromGroupName("TerrainIce") == TerrainKind::Ice);
-    expect_true("name snow",
-                terrainKindFromGroupName("TerrainSnow") == TerrainKind::Snow);
-  }
+  eastl::vector<eastl::string> none;
+  expect_true("empty groups are ground",
+              terrainKindFromGroups(none) == TerrainKind::None);
+  eastl::vector<eastl::string> snow;
+  snow.push_back("Prop");
+  snow.push_back("TerrainSnow");
+  expect_true("snow group", terrainKindFromGroups(snow) == TerrainKind::Snow);
+  eastl::vector<eastl::string> ice;
+  ice.push_back("TerrainIce");
+  expect_true("ice group", terrainKindFromGroups(ice) == TerrainKind::Ice);
+  eastl::vector<eastl::string> both;
+  both.push_back("TerrainSnow");
+  both.push_back("TerrainIce");
+  expect_true("ice before snow", terrainKindFromGroups(both) == TerrainKind::Ice);
+  expect_true("name ice", terrainKindFromGroupName("TerrainIce") == TerrainKind::Ice);
+  expect_true("name snow", terrainKindFromGroupName("TerrainSnow") == TerrainKind::Snow);
+  expect_true("name other", terrainKindFromGroupName("Prop") == TerrainKind::None);
 
-  {
-    expect_near("pinda ground walk", pindaWalkSpeed(TerrainKind::None), 3.0f);
-    expect_near("pinda snow walk", pindaWalkSpeed(TerrainKind::Snow), 2.0f);
-    expect_near("pinda ice walk", pindaWalkSpeed(TerrainKind::Ice), 0.0f);
-    expect_near("pinda ground pull", pindaPullCap(TerrainKind::None), 4.0f);
-    expect_near("pinda snow pull", pindaPullCap(TerrainKind::Snow), 1.5f);
-    expect_near("pinda ice pull", pindaPullCap(TerrainKind::Ice), 10.0f);
-  }
-
-  {
-    const Vec2 still(0.0f, 0.0f);
-    const Vec2 target(kChocomelSpeed, 0.0f);
-    const float dt = 1.0f / 60.0f;
-    const Vec2 ground = integrateChocomelHorizontal(still, target, TerrainKind::None, dt);
-    const Vec2 snow = integrateChocomelHorizontal(still, target, TerrainKind::Snow, dt);
-    const Vec2 ice = integrateChocomelHorizontal(still, target, TerrainKind::Ice, dt);
-    expect_near("ground accel 4.8", ground.x, kChocomelSpeed * kChocomelAccel * dt);
-    expect_near("snow same as ground", snow.x, ground.x);
-    expect_near("ice accel 1.0", ice.x, kChocomelSpeed * kChocomelAccelIce * dt);
-    expect_true("ice slower than ground", ice.x < ground.x - 0.05f);
-  }
-
-  {
-    expect_near("straight turn scale", chocomelTurnScale(0.0f), 1.0f);
-    expect_near("full turn scale", chocomelTurnScale(1.2f), 0.75f);
-    expect_near("past full turn stays 0.75", chocomelTurnScale(3.0f), 0.75f);
-    const ChocomelMoveStep straight = stepChocomelMove(
-        Vec2(kChocomelSpeed, 0.0f), Vec2(1.0f, 0.0f), Vec2(1.0f, 0.0f), kChocomelSpeed,
-        1.0f / 60.0f, TerrainKind::None);
-    expect_near("straight holds 5.5", straight.speed, kChocomelSpeed, 0.02f);
-    const ChocomelMoveStep turned = stepChocomelMove(
-        Vec2(kChocomelSpeed, 0.0f), Vec2(1.0f, 0.0f), Vec2(-1.0f, 0.0f), kChocomelSpeed,
-        1.0f / 60.0f, TerrainKind::None);
-    expect_near("full turn shows 4.125", turned.speed, kChocomelSpeed * 0.75f, 0.05f);
-    expect_near("walk clip at 0.85 is scale 1",
-                chocomelWalkTimeScale(kChocomelWalkMatch, 0.0f, true), 1.0f);
-    expect_near("run gait at 3.85", chocomelGaitBlend(3.85f, kChocomelSpeed), 1.0f);
-    expect_near("just under 3.85 is trot", chocomelGaitBlend(3.84f, kChocomelSpeed), 0.5f);
-    expect_near("pull cap", chocomelSpeedCap(5.8f, 6.0f, 0.5f, 4.0f, Vec2(1.0f, 0.0f),
-                                            Vec2(-1.0f, 0.0f), 0.0f),
-                kChocomelSpeedPulling);
-    expect_near("push cap", chocomelSpeedCap(1.0f, 6.0f, 0.5f, 0.4f, Vec2(1.0f, 0.0f),
-                                            Vec2(0.4f, 0.0f), 0.0f),
-                kChocomelSpeedPushing);
-  }
-
-  {
-    LeashComponent leash{};
-    leash.max_length = 6.0f;
-    leash.stamina = kLeashStaminaMax;
-    const Vec3 handler(0.0f, 0.0f, 0.0f);
-    const Vec3 dog(5.0f, 0.0f, 0.0f);
-    eastl::vector<LeashPivotSample> none;
-    stepLeashWrap(leash, handler, dog, none);
-    const LeashForces ground =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, TerrainKind::None);
-    const LeashForces snow =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, TerrainKind::Snow);
-    const LeashForces ice =
-        stepLeashForces(leash, handler, dog, Vec3(0.0f), 0.25f, TerrainKind::Ice);
-    expect_true("ground kid walks", ground.handler_delta.x > 0.2f);
-    expect_true("snow kid slower", snow.handler_delta.x > 0.1f &&
-                                       snow.handler_delta.x < ground.handler_delta.x);
-    expect_true("ice kid does not self-walk",
-                std::fabs(ice.handler_delta.x) < 1e-4f);
-  }
-
-  if (!g_runtime_global_context.m_logger_system) {
-    g_runtime_global_context.m_logger_system = eastl::make_shared<LogSystem>();
-  }
-  ObjectDB::clear();
-  ClassDB::initialize();
-  auto scenes = eastl::make_shared<SceneSystem>();
-  g_runtime_global_context.m_scene_system = scenes;
-  g_runtime_global_context.m_physics_manager = eastl::make_shared<PhysicsManager>();
-  SceneInstance scene;
-  scenes->setActiveInstance(&scene);
-
-  const EntityId ice_id =
-      scene.createEntity("PondIce", Vec3(0.0f, 0.0f, 0.8f), glm::identity<Quat>(),
-                         Vec3(1.0f));
-  ColliderComponent ice{};
-  ice.shape = ColliderShapeKind::Box;
-  ice.body_kind = ColliderBodyKind::Area;
-  ice.box_half_extents = Vec3(2.0f, 2.0f, 0.5f);
-  scene.setCollider(ice_id, ice);
-  scene.addGroup(ice_id, "TerrainIce");
-
-  const EntityId snow_id =
-      scene.createEntity("ClearingSnow", Vec3(8.0f, 0.0f, 0.8f), glm::identity<Quat>(),
-                         Vec3(1.0f));
-  ColliderComponent snow{};
-  snow.shape = ColliderShapeKind::Box;
-  snow.body_kind = ColliderBodyKind::Area;
-  snow.box_half_extents = Vec3(2.0f, 2.0f, 0.5f);
-  scene.setCollider(snow_id, snow);
-  scene.addGroup(snow_id, "TerrainSnow");
-
-  PhysicsManager* physics = g_runtime_global_context.m_physics_manager.get();
-  expect_true("physics", physics != nullptr);
-  PhysicsSceneHit ice_hit{};
-  const bool ice_ray = physics->raycast(
-      scene, Vec3(0.0f, 0.0f, 0.8f + kTerrainRayLift), Vec3(0.0f, 0.0f, -1.0f),
-      kTerrainRayLength, 0xFFFFFFFFu, true, ice_hit);
-  expect_true("ice ray hits area", ice_ray && ice_hit.hit && ice_hit.is_area);
-  expect_true("ice ray groups",
-              terrainKindFromGroups(ice_hit.groups) == TerrainKind::Ice);
-
-  PhysicsSceneHit snow_hit{};
-  const bool snow_ray = physics->raycast(
-      scene, Vec3(8.0f, 0.0f, 0.8f + kTerrainRayLift), Vec3(0.0f, 0.0f, -1.0f),
-      kTerrainRayLength, 0xFFFFFFFFu, true, snow_hit);
-  expect_true("snow ray hits area", snow_ray && snow_hit.hit && snow_hit.is_area);
-  expect_true("snow ray groups",
-              terrainKindFromGroups(snow_hit.groups) == TerrainKind::Snow);
-
-  PhysicsSceneHit ice_cast{};
-  const bool ice_shape = physics->shapecast(
-      scene, PhysicsSweepShape::Sphere, Vec3(0.0f, 0.0f, 0.8f + kTerrainRayLift),
-      glm::identity<Quat>(), Vec3(0.0f), 0.15f, 0.0f, 0.0f, Vec3(0.0f, 0.0f, -1.0f),
-      kTerrainRayLength, 0xFFFFFFFFu, true, ice_cast);
-  expect_true("ice shapecast hits area", ice_shape && ice_cast.hit && ice_cast.is_area);
-  expect_true("ice shapecast groups",
-              terrainKindFromGroups(ice_cast.groups) == TerrainKind::Ice);
-
-  scenes->setActiveInstance(nullptr);
-  g_runtime_global_context.m_physics_manager.reset();
-  g_runtime_global_context.m_scene_system.reset();
-  ClassDB::shutdown();
-  ObjectDB::clear();
-  g_runtime_global_context.m_logger_system.reset();
-
-  const int exit_code = g_failures != 0 ? 1 : 0;
   if (g_failures != 0) {
     std::fprintf(stderr, "%d terrain_speed_test failure(s)\n", g_failures);
-  } else {
-    std::printf("terrain_speed_test: all passed\n");
+    return 1;
   }
-  return exit_code;
+  std::printf("terrain_speed_test: all passed\n");
+  return 0;
 }

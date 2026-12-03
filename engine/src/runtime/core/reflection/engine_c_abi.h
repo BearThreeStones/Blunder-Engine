@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 18
+#define BLUNDER_ENGINE_C_ABI_VERSION 19
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;
@@ -420,23 +420,25 @@ BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_set_spring_bone_end_length(
 BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_get_spring_bone_end_length(
     BlunderObjectId id, int index, float* out_length);
 
-BLUNDER_ENGINE_C_API int blunder_object_has_camera_follow(BlunderObjectId id,
-                                                          int* out_value);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_enabled(BlunderObjectId id,
-                                                           int enabled);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_targets(
-    BlunderObjectId id, BlunderObjectId primary, BlunderObjectId secondary);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_leash_length(BlunderObjectId id,
-                                                                float length);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_hybrid_blend(BlunderObjectId id,
-                                                                float blend);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_mode(BlunderObjectId id,
-                                                        int mode);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_pan(BlunderObjectId id, float x,
-                                                       float y);
-BLUNDER_ENGINE_C_API int blunder_camera_follow_set_magnet(
-    BlunderObjectId id, int enabled, float cx, float cy, float cz, float radius,
-    float ix, float iy, float iz, float position_override, float zoom_override);
+BLUNDER_ENGINE_C_API int blunder_object_set_world_position(BlunderObjectId id, float x,
+                                                           float y, float z);
+BLUNDER_ENGINE_C_API int blunder_camera_set_view(BlunderObjectId id, float fov_degrees,
+                                                 float near_clip, float far_clip,
+                                                 int dof_enabled, float dof_near,
+                                                 float dof_transition, float dof_amount);
+BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int visible, float width,
+                                            float r, float g, float b, float a,
+                                            int point_count, const float* xyz);
+BLUNDER_ENGINE_C_API int blunder_scene_create_object(
+    const char* name, float x, float y, float z, float qx, float qy, float qz, float qw,
+    float sx, float sy, float sz, BlunderObjectId* out_id);
+BLUNDER_ENGINE_C_API int blunder_label3d_show(BlunderObjectId id, const char* text,
+                                              float height, float duration);
+BLUNDER_ENGINE_C_API int blunder_character_controller_move_displacement(
+    BlunderObjectId id, float x, float y, float z);
+BLUNDER_ENGINE_C_API int blunder_game_shell_get_state(int* out_screen, int* out_ending,
+                                                      float* out_blend);
+BLUNDER_ENGINE_C_API int blunder_game_shell_command(int op, float dt);
 
 BLUNDER_ENGINE_C_API int blunder_animation_tree_set_time_seek_request(
     BlunderObjectId id, float seconds);
@@ -485,7 +487,7 @@ BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
                                          BlunderObjectId id, const void** args,
                                          void* ret);
 
-// Function-pointer table mirroring Blunder.Api NativeAbi.cs C-ABI v18 entry points.
+// Function-pointer table mirroring Blunder.Api NativeAbi.cs C-ABI v19 entry points.
 // Hosts register this into ScriptHost so managed code shares one ObjectDB image.
 typedef struct BlunderNativeAbi {
   int (*engine_abi_version)(void);
@@ -724,18 +726,21 @@ typedef struct BlunderNativeAbi {
   int (*skeleton_modifier_get_spring_bone_end_length)(BlunderObjectId id,
                                                       int index,
                                                       float* out_length);
-  int (*object_has_camera_follow)(BlunderObjectId id, int* out_value);
-  int (*camera_follow_set_enabled)(BlunderObjectId id, int enabled);
-  int (*camera_follow_set_targets)(BlunderObjectId id, BlunderObjectId primary,
-                                   BlunderObjectId secondary);
-  int (*camera_follow_set_leash_length)(BlunderObjectId id, float length);
-  int (*camera_follow_set_hybrid_blend)(BlunderObjectId id, float blend);
-  int (*camera_follow_set_mode)(BlunderObjectId id, int mode);
-  int (*camera_follow_set_pan)(BlunderObjectId id, float x, float y);
-  int (*camera_follow_set_magnet)(BlunderObjectId id, int enabled, float cx,
-                                  float cy, float cz, float radius, float ix,
-                                  float iy, float iz, float position_override,
-                                  float zoom_override);
+  int (*object_set_world_position)(BlunderObjectId id, float x, float y, float z);
+  int (*camera_set_view)(BlunderObjectId id, float fov_degrees, float near_clip,
+                         float far_clip, int dof_enabled, float dof_near,
+                         float dof_transition, float dof_amount);
+  int (*line3d_set)(BlunderObjectId id, int visible, float width, float r, float g,
+                    float b, float a, int point_count, const float* xyz);
+  int (*scene_create_object)(const char* name, float x, float y, float z, float qx,
+                             float qy, float qz, float qw, float sx, float sy,
+                             float sz, BlunderObjectId* out_id);
+  int (*label3d_show)(BlunderObjectId id, const char* text, float height,
+                      float duration);
+  int (*character_controller_move_displacement)(BlunderObjectId id, float x, float y,
+                                                float z);
+  int (*game_shell_get_state)(int* out_screen, int* out_ending, float* out_blend);
+  int (*game_shell_command)(int op, float dt);
   int (*animation_tree_set_time_seek_request)(BlunderObjectId id, float seconds);
   int (*animation_tree_get_time_seek_request)(BlunderObjectId id,
                                               float* out_seconds);
