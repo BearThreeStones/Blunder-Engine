@@ -1756,6 +1756,16 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       m_slint_preview.selectFile(index);
     });
     component->on_slint_preview_focus_requested([this]() { focusSlintPreviewDock(); });
+    component->on_slint_preview_node_selected([this](int node) { m_slint_preview.selectNode(node); });
+    component->on_slint_preview_length_changed(
+        [this](int slot, const slint::SharedString& text) {
+          m_slint_preview.changeLength(slot, std::string(std::string_view(text)));
+        });
+    component->on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
+      m_slint_preview.dropComponent(std::string(std::string_view(kind)));
+    });
+    component->on_slint_preview_save_requested([this]() { m_slint_preview.save(); });
+    component->on_slint_preview_discard_requested([this]() { m_slint_preview.discard(); });
     component->on_profiler_frame_clicked([this](int index) {
       m_profiler_selected_index = index;
       syncFrameTimingUi();
@@ -9477,9 +9487,39 @@ void SlintSystem::publishSlintPreviewToFloating(
     const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
     const slint::Image& image, bool has_image, bool push_image,
     const slint::SharedString& error_text, const slint::SharedString& status_text,
+    const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+    const slint::SharedString& node_label,
+    const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+    const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty, bool switch_ask,
     std::uint64_t generation) {
   m_floating_host.applySlintPreview(files, selected_index, image, has_image, push_image, error_text,
-                                    status_text, generation);
+                                    status_text, hierarchy, node, node_label, lengths, library,
+                                    dirty, switch_ask, generation);
+}
+
+bool SlintSystem::slintPreviewDockIsActive() {
+  if (!m_window_component || m_player_hud_mode || m_project_manager_mode) {
+    return false;
+  }
+  const auto widget = m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview);
+  if (!widget) {
+    return false;
+  }
+  if (!widget->isAutoHide()) {
+    if (const auto container = widget->ownerContainer()) {
+      const auto active = container->activeWidget();
+      if (active && active->id() == widget->id()) {
+        return true;
+      }
+    }
+  }
+  const DockLayoutModel model = m_dock_manager.buildLayoutModel();
+  for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+    if (overlay.panel_kind == DockPanelKind::slint_preview && overlay.content_rect.valid()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void SlintSystem::focusSlintPreviewDock() {
@@ -9533,6 +9573,9 @@ void SlintSystem::tickSlintPreview() {
       }
       surface.visible = true;
       surface.logical_width = tile.content_rect.width - k_slint_preview_list_width;
+      if (surface.logical_width < 1.0f) {
+        surface.logical_width = 1.0f;
+      }
       surface.logical_height = tile.content_rect.height;
     }
     for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
@@ -9541,6 +9584,9 @@ void SlintSystem::tickSlintPreview() {
       }
       surface.visible = true;
       surface.logical_width = overlay.content_rect.width - k_slint_preview_list_width;
+      if (surface.logical_width < 1.0f) {
+        surface.logical_width = 1.0f;
+      }
       surface.logical_height = overlay.content_rect.height;
     }
     }
@@ -10345,6 +10391,17 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_slint_preview_file_selected = [this](int index) {
     m_slint_preview.selectFile(index);
   };
+  callbacks.on_slint_preview_node_selected = [this](int node) {
+    m_slint_preview.selectNode(node);
+  };
+  callbacks.on_slint_preview_length_changed = [this](int slot, const slint::SharedString& text) {
+    m_slint_preview.changeLength(slot, std::string(std::string_view(text)));
+  };
+  callbacks.on_slint_preview_component_dropped = [this](const slint::SharedString& kind) {
+    m_slint_preview.dropComponent(std::string(std::string_view(kind)));
+  };
+  callbacks.on_slint_preview_save_requested = [this]() { m_slint_preview.save(); };
+  callbacks.on_slint_preview_discard_requested = [this]() { m_slint_preview.discard(); };
   callbacks.on_docking_dirty = [this]() { m_docking_model_dirty = true; };
   callbacks.on_close_widget = [this](DockId widget_id) {
     m_dock_manager.closeWidget(widget_id);
@@ -11842,6 +11899,14 @@ void SlintSystem::processEvent(const SDL_Event& event) {
             !g_runtime_global_context.inlineRenameActive() &&
             !m_player_hud_mode) {
           toggleFroxelOccupancyHeatmap();
+        }
+        const bool ctrl = (event.key.mod & SDL_KMOD_CTRL) != 0;
+        const bool extra_mod =
+            (event.key.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) != 0;
+        if (!event.key.repeat && event.key.key == SDLK_S && ctrl && !extra_mod &&
+            !g_runtime_global_context.inlineRenameActive() && slintPreviewDockIsActive()) {
+          m_slint_preview.save();
+          break;
         }
         const slint::SharedString key_text = mapKeycode(event.key.key);
         if (!key_text.empty() && isSpecialKey(event.key.key)) {

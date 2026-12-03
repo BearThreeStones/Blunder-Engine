@@ -1,6 +1,7 @@
 #include "runtime/function/slint/slint_preview.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/function/slint/slint_designer.h"
 #include "runtime/function/slint/slint_preview_bind.h"
 #include "runtime/function/slint/slint_system.h"
 
@@ -145,6 +146,15 @@ std::string readFile(const std::filesystem::path& path) {
   return buffer.str();
 }
 
+bool writeFile(const std::filesystem::path& path, const std::string& text) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return false;
+  }
+  out.write(text.data(), static_cast<std::streamsize>(text.size()));
+  return static_cast<bool>(out);
+}
+
 std::string stripComments(std::string_view source) {
   std::string text;
   text.reserve(source.size());
@@ -260,7 +270,12 @@ std::string formatDiagnostics(const slint::SharedVector<slint::interpreter::Diag
 template <typename Ui>
 void publishUi(Ui& ui, const std::shared_ptr<slint::VectorModel<slint::SharedString>>& files,
                int selected, const slint::Image& image, bool has_image, bool push_image,
-               const slint::SharedString& error, const slint::SharedString& status) {
+               const slint::SharedString& error, const slint::SharedString& status,
+               const std::shared_ptr<slint::VectorModel<SlintDesignRow>>& hierarchy, int node,
+               const slint::SharedString& node_label,
+               const std::shared_ptr<slint::VectorModel<SlintLengthRow>>& lengths,
+               const std::shared_ptr<slint::VectorModel<slint::SharedString>>& library, bool dirty,
+               bool switch_ask) {
   if (files) {
     ui.set_slint_preview_files(files);
   }
@@ -271,6 +286,19 @@ void publishUi(Ui& ui, const std::shared_ptr<slint::VectorModel<slint::SharedStr
   if (push_image) {
     ui.set_slint_preview_image(image);
   }
+  if (hierarchy) {
+    ui.set_slint_preview_hierarchy(hierarchy);
+  }
+  ui.set_slint_preview_node(node);
+  ui.set_slint_preview_node_label(node_label);
+  if (lengths) {
+    ui.set_slint_preview_lengths(lengths);
+  }
+  if (library) {
+    ui.set_slint_preview_library(library);
+  }
+  ui.set_slint_preview_dirty(dirty);
+  ui.set_slint_preview_switch_ask(switch_ask);
 }
 
 }  // namespace
@@ -308,6 +336,30 @@ struct SlintPreview::Impl {
   std::filesystem::file_time_type directory_stamp{};
   bool have_directory_stamp{false};
   std::size_t slint_file_count{0};
+  std::string buffer;
+  std::string baseline;
+  std::filesystem::path buffer_path;
+  std::filesystem::file_time_type baseline_mtime{};
+  bool have_buffer{false};
+  bool have_baseline_mtime{false};
+  bool dirty{false};
+  bool switch_ask{false};
+  bool source_dirty_compile{false};
+  bool keep_status{false};
+  int pending_switch{-2};
+  DesignDocument document;
+  std::vector<int> selection_path;
+  int selected_node{-1};
+  std::shared_ptr<slint::VectorModel<SlintDesignRow>> hierarchy_model;
+  std::shared_ptr<slint::VectorModel<SlintLengthRow>> length_model;
+  std::shared_ptr<slint::VectorModel<slint::SharedString>> library_model;
+  std::string hierarchy_sig;
+  std::string length_sig;
+  std::string library_sig;
+  int published_node{-2};
+  std::string published_node_label;
+  bool published_dirty{false};
+  bool published_switch{false};
 
   void dropInstance() {
     adapter = nullptr;
@@ -402,7 +454,8 @@ struct SlintPreview::Impl {
       return changed;
     }
     const ListedFile& file = files[selected];
-    if (loaded_path == file.path && !loaded_stamp.empty() && (instance || load_failed)) {
+    if (loaded_path == file.path && !source_dirty_compile && !loaded_stamp.empty() &&
+        (instance || load_failed)) {
       bool deps_same = true;
       for (const auto& item : loaded_stamp) {
         std::error_code stamp_ec;
@@ -416,6 +469,16 @@ struct SlintPreview::Impl {
         return false;
       }
     }
+    if (!have_buffer || buffer_path != file.path) {
+      buffer = readFile(file.path);
+      baseline = buffer;
+      buffer_path = file.path;
+      have_buffer = true;
+      document = parseDesignDocument(buffer);
+      selection_path.clear();
+      selected_node = document.nodes.empty() ? -1 : 0;
+    }
+    source_dirty_compile = false;
     const Stamp stamp = collectStamp(file.path);
     slint::interpreter::ComponentCompiler compiler;
     slint::SharedVector<slint::SharedString> includes;
@@ -425,13 +488,15 @@ struct SlintPreview::Impl {
     const std::string path_string = file.path.string();
     std::optional<slint::interpreter::ComponentDefinition> definition;
     try {
-      definition = compiler.build_from_path(path_string);
+      definition = compiler.build_from_source(buffer, path_string);
     } catch (const std::exception& ex) {
       error = ex.what();
       loaded_path = file.path;
       loaded_stamp = stamp;
       load_failed = true;
-      status = file.label;
+      if (!keep_status) {
+        status = file.label;
+      }
       LOG_WARN("[SlintPreview] compile failed: {}", error);
       return true;
     }
@@ -441,7 +506,9 @@ struct SlintPreview::Impl {
       loaded_path = file.path;
       loaded_stamp = stamp;
       load_failed = true;
-      status = file.label;
+      if (!keep_status) {
+        status = file.label;
+      }
       LOG_WARN("[SlintPreview] {} failed to compile", file.label);
       return true;
     }
@@ -462,7 +529,9 @@ struct SlintPreview::Impl {
       loaded_path = file.path;
       loaded_stamp = stamp;
       load_failed = true;
-      status = file.label;
+      if (!keep_status) {
+        status = file.label;
+      }
       LOG_WARN("[SlintPreview] instantiate failed: {}", error);
       return true;
     }
@@ -472,7 +541,9 @@ struct SlintPreview::Impl {
       loaded_path = file.path;
       loaded_stamp = stamp;
       load_failed = true;
-      status = file.label;
+      if (!keep_status) {
+        status = file.label;
+      }
       return true;
     }
     dropInstance();
@@ -483,7 +554,9 @@ struct SlintPreview::Impl {
     loaded_stamp = stamp;
     load_failed = false;
     error.clear();
-    status = file.label;
+    if (!keep_status) {
+      status = file.label;
+    }
     if (logical_w >= k_min_picture && logical_h >= k_min_picture) {
       raw->resizeLogical(logical_w, logical_h, scale);
     }
@@ -515,6 +588,281 @@ struct SlintPreview::Impl {
       return true;
     }
   }
+
+  void syncSelection() {
+    selected_node = designNodeAt(document, selection_path);
+    if (selected_node < 0 && !document.nodes.empty()) {
+      selected_node = 0;
+      selection_path.clear();
+    } else {
+      selection_path = designNodePath(document, selected_node);
+    }
+  }
+
+  void adopt(const std::filesystem::path& path, std::string disk,
+             std::filesystem::file_time_type mtime, bool keep_selection, bool notice) {
+    buffer = std::move(disk);
+    baseline = buffer;
+    buffer_path = path;
+    have_buffer = true;
+    baseline_mtime = mtime;
+    have_baseline_mtime = true;
+    dirty = false;
+    switch_ask = false;
+    pending_switch = -2;
+    document = parseDesignDocument(buffer);
+    if (!keep_selection) {
+      selection_path.clear();
+    }
+    syncSelection();
+    source_dirty_compile = true;
+    loaded_stamp.clear();
+    error.clear();
+    keep_status = notice;
+    if (notice) {
+      status = "Reloaded from disk";
+    }
+  }
+
+  void noteDisk() {
+    if (selected < 0 || selected >= static_cast<int>(files.size())) {
+      return;
+    }
+    const ListedFile& file = files[selected];
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(file.path, ec);
+    if (!have_buffer || buffer_path != file.path) {
+      adopt(file.path, readFile(file.path), ec ? std::filesystem::file_time_type{} : mtime, false,
+            false);
+      if (!keep_status) {
+        status = file.label;
+      }
+      return;
+    }
+    if (have_baseline_mtime && !ec && mtime == baseline_mtime) {
+      return;
+    }
+    const std::string disk = readFile(file.path);
+    if (disk == baseline) {
+      if (!ec) {
+        baseline_mtime = mtime;
+        have_baseline_mtime = true;
+      }
+      return;
+    }
+    adopt(file.path, disk, ec ? std::filesystem::file_time_type{} : mtime, true, true);
+  }
+
+  void applyDocument(DesignEdit edit) {
+    if (!edit.applied || edit.source == buffer) {
+      return;
+    }
+    buffer = std::move(edit.source);
+    document = std::move(edit.document);
+    selection_path = designNodePath(document, edit.selected);
+    syncSelection();
+    dirty = buffer != baseline;
+    source_dirty_compile = true;
+    keep_status = false;
+    if (selected >= 0 && selected < static_cast<int>(files.size())) {
+      status = files[selected].label;
+    }
+    if (adapter) {
+      adapter->markRedraw();
+    }
+  }
+
+  void requestFile(int index) {
+    if (index < 0 || index >= static_cast<int>(files.size()) || index == selected) {
+      return;
+    }
+    if (dirty) {
+      pending_switch = index;
+      switch_ask = true;
+      return;
+    }
+    pending_index = index;
+    pending_switch = -2;
+    switch_ask = false;
+  }
+
+  void finishSwitch() {
+    switch_ask = false;
+    if (pending_switch >= 0 && pending_switch < static_cast<int>(files.size()) &&
+        pending_switch != selected) {
+      pending_index = pending_switch;
+    }
+    pending_switch = -2;
+  }
+
+  bool saveSelected() {
+    if (selected < 0 || selected >= static_cast<int>(files.size())) {
+      return false;
+    }
+    const ListedFile& file = files[selected];
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(file.path, ec);
+    const std::string disk = readFile(file.path);
+    if (disk != baseline) {
+      adopt(file.path, disk, ec ? std::filesystem::file_time_type{} : mtime, true, true);
+      return false;
+    }
+    if (!dirty) {
+      finishSwitch();
+      return true;
+    }
+    if (!writeFile(file.path, buffer)) {
+      const std::string again = readFile(file.path);
+      const auto again_mtime = std::filesystem::last_write_time(file.path, ec);
+      adopt(file.path, again, ec ? std::filesystem::file_time_type{} : again_mtime, true, true);
+      return false;
+    }
+    const std::string readback = readFile(file.path);
+    const auto wrote = std::filesystem::last_write_time(file.path, ec);
+    if (readback != buffer) {
+      adopt(file.path, readback, ec ? std::filesystem::file_time_type{} : wrote, true, true);
+      return false;
+    }
+    baseline = readback;
+    buffer = readback;
+    buffer_path = file.path;
+    have_buffer = true;
+    baseline_mtime = wrote;
+    have_baseline_mtime = !ec;
+    dirty = false;
+    document = parseDesignDocument(buffer);
+    syncSelection();
+    source_dirty_compile = true;
+    loaded_stamp.clear();
+    keep_status = false;
+    status = file.label;
+    error.clear();
+    finishSwitch();
+    return true;
+  }
+
+  void discardSelected() {
+    buffer = baseline;
+    dirty = false;
+    document = parseDesignDocument(buffer);
+    syncSelection();
+    source_dirty_compile = true;
+    loaded_stamp.clear();
+    keep_status = false;
+    if (selected >= 0 && selected < static_cast<int>(files.size())) {
+      status = files[selected].label;
+    }
+    error.clear();
+    finishSwitch();
+  }
+
+  bool refreshDesigner(std::string& node_label) {
+    std::string filename;
+    if (selected >= 0 && selected < static_cast<int>(files.size())) {
+      filename = files[selected].label;
+    }
+    std::ostringstream hierarchy;
+    std::ostringstream lengths;
+    std::ostringstream library;
+    node_label.clear();
+    if (document.ok) {
+      for (const DesignNode& node : document.nodes) {
+        hierarchy << node.id << '\t' << node.depth << '\t' << node.label << '\n';
+      }
+    }
+    if (selected_node >= 0 && selected_node < static_cast<int>(document.nodes.size())) {
+      const DesignNode& node = document.nodes[selected_node];
+      node_label = node.label;
+      int slot = 0;
+      for (const DesignLength& length : node.lengths) {
+        lengths << slot << '\t' << (length.plain_px ? 1 : 0) << '\t' << length.name << '\t'
+                << length.text << '\t' << length.px << '\n';
+        ++slot;
+      }
+    }
+    const std::vector<std::string> names = designLibrary(filename);
+    for (const std::string& name : names) {
+      library << name << '\n';
+    }
+    const std::string hierarchy_next = hierarchy.str();
+    const std::string length_next = lengths.str();
+    const std::string library_next = library.str();
+    bool changed = false;
+    if (hierarchy_next != hierarchy_sig || !hierarchy_model) {
+      hierarchy_sig = hierarchy_next;
+      hierarchy_model = std::make_shared<slint::VectorModel<SlintDesignRow>>();
+      if (document.ok) {
+        for (const DesignNode& node : document.nodes) {
+          SlintDesignRow row;
+          row.depth = node.depth;
+          row.label = slint::SharedString(node.label.c_str());
+          row.node = node.id;
+          hierarchy_model->push_back(row);
+        }
+      }
+      changed = true;
+    }
+    const bool can_update_lengths =
+        length_model && selected_node >= 0 &&
+        selected_node < static_cast<int>(document.nodes.size()) &&
+        length_model->row_count() == document.nodes[selected_node].lengths.size();
+    bool same_length_shape = can_update_lengths;
+    if (same_length_shape) {
+      std::size_t index = 0;
+      for (const DesignLength& length : document.nodes[selected_node].lengths) {
+        const auto existing = length_model->row_data(index);
+        if (!existing || existing->slot != static_cast<int>(index) ||
+            existing->plain != length.plain_px ||
+            std::string(std::string_view(existing->name)) != length.name) {
+          same_length_shape = false;
+          break;
+        }
+        ++index;
+      }
+    }
+    if (same_length_shape && length_next != length_sig) {
+      std::size_t index = 0;
+      for (const DesignLength& length : document.nodes[selected_node].lengths) {
+        SlintLengthRow row = length_model->row_data(index).value();
+        row.text = slint::SharedString(length.text.c_str());
+        row.px = static_cast<float>(length.px);
+        length_model->set_row_data(index, row);
+        ++index;
+      }
+      length_sig = length_next;
+      changed = true;
+    } else if (length_next != length_sig || !length_model) {
+      length_sig = length_next;
+      length_model = std::make_shared<slint::VectorModel<SlintLengthRow>>();
+      if (selected_node >= 0 && selected_node < static_cast<int>(document.nodes.size())) {
+        int slot = 0;
+        for (const DesignLength& length : document.nodes[selected_node].lengths) {
+          SlintLengthRow row;
+          row.slot = slot;
+          row.plain = length.plain_px;
+          row.name = slint::SharedString(length.name.c_str());
+          row.text = slint::SharedString(length.text.c_str());
+          row.px = static_cast<float>(length.px);
+          length_model->push_back(row);
+          ++slot;
+        }
+      }
+      changed = true;
+    }
+    if (library_next != library_sig || !library_model) {
+      library_sig = library_next;
+      library_model = std::make_shared<slint::VectorModel<slint::SharedString>>();
+      for (const std::string& name : names) {
+        library_model->push_back(slint::SharedString(name.c_str()));
+      }
+      changed = true;
+    }
+    if (published_node != selected_node || published_node_label != node_label ||
+        published_dirty != dirty || published_switch != switch_ask) {
+      changed = true;
+    }
+    return changed;
+  }
 };
 
 SlintPreview::SlintPreview() : m_impl(std::make_unique<Impl>()) {}
@@ -527,7 +875,48 @@ SlintPreview::~SlintPreview() {
 
 void SlintPreview::selectFile(int index) {
   if (m_impl) {
-    m_impl->pending_index = index;
+    m_impl->requestFile(index);
+  }
+}
+
+void SlintPreview::selectNode(int node) {
+  if (!m_impl || !m_impl->document.ok || node < 0 ||
+      node >= static_cast<int>(m_impl->document.nodes.size())) {
+    return;
+  }
+  m_impl->selected_node = node;
+  m_impl->selection_path = designNodePath(m_impl->document, node);
+}
+
+void SlintPreview::changeLength(int slot, std::string_view text) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  double px = 0.0;
+  if (!parseDesignNumber(text, px)) {
+    return;
+  }
+  m_impl->applyDocument(setDesignLength(m_impl->buffer, m_impl->selected_node, slot, px));
+}
+
+void SlintPreview::dropComponent(std::string_view kind) {
+  if (!m_impl || !m_impl->have_buffer || m_impl->selected < 0 ||
+      m_impl->selected >= static_cast<int>(m_impl->files.size())) {
+    return;
+  }
+  m_impl->applyDocument(insertDesignElement(m_impl->buffer, m_impl->files[m_impl->selected].label,
+                                            m_impl->selected_node, kind));
+}
+
+void SlintPreview::save() {
+  if (m_impl) {
+    m_impl->saveSelected();
+  }
+}
+
+void SlintPreview::discard() {
+  if (m_impl) {
+    m_impl->discardSelected();
   }
 }
 
@@ -547,8 +936,14 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
         impl.pending_index != impl.selected) {
       impl.selected = impl.pending_index;
       impl.loaded_stamp.clear();
+      impl.keep_status = false;
     }
     impl.pending_index = -2;
+  }
+  try {
+    impl.noteDisk();
+  } catch (const std::exception& ex) {
+    impl.error = ex.what();
   }
   bool changed = impl.generation != generation_before;
   if (surface.visible) {
@@ -578,23 +973,36 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
       changed = true;
     }
   }
+  std::string node_label;
+  const bool designer_changed = impl.refreshDesigner(node_label);
+  if (designer_changed) {
+    ++impl.generation;
+  }
   const bool files_changed = impl.published_labels != impl.labels;
   const bool text_changed = impl.published_selected != impl.selected ||
                             impl.published_error != impl.error ||
                             impl.published_status != impl.status ||
                             impl.published_has_image != impl.has_image || impl.push_image;
-  if (files_changed || text_changed) {
+  if (files_changed || text_changed || designer_changed) {
     const slint::SharedString error(impl.error.c_str());
     const slint::SharedString status(impl.status.c_str());
+    const slint::SharedString label(node_label.c_str());
     publishUi(ui, impl.labels, impl.selected, impl.image, impl.has_image, impl.push_image, error,
-              status);
-    system.publishSlintPreviewToFloating(impl.labels, impl.selected, impl.image, impl.has_image,
-                                         impl.push_image, error, status, impl.generation);
+              status, impl.hierarchy_model, impl.selected_node, label, impl.length_model,
+              impl.library_model, impl.dirty, impl.switch_ask);
+    system.publishSlintPreviewToFloating(
+        impl.labels, impl.selected, impl.image, impl.has_image, impl.push_image, error, status,
+        impl.hierarchy_model, impl.selected_node, label, impl.length_model, impl.library_model,
+        impl.dirty, impl.switch_ask, impl.generation);
     impl.published_labels = impl.labels;
     impl.published_selected = impl.selected;
     impl.published_error = impl.error;
     impl.published_status = impl.status;
     impl.published_has_image = impl.has_image;
+    impl.published_node = impl.selected_node;
+    impl.published_node_label = node_label;
+    impl.published_dirty = impl.dirty;
+    impl.published_switch = impl.switch_ask;
     changed = true;
   }
   impl.push_image = false;
