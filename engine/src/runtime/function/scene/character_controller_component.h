@@ -86,4 +86,19 @@ inline bool characterControllerShapeKindFromJson(const eastl::string& text,
   return false;
 }
 
+/// Seconds `MoveAndSlide` integrates. Play sets this to the frame delta.
+/// The default is 1/60 so callers that never tick still match the old step.
+inline float& characterControllerFrameDtStorage() {
+  static float dt = 1.0f / 60.0f;
+  return dt;
+}
+
+inline void setCharacterControllerFrameDt(float dt) {
+  characterControllerFrameDtStorage() = dt > 1.0e-6f ? dt : 1.0f / 60.0f;
+}
+
+inline float characterControllerFrameDt() {
+  return characterControllerFrameDtStorage();
+}
+
 }  // namespace Blunder

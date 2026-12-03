@@ -157,9 +157,8 @@ inline FollowCameraPose stepFollowCamera(CameraFollowComponent& follow,
   const Vec3 framed = hybridFollow(look_at, follow.lagged_look_at, hybrid);
   const float framed_zoom = follow.lagged_zoom + (zoom - follow.lagged_zoom) * (1.0f - hybrid);
 
-  const float arm =
-      follow.near_arm_length +
-      (follow.far_arm_length - follow.near_arm_length) * framed_zoom;
+  float arm = follow.near_arm_length +
+              (follow.far_arm_length - follow.near_arm_length) * framed_zoom;
   const float pitch = glm::radians(
       follow.near_pitch_degrees +
       (follow.far_pitch_degrees - follow.near_pitch_degrees) * framed_zoom);
@@ -169,6 +168,39 @@ inline FollowCameraPose stepFollowCamera(CameraFollowComponent& follow,
 
   Vec3 aim = framed;
   aim.z += follow.look_height;
+
+  if (has_secondary) {
+    // Horizontal reach misses a kid who is closer to the camera: they land
+    // on the bottom edge while the dog stays centered. Grow the arm until
+    // both bodies sit inside the frame, including a docked 4:3 view.
+    const float half_v = glm::radians(fov) * 0.5f;
+    const float half_h = std::atan(std::tan(half_v) * (4.0f / 3.0f));
+    const float limit_v = half_v * 0.72f;
+    const float limit_h = half_h * 0.72f;
+    auto inside = [&](float arm_try, const Vec3& world) {
+      const Vec3 eye_try = springArmEye(aim, arm_try, pitch);
+      const Quat rot = lookRotationNegZ(eye_try, aim);
+      const Mat3 basis = glm::mat3_cast(rot);
+      const Vec3 to = world - eye_try;
+      const float depth = glm::dot(to, -basis[2]);
+      if (depth < 0.25f) {
+        return false;
+      }
+      const float ax = std::atan(std::fabs(glm::dot(to, basis[0])) / depth);
+      const float ay = std::atan(std::fabs(glm::dot(to, basis[1])) / depth);
+      return ax <= limit_h && ay <= limit_v;
+    };
+    auto framed_ok = [&](float arm_try) {
+      const Vec3 up(0.0f, 0.0f, 1.1f);
+      return inside(arm_try, primary) && inside(arm_try, primary + up) &&
+             inside(arm_try, secondary) && inside(arm_try, secondary + up);
+    };
+    for (int grow = 0; grow < 10 && !framed_ok(arm); ++grow) {
+      arm *= 1.2f;
+    }
+    arm = std::min(arm, 48.0f);
+  }
+
   Vec3 eye = springArmEye(aim, arm, pitch);
 
   if (!action && (follow.mode == CameraFollowMode::Pan ||

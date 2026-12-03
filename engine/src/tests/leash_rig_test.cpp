@@ -5,6 +5,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/overlay/debug_draw.h"
+#include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/playtest_status.h"
@@ -255,9 +256,27 @@ int main() {
         yanked, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f), dt, ropeMove());
     expect_true("yank fall marks the kid down", yanked.fallen);
     expect_true("fallen kid is dragged", yanked.dragging);
-    expect_true("drag moves the kid", drag.handler_delta.x > 1.0f);
+    expect_true("drag moves the kid", drag.handler_delta.x > 0.02f);
+    expect_true("drag does not teleport the overshoot", drag.handler_delta.x < 0.5f);
     expect_true("dog is sprung, not snapped the whole overshoot",
                 drag.dog_delta.x < -0.4f && drag.dog_delta.x > -2.0f);
+
+    LeashComponent wrapped{};
+    wrapped.max_length = 6.0f;
+    wrapped.path_length = 4.9f;
+    wrapped.points.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    wrapped.points.push_back(Vec3(2.0f, 1.0f, 0.0f));
+    wrapped.points.push_back(Vec3(4.0f, 0.0f, 0.0f));
+    wrapped.snapped.push_back(k_invalid_entity_id);
+    wrapped.snapped.push_back(7u);
+    wrapped.snapped.push_back(k_invalid_entity_id);
+    const LeashForces yank = stepLeashForces(
+        wrapped, Vec3(0.0f, 0.0f, 0.0f), Vec3(4.0f, 0.0f, 0.0f), Vec3(0.0f),
+        1.0f / 60.0f, ropeMove());
+    const Vec2 back_to_pivot(-2.0f, 1.0f);
+    expect_true(
+        "wrapped stop springs toward the pivot",
+        glm::dot(Vec2(yank.dog_delta.x, yank.dog_delta.y), back_to_pivot) > 0.05f);
   }
 
   {
@@ -307,6 +326,16 @@ int main() {
     buildLeashVisual(slack);
     const Vec3 slack_mid = slack.visual_points[slack.visual_points.size() / 2];
     expect_true("short rope sags", slack_mid.z < 0.7f);
+
+    LeashComponent standing{};
+    standing.max_length = 6.0f;
+    standing.points.push_back(Vec3(0.0f, 0.0f, 1.0f));
+    standing.points.push_back(Vec3(4.5f, 0.0f, 1.0f));
+    standing.prev_handler = Vec3(0.0f, 0.0f, 1.0f);
+    buildLeashVisual(standing);
+    const Vec3 standing_mid = standing.visual_points[standing.visual_points.size() / 2];
+    expect_true("4.5 m still sags when the kid is at rope height",
+                standing_mid.z < 0.6f);
 
     LeashComponent taut_visual{};
     taut_visual.max_length = 8.0f;
@@ -414,6 +443,11 @@ int main() {
     taut_unique.max_length = 6.0f;
     taut.setLeash(taut_rope, taut_unique);
     submitScriptDrive(5.5f, 0);
+    WalkDrive frozen = currentWalkDrive();
+    frozen.kid_walk = 0.0f;
+    frozen.catch_up_ramp = 0.0f;
+    frozen.kid_pull_cap = 0.0f;
+    setWalkDrive(frozen);
     tickLeashes(taut, 1.0f / 60.0f, true);
     taut.setTransform(taut_dog, Vec3(10.4f, 0.0f, 0.0f), glm::identity<Quat>(),
                       Vec3(1.0f));
@@ -423,9 +457,52 @@ int main() {
     Quat unused_rot;
     expect_true("taut dog readable",
                 taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale));
-    expect_true("outward dog is sprung back", dog_pos.x < 10.2f);
-    expect_true("sprung dog is not dragged to the kid", dog_pos.x > 8.0f);
+    expect_true("outward dog is held at 6 m", dog_pos.x <= 6.05f && dog_pos.x > 5.4f);
+    taut.setTransform(taut_dog, Vec3(5.9f, 0.0f, 0.0f), glm::identity<Quat>(),
+                      Vec3(1.0f));
+    tickLeashes(taut, 1.0f / 60.0f, true);
+    expect_true("running back still springs the dog",
+                taut.getTransform(taut_dog, dog_pos, unused_rot, unused_scale) &&
+                    dog_pos.x < 5.89f);
     (void)taut_handler;
+
+    SceneInstance boom;
+    const EntityId boom_dog = boom.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    boom.addGroup(boom_dog, "Chocomel");
+    const EntityId boom_kid = boom.createEntity(
+        "Pinda", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    boom.addGroup(boom_kid, "Pinda");
+    boom.setCharacterController(boom_dog, CharacterControllerComponent{});
+    boom.setCharacterController(boom_kid, CharacterControllerComponent{});
+    const EntityId boom_rope = boom.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent boom_leash{};
+    boom_leash.max_length = 6.0f;
+    boom.setLeash(boom_rope, boom_leash);
+    for (int i = 0; i < 12; ++i) {
+      char pivot_name[32];
+      std::snprintf(pivot_name, sizeof(pivot_name), "HLP-leash_point.%d", i);
+      boom.createEntity(pivot_name, Vec3(1.0f + static_cast<float>(i), 0.2f, 0.0f),
+                        glm::identity<Quat>(), Vec3(1.0f));
+    }
+    submitScriptDrive(5.5f, 0);
+    tickLeashes(boom, 1.0f / 60.0f, true);
+    boom.setTransform(boom_dog, Vec3(40.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                      Vec3(1.0f));
+    tickLeashes(boom, 1.0f / 60.0f, true);
+    const LeashComponent* boom_solved = boom.getLeash(boom_rope);
+    int boom_pivots = 0;
+    if (boom_solved != nullptr) {
+      for (EntityId id : boom_solved->snapped) {
+        if (isValid(id)) {
+          ++boom_pivots;
+        }
+      }
+    }
+    expect_true("a teleport does not wrap twenty pivots",
+                boom_solved != nullptr && boom_pivots < 8 &&
+                    boom_solved->path_length <= 6.05f);
   }
 
   {
@@ -607,6 +684,148 @@ int main() {
     }
     expect_true("pushing the kid caps the dog at 2",
                 push_speed > 1.4f && push_speed < 2.15f);
+
+    const float slow_dt = 1.0f / 24.0f;
+    SceneInstance slow;
+    scenes->setActiveInstance(&slow);
+    const EntityId slow_dog = slow.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    slow.addGroup(slow_dog, "Chocomel");
+    slow.setCharacterController(slow_dog, body);
+    if (!g_runtime_global_context.m_physics_manager) {
+      g_runtime_global_context.m_physics_manager = eastl::make_shared<PhysicsManager>();
+    }
+    setCharacterControllerFrameDt(slow_dt);
+    Object* slow_object = slow.ensureBoundObject(slow_dog);
+    expect_true("slow dog object", slow_object != nullptr);
+    const BlunderObjectId slow_abi =
+        slow_object != nullptr ? static_cast<BlunderObjectId>(slow_object->getId()) : 0;
+    expect_true("set 5.5 velocity",
+                blunder_character_controller_set_velocity(slow_abi, 5.5f, 0.0f, 0.0f) ==
+                    BLUNDER_ENGINE_OK);
+    float slide_before_x = 0.0f, slide_before_y = 0.0f, slide_before_z = 0.0f;
+    expect_true(
+        "slide start",
+        blunder_object_get_world_position(slow_abi, &slide_before_x, &slide_before_y,
+                                          &slide_before_z) == BLUNDER_ENGINE_OK);
+    expect_true("24 Hz MoveAndSlide",
+                blunder_character_controller_move_and_slide(slow_abi) == BLUNDER_ENGINE_OK);
+    float slide_after_x = 0.0f, slide_after_y = 0.0f, slide_after_z = 0.0f;
+    expect_true(
+        "slide end",
+        blunder_object_get_world_position(slow_abi, &slide_after_x, &slide_after_y,
+                                          &slide_after_z) == BLUNDER_ENGINE_OK);
+    expect_near("MoveAndSlide uses the frame delta", slide_after_x - slide_before_x,
+                5.5f * slow_dt, 0.02f);
+    setCharacterControllerFrameDt(1.0f / 60.0f);
+    g_runtime_global_context.m_physics_manager.reset();
+    slow.setTransform(slow_dog, Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    slow.setCharacterController(slow_dog, body);
+    const EntityId slow_kid = slow.createEntity(
+        "PindaKid", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    slow.addGroup(slow_kid, "Pinda");
+    slow.setCharacterController(slow_kid, body);
+    const EntityId slow_rope = slow.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent slow_leash{};
+    slow_leash.max_length = 6.0f;
+    slow.setLeash(slow_rope, slow_leash);
+    WalkDrive slow_drive = currentWalkDrive();
+    slow_drive.dog_cap = 5.5f;
+    slow_drive.use_stick = 1;
+    slow_drive.stick_x = 1.0f;
+    slow_drive.stick_y = 0.0f;
+    slow_drive.pose = 0;
+    slow_drive.kid_walk = 0.0f;
+    slow_drive.kid_pull_cap = 0.0f;
+    slow_drive.catch_up_ramp = 0.0f;
+    setWalkDrive(slow_drive);
+    float slow_travel = 0.0f;
+    for (int i = 0; i < 24 * 3; ++i) {
+      const float step = horizontal_step(slow, slow_dog, slow_dt);
+      tickLeashes(slow, slow_dt, true);
+      if (i >= 24 * 2) {
+        slow_travel += step * slow_dt;
+      }
+    }
+    expect_near("24 Hz full stick is still 5.5 m/s", slow_travel, 5.5f, 0.45f);
+    const LeashComponent* capped = slow.getLeash(slow_rope);
+    expect_true("24 Hz leash component", capped != nullptr);
+    expect_near("24 Hz leash cap", capped != nullptr ? capped->path_length : -1.0f, 6.0f,
+                0.4f);
+    Vec3 kid_pos(0.0f);
+    Quat kid_rot = glm::identity<Quat>();
+    Vec3 kid_scale(1.0f);
+    expect_true("frozen kid stays while the rope caps",
+                slow.getTransform(slow_kid, kid_pos, kid_rot, kid_scale) &&
+                    std::fabs(kid_pos.x) < 0.05f);
+
+    const float follow_dt = 1.0f / 30.0f;
+    SceneInstance follow;
+    scenes->setActiveInstance(&follow);
+    const EntityId follow_dog = follow.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    follow.addGroup(follow_dog, "Chocomel");
+    follow.setCharacterController(follow_dog, body);
+    const EntityId follow_kid = follow.createEntity(
+        "PindaKid", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    follow.addGroup(follow_kid, "Pinda");
+    follow.setCharacterController(follow_kid, body);
+    const EntityId follow_rope = follow.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent follow_leash{};
+    follow_leash.max_length = 6.0f;
+    follow.setLeash(follow_rope, follow_leash);
+    submitScriptDrive(5.5f, 0);
+    WalkDrive follow_drive = currentWalkDrive();
+    follow_drive.dog_cap = 5.5f;
+    follow_drive.use_stick = 1;
+    follow_drive.stick_x = 1.0f;
+    follow_drive.stick_y = 0.0f;
+    follow_drive.kid_pull_cap = 5.5f;
+    follow_drive.pose = 0;
+    setWalkDrive(follow_drive);
+    auto sample_x = [](SceneInstance& scene, EntityId id) {
+      Vec3 pos(0.0f);
+      Quat rot = glm::identity<Quat>();
+      Vec3 scale(1.0f);
+      scene.getTransform(id, pos, rot, scale);
+      return pos.x;
+    };
+    float dog_run = 0.0f;
+    float kid_run = 0.0f;
+    for (int i = 0; i < 30 * 3; ++i) {
+      const float dog_before = sample_x(follow, follow_dog);
+      const float kid_before = sample_x(follow, follow_kid);
+      tickChocomelWalk(follow, follow_dt, true);
+      tickLeashes(follow, follow_dt, true);
+      if (i >= 30 * 2) {
+        dog_run += sample_x(follow, follow_dog) - dog_before;
+        kid_run += sample_x(follow, follow_kid) - kid_before;
+      }
+    }
+    expect_near("30 Hz following dog holds 5.5", dog_run, 5.5f, 0.6f);
+    expect_near("30 Hz kid is pulled near 5.5", kid_run, 5.5f, 0.8f);
+    const LeashComponent* follow_solved = follow.getLeash(follow_rope);
+    expect_true("30 Hz rope stays within 6 m",
+                follow_solved != nullptr && follow_solved->path_length <= 6.05f);
+
+    SceneInstance turn;
+    scenes->setActiveInstance(&turn);
+    const EntityId turn_dog = turn.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    turn.addGroup(turn_dog, "Chocomel");
+    turn.setCharacterController(turn_dog, body);
+    follow_drive.stick_x = 1.0f;
+    follow_drive.dog_cap = 5.5f;
+    setWalkDrive(follow_drive);
+    for (int i = 0; i < 60; ++i) {
+      tickChocomelWalk(turn, follow_dt, true);
+    }
+    follow_drive.stick_x = -1.0f;
+    setWalkDrive(follow_drive);
+    const float turned = horizontal_step(turn, turn_dog, follow_dt);
+    expect_true("30 Hz full turn is about 4.1", turned > 3.8f && turned < 4.5f);
 
     gameplayInputState().reset();
     scenes->setActiveInstance(&scene);

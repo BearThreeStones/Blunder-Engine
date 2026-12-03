@@ -337,6 +337,15 @@ inline void snapLeashAroundPivots(LeashComponent& leash,
   }
   sortPendingSnaps(pending, leash.points);
   for (const LeashPendingSnap& snap : pending) {
+    int interior = 0;
+    for (EntityId id : leash.snapped) {
+      if (isValid(id)) {
+        ++interior;
+      }
+    }
+    if (interior >= 8) {
+      break;
+    }
     insertLeashSnap(leash, snap);
   }
 }
@@ -373,6 +382,16 @@ inline void stepLeashWrap(LeashComponent& leash, const Vec3& handler, const Vec3
     leash.points.front() = handler;
     leash.points.back() = dog;
     syncSnappedPivotPositions(leash, pivots);
+    leash.path_length = leashPolylineLength(leash.points);
+    return;
+  }
+
+  // A teleport must not walk the rope through every pivot. That is how p
+  // climbs to the substep cap and the polyline length explodes.
+  if (jump > std::max(leash.max_length, 1.0f)) {
+    resetLeashPolyline(leash, handler, dog);
+    leash.prev_handler = handler;
+    leash.prev_dog = dog;
     leash.path_length = leashPolylineLength(leash.points);
     return;
   }
@@ -439,7 +458,12 @@ inline void buildLeashVisual(LeashComponent& leash) {
 
   const float wobble_threshold =
       leash.sag_gone > 1e-3f ? leash.sag_gone : leash.max_length * 0.85f;
-  float sag = glm::mix(2.5f, 0.001f, std::min(total / std::max(wobble_threshold, 1e-3f), 1.0f));
+  // Stay visibly slack until the last part of the rope, then go straight
+  // at sag_gone. A fade from length 0 makes 4.5 m of a 5.1 m rope look taut.
+  const float along =
+      std::clamp(total / std::max(wobble_threshold, 1e-3f), 0.0f, 1.0f);
+  const float fade = std::clamp((along - 0.85f) / 0.15f, 0.0f, 1.0f);
+  float sag = glm::mix(2.5f, 0.001f, fade);
   sag = std::max(sag, 0.001f);
   const float z0 = leash.visual_points.front().z;
   const float z1 = leash.visual_points.back().z;
@@ -449,8 +473,7 @@ inline void buildLeashVisual(LeashComponent& leash) {
     length_parameter += segs[i];
     const float t = length_parameter / total;
     const float u = t - a;
-    float z = sag * u * u + z0 - (a * a) * sag;
-    z = std::max(z, leash.prev_handler.z + 0.05f);
+    float     z = sag * u * u + z0 - (a * a) * sag;
     leash.visual_points[i + 1].z = z;
   }
 }
@@ -502,7 +525,8 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
 /// Dog restrain keeps the polyline from exceeding max after GetMove.
 /// `move` is the script's speeds for this step.
 inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
-                                   const Vec3& dog, const Vec3& dog_motion, float dt,
+                                   const Vec3& dog, const Vec3& dog_motion,
+                                   const Vec3& command_motion, float dt,
                                    const LeashMove& move) {
   LeashForces forces{};
   if (dt <= 0.0f || leash.points.size() < 2) {
@@ -519,28 +543,44 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
     dir = Vec3(0.0f);
   }
 
+  const Vec3 flat_motion(dog_motion.x, dog_motion.y, 0.0f);
+  const Vec3 flat_command(command_motion.x, command_motion.y, 0.0f);
   const float dog_speed_along =
-      dir_len > 1e-5f ? glm::dot(Vec3(dog_motion.x, dog_motion.y, 0.0f), dir) / dt
-                      : 0.0f;
+      dir_len > 1e-5f ? glm::dot(flat_motion, dir) / dt : 0.0f;
+  const float command_along =
+      dir_len > 1e-5f ? glm::dot(flat_command, dir) / dt : 0.0f;
   updateLeashPullState(leash, dt, dog_speed_along, move);
 
+  // The first segment is short once the rope is wrapped. Catch-up and the
+  // pull follow the whole path, or the kid stands still while L climbs.
+  // A straight rope uses the live end gap. stepLeashForces can be called
+  // with a new handler before path_length is rebuilt. A wrap uses the
+  // polyline, which is longer than the first segment.
+  const float rope_span = leash.points.size() > 2
+                              ? std::max(dir_len, leash.path_length)
+                              : dir_len;
+  float kid_speed = 0.0f;
   if (dir_len > 1e-5f && move.catch_up_ramp > 1e-4f) {
     const float slowdown = std::clamp(
-        (dir_len - move.catch_up_distance) / move.catch_up_ramp, 0.0f, 1.0f);
-    const float extra = std::max(dir_len - move.catch_up_distance, 0.0f);
-    const float walk = std::min(move.kid_walk * slowdown * dt, extra);
-    forces.handler_delta += dir * walk;
+        (rope_span - move.catch_up_distance) / move.catch_up_ramp, 0.0f, 1.0f);
+    kid_speed = move.kid_walk * slowdown;
   }
 
   if (leash.pull_factor > 0.0f && dir_len > 1e-5f) {
-    const float pull_speed = std::min(std::max(dog_speed_along, 0.0f) * leash.pull_factor,
+    const float pull_speed = std::min(std::max(command_along, 0.0f) * leash.pull_factor,
                                       std::max(move.pull_cap, 0.0f));
-    forces.handler_delta += dir * pull_speed * dt;
+    kid_speed = std::max(kid_speed, pull_speed);
+  }
+  if (kid_speed > 0.0f && dir_len > 1e-5f) {
+    forces.handler_delta += dir * std::min(kid_speed * dt, rope_span);
   }
 
   const float overshoot = leash.path_length - leash.max_length;
   if (leash.dragging && overshoot > 0.0f && dir_len > 1e-5f) {
-    forces.handler_delta += dir * overshoot;
+    // Fallen drag moves the kid. The whole overshoot in one frame is what
+    // sent the kid to 20 m/s and the rope to tens of metres.
+    const float step = std::min(overshoot, std::max(move.pull_cap, 1.0f) * dt);
+    forces.handler_delta += dir * step;
   }
 
   if (move.slide_cap > 0.0f) {
@@ -561,17 +601,50 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
     Vec3 to_anchor(anchor.x - dog.x, anchor.y - dog.y, 0.0f);
     const float anchor_len = glm::length(to_anchor);
     const Vec3 motion(dog_motion.x, dog_motion.y, 0.0f);
-    if (anchor_len > 1e-5f && glm::dot(motion, to_anchor) < 0.0f) {
+    if (anchor_len > 1e-5f) {
       const float band = leash.max_length - leash.locking_threshold;
       const float span = std::max(leash.locking_threshold, 1e-4f);
       const float slowdown =
           std::clamp((leash.path_length - band) / span, 0.0f, 1.0f);
       const float excess = std::max(leash.path_length - band, 0.0f);
-      forces.dog_delta +=
-          (to_anchor / anchor_len) * (slowdown * excess * move.spring_power);
+      // Closing is positive when this frame moved the dog toward the anchor.
+      // A straight run inside the max must not be braked: that held the dog
+      // around 3 m/s at 25-30 FPS. spring_power is tuned at 60 Hz.
+      const float closing = glm::dot(motion, to_anchor);
+      const bool away = closing < -0.15f * std::max(dt, 1.0e-3f);
+      const bool toward_anchor = closing > 0.15f * std::max(dt, 1.0e-3f);
+      int wraps = 0;
+      for (EntityId id : leash.snapped) {
+        if (isValid(id)) {
+          ++wraps;
+        }
+      }
+      float use_excess = 0.0f;
+      float use_slowdown = 0.0f;
+      if (away && leash.path_length > leash.max_length + 0.35f) {
+        use_excess = excess;
+        use_slowdown = slowdown;
+      } else if (toward_anchor && excess > 0.0f) {
+        use_excess = excess;
+        use_slowdown = slowdown;
+      } else if (wraps > 0 && !away) {
+        // Wrapped and stopped (or coming back). The path can be under the
+        // band, which is why a dog at L4.9 p1 never sprung.
+        use_excess = std::max(leash.locking_threshold, 0.25f);
+        use_slowdown = 1.0f;
+      }
+      const float spring_scale = std::clamp(dt * 60.0f, 0.0f, 4.0f);
+      forces.dog_delta += (to_anchor / anchor_len) *
+                          (use_slowdown * use_excess * move.spring_power * spring_scale);
     }
   }
   return forces;
+}
+
+inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
+                                   const Vec3& dog, const Vec3& dog_motion, float dt,
+                                   const LeashMove& move) {
+  return stepLeashForces(leash, handler, dog, dog_motion, dog_motion, dt, move);
 }
 
 }  // namespace Blunder
