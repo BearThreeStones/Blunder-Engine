@@ -44,10 +44,20 @@ struct DesignEdit {
 
 DesignDocument parseDesignDocument(std::string_view source);
 
-// Player HUD keeps the runtime library. Every other open file is an editor file.
+// Player HUD is not hot-refreshed. Every other editor source file is.
+// The designer does not use this to decide what it may open.
 bool designFileIsEditor(std::string_view filename);
 
-// Runtime library, plus EditorButton, EditorTextField, and EditorToggle on editor files.
+// True for editor UI sources, including editor_window.slint,
+// floating_panel_window.slint, project_manager.slint, and the other panels.
+// The designer must not open or write these. Hot refresh is unchanged.
+bool designFileIsEditorUi(std::string_view filename);
+
+// An empty Window with no children.
+std::string designEmptyPageSource();
+
+// Rectangle, Text, VerticalLayout, and HorizontalLayout. The editor control
+// library stays hidden on every file.
 std::vector<std::string> designLibrary(std::string_view filename);
 
 std::vector<int> designNodePath(const DesignDocument& document, int node);
@@ -59,8 +69,8 @@ DesignEdit setDesignLength(std::string source, int node, int slot, double px);
 // Parses a confirmed number. Empty or non-numeric text is refused. Negatives clamp to 0.
 bool parseDesignNumber(std::string_view text, double& px);
 
-// Inserts one element into the selected layout, or the Window when that selection
-// is not a layout. Refuses editor_controls.slint and editor components in non-editor files.
+// Inserts one runtime element into the selected layout, or the Window when that
+// selection is not a layout. Refuses editor UI files.
 DesignEdit insertDesignElement(std::string source, std::string_view filename, int selected_node,
                                std::string_view kind);
 

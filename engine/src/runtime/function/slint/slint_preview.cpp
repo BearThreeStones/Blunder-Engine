@@ -190,11 +190,47 @@ std::filesystem::path slintDirectory() {
   return std::filesystem::path(__FILE__).parent_path();
 }
 
+std::filesystem::path pageDirectory() { return slintDirectory() / "pages"; }
+
+bool pathIsEditorSource(const std::filesystem::path& file) {
+  std::error_code ec;
+  const std::filesystem::path parent = std::filesystem::weakly_canonical(file.parent_path(), ec);
+  if (ec) {
+    return false;
+  }
+  std::error_code editor_ec;
+  const std::filesystem::path editor =
+      std::filesystem::weakly_canonical(slintDirectory(), editor_ec);
+  if (editor_ec) {
+    return false;
+  }
+  return parent == editor;
+}
+
+std::filesystem::path allocatePagePath() {
+  const std::filesystem::path dir = pageDirectory();
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const std::filesystem::path first = dir / "page.slint";
+  if (!std::filesystem::exists(first, ec)) {
+    return first;
+  }
+  for (int index = 2; index < 1000; ++index) {
+    const std::filesystem::path candidate =
+        dir / ("page-" + std::to_string(index) + ".slint");
+    if (!std::filesystem::exists(candidate, ec)) {
+      return candidate;
+    }
+  }
+  return dir / "page-1000.slint";
+}
+
 struct ListedFile {
   std::string label;
   std::filesystem::path path;
   std::filesystem::file_time_type stamp{};
   bool exports_window{false};
+  bool unsaved{false};
 };
 
 using Stamp = std::vector<std::pair<std::string, std::filesystem::file_time_type>>;
@@ -336,6 +372,10 @@ struct SlintPreview::Impl {
   std::filesystem::file_time_type directory_stamp{};
   bool have_directory_stamp{false};
   std::size_t slint_file_count{0};
+  bool untitled{false};
+  bool pending_new{false};
+  bool select_untitled{false};
+  std::filesystem::path preferred_path;
   std::string buffer;
   std::string baseline;
   std::filesystem::path buffer_path;
@@ -376,29 +416,38 @@ struct SlintPreview::Impl {
   }
 
   void scan() {
-    const std::filesystem::path dir = slintDirectory();
+    const std::filesystem::path dir = pageDirectory();
     std::error_code ec;
-    const auto dir_stamp = std::filesystem::last_write_time(dir, ec);
-    if (ec) {
-      return;
-    }
+    const bool dir_exists = std::filesystem::is_directory(dir, ec) && !ec;
+    std::filesystem::file_time_type dir_stamp{};
     std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-      if (ec || !entry.is_regular_file()) {
-        continue;
+    if (dir_exists) {
+      dir_stamp = std::filesystem::last_write_time(dir, ec);
+      if (!ec) {
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+          if (ec || !entry.is_regular_file()) {
+            continue;
+          }
+          if (entry.path().extension() != ".slint") {
+            continue;
+          }
+          if (designFileIsEditorUi(entry.path().filename().string())) {
+            continue;
+          }
+          paths.push_back(entry.path());
+        }
       }
-      if (entry.path().extension() != ".slint") {
-        continue;
-      }
-      paths.push_back(entry.path());
     }
-    if (have_directory_stamp && dir_stamp == directory_stamp && paths.size() == slint_file_count) {
+    const bool list_has_untitled =
+        std::any_of(files.begin(), files.end(), [](const ListedFile& file) { return file.unsaved; });
+    if (have_directory_stamp && dir_stamp == directory_stamp && paths.size() == slint_file_count &&
+        list_has_untitled == untitled && preferred_path.empty() && !select_untitled) {
       return;
     }
     std::sort(paths.begin(), paths.end());
 
     std::vector<ListedFile> next;
-    next.reserve(paths.size());
+    next.reserve(paths.size() + 1);
     for (const std::filesystem::path& path : paths) {
       const std::string text = readFile(path);
       if (!slintSourceExportsWindow(text)) {
@@ -412,16 +461,24 @@ struct SlintPreview::Impl {
       next.push_back(std::move(file));
     }
     std::sort(next.begin(), next.end(), [](const ListedFile& a, const ListedFile& b) {
-      const bool a_first = a.label == "project_manager.slint";
-      const bool b_first = b.label == "project_manager.slint";
-      if (a_first != b_first) {
-        return a_first;
-      }
       return a.label < b.label;
     });
-    const std::filesystem::path previous =
+    if (untitled) {
+      ListedFile file;
+      file.label = "Untitled";
+      file.unsaved = true;
+      file.exports_window = true;
+      next.push_back(std::move(file));
+    }
+    std::filesystem::path previous =
         selected >= 0 && selected < static_cast<int>(files.size()) ? files[selected].path
                                                                    : std::filesystem::path{};
+    if (!preferred_path.empty()) {
+      previous = preferred_path;
+      preferred_path.clear();
+    }
+    const bool want_untitled = select_untitled;
+    select_untitled = false;
     files = std::move(next);
     labels = std::make_shared<slint::VectorModel<slint::SharedString>>();
     for (const ListedFile& file : files) {
@@ -429,18 +486,27 @@ struct SlintPreview::Impl {
     }
     selected = -1;
     for (int i = 0; i < static_cast<int>(files.size()); ++i) {
-      if (!previous.empty() && files[i].path == previous) {
+      if (want_untitled && files[i].unsaved) {
         selected = i;
         break;
       }
-      if (previous.empty() && files[i].label == "project_manager.slint") {
+      if (!want_untitled && !previous.empty() && files[i].path == previous) {
         selected = i;
+        break;
       }
     }
-    if (selected < 0 && !files.empty()) {
+    if (selected < 0) {
+      for (int i = 0; i < static_cast<int>(files.size()); ++i) {
+        if (files[i].unsaved) {
+          selected = i;
+          break;
+        }
+      }
+    }
+    if (selected < 0 && previous.empty() && !files.empty()) {
       selected = 0;
     }
-    directory_stamp = dir_stamp;
+    directory_stamp = dir_exists ? dir_stamp : std::filesystem::file_time_type{};
     have_directory_stamp = true;
     slint_file_count = paths.size();
     ++generation;
@@ -448,13 +514,26 @@ struct SlintPreview::Impl {
 
   bool loadSelected(SlintSystem& system, float logical_w, float logical_h, float scale) {
     if (selected < 0 || selected >= static_cast<int>(files.size())) {
-      const bool changed = error != "No Window file to preview.";
-      error = "No Window file to preview.";
-      status = "Slint Preview";
+      const bool changed = error != "No page" || has_image || instance.has_value();
+      error = "No page";
+      status = "No page";
+      has_image = false;
+      if (instance) {
+        dropInstance();
+        loaded_path.clear();
+      }
       return changed;
     }
     const ListedFile& file = files[selected];
-    if (loaded_path == file.path && !source_dirty_compile && !loaded_stamp.empty() &&
+    if (designFileIsEditorUi(file.label)) {
+      const bool changed = error != "Editor UI stays source-edited.";
+      error = "Editor UI stays source-edited.";
+      status = file.label;
+      return changed;
+    }
+    const std::filesystem::path compile_path =
+        file.unsaved || file.path.empty() ? pageDirectory() / "untitled.slint" : file.path;
+    if (loaded_path == compile_path && !source_dirty_compile && !loaded_stamp.empty() &&
         (instance || load_failed)) {
       bool deps_same = true;
       for (const auto& item : loaded_stamp) {
@@ -469,7 +548,7 @@ struct SlintPreview::Impl {
         return false;
       }
     }
-    if (!have_buffer || buffer_path != file.path) {
+    if (!file.unsaved && (!have_buffer || buffer_path != file.path)) {
       buffer = readFile(file.path);
       baseline = buffer;
       buffer_path = file.path;
@@ -479,19 +558,19 @@ struct SlintPreview::Impl {
       selected_node = document.nodes.empty() ? -1 : 0;
     }
     source_dirty_compile = false;
-    const Stamp stamp = collectStamp(file.path);
+    const Stamp stamp = file.unsaved ? Stamp{} : collectStamp(compile_path);
     slint::interpreter::ComponentCompiler compiler;
     slint::SharedVector<slint::SharedString> includes;
-    includes.push_back(slint::SharedString(file.path.parent_path().string().c_str()));
+    includes.push_back(slint::SharedString(compile_path.parent_path().string().c_str()));
     compiler.set_include_paths(includes);
     compiler.set_style("fluent");
-    const std::string path_string = file.path.string();
+    const std::string path_string = compile_path.string();
     std::optional<slint::interpreter::ComponentDefinition> definition;
     try {
       definition = compiler.build_from_source(buffer, path_string);
     } catch (const std::exception& ex) {
       error = ex.what();
-      loaded_path = file.path;
+      loaded_path = compile_path;
       loaded_stamp = stamp;
       load_failed = true;
       if (!keep_status) {
@@ -503,7 +582,7 @@ struct SlintPreview::Impl {
     const std::string diagnostics = formatDiagnostics(compiler.diagnostics());
     if (!definition) {
       error = diagnostics.empty() ? "Compile failed." : diagnostics;
-      loaded_path = file.path;
+      loaded_path = compile_path;
       loaded_stamp = stamp;
       load_failed = true;
       if (!keep_status) {
@@ -526,7 +605,7 @@ struct SlintPreview::Impl {
     } catch (const std::exception& ex) {
       system.clearOffscreenWindowAdapter();
       error = ex.what();
-      loaded_path = file.path;
+      loaded_path = compile_path;
       loaded_stamp = stamp;
       load_failed = true;
       if (!keep_status) {
@@ -538,7 +617,7 @@ struct SlintPreview::Impl {
     system.clearOffscreenWindowAdapter();
     if (slot || !created) {
       error = "Interpreter did not open the preview surface.";
-      loaded_path = file.path;
+      loaded_path = compile_path;
       loaded_stamp = stamp;
       load_failed = true;
       if (!keep_status) {
@@ -549,8 +628,8 @@ struct SlintPreview::Impl {
     dropInstance();
     instance = std::move(created);
     adapter = raw;
-    loaded_path = file.path;
-    instance_path = file.path;
+    loaded_path = compile_path;
+    instance_path = compile_path;
     loaded_stamp = stamp;
     load_failed = false;
     error.clear();
@@ -624,11 +703,39 @@ struct SlintPreview::Impl {
     }
   }
 
+  void beginUntitled() {
+    std::error_code ec;
+    std::filesystem::create_directories(pageDirectory(), ec);
+    untitled = true;
+    select_untitled = true;
+    buffer = designEmptyPageSource();
+    baseline.clear();
+    buffer_path.clear();
+    have_buffer = true;
+    have_baseline_mtime = false;
+    dirty = true;
+    switch_ask = false;
+    pending_switch = -2;
+    pending_new = false;
+    document = parseDesignDocument(buffer);
+    selection_path.clear();
+    selected_node = document.nodes.empty() ? -1 : 0;
+    source_dirty_compile = true;
+    loaded_stamp.clear();
+    error.clear();
+    keep_status = false;
+    status = "Untitled";
+    have_directory_stamp = false;
+  }
+
   void noteDisk() {
     if (selected < 0 || selected >= static_cast<int>(files.size())) {
       return;
     }
     const ListedFile& file = files[selected];
+    if (file.unsaved || file.path.empty()) {
+      return;
+    }
     std::error_code ec;
     const auto mtime = std::filesystem::last_write_time(file.path, ec);
     if (!have_buffer || buffer_path != file.path) {
@@ -676,6 +783,7 @@ struct SlintPreview::Impl {
     if (index < 0 || index >= static_cast<int>(files.size()) || index == selected) {
       return;
     }
+    pending_new = false;
     if (dirty) {
       pending_switch = index;
       switch_ask = true;
@@ -686,20 +794,60 @@ struct SlintPreview::Impl {
     switch_ask = false;
   }
 
+  void requestNewPage() {
+    if (dirty) {
+      pending_new = true;
+      pending_switch = -2;
+      switch_ask = true;
+      return;
+    }
+    beginUntitled();
+  }
+
   void finishSwitch() {
     switch_ask = false;
-    if (pending_switch >= 0 && pending_switch < static_cast<int>(files.size()) &&
+    const bool make_new = pending_new;
+    pending_new = false;
+    if (!make_new && pending_switch >= 0 && pending_switch < static_cast<int>(files.size()) &&
         pending_switch != selected) {
       pending_index = pending_switch;
     }
     pending_switch = -2;
+    if (make_new) {
+      beginUntitled();
+    }
   }
 
   bool saveSelected() {
     if (selected < 0 || selected >= static_cast<int>(files.size())) {
       return false;
     }
-    const ListedFile& file = files[selected];
+    const ListedFile file = files[selected];
+    if (file.unsaved || file.path.empty()) {
+      const std::filesystem::path path = allocatePagePath();
+      if (designFileIsEditorUi(path.filename().string()) || pathIsEditorSource(path)) {
+        return false;
+      }
+      if (!writeFile(path, buffer)) {
+        return false;
+      }
+      std::error_code ec;
+      const auto wrote = std::filesystem::last_write_time(path, ec);
+      const std::string readback = readFile(path);
+      if (readback != buffer) {
+        return false;
+      }
+      untitled = false;
+      preferred_path = path;
+      have_directory_stamp = false;
+      adopt(path, readback, ec ? std::filesystem::file_time_type{} : wrote, true, false);
+      status = path.filename().string();
+      finishSwitch();
+      return true;
+    }
+    if (designFileIsEditorUi(file.label) || pathIsEditorSource(file.path)) {
+      return false;
+    }
     std::error_code ec;
     const auto mtime = std::filesystem::last_write_time(file.path, ec);
     const std::string disk = readFile(file.path);
@@ -742,6 +890,26 @@ struct SlintPreview::Impl {
   }
 
   void discardSelected() {
+    if (selected >= 0 && selected < static_cast<int>(files.size()) && files[selected].unsaved) {
+      untitled = false;
+      have_buffer = false;
+      buffer.clear();
+      baseline.clear();
+      buffer_path.clear();
+      dirty = false;
+      document = {};
+      selected_node = -1;
+      selection_path.clear();
+      source_dirty_compile = true;
+      loaded_stamp.clear();
+      have_directory_stamp = false;
+      error.clear();
+      keep_status = false;
+      status = "No page";
+      selected = -1;
+      finishSwitch();
+      return;
+    }
     buffer = baseline;
     dirty = false;
     document = parseDesignDocument(buffer);
@@ -906,6 +1074,12 @@ void SlintPreview::dropComponent(std::string_view kind) {
   }
   m_impl->applyDocument(insertDesignElement(m_impl->buffer, m_impl->files[m_impl->selected].label,
                                             m_impl->selected_node, kind));
+}
+
+void SlintPreview::newPage() {
+  if (m_impl) {
+    m_impl->requestNewPage();
+  }
 }
 
 void SlintPreview::save() {

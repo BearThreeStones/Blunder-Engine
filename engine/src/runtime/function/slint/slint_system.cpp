@@ -1640,6 +1640,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
     m_slint_preview.dropComponent(std::string(std::string_view(kind)));
   });
+  component.on_slint_preview_new_page_requested([this]() { m_slint_preview.newPage(); });
   component.on_slint_preview_save_requested([this]() { m_slint_preview.save(); });
   component.on_slint_preview_discard_requested([this]() { m_slint_preview.discard(); });
   component.on_profiler_frame_clicked([this](int index) {
@@ -10455,6 +10456,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_slint_preview_component_dropped = [this](const slint::SharedString& kind) {
     m_slint_preview.dropComponent(std::string(std::string_view(kind)));
   };
+  callbacks.on_slint_preview_new_page_requested = [this]() { m_slint_preview.newPage(); };
   callbacks.on_slint_preview_save_requested = [this]() { m_slint_preview.save(); };
   callbacks.on_slint_preview_discard_requested = [this]() { m_slint_preview.discard(); };
   callbacks.on_docking_dirty = [this]() { m_docking_model_dirty = true; };
