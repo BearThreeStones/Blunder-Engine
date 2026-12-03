@@ -6,23 +6,28 @@ component ShellButton inherits Rectangle {
     in property <string> label: "";
     in property <bool> enabled: true;
     callback clicked();
+    /// Plain text on the title: no fill, no border, left aligned (menu_theme.tres).
+    in property <bool> plain: false;
     width: 240px;
     height: 36px;
-    background: enabled ? #2b2b2b : #1c1c1c;
+    background: root.plain ? transparent : (enabled ? #2b2b2b : #1c1c1c);
     in property <bool> focused: false;
-    border-radius: 4px;
-    border-width: focused ? 2px : 1px;
+    border-radius: root.plain ? 0px : 4px;
+    border-width: root.plain ? 0px : (focused ? 2px : 1px);
     border-color: focused ? #f4e6c3 : #5a5a5a;
     Text {
         text: root.label;
-        color: root.enabled ? #f0f0f0 : #777777;
-        font-size: 16px;
-        horizontal-alignment: center;
+        color: root.plain
+            ? (!root.enabled ? #836d4880
+                : (root.focused || touch.has-hover) ? #f3eadc : #836d48)
+            : (root.enabled ? #f0f0f0 : #777777);
+        font-size: root.plain ? root.height * 0.72 : 16px;
+        horizontal-alignment: root.plain ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
         vertical-alignment: center;
         width: 100%;
         height: 100%;
     }
-    TouchArea {
+    touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
     }
@@ -222,7 +227,8 @@ export component PlayerHudWindow inherits Window {
             passes: root.hud-passes;
         }
 
-        if root.shell-wordmark-visible: Text {
+        // The 3D PR-logo is the title. The flat wordmark is not shown on it.
+        if root.shell-wordmark-visible && !root.shell-start-visible: Text {
             x: 0px;
             y: 36px - 72px * root.shell-wordmark-rise;
             width: 100%;
@@ -254,9 +260,10 @@ export component PlayerHudWindow inherits Window {
         if root.shell-start-visible: Rectangle {
             width: 100%;
             height: 100%;
-            background: #000000aa;
+            background: transparent;
             z: 4;
             PlacedShell {
+                plain: true;
                 places: root.start-places;
                 labels: root.start-labels;
                 slot: 0;
@@ -264,19 +271,10 @@ export component PlayerHudWindow inherits Window {
                 enabled: root.shell-continue-enabled;
                 clicked => { root.continue-clicked(); }
             }
-            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 1; focus-slot: root.shell-focus; clicked => { root.new-game-clicked(); } }
-            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 2; focus-slot: root.shell-focus; clicked => { root.open-settings-clicked(); } }
-            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 3; focus-slot: root.shell-focus; clicked => { root.credits-clicked(); } }
-            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 4; focus-slot: root.shell-focus; clicked => { root.quit-clicked(); } }
-            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 5; focus-slot: root.shell-focus; clicked => { root.support-clicked(); } }
-            PlacedLabel {
-                places: root.start-places;
-                slot: 6;
-                text: root.start-labels.length > 6 ? root.start-labels[6] : "";
-                color: #f4e6c3;
-                font-size: 14px;
-                horizontal-alignment: center;
-            }
+            PlacedShell { plain: true; places: root.start-places; labels: root.start-labels; slot: 1; focus-slot: root.shell-focus; clicked => { root.new-game-clicked(); } }
+            PlacedShell { plain: true; places: root.start-places; labels: root.start-labels; slot: 2; focus-slot: root.shell-focus; clicked => { root.open-settings-clicked(); } }
+            PlacedShell { plain: true; places: root.start-places; labels: root.start-labels; slot: 3; focus-slot: root.shell-focus; clicked => { root.credits-clicked(); } }
+            PlacedShell { plain: true; places: root.start-places; labels: root.start-labels; slot: 4; focus-slot: root.shell-focus; clicked => { root.quit-clicked(); } }
         }
 
         if root.shell-pause-visible: Rectangle {
