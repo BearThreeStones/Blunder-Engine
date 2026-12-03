@@ -2065,6 +2065,9 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       installEditorFaces(*component);
       component->show();
       m_project_manager_component = component;
+      m_project_manager_vm = {};
+      m_project_manager_binding.reset();
+      m_project_manager_binding.push(m_project_manager_vm, *m_project_manager_component->operator->());
 
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
       ASSERT(m_window_adapter);
@@ -2094,15 +2097,16 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
           return;
         }
         auto& ui = *m_player_hud_component->operator->();
+        m_player_hud_binding.pull(ui, m_player_hud_vm);
         GameShellSettings& settings = GameShell::instance().settings();
-        settings.window_mode = ui.get_settings_window_mode().data();
-        settings.resolution_x = ui.get_settings_resolution_x();
-        settings.resolution_y = ui.get_settings_resolution_y();
-        settings.master_volume = ui.get_settings_master_volume();
-        settings.music_volume = ui.get_settings_music_volume();
-        settings.ambience_volume = ui.get_settings_ambience_volume();
-        settings.sfx_volume = ui.get_settings_sfx_volume();
-        settings.ui_volume = ui.get_settings_ui_volume();
+        settings.window_mode = m_player_hud_vm.settings_window_mode;
+        settings.resolution_x = m_player_hud_vm.settings_resolution_x;
+        settings.resolution_y = m_player_hud_vm.settings_resolution_y;
+        settings.master_volume = m_player_hud_vm.settings_master_volume;
+        settings.music_volume = m_player_hud_vm.settings_music_volume;
+        settings.ambience_volume = m_player_hud_vm.settings_ambience_volume;
+        settings.sfx_volume = m_player_hud_vm.settings_sfx_volume;
+        settings.ui_volume = m_player_hud_vm.settings_ui_volume;
         GameShell::instance().applySettings();
       });
       component->on_close_settings_clicked(
@@ -2114,6 +2118,10 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       component->on_quit_clicked([]() { GameShell::instance().quitGame(); });
       component->show();
       m_player_hud_component = component;
+      m_player_hud_vm = {};
+      m_player_hud_binding.reset();
+      m_player_hud_layout_w = 0.0f;
+      m_player_hud_layout_h = 0.0f;
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
       ASSERT(m_window_adapter);
       m_window_adapter->setOwner(this);
@@ -2298,11 +2306,13 @@ void SlintSystem::shutdown() {
   if (m_project_manager_component) {
     m_project_manager_component->operator->()->hide();
     m_project_manager_component.reset();
+    m_project_manager_binding.reset();
   }
 
   if (m_player_hud_component) {
     m_player_hud_component->operator->()->hide();
     m_player_hud_component.reset();
+    m_player_hud_binding.reset();
   }
 
   if (m_window_component) {
@@ -2852,7 +2862,8 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
     if (m_window_component) {
       m_window_component->operator->()->set_viewport_image_ready(image_ready);
     } else if (m_player_hud_component) {
-      m_player_hud_component->operator->()->set_viewport_image_ready(image_ready);
+      m_player_hud_vm.viewport_image_ready = image_ready;
+      m_player_hud_binding.push(m_player_hud_vm, *m_player_hud_component->operator->());
     }
     m_viewport_image_dirty = size_changed;
     m_viewport_image_stale = !image_ready;
@@ -3006,7 +3017,8 @@ bool SlintSystem::frameTimingHudVisible() const {
       return m_window_component->operator->()->get_frame_timing_hud_visible();
     }
     if (m_player_hud_component) {
-      return m_player_hud_component->operator->()->get_frame_timing_hud_visible();
+      m_player_hud_binding.pull(*m_player_hud_component->operator->(), m_player_hud_vm);
+      return m_player_hud_vm.frame_timing_hud_visible;
     }
   } catch (...) {
   }
@@ -3023,9 +3035,11 @@ void SlintSystem::toggleFrameTimingHud() {
       ui->set_frame_timing_hud_visible(visible);
       markFullSkiaRefresh();
     } else if (m_player_hud_component) {
-      auto& ui = *m_player_hud_component;
-      visible = !ui->get_frame_timing_hud_visible();
-      ui->set_frame_timing_hud_visible(visible);
+      auto& ui = *m_player_hud_component->operator->();
+      m_player_hud_binding.pull(ui, m_player_hud_vm);
+      visible = !m_player_hud_vm.frame_timing_hud_visible;
+      m_player_hud_vm.frame_timing_hud_visible = visible;
+      m_player_hud_binding.push(m_player_hud_vm, ui);
       markFullSkiaRefresh();
     } else {
       return;
@@ -3106,27 +3120,29 @@ void SlintSystem::syncGameShell() {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     GameShell& shell = GameShell::instance();
     auto& ui = *m_player_hud_component->operator->();
-    ui.set_shell_start_visible(shell.startVisible());
-    ui.set_shell_pause_visible(shell.pauseVisible());
-    ui.set_shell_settings_visible(shell.settingsVisible());
-    ui.set_shell_continue_enabled(shell.continueEnabled());
-    ui.set_shell_subtitle(slint::SharedString(shell.subtitle().c_str()));
-    ui.set_shell_subtitle_visible(shell.subtitleVisible());
-    ui.set_shell_cursor_x(shell.cursorX());
-    ui.set_shell_cursor_y(shell.cursorY());
-    ui.set_shell_cursor_frame(shell.cursorFrame());
+    // Pull user-edited two-way fields first so edits in Settings are preserved.
+    m_player_hud_binding.pull(ui, m_player_hud_vm);
+    m_player_hud_vm.shell_start_visible = shell.startVisible();
+    m_player_hud_vm.shell_pause_visible = shell.pauseVisible();
+    m_player_hud_vm.shell_settings_visible = shell.settingsVisible();
+    m_player_hud_vm.shell_continue_enabled = shell.continueEnabled();
+    m_player_hud_vm.shell_subtitle = shell.subtitle();
+    m_player_hud_vm.shell_subtitle_visible = shell.subtitleVisible();
+    m_player_hud_vm.shell_cursor_x = shell.cursorX();
+    m_player_hud_vm.shell_cursor_y = shell.cursorY();
+    m_player_hud_vm.shell_cursor_frame = shell.cursorFrame();
     if (!shell.settingsVisible()) {
       const GameShellSettings& settings = shell.settings();
-      ui.set_settings_window_mode(
-          slint::SharedString(settings.window_mode.c_str()));
-      ui.set_settings_resolution_x(settings.resolution_x);
-      ui.set_settings_resolution_y(settings.resolution_y);
-      ui.set_settings_master_volume(settings.master_volume);
-      ui.set_settings_music_volume(settings.music_volume);
-      ui.set_settings_ambience_volume(settings.ambience_volume);
-      ui.set_settings_sfx_volume(settings.sfx_volume);
-      ui.set_settings_ui_volume(settings.ui_volume);
+      m_player_hud_vm.settings_window_mode = settings.window_mode;
+      m_player_hud_vm.settings_resolution_x = settings.resolution_x;
+      m_player_hud_vm.settings_resolution_y = settings.resolution_y;
+      m_player_hud_vm.settings_master_volume = settings.master_volume;
+      m_player_hud_vm.settings_music_volume = settings.music_volume;
+      m_player_hud_vm.settings_ambience_volume = settings.ambience_volume;
+      m_player_hud_vm.settings_sfx_volume = settings.sfx_volume;
+      m_player_hud_vm.settings_ui_volume = settings.ui_volume;
     }
+    const bool pushed = m_player_hud_binding.push(m_player_hud_vm, ui);
     float hud_w = 1280.0f;
     float hud_h = 720.0f;
     if (m_window_system) {
@@ -3136,12 +3152,20 @@ void SlintSystem::syncGameShell() {
         hud_h = static_cast<float>(logical[1]);
       }
     }
-    ui.set_start_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudStart(hud_w, hud_h)));
-    ui.set_pause_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudPause(hud_w, hud_h)));
-    ui.set_settings_places(
-        yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudSettings(hud_w, hud_h)));
-    if (shell.startVisible() || shell.pauseVisible() ||
-        shell.settingsVisible() || shell.subtitleVisible()) {
+    const bool size_changed = hud_w != m_player_hud_layout_w || hud_h != m_player_hud_layout_h;
+    if (size_changed) {
+      m_player_hud_layout_w = hud_w;
+      m_player_hud_layout_h = hud_h;
+      ui.set_start_places(
+          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudStart(hud_w, hud_h)));
+      ui.set_pause_places(
+          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudPause(hud_w, hud_h)));
+      ui.set_settings_places(
+          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudSettings(hud_w, hud_h)));
+    }
+    if ((pushed || size_changed) &&
+        (shell.startVisible() || shell.pauseVisible() || shell.settingsVisible() ||
+         shell.subtitleVisible())) {
       markFullSkiaRefresh();
     }
   } catch (const std::exception& e) {
@@ -3233,11 +3257,19 @@ void SlintSystem::syncFrameTimingUi() {
       }
     }
     if (m_player_hud_component) {
-      apply_hud_scalars(*m_player_hud_component->operator->());
-      m_player_hud_component->operator->()->set_hud_lines(
-          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(timing_layout.lines));
-      m_player_hud_component->operator->()->set_hud_box_height(timing_layout.box.height);
-      m_player_hud_component->operator->()->set_hud_passes(
+      auto& ui = *m_player_hud_component->operator->();
+      m_player_hud_vm.hud_fps = static_cast<int>(latest.fps);
+      m_player_hud_vm.hud_cpu_text = std::string(std::string_view(formatHudMs(latest.cpu_ms)));
+      m_player_hud_vm.hud_gpu_text = std::string(std::string_view(formatHudMs(latest.gpu_ms)));
+      m_player_hud_vm.hud_instance_count = static_cast<int>(latest.instance_count);
+      m_player_hud_vm.hud_light_count = static_cast<int>(latest.light_count);
+      m_player_hud_vm.hud_batch_count = static_cast<int>(latest.batch_count);
+      m_player_hud_vm.hud_draw_count = static_cast<int>(latest.draw_count);
+      m_player_hud_vm.hud_gpu_unreliable = timing->gpuTimingsUnreliable();
+      m_player_hud_vm.hud_box_height = timing_layout.box.height;
+      m_player_hud_binding.sync(m_player_hud_vm, ui);
+      ui.set_hud_lines(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(timing_layout.lines));
+      ui.set_hud_passes(
           makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest, timing_layout));
     }
   } catch (const std::exception& e) {
@@ -12425,13 +12457,17 @@ void SlintSystem::setProjectManagerRows(
 
 void SlintSystem::setProjectManagerStatus(const slint::SharedString& text) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_status_text(text);
+    m_project_manager_vm.status_text = std::string(std::string_view(text));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
 void SlintSystem::setProjectManagerSelectedIndex(int index) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_selected_index(index);
+    m_project_manager_vm.selected_index = index;
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -12439,7 +12475,8 @@ int SlintSystem::projectManagerSelectedIndex() const {
   if (!m_project_manager_component) {
     return -1;
   }
-  return m_project_manager_component->operator->()->get_selected_index();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.selected_index;
 }
 
 void SlintSystem::setProjectManagerCallbacks(
@@ -12533,14 +12570,15 @@ bool SlintSystem::projectManagerCreateDialogVisible() const {
   if (!m_project_manager_component) {
     return false;
   }
-  return m_project_manager_component->operator->()
-      ->get_create_dialog_visible();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.create_dialog_visible;
 }
 
 void SlintSystem::setProjectManagerCreateDialogVisible(bool visible) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_create_dialog_visible(
-        visible);
+    m_project_manager_vm.create_dialog_visible = visible;
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -12548,12 +12586,15 @@ slint::SharedString SlintSystem::projectManagerCreateName() const {
   if (!m_project_manager_component) {
     return {};
   }
-  return m_project_manager_component->operator->()->get_create_name();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return slint::SharedString(m_project_manager_vm.create_name);
 }
 
 void SlintSystem::setProjectManagerCreateName(const slint::SharedString& name) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_create_name(name);
+    m_project_manager_vm.create_name = std::string(std::string_view(name));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -12561,12 +12602,15 @@ slint::SharedString SlintSystem::projectManagerCreatePath() const {
   if (!m_project_manager_component) {
     return {};
   }
-  return m_project_manager_component->operator->()->get_create_path();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return slint::SharedString(m_project_manager_vm.create_path);
 }
 
 void SlintSystem::setProjectManagerCreatePath(const slint::SharedString& path) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_create_path(path);
+    m_project_manager_vm.create_path = std::string(std::string_view(path));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -12574,21 +12618,23 @@ bool SlintSystem::projectManagerCreateFolder() const {
   if (!m_project_manager_component) {
     return true;
   }
-  return m_project_manager_component->operator->()->get_create_folder();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.create_folder;
 }
 
 bool SlintSystem::projectManagerImportDialogVisible() const {
   if (!m_project_manager_component) {
     return false;
   }
-  return m_project_manager_component->operator->()
-      ->get_import_dialog_visible();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.import_dialog_visible;
 }
 
 void SlintSystem::setProjectManagerImportDialogVisible(bool visible) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_import_dialog_visible(
-        visible);
+    m_project_manager_vm.import_dialog_visible = visible;
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -12596,12 +12642,15 @@ slint::SharedString SlintSystem::projectManagerImportPath() const {
   if (!m_project_manager_component) {
     return {};
   }
-  return m_project_manager_component->operator->()->get_import_path();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return slint::SharedString(m_project_manager_vm.import_path);
 }
 
 void SlintSystem::setProjectManagerImportPath(const slint::SharedString& path) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_import_path(path);
+    m_project_manager_vm.import_path = std::string(std::string_view(path));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 

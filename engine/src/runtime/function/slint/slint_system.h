@@ -30,6 +30,8 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/slint/generated/player_hud_window_viewmodel.gen.h"
+#include "runtime/function/slint/generated/project_manager_viewmodel.gen.h"
 #include "runtime/function/slint/slint_hot_refresh.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
@@ -725,8 +727,14 @@ class SlintSystem final : public IEditorUiPresentation {
   std::string m_external_panel_error;
   std::optional<slint::ComponentHandle<::BlunderPlayerHud::PlayerHudWindow>>
       m_player_hud_component;
+  mutable UiGenerated::PlayerHudWindowViewModel m_player_hud_vm{};
+  mutable UiGenerated::PlayerHudWindowBinding m_player_hud_binding{};
+  float m_player_hud_layout_w{0.0f};
+  float m_player_hud_layout_h{0.0f};
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>
       m_project_manager_component;
+  mutable UiGenerated::ProjectManagerWindowViewModel m_project_manager_vm{};
+  mutable UiGenerated::ProjectManagerWindowBinding m_project_manager_binding{};
   ProjectManagerCallback m_pm_on_open;
   ProjectManagerCallback m_pm_on_remove;
   ProjectManagerCallback m_pm_on_show_create;

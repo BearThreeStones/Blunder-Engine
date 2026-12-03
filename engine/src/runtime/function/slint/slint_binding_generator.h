@@ -87,6 +87,11 @@ SlintGenerationResult generateSlintBindingsForFiles(
     const std::filesystem::path& cs_output_dir,
     bool write_umbrella_header = false);
 
+// Returns the canonical list of all real editor windows, editor panels/dialogs,
+// and the game window (`player_hud_window.slint`) under `slint_dir`.
+std::vector<std::filesystem::path> defaultSlintBindingFiles(
+    const std::filesystem::path& slint_dir);
+
 // Default repository output directories derived from a `.slint` file inside
 // `engine/src/runtime/function/slint/...`.
 bool resolveSlintBindingOutputDirs(const std::filesystem::path& slint_file,
