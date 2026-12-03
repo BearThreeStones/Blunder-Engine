@@ -44,6 +44,7 @@ export component SlintPreviewPanel inherits Rectangle {
     property <length> list-width: 200px;
     property <length> inspector-width: 220px;
     property <bool> drag-active: false;
+    property <string> drag-kind: "";
 
     background: EditorTheme.window;
 
@@ -182,7 +183,7 @@ export component SlintPreviewPanel inherits Rectangle {
                     }
                 }
 
-                Rectangle {
+                hierarchy-host := Rectangle {
                     vertical-stretch: 1;
                     clip: true;
 
@@ -264,16 +265,41 @@ export component SlintPreviewPanel inherits Rectangle {
                                             if (event.button == PointerEventButton.left &&
                                                 event.kind == PointerEventKind.down) {
                                                 dragging = true;
+                                                root.drag-kind = name;
                                                 root.drag-active = true;
                                             }
-                                            if (event.kind == PointerEventKind.up) {
-                                                if (dragging && root.drag-active) {
-                                                    drop-x = self.absolute-position.x + self.mouse-x;
-                                                    drop-y = self.absolute-position.y + self.mouse-y;
-                                                    if (drop-x >= design-canvas.absolute-position.x &&
-                                                        drop-y >= design-canvas.absolute-position.y &&
-                                                        drop-x < design-canvas.absolute-position.x + design-canvas.width &&
-                                                        drop-y < design-canvas.absolute-position.y + design-canvas.height) {
+                                            if (dragging && (event.kind == PointerEventKind.move ||
+                                                             event.kind == PointerEventKind.up)) {
+                                                drop-x = self.absolute-position.x + self.mouse-x;
+                                                drop-y = self.absolute-position.y + self.mouse-y;
+                                            }
+                                            if (event.kind == PointerEventKind.up ||
+                                                event.kind == PointerEventKind.cancel) {
+                                                if (dragging && root.drag-active && event.kind == PointerEventKind.up) {
+                                                    if ((drop-x >= design-canvas.absolute-position.x &&
+                                                         drop-y >= design-canvas.absolute-position.y &&
+                                                         drop-x < design-canvas.absolute-position.x + design-canvas.width &&
+                                                         drop-y < design-canvas.absolute-position.y + design-canvas.height) ||
+                                                        (drop-x >= root.absolute-position.x + root.list-width &&
+                                                         drop-x < root.absolute-position.x + root.width - root.inspector-width &&
+                                                         drop-y >= root.absolute-position.y &&
+                                                         drop-y < root.absolute-position.y + root.height) ||
+                                                        (drop-x >= hierarchy-host.absolute-position.x &&
+                                                         drop-y >= hierarchy-host.absolute-position.y &&
+                                                         drop-x < hierarchy-host.absolute-position.x + hierarchy-host.width &&
+                                                         drop-y < hierarchy-host.absolute-position.y + hierarchy-host.height) ||
+                                                        (drop-x >= root.absolute-position.x + root.width - root.inspector-width &&
+                                                         drop-x < root.absolute-position.x + root.width &&
+                                                         drop-y >= root.absolute-position.y &&
+                                                         drop-y < root.absolute-position.y + root.height)) {
+                                                        if (drop-x >= hierarchy-host.absolute-position.x &&
+                                                            drop-y >= hierarchy-host.absolute-position.y &&
+                                                            drop-x < hierarchy-host.absolute-position.x + hierarchy-host.width &&
+                                                            drop-y < hierarchy-host.absolute-position.y + hierarchy-host.height &&
+                                                            Math.floor((drop-y - hierarchy-list.absolute-position.y) / 22px) >= 0 &&
+                                                            Math.floor((drop-y - hierarchy-list.absolute-position.y) / 22px) < root.hierarchy.length) {
+                                                            root.node-selected(root.hierarchy[Math.floor((drop-y - hierarchy-list.absolute-position.y) / 22px)].node);
+                                                        }
                                                         root.component-dropped(name);
                                                     }
                                                 }
@@ -387,13 +413,13 @@ export component SlintPreviewPanel inherits Rectangle {
                     }
                 }
 
-                Flickable {
+                Rectangle {
                     vertical-stretch: 1;
                     width: parent.width;
-                    viewport-height: length-list.preferred-height;
-                    viewport-width: parent.width;
+                    clip: true;
 
                     length-list := VerticalLayout {
+                        width: parent.width;
                         spacing: 2px;
                         padding: 6px;
 
@@ -448,13 +474,11 @@ export component SlintPreviewPanel inherits Rectangle {
                                         }
                                     }
 
-                                    TouchArea {
+                                    // Press and release only. The drag itself is the window pointer.
+                                    handle := TouchArea {
                                         width: 16px;
                                         height: 22px;
                                         mouse-cursor: MouseCursor.ew-resize;
-                                        property <bool> scrubbing: false;
-                                        property <length> grab-x: 0px;
-                                        property <float> grab-px: 0;
 
                                         Rectangle {
                                             width: 10px;
@@ -465,21 +489,14 @@ export component SlintPreviewPanel inherits Rectangle {
                                             background: EditorTheme.accent;
                                         }
 
-                                        moved => {
-                                            if scrubbing {
-                                                root.length-changed(row.slot,
-                                                    "" + max(0, grab-px + (self.mouse-x - grab-x) / 1px));
-                                            }
-                                        }
                                         pointer-event(event) => {
                                             if (event.button == PointerEventButton.left &&
                                                 event.kind == PointerEventKind.down) {
-                                                scrubbing = true;
-                                                grab-x = self.mouse-x;
-                                                grab-px = row.px;
+                                                root.length-changed(row.slot, "@drag");
                                             }
-                                            if (event.kind == PointerEventKind.up) {
-                                                scrubbing = false;
+                                            if (event.kind == PointerEventKind.up ||
+                                                event.kind == PointerEventKind.cancel) {
+                                                root.length-changed(row.slot, "@end");
                                             }
                                         }
                                     }

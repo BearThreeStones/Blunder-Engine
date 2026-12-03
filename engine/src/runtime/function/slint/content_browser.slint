@@ -138,6 +138,7 @@ export component ContentBrowser {
     callback item-release(string, float, float);
     callback layout-drag-active-changed(bool);
     callback search-changed(string);
+    callback search-focus-changed(bool);
     callback path-segment-clicked(string);
     callback sort-clicked(int);
     in-out property <string> inline-rename-path: "";
@@ -212,10 +213,12 @@ export component ContentBrowser {
                         placeholder: "";
                         accepted => { root.search-changed(self.text); }
                         edited => { root.search-changed(self.text); }
+                        focus-changed(focused) => { root.search-focus-changed(focused); }
                     }
 
                     EditorButton {
                         icon: EditorGlyphs.reload;
+                        activate-on-press: true;
                         clicked => { root.refresh-requested(); }
                     }
                     EditorButton {
@@ -766,6 +769,9 @@ export component ContentBrowser {
                                         height: parent.height;
                                         visible: !renaming;
                                         enabled: !renaming;
+                                        property <bool> name-press: false;
+                                        property <length> press-x: 0px;
+                                        property <length> press-y: 0px;
                                         moved => {
                                             root.item-move(tile.path,
                                                 self.mouse-x / 1px, self.mouse-y / 1px);
@@ -777,6 +783,11 @@ export component ContentBrowser {
                                         pointer-event(event) => {
                                             if (event.button == PointerEventButton.left
                                                 && event.kind == PointerEventKind.down) {
+                                                press-x = self.mouse-x;
+                                                press-y = self.mouse-y;
+                                                name-press = tile.selected && (root.details-view
+                                                    ? (self.mouse-x >= 28px && self.mouse-x <= self.width - 304px)
+                                                    : (self.mouse-y >= self.height - 22px));
                                                 root.grid-select(
                                                     tile.path,
                                                     event.modifiers.control,
@@ -788,6 +799,12 @@ export component ContentBrowser {
                                                 && event.kind == PointerEventKind.up) {
                                                 root.item-release(tile.path,
                                                     self.mouse-x / 1px, self.mouse-y / 1px);
+                                                if (name-press &&
+                                                    Math.abs((self.mouse-x - press-x) / 1px) < 4 &&
+                                                    Math.abs((self.mouse-y - press-y) / 1px) < 4) {
+                                                    root.rename-requested(tile.path);
+                                                }
+                                                name-press = false;
                                             }
                                         }
                                     }

@@ -135,6 +135,91 @@ slint::SharedString makeSpecialKeyString(std::u8string_view value) {
   return slint::SharedString(utf8.c_str());
 }
 
+int utf8CharCount(std::string_view text) {
+  int count = 0;
+  for (const unsigned char byte : text) {
+    if ((byte & 0xC0) != 0x80) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+void dispatchUtf8Text(slint::Window& window, std::string_view text) {
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const unsigned char lead = static_cast<unsigned char>(text[index]);
+    std::size_t length = 1;
+    if ((lead & 0xE0) == 0xC0) {
+      length = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      length = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      length = 4;
+    }
+    if (index + length > text.size()) {
+      length = 1;
+    }
+    window.dispatch_key_press_event(
+        slint::SharedString(std::string(text.substr(index, length)).c_str()));
+    index += length;
+  }
+}
+
+void dispatchBackspaces(slint::Window& window, int count) {
+  namespace keys = slint::platform::key_codes;
+  const slint::SharedString key = makeSpecialKeyString(keys::Backspace);
+  for (int i = 0; i < count; ++i) {
+    window.dispatch_key_press_event(key);
+  }
+}
+
+// English IME often delivers the typed word as composition before a commit.
+// Insert the new characters as they arrive, and do not insert the commit again.
+std::string& imeComposition() {
+  static std::string composition;
+  return composition;
+}
+
+bool& browserSearchFocusFlag() {
+  static bool focused = false;
+  return focused;
+}
+
+bool browserSearchFieldFocused() { return browserSearchFocusFlag(); }
+
+void applyImeComposition(slint::Window& window, std::string_view next_view) {
+  std::string& composition = imeComposition();
+  const std::string next(next_view);
+  if (next == composition) {
+    return;
+  }
+  std::size_t prefix = 0;
+  const std::size_t shared = next.size() < composition.size() ? next.size() : composition.size();
+  while (prefix < shared && next[prefix] == composition[prefix]) {
+    ++prefix;
+  }
+  while (prefix > 0 && (static_cast<unsigned char>(next[prefix - 1]) & 0xC0) == 0x80) {
+    --prefix;
+  }
+  dispatchBackspaces(window, utf8CharCount(std::string_view(composition).substr(prefix)));
+  dispatchUtf8Text(window, std::string_view(next).substr(prefix));
+  composition = next;
+}
+
+void commitImeText(slint::Window& window, std::string_view text) {
+  std::string& composition = imeComposition();
+  if (!composition.empty() && composition == text) {
+    composition.clear();
+    return;
+  }
+  if (!composition.empty()) {
+    dispatchBackspaces(window, utf8CharCount(composition));
+    composition.clear();
+  }
+  dispatchUtf8Text(window, text);
+}
+
 const char* renderingStateToString(slint::RenderingState state) {
   switch (state) {
     case slint::RenderingState::RenderingSetup:
@@ -1472,8 +1557,8 @@ void SlintSystem::bindEditorWindowCallbacks() {
     }
   });
 
-  component.on_browser_refresh_requested(UiCallbackBinder::bind(
-      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::browserRefresh)); }));
+  component.on_browser_refresh_requested(
+      [this]() { requestContentBrowserButtonRefresh(); });
   component.on_browser_import_requested([this]() { queueOpenImportFileDialog(); });
   component.on_browser_new_scene_requested(UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -1635,7 +1720,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_slint_preview_node_selected([this](int node) { m_slint_preview.selectNode(node); });
   component.on_slint_preview_length_changed(
       [this](int slot, const slint::SharedString& text) {
-        m_slint_preview.changeLength(slot, std::string(std::string_view(text)));
+        m_slint_preview.handleLengthEdit(slot, std::string_view(text), m_design_pointer_x);
       });
   component.on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
     m_slint_preview.dropComponent(std::string(std::string_view(kind)));
@@ -1767,6 +1852,9 @@ void SlintSystem::bindEditorWindowCallbacks() {
         host.enqueue(UiEvent::withPath(UiEventKind::browserSearchChanged,
                                      eastl::string(text.data())));
       }));
+  component.on_browser_search_focus_changed([](bool focused) {
+    browserSearchFocusFlag() = focused;
+  });
 
   component.on_browser_path_segment_clicked(UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -9011,6 +9099,16 @@ void SlintSystem::beginContentBrowserInputFrame() {
   m_hierarchy_handled_by_slint = false;
 }
 
+void SlintSystem::requestContentBrowserButtonRefresh() {
+  m_content_browser_button_refresh = true;
+}
+
+bool SlintSystem::consumeContentBrowserButtonRefresh() {
+  const bool pending = m_content_browser_button_refresh;
+  m_content_browser_button_refresh = false;
+  return pending;
+}
+
 void SlintSystem::clearHierarchySlintClickFlag() {
   m_hierarchy_handled_by_slint = false;
 }
@@ -9654,6 +9752,12 @@ void SlintSystem::tickSlintPreview() {
     surface.scale = 1.0f;
   }
   try {
+    if (m_slint_preview.lengthScrubActive()) {
+      m_slint_preview.updateLengthScrub(m_design_pointer_x);
+      if (!querySdlLeftMouseDown()) {
+        m_slint_preview.endLengthScrub();
+      }
+    }
     if (m_slint_preview.tick(*this, *(*m_window_component), surface)) {
       if (m_window_adapter) {
         m_window_adapter->request_redraw();
@@ -10451,7 +10555,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     m_slint_preview.selectNode(node);
   };
   callbacks.on_slint_preview_length_changed = [this](int slot, const slint::SharedString& text) {
-    m_slint_preview.changeLength(slot, std::string(std::string_view(text)));
+    m_slint_preview.handleLengthEdit(slot, std::string_view(text), m_design_pointer_x);
   };
   callbacks.on_slint_preview_component_dropped = [this](const slint::SharedString& kind) {
     m_slint_preview.dropComponent(std::string(std::string_view(kind)));
@@ -10779,8 +10883,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
         host.enqueue(UiEvent::withPath(UiEventKind::browserFolderToggle,
                                      eastl::string(path.data())));
       });
-  callbacks.on_browser_refresh_requested = UiCallbackBinder::bind(
-      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::browserRefresh)); });
+  callbacks.on_browser_refresh_requested = [this]() { requestContentBrowserButtonRefresh(); };
   callbacks.on_browser_import_requested = [this]() { queueOpenImportFileDialog(); };
   callbacks.on_browser_new_scene_requested = UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -11187,6 +11290,7 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
               mapSdlWindowPointerToLogical(adapter->boundWindow(),
                                            static_cast<float>(event.motion.x),
                                            static_cast<float>(event.motion.y));
+          m_design_pointer_x = logical[0];
           window.dispatch_pointer_move_event(
               slint::LogicalPosition({logical[0], logical[1]}));
           if (adapter->isChildWindow()) {
@@ -11196,18 +11300,20 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
         break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (event.button.windowID == window_id) {
-          window.dispatch_pointer_press_event(
+          const slint::LogicalPosition pressed =
               mapPointer(static_cast<float>(event.button.x),
-                         static_cast<float>(event.button.y)),
-              mapPointerButton(event.button.button));
+                         static_cast<float>(event.button.y));
+          m_design_pointer_x = pressed.x;
+          window.dispatch_pointer_press_event(pressed, mapPointerButton(event.button.button));
         }
         break;
       case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event.button.windowID == window_id) {
-          window.dispatch_pointer_release_event(
+          const slint::LogicalPosition released =
               mapPointer(static_cast<float>(event.button.x),
-                         static_cast<float>(event.button.y)),
-              mapPointerButton(event.button.button));
+                         static_cast<float>(event.button.y));
+          m_design_pointer_x = released.x;
+          window.dispatch_pointer_release_event(released, mapPointerButton(event.button.button));
           if (adapter->isChildWindow()) {
             clearNativeFloatResizeCursor();
           }
@@ -11817,6 +11923,9 @@ void SlintSystem::processEvent(const SDL_Event& event) {
         if (event.motion.windowID == window_id) {
           m_last_mouse_window_x = static_cast<float>(event.motion.x);
           m_last_mouse_window_y = static_cast<float>(event.motion.y);
+          m_design_pointer_x =
+              slintPointerPosition(m_window_system, m_last_mouse_window_x, m_last_mouse_window_y)
+                  .x;
           m_pending_sdl_mouse_motion = true;
           ++m_sdl_motion_events_coalesced;
         }
@@ -11832,6 +11941,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
               mapWindowPointerToSlint(m_window_system, raw_x, raw_y);
           m_last_mouse_window_x = raw_x;
           m_last_mouse_window_y = raw_y;
+          m_design_pointer_x = logical_ptr.x;
           if (event.button.button == SDL_BUTTON_LEFT) {
             cacheViewportLogicalRectOnly();
             cacheLayoutRects();
@@ -11864,6 +11974,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           }
           const float window_x = static_cast<float>(event.button.x);
           const float window_y = static_cast<float>(event.button.y);
+          m_design_pointer_x = slintPointerPosition(m_window_system, window_x, window_y).x;
           flushPendingPointerMove();
           if (!isDockLayoutDragActive()) {
             if (event.button.button == SDL_BUTTON_LEFT) {
@@ -11950,11 +12061,13 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           requestBrowserInlineRename();
         }
         if (!event.key.repeat && event.key.key == SDLK_P &&
-            !g_runtime_global_context.inlineRenameActive()) {
+            !g_runtime_global_context.inlineRenameActive() &&
+            !browserSearchFieldFocused()) {
           requestViewportProjectionToggle("keyboard_p");
         }
         if (!event.key.repeat && event.key.key == SDLK_H &&
             !g_runtime_global_context.inlineRenameActive() &&
+            !browserSearchFieldFocused() &&
             !m_player_hud_mode) {
           toggleFroxelOccupancyHeatmap();
         }
@@ -11984,9 +12097,14 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           }
         }
         break;
+      case SDL_EVENT_TEXT_EDITING:
+        if (event.edit.windowID == window_id && event.edit.text) {
+          applyImeComposition(window, event.edit.text);
+        }
+        break;
       case SDL_EVENT_TEXT_INPUT:
         if (event.text.windowID == window_id && event.text.text) {
-          window.dispatch_key_press_event(slint::SharedString(event.text.text));
+          commitImeText(window, event.text.text);
         }
         break;
       case SDL_EVENT_DROP_BEGIN:

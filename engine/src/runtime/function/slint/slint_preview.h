@@ -47,7 +47,13 @@ class SlintPreview {
 
   void selectFile(int index);
   void selectNode(int node);
+  // `pointer_x` is the logical window position. "@drag" starts a handle drag and
+  // "@end" finishes it; any other text is typed into the field.
+  void handleLengthEdit(int slot, std::string_view text, float pointer_x);
   void changeLength(int slot, std::string_view text);
+  bool lengthScrubActive() const;
+  void updateLengthScrub(float pointer_x);
+  void endLengthScrub();
   void dropComponent(std::string_view kind);
   void newPage();
   void save();

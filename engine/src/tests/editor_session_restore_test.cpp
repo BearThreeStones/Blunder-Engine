@@ -308,6 +308,42 @@ export component Demo inherits Window {
       expect_true("a new page accepts one text node",
                   empty_text.applied && empty_text.document.nodes.size() == 2 &&
                       empty_text.source.find("text: \"Text\";") != std::string::npos);
+      const DesignEdit empty_layout = Blunder::insertDesignElement(
+          Blunder::designEmptyPageSource(), "page.slint", 0, "HorizontalLayout");
+      const DesignNode* fresh_layout = nullptr;
+      if (empty_layout.selected >= 0 &&
+          empty_layout.selected < static_cast<int>(empty_layout.document.nodes.size())) {
+        fresh_layout = &empty_layout.document.nodes[empty_layout.selected];
+      }
+      expect_true("empty page layout is 200 by 80",
+                  fresh_layout && fresh_layout->kind == "HorizontalLayout" &&
+                      fresh_layout->parent == 0 &&
+                      empty_layout.source.find("width: 200px;") != std::string::npos &&
+                      empty_layout.source.find("height: 80px;") != std::string::npos);
+      int layout_width = -1;
+      if (fresh_layout) {
+        for (int i = 0; i < static_cast<int>(fresh_layout->lengths.size()); ++i) {
+          if (fresh_layout->lengths[i].name == "width" && fresh_layout->lengths[i].plain_px) {
+            layout_width = i;
+          }
+        }
+      }
+      const DesignEdit widened = Blunder::setDesignLength(
+          empty_layout.source, empty_layout.selected, layout_width, 260.0);
+      expect_true("dragging a fresh layout width writes 260px",
+                  widened.applied && widened.source.find("width: 260px;") != std::string::npos &&
+                      widened.source.find("width: 200px;") == std::string::npos);
+      const DesignEdit nested = Blunder::insertDesignElement(
+          empty_layout.source, "page.slint", empty_layout.selected, "Text");
+      const DesignNode* nested_text = nullptr;
+      if (nested.selected >= 0 &&
+          nested.selected < static_cast<int>(nested.document.nodes.size())) {
+        nested_text = &nested.document.nodes[nested.selected];
+      }
+      expect_true("text dropped on a fresh layout is its child",
+                  nested.applied && nested_text && nested_text->kind == "Text" && fresh_layout &&
+                      nested_text->parent == fresh_layout->id &&
+                      nested.source.find("text: \"Text\";") != std::string::npos);
       const DesignEdit dropped = Blunder::insertDesignElement(
           original, "page.slint", layout ? layout->id : -1, "Text");
       expect_true("drop writes one text instance", dropped.applied);
