@@ -41,7 +41,8 @@ struct CameraFollowComponent final {
   float far_fov_degrees{38.0f};
   float look_height{0.55f};
   float zoom_out_threshold{2.0f};
-  float max_leash_length{8.0f};
+  /// Share reaches far_share at this separation. Walk leash max is 6 m.
+  float max_leash_length{6.0f};
   float close_share{0.4f};
   float far_share{1.2f};
   float pan_limit{0.5f};

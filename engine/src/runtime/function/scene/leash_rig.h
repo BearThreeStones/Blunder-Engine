@@ -30,6 +30,8 @@ inline constexpr float kLeashStaminaDrainTaut = 0.5f;
 inline constexpr float kLeashStaminaRecoverMove = 0.5f;
 inline constexpr float kLeashStaminaRecoverStill = 1.5f;
 inline constexpr float kLeashYankFallForce = 5.5f;
+/// Godot leash_restrain spring_power. Pulls the dog back; it does not drag it.
+inline constexpr float kLeashSpringPower = 0.2f;
 inline constexpr float kLeashLimitSlack = 0.25f;
 inline constexpr float kLeashUnclearCross = 0.05f;
 inline constexpr float kLeashStuckDot = -0.96f;
@@ -476,7 +478,7 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
   leash.pull_factor = std::clamp(factor, 0.0f, 1.0f);
 
   if (leash.leash_limit_just_reached && dog_speed_along >= kLeashYankFallForce) {
-    leash.stamina = 0.0f;
+    leash.fallen = true;
   } else if (leash.pull_factor >= 1.0f) {
     leash.stamina = std::max(leash.stamina - kLeashStaminaDrainTaut * dt, 0.0f);
   } else if (leash.pull_factor <= 0.0f) {
@@ -487,7 +489,7 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
     leash.stamina = std::min(leash.stamina + recover * dt, kLeashStaminaMax);
   }
 
-  leash.dragging = leash.stamina <= 1e-4f && leash.leash_limit_reached;
+  leash.dragging = leash.fallen && leash.path_length > leash.max_length;
 }
 
 /// Godot CATCHING_UP walk + taut pull. Drag snaps to max length.
@@ -532,11 +534,22 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
   }
 
   const float overshoot = leash.path_length - leash.max_length;
-  if (overshoot > 0.0f && dir_len > 1e-5f) {
-    if (leash.dragging) {
-      forces.handler_delta += dir * overshoot;
-    } else {
-      forces.dog_delta -= dir * overshoot;
+  if (leash.dragging && overshoot > 0.0f && dir_len > 1e-5f) {
+    forces.handler_delta += dir * overshoot;
+  }
+
+  if (leash.points.size() >= 2) {
+    const Vec3 anchor = leash.points[leash.points.size() - 2];
+    Vec3 to_anchor(anchor.x - dog.x, anchor.y - dog.y, 0.0f);
+    const float anchor_len = glm::length(to_anchor);
+    const Vec3 motion(dog_motion.x, dog_motion.y, 0.0f);
+    if (anchor_len > 1e-5f && glm::dot(motion, to_anchor) < 0.0f) {
+      const float band = leash.max_length - leash.locking_threshold;
+      const float span = std::max(leash.locking_threshold, 1e-4f);
+      const float slowdown =
+          std::clamp((leash.path_length - band) / span, 0.0f, 1.0f);
+      const float excess = std::max(leash.path_length - band, 0.0f);
+      forces.dog_delta += (to_anchor / anchor_len) * (slowdown * excess * kLeashSpringPower);
     }
   }
   return forces;

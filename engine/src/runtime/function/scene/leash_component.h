@@ -46,6 +46,8 @@ struct LeashComponent final {
   float stamina{10.0f};
   bool leash_limit_reached{false};
   bool leash_limit_just_reached{false};
+  /// Set when the leash yanks the kid down. Drag uses this, not stamina.
+  bool fallen{false};
   bool dragging{false};
 
   eastl::vector<Vec3> points;

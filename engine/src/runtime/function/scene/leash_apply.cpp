@@ -3,6 +3,9 @@
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
+#include "runtime/core/object/animation_player.h"
+#include "runtime/core/object/animation_tree.h"
+#include "runtime/core/object/object.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/character_controller_component.h"
@@ -10,10 +13,11 @@
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/terrain_speed.h"
-#include "runtime/function/script/dotnet_host.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include <glm/gtc/quaternion.hpp>
+
+#include <cstring>
 
 namespace Blunder {
 
@@ -122,16 +126,45 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
 }
 
 bool looksLikeLeashPivotName(const eastl::string& name) {
-  if (name.empty()) {
-    return false;
-  }
-  if (name.find("leash_pivots") != eastl::string::npos ||
-      name.find("TreePivot") != eastl::string::npos ||
-      name.find("birch_tree") != eastl::string::npos) {
+  return name.find("HLP-leash_point") != eastl::string::npos;
+}
+
+void applyDogGait(SceneInstance& scene, EntityId dog_id, const ChocomelMoveStep& step) {
+  auto present = [&](Object* object) {
+    if (object == nullptr || object->getAnimationTree() == nullptr) {
+      return false;
+    }
+    if (AnimationPlayer* player = object->getAnimationPlayer()) {
+      player->setTimeScale(step.walk_scale);
+    }
+    AnimationTree* tree = object->getAnimationTree();
+    tree->setBlendSpaceScalar("movement_speed", step.gait);
+    const char* state = "Idle";
+    if (step.speed >= kChocomelMoveGate) {
+      if (std::fabs(step.cap - kChocomelSpeedPushing) < 1e-3f) {
+        state = "Pushing Pinda";
+      } else if (std::fabs(step.cap - kChocomelSpeedPulling) < 1e-3f) {
+        state = "Pulling";
+      } else {
+        state = "Moving";
+      }
+    }
+    if (std::strcmp(tree->getCurrentStateName().c_str(), state) != 0) {
+      tree->travel(state);
+    }
     return true;
+  };
+
+  if (present(scene.ensureBoundObject(dog_id))) {
+    return;
   }
-  return name.find("LI-boulder") != eastl::string::npos &&
-         name.find("small") == eastl::string::npos;
+  bool applied = false;
+  scene.forEachChild(dog_id, [&](EntityId child, const Entity&) {
+    if (applied) {
+      return;
+    }
+    applied = present(scene.ensureBoundObject(child));
+  });
 }
 
 void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
@@ -220,11 +253,6 @@ void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
   if (!apply || delta_time <= 0.0f || g_runtime_global_context.isPlayPaused()) {
     return;
   }
-  if (DotNetHost* dotnet = g_runtime_global_context.m_dotnet_host.get()) {
-    if (dotnet->isRunning()) {
-      return;
-    }
-  }
   float dt = delta_time;
   if (dt > 0.05f) {
     dt = 0.05f;
@@ -240,10 +268,37 @@ void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
   }
   const Vec3 pos = Vec3(scene.getWorldMatrix(dog_id)[3]);
   const GameplayInputSnapshot snap = gameplayInputState().current();
+  const Vec2 stick(snap.move_x, snap.move_y);
   const TerrainKind terrain = probeTerrain(scene, pos);
-  const Vec2 horiz = integrateChocomelHorizontal(
-      Vec2(cct->velocity.x, cct->velocity.y),
-      Vec2(snap.move_x * kChocomelSpeed, snap.move_y * kChocomelSpeed), terrain, dt);
+
+  float leash_len = 0.0f;
+  float leash_max = 6.0f;
+  float locking = 0.5f;
+  scene.forEachLeash([&](EntityId, const LeashComponent& leash) {
+    leash_len = leash.path_length;
+    leash_max = leash.max_length;
+    locking = leash.locking_threshold;
+  });
+
+  float kid_speed = 0.0f;
+  float kid_distance = 1.0e9f;
+  Vec2 to_kid(0.0f);
+  EntityId kid_id = k_invalid_entity_id;
+  if (findActiveGroupMember(scene, "Pinda", kid_id)) {
+    const Vec3 kid = Vec3(scene.getWorldMatrix(kid_id)[3]);
+    to_kid = Vec2(kid.x - pos.x, kid.y - pos.y);
+    kid_distance = glm::length(to_kid);
+    if (const CharacterControllerComponent* kid_cct = scene.getCharacterController(kid_id)) {
+      kid_speed = glm::length(Vec2(kid_cct->velocity.x, kid_cct->velocity.y));
+    }
+  }
+
+  const float cap = chocomelSpeedCap(leash_len, leash_max, locking, kid_distance, stick,
+                                     to_kid, kid_speed);
+  const ChocomelMoveStep step =
+      stepChocomelMove(cct->move_plan, cct->move_heading, stick, cap, dt, terrain);
+  cct->move_plan = step.plan;
+  cct->move_heading = step.heading;
   float vz = cct->velocity.z;
   if (cct->on_floor) {
     if (vz < 0.0f) {
@@ -252,8 +307,9 @@ void tickChocomelWalk(SceneInstance& scene, float delta_time, bool apply) {
   } else {
     vz -= 9.81f * dt;
   }
-  cct->velocity = Vec3(horiz.x, horiz.y, vz);
+  cct->velocity = Vec3(step.moved.x, step.moved.y, vz);
   applyLeashDelta(scene, dog_id, cct->velocity * dt);
+  applyDogGait(scene, dog_id, step);
 }
 
 void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
@@ -310,11 +366,23 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
 void drawLeashRibbons(SceneInstance& scene) {
   scene.ensureWorldMatrices();
   ensureSceneLeash(scene);
-  scene.forEachLeash([&](EntityId, LeashComponent& leash) {
+  scene.forEachLeash([&](EntityId id, LeashComponent& leash) {
     if (!leash.enabled) {
       return;
     }
-    submitLeashRibbon(leash);
+    if (leash.visual_points.size() >= 2) {
+      submitLeashRibbon(leash);
+      return;
+    }
+    LeashComponent saved = leash;
+    Vec3 hand(0.0f);
+    Vec3 collar(0.0f);
+    leashSavedVisualLocal(hand, collar);
+    const Mat4 world = scene.getWorldMatrix(id);
+    saved.visual_points.clear();
+    saved.visual_points.push_back(Vec3(world * Vec4(hand, 1.0f)));
+    saved.visual_points.push_back(Vec3(world * Vec4(collar, 1.0f)));
+    submitLeashRibbon(saved);
   });
 }
 

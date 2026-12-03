@@ -5,7 +5,8 @@ namespace Blunder {
 class SceneInstance;
 
 /// If the scene has a main camera and no CameraFollow Unique, hang one on it
-/// (Chocomel / Pinda, magnet radius 3). Does not write EditorCamera or fly.
+/// (Chocomel / Pinda, share 0.4 within 2 m up to 1.2 at 6 m). Does not write
+/// EditorCamera or fly.
 void ensureFollowCamera(SceneInstance& scene);
 
 /// Advance every enabled CameraFollow Unique and write the camera entity pose.

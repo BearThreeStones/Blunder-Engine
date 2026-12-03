@@ -11,6 +11,7 @@
 #include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/follow_camera_debug.h"
 #include "runtime/function/scene/follow_camera_rig.h"
+#include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 
@@ -140,6 +141,23 @@ int main() {
 
   {
     expect_near("dof close subject", evaluateDofNearDistance(6.0f), 5.25f);
+    CameraFollowComponent share{};
+    share.max_leash_length = 6.0f;
+    share.zoom_out_threshold = 2.0f;
+    share.close_share = 0.4f;
+    share.far_share = 1.2f;
+    share.look_height = 0.0f;
+    share.hybrid_blend = 0.0f;
+    const FollowCameraPose close = stepFollowCamera(
+        share, Vec3(1.5f, 0.0f, 0.0f), true, Vec3(0.0f), 0.0f);
+    expect_near("share 0.4 within 2 m", close.look_at.x, 0.6f, 0.02f);
+    CameraFollowComponent far = share;
+    const FollowCameraPose apart = stepFollowCamera(
+        far, Vec3(6.0f, 0.0f, 0.0f), true, Vec3(0.0f), 0.0f);
+    expect_near("share 1.2 at 6 m", apart.look_at.x, 7.2f, 0.02f);
+  }
+
+  {
     expect_near("dof far subject", evaluateDofNearDistance(12.0f), 8.5f);
     expect_true("dof mid between", evaluateDofNearDistance(9.0f) > 5.25f &&
                                        evaluateDofNearDistance(9.0f) < 8.5f);
@@ -174,6 +192,7 @@ int main() {
   follow.leash_length_override = true;
   scene.setCameraFollow(cam_id, follow);
 
+  GameShell::instance().newGame();
   tickFollowCameras(scene, 1.0f / 60.0f);
   const ResolvedPlayCamera resolved = resolvePlayCameraFromScene(scene, 16.0f / 9.0f);
   expect_true("play still picks scene camera", resolved.ok && resolved.entity_id == cam_id);
@@ -252,6 +271,7 @@ int main() {
     const EntityId hung_dog = missing.createEntity(
         "Chocomel", Vec3(1.0f, 2.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
     missing.addGroup(hung_dog, "Chocomel");
+    (void)hung_dog;
     const EntityId hung_cam = missing.createEntity(
         "Main Camera", Vec3(0.0f, 0.0f, 8.0f), glm::identity<Quat>(), Vec3(1.0f));
     CameraComponent hung_camera{};
@@ -261,12 +281,53 @@ int main() {
     ensureFollowCamera(missing);
     const CameraFollowComponent* hung = missing.getCameraFollow(hung_cam);
     expect_true("ensure hangs follow Unique", hung != nullptr && hung->enabled);
-    expect_true("ensure magnet on", hung != nullptr && hung->magnet.enabled);
-    expect_near("ensure magnet radius 3", hung != nullptr ? hung->magnet.radius : 0.0f,
-                3.0f);
+    expect_true("ensure magnet stays off", hung != nullptr && !hung->magnet.enabled);
+    expect_near("ensure leash max 6",
+                hung != nullptr ? hung->max_leash_length : 0.0f, 6.0f);
     ensureFollowCamera(missing);
     expect_true("ensure follow is idempotent",
                 missing.getCameraFollow(hung_cam) == hung);
+    scenes->setActiveInstance(&scene);
+  }
+
+  {
+    GameShell::instance().reset();
+    SceneInstance title;
+    scenes->setActiveInstance(&title);
+    const EntityId title_dog = title.createEntity(
+        "Chocomel", Vec3(4.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    title.addGroup(title_dog, "Chocomel");
+    const EntityId title_kid = title.createEntity(
+        "PindaKid", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    title.addGroup(title_kid, "Pinda");
+    const EntityId title_cam = title.createEntity(
+        "Main Camera", Vec3(0.0f, 0.0f, 8.0f), glm::identity<Quat>(), Vec3(1.0f));
+    CameraComponent title_camera{};
+    title_camera.is_main = true;
+    title.setCamera(title_cam, title_camera);
+    CameraFollowComponent title_follow{};
+    title_follow.primary_group = "Chocomel";
+    title_follow.secondary_group = "Pinda";
+    title_follow.hybrid_blend = 0.0f;
+    title_follow.look_height = 0.0f;
+    title.setCameraFollow(title_cam, title_follow);
+    tickFollowCameras(title, 1.0f / 60.0f);
+    Vec3 held_pos;
+    Quat held_rot;
+    Vec3 held_scale;
+    expect_true("title camera readable",
+                title.getTransform(title_cam, held_pos, held_rot, held_scale));
+    expect_true("title screen stays on the menu camera",
+                held_pos == Vec3(0.0f, 0.0f, 8.0f));
+
+    GameShell::instance().newGame();
+    tickFollowCameras(title, 1.0f / 60.0f);
+    const CameraFollowComponent* followed = title.getCameraFollow(title_cam);
+    expect_true("new game follow share",
+                followed != nullptr && std::fabs(followed->lagged_look_at.x - 3.2f) < 0.05f);
+    expect_true("new game clears the magnet",
+                followed != nullptr && !followed->magnet.enabled);
+    GameShell::instance().reset();
     scenes->setActiveInstance(&scene);
   }
 
