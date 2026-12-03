@@ -10,6 +10,8 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/scene/follow_camera_apply.h"
+#include "runtime/function/scene/leash_apply.h"
+#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/project/machine_adapter.h"
@@ -264,6 +266,8 @@ int main() {
                 listed.find("\"name\":\"group\"") != std::string::npos);
     expect_true("mcp tools collider",
                 listed.find("\"name\":\"collider\"") != std::string::npos);
+    expect_true("mcp tools leash",
+                listed.find("\"name\":\"leash\"") != std::string::npos);
 
     SceneInstance scene;
     DocumentHistory history;
@@ -666,6 +670,50 @@ int main() {
                 DebugDraw::commandCount() > 33u);
     DebugDraw::reset();
     (void)dog_id;
+  }
+
+  {
+    SceneInstance scene;
+    const EntityId leash_id = scene.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.5f), glm::identity<Quat>(), Vec3(1));
+    const EntityId dog_id = scene.createEntity(
+        "Chocomel", Vec3(2.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    const EntityId handler_id = scene.createEntity(
+        "Pinda", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    scene.addGroup(dog_id, "Chocomel");
+    scene.addGroup(handler_id, "Pinda");
+
+    EditorSessionLaunch session;
+    session.ok = true;
+    session.headless = true;
+    session.adapter = MachineAdapterKind::mcp;
+    session.scene = "assets/Scenes/se-world.scene.asset";
+    MachineAdapterHost host;
+    host.live_scene = &scene;
+    const std::string replied = mcpHandleMessage(
+        "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{"
+        "\"name\":\"leash\",\"arguments\":{\"name\":\"Leash\","
+        "\"enabled\":true,\"dog_group\":\"Chocomel\",\"handler_group\":\"Pinda\","
+        "\"pivot_group\":\"LeashPivots\",\"max_length\":6}}}",
+        session, host);
+    expect_true("mcp leash not error",
+                replied.find("\"isError\":false") != std::string::npos);
+    const LeashComponent* leash = scene.getLeash(leash_id);
+    expect_true("leash Unique present", leash != nullptr);
+    expect_true("leash enabled", leash != nullptr && leash->enabled);
+    expect_true("leash dog group",
+                leash != nullptr && leash->dog_group == "Chocomel");
+    expect_true("leash handler group",
+                leash != nullptr && leash->handler_group == "Pinda");
+    expect_true("leash max length",
+                leash != nullptr && std::fabs(leash->max_length - 6.0f) < 1e-4f);
+    tickLeashes(scene, 1.0f / 60.0f, false);
+    DebugDraw::reset();
+    drawLeashRibbons(scene);
+    expect_true("mcp leash ribbon queued", DebugDraw::commandCount() > 0u);
+    DebugDraw::reset();
+    (void)dog_id;
+    (void)handler_id;
   }
 
   g_runtime_global_context.m_logger_system.reset();

@@ -33,6 +33,7 @@ struct DebugDrawCommand {
 
 eastl::vector<DebugDrawCommand> g_commands;
 bool g_ingame_enabled = false;
+bool g_gameplay_overlay = false;
 
 float sanitizeWidth(float width_px) {
   return width_px > 0.0f ? width_px : DebugDraw::k_default_width_px;
@@ -114,11 +115,13 @@ void DebugDraw::endFrame(float delta_time) {
     g_commands[write++] = cmd;
   }
   g_commands.resize(write);
+  g_gameplay_overlay = false;
 }
 
 void DebugDraw::reset() {
   g_commands.clear();
   g_ingame_enabled = false;
+  g_gameplay_overlay = false;
 }
 
 uint32_t DebugDraw::commandCount() {
@@ -131,6 +134,14 @@ void DebugDraw::setInGameEnabled(bool enabled) {
 
 bool DebugDraw::inGameEnabled() {
   return g_ingame_enabled;
+}
+
+void DebugDraw::markGameplayOverlay() {
+  g_gameplay_overlay = true;
+}
+
+bool DebugDraw::gameplayOverlayActive() {
+  return g_gameplay_overlay;
 }
 
 void DebugDraw::expandLines(GizmoLineCommandStream& out,

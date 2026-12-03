@@ -9,6 +9,7 @@
 #include "runtime/core/object/skeleton_modifier_extra_field.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
+#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/fog_component.h"
@@ -140,6 +141,8 @@ struct SceneEntityDefinition final {
   CharacterControllerComponent character_controller{};
   bool has_camera_follow{false};
   CameraFollowComponent camera_follow{};
+  bool has_leash{false};
+  LeashComponent leash{};
   eastl::vector<eastl::string> groups;
 };
 

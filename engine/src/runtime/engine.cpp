@@ -20,6 +20,7 @@
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/follow_camera_apply.h"
+#include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/render/overlay/editor_overlay_policy.h"
@@ -796,11 +797,15 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 
     // Player only: write the scene camera from the follow Unique after
     // Behaviour TRS so Play still resolves Main Camera. Editor Play keeps fly.
-    if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
-        g_runtime_global_context.m_scene_system) {
+    if (g_runtime_global_context.m_scene_system) {
       if (SceneInstance* follow_scene =
               g_runtime_global_context.m_scene_system->getActiveInstance()) {
-        tickFollowCameras(*follow_scene, delta_time);
+        const bool player_host =
+            g_runtime_global_context.hostMode() == EngineHostMode::Player;
+        if (player_host) {
+          tickFollowCameras(*follow_scene, delta_time);
+        }
+        tickLeashes(*follow_scene, delta_time, player_host);
       }
     }
 
@@ -825,10 +830,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         PlacementPreviewController* preview =
             g_runtime_global_context.m_placement_preview.get();
         const bool preview_visible = preview != nullptr && preview->isVisible();
-        if (instance != nullptr &&
-            debugDrawVisible(g_runtime_global_context.hostMode(),
-                             DebugDraw::inGameEnabled())) {
-          debugDrawFollowCameras(*instance);
+        if (instance != nullptr) {
+          drawLeashRibbons(*instance);
+          if (debugDrawVisible(g_runtime_global_context.hostMode(),
+                               DebugDraw::inGameEnabled())) {
+            debugDrawFollowCameras(*instance);
+          }
         }
         if (instance != nullptr || preview_visible) {
           syncSceneToRender(g_runtime_global_context.m_render_system.get(),
