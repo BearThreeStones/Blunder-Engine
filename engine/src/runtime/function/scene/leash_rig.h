@@ -5,6 +5,7 @@
 
 #include "runtime/core/math/coordinate_system.h"
 #include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/terrain_speed.h"
 
 #include <algorithm>
 #include <cmath>
@@ -488,9 +489,10 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
 
 /// Godot CATCHING_UP walk + taut pull. Drag snaps to max length.
 /// Dog restrain keeps the polyline from exceeding max after GetMove.
+/// `terrain` is the handler's TerrainIce / TerrainSnow ray (Godot pinda speeds).
 inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
                                    const Vec3& dog, const Vec3& dog_motion,
-                                   float dt) {
+                                   float dt, TerrainKind terrain = TerrainKind::None) {
   LeashForces forces{};
   if (dt <= 0.0f || leash.points.size() < 2) {
     return forces;
@@ -515,13 +517,14 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
     const float slowdown = std::clamp(
         (dir_len - kLeashCatchUpDistance) / kLeashCatchUpRamp, 0.0f, 1.0f);
     const float extra = std::max(dir_len - kLeashCatchUpDistance, 0.0f);
-    const float walk = std::min(kLeashWalkSpeed * slowdown * dt, extra);
+    const float walk =
+        std::min(pindaWalkSpeed(terrain) * slowdown * dt, extra);
     forces.handler_delta += dir * walk;
   }
 
   if (leash.pull_factor > 0.0f && dir_len > 1e-5f) {
     const float pull_speed = std::min(std::max(dog_speed_along, 0.0f) * leash.pull_factor,
-                                      kLeashPullCap);
+                                      pindaPullCap(terrain));
     forces.handler_delta += dir * pull_speed * dt;
   }
 

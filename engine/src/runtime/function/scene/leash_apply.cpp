@@ -5,6 +5,7 @@
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/terrain_speed.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -81,6 +82,21 @@ void setWorldPosition(SceneInstance& scene, EntityId id, const Vec3& world) {
   const Mat4 parent_world = scene.getWorldMatrix(parent);
   const Vec3 local = Vec3(glm::inverse(parent_world) * Vec4(world, 1.0f));
   scene.setTransform(id, local, rotation, scale);
+}
+
+TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position) {
+  PhysicsManager* physics = g_runtime_global_context.m_physics_manager.get();
+  if (physics == nullptr) {
+    return TerrainKind::None;
+  }
+  PhysicsSceneHit hit{};
+  const Vec3 origin = position + Vec3(0.0f, 0.0f, kTerrainRayLift);
+  if (!physics->raycast(scene, origin, Vec3(0.0f, 0.0f, -1.0f), kTerrainRayLength,
+                        0xFFFFFFFFu, true, hit) ||
+      !hit.hit || !hit.is_area) {
+    return TerrainKind::None;
+  }
+  return terrainKindFromGroups(hit.groups);
 }
 
 void applyLeashDelta(SceneInstance& scene, EntityId id, const Vec3& delta) {
@@ -162,8 +178,9 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
       return;
     }
 
+    const TerrainKind terrain = probeTerrain(scene, handler);
     const LeashForces forces =
-        stepLeashForces(leash, handler, dog, dog_motion, delta_time);
+        stepLeashForces(leash, handler, dog, dog_motion, delta_time, terrain);
     applyLeashDelta(scene, handler_id, forces.handler_delta);
     applyLeashDelta(scene, dog_id, forces.dog_delta);
     if (glm::length(forces.handler_delta) > 1e-6f ||
