@@ -46,4 +46,4 @@ gbrain:
       render_as: "## Recent eureka moments"
 ---
 
-This skill is the git submodule file `.cursor/vendor/gstack/office-hours/SKILL.md`. Read that file now and follow it in full. This stub exists so Cursor discovers the skill under `.cursor/skills/gstack-office-hours/`. Update: `git submodule update --remote` on the vendor checkout, then commit the new pin.
+This skill is the git submodule file `.cursor/vendor/gstack/office-hours/SKILL.md`. Read that file now and follow it in full. If that file names `$HOME/.claude/skills/gstack` or `~/.claude/skills/gstack`, use `.cursor/vendor/gstack` instead. This stub exists so Cursor discovers the skill under `.cursor/skills/gstack-office-hours/`. Do not update or commit the submodule pin from this skill.

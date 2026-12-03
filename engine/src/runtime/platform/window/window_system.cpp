@@ -263,7 +263,34 @@ bool WindowSystem::hasInputFocus() const {
   if (!m_window) {
     return false;
   }
-  return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+  if ((SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0) {
+    return true;
+  }
+#ifdef _WIN32
+  // SDL_WINDOW_INPUT_FOCUS can lag a successful SetForegroundWindow, and a
+  // child HWND (Slint) may hold FG while the SDL flag stays clear. Play
+  // Gameplay Input keys off this bit — treat any HWND of this process as
+  // focused so GetMove works once engine_player is in front.
+  if (HWND fg = GetForegroundWindow()) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    if (pid == GetCurrentProcessId()) {
+      return true;
+    }
+  }
+#endif
+  return false;
+}
+
+void WindowSystem::dropAlwaysOnTop() {
+#ifdef _WIN32
+  if (HWND hwnd = static_cast<HWND>(getNativeWin32Hwnd())) {
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  }
+#else
+  (void)0;
+#endif
 }
 
 void WindowSystem::bringToForeground() {
@@ -294,11 +321,13 @@ void WindowSystem::bringToForeground() {
                            window_rect.right < vx || window_rect.bottom < vy ||
                            window_rect.left > vx + vw ||
                            window_rect.top > vy + vh;
+    // HWND_TOP, never a sticky HWND_TOPMOST. A failed SetForegroundWindow used
+    // to leave the editor always-on-top, covering engine_player after Play.
     if (offscreen) {
-      SetWindowPos(hwnd, HWND_TOPMOST, 80, 80, eastl::max(m_width, 1280),
+      SetWindowPos(hwnd, HWND_TOP, 80, 80, eastl::max(m_width, 1280),
                    eastl::max(m_height, 720), SWP_SHOWWINDOW);
     } else {
-      SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+      SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     }
 
@@ -311,14 +340,11 @@ void WindowSystem::bringToForeground() {
         AttachThreadInput(this_thread, fg_thread, TRUE);
     AllowSetForegroundWindow(ASFW_ANY);
     BringWindowToTop(hwnd);
-    const BOOL stole_fg = SetForegroundWindow(hwnd);
+    (void)SetForegroundWindow(hwnd);
     if (attached) {
       AttachThreadInput(this_thread, fg_thread, FALSE);
     }
-    if (stole_fg) {
-      SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    }
+    dropAlwaysOnTop();
   }
 #endif
 }

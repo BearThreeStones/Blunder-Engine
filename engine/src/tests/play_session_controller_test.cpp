@@ -1,5 +1,6 @@
 #include "runtime/project/play_session_controller.h"
 #include "runtime/core/log/console_ring.h"
+#include "runtime/platform/window/window_raise.h"
 #include "runtime/project/authorship_issue.h"
 #include "runtime/project/play_step.h"
 
@@ -161,6 +162,27 @@ Blunder::PlaySessionHooks makeFakeHooks(FakeSession& fake) {
 
 int main() {
   using namespace Blunder;
+
+  expect_true("raise does not keep topmost", !k_window_raise_keeps_topmost);
+  {
+    NativeWindowCandidate c[3]{};
+    c[0].hwnd = 1;
+    c[0].width = 18;
+    c[0].height = 18;
+    c[0].visible = true;
+    c[1].hwnd = 2;
+    c[1].width = 1280;
+    c[1].height = 720;
+    c[1].visible = true;
+    c[1].owned = true;
+    c[2].hwnd = 3;
+    c[2].width = 800;
+    c[2].height = 600;
+    c[2].visible = true;
+    const NativeWindowCandidate picked = pickRaiseWindow(c, 3);
+    expect_true("raise picks largest unowned visible window",
+                picked.hwnd == 3 && picked.width == 800);
+  }
 
   {
     PlaySpawnArgs args;
