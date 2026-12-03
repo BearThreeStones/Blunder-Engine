@@ -1,7 +1,6 @@
-import { EditorTheme, EditorSlider } from "editor_controls.slint";
+import { EditorTheme, EditorSlider, EditorButton, EditorSearchField } from "editor_controls.slint";
 import {
-    EditorIconSearch,
-    EditorIconReload,
+    EditorGlyphs,
     EditorIconFolder,
     EditorIconTreeArrowRight,
     EditorIconTreeArrowDown,
@@ -207,178 +206,34 @@ export component ContentBrowser {
                     padding-right: 8px;
                     spacing: 6px;
 
-                    // Search box
-                    Rectangle {
+                    EditorSearchField {
                         horizontal-stretch: 1;
-                        background: EditorTheme.field;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 4px;
-
-                            VerticalLayout {
-                                width: 18px;
-                                alignment: center;
-                                EditorIconSearch {
-                                    icon-size: 12px;
-                                    icon-color: EditorTheme.icon;
-                                }
-                            }
-
-                            search-input := TextInput {
-                                horizontal-stretch: 1;
-                                font-size: 11px;
-                                color: EditorTheme.default-text;
-                                vertical-alignment: center;
-
-                                accepted => {
-                                    root.search-changed(self.text);
-                                }
-                                edited => {
-                                    root.search-changed(self.text);
-                                }
-                            }
-                        }
+                        vertical-stretch: 0;
+                        placeholder: "";
+                        accepted => { root.search-changed(self.text); }
+                        edited => { root.search-changed(self.text); }
                     }
 
-                    // Refresh button
-                    refresh-btn := Rectangle {
-                        width: 26px;
-                        height: 24px;
-                        background: refresh-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        EditorIconReload {
-                            icon-size: 14px;
-                            icon-color: EditorTheme.icon;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                        }
-
-                        refresh-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.refresh-requested();
-                                }
-                            }
-                        }
+                    EditorButton {
+                        icon: EditorGlyphs.reload;
+                        clicked => { root.refresh-requested(); }
                     }
-
-                    // Import button
-                    import-btn := Rectangle {
-                        width: 68px;
-                        height: 24px;
-                        background: import-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        Text {
-                            text: "+ Import";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        import-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.import-requested();
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "+ Import";
+                        clicked => { root.import-requested(); }
                     }
-
-                    // New Folder
-                    new-folder-btn := Rectangle {
-                        width: 88px;
-                        height: 24px;
-                        background: new-folder-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        Text {
-                            text: "+ New Folder";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        new-folder-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.new-folder-requested(root.selected-folder-path);
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "+ New Folder";
+                        clicked => { root.new-folder-requested(root.selected-folder-path); }
                     }
-
-                    // New Scene Asset
-                    new-scene-btn := Rectangle {
-                        width: 88px;
-                        height: 24px;
-                        background: new-scene-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        Text {
-                            text: "+ New Scene";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        new-scene-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.new-scene-requested(root.selected-folder-path);
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "+ New Scene";
+                        clicked => { root.new-scene-requested(root.selected-folder-path); }
                     }
-
-                    // Delete selected Asset
-                    delete-btn := Rectangle {
-                        width: 68px;
-                        height: 24px;
-                        background: delete-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-                        opacity: root.selected-grid-path == "" ? 0.45 : 1.0;
-
-                        Text {
-                            text: "Delete";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        delete-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down
-                                    && root.selected-grid-path != "") {
-                                    root.delete-requested("");
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "Delete";
+                        enabled: root.selected-grid-path != "";
+                        clicked => { root.delete-requested(""); }
                     }
                 }
             }
