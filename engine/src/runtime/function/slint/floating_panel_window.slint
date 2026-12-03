@@ -19,6 +19,9 @@ export component FloatingPanelWindow inherits Window {
     in property <image> window-hot-image;
     in property <bool> window-hot-has-image: false;
     in property <string> window-hot-error: "";
+    in property <image> external-panel-image;
+    in property <bool> external-panel-has-image: false;
+    in property <string> external-panel-error: "";
     in property <[string]> slint-preview-files: [];
     in property <int> slint-preview-selected-index: -1;
     in property <image> slint-preview-image;
@@ -717,6 +720,30 @@ export component FloatingPanelWindow inherits Window {
                     width: parent.width - 16px;
                     height: 28px;
                     text: root.extension-hot-error;
+                    color: #ffb4b4;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+
+            if root.panel-kind == 10 : Rectangle {
+                width: 100%;
+                height: 100%;
+                clip: true;
+
+                if root.external-panel-has-image: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.external-panel-image;
+                    image-fit: fill;
+                }
+                if root.external-panel-error != "": Text {
+                    x: 8px;
+                    y: parent.height - 36px;
+                    width: parent.width - 16px;
+                    height: 28px;
+                    text: root.external-panel-error;
                     color: #ffb4b4;
                     font-size: 11px;
                     wrap: word-wrap;

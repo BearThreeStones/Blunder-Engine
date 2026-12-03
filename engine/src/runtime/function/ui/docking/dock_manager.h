@@ -150,6 +150,11 @@ class DockManager final {
   DockLayoutSnapshot captureLayoutSnapshot() const;
   bool applyLayoutSnapshot(const DockLayoutSnapshot& snapshot);
   void injectMissingDefaultPanels();
+  // Right of the Extension panel when that panel exists, otherwise right of the
+  // content browser. Same split the Extension panel uses.
+  void dockBesideContentBrowser(const std::shared_ptr<DockWidget>& widget);
+  // Removes a panel even when closeWidget refuses it. Startup only.
+  void detachPanelKind(DockPanelKind kind);
 
  private:
   DockId nextId() { return m_next_id++; }

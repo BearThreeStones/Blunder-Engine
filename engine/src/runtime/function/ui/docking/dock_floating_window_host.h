@@ -480,6 +480,7 @@ class DockFloatingWindowHost final {
   void publishHotRefresh(bool extension_has, const slint::Image& extension_image,
                          std::string_view extension_error, bool window_has,
                          const slint::Image& window_image, std::string_view window_error);
+  void publishExternalPanel(bool has_image, const slint::Image& image, std::string_view error);
 
  private:
   FloatEntry* findEntry(DockId node_id);

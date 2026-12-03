@@ -1,11 +1,14 @@
 #include "runtime/function/slint/slint_hot_refresh.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/function/slint/slint_designer.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
+#include "runtime/function/ui/docking/dock_layout_snapshot.h"
 #include "runtime/function/ui/docking/dock_manager.h"
+#include "runtime/platform/file_system/file_system.h"
 
 #include <slint-interpreter.h>
 
@@ -334,6 +337,52 @@ slint::Image renderSource(SlintSystem& system, const std::filesystem::path& slin
   return image;
 }
 
+std::string stripExportBraceLines(std::string source) {
+  std::string kept;
+  std::istringstream lines(source);
+  std::string line;
+  static const std::regex reexport(R"(^[ \t]*export[ \t]*\{[^}]*\}[ \t]*$)");
+  while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    if (std::regex_match(line, reexport)) {
+      kept.push_back('\n');
+      continue;
+    }
+    kept += line;
+    kept.push_back('\n');
+  }
+  return kept;
+}
+
+std::string prepareExternalSource(std::string source, std::string& error) {
+  if (source.find_first_not_of(" \t\r\n") == std::string::npos) {
+    error = "The panel file is empty.";
+    return {};
+  }
+  static const std::regex window_re(
+      R"(export\s+component\s+([A-Za-z_][A-Za-z0-9_]*)\s+inherits\s+Window\b)");
+  const std::string comments = stripComments(source);
+  std::smatch window_match;
+  if (std::regex_search(comments, window_match, window_re)) {
+    return stripExportBraceLines(std::move(source));
+  }
+  const std::string component = exportedComponentName(source);
+  if (component.empty()) {
+    error = "The panel file has no exported component.";
+    return {};
+  }
+  source = std::regex_replace(source, std::regex(R"(\bexport\s+component\b)"), "component");
+  if (!source.empty() && source.back() != '\n') {
+    source.push_back('\n');
+  }
+  source += "export component BlunderExternalPanelHost inherits Window {\n    ";
+  source += component;
+  source += " { width: 100%; height: 100%; }\n}\n";
+  return source;
+}
+
 }  // namespace
 
 SlintHotTarget slintHotRefreshTarget(const std::filesystem::path& slint_dir,
@@ -429,6 +478,48 @@ void slintHotNoteCompile(SlintHotPicture& picture, const SlintHotCompile& compil
     return;
   }
   picture.error.clear();
+}
+
+std::filesystem::path externalPanelSlintPath(const std::filesystem::path& executable_dir) {
+  return executable_dir / "extensions" / "panel.slint";
+}
+
+ExternalPanelLoad inspectExternalPanelFile(const std::filesystem::path& file) {
+  ExternalPanelLoad result;
+  std::error_code ec;
+  if (file.empty() || !std::filesystem::is_regular_file(file, ec) || ec) {
+    return result;
+  }
+  result.present = true;
+  const std::string source = readFile(file);
+  if (slintHotImportLeavesDirectory(file.parent_path(), file, source)) {
+    result.error = "The panel does not load a file outside its folder.";
+    return result;
+  }
+  std::string prepare_error;
+  const std::string prepared = prepareExternalSource(source, prepare_error);
+  if (prepared.empty()) {
+    result.error = prepare_error.empty() ? "The panel file did not compile." : prepare_error;
+    return result;
+  }
+  slint::interpreter::ComponentCompiler compiler;
+  slint::SharedVector<slint::SharedString> includes;
+  includes.push_back(slint::SharedString(file.parent_path().string().c_str()));
+  compiler.set_include_paths(includes);
+  compiler.set_style("fluent");
+  try {
+    const auto definition = compiler.build_from_source(prepared, file.string());
+    if (!definition) {
+      const std::string diagnostics = formatDiagnostics(compiler.diagnostics());
+      result.error = diagnostics.empty() ? "Compile failed." : diagnostics;
+      return result;
+    }
+  } catch (const std::exception& ex) {
+    result.error = ex.what();
+    return result;
+  }
+  result.ok = true;
+  return result;
 }
 
 SlintHotTarget SlintHotWatch::consider(const std::string& key,
@@ -680,6 +771,59 @@ void SlintHotRefresh::tick(SlintSystem& system) {
     m_impl->publish(system);
   } catch (const std::exception& ex) {
     LOG_ERROR("[SlintHotRefresh] {}", ex.what());
+  }
+}
+
+void SlintSystem::loadExternalPanel() {
+  if (m_player_hud_mode || m_project_manager_mode || !m_window_component) {
+    return;
+  }
+  std::filesystem::path executable_dir;
+  if (FileSystem* file_system = g_runtime_global_context.m_file_system.get()) {
+    executable_dir = file_system->getExecutableDir();
+  }
+  const std::filesystem::path file = externalPanelSlintPath(executable_dir);
+  const ExternalPanelLoad inspected = inspectExternalPanelFile(file);
+  if (!inspected.present || !inspected.ok) {
+    if (inspected.present) {
+      LOG_WARN("[ExternalPanel] skipped {}: {}", file.string(), inspected.error);
+    }
+    m_dock_manager.detachPanelKind(DockPanelKind::external_panel);
+    m_external_panel_has_image = false;
+    m_external_panel_error.clear();
+    publishExternalPanelImage();
+    return;
+  }
+  if (!m_dock_manager.findWidgetByPanelKind(DockPanelKind::external_panel)) {
+    m_dock_manager.dockBesideContentBrowser(m_dock_manager.createWidget(
+        defaultDockPanelTitle(DockPanelKind::external_panel), DockPanelKind::external_panel));
+  }
+  try {
+    std::string prepare_error;
+    const std::string prepared = prepareExternalSource(readFile(file), prepare_error);
+    if (prepared.empty()) {
+      throw std::runtime_error(prepare_error.empty() ? "The panel file did not compile."
+                                                      : prepare_error);
+    }
+    float scale = 1.0f;
+    if (m_window_adapter) {
+      scale = m_window_adapter->window().scale_factor();
+      if (scale < 0.1f) {
+        scale = 1.0f;
+      }
+    }
+    m_external_panel_image =
+        renderSource(*this, file.parent_path(), file, prepared, 360.0f, 200.0f, scale);
+    m_external_panel_has_image = true;
+    m_external_panel_error.clear();
+    publishExternalPanelImage();
+    LOG_INFO("[ExternalPanel] loaded {}", file.string());
+  } catch (const std::exception& ex) {
+    LOG_WARN("[ExternalPanel] skipped {}: {}", file.string(), ex.what());
+    m_dock_manager.detachPanelKind(DockPanelKind::external_panel);
+    m_external_panel_has_image = false;
+    m_external_panel_error.clear();
+    publishExternalPanelImage();
   }
 }
 
