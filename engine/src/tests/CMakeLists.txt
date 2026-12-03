@@ -4306,6 +4306,26 @@ endif()
 add_test(NAME slint_designer_inspector_test
          COMMAND slint_designer_inspector_test)
 
+add_executable(slint_binding_gen_test
+    "slint_binding_gen_test.cpp"
+    "../runtime/function/slint/slint_binding_generator.cpp"
+)
+
+target_include_directories(slint_binding_gen_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_binding_gen_test
+    PRIVATE BLUNDER_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+)
+
+if(MSVC)
+    target_compile_options(slint_binding_gen_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME slint_binding_gen_test
+         COMMAND slint_binding_gen_test)
+
 # GNU ld is left-to-right on static archives and includes whole TUs.
 # global_context.cpp calls blunder_native_abi_fill_from_process, so the
 # C-ABI archive must appear *after* engine_runtime on the link line.
