@@ -1386,6 +1386,24 @@ bool DockFloatingWindowHost::slintPreviewImageSize(float& width, float& height) 
   return false;
 }
 
+const FloatingPanelWindow* DockFloatingWindowHost::firstLivePanel() const {
+  const FloatingPanelWindow* found = nullptr;
+  DockId best = 0;
+  bool have = false;
+  for (auto it = g_float_components.begin(); it != g_float_components.end(); ++it) {
+    if (!it->second) {
+      continue;
+    }
+    if (have && !(it->first < best)) {
+      continue;
+    }
+    found = (*it->second).operator->();
+    best = it->first;
+    have = true;
+  }
+  return found;
+}
+
 void DockFloatingWindowHost::applySlintPreview(
     const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
     const slint::Image& image, bool has_image, bool push_image,

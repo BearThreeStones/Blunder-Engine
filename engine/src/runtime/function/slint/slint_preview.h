@@ -33,8 +33,9 @@ struct SlintPreviewSurface {
 // True when `source` exports a component that inherits Window.
 bool slintSourceExportsWindow(std::string_view source);
 
-// Renders a .slint file from disk with the interpreter. Properties stay at
-// their defaults and callbacks are left unset.
+// Renders the Window .slint file currently shown. Live C++ properties are
+// pushed into that preview only. Other files keep interpreter defaults.
+// Callbacks stay unset, and preview edits are not written back.
 class SlintPreview {
  public:
   SlintPreview();

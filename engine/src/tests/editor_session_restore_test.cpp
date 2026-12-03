@@ -113,6 +113,45 @@ int main() {
     expect_true("commented window export is ignored",
                 !slintSourceExportsWindow(
                     "// export component Hidden inherits Window {}\nexport component Row inherits Rectangle {}"));
+    {
+      const fs::path generated = fs::path(BLUNDER_REPO_ROOT) / "engine" / "src" / "runtime" /
+                                 "function" / "slint" / "slint_preview_bind_generated.inc";
+      const fs::path bind_cpp = fs::path(BLUNDER_REPO_ROOT) / "engine" / "src" / "runtime" /
+                                "function" / "slint" / "slint_preview_bind.cpp";
+      std::ifstream generated_in(generated);
+      std::ifstream bind_in(bind_cpp);
+      std::string generated_text;
+      std::string bind_text;
+      std::string line;
+      while (std::getline(generated_in, line)) {
+        generated_text.append(line);
+        generated_text.push_back('\n');
+      }
+      while (std::getline(bind_in, line)) {
+        bind_text.append(line);
+        bind_text.push_back('\n');
+      }
+      expect_true("binding generator output exists", !generated_text.empty());
+      expect_true("binding reads the window title",
+                  generated_text.find("source.get_window_title()") != std::string::npos);
+      expect_true("binding reads hierarchy rows",
+                  generated_text.find("source.get_hierarchy_tree_rows()") != std::string::npos);
+      expect_true("binding reads project rows",
+                  generated_text.find("source.get_projects()") != std::string::npos);
+      expect_true("binding reads player hud fps",
+                  generated_text.find("source.get_hud_fps()") != std::string::npos);
+      expect_true("binding does not set callbacks",
+                  generated_text.find("set_callback") == std::string::npos &&
+                      bind_text.find("set_callback") == std::string::npos);
+      expect_true("binding does not write the source window",
+                  generated_text.find("source.set_") == std::string::npos);
+      expect_true("binding does not nest the preview image",
+                  generated_text.find("\"slint-preview-image\"") == std::string::npos);
+      expect_true("binding does not nest the preview file list",
+                  generated_text.find("\"slint-preview-files\"") == std::string::npos);
+      expect_true("binding writes the interpreter",
+                  bind_text.find("preview.set_property") != std::string::npos);
+    }
     expect_true("animation split ratio is 0.86",
                 manager.root() && manager.root()->isSplit() &&
                     nearly_equal(manager.root()->splitRatio(), 0.86f));

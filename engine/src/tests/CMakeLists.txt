@@ -2358,6 +2358,10 @@ target_link_libraries(editor_session_restore_test
     PRIVATE engine_runtime
 )
 
+target_compile_definitions(editor_session_restore_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
 target_include_directories(editor_session_restore_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
