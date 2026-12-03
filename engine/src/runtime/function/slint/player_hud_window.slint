@@ -9,9 +9,10 @@ component ShellButton inherits Rectangle {
     width: 240px;
     height: 36px;
     background: enabled ? #2b2b2b : #1c1c1c;
+    in property <bool> focused: false;
     border-radius: 4px;
-    border-width: 1px;
-    border-color: #5a5a5a;
+    border-width: focused ? 2px : 1px;
+    border-color: focused ? #f4e6c3 : #5a5a5a;
     Text {
         text: root.label;
         color: root.enabled ? #f0f0f0 : #777777;
@@ -27,11 +28,37 @@ component ShellButton inherits Rectangle {
     }
 }
 
+component PlacedShell inherits ShellButton {
+    in property <[YogaPlace]> places;
+    in property <[string]> labels;
+    in property <int> slot;
+    in property <int> focus-slot: -1;
+    label: root.labels.length > root.slot ? root.labels[root.slot] : "";
+    focused: root.focus-slot == root.slot;
+    x: root.places.length > root.slot ? root.places[root.slot].x : 0px;
+    y: root.places.length > root.slot ? root.places[root.slot].y : 180px;
+    width: root.places.length > root.slot ? root.places[root.slot].width : 240px;
+    height: root.places.length > root.slot ? root.places[root.slot].height : 36px;
+}
+
+component PlacedLabel inherits Text {
+    in property <[YogaPlace]> places;
+    in property <int> slot;
+    x: root.places.length > root.slot ? root.places[root.slot].x : 0px;
+    y: root.places.length > root.slot ? root.places[root.slot].y : 80px;
+    width: root.places.length > root.slot ? root.places[root.slot].width : 90px;
+    height: root.places.length > root.slot ? root.places[root.slot].height : 28px;
+    color: #dddddd;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+
 component VolumeBits inherits Rectangle {
     width: 100%;
     height: 100%;
     in property <string> label: "";
     in-out property <float> value: 1.0;
+    callback changed();
     in property <YogaPlace> label-place;
     in property <YogaPlace> minus-place;
     in property <YogaPlace> value-place;
@@ -53,7 +80,7 @@ component VolumeBits inherits Rectangle {
         width: root.minus-place.width;
         height: root.minus-place.height;
         label: "-";
-        clicked => { root.value = max(0.0, root.value - 0.1); }
+        clicked => { root.value = max(0.0, root.value - 0.1); root.changed(); }
     }
     Text {
         x: root.value-place.x;
@@ -71,7 +98,7 @@ component VolumeBits inherits Rectangle {
         width: root.plus-place.width;
         height: root.plus-place.height;
         label: "+";
-        clicked => { root.value = min(1.0, root.value + 0.1); }
+        clicked => { root.value = min(1.0, root.value + 0.1); root.changed(); }
     }
 }
 
@@ -113,6 +140,7 @@ export component PlayerHudWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 720px;
     background: #383838;
+    default-font-family: "Chocotini";
 
     in property <image> viewport-image;
     in property <bool> viewport-image-ready: false;
@@ -168,6 +196,20 @@ export component PlayerHudWindow inherits Window {
     callback quit-to-menu-clicked();
     callback quit-clicked();
     callback credits-clicked();
+    callback support-clicked();
+    callback reset-settings-clicked();
+    callback settings-live-clicked();
+
+    in property <[string]> start-labels;
+    in property <[string]> pause-labels;
+    in property <[string]> settings-labels;
+    in property <bool> shell-cover-visible: false;
+    in property <bool> shell-wordmark-visible: false;
+    in property <float> shell-wordmark-rise: 0;
+    in property <bool> shell-bubble-visible: false;
+    in property <string> shell-bubble-text: "";
+    in property <bool> shell-cursor-visible: true;
+    in property <int> shell-focus: -1;
 
     in property <[YogaPlace]> start-places;
     in property <[YogaPlace]> pause-places;
@@ -210,30 +252,60 @@ export component PlayerHudWindow inherits Window {
             passes: root.hud-passes;
         }
 
+        if root.shell-wordmark-visible: Text {
+            x: 0px;
+            y: 36px - 72px * root.shell-wordmark-rise;
+            width: 100%;
+            height: 56px;
+            text: "DOG WALK";
+            color: #f4e6c3;
+            font-size: 48px - 32px * root.shell-wordmark-rise;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            z: 3;
+        }
+
+        if root.shell-cover-visible: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #141414;
+            z: 12;
+            Text {
+                text: "DOG WALK";
+                color: #f4e6c3;
+                font-size: 42px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+        }
+
         if root.shell-start-visible: Rectangle {
             width: 100%;
             height: 100%;
             background: #000000aa;
             z: 4;
-            VerticalLayout {
-                alignment: center;
-                spacing: 12px;
-                padding: 24px;
-                Text {
-                    text: "Dog Walk";
-                    color: #f4e6c3;
-                    font-size: 36px;
-                    horizontal-alignment: center;
-                }
-                ShellButton { label: "New Game"; clicked => { root.new-game-clicked(); } }
-                ShellButton {
-                    label: "Continue";
-                    enabled: root.shell-continue-enabled;
-                    clicked => { root.continue-clicked(); }
-                }
-                ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
-                ShellButton { label: "Credits"; clicked => { root.credits-clicked(); } }
-                ShellButton { label: "Quit"; clicked => { root.quit-clicked(); } }
+            PlacedShell {
+                places: root.start-places;
+                labels: root.start-labels;
+                slot: 0;
+                focus-slot: root.shell-focus;
+                enabled: root.shell-continue-enabled;
+                clicked => { root.continue-clicked(); }
+            }
+            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 1; focus-slot: root.shell-focus; clicked => { root.new-game-clicked(); } }
+            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 2; focus-slot: root.shell-focus; clicked => { root.open-settings-clicked(); } }
+            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 3; focus-slot: root.shell-focus; clicked => { root.credits-clicked(); } }
+            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 4; focus-slot: root.shell-focus; clicked => { root.quit-clicked(); } }
+            PlacedShell { places: root.start-places; labels: root.start-labels; slot: 5; focus-slot: root.shell-focus; clicked => { root.support-clicked(); } }
+            PlacedLabel {
+                places: root.start-places;
+                slot: 6;
+                text: root.start-labels.length > 6 ? root.start-labels[6] : "";
+                color: #f4e6c3;
+                font-size: 14px;
+                horizontal-alignment: center;
             }
         }
 
@@ -242,21 +314,10 @@ export component PlayerHudWindow inherits Window {
             height: 100%;
             background: #00000099;
             z: 10;
-            VerticalLayout {
-                alignment: center;
-                spacing: 12px;
-                padding: 24px;
-                Text {
-                    text: "Paused";
-                    color: #f4e6c3;
-                    font-size: 28px;
-                    horizontal-alignment: center;
-                }
-                ShellButton { label: "Resume"; clicked => { root.resume-clicked(); } }
-                ShellButton { label: root.shell-pause-quit-label; clicked => { root.save-clicked(); } }
-                ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
-                ShellButton { label: "Quit to Menu"; clicked => { root.quit-to-menu-clicked(); } }
-            }
+            PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 0; focus-slot: root.shell-focus; clicked => { root.resume-clicked(); } }
+            PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 1; focus-slot: root.shell-focus; clicked => { root.quit-to-menu-clicked(); } }
+            PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 2; focus-slot: root.shell-focus; clicked => { root.open-settings-clicked(); } }
+            PlacedShell { places: root.pause-places; labels: root.pause-labels; slot: 3; focus-slot: root.shell-focus; clicked => { root.save-clicked(); } }
         }
 
         if root.shell-settings-visible: Rectangle {
@@ -264,162 +325,241 @@ export component PlayerHudWindow inherits Window {
             height: 100%;
             background: #000000bb;
             z: 11;
-            VerticalLayout {
-                alignment: center;
-                spacing: 10px;
-                padding: 24px;
-                Text {
-                    text: "Settings";
-                    color: #f4e6c3;
-                    font-size: 28px;
-                    horizontal-alignment: center;
+            PlacedLabel {
+                places: root.settings-places;
+                slot: 0;
+                text: root.settings-labels.length > 0 ? root.settings-labels[0] : "";
+                color: #f4e6c3;
+                font-size: 28px;
+                horizontal-alignment: center;
+            }
+            PlacedShell { places: root.settings-places; labels: root.settings-labels; slot: 1; focus-slot: root.shell-focus; clicked => { root.settings-tab = 0; } }
+            PlacedShell { places: root.settings-places; labels: root.settings-labels; slot: 2; focus-slot: root.shell-focus; clicked => { root.settings-tab = 1; } }
+            PlacedShell { places: root.settings-places; labels: root.settings-labels; slot: 3; focus-slot: root.shell-focus; clicked => { root.settings-tab = 2; } }
+            PlacedShell { places: root.settings-places; labels: root.settings-labels; slot: 4; focus-slot: root.shell-focus; clicked => { root.settings-tab = 3; } }
+
+            if root.settings-tab == 0: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 5;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-auto-save = !root.settings-auto-save; root.settings-live-clicked(); }
+            }
+
+            if root.settings-tab == 1: PlacedLabel {
+                places: root.settings-places;
+                slot: 6;
+                text: root.settings-labels.length > 6 ? root.settings-labels[6] : "";
+            }
+            if root.settings-tab == 1: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 7;
+                focus-slot: root.shell-focus;
+                clicked => {
+                    if (root.settings-window-mode == "WINDOWED") {
+                        root.settings-window-mode = "BORDERLESS";
+                    } else if (root.settings-window-mode == "BORDERLESS") {
+                        root.settings-window-mode = "FULLSCREEN";
+                    } else {
+                        root.settings-window-mode = "WINDOWED";
+                    }
+                    root.settings-live-clicked();
                 }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    ShellButton { width: 110px; label: "General"; clicked => { root.settings-tab = 0; } }
-                    ShellButton { width: 110px; label: "Graphics"; clicked => { root.settings-tab = 1; } }
-                    ShellButton { width: 110px; label: "Sounds"; clicked => { root.settings-tab = 2; } }
-                    ShellButton { width: 110px; label: "Controls"; clicked => { root.settings-tab = 3; } }
+            }
+            if root.settings-tab == 1: PlacedLabel {
+                places: root.settings-places;
+                slot: 44;
+                text: root.settings-labels.length > 44 ? root.settings-labels[44] : "";
+            }
+            if root.settings-tab == 1: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 45;
+                focus-slot: root.shell-focus;
+                clicked => {
+                    if (root.settings-resolution-x == 1280) {
+                        root.settings-resolution-x = 1600;
+                        root.settings-resolution-y = 900;
+                    } else if (root.settings-resolution-x == 1600) {
+                        root.settings-resolution-x = 1920;
+                        root.settings-resolution-y = 1080;
+                    } else {
+                        root.settings-resolution-x = 1280;
+                        root.settings-resolution-y = 720;
+                    }
+                    root.settings-live-clicked();
                 }
-                if root.settings-tab == 0: VerticalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    ShellButton {
-                        width: 220px;
-                        label: root.settings-auto-save ? "Auto-Save On" : "Auto-Save Off";
-                        clicked => { root.settings-auto-save = !root.settings-auto-save; }
-                    }
+            }
+            if root.settings-tab == 1: PlacedLabel {
+                places: root.settings-places;
+                slot: 8;
+                text: root.settings-labels.length > 8 ? root.settings-labels[8] : "";
+            }
+            if root.settings-tab == 1: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 9;
+                focus-slot: root.shell-focus;
+                clicked => {
+                    root.settings-shadow = root.settings-shadow == "LOW" ? "DEFAULT" : "LOW";
+                    root.settings-live-clicked();
                 }
-                if root.settings-tab == 1: VerticalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: "Window";
-                            color: #dddddd;
-                            vertical-alignment: center;
-                            min-width: 90px;
-                        }
-                        ShellButton {
-                            width: 160px;
-                            label: root.settings-window-mode;
-                            clicked => {
-                                if (root.settings-window-mode == "WINDOWED") {
-                                    root.settings-window-mode = "BORDERLESS";
-                                } else if (root.settings-window-mode == "BORDERLESS") {
-                                    root.settings-window-mode = "FULLSCREEN";
-                                } else {
-                                    root.settings-window-mode = "WINDOWED";
-                                }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: "Shadow";
-                            color: #dddddd;
-                            vertical-alignment: center;
-                            min-width: 90px;
-                        }
-                        ShellButton {
-                            width: 160px;
-                            label: root.settings-shadow;
-                            clicked => {
-                                root.settings-shadow = root.settings-shadow == "LOW" ? "DEFAULT" : "LOW";
-                            }
-                        }
-                    }
-                    ShellButton {
-                        width: 220px;
-                        label: root.settings-dof ? "Depth of Field On" : "Depth of Field Off";
-                        clicked => { root.settings-dof = !root.settings-dof; }
-                    }
-                    ShellButton {
-                        width: 220px;
-                        label: root.settings-ss-aa ? "Anti-Aliasing On" : "Anti-Aliasing Off";
-                        clicked => { root.settings-ss-aa = !root.settings-ss-aa; }
-                    }
-                }
-                if root.settings-tab == 2: VerticalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    VolumeRow { label: "Master"; value <=> root.settings-master-volume; }
-                    VolumeRow { label: "Music"; value <=> root.settings-music-volume; }
-                    VolumeRow { label: "Ambience"; value <=> root.settings-ambience-volume; }
-                    VolumeRow { label: "SFX"; value <=> root.settings-sfx-volume; }
-                    VolumeRow { label: "UI"; value <=> root.settings-ui-volume; }
-                    ShellButton {
-                        width: 220px;
-                        label: root.settings-bass-cut ? "Cut Bass On" : "Cut Bass Off";
-                        clicked => { root.settings-bass-cut = !root.settings-bass-cut; }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: center;
-                        Text {
-                            text: "Cut Freq";
-                            color: #dddddd;
-                            vertical-alignment: center;
-                            min-width: 90px;
-                        }
-                        ShellButton {
-                            width: 36px;
-                            label: "-";
-                            clicked => { root.settings-bass-freq = max(20.0, root.settings-bass-freq - 10); }
-                        }
-                        Text {
-                            text: "\{root.settings-bass-freq}";
-                            color: #f0f0f0;
-                            vertical-alignment: center;
-                            min-width: 48px;
-                        }
-                        ShellButton {
-                            width: 36px;
-                            label: "+";
-                            clicked => { root.settings-bass-freq = min(200.0, root.settings-bass-freq + 10); }
-                        }
-                    }
-                    ShellButton {
-                        width: 220px;
-                        label: root.settings-mono ? "Mono On" : "Mono Off";
-                        clicked => { root.settings-mono = !root.settings-mono; }
-                    }
-                }
-                if root.settings-tab == 3: HorizontalLayout {
-                    spacing: 8px;
-                    alignment: center;
-                    Text {
-                        text: "Mouse";
-                        color: #dddddd;
-                        vertical-alignment: center;
-                        min-width: 90px;
-                    }
-                    ShellButton {
-                        width: 36px;
-                        label: "-";
-                        clicked => {
-                            root.settings-mouse-sensitivity = max(0.1, root.settings-mouse-sensitivity - 0.1);
-                        }
-                    }
-                    Text {
-                        text: "\{root.settings-mouse-sensitivity}";
-                        color: #f0f0f0;
-                        vertical-alignment: center;
-                        min-width: 48px;
-                    }
-                    ShellButton {
-                        width: 36px;
-                        label: "+";
-                        clicked => {
-                            root.settings-mouse-sensitivity = min(3.0, root.settings-mouse-sensitivity + 0.1);
-                        }
-                    }
-                }
-                ShellButton { label: "Apply"; clicked => { root.apply-settings-clicked(); } }
-                ShellButton { label: "Back"; clicked => { root.close-settings-clicked(); } }
+            }
+            if root.settings-tab == 1: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 10;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-dof = !root.settings-dof; root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 1: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 11;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-ss-aa = !root.settings-ss-aa; root.settings-live-clicked(); }
+            }
+
+            if root.settings-tab == 2 && root.settings-places.length > 31: VolumeBits {
+                label: root.settings-labels.length > 12 ? root.settings-labels[12] : "";
+                value <=> root.settings-master-volume;
+                label-place: root.settings-places[12];
+                minus-place: root.settings-places[13];
+                value-place: root.settings-places[14];
+                plus-place: root.settings-places[15];
+                changed => { root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2 && root.settings-places.length > 31: VolumeBits {
+                label: root.settings-labels.length > 16 ? root.settings-labels[16] : "";
+                value <=> root.settings-music-volume;
+                label-place: root.settings-places[16];
+                minus-place: root.settings-places[17];
+                value-place: root.settings-places[18];
+                plus-place: root.settings-places[19];
+                changed => { root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2 && root.settings-places.length > 31: VolumeBits {
+                label: root.settings-labels.length > 20 ? root.settings-labels[20] : "";
+                value <=> root.settings-ambience-volume;
+                label-place: root.settings-places[20];
+                minus-place: root.settings-places[21];
+                value-place: root.settings-places[22];
+                plus-place: root.settings-places[23];
+                changed => { root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2 && root.settings-places.length > 31: VolumeBits {
+                label: root.settings-labels.length > 24 ? root.settings-labels[24] : "";
+                value <=> root.settings-sfx-volume;
+                label-place: root.settings-places[24];
+                minus-place: root.settings-places[25];
+                value-place: root.settings-places[26];
+                plus-place: root.settings-places[27];
+                changed => { root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2 && root.settings-places.length > 31: VolumeBits {
+                label: root.settings-labels.length > 28 ? root.settings-labels[28] : "";
+                value <=> root.settings-ui-volume;
+                label-place: root.settings-places[28];
+                minus-place: root.settings-places[29];
+                value-place: root.settings-places[30];
+                plus-place: root.settings-places[31];
+                changed => { root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 32;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-bass-cut = !root.settings-bass-cut; root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2: PlacedLabel {
+                places: root.settings-places;
+                slot: 33;
+                text: root.settings-labels.length > 33 ? root.settings-labels[33] : "";
+            }
+            if root.settings-tab == 2: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 34;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-bass-freq = max(20.0, root.settings-bass-freq - 10); root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2: PlacedLabel {
+                places: root.settings-places;
+                slot: 35;
+                text: "\{root.settings-bass-freq}";
+                color: #f0f0f0;
+            }
+            if root.settings-tab == 2: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 36;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-bass-freq = min(200.0, root.settings-bass-freq + 10); root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 2: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 37;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-mono = !root.settings-mono; root.settings-live-clicked(); }
+            }
+
+            if root.settings-tab == 3: PlacedLabel {
+                places: root.settings-places;
+                slot: 46;
+                text: root.settings-labels.length > 46 ? root.settings-labels[46] : "";
+            }
+            if root.settings-tab == 3: PlacedLabel {
+                places: root.settings-places;
+                slot: 47;
+                text: root.settings-labels.length > 47 ? root.settings-labels[47] : "";
+            }
+            if root.settings-tab == 3: PlacedLabel {
+                places: root.settings-places;
+                slot: 48;
+                text: root.settings-labels.length > 48 ? root.settings-labels[48] : "";
+            }
+            if root.settings-tab == 3: PlacedLabel {
+                places: root.settings-places;
+                slot: 38;
+                text: root.settings-labels.length > 38 ? root.settings-labels[38] : "";
+            }
+            if root.settings-tab == 3: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 39;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-mouse-sensitivity = max(0.1, root.settings-mouse-sensitivity - 0.1); root.settings-live-clicked(); }
+            }
+            if root.settings-tab == 3: PlacedLabel {
+                places: root.settings-places;
+                slot: 40;
+                text: "\{root.settings-mouse-sensitivity}";
+                color: #f0f0f0;
+            }
+            if root.settings-tab == 3: PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 41;
+                focus-slot: root.shell-focus;
+                clicked => { root.settings-mouse-sensitivity = min(3.0, root.settings-mouse-sensitivity + 0.1); root.settings-live-clicked(); }
+            }
+
+            PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 42;
+                focus-slot: root.shell-focus;
+                clicked => { root.reset-settings-clicked(); }
+            }
+            PlacedShell {
+                places: root.settings-places;
+                labels: root.settings-labels;
+                slot: 43;
+                focus-slot: root.shell-focus;
+                clicked => { root.apply-settings-clicked(); root.close-settings-clicked(); }
             }
         }
 
@@ -467,13 +607,32 @@ export component PlayerHudWindow inherits Window {
             }
         }
 
-        Rectangle {
+        if root.shell-bubble-visible: Rectangle {
+            x: parent.width / 2 - 48px;
+            y: 72px;
+            width: 96px;
+            height: 36px;
+            background: #f4e6c3;
+            border-radius: 16px;
+            z: 7;
+            Text {
+                text: root.shell-bubble-text;
+                color: #2b2b2b;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+        }
+
+        if root.shell-cursor-visible: Rectangle {
             x: root.shell-cursor-x * 1px - 6px;
             y: root.shell-cursor-y * 1px - 6px;
-            width: 12px + root.shell-cursor-frame * 3px;
-            height: 12px + root.shell-cursor-frame * 3px;
-            background: #f2d38a;
-            border-radius: 2px;
+            width: root.shell-cursor-frame == 0 ? 16px : 12px + root.shell-cursor-frame * 3px;
+            height: root.shell-cursor-frame == 0 ? 16px : 12px + root.shell-cursor-frame * 3px;
+            background: root.shell-cursor-frame == 0 ? #f4e6c3 : #d7a15a;
+            border-radius: root.shell-cursor-frame == 0 ? 8px : 2px;
             z: 20;
         }
     }

@@ -62,8 +62,17 @@ int main() {
 
   {
     const std::vector<YogaFrame> hud = layoutHudStart(200.0f, 200.0f);
+    const std::vector<YogaFrame> pause = layoutHudPause(200.0f, 200.0f);
+    const std::vector<YogaFrame> sounds = layoutHudSettingsTab(800.0f, 800.0f, 2);
     expect_true("hud buttons are not crushed in a small window",
-                hud.size() == 5 && hud[1].width >= 240.0f - 0.1f && hud[1].height >= 36.0f - 0.1f);
+                hud.size() == static_cast<std::size_t>(HudStartSlots::count) &&
+                    hud[1].width >= 240.0f - 0.1f && hud[1].height >= 36.0f - 0.1f &&
+                    pause.size() == static_cast<std::size_t>(HudPauseSlots::count) &&
+                    pause[1].width >= 240.0f - 0.1f &&
+                    sounds.size() == static_cast<std::size_t>(HudSettingsSlots::count) &&
+                    sounds[static_cast<std::size_t>(HudSettingsSlots::volume0 + 1)].width >= 36.0f - 0.1f &&
+                    sounds[static_cast<std::size_t>(HudSettingsSlots::apply)].y >
+                        sounds[static_cast<std::size_t>(HudSettingsSlots::volume0)].y);
     const std::vector<YogaFrame> rows = layoutStackedRows(3, 22.0f, 100.0f);
     expect_true("list rows keep their height",
                 rows.size() == 3 && rows[0].height >= 22.0f - 0.1f &&
@@ -71,6 +80,12 @@ int main() {
   }
 
   {
+    const YogaAxisFace narrow = layoutAxisFace(52.0f, 22.0f, true, true, false);
+    const YogaAxisFace wide = layoutAxisFace(96.0f, 22.0f, true, true, false);
+    expect_true("a narrow axis cell keeps the number",
+                narrow.value.width >= 20.0f && narrow.value.x + narrow.value.width <= 52.0f + 0.1f);
+    expect_true("a wide axis cell still has the unit",
+                wide.unit.width >= 12.0f && wide.value.width >= 20.0f);
     const YogaButtonFace save = layoutButtonFace(64.0f, 22.0f, "Save", false, 10.0f);
     const YogaButtonFace hug = layoutButtonFace(0.0f, 22.0f, "Save", false, 10.0f);
     expect_true("a fixed button stays wide enough for its label",

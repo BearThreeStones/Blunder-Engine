@@ -1,5 +1,8 @@
 #include "runtime/function/scene/scene_serializer.h"
 
+#include "runtime/function/scene/scene_document.h"
+#include "runtime/function/scene/scene_instance.h"
+
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -2572,6 +2575,508 @@ bool SceneSerializer::serialize(const Scene& scene, eastl::string& out_json,
 
   out_json.append("\n}\n");
   return true;
+}
+
+namespace {
+
+bool sameVec(const Vec3& a, const Vec3& b) {
+  return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+bool sameQuat(const Quat& a, const Quat& b) {
+  return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+}
+
+bool sameStrings(const eastl::vector<eastl::string>& a,
+                 const eastl::vector<eastl::string>& b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void pushEdit(eastl::vector<SceneTextEdit>& edits, uint32_t begin, uint32_t end,
+              eastl::string text) {
+  SceneTextEdit edit;
+  edit.begin = begin;
+  edit.end = end;
+  edit.text = eastl::move(text);
+  edits.push_back(eastl::move(edit));
+}
+
+eastl::string valueAfterKey(const eastl::string& fragment, const char* quoted_key) {
+  const size_t key_pos = fragment.find(quoted_key);
+  if (key_pos == eastl::string::npos) {
+    return eastl::string();
+  }
+  size_t cursor = key_pos + std::strlen(quoted_key);
+  while (cursor < fragment.size() &&
+         std::isspace(static_cast<unsigned char>(fragment[cursor])) != 0) {
+    ++cursor;
+  }
+  if (cursor >= fragment.size() || fragment[cursor] != ':') {
+    return eastl::string();
+  }
+  ++cursor;
+  while (cursor < fragment.size() &&
+         std::isspace(static_cast<unsigned char>(fragment[cursor])) != 0) {
+    ++cursor;
+  }
+  if (cursor >= fragment.size()) {
+    return eastl::string();
+  }
+  return fragment.substr(cursor);
+}
+
+eastl::string formatStringArray(const eastl::vector<eastl::string>& values) {
+  eastl::string out;
+  out.append("[\n");
+  for (size_t i = 0; i < values.size(); ++i) {
+    out.append("        ");
+    appendJsonString(out, values[i]);
+    out.append(i + 1 == values.size() ? "\n" : ",\n");
+  }
+  out.append("      ]");
+  return out;
+}
+
+bool patchStringField(const SceneDocument& doc, size_t entity_index,
+                      const SceneEntityIndex& entity, const char* key,
+                      const eastl::string& file_value, const eastl::string& live_value,
+                      eastl::vector<SceneTextEdit>& edits) {
+  if (file_value == live_value) {
+    return true;
+  }
+  if (live_value.empty()) {
+    return false;
+  }
+  eastl::string json;
+  appendJsonString(json, live_value);
+  if (const SceneFieldSpan* span = doc.findField(entity_index, key)) {
+    pushEdit(edits, span->begin, span->end, eastl::move(json));
+    return true;
+  }
+  if (entity.object_end == 0) {
+    return false;
+  }
+  eastl::string fragment(",\n      \"");
+  fragment.append(key);
+  fragment.append("\": ");
+  fragment.append(json);
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1, eastl::move(fragment));
+  return true;
+}
+
+bool patchVec3Field(const SceneDocument& doc, size_t entity_index,
+                    const SceneEntityIndex& entity, const char* key,
+                    const Vec3& file_value, const Vec3& live_value,
+                    eastl::vector<SceneTextEdit>& edits) {
+  if (sameVec(file_value, live_value)) {
+    return true;
+  }
+  eastl::string json;
+  appendFloat3(json, live_value);
+  if (const SceneFieldSpan* span = doc.findField(entity_index, key)) {
+    pushEdit(edits, span->begin, span->end, eastl::move(json));
+    return true;
+  }
+  if (entity.object_end == 0) {
+    return false;
+  }
+  eastl::string fragment(",\n      \"");
+  fragment.append(key);
+  fragment.append("\": ");
+  fragment.append(json);
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1, eastl::move(fragment));
+  return true;
+}
+
+bool rotationUsesEuler(const SceneDocument& doc, size_t entity_index) {
+  if (doc.findField(entity_index, "rotationMode") != nullptr) {
+    const eastl::string mode = doc.fieldText(entity_index, "rotationMode");
+    return mode.find("euler_degrees") != eastl::string::npos;
+  }
+  if (doc.findField(entity_index, "rotation") != nullptr) {
+    const eastl::string text = doc.fieldText(entity_index, "rotation");
+    int commas = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+      if (text[i] == ',') {
+        ++commas;
+      }
+    }
+    return commas == 2;
+  }
+  return true;
+}
+
+eastl::string formatRotationValue(const Quat& rotation, bool euler) {
+  eastl::string out;
+  if (euler) {
+    appendFloat3(out, rotationToEulerDegreesImpl(rotation));
+    return out;
+  }
+  char buffer[160];
+  std::snprintf(buffer, sizeof(buffer), "[%.6g, %.6g, %.6g, %.6g]",
+                static_cast<double>(rotation.x), static_cast<double>(rotation.y),
+                static_cast<double>(rotation.z), static_cast<double>(rotation.w));
+  out.append(buffer);
+  return out;
+}
+
+bool patchRotationField(const SceneDocument& doc, size_t entity_index,
+                        const SceneEntityIndex& entity, const Quat& file_value,
+                        const Quat& live_value, eastl::vector<SceneTextEdit>& edits) {
+  if (sameQuat(file_value, live_value)) {
+    return true;
+  }
+  const bool euler = rotationUsesEuler(doc, entity_index);
+  eastl::string json = formatRotationValue(live_value, euler);
+  if (const SceneFieldSpan* span = doc.findField(entity_index, "rotation")) {
+    pushEdit(edits, span->begin, span->end, eastl::move(json));
+    return true;
+  }
+  if (entity.object_end == 0) {
+    return false;
+  }
+  eastl::string fragment(",\n      \"rotation\": ");
+  fragment.append(json);
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1, eastl::move(fragment));
+  if (doc.findField(entity_index, "rotationMode") == nullptr && euler) {
+    pushEdit(edits, entity.object_end - 1, entity.object_end - 1,
+             eastl::string(",\n      \"rotationMode\": \"euler_degrees\""));
+  }
+  return true;
+}
+
+bool syncCanonField(const SceneDocument& doc, size_t entity_index,
+                    const SceneEntityIndex& entity, const char* key,
+                    const eastl::string& file_canon, const eastl::string& live_canon,
+                    eastl::vector<SceneTextEdit>& edits) {
+  if (file_canon == live_canon) {
+    return true;
+  }
+  if (live_canon.empty()) {
+    return false;
+  }
+  if (const SceneFieldSpan* span = doc.findField(entity_index, key)) {
+    eastl::string quoted("\"");
+    quoted.append(key);
+    quoted.append("\"");
+    eastl::string value = valueAfterKey(live_canon, quoted.c_str());
+    if (value.empty()) {
+      return false;
+    }
+    pushEdit(edits, span->begin, span->end, eastl::move(value));
+    return true;
+  }
+  if (entity.object_end == 0) {
+    return false;
+  }
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1, live_canon);
+  return true;
+}
+
+eastl::string cameraCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_camera) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendCameraJson(out, entity.camera);
+  return out;
+}
+
+eastl::string lightCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_light) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendLightJson(out, entity.light, entity.light_linking_names);
+  return out;
+}
+
+eastl::string fogCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_fog) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendFogJson(out, entity.fog);
+  return out;
+}
+
+eastl::string colliderCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_collider) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendColliderJson(out, entity.collider);
+  return out;
+}
+
+eastl::string characterControllerCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_character_controller) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendCharacterControllerJson(out, entity.character_controller);
+  return out;
+}
+
+eastl::string cameraFollowCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_camera_follow) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendCameraFollowJson(out, entity.camera_follow);
+  return out;
+}
+
+eastl::string leashCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_leash) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendLeashJson(out, entity.leash);
+  return out;
+}
+
+eastl::string behaviourCanon(const SceneEntityDefinition& entity) {
+  if (entity.behaviours.empty()) {
+    return eastl::string();
+  }
+  eastl::string out;
+  out.append(",\n      \"behaviours\": [\n");
+  for (size_t i = 0; i < entity.behaviours.size(); ++i) {
+    appendBehaviourJson(out, entity.behaviours[i], i + 1 == entity.behaviours.size());
+  }
+  out.append("      ]");
+  return out;
+}
+
+eastl::string skeletonCanon(const SceneEntityDefinition& entity) {
+  eastl::string out;
+  appendSkeletonModifiersJson(out, entity);
+  return out;
+}
+
+eastl::string animationPlayerCanon(const SceneEntityDefinition& entity) {
+  eastl::string out;
+  appendAnimationPlayerJson(out, entity);
+  return out;
+}
+
+eastl::string animationTreeCanon(const SceneEntityDefinition& entity) {
+  eastl::string out;
+  appendAnimationTreeJson(out, entity);
+  return out;
+}
+
+bool patchActiveField(const SceneDocument& doc, size_t entity_index,
+                      const SceneEntityIndex& entity, bool file_active, bool live_active,
+                      eastl::vector<SceneTextEdit>& edits) {
+  if (file_active == live_active) {
+    return true;
+  }
+  const char* literal = live_active ? "true" : "false";
+  if (const SceneFieldSpan* span = doc.findField(entity_index, "active")) {
+    pushEdit(edits, span->begin, span->end, eastl::string(literal));
+    return true;
+  }
+  if (live_active || entity.object_end == 0) {
+    return live_active;
+  }
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1,
+           eastl::string(",\n      \"active\": false"));
+  return true;
+}
+
+bool patchStringListField(const SceneDocument& doc, size_t entity_index,
+                          const SceneEntityIndex& entity, const char* key,
+                          const eastl::vector<eastl::string>& file_values,
+                          const eastl::vector<eastl::string>& live_values,
+                          eastl::vector<SceneTextEdit>& edits) {
+  if (sameStrings(file_values, live_values)) {
+    return true;
+  }
+  if (live_values.empty()) {
+    return false;
+  }
+  eastl::string json = formatStringArray(live_values);
+  if (const SceneFieldSpan* span = doc.findField(entity_index, key)) {
+    pushEdit(edits, span->begin, span->end, eastl::move(json));
+    return true;
+  }
+  if (entity.object_end == 0) {
+    return false;
+  }
+  eastl::string fragment(",\n      \"");
+  fragment.append(key);
+  fragment.append("\": ");
+  fragment.append(json);
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1, eastl::move(fragment));
+  return true;
+}
+
+bool patchHasSkeleton(const SceneDocument& doc, size_t entity_index,
+                      const SceneEntityIndex& entity, bool file_value, bool live_value,
+                      eastl::vector<SceneTextEdit>& edits) {
+  if (file_value == live_value) {
+    return true;
+  }
+  if (const SceneFieldSpan* span = doc.findField(entity_index, "hasSkeleton")) {
+    pushEdit(edits, span->begin, span->end,
+             eastl::string(live_value ? "true" : "false"));
+    return true;
+  }
+  if (!live_value || entity.object_end == 0) {
+    return !live_value;
+  }
+  pushEdit(edits, entity.object_end - 1, entity.object_end - 1,
+           eastl::string(",\n      \"hasSkeleton\": true"));
+  return true;
+}
+
+bool guidTextMatches(const SceneDocument& doc, const eastl::string& guid) {
+  if (!doc.hasGuid() || doc.guidEnd() < doc.guidBegin() + 2 ||
+      doc.guidEnd() > doc.text().size()) {
+    return false;
+  }
+  const eastl::string raw(doc.text().data() + doc.guidBegin(),
+                          doc.guidEnd() - doc.guidBegin());
+  if (raw.size() < 2 || raw[0] != '"' || raw[raw.size() - 1] != '"') {
+    return false;
+  }
+  return raw.substr(1, raw.size() - 2) == guid;
+}
+
+/// Span patches are positional. They are valid only while each file entity
+/// still occupies the same live slot. A delete plus a new entity can keep the
+/// exported count unchanged while shifting who sits at each index.
+bool documentSlotsMatchLiveOrder(const SceneInstance& world,
+                                 const SceneDocument& doc) {
+  if (world.getEntityCount() != doc.entityCount()) {
+    return false;
+  }
+  for (size_t i = 0; i < world.getEntityCount(); ++i) {
+    const EntityId id = world.getEntityIdAtIndex(i);
+    if (!isValid(id) || world.isOmittedFromDocument(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool writeIndexedScene(const SceneInstance& world, const SceneDocument& doc,
+                       const eastl::string& guid, eastl::string& out_json,
+                       const AssetRegistry* registry) {
+  if (!documentSlotsMatchLiveOrder(world, doc)) {
+    return false;
+  }
+  Scene exported;
+  if (!world.exportToScene(exported)) {
+    return false;
+  }
+  if (exported.getEntities().size() != doc.entityCount()) {
+    return false;
+  }
+
+  eastl::vector<SceneTextEdit> edits;
+  const char* base = doc.text().c_str();
+  for (size_t i = 0; i < doc.entityCount(); ++i) {
+    const SceneEntityIndex& index = doc.entities()[i];
+    if (index.object_end < index.object_begin || index.object_end > doc.text().size()) {
+      return false;
+    }
+    SceneEntityDefinition file_def;
+    if (!parseEntityObject(base + index.object_begin, base + index.object_end, file_def)) {
+      return false;
+    }
+    const SceneEntityDefinition& live = exported.getEntities()[i];
+    const eastl::string live_mesh =
+        meshReferenceForSerialize(live.mesh_virtual_path, registry);
+
+    if (!patchStringField(doc, i, index, "name", file_def.name, live.name, edits) ||
+        !patchVec3Field(doc, i, index, "position", file_def.position, live.position, edits) ||
+        !patchRotationField(doc, i, index, file_def.rotation, live.rotation, edits) ||
+        !patchVec3Field(doc, i, index, "scale", file_def.scale, live.scale, edits) ||
+        !patchActiveField(doc, i, index, file_def.active, live.active, edits) ||
+        !patchStringField(doc, i, index, "parent", file_def.parent_name, live.parent_name,
+                          edits) ||
+        !patchStringField(doc, i, index, "mesh", file_def.mesh_virtual_path, live_mesh,
+                          edits) ||
+        !patchStringListField(doc, i, index, "groups", file_def.groups, live.groups, edits) ||
+        !patchStringListField(doc, i, index, "animation_clip_guids",
+                              animationClipGuidsForSerialize(file_def),
+                              animationClipGuidsForSerialize(live), edits) ||
+        !patchHasSkeleton(doc, i, index, file_def.has_skeleton, live.has_skeleton, edits) ||
+        !syncCanonField(doc, i, index, "camera", cameraCanon(file_def), cameraCanon(live),
+                        edits) ||
+        !syncCanonField(doc, i, index, "light", lightCanon(file_def), lightCanon(live),
+                        edits) ||
+        !syncCanonField(doc, i, index, "fog", fogCanon(file_def), fogCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "collider", colliderCanon(file_def),
+                        colliderCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "characterController",
+                        characterControllerCanon(file_def),
+                        characterControllerCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "cameraFollow", cameraFollowCanon(file_def),
+                        cameraFollowCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "leash", leashCanon(file_def), leashCanon(live),
+                        edits) ||
+        !syncCanonField(doc, i, index, "behaviours", behaviourCanon(file_def),
+                        behaviourCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "skeletonModifiers", skeletonCanon(file_def),
+                        skeletonCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "animationPlayer", animationPlayerCanon(file_def),
+                        animationPlayerCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "animationTree", animationTreeCanon(file_def),
+                        animationTreeCanon(live), edits)) {
+      return false;
+    }
+  }
+
+  if (!guid.empty() && !guidTextMatches(doc, guid)) {
+    eastl::string json;
+    appendJsonString(json, guid);
+    if (doc.hasGuid()) {
+      pushEdit(edits, doc.guidBegin(), doc.guidEnd(), eastl::move(json));
+    } else if (doc.rootInsert() <= doc.text().size()) {
+      eastl::string fragment("\n  \"guid\": ");
+      fragment.append(json);
+      fragment.append(",");
+      pushEdit(edits, doc.rootInsert(), doc.rootInsert(), eastl::move(fragment));
+    }
+  }
+
+  return doc.applyEdits(eastl::move(edits), out_json);
+}
+
+}  // namespace
+
+bool SceneSerializer::writeInstance(const SceneInstance& world,
+                                   const eastl::string& guid,
+                                   eastl::string& out_json,
+                                   const AssetRegistry* registry) {
+  out_json.clear();
+  if (const SceneDocument* document = world.sceneDocument()) {
+    if (writeIndexedScene(world, *document, guid, out_json, registry)) {
+      return true;
+    }
+    out_json.clear();
+  }
+
+  Scene scene;
+  if (!world.exportToScene(scene)) {
+    return false;
+  }
+  if (!guid.empty()) {
+    scene.setGuid(guid);
+  }
+  return serialize(scene, out_json, registry);
 }
 
 }  // namespace Blunder

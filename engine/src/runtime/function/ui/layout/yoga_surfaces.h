@@ -99,25 +99,49 @@ struct FrameTimingLayout {
 };
 
 struct HudStartSlots {
-  static constexpr int title = 0;
-  static constexpr int button0 = 1;
-  static constexpr int count = 5;
+  static constexpr int button0 = 0;
+  static constexpr int count = 7;
 };
 
 struct HudPauseSlots {
-  static constexpr int title = 0;
-  static constexpr int button0 = 1;
-  static constexpr int count = 5;
+  static constexpr int button0 = 0;
+  static constexpr int count = 4;
 };
 
+// Indices are the player HUD settings-places slots. Tab content is filled for
+// the visible tab only; Apply and Back stay at the end of that column.
 struct HudSettingsSlots {
   static constexpr int title = 0;
-  static constexpr int window_label = 1;
-  static constexpr int window_button = 2;
-  static constexpr int volume0 = 3;
-  static constexpr int apply = 23;
-  static constexpr int back = 24;
-  static constexpr int count = 25;
+  static constexpr int tab_general = 1;
+  static constexpr int tab_graphics = 2;
+  static constexpr int tab_sounds = 3;
+  static constexpr int tab_controls = 4;
+  static constexpr int auto_save = 5;
+  static constexpr int window_label = 6;
+  static constexpr int window_button = 7;
+  static constexpr int shadow_label = 8;
+  static constexpr int shadow_button = 9;
+  static constexpr int dof = 10;
+  static constexpr int aa = 11;
+  static constexpr int volume0 = 12;
+  static constexpr int bass_cut = 32;
+  static constexpr int freq_label = 33;
+  static constexpr int freq_minus = 34;
+  static constexpr int freq_value = 35;
+  static constexpr int freq_plus = 36;
+  static constexpr int mono = 37;
+  static constexpr int mouse_label = 38;
+  static constexpr int mouse_minus = 39;
+  static constexpr int mouse_value = 40;
+  static constexpr int mouse_plus = 41;
+  static constexpr int apply = 42;
+  static constexpr int back = 43;
+  static constexpr int resolution_label = 44;
+  static constexpr int resolution_button = 45;
+  static constexpr int move_label = 46;
+  static constexpr int pause_label = 47;
+  static constexpr int bark_label = 48;
+  static constexpr int count = 49;
 };
 
 // Fixed chrome heights shared with editor_theme.slint and DockChromeMetrics.
@@ -137,6 +161,7 @@ std::vector<YogaFrame> layoutHierarchyChrome(float panel_w, float panel_h);
 HierarchyRowPlaces layoutHierarchyRow(float row_width, int depth, int icon_count, float y);
 std::vector<LengthRowPlaces> layoutLengthRows(float content_width, const std::vector<bool>& plain);
 FrameTimingLayout layoutFrameTiming(bool unreliable, int pass_count);
+std::vector<YogaFrame> layoutHudSettingsTab(float window_w, float window_h, int tab);
 std::vector<YogaFrame> layoutHudStart(float window_w, float window_h);
 std::vector<YogaFrame> layoutHudPause(float window_w, float window_h);
 std::vector<YogaFrame> layoutHudSettings(float window_w, float window_h);
