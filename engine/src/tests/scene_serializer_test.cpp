@@ -326,6 +326,14 @@ void serializeAndParseCamera() {
   entity.camera.near_clip = 0.25f;
   entity.camera.far_clip = 500.0f;
   entity.camera.is_main = true;
+  entity.camera.dof_enabled = true;
+  entity.camera.dof_near_distance = 6.5f;
+  entity.camera.dof_transition = 2.5f;
+  entity.camera.dof_amount = 0.4f;
+  entity.has_camera_follow = true;
+  entity.camera_follow.hybrid_blend = 0.5f;
+  entity.camera_follow.primary_group = "Chocomel";
+  entity.camera_follow.mode = CameraFollowMode::Pan;
   scene.getEntities().push_back(eastl::move(entity));
 
   eastl::string json;
@@ -341,6 +349,10 @@ void serializeAndParseCamera() {
               json.find("\"farClip\"") != eastl::string::npos);
   expect_true("json contains isMain",
               json.find("\"isMain\"") != eastl::string::npos);
+  expect_true("json contains dofEnabled",
+              json.find("\"dofEnabled\"") != eastl::string::npos);
+  expect_true("json contains cameraFollow",
+              json.find("\"cameraFollow\"") != eastl::string::npos);
 
   Scene loaded;
   expect_true("deserialize scene with camera",
@@ -355,6 +367,12 @@ void serializeAndParseCamera() {
   expect_true("nearClip restored", out.camera.near_clip == 0.25f);
   expect_true("farClip restored", out.camera.far_clip == 500.0f);
   expect_true("isMain restored", out.camera.is_main);
+  expect_true("dof enabled restored", out.camera.dof_enabled);
+  expect_true("dof near restored", out.camera.dof_near_distance == 6.5f);
+  expect_true("camera follow restored", out.has_camera_follow);
+  expect_true("hybrid blend restored", out.camera_follow.hybrid_blend == 0.5f);
+  expect_true("primary group restored", out.camera_follow.primary_group == "Chocomel");
+  expect_true("follow mode restored", out.camera_follow.mode == CameraFollowMode::Pan);
 }
 
 void fillLightForType(Blunder::SceneEntityDefinition& entity,

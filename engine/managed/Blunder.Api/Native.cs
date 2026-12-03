@@ -170,7 +170,15 @@ internal static unsafe class Native
         abi.skeleton_modifier_set_spring_bone_gravity != null &&
         abi.skeleton_modifier_get_spring_bone_gravity != null &&
         abi.skeleton_modifier_set_spring_bone_end_length != null &&
-        abi.skeleton_modifier_get_spring_bone_end_length != null;
+        abi.skeleton_modifier_get_spring_bone_end_length != null &&
+        abi.object_has_camera_follow != null &&
+        abi.camera_follow_set_enabled != null &&
+        abi.camera_follow_set_targets != null &&
+        abi.camera_follow_set_leash_length != null &&
+        abi.camera_follow_set_hybrid_blend != null &&
+        abi.camera_follow_set_mode != null &&
+        abi.camera_follow_set_pan != null &&
+        abi.camera_follow_set_magnet != null;
 
     static void EnsureRegistered()
     {
@@ -1420,6 +1428,62 @@ internal static unsafe class Native
         int rc = s_abi.skeleton_modifier_get_spring_bone_end_length(id, index, &value);
         length = value;
         return rc;
+    }
+
+    public static int blunder_object_has_camera_follow(ulong id, out int present)
+    {
+        EnsureRegistered();
+        present = 0;
+        int value = 0;
+        int rc = s_abi.object_has_camera_follow(id, &value);
+        present = value;
+        return rc;
+    }
+
+    public static int blunder_camera_follow_set_enabled(ulong id, int enabled)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_enabled(id, enabled);
+    }
+
+    public static int blunder_camera_follow_set_targets(
+        ulong id, ulong primary, ulong secondary)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_targets(id, primary, secondary);
+    }
+
+    public static int blunder_camera_follow_set_leash_length(ulong id, float length)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_leash_length(id, length);
+    }
+
+    public static int blunder_camera_follow_set_hybrid_blend(ulong id, float blend)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_hybrid_blend(id, blend);
+    }
+
+    public static int blunder_camera_follow_set_mode(ulong id, int mode)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_mode(id, mode);
+    }
+
+    public static int blunder_camera_follow_set_pan(ulong id, float x, float y)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_pan(id, x, y);
+    }
+
+    public static int blunder_camera_follow_set_magnet(
+        ulong id, int enabled, float cx, float cy, float cz, float radius,
+        float ix, float iy, float iz, float positionOverride, float zoomOverride)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_magnet(
+            id, enabled, cx, cy, cz, radius, ix, iy, iz, positionOverride, zoomOverride);
     }
 
     public static int blunder_animation_player_get_method_key_count(

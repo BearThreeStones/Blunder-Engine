@@ -300,6 +300,22 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
   expect_true((std::string(label) + ": skeleton_modifier_get_spring_bone_end_length")
                   .c_str(),
               abi.skeleton_modifier_get_spring_bone_end_length != nullptr);
+  expect_true((std::string(label) + ": object_has_camera_follow").c_str(),
+              abi.object_has_camera_follow != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_enabled").c_str(),
+              abi.camera_follow_set_enabled != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_targets").c_str(),
+              abi.camera_follow_set_targets != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_leash_length").c_str(),
+              abi.camera_follow_set_leash_length != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_hybrid_blend").c_str(),
+              abi.camera_follow_set_hybrid_blend != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_mode").c_str(),
+              abi.camera_follow_set_mode != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_pan").c_str(),
+              abi.camera_follow_set_pan != nullptr);
+  expect_true((std::string(label) + ": camera_follow_set_magnet").c_str(),
+              abi.camera_follow_set_magnet != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -319,7 +335,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 16", BLUNDER_ENGINE_C_ABI_VERSION >= 16);
+  expect_true("abi version >= 17", BLUNDER_ENGINE_C_ABI_VERSION >= 17);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;

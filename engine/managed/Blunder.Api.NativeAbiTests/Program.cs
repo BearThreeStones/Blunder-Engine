@@ -260,6 +260,14 @@ static unsafe class Program
             &StubSkeletonModifierSetSpringBoneEndLength;
         abi.skeleton_modifier_get_spring_bone_end_length =
             &StubSkeletonModifierGetSpringBoneEndLength;
+        abi.object_has_camera_follow = &StubObjectHasCameraFollow;
+        abi.camera_follow_set_enabled = &StubCameraFollowSetEnabled;
+        abi.camera_follow_set_targets = &StubCameraFollowSetTargets;
+        abi.camera_follow_set_leash_length = &StubCameraFollowSetLeashLength;
+        abi.camera_follow_set_hybrid_blend = &StubCameraFollowSetHybridBlend;
+        abi.camera_follow_set_mode = &StubCameraFollowSetMode;
+        abi.camera_follow_set_pan = &StubCameraFollowSetPan;
+        abi.camera_follow_set_magnet = &StubCameraFollowSetMagnet;
 
         Native.Register(in abi);
 
@@ -1742,6 +1750,62 @@ static unsafe class Program
 
         *outLength = s_springEndLength;
         return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubObjectHasCameraFollow(ulong id, int* outValue)
+    {
+        if (outValue == null)
+        {
+            return Native.Error;
+        }
+
+        *outValue = id == 0 ? 0 : 1;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetEnabled(ulong id, int enabled)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetTargets(ulong id, ulong primary, ulong secondary)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetLeashLength(ulong id, float length)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetHybridBlend(ulong id, float blend)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetMode(ulong id, int mode)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetPan(ulong id, float x, float y)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetMagnet(
+        ulong id, int enabled, float cx, float cy, float cz, float radius,
+        float ix, float iy, float iz, float positionOverride, float zoomOverride)
+    {
+        return id == 0 ? Native.Error : Native.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

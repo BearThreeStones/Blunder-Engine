@@ -31,6 +31,10 @@ struct ForwardFrameState {
   float near_clip{0.1f};
   float far_clip{1000.0f};
   float vertical_fov{0.785398f};
+  bool dof_enabled{false};
+  float dof_near_distance{5.25f};
+  float dof_transition{2.0f};
+  float dof_amount{0.55f};
   float ortho_size{10.0f};
   EditorCamera::ProjectionMode projection_mode{
       EditorCamera::ProjectionMode::perspective};

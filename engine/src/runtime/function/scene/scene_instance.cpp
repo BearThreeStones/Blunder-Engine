@@ -508,6 +508,11 @@ bool SceneInstance::instantiate(const Scene& scene) {
       sanitizeCharacterControllerComponent(cct);
       setCharacterController(ids[i], eastl::move(cct));
     }
+    if (definition.has_camera_follow) {
+      CameraFollowComponent follow = definition.camera_follow;
+      sanitizeCameraFollowComponent(follow);
+      setCameraFollow(ids[i], eastl::move(follow));
+    }
   }
 
   markPhysicsDirty();
@@ -534,6 +539,7 @@ void SceneInstance::clear() {
   m_fogs.clear();
   m_colliders.clear();
   m_character_controllers.clear();
+  m_camera_follows.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -633,6 +639,14 @@ void SceneInstance::setCamera(EntityId id, CameraComponent camera) {
 }
 
 const CameraComponent* SceneInstance::getCamera(EntityId id) const {
+  const auto it = m_cameras.find(id);
+  if (it == m_cameras.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+CameraComponent* SceneInstance::getCamera(EntityId id) {
   const auto it = m_cameras.find(id);
   if (it == m_cameras.end()) {
     return nullptr;
@@ -740,6 +754,37 @@ CharacterControllerComponent* SceneInstance::getCharacterController(EntityId id)
     return nullptr;
   }
   return &it->second;
+}
+
+void SceneInstance::setCameraFollow(EntityId id, CameraFollowComponent follow) {
+  if (!isValid(id)) {
+    return;
+  }
+  sanitizeCameraFollowComponent(follow);
+  m_camera_follows[id] = eastl::move(follow);
+}
+
+const CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) const {
+  const auto it = m_camera_follows.find(id);
+  if (it == m_camera_follows.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) {
+  const auto it = m_camera_follows.find(id);
+  if (it == m_camera_follows.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearCameraFollow(EntityId id) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_camera_follows.erase(id);
 }
 
 void SceneInstance::clearCharacterController(EntityId id) {
@@ -1141,6 +1186,11 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
     if (const CharacterControllerComponent* cct = getCharacterController(entity_id)) {
       definition.has_character_controller = true;
       definition.character_controller = *cct;
+    }
+
+    if (const CameraFollowComponent* follow = getCameraFollow(entity_id)) {
+      definition.has_camera_follow = true;
+      definition.camera_follow = *follow;
     }
 
     if (const Entity* entity = getEntity(entity_id)) {

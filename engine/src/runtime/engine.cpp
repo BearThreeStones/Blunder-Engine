@@ -19,6 +19,7 @@
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/follow_camera_apply.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/editor/placement_preview_controller.h"
@@ -790,6 +791,16 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       }
     }
     phases.mark("sceneMs");
+
+    // Player only: write the scene camera from the follow Unique after
+    // Behaviour TRS so Play still resolves Main Camera. Editor Play keeps fly.
+    if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+        g_runtime_global_context.m_scene_system) {
+      if (SceneInstance* follow_scene =
+              g_runtime_global_context.m_scene_system->getActiveInstance()) {
+        tickFollowCameras(*follow_scene, delta_time);
+      }
+    }
 
     // Rebuild world matrices after Behaviour TRS, then snapshot the draw list.
     // Second SceneSystem::tick is required: the first tick is before physics +

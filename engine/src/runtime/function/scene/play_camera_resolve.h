@@ -28,6 +28,10 @@ struct ResolvedPlayCamera {
   float near_clip{0.1f};
   float far_clip{1000.0f};
   float vertical_fov_radians{glm::radians(45.0f)};
+  bool dof_enabled{false};
+  float dof_near_distance{5.25f};
+  float dof_transition{2.0f};
+  float dof_amount{0.55f};
 };
 
 /// View from a Camera entity world matrix: look along local -Z, image up = local +Y.
@@ -86,6 +90,10 @@ inline ResolvedPlayCamera resolvePlayCamera(const PlayCameraResolveInput* camera
   result.near_clip = camera.near_clip;
   result.far_clip = camera.far_clip;
   result.vertical_fov_radians = vertical_fov_radians;
+  result.dof_enabled = camera.dof_enabled;
+  result.dof_near_distance = camera.dof_near_distance;
+  result.dof_transition = camera.dof_transition;
+  result.dof_amount = camera.dof_amount;
   return result;
 }
 

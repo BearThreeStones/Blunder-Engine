@@ -17,6 +17,7 @@ public sealed class ObjectHandle
     AnimationPlayer? _animationPlayer;
     AnimationTree? _animationTree;
     CharacterController? _characterController;
+    CameraFollow? _cameraFollow;
 
     ObjectHandle(ulong id)
     {
@@ -303,6 +304,28 @@ public sealed class ObjectHandle
 
             return _characterController ??= new CharacterController(this);
         }
+    }
+
+    public CameraFollow? CameraFollow
+    {
+        get
+        {
+            if (Native.blunder_object_has_camera_follow(Id, out int present) !=
+                    Native.Ok ||
+                present == 0)
+            {
+                return null;
+            }
+
+            return _cameraFollow ??= new CameraFollow(this);
+        }
+    }
+
+    /// <summary>Creates the CameraFollow Unique on this object if missing.</summary>
+    public CameraFollow EnsureCameraFollow()
+    {
+        Native.blunder_camera_follow_set_enabled(Id, 1);
+        return _cameraFollow ??= new CameraFollow(this);
     }
 
     public void AddGroup(string name) => Native.blunder_object_add_group(Id, name);
