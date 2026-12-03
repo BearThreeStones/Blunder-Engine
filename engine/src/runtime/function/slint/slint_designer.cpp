@@ -1679,6 +1679,181 @@ DesignCommitResult commitDesignEditAndGenerate(const std::filesystem::path& slin
 
 bool designDiskChanged(std::string_view baseline, std::string_view disk) { return baseline != disk; }
 
+DesignInspectorField designInspectorLayoutField(std::string_view field) {
+  if (field == "width") {
+    return DesignInspectorField::layout_width;
+  }
+  if (field == "height") {
+    return DesignInspectorField::layout_height;
+  }
+  if (field == "x") {
+    return DesignInspectorField::layout_x;
+  }
+  if (field == "y") {
+    return DesignInspectorField::layout_y;
+  }
+  return DesignInspectorField::none;
+}
+
+void syncDesignerInspectorViewModel(DesignInspectorSyncState& state, const DesignDocument& document,
+                                    const DesignInspectorSelection& selection,
+                                    int& selected_property, std::string_view inspector_status,
+                                    UiGenerated::SlintDesignerInspectorPanelViewModel& vm) {
+  const bool has_selection = selection.valid && document.ok && selection.node >= 0 &&
+                             selection.node < static_cast<int>(document.nodes.size());
+  DesignInspectorSelection effective_selection = has_selection ? selection : DesignInspectorSelection{};
+
+  const bool selection_changed =
+      !state.initialized || state.loaded_selection != effective_selection;
+  DesignInspectorField refresh = state.pending_refresh;
+  if (selection_changed) {
+    refresh |= DesignInspectorField::all;
+  }
+
+  vm.designer_status_text = std::string(inspector_status);
+
+  if (has_selection) {
+    const DesignNode& node = document.nodes[static_cast<std::size_t>(effective_selection.node)];
+    vm.designer_node_label = node.label;
+    vm.designer_has_selection = true;
+    vm.designer_property_count = static_cast<int>(node.properties.size());
+
+    if (!selection_changed && state.initialized && state.loaded_property >= 0 &&
+        selected_property == state.loaded_property &&
+        vm.designer_property_index != state.loaded_property) {
+      selected_property = vm.designer_property_index;
+    }
+    if (selected_property < 0 || selected_property >= static_cast<int>(node.properties.size())) {
+      selected_property = 0;
+    }
+    const int effective_property = node.properties.empty() ? -1 : selected_property;
+    if (selection_changed || state.loaded_property != effective_property) {
+      refresh |= DesignInspectorField::property_all;
+    }
+    if (vm.designer_property_index != selected_property) {
+      refresh |= DesignInspectorField::property_index;
+    }
+    vm.designer_has_property = !node.properties.empty();
+
+    if (designInspectorHasField(refresh, DesignInspectorField::control_name)) {
+      vm.designer_control_name = node.name;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_type)) {
+      vm.designer_control_type = node.is_root ? node.base_kind : node.kind;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_index)) {
+      vm.designer_property_index = selected_property;
+    }
+    if (!node.properties.empty()) {
+      const DesignProperty& prop = node.properties[static_cast<std::size_t>(selected_property)];
+      if (designInspectorHasField(refresh, DesignInspectorField::property_name)) {
+        vm.designer_property_name = prop.name;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_type)) {
+        vm.designer_property_type = prop.type;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_direction)) {
+        vm.designer_prop_in_out = prop.in_out;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_default)) {
+        vm.designer_prop_default = prop.default_value;
+      }
+    } else {
+      if (designInspectorHasField(refresh, DesignInspectorField::property_name)) {
+        vm.designer_property_name.clear();
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_type)) {
+        vm.designer_property_type.clear();
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_direction)) {
+        vm.designer_prop_in_out = false;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_default)) {
+        vm.designer_prop_default.clear();
+      }
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_all)) {
+      std::string width;
+      std::string height;
+      std::string x;
+      std::string y;
+      for (const DesignLength& length : node.lengths) {
+        if (length.name == "width") width = length.text;
+        if (length.name == "height") height = length.text;
+        if (length.name == "x") x = length.text;
+        if (length.name == "y") y = length.text;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_width)) {
+        vm.designer_layout_width = width;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_height)) {
+        vm.designer_layout_height = height;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_x)) {
+        vm.designer_layout_x = x;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_y)) {
+        vm.designer_layout_y = y;
+      }
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_text)) {
+      vm.designer_control_text = node.text.present ? node.text.value : std::string{};
+    }
+    state.loaded_property = effective_property;
+  } else {
+    vm.designer_node_label.clear();
+    vm.designer_has_selection = false;
+    vm.designer_has_property = false;
+    vm.designer_property_count = 0;
+    if (designInspectorHasField(refresh, DesignInspectorField::control_name)) {
+      vm.designer_control_name.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_type)) {
+      vm.designer_control_type.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_index)) {
+      vm.designer_property_index = 0;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_name)) {
+      vm.designer_property_name.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_type)) {
+      vm.designer_property_type.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_direction)) {
+      vm.designer_prop_in_out = false;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_default)) {
+      vm.designer_prop_default.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_width)) {
+      vm.designer_layout_width.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_height)) {
+      vm.designer_layout_height.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_x)) {
+      vm.designer_layout_x.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_y)) {
+      vm.designer_layout_y.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_text)) {
+      vm.designer_control_text.clear();
+    }
+    state.loaded_property = -1;
+  }
+
+  if (designInspectorHasField(refresh, DesignInspectorField::new_prop_drafts)) {
+    vm.designer_new_prop_name.clear();
+    vm.designer_new_prop_default.clear();
+  }
+
+  state.initialized = true;
+  state.loaded_selection = std::move(effective_selection);
+  state.pending_refresh = DesignInspectorField::none;
+}
+
 std::vector<DesignRect> computeDesignHitRects(const DesignDocument& document, float page_width,
                                               float page_height) {
   std::vector<DesignRect> rects;

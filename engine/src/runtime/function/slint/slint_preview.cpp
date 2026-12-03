@@ -399,6 +399,7 @@ struct SlintPreview::Impl {
   float last_canvas_h{600.0f};
   int selected_property{0};
   std::string inspector_status;
+  DesignInspectorSyncState inspector_sync{};
   UiGenerated::SlintDesignerInspectorPanelViewModel inspector_vm{};
   UiGenerated::SlintDesignerInspectorPanelBinding inspector_binding{};
   bool untitled{false};
@@ -590,6 +591,8 @@ struct SlintPreview::Impl {
       document = parseDesignDocument(buffer);
       selection_path.clear();
       selected_node = document.nodes.empty() ? -1 : 0;
+      selected_property = 0;
+      inspector_sync.requestRefresh(DesignInspectorField::all);
     }
     source_dirty_compile = false;
     const Stamp stamp = file.unsaved ? Stamp{} : collectStamp(compile_path);
@@ -728,8 +731,10 @@ struct SlintPreview::Impl {
     document = parseDesignDocument(buffer);
     if (!keep_selection) {
       selection_path.clear();
+      selected_property = 0;
     }
     syncSelection();
+    inspector_sync.requestRefresh(DesignInspectorField::all);
     source_dirty_compile = true;
     loaded_stamp.clear();
     error.clear();
@@ -756,6 +761,8 @@ struct SlintPreview::Impl {
     document = parseDesignDocument(buffer);
     selection_path.clear();
     selected_node = document.nodes.empty() ? -1 : 0;
+    selected_property = 0;
+    inspector_sync.requestRefresh(DesignInspectorField::all);
     source_dirty_compile = true;
     loaded_stamp.clear();
     error.clear();
@@ -796,23 +803,27 @@ struct SlintPreview::Impl {
     adopt(file.path, disk, ec ? std::filesystem::file_time_type{} : mtime, true, true);
   }
 
-  void applyAndCommitEdit(DesignEdit edit) {
-    if (!edit.applied || edit.source == buffer) {
-      return;
+  bool applyAndCommitEdit(DesignEdit edit, DesignInspectorField refresh_fields) {
+    if (!edit.applied) {
+      return false;
+    }
+    if (edit.source == buffer) {
+      inspector_sync.requestRefresh(refresh_fields);
+      return true;
     }
     const bool has_disk_file = selected >= 0 && selected < static_cast<int>(files.size()) &&
                                !files[selected].unsaved && !files[selected].path.empty();
     if (!has_disk_file) {
-      applyDocument(std::move(edit));
+      applyDocument(std::move(edit), refresh_fields);
       inspector_status = "Edited in buffer (save to write & generate)";
-      return;
+      return true;
     }
     const std::filesystem::path target_path = files[selected].path;
     const DesignCommitResult committed = commitDesignEditAndGenerate(target_path, std::move(edit));
     if (!committed.wrote) {
       error = committed.error;
       inspector_status = "Write failed; generator skipped";
-      return;
+      return false;
     }
     buffer = committed.edit.source;
     baseline = buffer;
@@ -824,6 +835,7 @@ struct SlintPreview::Impl {
     document = committed.edit.document;
     selection_path = designNodePath(document, committed.edit.selected);
     syncSelection();
+    inspector_sync.requestRefresh(refresh_fields);
     dirty = false;
     source_dirty_compile = true;
     loaded_stamp.clear();
@@ -839,9 +851,11 @@ struct SlintPreview::Impl {
     if (adapter) {
       adapter->markRedraw();
     }
+    return true;
   }
 
-  void applyDocument(DesignEdit edit) {
+  void applyDocument(DesignEdit edit,
+                     DesignInspectorField refresh_fields = DesignInspectorField::none) {
     if (!edit.applied || edit.source == buffer) {
       return;
     }
@@ -849,6 +863,7 @@ struct SlintPreview::Impl {
     document = std::move(edit.document);
     selection_path = designNodePath(document, edit.selected);
     syncSelection();
+    inspector_sync.requestRefresh(refresh_fields);
     dirty = buffer != baseline;
     source_dirty_compile = true;
     keep_status = false;
@@ -988,7 +1003,9 @@ struct SlintPreview::Impl {
       dirty = false;
       document = {};
       selected_node = -1;
+      selected_property = 0;
       selection_path.clear();
+      inspector_sync.requestRefresh(DesignInspectorField::all);
       source_dirty_compile = true;
       loaded_stamp.clear();
       have_directory_stamp = false;
@@ -1003,6 +1020,7 @@ struct SlintPreview::Impl {
     dirty = false;
     document = parseDesignDocument(buffer);
     syncSelection();
+    inspector_sync.requestRefresh(DesignInspectorField::all);
     source_dirty_compile = true;
     loaded_stamp.clear();
     keep_status = false;
@@ -1011,6 +1029,19 @@ struct SlintPreview::Impl {
     }
     error.clear();
     finishSwitch();
+  }
+
+  DesignInspectorSelection currentInspectorSelection() const {
+    DesignInspectorSelection selection;
+    if (selected >= 0 && selected < static_cast<int>(files.size()) && document.ok &&
+        selected_node >= 0 && selected_node < static_cast<int>(document.nodes.size())) {
+      selection.valid = true;
+      selection.unsaved = files[selected].unsaved;
+      selection.file_path = files[selected].path;
+      selection.node = selected_node;
+      selection.node_path = selection_path;
+    }
+    return selection;
   }
 
   bool refreshDesigner(std::string& node_label) {
@@ -1027,66 +1058,18 @@ struct SlintPreview::Impl {
         hierarchy << node.id << '\t' << node.depth << '\t' << node.label << '\n';
       }
     }
+    const DesignInspectorSelection selection = currentInspectorSelection();
+    syncDesignerInspectorViewModel(inspector_sync, document, selection, selected_property,
+                                   inspector_status, inspector_vm);
     if (selected_node >= 0 && selected_node < static_cast<int>(document.nodes.size())) {
       const DesignNode& node = document.nodes[selected_node];
       node_label = node.label;
-      inspector_vm.designer_node_label = node.label;
-      inspector_vm.designer_has_selection = true;
-      inspector_vm.designer_control_name = node.name;
-      inspector_vm.designer_control_type = node.is_root ? node.base_kind : node.kind;
-      inspector_vm.designer_property_count = static_cast<int>(node.properties.size());
-      if (selected_property < 0 ||
-          selected_property >= static_cast<int>(node.properties.size())) {
-        selected_property = 0;
-      }
-      inspector_vm.designer_property_index = selected_property;
-      if (!node.properties.empty()) {
-        const DesignProperty& prop = node.properties[static_cast<std::size_t>(selected_property)];
-        inspector_vm.designer_has_property = true;
-        inspector_vm.designer_property_name = prop.name;
-        inspector_vm.designer_property_type = prop.type;
-        inspector_vm.designer_prop_in_out = prop.in_out;
-        inspector_vm.designer_prop_default = prop.default_value;
-      } else {
-        inspector_vm.designer_has_property = false;
-        inspector_vm.designer_property_name.clear();
-        inspector_vm.designer_property_type.clear();
-        inspector_vm.designer_prop_in_out = false;
-        inspector_vm.designer_prop_default.clear();
-      }
-      inspector_vm.designer_layout_width.clear();
-      inspector_vm.designer_layout_height.clear();
-      inspector_vm.designer_layout_x.clear();
-      inspector_vm.designer_layout_y.clear();
       int slot = 0;
       for (const DesignLength& length : node.lengths) {
-        if (length.name == "width") inspector_vm.designer_layout_width = length.text;
-        if (length.name == "height") inspector_vm.designer_layout_height = length.text;
-        if (length.name == "x") inspector_vm.designer_layout_x = length.text;
-        if (length.name == "y") inspector_vm.designer_layout_y = length.text;
         lengths << slot << '\t' << (length.plain_px ? 1 : 0) << '\t' << length.name << '\t'
                 << length.text << '\t' << length.px << '\n';
         ++slot;
       }
-      inspector_vm.designer_control_text = node.text.present ? node.text.value : std::string{};
-      inspector_vm.designer_status_text = inspector_status;
-    } else {
-      inspector_vm.designer_node_label.clear();
-      inspector_vm.designer_has_selection = false;
-      inspector_vm.designer_has_property = false;
-      inspector_vm.designer_property_count = 0;
-      inspector_vm.designer_property_name.clear();
-      inspector_vm.designer_property_type.clear();
-      inspector_vm.designer_control_name.clear();
-      inspector_vm.designer_control_type.clear();
-      inspector_vm.designer_prop_in_out = false;
-      inspector_vm.designer_prop_default.clear();
-      inspector_vm.designer_layout_width.clear();
-      inspector_vm.designer_layout_height.clear();
-      inspector_vm.designer_layout_x.clear();
-      inspector_vm.designer_layout_y.clear();
-      inspector_vm.designer_control_text.clear();
-      inspector_vm.designer_status_text = inspector_status;
     }
     const std::vector<std::string> names = designLibrary(filename);
     for (const std::string& name : names) {
@@ -1211,7 +1194,14 @@ struct SlintPreview::Impl {
     if (std::abs(rounded - scrub.applied_px) < 0.5) {
       return;
     }
-    applyDocument(setDesignLength(buffer, scrub.node, scrub.slot, rounded));
+    DesignInspectorField field = DesignInspectorField::none;
+    if (document.ok && scrub.node >= 0 && scrub.node < static_cast<int>(document.nodes.size())) {
+      const auto& node_lengths = document.nodes[static_cast<std::size_t>(scrub.node)].lengths;
+      if (scrub.slot >= 0 && scrub.slot < static_cast<int>(node_lengths.size())) {
+        field = designInspectorLayoutField(node_lengths[static_cast<std::size_t>(scrub.slot)].name);
+      }
+    }
+    applyDocument(setDesignLength(buffer, scrub.node, scrub.slot, rounded), field);
     scrub.node = selected_node;
     scrub.applied_px = rounded;
   }
@@ -1238,9 +1228,13 @@ void SlintPreview::selectNode(int node) {
       node >= static_cast<int>(m_impl->document.nodes.size())) {
     return;
   }
+  const std::vector<int> next_path = designNodePath(m_impl->document, node);
+  if (m_impl->selected_node == node && m_impl->selection_path == next_path) {
+    return;
+  }
   m_impl->selected_node = node;
   m_impl->selected_property = 0;
-  m_impl->selection_path = designNodePath(m_impl->document, node);
+  m_impl->selection_path = next_path;
 }
 
 void SlintPreview::clickCanvas(float x, float y) {
@@ -1258,14 +1252,16 @@ void SlintPreview::commitControlName(std::string_view name) {
   if (!m_impl || !m_impl->have_buffer) {
     return;
   }
-  m_impl->applyAndCommitEdit(setDesignControlName(m_impl->buffer, m_impl->selected_node, name));
+  m_impl->applyAndCommitEdit(setDesignControlName(m_impl->buffer, m_impl->selected_node, name),
+                             DesignInspectorField::control_name);
 }
 
 void SlintPreview::commitControlType(std::string_view type) {
   if (!m_impl || !m_impl->have_buffer) {
     return;
   }
-  m_impl->applyAndCommitEdit(setDesignControlType(m_impl->buffer, m_impl->selected_node, type));
+  m_impl->applyAndCommitEdit(setDesignControlType(m_impl->buffer, m_impl->selected_node, type),
+                             DesignInspectorField::control_type);
 }
 
 void SlintPreview::selectPropertyIndex(int index) {
@@ -1279,16 +1275,20 @@ void SlintPreview::togglePropertyDirection(bool is_in_out) {
   if (!m_impl || !m_impl->have_buffer) {
     return;
   }
-  m_impl->applyAndCommitEdit(setDesignPropertyDirection(
-      m_impl->buffer, m_impl->selected_node, m_impl->selected_property, is_in_out));
+  m_impl->applyAndCommitEdit(
+      setDesignPropertyDirection(m_impl->buffer, m_impl->selected_node, m_impl->selected_property,
+                                 is_in_out),
+      DesignInspectorField::property_direction);
 }
 
 void SlintPreview::commitPropertyDefault(std::string_view value) {
   if (!m_impl || !m_impl->have_buffer) {
     return;
   }
-  m_impl->applyAndCommitEdit(setDesignPropertyDefault(
-      m_impl->buffer, m_impl->selected_node, m_impl->selected_property, value));
+  m_impl->applyAndCommitEdit(
+      setDesignPropertyDefault(m_impl->buffer, m_impl->selected_node, m_impl->selected_property,
+                               value),
+      DesignInspectorField::property_default);
 }
 
 void SlintPreview::commitLayoutField(std::string_view field, std::string_view text) {
@@ -1300,14 +1300,16 @@ void SlintPreview::commitLayoutField(std::string_view field, std::string_view te
     return;
   }
   m_impl->applyAndCommitEdit(
-      setDesignLayoutLength(m_impl->buffer, m_impl->selected_node, field, px));
+      setDesignLayoutLength(m_impl->buffer, m_impl->selected_node, field, px),
+      designInspectorLayoutField(field));
 }
 
 void SlintPreview::commitControlText(std::string_view text) {
   if (!m_impl || !m_impl->have_buffer) {
     return;
   }
-  m_impl->applyAndCommitEdit(setDesignControlText(m_impl->buffer, m_impl->selected_node, text));
+  m_impl->applyAndCommitEdit(setDesignControlText(m_impl->buffer, m_impl->selected_node, text),
+                             DesignInspectorField::control_text);
 }
 
 void SlintPreview::addProperty(std::string_view name, std::string_view type, bool is_in_out,
@@ -1317,16 +1319,18 @@ void SlintPreview::addProperty(std::string_view name, std::string_view type, boo
   }
   DesignEdit edit = addDesignProperty(m_impl->buffer, m_impl->selected_node, name, type, is_in_out,
                                       default_value);
-  if (edit.applied && edit.selected >= 0 &&
-      edit.selected < static_cast<int>(edit.document.nodes.size())) {
-    const auto& props = edit.document.nodes[static_cast<std::size_t>(edit.selected)].properties;
-    if (!props.empty()) {
-      m_impl->selected_property = static_cast<int>(props.size() - 1);
+  if (m_impl->applyAndCommitEdit(
+          std::move(edit),
+          DesignInspectorField::property_all | DesignInspectorField::new_prop_drafts)) {
+    if (m_impl->selected_node >= 0 &&
+        m_impl->selected_node < static_cast<int>(m_impl->document.nodes.size())) {
+      const auto& props =
+          m_impl->document.nodes[static_cast<std::size_t>(m_impl->selected_node)].properties;
+      if (!props.empty()) {
+        m_impl->selected_property = static_cast<int>(props.size() - 1);
+      }
     }
-    m_impl->inspector_vm.designer_new_prop_name.clear();
-    m_impl->inspector_vm.designer_new_prop_default.clear();
   }
-  m_impl->applyAndCommitEdit(std::move(edit));
 }
 
 void SlintPreview::handleLengthEdit(int slot, std::string_view text, float pointer_x) {
@@ -1354,7 +1358,17 @@ void SlintPreview::changeLength(int slot, std::string_view text) {
   if (!parseDesignNumber(text, px)) {
     return;
   }
-  m_impl->applyAndCommitEdit(setDesignLength(m_impl->buffer, m_impl->selected_node, slot, px));
+  DesignInspectorField field = DesignInspectorField::none;
+  if (m_impl->document.ok && m_impl->selected_node >= 0 &&
+      m_impl->selected_node < static_cast<int>(m_impl->document.nodes.size())) {
+    const auto& node_lengths =
+        m_impl->document.nodes[static_cast<std::size_t>(m_impl->selected_node)].lengths;
+    if (slot >= 0 && slot < static_cast<int>(node_lengths.size())) {
+      field = designInspectorLayoutField(node_lengths[static_cast<std::size_t>(slot)].name);
+    }
+  }
+  m_impl->applyAndCommitEdit(setDesignLength(m_impl->buffer, m_impl->selected_node, slot, px),
+                             field);
 }
 
 bool SlintPreview::lengthScrubActive() const { return m_impl && m_impl->scrub.active; }
@@ -1376,8 +1390,10 @@ void SlintPreview::dropComponent(std::string_view kind) {
       m_impl->selected >= static_cast<int>(m_impl->files.size())) {
     return;
   }
-  m_impl->applyAndCommitEdit(insertDesignElement(
-      m_impl->buffer, m_impl->files[m_impl->selected].label, m_impl->selected_node, kind));
+  m_impl->applyAndCommitEdit(
+      insertDesignElement(m_impl->buffer, m_impl->files[m_impl->selected].label,
+                          m_impl->selected_node, kind),
+      DesignInspectorField::all);
 }
 
 void SlintPreview::newPage() {
@@ -1457,9 +1473,11 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
       changed = true;
     }
   }
+  const bool inspector_pulled = impl.inspector_binding.pull(ui, impl.inspector_vm);
   std::string node_label;
   const bool designer_changed = impl.refreshDesigner(node_label);
-  const bool inspector_synced = impl.inspector_binding.sync(impl.inspector_vm, ui);
+  const bool inspector_pushed = impl.inspector_binding.push(impl.inspector_vm, ui);
+  const bool inspector_synced = inspector_pulled || inspector_pushed;
   if (designer_changed || inspector_synced) {
     ++impl.generation;
   }

@@ -291,6 +291,166 @@ int main() {
                vm.designer_node_label == "title: Text");
   }
 
+  // 6. Inspector drafts survive refresh ticks until commit or selection change.
+  {
+    std::string source = R"(export component SamplePanel inherits Rectangle {
+    in property <string> heading: "Old";
+    in-out property <int> count: 5;
+    width: 400px;
+    height: 300px;
+    first_box := Rectangle {
+        x: 10px;
+        y: 20px;
+        width: 100px;
+        height: 40px;
+    }
+    second_label := Text {
+        x: 150px;
+        y: 80px;
+        width: 140px;
+        height: 30px;
+        text: "Original";
+    }
+}
+)";
+    DesignDocument doc = parseDesignDocument(source);
+    UiGenerated::SlintDesignerInspectorPanelViewModel vm{};
+    UiGenerated::SlintDesignerInspectorPanelBinding binding{};
+    FakeDesignerInspectorUi ui{};
+    DesignInspectorSyncState sync_state{};
+    int selected_node = 0;
+    int selected_property = 0;
+    std::string status_text;
+    const fs::path temp_root = fs::temp_directory_path() / "blunder_designer_draft_test";
+    std::error_code ec;
+    fs::remove_all(temp_root, ec);
+    fs::create_directories(temp_root, ec);
+    const fs::path target_slint = temp_root / "sample_panel.slint";
+    const fs::path cpp_out = temp_root / "cpp";
+    const fs::path cs_out = temp_root / "cs";
+
+    auto make_selection = [&]() {
+      DesignInspectorSelection sel;
+      sel.valid = doc.ok && selected_node >= 0 &&
+                  selected_node < static_cast<int>(doc.nodes.size());
+      sel.file_path = target_slint;
+      sel.node = selected_node;
+      sel.node_path = designNodePath(doc, selected_node);
+      return sel;
+    };
+    auto run_tick = [&]() {
+      binding.pull(ui, vm);
+      syncDesignerInspectorViewModel(sync_state, doc, make_selection(), selected_property,
+                                     status_text, vm);
+      binding.push(vm, ui);
+    };
+
+    // Initial tick loads root node source values into UI.
+    run_tick();
+    expect("initial refresh loads root source values",
+           ui.designer_control_name == "SamplePanel" && ui.designer_control_type == "Rectangle" &&
+               ui.designer_property_name == "heading" && ui.designer_property_type == "string" &&
+               !ui.designer_prop_in_out && ui.designer_prop_default == "\"Old\"" &&
+               ui.designer_layout_width == "400px" && ui.designer_layout_height == "300px" &&
+               ui.designer_layout_x.empty() && ui.designer_layout_y.empty() &&
+               ui.designer_control_text.empty());
+
+    // User types drafts into inspector fields without pressing Enter.
+    ui.set_calls = 0;
+    ui.designer_control_name = "DraftPanel";
+    ui.designer_control_type = "Window";
+    ui.designer_prop_in_out = true;
+    ui.designer_prop_default = "\"DraftHeading\"";
+    ui.designer_layout_width = "520";
+    ui.designer_layout_height = "360";
+    ui.designer_layout_x = "12";
+    ui.designer_layout_y = "24";
+    ui.designer_control_text = "DraftText";
+
+    for (int tick = 0; tick < 5; ++tick) {
+      run_tick();
+    }
+    expect("typing drafts survives multiple refresh ticks without being wiped",
+           ui.set_calls == 0 && ui.designer_control_name == "DraftPanel" &&
+               ui.designer_control_type == "Window" && ui.designer_prop_in_out &&
+               ui.designer_prop_default == "\"DraftHeading\"" &&
+               ui.designer_layout_width == "520" && ui.designer_layout_height == "360" &&
+               ui.designer_layout_x == "12" && ui.designer_layout_y == "24" &&
+               ui.designer_control_text == "DraftText");
+
+    // Commit ONLY width: writes .slint, generates bindings, refreshes ONLY width from source.
+    int gen_calls = 0;
+    {
+      double px = 0.0;
+      expect("parse draft width", parseDesignNumber(ui.designer_layout_width, px));
+      DesignEdit edit = setDesignLayoutLength(source, selected_node, "width", px);
+      const DesignCommitResult committed = commitDesignEditAndGenerate(
+          target_slint, std::move(edit), {},
+          [&](const fs::path& file) {
+            ++gen_calls;
+            return generateSlintBindingsForFile(file, cpp_out, cs_out);
+          });
+      expect("commit width writes file and generates bindings",
+             committed.wrote && committed.generated && gen_calls == 1);
+      source = committed.edit.source;
+      doc = committed.edit.document;
+      status_text = "Saved and generated bindings";
+      sync_state.requestRefresh(designInspectorLayoutField("width"));
+    }
+    run_tick();
+    expect("committing width refreshes width from source while keeping other drafts",
+           ui.designer_layout_width == "520px" && ui.designer_control_name == "DraftPanel" &&
+               ui.designer_control_type == "Window" && ui.designer_prop_in_out &&
+               ui.designer_prop_default == "\"DraftHeading\"" &&
+               ui.designer_layout_height == "360" && ui.designer_layout_x == "12" &&
+               ui.designer_layout_y == "24" && ui.designer_control_text == "DraftText");
+
+    // Failed write on commit: must NOT generate and must NOT wipe the draft.
+    {
+      DesignEdit edit = setDesignControlName(source, selected_node, ui.designer_control_name);
+      const DesignCommitResult failed = commitDesignEditAndGenerate(
+          target_slint, std::move(edit),
+          [](const fs::path&, std::string_view, std::string& err) {
+            err = "disk full";
+            return false;
+          },
+          [&](const fs::path& file) {
+            ++gen_calls;
+            return generateSlintBindingsForFile(file, cpp_out, cs_out);
+          });
+      expect("failed write skips generator", !failed.wrote && !failed.generated && gen_calls == 1);
+      status_text = "Write failed; generator skipped";
+    }
+    run_tick();
+    expect("failed write preserves draft and updates status",
+           ui.designer_control_name == "DraftPanel" &&
+               ui.designer_status_text == "Write failed; generator skipped");
+
+    // Changing selected property reloads selected property fields while keeping control drafts.
+    selected_property = 1;
+    run_tick();
+    expect("changing selected property loads new property fields and keeps control drafts",
+           ui.designer_property_index == 1 && ui.designer_property_name == "count" &&
+               ui.designer_property_type == "int" && ui.designer_prop_in_out &&
+               ui.designer_prop_default == "5" && ui.designer_control_name == "DraftPanel" &&
+               ui.designer_control_text == "DraftText");
+
+    // Same-frame edit + selection change loads all source values for the newly selected control.
+    ui.designer_control_type = "UnsavedBeforeClick";
+    selected_node = 2;
+    selected_property = 0;
+    run_tick();
+    expect("selection change loads new control source values",
+           ui.designer_control_name == "second_label" && ui.designer_control_type == "Text" &&
+               !ui.designer_has_property && ui.designer_property_name.empty() &&
+               ui.designer_property_type.empty() && !ui.designer_prop_in_out &&
+               ui.designer_prop_default.empty() && ui.designer_layout_width == "140px" &&
+               ui.designer_layout_height == "30px" && ui.designer_layout_x == "150px" &&
+               ui.designer_layout_y == "80px" && ui.designer_control_text == "Original");
+
+    fs::remove_all(temp_root, ec);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

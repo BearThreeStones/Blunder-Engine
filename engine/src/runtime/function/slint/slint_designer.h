@@ -1,7 +1,9 @@
 #pragma once
 
+#include "runtime/function/slint/generated/slint_designer_inspector_panel_viewmodel.gen.h"
 #include "runtime/function/slint/slint_binding_generator.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -185,5 +187,76 @@ DesignCommitResult commitDesignEditAndGenerate(const std::filesystem::path& slin
 
 // True when the file on disk is no longer the baseline this edit started from.
 bool designDiskChanged(std::string_view baseline, std::string_view disk);
+
+// Bitmask of designer inspector fields that should be loaded from parsed `.slint` source
+// into the two-way ViewModel on the next refresh. Unset bits preserve user drafts.
+enum class DesignInspectorField : std::uint32_t {
+  none = 0,
+  control_name = 1u << 0,
+  control_type = 1u << 1,
+  property_name = 1u << 2,
+  property_type = 1u << 3,
+  property_direction = 1u << 4,
+  property_default = 1u << 5,
+  property_index = 1u << 6,
+  layout_width = 1u << 7,
+  layout_height = 1u << 8,
+  layout_x = 1u << 9,
+  layout_y = 1u << 10,
+  control_text = 1u << 11,
+  new_prop_drafts = 1u << 12,
+  property_all = property_name | property_type | property_direction | property_default |
+                 property_index,
+  layout_all = layout_width | layout_height | layout_x | layout_y,
+  all = control_name | control_type | property_all | layout_all | control_text,
+};
+
+constexpr DesignInspectorField operator|(DesignInspectorField a, DesignInspectorField b) {
+  return static_cast<DesignInspectorField>(static_cast<std::uint32_t>(a) |
+                                           static_cast<std::uint32_t>(b));
+}
+
+constexpr DesignInspectorField operator&(DesignInspectorField a, DesignInspectorField b) {
+  return static_cast<DesignInspectorField>(static_cast<std::uint32_t>(a) &
+                                           static_cast<std::uint32_t>(b));
+}
+
+constexpr DesignInspectorField& operator|=(DesignInspectorField& a, DesignInspectorField b) {
+  a = a | b;
+  return a;
+}
+
+constexpr bool designInspectorHasField(DesignInspectorField mask, DesignInspectorField field) {
+  return (static_cast<std::uint32_t>(mask) & static_cast<std::uint32_t>(field)) != 0u;
+}
+
+DesignInspectorField designInspectorLayoutField(std::string_view field);
+
+struct DesignInspectorSelection {
+  bool valid{false};
+  bool unsaved{false};
+  std::filesystem::path file_path;
+  int node{-1};
+  std::vector<int> node_path;
+
+  bool operator==(const DesignInspectorSelection&) const = default;
+};
+
+struct DesignInspectorSyncState {
+  bool initialized{false};
+  DesignInspectorSelection loaded_selection{};
+  int loaded_property{-1};
+  DesignInspectorField pending_refresh{DesignInspectorField::none};
+
+  void requestRefresh(DesignInspectorField fields) { pending_refresh |= fields; }
+};
+
+// Synchronizes `vm` from `document` without overwriting uncommitted user drafts.
+// Loads all fields when the selection changes, loads selected property fields when the
+// selected property changes, and otherwise refreshes only fields marked in `state.pending_refresh`.
+void syncDesignerInspectorViewModel(DesignInspectorSyncState& state, const DesignDocument& document,
+                                    const DesignInspectorSelection& selection,
+                                    int& selected_property, std::string_view inspector_status,
+                                    UiGenerated::SlintDesignerInspectorPanelViewModel& vm);
 
 }  // namespace Blunder
