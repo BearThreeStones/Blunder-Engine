@@ -687,11 +687,12 @@ struct SlintHotRefreshImpl {
     }
     if (have_project && project_dirty) {
       auto& ui = **system.m_project_manager_component;
-      ui.set_window_hot_error(slint::SharedString(project_manager.picture.error.c_str()));
+      system.m_project_manager_vm.window_hot_error = project_manager.picture.error;
       if (project_manager.picture.has_picture) {
         ui.set_window_hot_image(project_manager.image);
-        ui.set_window_hot_has_image(true);
+        system.m_project_manager_vm.window_hot_has_image = true;
       }
+      system.m_project_manager_binding.push(system.m_project_manager_vm, ui);
       project_manager.project_applied = true;
       project_manager.published = project_manager.generation;
       drew = true;
