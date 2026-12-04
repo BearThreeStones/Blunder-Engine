@@ -1922,19 +1922,6 @@ export component MainEditorWindow inherits Window {
                     }
                 }
             }
-
-            Rectangle {
-                background: EditorTheme.app-bar;
-                height: 24px;
-
-                Text {
-                    x: 10px;
-                    vertical-alignment: center;
-                    text: "Hierarchy — Content Browser — Inspector";
-                    color: EditorTheme.muted;
-                    font-size: EditorTheme.font;
-                }
-            }
         }
 
         for card in root.attachment-preview-cards: AttachmentPreviewCard {

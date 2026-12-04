@@ -79,18 +79,25 @@ export component InspectorPanel inherits Rectangle {
     private property <int> yoga-epoch: EditorFaces.epoch;
     function yoga-reflow() {
         if (root.yoga-epoch == 0) { return; }
-        root.yoga-places = EditorFaces.panel(10, root.width, root.height, [root.asset-mode, root.mesh-material-section-visible, root.has-camera, root.has-light, root.has-fog, root.has-collider, root.has-character-controller, root.has-skeleton, root.has-animation-player, root.has-animation-tree, root.transform-expanded, root.multi-edit-visible, root.clip-picker-open], [2, (root.behaviour-type-choices).length, (root.skeleton-modifier-type-choices).length, (root.behaviours).length, 0, (root.skeleton-modifiers).length, ((root.clip-row-pitch * root.animation-clips.length) / 1px), (root.animation-clips).length, (root.clip-picker-choices).length]);
+        root.yoga-places = EditorFaces.panel(10, root.width, root.height, [root.asset-mode, root.mesh-material-section-visible, root.has-camera, root.has-light, root.has-fog, root.has-collider, root.has-character-controller, root.has-skeleton, root.has-animation-player, root.has-animation-tree, root.transform-expanded, root.multi-edit-visible, root.clip-picker-open, root.has-selection && !root.multi-edit-visible, root.behaviours.length > 0, root.skeleton-modifiers.length > 0, root.rotation-edit-mode-euler || root.multi-edit-visible, !root.rotation-edit-mode-euler && !root.multi-edit-visible, !root.multi-edit-visible, root.has-selection && !root.asset-mode, root.behaviours.length > 0 && root.behaviours-expanded, root.skeleton-modifiers.length > 0 && root.skeleton-modifiers-expanded, root.has-camera && root.camera-expanded, root.has-light && root.light-expanded, root.has-fog && root.fog-expanded, root.has-collider && root.collider-expanded, root.has-character-controller && root.character-controller-expanded, root.has-skeleton && root.skeleton-expanded, root.has-animation-player && root.animation-player-expanded, root.has-animation-tree && root.animation-tree-expanded], [2, (root.behaviour-type-choices).length, (root.skeleton-modifier-type-choices).length, (root.behaviours).length, 0, (root.skeleton-modifiers).length, ((root.clip-row-pitch * root.animation-clips.length) / 1px), (root.animation-clips).length, (root.clip-picker-choices).length]);
     }
     changed width => { root.yoga-reflow(); }
     changed height => { root.yoga-reflow(); }
     changed yoga-epoch => { root.yoga-reflow(); }
     changed animation-clips => { root.yoga-reflow(); }
+    changed animation-player-expanded => { root.yoga-reflow(); }
+    changed animation-tree-expanded => { root.yoga-reflow(); }
     changed asset-mode => { root.yoga-reflow(); }
     changed behaviour-type-choices => { root.yoga-reflow(); }
     changed behaviours => { root.yoga-reflow(); }
+    changed behaviours-expanded => { root.yoga-reflow(); }
+    changed camera-expanded => { root.yoga-reflow(); }
+    changed character-controller-expanded => { root.yoga-reflow(); }
     changed clip-picker-choices => { root.yoga-reflow(); }
     changed clip-picker-open => { root.yoga-reflow(); }
     changed clip-row-pitch => { root.yoga-reflow(); }
+    changed collider-expanded => { root.yoga-reflow(); }
+    changed fog-expanded => { root.yoga-reflow(); }
     changed has-animation-player => { root.yoga-reflow(); }
     changed has-animation-tree => { root.yoga-reflow(); }
     changed has-camera => { root.yoga-reflow(); }
@@ -98,11 +105,16 @@ export component InspectorPanel inherits Rectangle {
     changed has-collider => { root.yoga-reflow(); }
     changed has-fog => { root.yoga-reflow(); }
     changed has-light => { root.yoga-reflow(); }
+    changed has-selection => { root.yoga-reflow(); }
     changed has-skeleton => { root.yoga-reflow(); }
+    changed light-expanded => { root.yoga-reflow(); }
     changed mesh-material-section-visible => { root.yoga-reflow(); }
     changed multi-edit-visible => { root.yoga-reflow(); }
+    changed rotation-edit-mode-euler => { root.yoga-reflow(); }
+    changed skeleton-expanded => { root.yoga-reflow(); }
     changed skeleton-modifier-type-choices => { root.yoga-reflow(); }
     changed skeleton-modifiers => { root.yoga-reflow(); }
+    changed skeleton-modifiers-expanded => { root.yoga-reflow(); }
     changed transform-expanded => { root.yoga-reflow(); }
     init => { root.yoga-reflow(); }
 
@@ -516,6 +528,7 @@ export component InspectorPanel inherits Rectangle {
                         title: "Material";
                         icon: EditorGlyphs.material;
                         expanded: true;
+                        trailing-width: 144px;
                         EditorButton {
                             x: parent.width - self.width - 8px;
                             y: (parent.height - self.height) / 2;
@@ -2199,6 +2212,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Camera";
                     icon: EditorGlyphs.camera;
                     expanded <=> root.camera-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -2276,6 +2290,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Light";
                     icon: EditorGlyphs.light;
                     expanded <=> root.light-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -2445,6 +2460,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Fog";
                     icon: EditorGlyphs.fog;
                     expanded <=> root.fog-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -2542,6 +2558,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Collider";
                     icon: EditorGlyphs.collider;
                     expanded <=> root.collider-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -2685,6 +2702,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Character Controller";
                     icon: EditorGlyphs.character-controller;
                     expanded <=> root.character-controller-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -2775,6 +2793,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Skeleton";
                     icon: EditorGlyphs.skeleton;
                     expanded <=> root.skeleton-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -2813,6 +2832,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "Animation Player";
                     icon: EditorGlyphs.animation-player;
                     expanded <=> root.animation-player-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;
@@ -3058,6 +3078,7 @@ export component InspectorPanel inherits Rectangle {
                     title: "AnimationTree";
                     icon: EditorGlyphs.animation-tree;
                     expanded <=> root.animation-tree-expanded;
+                    trailing-width: 76px;
                     EditorButton {
                         x: parent.width - self.width - 8px;
                         y: (parent.height - self.height) / 2;

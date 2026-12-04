@@ -46,6 +46,7 @@ export component EditorButton inherits Rectangle {
     changed width => { root.reface(); }
     changed height => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     accessible-role: button;
     accessible-label: root.tooltip != "" ? root.tooltip : root.text;
@@ -177,6 +178,7 @@ export component EditorSegmented inherits Rectangle {
     changed width => { root.reface(); }
     changed segments => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     for seg[index] in root.segments: Rectangle {
         x: index < root.segment-places.length ? root.segment-places[index].x : 0px;
@@ -216,6 +218,7 @@ export component EditorTab inherits Rectangle {
     }
     changed text => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
     width: max(root.face.width, 28px);
     border-radius: EditorTheme.radius-ctl;
     background: root.active ? EditorTheme.tab-active
@@ -245,6 +248,7 @@ export component EditorFoldout inherits Rectangle {
     in property <string> title: "";
     in property <image> icon;
     in-out property <bool> expanded: true;
+    in property <length> trailing-width: 0px;
     callback toggled();
 
     height: EditorTheme.line-lg;
@@ -257,7 +261,9 @@ export component EditorFoldout inherits Rectangle {
         root.face = EditorFaces.field-row(root.width, root.height, 12px, root.icon.width > 0 ? 14px : 0px, 6px, 8px);
     }
     changed width => { root.reface(); }
+    changed height => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     // TouchArea behind the row so header children (Remove) keep their own hits.
     ta := TouchArea {
@@ -291,7 +297,7 @@ export component EditorFoldout inherits Rectangle {
     Text {
         x: root.face.field.x;
         y: 0px;
-        width: max(parent.width - self.x - 160px, 24px);
+        width: max(root.face.field.width - root.trailing-width, 24px);
         height: 100%;
         text: root.title;
         color: EditorTheme.default-text;
@@ -354,6 +360,7 @@ export component EditorSearchField inherits Rectangle {
     border-width: 1px;
     border-color: input.has-focus ? EditorTheme.accent : EditorTheme.hairline;
     background: EditorTheme.field;
+    clip: true;
     private property <int> face-epoch: EditorFaces.epoch;
     private property <FieldRow> face;
     function reface() {
@@ -361,7 +368,9 @@ export component EditorSearchField inherits Rectangle {
         root.face = EditorFaces.field-row(root.width, root.height, 0px, 12px, 6px, 8px);
     }
     changed width => { root.reface(); }
+    changed height => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     Image {
         x: root.face.extra.x;
@@ -393,7 +402,7 @@ export component EditorSearchField inherits Rectangle {
     TouchArea {
         x: 0px;
         y: 0px;
-        width: 32px;
+        width: max(root.face.field.x, 24px);
         height: 100%;
         mouse-cursor: pointer;
         clicked => { input.focus(); }
@@ -418,6 +427,7 @@ export component EditorToggle inherits Rectangle {
     }
     changed text => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
     width: root.hug-width;
 
     Rectangle {
@@ -621,6 +631,7 @@ export component EditorColorField inherits Rectangle {
     }
     changed width => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     Rectangle {
         x: root.face.label.x;
@@ -672,6 +683,7 @@ export component InspectorObjectCell inherits Rectangle {
     }
     changed width => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     Text {
         x: root.label-row.label.x;

@@ -29,6 +29,7 @@ export component InspectorScalarRow inherits Rectangle {
     changed width => { root.reface(); }
     changed label-width => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     Text {
         x: root.label-row.label.x;
