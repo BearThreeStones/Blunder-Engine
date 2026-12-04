@@ -1731,6 +1731,34 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_slint_preview_new_page_requested([this]() { m_slint_preview.newPage(); });
   component.on_slint_preview_save_requested([this]() { m_slint_preview.save(); });
   component.on_slint_preview_discard_requested([this]() { m_slint_preview.discard(); });
+  component.on_slint_preview_canvas_clicked(
+      [this](float x, float y) { m_slint_preview.clickCanvas(x, y); });
+  component.on_designer_control_name_committed([this](const slint::SharedString& name) {
+    m_slint_preview.commitControlName(std::string_view(name));
+  });
+  component.on_designer_control_type_committed([this](const slint::SharedString& type) {
+    m_slint_preview.commitControlType(std::string_view(type));
+  });
+  component.on_designer_property_index_selected(
+      [this](int idx) { m_slint_preview.selectPropertyIndex(idx); });
+  component.on_designer_property_direction_toggled(
+      [this](bool in_out) { m_slint_preview.togglePropertyDirection(in_out); });
+  component.on_designer_property_default_committed([this](const slint::SharedString& val) {
+    m_slint_preview.commitPropertyDefault(std::string_view(val));
+  });
+  component.on_designer_layout_field_committed(
+      [this](const slint::SharedString& field, const slint::SharedString& val) {
+        m_slint_preview.commitLayoutField(std::string_view(field), std::string_view(val));
+      });
+  component.on_designer_control_text_committed([this](const slint::SharedString& text) {
+    m_slint_preview.commitControlText(std::string_view(text));
+  });
+  component.on_designer_add_property_requested(
+      [this](const slint::SharedString& name, const slint::SharedString& type, bool in_out,
+             const slint::SharedString& def) {
+        m_slint_preview.addProperty(std::string_view(name), std::string_view(type), in_out,
+                                    std::string_view(def));
+      });
   component.on_profiler_frame_clicked([this](int index) {
     m_profiler_selected_index = index;
     syncFrameTimingUi();
@@ -9686,10 +9714,11 @@ void SlintSystem::publishSlintPreviewToFloating(
     const slint::SharedString& node_label,
     const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
     const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty, bool switch_ask,
+    const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
     std::uint64_t generation) {
   m_floating_host.applySlintPreview(files, selected_index, image, has_image, push_image, error_text,
                                     status_text, hierarchy, node, node_label, lengths, library,
-                                    dirty, switch_ask, generation);
+                                    dirty, switch_ask, inspector_vm, generation);
 }
 
 bool SlintSystem::slintPreviewDockIsActive() {
@@ -10723,6 +10752,37 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_slint_preview_new_page_requested = [this]() { m_slint_preview.newPage(); };
   callbacks.on_slint_preview_save_requested = [this]() { m_slint_preview.save(); };
   callbacks.on_slint_preview_discard_requested = [this]() { m_slint_preview.discard(); };
+  callbacks.on_slint_preview_canvas_clicked = [this](float x, float y) {
+    m_slint_preview.clickCanvas(x, y);
+  };
+  callbacks.on_designer_control_name_committed = [this](const slint::SharedString& name) {
+    m_slint_preview.commitControlName(std::string_view(name));
+  };
+  callbacks.on_designer_control_type_committed = [this](const slint::SharedString& type) {
+    m_slint_preview.commitControlType(std::string_view(type));
+  };
+  callbacks.on_designer_property_index_selected = [this](int idx) {
+    m_slint_preview.selectPropertyIndex(idx);
+  };
+  callbacks.on_designer_property_direction_toggled = [this](bool in_out) {
+    m_slint_preview.togglePropertyDirection(in_out);
+  };
+  callbacks.on_designer_property_default_committed = [this](const slint::SharedString& val) {
+    m_slint_preview.commitPropertyDefault(std::string_view(val));
+  };
+  callbacks.on_designer_layout_field_committed = [this](const slint::SharedString& field,
+                                                        const slint::SharedString& val) {
+    m_slint_preview.commitLayoutField(std::string_view(field), std::string_view(val));
+  };
+  callbacks.on_designer_control_text_committed = [this](const slint::SharedString& text) {
+    m_slint_preview.commitControlText(std::string_view(text));
+  };
+  callbacks.on_designer_add_property_requested =
+      [this](const slint::SharedString& name, const slint::SharedString& type, bool in_out,
+             const slint::SharedString& def) {
+        m_slint_preview.addProperty(std::string_view(name), std::string_view(type), in_out,
+                                    std::string_view(def));
+      };
   callbacks.on_docking_dirty = [this]() { m_docking_model_dirty = true; };
   callbacks.on_close_widget = [this](DockId widget_id) {
     m_dock_manager.closeWidget(widget_id);

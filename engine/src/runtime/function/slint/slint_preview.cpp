@@ -1,6 +1,8 @@
 #include "runtime/function/slint/slint_preview.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/function/slint/generated/slint_designer_inspector_panel_viewmodel.gen.h"
+#include "runtime/function/slint/slint_binding_generator.h"
 #include "runtime/function/slint/slint_designer.h"
 #include "runtime/function/slint/slint_preview_bind.h"
 #include "runtime/function/slint/slint_system.h"
@@ -186,26 +188,46 @@ std::string stripComments(std::string_view source) {
   return text;
 }
 
+std::string preparePreviewSource(std::string source, float logical_w, float logical_h) {
+  std::string placed = placeDesignSource(source, logical_w, logical_h);
+  if (slintSourceExportsWindow(placed)) {
+    std::string kept;
+    std::istringstream lines(placed);
+    std::string line;
+    static const std::regex reexport(R"(^[ \t]*export[ \t]*\{[^}]*\}[ \t]*$)");
+    while (std::getline(lines, line)) {
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      if (std::regex_match(line, reexport)) {
+        kept.push_back('\n');
+        continue;
+      }
+      kept += line;
+      kept.push_back('\n');
+    }
+    return kept;
+  }
+  const DesignDocument doc = parseDesignDocument(placed);
+  if (!doc.ok || doc.nodes.empty()) {
+    return placed;
+  }
+  const std::string comp = doc.nodes[0].kind;
+  placed = std::regex_replace(placed, std::regex(R"(\bexport\s+component\b)"), "component");
+  if (!placed.empty() && placed.back() != '\n') {
+    placed.push_back('\n');
+  }
+  placed += "export component DesignerPreviewHost inherits Window {\n    ";
+  placed += comp;
+  placed += " { width: 100%; height: 100%; }\n}\n";
+  return placed;
+}
+
 std::filesystem::path slintDirectory() {
   return std::filesystem::path(__FILE__).parent_path();
 }
 
 std::filesystem::path pageDirectory() { return slintDirectory() / "pages"; }
-
-bool pathIsEditorSource(const std::filesystem::path& file) {
-  std::error_code ec;
-  const std::filesystem::path parent = std::filesystem::weakly_canonical(file.parent_path(), ec);
-  if (ec) {
-    return false;
-  }
-  std::error_code editor_ec;
-  const std::filesystem::path editor =
-      std::filesystem::weakly_canonical(slintDirectory(), editor_ec);
-  if (editor_ec) {
-    return false;
-  }
-  return parent == editor;
-}
 
 std::filesystem::path allocatePagePath() {
   const std::filesystem::path dir = pageDirectory();
@@ -370,8 +392,16 @@ struct SlintPreview::Impl {
   std::string published_status;
   bool published_has_image{false};
   std::filesystem::file_time_type directory_stamp{};
+  std::filesystem::file_time_type slint_dir_stamp{};
   bool have_directory_stamp{false};
   std::size_t slint_file_count{0};
+  float last_canvas_w{800.0f};
+  float last_canvas_h{600.0f};
+  int selected_property{0};
+  std::string inspector_status;
+  DesignInspectorSyncState inspector_sync{};
+  UiGenerated::SlintDesignerInspectorPanelViewModel inspector_vm{};
+  UiGenerated::SlintDesignerInspectorPanelBinding inspector_binding{};
   bool untitled{false};
   bool pending_new{false};
   bool select_untitled{false};
@@ -416,22 +446,31 @@ struct SlintPreview::Impl {
   }
 
   void scan() {
-    const std::filesystem::path dir = pageDirectory();
+    const std::filesystem::path pages_dir = pageDirectory();
+    const std::filesystem::path editor_dir = slintDirectory();
     std::error_code ec;
-    const bool dir_exists = std::filesystem::is_directory(dir, ec) && !ec;
-    std::filesystem::file_time_type dir_stamp{};
+    const bool pages_exists = std::filesystem::is_directory(pages_dir, ec) && !ec;
+    std::filesystem::file_time_type pages_stamp{};
+    std::error_code editor_ec;
+    const bool editor_exists = std::filesystem::is_directory(editor_dir, editor_ec) && !editor_ec;
+    std::filesystem::file_time_type editor_stamp{};
     std::vector<std::filesystem::path> paths;
-    if (dir_exists) {
-      dir_stamp = std::filesystem::last_write_time(dir, ec);
+    if (pages_exists) {
+      pages_stamp = std::filesystem::last_write_time(pages_dir, ec);
       if (!ec) {
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-          if (ec || !entry.is_regular_file()) {
+        for (const auto& entry : std::filesystem::directory_iterator(pages_dir, ec)) {
+          if (ec || !entry.is_regular_file() || entry.path().extension() != ".slint") {
             continue;
           }
-          if (entry.path().extension() != ".slint") {
-            continue;
-          }
-          if (designFileIsEditorUi(entry.path().filename().string())) {
+          paths.push_back(entry.path());
+        }
+      }
+    }
+    if (editor_exists) {
+      editor_stamp = std::filesystem::last_write_time(editor_dir, editor_ec);
+      if (!editor_ec) {
+        for (const auto& entry : std::filesystem::directory_iterator(editor_dir, editor_ec)) {
+          if (editor_ec || !entry.is_regular_file() || entry.path().extension() != ".slint") {
             continue;
           }
           paths.push_back(entry.path());
@@ -440,8 +479,9 @@ struct SlintPreview::Impl {
     }
     const bool list_has_untitled =
         std::any_of(files.begin(), files.end(), [](const ListedFile& file) { return file.unsaved; });
-    if (have_directory_stamp && dir_stamp == directory_stamp && paths.size() == slint_file_count &&
-        list_has_untitled == untitled && preferred_path.empty() && !select_untitled) {
+    if (have_directory_stamp && pages_stamp == directory_stamp && editor_stamp == slint_dir_stamp &&
+        paths.size() == slint_file_count && list_has_untitled == untitled &&
+        preferred_path.empty() && !select_untitled) {
       return;
     }
     std::sort(paths.begin(), paths.end());
@@ -450,14 +490,14 @@ struct SlintPreview::Impl {
     next.reserve(paths.size() + 1);
     for (const std::filesystem::path& path : paths) {
       const std::string text = readFile(path);
-      if (!slintSourceExportsWindow(text)) {
+      if (!parseDesignDocument(text).ok) {
         continue;
       }
       ListedFile file;
       file.label = path.filename().string();
       file.path = path;
       file.stamp = std::filesystem::last_write_time(path, ec);
-      file.exports_window = true;
+      file.exports_window = slintSourceExportsWindow(text);
       next.push_back(std::move(file));
     }
     std::sort(next.begin(), next.end(), [](const ListedFile& a, const ListedFile& b) {
@@ -506,7 +546,8 @@ struct SlintPreview::Impl {
     if (selected < 0 && previous.empty() && !files.empty()) {
       selected = 0;
     }
-    directory_stamp = dir_exists ? dir_stamp : std::filesystem::file_time_type{};
+    directory_stamp = pages_exists ? pages_stamp : std::filesystem::file_time_type{};
+    slint_dir_stamp = editor_exists ? editor_stamp : std::filesystem::file_time_type{};
     have_directory_stamp = true;
     slint_file_count = paths.size();
     ++generation;
@@ -525,12 +566,6 @@ struct SlintPreview::Impl {
       return changed;
     }
     const ListedFile& file = files[selected];
-    if (designFileIsEditorUi(file.label)) {
-      const bool changed = error != "Editor UI stays source-edited.";
-      error = "Editor UI stays source-edited.";
-      status = file.label;
-      return changed;
-    }
     const std::filesystem::path compile_path =
         file.unsaved || file.path.empty() ? pageDirectory() / "untitled.slint" : file.path;
     if (loaded_path == compile_path && !source_dirty_compile && !loaded_stamp.empty() &&
@@ -556,18 +591,21 @@ struct SlintPreview::Impl {
       document = parseDesignDocument(buffer);
       selection_path.clear();
       selected_node = document.nodes.empty() ? -1 : 0;
+      selected_property = 0;
+      inspector_sync.requestRefresh(DesignInspectorField::all);
     }
     source_dirty_compile = false;
     const Stamp stamp = file.unsaved ? Stamp{} : collectStamp(compile_path);
     slint::interpreter::ComponentCompiler compiler;
     slint::SharedVector<slint::SharedString> includes;
     includes.push_back(slint::SharedString(compile_path.parent_path().string().c_str()));
+    includes.push_back(slint::SharedString(slintDirectory().string().c_str()));
     compiler.set_include_paths(includes);
     compiler.set_style("fluent");
     const std::string path_string = compile_path.string();
     std::optional<slint::interpreter::ComponentDefinition> definition;
     try {
-      const std::string placed = placeDesignSource(buffer, logical_w, logical_h);
+      const std::string placed = preparePreviewSource(buffer, logical_w, logical_h);
       definition = compiler.build_from_source(placed, path_string);
     } catch (const std::exception& ex) {
       error = ex.what();
@@ -693,8 +731,10 @@ struct SlintPreview::Impl {
     document = parseDesignDocument(buffer);
     if (!keep_selection) {
       selection_path.clear();
+      selected_property = 0;
     }
     syncSelection();
+    inspector_sync.requestRefresh(DesignInspectorField::all);
     source_dirty_compile = true;
     loaded_stamp.clear();
     error.clear();
@@ -721,6 +761,8 @@ struct SlintPreview::Impl {
     document = parseDesignDocument(buffer);
     selection_path.clear();
     selected_node = document.nodes.empty() ? -1 : 0;
+    selected_property = 0;
+    inspector_sync.requestRefresh(DesignInspectorField::all);
     source_dirty_compile = true;
     loaded_stamp.clear();
     error.clear();
@@ -761,7 +803,59 @@ struct SlintPreview::Impl {
     adopt(file.path, disk, ec ? std::filesystem::file_time_type{} : mtime, true, true);
   }
 
-  void applyDocument(DesignEdit edit) {
+  bool applyAndCommitEdit(DesignEdit edit, DesignInspectorField refresh_fields) {
+    if (!edit.applied) {
+      return false;
+    }
+    if (edit.source == buffer) {
+      inspector_sync.requestRefresh(refresh_fields);
+      return true;
+    }
+    const bool has_disk_file = selected >= 0 && selected < static_cast<int>(files.size()) &&
+                               !files[selected].unsaved && !files[selected].path.empty();
+    if (!has_disk_file) {
+      applyDocument(std::move(edit), refresh_fields);
+      inspector_status = "Edited in buffer (save to write & generate)";
+      return true;
+    }
+    const std::filesystem::path target_path = files[selected].path;
+    const DesignCommitResult committed = commitDesignEditAndGenerate(target_path, std::move(edit));
+    if (!committed.wrote) {
+      error = committed.error;
+      inspector_status = "Write failed; generator skipped";
+      return false;
+    }
+    buffer = committed.edit.source;
+    baseline = buffer;
+    buffer_path = target_path;
+    have_buffer = true;
+    std::error_code ec;
+    baseline_mtime = std::filesystem::last_write_time(target_path, ec);
+    have_baseline_mtime = !ec;
+    document = committed.edit.document;
+    selection_path = designNodePath(document, committed.edit.selected);
+    syncSelection();
+    inspector_sync.requestRefresh(refresh_fields);
+    dirty = false;
+    source_dirty_compile = true;
+    loaded_stamp.clear();
+    keep_status = false;
+    status = files[selected].label;
+    if (committed.generated) {
+      error.clear();
+      inspector_status = "Saved and generated bindings";
+    } else {
+      error = committed.error;
+      inspector_status = "Saved; generator error";
+    }
+    if (adapter) {
+      adapter->markRedraw();
+    }
+    return true;
+  }
+
+  void applyDocument(DesignEdit edit,
+                     DesignInspectorField refresh_fields = DesignInspectorField::none) {
     if (!edit.applied || edit.source == buffer) {
       return;
     }
@@ -769,6 +863,7 @@ struct SlintPreview::Impl {
     document = std::move(edit.document);
     selection_path = designNodePath(document, edit.selected);
     syncSelection();
+    inspector_sync.requestRefresh(refresh_fields);
     dirty = buffer != baseline;
     source_dirty_compile = true;
     keep_status = false;
@@ -826,28 +921,29 @@ struct SlintPreview::Impl {
     const ListedFile file = files[selected];
     if (file.unsaved || file.path.empty()) {
       const std::filesystem::path path = allocatePagePath();
-      if (designFileIsEditorUi(path.filename().string()) || pathIsEditorSource(path)) {
-        return false;
-      }
       if (!writeFile(path, buffer)) {
+        error = "Failed to write page; generator skipped.";
         return false;
       }
       std::error_code ec;
       const auto wrote = std::filesystem::last_write_time(path, ec);
       const std::string readback = readFile(path);
       if (readback != buffer) {
+        error = "Write verification failed; generator skipped.";
         return false;
       }
+      std::filesystem::path cpp_dir;
+      std::filesystem::path cs_dir;
+      resolveSlintBindingOutputDirs(path, cpp_dir, cs_dir);
+      const SlintGenerationResult gen = generateSlintBindingsForFile(path, cpp_dir, cs_dir);
       untitled = false;
       preferred_path = path;
       have_directory_stamp = false;
       adopt(path, readback, ec ? std::filesystem::file_time_type{} : wrote, true, false);
       status = path.filename().string();
+      inspector_status = gen.ok ? "Saved and generated bindings" : gen.error;
       finishSwitch();
       return true;
-    }
-    if (designFileIsEditorUi(file.label) || pathIsEditorSource(file.path)) {
-      return false;
     }
     std::error_code ec;
     const auto mtime = std::filesystem::last_write_time(file.path, ec);
@@ -864,14 +960,20 @@ struct SlintPreview::Impl {
       const std::string again = readFile(file.path);
       const auto again_mtime = std::filesystem::last_write_time(file.path, ec);
       adopt(file.path, again, ec ? std::filesystem::file_time_type{} : again_mtime, true, true);
+      inspector_status = "Write failed; generator skipped";
       return false;
     }
     const std::string readback = readFile(file.path);
     const auto wrote = std::filesystem::last_write_time(file.path, ec);
     if (readback != buffer) {
       adopt(file.path, readback, ec ? std::filesystem::file_time_type{} : wrote, true, true);
+      inspector_status = "Write failed; generator skipped";
       return false;
     }
+    std::filesystem::path cpp_dir;
+    std::filesystem::path cs_dir;
+    resolveSlintBindingOutputDirs(file.path, cpp_dir, cs_dir);
+    const SlintGenerationResult gen = generateSlintBindingsForFile(file.path, cpp_dir, cs_dir);
     baseline = readback;
     buffer = readback;
     buffer_path = file.path;
@@ -885,6 +987,7 @@ struct SlintPreview::Impl {
     loaded_stamp.clear();
     keep_status = false;
     status = file.label;
+    inspector_status = gen.ok ? "Saved and generated bindings" : gen.error;
     error.clear();
     finishSwitch();
     return true;
@@ -900,7 +1003,9 @@ struct SlintPreview::Impl {
       dirty = false;
       document = {};
       selected_node = -1;
+      selected_property = 0;
       selection_path.clear();
+      inspector_sync.requestRefresh(DesignInspectorField::all);
       source_dirty_compile = true;
       loaded_stamp.clear();
       have_directory_stamp = false;
@@ -915,6 +1020,7 @@ struct SlintPreview::Impl {
     dirty = false;
     document = parseDesignDocument(buffer);
     syncSelection();
+    inspector_sync.requestRefresh(DesignInspectorField::all);
     source_dirty_compile = true;
     loaded_stamp.clear();
     keep_status = false;
@@ -923,6 +1029,19 @@ struct SlintPreview::Impl {
     }
     error.clear();
     finishSwitch();
+  }
+
+  DesignInspectorSelection currentInspectorSelection() const {
+    DesignInspectorSelection selection;
+    if (selected >= 0 && selected < static_cast<int>(files.size()) && document.ok &&
+        selected_node >= 0 && selected_node < static_cast<int>(document.nodes.size())) {
+      selection.valid = true;
+      selection.unsaved = files[selected].unsaved;
+      selection.file_path = files[selected].path;
+      selection.node = selected_node;
+      selection.node_path = selection_path;
+    }
+    return selection;
   }
 
   bool refreshDesigner(std::string& node_label) {
@@ -939,6 +1058,9 @@ struct SlintPreview::Impl {
         hierarchy << node.id << '\t' << node.depth << '\t' << node.label << '\n';
       }
     }
+    const DesignInspectorSelection selection = currentInspectorSelection();
+    syncDesignerInspectorViewModel(inspector_sync, document, selection, selected_property,
+                                   inspector_status, inspector_vm);
     if (selected_node >= 0 && selected_node < static_cast<int>(document.nodes.size())) {
       const DesignNode& node = document.nodes[selected_node];
       node_label = node.label;
@@ -1072,7 +1194,14 @@ struct SlintPreview::Impl {
     if (std::abs(rounded - scrub.applied_px) < 0.5) {
       return;
     }
-    applyDocument(setDesignLength(buffer, scrub.node, scrub.slot, rounded));
+    DesignInspectorField field = DesignInspectorField::none;
+    if (document.ok && scrub.node >= 0 && scrub.node < static_cast<int>(document.nodes.size())) {
+      const auto& node_lengths = document.nodes[static_cast<std::size_t>(scrub.node)].lengths;
+      if (scrub.slot >= 0 && scrub.slot < static_cast<int>(node_lengths.size())) {
+        field = designInspectorLayoutField(node_lengths[static_cast<std::size_t>(scrub.slot)].name);
+      }
+    }
+    applyDocument(setDesignLength(buffer, scrub.node, scrub.slot, rounded), field);
     scrub.node = selected_node;
     scrub.applied_px = rounded;
   }
@@ -1099,8 +1228,109 @@ void SlintPreview::selectNode(int node) {
       node >= static_cast<int>(m_impl->document.nodes.size())) {
     return;
   }
+  const std::vector<int> next_path = designNodePath(m_impl->document, node);
+  if (m_impl->selected_node == node && m_impl->selection_path == next_path) {
+    return;
+  }
   m_impl->selected_node = node;
-  m_impl->selection_path = designNodePath(m_impl->document, node);
+  m_impl->selected_property = 0;
+  m_impl->selection_path = next_path;
+}
+
+void SlintPreview::clickCanvas(float x, float y) {
+  if (!m_impl || !m_impl->document.ok) {
+    return;
+  }
+  const int hit = hitTestDesignNode(m_impl->document, m_impl->last_canvas_w, m_impl->last_canvas_h,
+                                    x, y);
+  if (hit >= 0) {
+    selectNode(hit);
+  }
+}
+
+void SlintPreview::commitControlName(std::string_view name) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  m_impl->applyAndCommitEdit(setDesignControlName(m_impl->buffer, m_impl->selected_node, name),
+                             DesignInspectorField::control_name);
+}
+
+void SlintPreview::commitControlType(std::string_view type) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  m_impl->applyAndCommitEdit(setDesignControlType(m_impl->buffer, m_impl->selected_node, type),
+                             DesignInspectorField::control_type);
+}
+
+void SlintPreview::selectPropertyIndex(int index) {
+  if (!m_impl) {
+    return;
+  }
+  m_impl->selected_property = index < 0 ? 0 : index;
+}
+
+void SlintPreview::togglePropertyDirection(bool is_in_out) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  m_impl->applyAndCommitEdit(
+      setDesignPropertyDirection(m_impl->buffer, m_impl->selected_node, m_impl->selected_property,
+                                 is_in_out),
+      DesignInspectorField::property_direction);
+}
+
+void SlintPreview::commitPropertyDefault(std::string_view value) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  m_impl->applyAndCommitEdit(
+      setDesignPropertyDefault(m_impl->buffer, m_impl->selected_node, m_impl->selected_property,
+                               value),
+      DesignInspectorField::property_default);
+}
+
+void SlintPreview::commitLayoutField(std::string_view field, std::string_view text) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  double px = 0.0;
+  if (!parseDesignNumber(text, px)) {
+    return;
+  }
+  m_impl->applyAndCommitEdit(
+      setDesignLayoutLength(m_impl->buffer, m_impl->selected_node, field, px),
+      designInspectorLayoutField(field));
+}
+
+void SlintPreview::commitControlText(std::string_view text) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  m_impl->applyAndCommitEdit(setDesignControlText(m_impl->buffer, m_impl->selected_node, text),
+                             DesignInspectorField::control_text);
+}
+
+void SlintPreview::addProperty(std::string_view name, std::string_view type, bool is_in_out,
+                               std::string_view default_value) {
+  if (!m_impl || !m_impl->have_buffer) {
+    return;
+  }
+  DesignEdit edit = addDesignProperty(m_impl->buffer, m_impl->selected_node, name, type, is_in_out,
+                                      default_value);
+  if (m_impl->applyAndCommitEdit(
+          std::move(edit),
+          DesignInspectorField::property_all | DesignInspectorField::new_prop_drafts)) {
+    if (m_impl->selected_node >= 0 &&
+        m_impl->selected_node < static_cast<int>(m_impl->document.nodes.size())) {
+      const auto& props =
+          m_impl->document.nodes[static_cast<std::size_t>(m_impl->selected_node)].properties;
+      if (!props.empty()) {
+        m_impl->selected_property = static_cast<int>(props.size() - 1);
+      }
+    }
+  }
 }
 
 void SlintPreview::handleLengthEdit(int slot, std::string_view text, float pointer_x) {
@@ -1128,7 +1358,17 @@ void SlintPreview::changeLength(int slot, std::string_view text) {
   if (!parseDesignNumber(text, px)) {
     return;
   }
-  m_impl->applyDocument(setDesignLength(m_impl->buffer, m_impl->selected_node, slot, px));
+  DesignInspectorField field = DesignInspectorField::none;
+  if (m_impl->document.ok && m_impl->selected_node >= 0 &&
+      m_impl->selected_node < static_cast<int>(m_impl->document.nodes.size())) {
+    const auto& node_lengths =
+        m_impl->document.nodes[static_cast<std::size_t>(m_impl->selected_node)].lengths;
+    if (slot >= 0 && slot < static_cast<int>(node_lengths.size())) {
+      field = designInspectorLayoutField(node_lengths[static_cast<std::size_t>(slot)].name);
+    }
+  }
+  m_impl->applyAndCommitEdit(setDesignLength(m_impl->buffer, m_impl->selected_node, slot, px),
+                             field);
 }
 
 bool SlintPreview::lengthScrubActive() const { return m_impl && m_impl->scrub.active; }
@@ -1150,8 +1390,10 @@ void SlintPreview::dropComponent(std::string_view kind) {
       m_impl->selected >= static_cast<int>(m_impl->files.size())) {
     return;
   }
-  m_impl->applyDocument(insertDesignElement(m_impl->buffer, m_impl->files[m_impl->selected].label,
-                                            m_impl->selected_node, kind));
+  m_impl->applyAndCommitEdit(
+      insertDesignElement(m_impl->buffer, m_impl->files[m_impl->selected].label,
+                          m_impl->selected_node, kind),
+      DesignInspectorField::all);
 }
 
 void SlintPreview::newPage() {
@@ -1199,6 +1441,12 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
   }
   bool changed = impl.generation != generation_before;
   if (surface.visible) {
+    if (surface.logical_width > 1.0f) {
+      impl.last_canvas_w = surface.logical_width;
+    }
+    if (surface.logical_height > 1.0f) {
+      impl.last_canvas_h = surface.logical_height;
+    }
     try {
       changed = impl.loadSelected(system, surface.logical_width, surface.logical_height,
                                   surface.scale) ||
@@ -1225,9 +1473,12 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
       changed = true;
     }
   }
+  const bool inspector_pulled = impl.inspector_binding.pull(ui, impl.inspector_vm);
   std::string node_label;
   const bool designer_changed = impl.refreshDesigner(node_label);
-  if (designer_changed) {
+  const bool inspector_pushed = impl.inspector_binding.push(impl.inspector_vm, ui);
+  const bool inspector_synced = inspector_pulled || inspector_pushed;
+  if (designer_changed || inspector_synced) {
     ++impl.generation;
   }
   const bool files_changed = impl.published_labels != impl.labels;
@@ -1235,7 +1486,7 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
                             impl.published_error != impl.error ||
                             impl.published_status != impl.status ||
                             impl.published_has_image != impl.has_image || impl.push_image;
-  if (files_changed || text_changed || designer_changed) {
+  if (files_changed || text_changed || designer_changed || inspector_synced) {
     const slint::SharedString error(impl.error.c_str());
     const slint::SharedString status(impl.status.c_str());
     const slint::SharedString label(node_label.c_str());
@@ -1245,7 +1496,7 @@ bool SlintPreview::tick(SlintSystem& system, MainEditorWindow& ui,
     system.publishSlintPreviewToFloating(
         impl.labels, impl.selected, impl.image, impl.has_image, impl.push_image, error, status,
         impl.hierarchy_model, impl.selected_node, label, impl.length_model, impl.library_model,
-        impl.dirty, impl.switch_ask, impl.generation);
+        impl.dirty, impl.switch_ask, impl.inspector_vm, impl.generation);
     impl.published_labels = impl.labels;
     impl.published_selected = impl.selected;
     impl.published_error = impl.error;

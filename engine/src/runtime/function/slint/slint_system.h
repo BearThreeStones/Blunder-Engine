@@ -74,6 +74,10 @@ struct SlintSystemInitInfo {
   bool player_hud_mode{false};
 };
 
+namespace UiGenerated {
+struct SlintDesignerInspectorPanelViewModel;
+}
+
 class SlintSystem final : public IEditorUiPresentation {
  public:
   SlintSystem() = default;
@@ -637,7 +641,8 @@ class SlintSystem final : public IEditorUiPresentation {
       const slint::SharedString& node_label,
       const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
       const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty,
-      bool switch_ask, std::uint64_t generation);
+      bool switch_ask, const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
+      std::uint64_t generation);
 
  private:
   friend class SlintPreview;
