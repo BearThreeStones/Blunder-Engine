@@ -7,12 +7,12 @@ are used instead of directory links.
 
 | Submodule | Remote | Pin |
 |-----------|--------|-----|
-| `gstack` | https://github.com/garrytan/gstack.git | `c8f0c4e` (local install that produced the original copies) |
-| `caveman` | https://github.com/JuliusBrussee/caveman.git | `15581d1` (`main`) |
-| `ponytail` | https://github.com/DietrichGebert/ponytail.git | `356918e` (`main`) |
-| `anthropic-skills` | https://github.com/anthropics/skills.git | `34040c9` (`main`) |
-| `mattpocock-skills` | https://github.com/mattpocock/skills.git | `3cca18b` (`main`) |
-| `vercel-labs-skills` | https://github.com/vercel-labs/skills.git | `d667282` (`main`) |
+| `gstack` | https://github.com/garrytan/gstack.git | `098b986` (`main`) |
+| `caveman` | https://github.com/JuliusBrussee/caveman.git | `c1b12c1` (`main` / v5.1.0+) |
+| `ponytail` | https://github.com/DietrichGebert/ponytail.git | `ebd8654` (`main`) |
+| `anthropic-skills` | https://github.com/anthropics/skills.git | `c82f95b` (`main`) |
+| `mattpocock-skills` | https://github.com/mattpocock/skills.git | `f72828b` (`main`) |
+| `vercel-labs-skills` | https://github.com/vercel-labs/skills.git | `71e158f` (`main` / v1.10.1) |
 
 Update one pack:
 
