@@ -97,8 +97,8 @@ void tickFollowCameras(SceneInstance& scene, float delta_time) {
 
     if (CameraComponent* camera = scene.getCamera(id)) {
       camera->vertical_fov_degrees = pose.fov_degrees;
+      camera->dof_enabled = follow.dof_enabled;
       if (follow.dof_enabled) {
-        camera->dof_enabled = true;
         camera->dof_near_distance = pose.dof_near_distance;
         camera->dof_transition = follow.dof_transition;
         camera->dof_amount = follow.dof_amount;

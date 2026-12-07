@@ -126,13 +126,19 @@ inline LeashRelation* findLeashRelation(eastl::vector<LeashRelation>& relations,
 
 inline void syncSnappedPivotPositions(
     LeashComponent& leash, const eastl::vector<LeashPivotSample>& pivots) {
+  const float end_z =
+      leash.points.size() >= 2
+          ? 0.5f * (leash.points.front().z + leash.points.back().z)
+          : leash.fixed_height;
   for (size_t i = 1; i < leash.snapped.size(); ++i) {
     const EntityId id = leash.snapped[i];
     if (!isValid(id) || i >= leash.points.size()) {
       continue;
     }
     if (const LeashPivotSample* pivot = findLeashPivot(pivots, id)) {
-      leash.points[i] = leashAtHeight(pivot->position, leash.fixed_height);
+      Vec3 pos = leashAtHeight(pivot->position, leash.fixed_height);
+      pos.z = end_z;
+      leash.points[i] = pos;
     }
   }
 }
@@ -182,10 +188,12 @@ inline bool checkSnapLeash(const LeashComponent& leash, const LeashRelation& nex
   if (segment_index + 1 >= leash.points.size()) {
     return false;
   }
-  const float seg_prev =
-      glm::length(leash.points[segment_index] - leash.points[segment_index + 1]);
-  const float seg1 = glm::length(leash.points[segment_index] - pivot_pos);
-  const float seg2 = glm::length(leash.points[segment_index + 1] - pivot_pos);
+  const Vec2 seg_a = leashGround(leash.points[segment_index]);
+  const Vec2 seg_b = leashGround(leash.points[segment_index + 1]);
+  const Vec2 piv = leashGround(pivot_pos);
+  const float seg_prev = glm::length(seg_a - seg_b);
+  const float seg1 = glm::length(seg_a - piv);
+  const float seg2 = glm::length(seg_b - piv);
   const float wrapped = 0.5f * (seg1 + seg2);
   if (wrapped > seg_prev * 2.0f) {
     return false;
@@ -307,7 +315,9 @@ inline void snapLeashAroundPivots(LeashComponent& leash,
           leash.snapped[segment_index + 1] == pivot.id) {
         continue;
       }
-      const Vec3 heighted = leashAtHeight(pivot.position, leash.fixed_height);
+      Vec3 heighted = leashAtHeight(pivot.position, leash.fixed_height);
+      heighted.z = 0.5f * (leash.points[segment_index].z +
+                           leash.points[segment_index + 1].z);
       LeashRelation next = calculateLeashRelation(
           leashGround(heighted), leashGround(leash.points[segment_index]),
           leashGround(leash.points[segment_index + 1]));
@@ -467,6 +477,7 @@ struct LeashMove final {
   float yank_fall{0.0f};
   float catch_up_distance{0.0f};
   float catch_up_ramp{0.0f};
+  bool external_stamina{false};
 };
 
 inline void updateLeashPullState(LeashComponent& leash, float dt,
@@ -485,17 +496,24 @@ inline void updateLeashPullState(LeashComponent& leash, float dt,
 
   if (leash.leash_limit_just_reached && dog_speed_along >= move.yank_fall) {
     leash.fallen = true;
-  } else if (leash.pull_factor >= 1.0f) {
-    leash.stamina = std::max(leash.stamina - kLeashStaminaDrainTaut * dt, 0.0f);
-  } else if (leash.pull_factor <= 0.0f) {
-    const float recover =
-        glm::length(leashGround(leash.prev_handler - leash.points.front())) > 0.05f
-            ? kLeashStaminaRecoverMove
-            : kLeashStaminaRecoverStill;
-    leash.stamina = std::min(leash.stamina + recover * dt, kLeashStaminaMax);
+  }
+  if (!move.external_stamina) {
+    if (leash.pull_factor >= 1.0f) {
+      leash.stamina = std::max(leash.stamina - kLeashStaminaDrainTaut * dt, 0.0f);
+    } else if (leash.pull_factor <= 0.0f) {
+      const float recover =
+          glm::length(leashGround(leash.prev_handler - leash.points.front())) > 0.05f
+              ? kLeashStaminaRecoverMove
+              : kLeashStaminaRecoverStill;
+      leash.stamina = std::min(leash.stamina + recover * dt, kLeashStaminaMax);
+      if (leash.stamina > 0.0f) {
+        leash.fallen = false;
+      }
+    }
   }
 
-  leash.dragging = leash.fallen && leash.path_length > leash.max_length;
+  leash.dragging =
+      (leash.fallen || leash.stamina <= 0.0f) && leash.path_length > leash.max_length;
 }
 
 /// Godot CATCHING_UP walk + taut pull. Drag snaps to max length.
@@ -524,7 +542,8 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
                       : 0.0f;
   updateLeashPullState(leash, dt, dog_speed_along, move);
 
-  if (dir_len > 1e-5f && move.catch_up_ramp > 1e-4f) {
+  const bool has_stamina = !leash.fallen && leash.stamina > 0.0f;
+  if (has_stamina && dir_len > 1e-5f && move.catch_up_ramp > 1e-4f) {
     const float slowdown = std::clamp(
         (dir_len - move.catch_up_distance) / move.catch_up_ramp, 0.0f, 1.0f);
     const float extra = std::max(dir_len - move.catch_up_distance, 0.0f);
@@ -532,7 +551,7 @@ inline LeashForces stepLeashForces(LeashComponent& leash, const Vec3& handler,
     forces.handler_delta += dir * walk;
   }
 
-  if (leash.pull_factor > 0.0f && dir_len > 1e-5f) {
+  if (has_stamina && leash.pull_factor > 0.0f && dir_len > 1e-5f) {
     const float pull_speed = std::min(std::max(dog_speed_along, 0.0f) * leash.pull_factor,
                                       std::max(move.pull_cap, 0.0f));
     forces.handler_delta += dir * pull_speed * dt;

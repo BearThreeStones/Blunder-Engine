@@ -1997,6 +1997,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->line3d_set = &blunder_line3d_set;
   out->line3d_path_length = &blunder_line3d_path_length;
   out->camera_follow_set_framing = &blunder_camera_follow_set_framing;
+  out->camera_follow_set_dof_enabled = &blunder_camera_follow_set_dof_enabled;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2294,6 +2295,8 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(line3d_path_length, "blunder_line3d_path_length");
   BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_framing,
                           "blunder_camera_follow_set_framing");
+  BLUNDER_NATIVE_ABI_LOAD(camera_follow_set_dof_enabled,
+                          "blunder_camera_follow_set_dof_enabled");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

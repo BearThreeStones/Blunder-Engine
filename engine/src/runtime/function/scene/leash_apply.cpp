@@ -145,6 +145,7 @@ LeashMove leashMoveFromDrive(const WalkDrive& drive) {
   move.yank_fall = drive.yank_fall;
   move.catch_up_distance = drive.catch_up_distance;
   move.catch_up_ramp = drive.catch_up_ramp;
+  move.external_stamina = drive.use_stamina != 0;
   return move;
 }
 
@@ -344,24 +345,28 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
     const bool has_handler = resolveLeashEnd(
         scene, leash.handler_entity, leash.handler_group, handler_id, handler);
     bool line_ends = false;
-    auto takeLineEnds = [&](int slot) {
-      const Line3DComponent* line = scene.getLine3D(rope_id, slot);
-      if (line == nullptr || line->points.size() < 2) {
+    if (!has_dog || !has_handler) {
+      auto takeLineEnds = [&](int slot) {
+        const Line3DComponent* line = scene.getLine3D(rope_id, slot);
+        if (line == nullptr || line->points.size() < 2) {
+          return;
+        }
+        handler = line->points.front();
+        dog = line->points.back();
+        line_ends = true;
+      };
+      takeLineEnds(1);
+      if (!line_ends) {
+        takeLineEnds(0);
+      }
+    }
+    if (!line_ends && (!has_dog || !has_handler)) {
+      if (leash.ends_set) {
+        handler = leash.end_a;
+        dog = leash.end_b;
+      } else {
         return;
       }
-      handler = line->points.front();
-      dog = line->points.back();
-      line_ends = true;
-    };
-    takeLineEnds(1);
-    if (!line_ends) {
-      takeLineEnds(0);
-    }
-    if (!line_ends && leash.ends_set) {
-      handler = leash.end_a;
-      dog = leash.end_b;
-    } else if (!line_ends && (!has_dog || !has_handler)) {
-      return;
     }
     if (has_dog) {
       leash.dog_entity = dog_id;
@@ -377,6 +382,10 @@ void tickLeashes(SceneInstance& scene, float delta_time, bool apply_forces) {
       }
       if (drive.sag_gone > 0.0f) {
         leash.sag_gone = drive.sag_gone;
+      }
+      if (drive.use_stamina != 0) {
+        leash.stamina = std::clamp(drive.stamina, 0.0f, kLeashStaminaMax);
+        leash.fallen = drive.fallen != 0;
       }
       sanitizeLeashComponent(leash);
     }

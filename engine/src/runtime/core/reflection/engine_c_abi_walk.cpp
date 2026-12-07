@@ -69,6 +69,9 @@ int blunder_walk_submit(const BlunderWalkDrive* drive) {
   next.stick_x = drive->stick_x;
   next.stick_y = drive->stick_y;
   next.use_stick = drive->use_stick;
+  next.stamina = drive->stamina;
+  next.fallen = drive->fallen;
+  next.use_stamina = drive->use_stamina;
   setWalkDrive(next);
   return BLUNDER_ENGINE_OK;
 }

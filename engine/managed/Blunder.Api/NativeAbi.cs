@@ -233,6 +233,8 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
     public delegate* unmanaged[Cdecl]<ulong, float, float, float, float, int>
         camera_follow_set_framing;
+    public delegate* unmanaged[Cdecl]<ulong, int, int>
+        camera_follow_set_dof_enabled;
 }
 
 /// <summary>

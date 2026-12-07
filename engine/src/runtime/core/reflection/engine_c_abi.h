@@ -440,6 +440,8 @@ BLUNDER_ENGINE_C_API int blunder_camera_follow_set_magnet(
 BLUNDER_ENGINE_C_API int blunder_camera_follow_set_framing(
     BlunderObjectId id, float close_share, float far_share, float zoom_out,
     float max_leash);
+BLUNDER_ENGINE_C_API int blunder_camera_follow_set_dof_enabled(
+    BlunderObjectId id, int enabled);
 
 BLUNDER_ENGINE_C_API int blunder_animation_tree_set_time_seek_request(
     BlunderObjectId id, float seconds);
@@ -511,6 +513,9 @@ typedef struct BlunderWalkDrive {
   float stick_x;
   float stick_y;
   int use_stick;
+  float stamina;
+  int fallen;
+  int use_stamina;
 } BlunderWalkDrive;
 
 BLUNDER_ENGINE_C_API int blunder_walk_submit(const BlunderWalkDrive* drive);
@@ -834,6 +839,7 @@ typedef struct BlunderNativeAbi {
   int (*camera_follow_set_framing)(BlunderObjectId id, float close_share,
                                    float far_share, float zoom_out,
                                    float max_leash);
+  int (*camera_follow_set_dof_enabled)(BlunderObjectId id, int enabled);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

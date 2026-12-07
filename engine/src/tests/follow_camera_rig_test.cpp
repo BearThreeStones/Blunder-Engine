@@ -244,6 +244,17 @@ int main() {
                                  std::fabs(driven->leash_length - 8.0f) < 1e-4f);
   expect_true("abi pan mode", driven != nullptr && driven->mode == CameraFollowMode::Pan);
   expect_true("abi magnet on", driven != nullptr && driven->magnet.enabled);
+  expect_true("abi dof disable",
+              blunder_camera_follow_set_dof_enabled(cam_abi, 0) == BLUNDER_ENGINE_OK);
+  tickFollowCameras(scene, 1.0f / 60.0f);
+  expect_true("dof disabled propagates to camera",
+              scene.getCamera(cam_id) != nullptr && !scene.getCamera(cam_id)->dof_enabled);
+  expect_true("abi dof re-enable",
+              blunder_camera_follow_set_dof_enabled(cam_abi, 1) == BLUNDER_ENGINE_OK);
+  tickFollowCameras(scene, 1.0f / 60.0f);
+  expect_true("dof re-enabled propagates to camera",
+              scene.getCamera(cam_id) != nullptr && scene.getCamera(cam_id)->dof_enabled &&
+                  scene.getCamera(cam_id)->dof_near_distance >= 5.24f);
 
   Vec3 before_debug;
   Quat before_debug_rot;
