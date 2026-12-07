@@ -113,22 +113,36 @@ public static class Persist
     public static string SavePath(string key = DefaultKey) =>
         Path.Combine(SaveDirectory, "savegame_" + key + ".save");
 
+    public static string PendingContinuePath =>
+        Path.Combine(SaveDirectory, "pending_continue");
+
+    public static string PendingManualSavePath =>
+        Path.Combine(SaveDirectory, "pending_manual_save");
+
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
+
+    /// <summary>
+    /// Consumes HUD Continue / Save markers written by native <c>GameShell</c>.
+    /// Call from Tick after Continue/Save — not from Ready (marker is written after Ready).
+    /// </summary>
+    public static void ProcessShellMarkers(string key = DefaultKey)
+    {
+        if (TryDeleteMarker(PendingManualSavePath))
+        {
+            SaveGameForced(key);
+        }
+
+        if (File.Exists(PendingContinuePath))
+        {
+            ConsumePendingContinue(key);
+        }
+    }
 
     public static bool ConsumePendingContinue(string key = DefaultKey)
     {
-        string marker = Path.Combine(SaveDirectory, "pending_continue");
-        if (!File.Exists(marker))
+        if (!TryDeleteMarker(PendingContinuePath))
         {
             return false;
-        }
-
-        try
-        {
-            File.Delete(marker);
-        }
-        catch (IOException)
-        {
         }
 
         return LoadGame(key);
@@ -141,6 +155,22 @@ public static class Persist
             return;
         }
 
+        WriteSaveFile(key);
+    }
+
+    /// <summary>HUD Save path: write rich save even when AutoSave is off / pause gates hold.</summary>
+    public static void SaveGameForced(string key = DefaultKey)
+    {
+        if (GameStatus.Current == GameState.Loading)
+        {
+            return;
+        }
+
+        WriteSaveFile(key);
+    }
+
+    static void WriteSaveFile(string key)
+    {
         Directory.CreateDirectory(SaveDirectory);
         StringBuilder body = new();
         body.AppendLine(FormatStatusLine());
@@ -182,6 +212,24 @@ public static class Persist
 
         File.WriteAllText(SavePath(key), body.ToString());
         ++s_saveCount;
+    }
+
+    static bool TryDeleteMarker(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     public static bool LoadGame(string key = DefaultKey)

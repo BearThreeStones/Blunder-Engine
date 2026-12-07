@@ -20,7 +20,8 @@ public static class GameplayAutoloads
         GameSettings.Load();
         GameContext.Bind();
         Assignment.MarkSceneSnowVisuals();
-        Persist.ConsumePendingContinue();
+        // Do not ConsumePendingContinue here: Continue writes the marker after Ready.
+        // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
     }
 
     public static void Tick(float deltaTime)
@@ -29,6 +30,7 @@ public static class GameplayAutoloads
         InputController.SampleFrame();
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
+        Persist.ProcessShellMarkers();
         Persist.Tick(deltaTime);
         PublishPlaytestNote();
     }
