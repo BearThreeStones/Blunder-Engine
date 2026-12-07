@@ -16,6 +16,10 @@
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 
+#include "EASTL/string.h"
+#include "EASTL/unordered_map.h"
+#include "EASTL/vector.h"
+
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
@@ -47,8 +51,12 @@ eastl::string localAppData() {
   if (const char* env = std::getenv("LOCALAPPDATA")) {
     return eastl::string(env);
   }
-  if (const char* env = std::getenv("HOME")) {
+  // Match .NET SpecialFolder.LocalApplicationData on Linux/macOS (XDG).
+  if (const char* env = std::getenv("XDG_DATA_HOME")) {
     return eastl::string(env);
+  }
+  if (const char* env = std::getenv("HOME")) {
+    return joinPath(eastl::string(env), ".local/share");
   }
   return ".";
 }
@@ -183,6 +191,9 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
 }
 
 void GameShell::newGame() {
+  // Drop a stale Continue marker so managed Ready/Tick does not load a save.
+  const eastl::string marker = pendingContinuePath();
+  std::remove(marker.c_str());
   m_ending = false;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
@@ -227,9 +238,10 @@ void GameShell::resume() {
 }
 
 void GameShell::saveGame() {
+  // Do not overwrite with a thin gate-only file. Ask managed Persist (rich
+  // serializer) to write via pending_manual_save on the next Tick.
   ensureDir(saveDirectory());
-  eastl::string body = "GameStatus gate_opened=0\n";
-  writeFile(savePath(), body);
+  writeFile(joinPath(saveDirectory(), "pending_manual_save"), "1\n");
   m_continue_enabled = true;
 }
 
@@ -286,6 +298,9 @@ void GameShell::loadSettingsFile() {
         body.substr(at + needle.size(), end - at - needle.size());
     fn(value);
   };
+  take("auto_save", [&](const eastl::string& v) {
+    m_settings.auto_save = !(v == "0" || v == "false" || v == "False");
+  });
   take("window_mode", [&](const eastl::string& v) { m_settings.window_mode = v; });
   take("resolution_x", [&](const eastl::string& v) {
     m_settings.resolution_x = std::atoi(v.c_str());
@@ -312,23 +327,73 @@ void GameShell::loadSettingsFile() {
 
 void GameShell::writeSettingsFile() const {
   ensureDir(saveDirectory());
-  char line[256];
-  eastl::string body;
-  std::snprintf(line, sizeof(line), "window_mode=%s\n",
-                m_settings.window_mode.c_str());
-  body += line;
-  std::snprintf(line, sizeof(line), "resolution_x=%d\nresolution_y=%d\n",
-                m_settings.resolution_x, m_settings.resolution_y);
-  body += line;
-  std::snprintf(line, sizeof(line),
-                "master_volume=%.4g\nmusic_volume=%.4g\nambience_volume=%.4g\n"
-                "sfx_volume=%.4g\nui_volume=%.4g\n",
-                static_cast<double>(m_settings.master_volume),
-                static_cast<double>(m_settings.music_volume),
-                static_cast<double>(m_settings.ambience_volume),
-                static_cast<double>(m_settings.sfx_volume),
+  // Merge with existing settings.cfg so managed-only keys (dof, bass_cut,
+  // shadow_quality, mouse_sensitivity, …) survive a native Apply.
+  eastl::vector<eastl::string> keys;
+  eastl::unordered_map<eastl::string, eastl::string> values;
+  const eastl::string existing = readFile(settingsPath());
+  if (!existing.empty()) {
+    size_t at = 0;
+    while (at < existing.size()) {
+      size_t end = existing.find('\n', at);
+      if (end == eastl::string::npos) {
+        end = existing.size();
+      }
+      eastl::string line = existing.substr(at, end - at);
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      const size_t eq = line.find('=');
+      if (eq != eastl::string::npos && eq > 0) {
+        eastl::string key = line.substr(0, eq);
+        eastl::string val = line.substr(eq + 1);
+        if (values.find(key) == values.end()) {
+          keys.push_back(key);
+        }
+        values[key] = val;
+      }
+      at = end + 1;
+    }
+  }
+
+  auto put = [&](const char* key, const eastl::string& val) {
+    const eastl::string k(key);
+    if (values.find(k) == values.end()) {
+      keys.push_back(k);
+    }
+    values[k] = val;
+  };
+
+  char buf[64];
+  put("auto_save", m_settings.auto_save ? "1" : "0");
+  put("window_mode", m_settings.window_mode);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.resolution_x);
+  put("resolution_x", buf);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.resolution_y);
+  put("resolution_y", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.master_volume));
+  put("master_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.music_volume));
+  put("music_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.ambience_volume));
+  put("ambience_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.sfx_volume));
+  put("sfx_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
                 static_cast<double>(m_settings.ui_volume));
-  body += line;
+  put("ui_volume", buf);
+
+  eastl::string body;
+  for (const eastl::string& key : keys) {
+    body += key;
+    body += "=";
+    body += values[key];
+    body += "\n";
+  }
   writeFile(settingsPath(), body);
 }
 

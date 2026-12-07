@@ -334,6 +334,14 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.camera_follow_set_framing != nullptr);
   expect_true((std::string(label) + ": camera_follow_set_dof_enabled").c_str(),
               abi.camera_follow_set_dof_enabled != nullptr);
+  expect_true((std::string(label) + ": audio_set_bus_volumes").c_str(),
+              abi.audio_set_bus_volumes != nullptr);
+  expect_true((std::string(label) + ": audio_get_bus_volumes").c_str(),
+              abi.audio_get_bus_volumes != nullptr);
+  expect_true((std::string(label) + ": audio_get_dogwalk_stats").c_str(),
+              abi.audio_get_dogwalk_stats != nullptr);
+  expect_true((std::string(label) + ": particles_get_stats").c_str(),
+              abi.particles_get_stats != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -366,6 +374,31 @@ int main() {
               blunder_gameplay_input_was_jump_pressed(&jump) ==
                   BLUNDER_ENGINE_OK);
   expect_true("cabi jump idle", jump == 0);
+
+  expect_true("cabi audio set bus volumes ok",
+              blunder_audio_set_bus_volumes(0.65f, 0.45f, 0.55f, 0.75f, 0.85f) ==
+                  BLUNDER_ENGINE_OK);
+  float vm = 0.f, vmu = 0.f, vam = 0.f, vsfx = 0.f, vui = 0.f;
+  expect_true("cabi audio get bus volumes ok",
+              blunder_audio_get_bus_volumes(&vm, &vmu, &vam, &vsfx, &vui) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("cabi audio bus volume roundtrip",
+              vm > 0.64f && vm < 0.66f && vmu > 0.44f && vmu < 0.46f &&
+                  vam > 0.54f && vam < 0.56f && vsfx > 0.74f && vsfx < 0.76f &&
+                  vui > 0.84f && vui < 0.86f);
+  int placed = -1, layers = -1, zones = -1, active_zone = -1, playing = -1;
+  expect_true("cabi audio stats ok",
+              blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,
+                                              &active_zone, &playing) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("cabi audio music layers and zones",
+              layers == 14 && zones >= 8);
+  int snow_alive = -1, feet_active = -1, boxes = -1;
+  expect_true("cabi particle stats ok",
+              blunder_particles_get_stats(&snow_alive, &feet_active, &boxes) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("cabi particle stats non-negative",
+              snow_alive >= 0 && feet_active >= 0 && boxes >= 0);
 
   const std::filesystem::path dll_path = sharedEngineCPath();
   expect_true("shared dll path defined", !dll_path.empty());

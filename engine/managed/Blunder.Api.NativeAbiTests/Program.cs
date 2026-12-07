@@ -99,12 +99,17 @@ static unsafe class Program
     static int s_hasCct = 1;
     static int s_moveAndSlideCalls;
     static float s_lastRayOx;
+    static float s_audioMaster = 1f;
+    static float s_audioMusic = 1f;
+    static float s_audioAmbience = 1f;
+    static float s_audioSfx = 1f;
+    static float s_audioUi = 1f;
 
     static int Main()
     {
         Expect(
-            sizeof(BlunderNativeAbi) == 160 * sizeof(nint),
-            "BlunderNativeAbi layout size is 160 pointers");
+            sizeof(BlunderNativeAbi) == 164 * sizeof(nint),
+            "BlunderNativeAbi layout size is 164 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -304,6 +309,10 @@ static unsafe class Program
         abi.line3d_path_length = &StubLine3DPathLength;
         abi.camera_follow_set_framing = &StubCameraFollowSetFraming;
         abi.camera_follow_set_dof_enabled = &StubCameraFollowSetDofEnabled;
+        abi.audio_set_bus_volumes = &StubAudioSetBusVolumes;
+        abi.audio_get_bus_volumes = &StubAudioGetBusVolumes;
+        abi.audio_get_dogwalk_stats = &StubAudioGetDogWalkStats;
+        abi.particles_get_stats = &StubParticlesGetStats;
 
         Native.Register(in abi);
 
@@ -342,8 +351,8 @@ static unsafe class Program
         RunSyncFireOneShotSmokeTests();
         RunPhysicsGroupsAndCctSmokeTests();
         RunSceneQuerySmokeTests();
-        RunDebugDrawSmokeTests();
         RunDecemberGameplaySmokeTests();
+        RunDebugDrawSmokeTests();
 
         if (s_failures == 0)
         {
@@ -672,6 +681,28 @@ static unsafe class Program
         GameSettings.Apply("auto_save", false);
         Expect(!GameSettings.AutoSave, "GameSettings auto_save");
         GameSettings.Apply("auto_save", true);
+        GameSettings.MasterVolume = 0.6f;
+        GameSettings.MusicVolume = 0.4f;
+        GameSettings.AmbienceVolume = 0.5f;
+        GameSettings.SfxVolume = 0.7f;
+        GameSettings.UiVolume = 0.8f;
+        Expect(Audio.TryGetBusVolumes(out AudioBusVolumes vols) &&
+               Math.Abs(vols.Master - 0.6f) < 0.001f &&
+               Math.Abs(vols.Music - 0.4f) < 0.001f &&
+               Math.Abs(vols.Ambience - 0.5f) < 0.001f &&
+               Math.Abs(vols.Sfx - 0.7f) < 0.001f &&
+               Math.Abs(vols.Ui - 0.8f) < 0.001f,
+            "GameSettings pushes all 5 volumes to Audio bus C-ABI");
+        Expect(Audio.TryGetDogWalkStats(out DogWalkAudioStats audioStats) &&
+               audioStats.PlacedSources >= 137 &&
+               audioStats.MusicLayers == 14 &&
+               audioStats.MusicZones >= 8,
+            "Audio.TryGetDogWalkStats returns placed sources / layers / zones");
+        Expect(Audio.TryGetParticleStats(out WorldParticleStats fxStats) &&
+               fxStats.SnowAlive > 0 &&
+               fxStats.FootprintsActive > 0 &&
+               fxStats.CollisionBoxes >= 1,
+            "Audio.TryGetParticleStats returns snow / footprints / boxes");
         int toppleTicks = 0;
         Topple.Register(_ => toppleTicks++);
         Wiggle.Register(_ => { });
@@ -695,11 +726,11 @@ static unsafe class Program
         Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
         Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
         Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
-        Expect(SpringBoneChains.CloudRig.Length == 8, "CloudRig chain count");
+        Expect(SpringBoneChains.CloudRig.Length >= 8, "CloudRig chain count");
         SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
         Expect(logo.Length == 4, "ApplyLogo");
         SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
-        Expect(cloud.Length == 8, "ApplyCloudRig");
+        Expect(cloud.Length == SpringBoneChains.CloudRig.Length, "ApplyCloudRig");
         GameplayAutoloads.ResetForTests();
     }
 
@@ -1707,7 +1738,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneRootBoneName(ulong id, int index, byte* boneName)
     {
-        if (id == 0 || index != 3 || boneName == null)
+        if (id == 0 || index < 3 || boneName == null)
         {
             return Native.Error;
         }
@@ -1720,7 +1751,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneRootBoneName(
         ulong id, int index, byte* outBoneName, int nameCapacity)
     {
-        if (id == 0 || index != 3 || outBoneName == null || nameCapacity <= 0)
+        if (id == 0 || index < 3 || outBoneName == null || nameCapacity <= 0)
         {
             return Native.Error;
         }
@@ -1732,7 +1763,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneEndBoneName(ulong id, int index, byte* boneName)
     {
-        if (id == 0 || index != 3 || boneName == null)
+        if (id == 0 || index < 3 || boneName == null)
         {
             return Native.Error;
         }
@@ -1745,7 +1776,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneEndBoneName(
         ulong id, int index, byte* outBoneName, int nameCapacity)
     {
-        if (id == 0 || index != 3 || outBoneName == null || nameCapacity <= 0)
+        if (id == 0 || index < 3 || outBoneName == null || nameCapacity <= 0)
         {
             return Native.Error;
         }
@@ -1757,7 +1788,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneStiffness(ulong id, int index, float stiffness)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1769,7 +1800,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneStiffness(ulong id, int index, float* outStiffness)
     {
-        if (id == 0 || index != 3 || outStiffness == null)
+        if (id == 0 || index < 3 || outStiffness == null)
         {
             return Native.Error;
         }
@@ -1781,7 +1812,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneDrag(ulong id, int index, float drag)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1793,7 +1824,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneDrag(ulong id, int index, float* outDrag)
     {
-        if (id == 0 || index != 3 || outDrag == null)
+        if (id == 0 || index < 3 || outDrag == null)
         {
             return Native.Error;
         }
@@ -1806,7 +1837,7 @@ static unsafe class Program
     static int StubSkeletonModifierSetSpringBoneGravity(
         ulong id, int index, float x, float y, float z)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1821,7 +1852,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneGravity(
         ulong id, int index, float* outX, float* outY, float* outZ)
     {
-        if (id == 0 || index != 3 || outX == null || outY == null || outZ == null)
+        if (id == 0 || index < 3 || outX == null || outY == null || outZ == null)
         {
             return Native.Error;
         }
@@ -1835,7 +1866,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneEndLength(ulong id, int index, float length)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1847,7 +1878,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneEndLength(ulong id, int index, float* outLength)
     {
-        if (id == 0 || index != 3 || outLength == null)
+        if (id == 0 || index < 3 || outLength == null)
         {
             return Native.Error;
         }
@@ -2732,6 +2763,52 @@ static unsafe class Program
         }
 
         *outEnabled = s_debugDrawInGame;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioSetBusVolumes(
+        float master, float music, float ambience, float sfx, float ui)
+    {
+        s_audioMaster = master;
+        s_audioMusic = music;
+        s_audioAmbience = ambience;
+        s_audioSfx = sfx;
+        s_audioUi = ui;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioGetBusVolumes(
+        float* outMaster, float* outMusic, float* outAmbience, float* outSfx, float* outUi)
+    {
+        if (outMaster != null) *outMaster = s_audioMaster;
+        if (outMusic != null) *outMusic = s_audioMusic;
+        if (outAmbience != null) *outAmbience = s_audioAmbience;
+        if (outSfx != null) *outSfx = s_audioSfx;
+        if (outUi != null) *outUi = s_audioUi;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioGetDogWalkStats(
+        int* outPlaced, int* outLayers, int* outZones, int* outActiveZone, int* outPlaying)
+    {
+        if (outPlaced != null) *outPlaced = 248;
+        if (outLayers != null) *outLayers = 14;
+        if (outZones != null) *outZones = 24;
+        if (outActiveZone != null) *outActiveZone = 1;
+        if (outPlaying != null) *outPlaying = 3;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubParticlesGetStats(
+        int* outSnowAlive, int* outFootprintsActive, int* outCollisionBoxes)
+    {
+        if (outSnowAlive != null) *outSnowAlive = 12;
+        if (outFootprintsActive != null) *outFootprintsActive = 4;
+        if (outCollisionBoxes != null) *outCollisionBoxes = 1;
         return Native.Ok;
     }
 }

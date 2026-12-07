@@ -190,11 +190,15 @@ int main() {
     expect_true("engine source count includes world",
                 audio.sourceCount() >= 137u);
     expect_true("music layers", dogWalkMusicLayerCount() == 14);
+    expect_true("music zones accessor", dogWalkMusicZoneCount() >= 8);
     expect_true("authored source table", k_dogwalk_audio_source_count >= 137u);
     expect_true("music zones", k_dogwalk_music_zone_count >= 8u);
     expect_true("intro clip", audio.findSource("BGM_Intro") != k_invalid_audio_source);
     expect_true("footstep source", audio.findSource("FootstepSound") !=
                                        k_invalid_audio_source);
+    expect_true("pinda footstep source",
+                audio.findSource("FootstepSnowLiftSound") !=
+                    k_invalid_audio_source);
     expect_true("missing clip stays invalid, not a beep",
                 audio.loadClip("sfx/__blunder_missing__/nope.ogg") ==
                     k_invalid_audio_clip);
@@ -288,6 +292,13 @@ int main() {
         "Chocomel", Vec3(-33.96f, -45.76f, 0.0f), glm::identity<Quat>(),
         Vec3(1.0f));
     scene.addGroup(choc, "Chocomel");
+    // Decoy dog skeleton empty named "Pinda" must be ignored in favor of PindaKid / group Pinda.
+    (void)scene.createEntity("Pinda", Vec3(999.0f, 999.0f, 0.0f),
+                             glm::identity<Quat>(), Vec3(1.0f));
+    const EntityId pinda_kid = scene.createEntity(
+        "PindaKid", Vec3(-35.0f, -45.76f, 0.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    scene.addGroup(pinda_kid, "Pinda");
     CameraComponent cam{};
     cam.is_main = true;
     const EntityId cam_id = scene.createEntity(
@@ -302,13 +313,23 @@ int main() {
     std::fprintf(stderr, "step tick1 done zone=%d\n", dogWalkActiveMusicZone());
     std::fflush(stderr);
     const AudioSourceId foot = audio.findSource("FootstepSound");
+    const AudioSourceId pinda_foot = audio.findSource("FootstepSnowLiftSound");
     expect_true("footstep source after tick", foot != k_invalid_audio_source);
+    expect_true("pinda footstep source after tick",
+                pinda_foot != k_invalid_audio_source);
     if (audio.sourceClipCount(foot) == 0) {
       audio.addSourceClip(foot, audio.makeTone("foot-tone", 180.0f, 0.4f));
       audio.setSourceLooping(foot, true);
     }
+    if (audio.sourceClipCount(pinda_foot) == 0) {
+      audio.addSourceClip(pinda_foot,
+                          audio.makeTone("pinda-foot-tone", 210.0f, 0.4f));
+      audio.setSourceLooping(pinda_foot, true);
+    }
     scene.setTransform(choc, Vec3(-32.0f, -44.0f, 0.0f), glm::identity<Quat>(),
                        Vec3(1.0f));
+    scene.setTransform(pinda_kid, Vec3(-33.5f, -44.5f, 0.0f),
+                       glm::identity<Quat>(), Vec3(1.0f));
     scene.ensureWorldMatrices();
     std::fprintf(stderr, "step tick2\n");
     std::fflush(stderr);
@@ -317,10 +338,17 @@ int main() {
                  dogWalkFootstepPlayingCount(), audio.playingCount());
     std::fflush(stderr);
     expect_true("forest zone from chocomel", dogWalkActiveMusicZone() == 2);
-    expect_true("footsteps play when moving", dogWalkFootstepPlayingCount() >= 1);
+    expect_true("both chocomel and pinda footsteps play when moving",
+                dogWalkFootstepPlayingCount() >= 2);
     expect_true("gameplay music layers playing",
                 audio.isPlaying(audio.findSource(k_dogwalk_music_layers[0])) ||
                     audio.playingCount() > 0);
+    // Move to Fence Hint zone and confirm music zone switches.
+    scene.setTransform(choc, Vec3(56.0f, -28.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(1.0f));
+    scene.ensureWorldMatrices();
+    tickDogWalkAudio(&scene, 0.05f, false, true);
+    expect_true("fence hint zone from chocomel", dogWalkActiveMusicZone() == 5);
     std::fprintf(stderr, "step expects done\n");
     std::fflush(stderr);
   }
