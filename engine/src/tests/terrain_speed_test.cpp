@@ -5,6 +5,7 @@
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/physics/physics_types.h"
 #include "runtime/function/scene/collider_component.h"
+#include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -205,6 +206,47 @@ int main() {
   expect_true("ice shapecast hits area", ice_shape && ice_cast.hit && ice_cast.is_area);
   expect_true("ice shapecast groups",
               terrainKindFromGroups(ice_cast.groups) == TerrainKind::Ice);
+
+  // Layer 16 (Godot Layer 5) terrain areas bypass solid layer-1 geometry above them,
+  // and Ice above Snow wins in overlapping regions.
+  const EntityId cover_body =
+      scene.createEntity("CanopySolid", Vec3(20.0f, 0.0f, 2.0f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  ColliderComponent canopy{};
+  canopy.shape = ColliderShapeKind::Box;
+  canopy.body_kind = ColliderBodyKind::Static;
+  canopy.layer = 1u;
+  canopy.box_half_extents = Vec3(3.0f, 3.0f, 0.2f);
+  scene.setCollider(cover_body, canopy);
+
+  const EntityId layered_snow =
+      scene.createEntity("LayeredSnow", Vec3(20.0f, 0.0f, 0.8f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  ColliderComponent l_snow{};
+  l_snow.shape = ColliderShapeKind::Box;
+  l_snow.body_kind = ColliderBodyKind::Area;
+  l_snow.layer = kTerrainAreaLayerMask;
+  l_snow.box_half_extents = Vec3(3.0f, 3.0f, 0.5f);
+  scene.setCollider(layered_snow, l_snow);
+  scene.addGroup(layered_snow, "TerrainSnow");
+
+  const EntityId layered_ice =
+      scene.createEntity("LayeredIce", Vec3(22.0f, 0.0f, 0.85f), glm::identity<Quat>(),
+                         Vec3(1.0f));
+  ColliderComponent l_ice{};
+  l_ice.shape = ColliderShapeKind::Box;
+  l_ice.body_kind = ColliderBodyKind::Area;
+  l_ice.layer = kTerrainAreaLayerMask;
+  l_ice.box_half_extents = Vec3(2.0f, 2.0f, 0.5f);
+  scene.setCollider(layered_ice, l_ice);
+  scene.addGroup(layered_ice, "TerrainIce");
+
+  expect_true("layer-16 snow bypasses solid cover",
+              probeTerrain(scene, Vec3(18.5f, 0.0f, 0.5f)) == TerrainKind::Snow);
+  expect_true("overlapping ice wins over snow",
+              probeTerrain(scene, Vec3(21.5f, 0.0f, 0.5f)) == TerrainKind::Ice);
+  expect_true("outside areas is ground",
+              probeTerrain(scene, Vec3(40.0f, 0.0f, 0.5f)) == TerrainKind::None);
 
   scenes->setActiveInstance(nullptr);
   g_runtime_global_context.m_physics_manager.reset();

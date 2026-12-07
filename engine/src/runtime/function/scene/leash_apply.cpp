@@ -159,6 +159,16 @@ void applyDogGait(SceneInstance& scene, EntityId dog_id, const ChocomelMoveStep&
     }
     AnimationTree* tree = object->getAnimationTree();
     tree->setBlendSpaceScalar("movement_speed", step.gait);
+    const eastl::string current = tree->getCurrentStateName();
+    const bool is_locomotion_state =
+        current.empty() || current == "Idle" || current == "Moving" ||
+        current == "Pulling" || current == "Pushing Pinda" ||
+        current == "Locomotion";
+    if (step.speed < step.move_gate && !is_locomotion_state) {
+      // Preserve explicit non-locomotion states (Digging, Sleeping, Wake Up,
+      // Petting Loops, Licking Pinda, Snuggle, sitting states) while stopped.
+      return true;
+    }
     const char* state = "Idle";
     if (step.speed >= step.move_gate) {
       if (step.pose == 2) {
@@ -169,8 +179,12 @@ void applyDogGait(SceneInstance& scene, EntityId dog_id, const ChocomelMoveStep&
         state = "Moving";
       }
     }
-    if (std::strcmp(tree->getCurrentStateName().c_str(), state) != 0) {
-      tree->travel(state);
+    if (std::strcmp(current.c_str(), state) != 0) {
+      if (!tree->travel(state) &&
+          (std::strcmp(state, "Pulling") == 0 ||
+           std::strcmp(state, "Pushing Pinda") == 0)) {
+        tree->travel("Moving");
+      }
     }
     return true;
   };
@@ -211,8 +225,14 @@ TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position) {
   }
   PhysicsSceneHit hit{};
   const Vec3 origin = position + Vec3(0.0f, 0.0f, kTerrainRayLift);
-  if (!physics->raycast(scene, origin, Vec3(0.0f, 0.0f, -1.0f), kTerrainRayLength,
-                        0xFFFFFFFFu, true, hit) ||
+  const Vec3 down(0.0f, 0.0f, -1.0f);
+  // Prefer Godot Layer 5 (mask 16) terrain areas so solid geometry never occludes them.
+  if (physics->raycast(scene, origin, down, kTerrainRayLength, kTerrainAreaLayerMask,
+                       true, hit) &&
+      hit.hit && hit.is_area) {
+    return terrainKindFromGroups(hit.groups);
+  }
+  if (!physics->raycast(scene, origin, down, kTerrainRayLength, 0xFFFFFFFFu, true, hit) ||
       !hit.hit || !hit.is_area) {
     return TerrainKind::None;
   }

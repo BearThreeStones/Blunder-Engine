@@ -18,10 +18,11 @@ enum class TerrainKind : uint8_t {
   Ice = 2,
 };
 
-/// Godot terrain_detector.tscn: origin +3 up, target -5, areas only.
+/// Godot terrain_detector.tscn: origin +3 up, target -5, layer 5 (mask 16), areas only.
 /// Walk speeds live in the DogWalk script. This header only probes terrain.
 inline constexpr float kTerrainRayLift = 3.0f;
 inline constexpr float kTerrainRayLength = 5.0f;
+inline constexpr uint32_t kTerrainAreaLayerMask = 16u;
 inline constexpr const char* kTerrainIceGroup = "TerrainIce";
 inline constexpr const char* kTerrainSnowGroup = "TerrainSnow";
 
