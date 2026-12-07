@@ -131,6 +131,10 @@ eastl::string GameShell::pendingManualSavePath() {
   return joinPath(saveDirectory(), "pending_manual_save");
 }
 
+eastl::string GameShell::pendingSettingsReloadPath() {
+  return joinPath(saveDirectory(), "pending_settings_reload");
+}
+
 bool GameShell::saveExists() {
   std::ifstream in(savePath().c_str());
   return static_cast<bool>(in);
@@ -236,6 +240,8 @@ void GameShell::closeSettings() { m_screen = m_settings_return; }
 
 void GameShell::applySettings() {
   writeSettingsFile();
+  ensureDir(saveDirectory());
+  writeFile(pendingSettingsReloadPath(), "1\n");
   applyWindowSettings();
   applyCameraSettings();
   AudioBusVolumes volumes;
@@ -252,6 +258,8 @@ void GameShell::applySettings() {
 void GameShell::resetSettingsToDefaults() {
   m_settings = GameShellSettings{};
   writeSettingsFile();
+  ensureDir(saveDirectory());
+  writeFile(pendingSettingsReloadPath(), "1\n");
   applyWindowSettings();
   applyCameraSettings();
   AudioBusVolumes volumes;

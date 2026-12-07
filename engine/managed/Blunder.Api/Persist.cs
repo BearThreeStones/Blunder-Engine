@@ -119,14 +119,23 @@ public static class Persist
     public static string PendingManualSavePath =>
         Path.Combine(SaveDirectory, "pending_manual_save");
 
+    public static string PendingSettingsReloadPath =>
+        Path.Combine(SaveDirectory, "pending_settings_reload");
+
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
 
     /// <summary>
-    /// Consumes HUD Continue / Save markers written by native <c>GameShell</c>.
+    /// Consumes HUD Continue / Save / Settings markers written by native <c>GameShell</c>.
     /// Call from Tick after Continue/Save — not from Ready (marker is written after Ready).
     /// </summary>
     public static void ProcessShellMarkers(string key = DefaultKey)
     {
+        if (TryDeleteMarker(PendingSettingsReloadPath))
+        {
+            // Propagate shell Auto-Save / volumes into managed GameSettings (Codex P2).
+            GameSettings.Load();
+        }
+
         if (TryDeleteMarker(PendingManualSavePath))
         {
             SaveGameForced(key);

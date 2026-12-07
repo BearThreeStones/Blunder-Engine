@@ -77,12 +77,15 @@ class GameShell final {
   bool endingActive() const { return m_ending; }
   float endingBlend() const { return m_ending_blend; }
   void advanceEnding(float delta_time);
+  /// Re-apply DoF etc. after follow camera is created/replaced.
+  void applyCameraSettings() const;
 
   static eastl::string saveDirectory();
   static eastl::string savePath();
   static eastl::string settingsPath();
   static eastl::string pendingContinuePath();
   static eastl::string pendingManualSavePath();
+  static eastl::string pendingSettingsReloadPath();
   static bool saveExists();
   /// Tests only. Empty restores `%LOCALAPPDATA%/Blunder/DogWalk`.
   static void setSaveDirectoryOverride(const char* path);
@@ -91,7 +94,6 @@ class GameShell final {
   void loadSettingsFile();
   void writeSettingsFile() const;
   void applyWindowSettings();
-  void applyCameraSettings() const;
   void writePendingContinue() const;
 
   GameShellScreen m_screen{GameShellScreen::start};

@@ -927,6 +927,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         const bool player_host =
             g_runtime_global_context.hostMode() == EngineHostMode::Player;
         ensureFollowCamera(*follow_scene);
+        // Re-apply after ensureFollowCamera so a newly created follow Unique
+        // picks up persisted dof=0 from settings.cfg (Codex P2 on #149).
+        if (player_host) {
+          GameShell::instance().applyCameraSettings();
+        }
         if (player_host) {
           tickChocomelWalk(*follow_scene, delta_time, true);
         }
