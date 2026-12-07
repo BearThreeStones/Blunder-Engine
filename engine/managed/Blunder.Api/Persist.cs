@@ -1,18 +1,24 @@
+using System.Globalization;
 using System.Text;
 
 namespace Blunder;
 
 /// <summary>
-/// Godot SaveManager autoload. Walks the Persist group. Auto-save is 5s.
-/// Uses 1:1 <see cref="Message.Send"/> of <see cref="GameMessages.TriggerAutoSave"/>,
-/// not a SignalBus.
+/// Godot SaveManager autoload. Walks registered savers and the <c>Persist</c> group.
+/// Auto-save runs every 5 seconds during Gameplay when <see cref="GameSettings.AutoSave"/>
+/// is enabled. Triggered via 1:1 <see cref="Message.Send"/> of
+/// <see cref="GameMessages.TriggerAutoSave"/>, not a SignalBus.
 /// </summary>
 public static class Persist
 {
     public const float AutoSaveInterval = 5f;
+    public const string DefaultKey = "0";
 
     public static float SecondsUntilAutoSave => s_timer;
-    public const string DefaultKey = "0";
+    public static int SaveCount => s_saveCount;
+    public static int RegistrationCount => s_entries.Count;
+    public static bool SequenceGateActive { get; set; }
+    public static bool PindaInInteraction { get; set; }
 
     public static string SaveDirectory { get; set; } =
         Path.Combine(
@@ -21,28 +27,67 @@ public static class Persist
             "DogWalk");
 
     static float s_timer = AutoSaveInterval;
-    static readonly List<Func<string>> s_savers = [];
-    static readonly List<Action<string>> s_loaders = [];
+    static int s_saveCount;
+    static readonly List<(Func<string> Save, Action<string> Load)> s_entries = [];
 
     public static bool CanSave =>
         GameStatus.Current == GameState.Gameplay &&
-        GameStatus.Current != GameState.Loading;
+        !SequenceGateActive &&
+        !PindaInInteraction;
 
     public static void Register(Func<string> save, Action<string> load)
     {
-        s_savers.Add(save);
-        s_loaders.Add(load);
+        if (save == null || load == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < s_entries.Count; ++i)
+        {
+            if (s_entries[i].Save == save && s_entries[i].Load == load)
+            {
+                return;
+            }
+        }
+
+        s_entries.Add((save, load));
+    }
+
+    public static void Unregister(Func<string> save, Action<string> load)
+    {
+        for (int i = s_entries.Count - 1; i >= 0; --i)
+        {
+            if (s_entries[i].Save == save && s_entries[i].Load == load)
+            {
+                s_entries.RemoveAt(i);
+            }
+        }
     }
 
     public static void ClearRegistrations()
     {
-        s_savers.Clear();
-        s_loaders.Clear();
+        s_entries.Clear();
+        s_timer = AutoSaveInterval;
+        s_saveCount = 0;
+        SequenceGateActive = false;
+        PindaInInteraction = false;
+    }
+
+    public static void ResetTimer() => s_timer = AutoSaveInterval;
+
+    public static ObjectHandle[] FindPersistGroupObjects()
+    {
+        if (!Native.IsRegistered)
+        {
+            return [];
+        }
+
+        return ObjectHandle.FindObjectsInGroup(GameStatus.PersistGroup);
     }
 
     public static void Tick(float deltaTime)
     {
-        if (!GameSettings.AutoSave || !CanSave)
+        if (deltaTime <= 0f || !GameSettings.AutoSave || !CanSave)
         {
             return;
         }
@@ -70,6 +115,25 @@ public static class Persist
 
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
 
+    public static bool ConsumePendingContinue(string key = DefaultKey)
+    {
+        string marker = Path.Combine(SaveDirectory, "pending_continue");
+        if (!File.Exists(marker))
+        {
+            return false;
+        }
+
+        try
+        {
+            File.Delete(marker);
+        }
+        catch (IOException)
+        {
+        }
+
+        return LoadGame(key);
+    }
+
     public static void SaveGame(string key = DefaultKey)
     {
         if (!CanSave)
@@ -80,16 +144,44 @@ public static class Persist
         Directory.CreateDirectory(SaveDirectory);
         StringBuilder body = new();
         body.AppendLine(FormatStatusLine());
-        for (int i = 0; i < s_savers.Count; ++i)
+
+        for (int i = 0; i < s_entries.Count; ++i)
         {
-            string line = s_savers[i]();
+            string line = s_entries[i].Save();
             if (!string.IsNullOrEmpty(line))
             {
                 body.AppendLine(line);
             }
         }
 
+        ObjectHandle[] persistObjects = FindPersistGroupObjects();
+        for (int i = 0; i < persistObjects.Length; ++i)
+        {
+            ObjectHandle obj = persistObjects[i];
+            if (!obj.IsValid)
+            {
+                continue;
+            }
+
+            string name = obj.Name;
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
+
+            Vec3 pos = obj.Position;
+            body.Append("PersistEntity ");
+            body.Append(name);
+            body.Append(' ');
+            body.Append(pos.X.ToString("R", CultureInfo.InvariantCulture));
+            body.Append(' ');
+            body.Append(pos.Y.ToString("R", CultureInfo.InvariantCulture));
+            body.Append(' ');
+            body.AppendLine(pos.Z.ToString("R", CultureInfo.InvariantCulture));
+        }
+
         File.WriteAllText(SavePath(key), body.ToString());
+        ++s_saveCount;
     }
 
     public static bool LoadGame(string key = DefaultKey)
@@ -103,10 +195,17 @@ public static class Persist
         string[] lines = File.ReadAllLines(path);
         for (int i = 0; i < lines.Length; ++i)
         {
-            ParseStatusLine(lines[i]);
-            for (int loader = 0; loader < s_loaders.Count; ++loader)
+            string line = lines[i];
+            if (string.IsNullOrWhiteSpace(line))
             {
-                s_loaders[loader](lines[i]);
+                continue;
+            }
+
+            ParseStatusLine(line);
+            ParsePersistEntityLine(line);
+            for (int loader = 0; loader < s_entries.Count; ++loader)
+            {
+                s_entries[loader].Load(line);
             }
         }
 
@@ -117,7 +216,21 @@ public static class Persist
     {
         Dictionary<string, object> state = GameStatus.SaveState();
         bool gate = (bool)state["gate_opened"];
-        return "GameStatus gate_opened=" + (gate ? "1" : "0");
+        Dictionary<string, int> items = (Dictionary<string, int>)state["items_status"];
+        StringBuilder sb = new();
+        sb.Append("GameStatus gate_opened=");
+        sb.Append(gate ? '1' : '0');
+        foreach (InteractableId id in GameStatus.SnowmanItemIds)
+        {
+            string name = id.ToString();
+            int value = items.TryGetValue(name, out int v) ? v : (int)ItemState.None;
+            sb.Append(' ');
+            sb.Append(name);
+            sb.Append('=');
+            sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return sb.ToString();
     }
 
     static void ParseStatusLine(string line)
@@ -127,7 +240,61 @@ public static class Persist
             return;
         }
 
-        bool gate = line.Contains("gate_opened=1", StringComparison.Ordinal);
-        GameStatus.LoadState(gate, null);
+        bool gate = false;
+        Dictionary<string, int>? items = null;
+        string[] tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 1; i < tokens.Length; ++i)
+        {
+            int eq = tokens[i].IndexOf('=');
+            if (eq <= 0 || eq >= tokens[i].Length - 1)
+            {
+                continue;
+            }
+
+            string key = tokens[i][..eq];
+            string raw = tokens[i][(eq + 1)..];
+            if (key == "gate_opened")
+            {
+                gate = raw == "1" || raw.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int itemValue))
+            {
+                items ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                items[key] = itemValue;
+            }
+        }
+
+        GameStatus.LoadState(gate, items);
+    }
+
+    static void ParsePersistEntityLine(string line)
+    {
+        if (!Native.IsRegistered || !line.StartsWith("PersistEntity ", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 5)
+        {
+            return;
+        }
+
+        if (!float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) ||
+            !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) ||
+            !float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out float z))
+        {
+            return;
+        }
+
+        ObjectHandle[] persistObjects = FindPersistGroupObjects();
+        for (int i = 0; i < persistObjects.Length; ++i)
+        {
+            if (persistObjects[i].IsValid && persistObjects[i].Name == parts[1])
+            {
+                persistObjects[i].Position = new Vec3(x, y, z);
+                return;
+            }
+        }
     }
 }

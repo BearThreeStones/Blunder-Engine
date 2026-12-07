@@ -15,6 +15,7 @@ enum class GameShellScreen {
 };
 
 struct GameShellSettings {
+  bool auto_save{true};
   eastl::string window_mode{"WINDOWED"};
   int resolution_x{1920};
   int resolution_y{1080};

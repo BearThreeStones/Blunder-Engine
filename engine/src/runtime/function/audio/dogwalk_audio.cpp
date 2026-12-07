@@ -38,6 +38,7 @@ struct Placed {
 
 struct State {
   bool placed{false};
+  const SceneInstance* last_scene{nullptr};
   eastl::vector<Placed> sources;
   AudioSourceId intro{k_invalid_audio_source};
   AudioSourceId outro{k_invalid_audio_source};
@@ -47,6 +48,8 @@ struct State {
   float layer_db[k_layer_count]{};
   Vec3 last_choc{0.0f};
   bool have_choc{false};
+  Vec3 last_pinda{0.0f};
+  bool have_pinda{false};
   bool gameplay_music{false};
 };
 
@@ -66,6 +69,26 @@ bool findNamedOrGroup(const SceneInstance& scene, const char* name,
   bool found = false;
   scene.forEachEntity([&](EntityId id, const Entity&) {
     if (found || !scene.isActiveInHierarchy(id) || !scene.isInGroup(id, name)) {
+      return;
+    }
+    out_id = id;
+    out_pos = Vec3(scene.getWorldMatrix(id)[3]);
+    found = true;
+  });
+  return found;
+}
+
+bool findPindaKid(const SceneInstance& scene, EntityId& out_id, Vec3& out_pos) {
+  // Never findEntityByName("Pinda") — in se-world that hits the dog skeleton empty.
+  const EntityId by_name = scene.findEntityByName("PindaKid");
+  if (isValid(by_name) && scene.isActiveInHierarchy(by_name)) {
+    out_id = by_name;
+    out_pos = Vec3(scene.getWorldMatrix(by_name)[3]);
+    return true;
+  }
+  bool found = false;
+  scene.forEachEntity([&](EntityId id, const Entity&) {
+    if (found || !scene.isActiveInHierarchy(id) || !scene.isInGroup(id, "Pinda")) {
       return;
     }
     out_id = id;
@@ -110,8 +133,12 @@ void addDefaultRoots(AudioSystem& audio) {
   if (g_runtime_global_context.m_file_system) {
     const auto root = g_runtime_global_context.m_file_system->getProjectRoot();
     if (!root.empty()) {
+      audio.addSearchRoot((root / "Resources").string().c_str());
+      audio.addSearchRoot((root / "Resources" / "Audio").string().c_str());
+      audio.addSearchRoot((root / "Resources" / "assets").string().c_str());
       audio.addSearchRoot((root / "Audio").string().c_str());
       audio.addSearchRoot((root / "assets").string().c_str());
+      audio.addSearchRoot((root / "assets" / "Audio").string().c_str());
     }
   }
   if (const char* env = std::getenv("BLUNDER_AUDIO_ROOT");
@@ -279,6 +306,16 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
   volumes.ui = shell.settings().ui_volume;
   audio.applyBusVolumes(volumes);
 
+  if (state().last_scene != scene) {
+    state().last_scene = scene;
+    state().have_choc = false;
+    state().have_pinda = false;
+    for (Placed& placed : state().sources) {
+      placed.follow_id = k_invalid_entity_id;
+      placed.follow_scanned = false;
+    }
+  }
+
   EntityId choc_id = k_invalid_entity_id;
   EntityId pinda_id = k_invalid_entity_id;
   Vec3 choc{0.0f};
@@ -290,7 +327,7 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
   bool have_pinda = false;
   if (scene != nullptr) {
     have_choc = findNamedOrGroup(*scene, "Chocomel", choc_id, choc);
-    have_pinda = findNamedOrGroup(*scene, "Pinda", pinda_id, pinda);
+    have_pinda = findPindaKid(*scene, pinda_id, pinda);
     EntityId cam_id = k_invalid_entity_id;
     scene->forEachCamera([&](EntityId id, const CameraComponent& cam) {
       if (!scene->isActiveInHierarchy(id)) {
@@ -348,7 +385,16 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
     state().last_choc = choc;
     state().have_choc = true;
   }
-  const bool moving = !paused && choc_speed > 0.45f;
+  float pinda_speed = 0.0f;
+  if (have_pinda) {
+    if (state().have_pinda && delta_time > 1.0e-4f) {
+      pinda_speed = glm::length(pinda - state().last_pinda) / delta_time;
+    }
+    state().last_pinda = pinda;
+    state().have_pinda = true;
+  }
+  const bool choc_moving = !paused && choc_speed > 0.45f;
+  const bool pinda_moving = !paused && pinda_speed > 0.45f;
   for (const Placed& placed : state().sources) {
     if (!placed.footstep) {
       continue;
@@ -359,7 +405,9 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
       }
       continue;
     }
-    if (moving) {
+    const bool owner_moving =
+        placed.follow == DogWalkAudioFollow::Pinda ? pinda_moving : choc_moving;
+    if (owner_moving) {
       if (!audio.isPlaying(placed.id)) {
         audio.play(placed.id, false);
       }
@@ -457,6 +505,10 @@ int dogWalkPlacedSourceCount() {
 
 int dogWalkMusicLayerCount() {
   return k_layer_count;
+}
+
+int dogWalkMusicZoneCount() {
+  return static_cast<int>(k_dogwalk_music_zone_count);
 }
 
 int dogWalkActiveMusicZone() { return state().zone; }

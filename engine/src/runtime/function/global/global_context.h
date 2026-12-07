@@ -50,7 +50,8 @@ class PlaySessionController;
 class AnimationPreviewController;
 class AnimationSyncCinePreviewController;
 class EditorCamera;
-// class ParticleManager;
+// Snow GPUParticles, collision boxes, and MultiMesh footprints are owned by
+// january_world_look (GpuParticleComponent / MultiMeshComponent / ParticleDraw).
 
 struct EngineInitParams;
 
@@ -165,7 +166,7 @@ class RuntimeGlobalContext {
   eastl::unique_ptr<AnimationPreviewController> m_animation_preview;
   /// Edit Mode Sync Group + CINE preview (no DotNetHost / Behaviour Tick).
   eastl::unique_ptr<AnimationSyncCinePreviewController> m_animation_sync_cine_preview;
-  // eastl::shared_ptr<ParticleManager> m_particle_manager;
+  // Particles & footprints live on SceneInstance via january_world_look.
 
  private:
   EngineHostMode m_host_mode{EngineHostMode::Editor};

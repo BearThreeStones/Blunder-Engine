@@ -286,6 +286,9 @@ void GameShell::loadSettingsFile() {
         body.substr(at + needle.size(), end - at - needle.size());
     fn(value);
   };
+  take("auto_save", [&](const eastl::string& v) {
+    m_settings.auto_save = !(v == "0" || v == "false" || v == "False");
+  });
   take("window_mode", [&](const eastl::string& v) { m_settings.window_mode = v; });
   take("resolution_x", [&](const eastl::string& v) {
     m_settings.resolution_x = std::atoi(v.c_str());
@@ -314,6 +317,9 @@ void GameShell::writeSettingsFile() const {
   ensureDir(saveDirectory());
   char line[256];
   eastl::string body;
+  std::snprintf(line, sizeof(line), "auto_save=%d\n",
+                m_settings.auto_save ? 1 : 0);
+  body += line;
   std::snprintf(line, sizeof(line), "window_mode=%s\n",
                 m_settings.window_mode.c_str());
   body += line;

@@ -235,6 +235,14 @@ public unsafe struct BlunderNativeAbi
         camera_follow_set_framing;
     public delegate* unmanaged[Cdecl]<ulong, int, int>
         camera_follow_set_dof_enabled;
+    public delegate* unmanaged[Cdecl]<float, float, float, float, float, int>
+        audio_set_bus_volumes;
+    public delegate* unmanaged[Cdecl]<float*, float*, float*, float*, float*, int>
+        audio_get_bus_volumes;
+    public delegate* unmanaged[Cdecl]<int*, int*, int*, int*, int*, int>
+        audio_get_dogwalk_stats;
+    public delegate* unmanaged[Cdecl]<int*, int*, int*, int>
+        particles_get_stats;
 }
 
 /// <summary>

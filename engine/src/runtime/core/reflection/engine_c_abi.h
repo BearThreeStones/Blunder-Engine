@@ -527,6 +527,21 @@ BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int slot,
 BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id, int slot,
                                                     float* out_length);
 
+BLUNDER_ENGINE_C_API int blunder_audio_set_bus_volumes(float master, float music,
+                                                       float ambience, float sfx,
+                                                       float ui);
+BLUNDER_ENGINE_C_API int blunder_audio_get_bus_volumes(float* out_master,
+                                                       float* out_music,
+                                                       float* out_ambience,
+                                                       float* out_sfx,
+                                                       float* out_ui);
+BLUNDER_ENGINE_C_API int blunder_audio_get_dogwalk_stats(
+    int* out_placed_sources, int* out_music_layers, int* out_music_zones,
+    int* out_active_zone, int* out_playing_count);
+BLUNDER_ENGINE_C_API int blunder_particles_get_stats(int* out_snow_alive,
+                                                     int* out_footprints_active,
+                                                     int* out_collision_boxes);
+
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
                                          const char* method_name,
@@ -840,6 +855,16 @@ typedef struct BlunderNativeAbi {
                                    float far_share, float zoom_out,
                                    float max_leash);
   int (*camera_follow_set_dof_enabled)(BlunderObjectId id, int enabled);
+  int (*audio_set_bus_volumes)(float master, float music, float ambience,
+                               float sfx, float ui);
+  int (*audio_get_bus_volumes)(float* out_master, float* out_music,
+                               float* out_ambience, float* out_sfx,
+                               float* out_ui);
+  int (*audio_get_dogwalk_stats)(int* out_placed_sources, int* out_music_layers,
+                                 int* out_music_zones, int* out_active_zone,
+                                 int* out_playing_count);
+  int (*particles_get_stats)(int* out_snow_alive, int* out_footprints_active,
+                             int* out_collision_boxes);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).
