@@ -30,6 +30,10 @@ public static class GameplayAutoloads
         InputController.SampleFrame();
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
+        if (WorldContent.SyncFromNativeToGameStatus())
+        {
+            Persist.RequestAutoSave();
+        }
         Persist.ProcessShellMarkers();
         Persist.Tick(deltaTime);
         PublishPlaytestNote();

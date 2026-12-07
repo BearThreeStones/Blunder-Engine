@@ -23,6 +23,11 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/camera_follow_component.h"
+#include "runtime/function/scene/localization.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/scene_system.h"
 #include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
@@ -122,6 +127,10 @@ eastl::string GameShell::pendingContinuePath() {
   return joinPath(saveDirectory(), "pending_continue");
 }
 
+eastl::string GameShell::pendingManualSavePath() {
+  return joinPath(saveDirectory(), "pending_manual_save");
+}
+
 bool GameShell::saveExists() {
   std::ifstream in(savePath().c_str());
   return static_cast<bool>(in);
@@ -135,6 +144,7 @@ void GameShell::onPlayerBoot() {
   ensureDir(saveDirectory());
   loadSettingsFile();
   applyWindowSettings();
+  applyCameraSettings();
   {
     AudioBusVolumes volumes;
     volumes.master = m_settings.master_volume;
@@ -168,9 +178,14 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   m_continue_enabled = saveExists();
   m_cursor_x = cursor_x;
   m_cursor_y = cursor_y;
+  m_cursor_anim_time += delta_time;
   const float mag = glm::clamp(std::sqrt(move_x * move_x + move_y * move_y),
                                0.0f, 1.0f);
-  m_cursor_frame = mag < 0.15f ? 0 : (mag < 0.45f ? 1 : (mag < 0.75f ? 2 : 3));
+  if (m_screen == GameShellScreen::gameplay && mag >= 0.15f) {
+    m_cursor_frame = mag < 0.45f ? 1 : (mag < 0.75f ? 2 : 3);
+  } else {
+    m_cursor_frame = static_cast<int>(m_cursor_anim_time * 2.5f) & 3;
+  }
   if (!m_subtitle.empty()) {
     m_subtitle_age += delta_time;
     if (m_subtitle_age >= m_subtitle_duration) {
@@ -198,7 +213,7 @@ void GameShell::newGame() {
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle("Let's walk.", 2.5f);
+  showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
 }
 
 void GameShell::continueGame() {
@@ -209,7 +224,7 @@ void GameShell::continueGame() {
   writePendingContinue();
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle("Welcome back.", 2.0f);
+  showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
 }
 
 void GameShell::openSettings() {
@@ -222,6 +237,7 @@ void GameShell::closeSettings() { m_screen = m_settings_return; }
 void GameShell::applySettings() {
   writeSettingsFile();
   applyWindowSettings();
+  applyCameraSettings();
   AudioBusVolumes volumes;
   volumes.master = m_settings.master_volume;
   volumes.music = m_settings.music_volume;
@@ -229,7 +245,22 @@ void GameShell::applySettings() {
   volumes.sfx = m_settings.sfx_volume;
   volumes.ui = m_settings.ui_volume;
   AudioSystem::instance().applyBusVolumes(volumes);
+  showSubtitle(Localization::instance().tr("sub.settings_saved"), 1.8f);
   closeSettings();
+}
+
+void GameShell::resetSettingsToDefaults() {
+  m_settings = GameShellSettings{};
+  writeSettingsFile();
+  applyWindowSettings();
+  applyCameraSettings();
+  AudioBusVolumes volumes;
+  volumes.master = m_settings.master_volume;
+  volumes.music = m_settings.music_volume;
+  volumes.ambience = m_settings.ambience_volume;
+  volumes.sfx = m_settings.sfx_volume;
+  volumes.ui = m_settings.ui_volume;
+  AudioSystem::instance().applyBusVolumes(volumes);
 }
 
 void GameShell::resume() {
@@ -241,17 +272,31 @@ void GameShell::saveGame() {
   // Do not overwrite with a thin gate-only file. Ask managed Persist (rich
   // serializer) to write via pending_manual_save on the next Tick.
   ensureDir(saveDirectory());
-  writeFile(joinPath(saveDirectory(), "pending_manual_save"), "1\n");
+  writeFile(pendingManualSavePath(), "1\n");
   m_continue_enabled = true;
+  showSubtitle(Localization::instance().tr("sub.game_saved"), 2.0f);
 }
 
-void GameShell::loadGame() { continueGame(); }
+void GameShell::loadGame() {
+  if (!saveExists()) {
+    return;
+  }
+  writePendingContinue();
+  m_screen = GameShellScreen::gameplay;
+  g_runtime_global_context.setPlayPaused(false);
+  showSubtitle(Localization::instance().tr("sub.game_loaded"), 2.0f);
+}
 
 void GameShell::quitToMenu() {
   m_ending = false;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::start;
   g_runtime_global_context.setPlayPaused(true);
+}
+
+void GameShell::saveAndQuit() {
+  saveGame();
+  quitGame();
 }
 
 void GameShell::triggerEnding() {
@@ -261,7 +306,7 @@ void GameShell::triggerEnding() {
   m_ending = true;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
-  showSubtitle("The end.", 4.0f);
+  showSubtitle(Localization::instance().tr("sub.the_end"), 4.0f);
 }
 
 void GameShell::advanceEnding(float delta_time) {
@@ -300,6 +345,9 @@ void GameShell::loadSettingsFile() {
   };
   take("auto_save", [&](const eastl::string& v) {
     m_settings.auto_save = !(v == "0" || v == "false" || v == "False");
+  });
+  take("dof", [&](const eastl::string& v) {
+    m_settings.dof_enabled = !(v == "0" || v == "false" || v == "False");
   });
   take("window_mode", [&](const eastl::string& v) { m_settings.window_mode = v; });
   take("resolution_x", [&](const eastl::string& v) {
@@ -366,6 +414,7 @@ void GameShell::writeSettingsFile() const {
 
   char buf[64];
   put("auto_save", m_settings.auto_save ? "1" : "0");
+  put("dof", m_settings.dof_enabled ? "1" : "0");
   put("window_mode", m_settings.window_mode);
   std::snprintf(buf, sizeof(buf), "%d", m_settings.resolution_x);
   put("resolution_x", buf);
@@ -405,6 +454,23 @@ void GameShell::applyWindowSettings() {
   windows->applyGameShellWindow(m_settings.window_mode.c_str(),
                                 m_settings.resolution_x,
                                 m_settings.resolution_y);
+}
+
+void GameShell::applyCameraSettings() const {
+  if (!g_runtime_global_context.m_scene_system) {
+    return;
+  }
+  SceneInstance* scene =
+      g_runtime_global_context.m_scene_system->getActiveInstance();
+  if (scene == nullptr) {
+    return;
+  }
+  scene->forEachCameraFollow([&](EntityId id, CameraFollowComponent& follow) {
+    follow.dof_enabled = m_settings.dof_enabled;
+    if (CameraComponent* cam = scene->getCamera(id)) {
+      cam->dof_enabled = m_settings.dof_enabled;
+    }
+  });
 }
 
 void GameShell::writePendingContinue() const {

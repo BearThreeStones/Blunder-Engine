@@ -212,7 +212,7 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
   fog.density = 0.01f;
   fog.height_falloff = 0.2f;
   fog.view_distance = 80.0f;
-  fog.albedo = Vec3(0.86f, 0.9f, 1.0f);
+  fog.albedo = Vec3(0.91f, 0.78f, 0.74f);
   fog.scattering_g = 0.2f;
   scene.setFog(marker, fog);
 
@@ -352,9 +352,12 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
   feet.y_offset = 0.05f;
   scene.setMultiMesh(feet_id, eastl::move(feet));
 
+  const bool has_pinda_init = findPindaKid(scene, pinda_id, pinda_pos);
   scene.ensureWorldMatrices();
   scene.forEachLightArea([&](EntityId, LightAreaComponent& area) {
-    const bool occupied = pointInLightArea(area, choc_pos);
+    const bool occupied =
+        pointInLightArea(area, choc_pos) ||
+        (has_pinda_init && pointInLightArea(area, pinda_pos));
     bool active = occupied;
     if (area.invert) {
       active = !occupied;

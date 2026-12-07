@@ -230,7 +230,11 @@ bool lightIsDeferredListCandidate(const LightComponent& light) {
 
 bool punctualLightReachesCamera(const Vec3& light_position, float range_world,
                                 const Vec3& camera_position) {
-  const float reach = std::max(range_world, 0.0f) + 1.0f;
+  // Follow cameras sit 10-25m behind the actors; a spot light illuminates
+  // surfaces in view even when its radius does not enclose the camera eye.
+  // Froxel fill performs exact view-frustum culling, so keep a generous
+  // visibility margin while still culling far-across-the-map lights.
+  const float reach = std::max(range_world, 0.0f) + 45.0f;
   const Vec3 delta = light_position - camera_position;
   return glm::dot(delta, delta) <= reach * reach;
 }

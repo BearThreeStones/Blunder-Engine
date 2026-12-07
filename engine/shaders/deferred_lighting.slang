@@ -281,6 +281,56 @@ float3 shadeAreaLight(GpuSceneLight light, float3 worldPos, float3 normal, float
     return accum * 0.25;
 }
 
+float paperHash31(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return frac((p.x + p.y) * p.z);
+}
+
+float paperNoise3(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    float3 u = f * f * (3.0 - 2.0 * f);
+    float n000 = paperHash31(i + float3(0.0, 0.0, 0.0));
+    float n100 = paperHash31(i + float3(1.0, 0.0, 0.0));
+    float n010 = paperHash31(i + float3(0.0, 1.0, 0.0));
+    float n110 = paperHash31(i + float3(1.0, 1.0, 0.0));
+    float n001 = paperHash31(i + float3(0.0, 0.0, 1.0));
+    float n101 = paperHash31(i + float3(1.0, 0.0, 1.0));
+    float n011 = paperHash31(i + float3(0.0, 1.0, 1.0));
+    float n111 = paperHash31(i + float3(1.0, 1.0, 1.0));
+    float nx00 = lerp(n000, n100, u.x);
+    float nx10 = lerp(n010, n110, u.x);
+    float nx01 = lerp(n001, n101, u.x);
+    float nx11 = lerp(n011, n111, u.x);
+    float nxy0 = lerp(nx00, nx10, u.y);
+    float nxy1 = lerp(nx01, nx11, u.y);
+    return lerp(nxy0, nxy1, u.z);
+}
+
+float paperFiberNoise(float3 worldPos)
+{
+    float coarse = paperNoise3(worldPos * 4.5);
+    float fine = paperNoise3(worldPos * 19.0);
+    return saturate(coarse * 0.65 + fine * 0.35);
+}
+
+float3 activeSunDir()
+{
+    if (ubo.lightCount.x > 0.5 && ubo.lights[0].positionType.w < 0.5)
+    {
+        float3 emit = ubo.lights[0].emitRange.xyz;
+        float len = length(emit);
+        if (len > 1e-4)
+        {
+            return -emit / len;
+        }
+    }
+    return normalize(float3(-0.502215, -0.479927, 0.71934));
+}
+
 float3 proceduralSky(float3 dir)
 {
     float3 d = normalize(dir);
@@ -288,17 +338,40 @@ float3 proceduralSky(float3 dir)
     float curve = max(ubo.skyHorizonCurve.w, 0.01);
     float t = pow(saturate(1.0 - height), 1.0 / curve);
     float3 col = lerp(ubo.skyTopEnergy.rgb, ubo.skyHorizonCurve.rgb, t);
-    float sun = pow(saturate(dot(d, normalize(float3(0.13, 0.0, 0.99)))), 8.0);
-    col += sun * 0.15 * ubo.skySun.y;
+
+    // Subtle paper cloud wisps matching world.tscn ProceduralSkyMaterial sky_cover.
+    if (d.z > 0.02)
+    {
+        float2 skyUv = d.xy / (d.z + 0.35);
+        float cloud = paperNoise3(float3(skyUv * 1.4, 0.25));
+        float wisp = smoothstep(0.56, 0.78, cloud) * saturate(d.z * 2.5);
+        col = lerp(col, float3(0.95, 0.96, 0.99), wisp * 0.22);
+    }
+
+    // Angular sun disc and warm atmospheric halo from sun_angle_max / sun_curve.
+    float3 sunDir = activeSunDir();
+    float cosTheta = saturate(dot(d, sunDir));
+    float angleRad = max(ubo.skySun.x, 0.5) * 0.01745329;
+    float sunCos = cos(angleRad);
+    float sunDisc = smoothstep(sunCos, min(sunCos + 0.012, 0.9999), cosTheta);
+    float sunHalo = pow(cosTheta, lerp(4.0, 24.0, saturate(ubo.skySun.y)));
+    col += float3(1.0, 0.93, 0.72) * (sunDisc * 0.45 + sunHalo * 0.14 * max(ubo.skySun.y, 0.05));
     return col * ubo.skyTopEnergy.w * max(ubo.skySun.z, 0.01);
 }
 
+// Analytic approximation calibrated to DogWalk `assets/textures/lut_world_01.png`
+// (33^3 storybook LUT: warm lifted darks, pastel primaries, bright paper highlights).
 float3 applyWorldLut(float3 color)
 {
-    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
-    float3 graded = lerp(color * float3(0.90, 0.95, 1.08),
-                         color * float3(1.06, 1.00, 0.90), saturate(luma));
-    return lerp(color, graded, saturate(ubo.glowLut.w));
+    float3 c = max(color, float3(0.0, 0.0, 0.0));
+    float3 m;
+    m.r = dot(c, float3(0.86, 0.14, 0.00));
+    m.g = dot(c, float3(0.08, 0.84, 0.08));
+    m.b = dot(c, float3(0.06, 0.06, 0.88));
+    // Warm paper lift in deep shadows + soft S-curve contrast in mids/highlights.
+    float3 lifted = m + float3(0.022, 0.004, 0.007) * saturate(1.0 - m * 2.0);
+    float3 curved = lerp(lifted, lifted * lifted * (3.0 - 2.0 * saturate(lifted)), 0.18);
+    return lerp(color, max(curved, float3(0.0, 0.0, 0.0)), saturate(ubo.glowLut.w));
 }
 
 float paperWearAt(float3 worldPos)
@@ -331,24 +404,26 @@ float3 traceSsr(float3 worldPos, float3 normal, float3 viewDir, uint depthWidth,
         {
             continue;
         }
+        // viewProjection already has Vulkan Y-down (projection[1][1] *= -1),
+        // matching reconstructWorldPos(uv, depth) without a second Y flip.
         float2 uv = clip.xy / clip.w * 0.5 + 0.5;
-        uv.y = 1.0 - uv.y;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
         {
             break;
         }
-        int2 pixel = int2(uv * float2(depthWidth, depthHeight));
+        int2 pixel = clamp(int2(uv * float2(depthWidth, depthHeight)),
+                           int2(0, 0),
+                           int2(int(depthWidth) - 1, int(depthHeight) - 1));
         float sceneDepth = depthTexture.Load(int3(pixel, 0));
-        float4 sceneClip = float4(uv * 2.0 - 1.0, sceneDepth, 1.0);
-        sceneClip.y = -sceneClip.y;
-        float4 sceneWorld = mul(ubo.invViewProjection, sceneClip);
-        float3 scenePos = sceneWorld.xyz / sceneWorld.w;
+        float3 scenePos = reconstructWorldPos(uv, sceneDepth);
         float along = dot(scenePos - worldPos, r);
-        if (along > 0.0 && abs(dot(scenePos - pos, r)) < max(ubo.ssrParams.w, 0.05))
+        if (along > 0.05 && abs(dot(scenePos - pos, r)) < max(ubo.ssrParams.w, 0.05))
         {
             float fade = saturate(1.0 - float(i) / float(steps));
             fade *= saturate(ubo.ssrParams.z);
-            hit = gbufferAlbedoAo.Load(int3(pixel, 0)).rgb * fade;
+            float ndotv = saturate(dot(normal, viewDir));
+            float fresnel = 0.08 + 0.92 * pow(1.0 - ndotv, 4.0);
+            hit = gbufferAlbedoAo.Load(int3(pixel, 0)).rgb * fade * fresnel;
             break;
         }
     }
@@ -459,6 +534,23 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     bool twoSided = (receiver & kReceiverTwoSidedBit) != 0;
 
     float3 viewDir = normalize(ubo.cameraPosition.xyz - worldPos);
+    if (ubo.paperChocomel.w > 0.5)
+    {
+        // Port of Godot paper-default.gdshader look: paper fiber grain,
+        // chocomel_position / pinda_position proximity wear, roughness lift,
+        // and subtle matte paper card edge rim on non-metallic surfaces.
+        float wear = paperWearAt(worldPos);
+        float grain = paperFiberNoise(worldPos);
+        float wearMask = saturate(wear * (0.75 + 0.5 * grain));
+        float grainTint = (grain - 0.5) * 0.08;
+        float3 paperColor = float3(0.95, 0.93, 0.87);
+        albedo = saturate(albedo + grainTint);
+        albedo = lerp(albedo, paperColor, wearMask * 0.28);
+        roughness = clamp(roughness + wearMask * 0.25 + grain * 0.08, 0.04, 1.0);
+        float ndotvRim = twoSided ? abs(dot(normal, viewDir)) : saturate(dot(normal, viewDir));
+        float edgeRim = pow(1.0 - ndotvRim, 3.5) * (1.0 - metallic) * 0.12;
+        albedo = lerp(albedo, paperColor, edgeRim);
+    }
     float shadow = sampleShadowPCF(worldPos);
 
     uint slot = receiver & kReceiverSlotMask;
@@ -547,11 +639,20 @@ float4 fragmentMain(VertexOutput input) : SV_Target
                                roughness, ao, twoSided);
     }
 
+    // Negative spot lights (Godot light_negative) subtract radiance; clamp
+    // before ambient / GI / tonemapping so Reinhard c/(c+1) never blows up.
+    color = max(color, float3(0.0, 0.0, 0.0));
     color += albedo * ubo.ambientColor.rgb * ao;
     color *= occluder;
     if (ubo.lookFlags.z > 0.5)
     {
-        color += albedo * proceduralSky(normal) * ao * 0.35;
+        // Hemisphere sky + snow ground bounce approximation of SDFGI.
+        float bounceFeedback = max(ubo.skySun.w, 0.25);
+        float skyWeight = saturate(normal.z * 0.5 + 0.5);
+        float3 skyIrradiance = proceduralSky(normal);
+        float3 groundBounce = float3(0.72, 0.78, 0.88) * max(ubo.skySun.z, 0.25);
+        float3 gi = lerp(groundBounce, skyIrradiance, skyWeight);
+        color += albedo * gi * ao * 0.30 * bounceFeedback;
     }
     if (ubo.lookFlags.y > 0.5 && roughness < 0.45)
     {
@@ -560,12 +661,20 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     }
     if (ubo.lookFlags.w > 0.5)
     {
-        float3 bloom = max(color - (1.0 - ubo.glowLut.y), 0.0) * ubo.glowLut.x;
-        color += bloom * max(ubo.glowLut.z, 0.0);
+        // Single-pass neighborhood bright halo approximation of glow.
+        int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
+        float3 nb = gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(2, 0), int2(0, 0), maxPx), 0)).rgb
+                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(-2, 0), int2(0, 0), maxPx), 0)).rgb
+                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(0, 2), int2(0, 0), maxPx), 0)).rgb
+                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(0, -2), int2(0, 0), maxPx), 0)).rgb;
+        float3 glowSrc = lerp(color, max(color, nb * 0.25), 0.35);
+        float threshold = max(1.0 - ubo.glowLut.y, 0.05);
+        float3 bloom = max(glowSrc - threshold, 0.0) * ubo.glowLut.x;
+        color += bloom * max(ubo.glowLut.z, 0.0) * 0.5;
     }
     if (ubo.glowLut.w > 0.5)
     {
         color = applyWorldLut(color);
     }
-    return float4(linearToSrgb(tonemapReinhard(color)), 1.0);
+    return float4(linearToSrgb(tonemapReinhard(max(color, float3(0.0, 0.0, 0.0)))), 1.0);
 }

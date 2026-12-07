@@ -134,7 +134,10 @@ public static class Persist
 
         if (File.Exists(PendingContinuePath))
         {
-            ConsumePendingContinue(key);
+            if (ConsumePendingContinue(key))
+            {
+                WorldContent.PushGameStatusToNative();
+            }
         }
     }
 

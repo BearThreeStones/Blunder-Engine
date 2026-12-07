@@ -16,6 +16,7 @@ enum class GameShellScreen {
 
 struct GameShellSettings {
   bool auto_save{true};
+  bool dof_enabled{true};
   eastl::string window_mode{"WINDOWED"};
   int resolution_x{1920};
   int resolution_y{1080};
@@ -64,10 +65,12 @@ class GameShell final {
   void openSettings();
   void closeSettings();
   void applySettings();
+  void resetSettingsToDefaults();
   void resume();
   void saveGame();
   void loadGame();
   void quitToMenu();
+  void saveAndQuit();
   void quitGame();
   void showSubtitle(const char* text, float duration_s);
   void triggerEnding();
@@ -79,6 +82,7 @@ class GameShell final {
   static eastl::string savePath();
   static eastl::string settingsPath();
   static eastl::string pendingContinuePath();
+  static eastl::string pendingManualSavePath();
   static bool saveExists();
   /// Tests only. Empty restores `%LOCALAPPDATA%/Blunder/DogWalk`.
   static void setSaveDirectoryOverride(const char* path);
@@ -87,6 +91,7 @@ class GameShell final {
   void loadSettingsFile();
   void writeSettingsFile() const;
   void applyWindowSettings();
+  void applyCameraSettings() const;
   void writePendingContinue() const;
 
   GameShellScreen m_screen{GameShellScreen::start};
@@ -100,6 +105,7 @@ class GameShell final {
   float m_cursor_x{0.0f};
   float m_cursor_y{0.0f};
   int m_cursor_frame{0};
+  float m_cursor_anim_time{0.0f};
   bool m_ending{false};
   float m_ending_blend{0.0f};
 };

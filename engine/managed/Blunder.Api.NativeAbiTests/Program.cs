@@ -108,8 +108,8 @@ static unsafe class Program
     static int Main()
     {
         Expect(
-            sizeof(BlunderNativeAbi) == 164 * sizeof(nint),
-            "BlunderNativeAbi layout size is 164 pointers");
+            sizeof(BlunderNativeAbi) == 171 * sizeof(nint),
+            "BlunderNativeAbi layout size is 171 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -313,6 +313,13 @@ static unsafe class Program
         abi.audio_get_bus_volumes = &StubAudioGetBusVolumes;
         abi.audio_get_dogwalk_stats = &StubAudioGetDogWalkStats;
         abi.particles_get_stats = &StubParticlesGetStats;
+        abi.world_content_get_item_state = &StubWorldContentGetItemState;
+        abi.world_content_set_item_state = &StubWorldContentSetItemState;
+        abi.world_content_get_gate_opened = &StubWorldContentGetGateOpened;
+        abi.world_content_set_gate_opened = &StubWorldContentSetGateOpened;
+        abi.world_content_show_label = &StubWorldContentShowLabel;
+        abi.game_shell_show_subtitle = &StubGameShellShowSubtitle;
+        abi.localization_tr = &StubLocalizationTr;
 
         Native.Register(in abi);
 
@@ -2809,6 +2816,55 @@ static unsafe class Program
         if (outSnowAlive != null) *outSnowAlive = 12;
         if (outFootprintsActive != null) *outFootprintsActive = 4;
         if (outCollisionBoxes != null) *outCollisionBoxes = 1;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentGetItemState(int itemId, int* outState)
+    {
+        if (outState != null) *outState = -1;
+        return itemId > 0 ? Native.Ok : Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentSetItemState(int itemId, int state) =>
+        itemId > 0 ? Native.Ok : Native.Error;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentGetGateOpened(int* outOpened)
+    {
+        if (outOpened != null) *outOpened = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentSetGateOpened(int opened) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentShowLabel(byte* entityName, byte* text, float durationSeconds) =>
+        entityName != null && text != null ? Native.Ok : Native.Error;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameShellShowSubtitle(byte* textOrKey, float durationSeconds) =>
+        textOrKey != null ? Native.Ok : Native.Error;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLocalizationTr(byte* key, byte* outBuf, int capacity)
+    {
+        if (key == null || outBuf == null || capacity <= 0)
+        {
+            return Native.Error;
+        }
+
+        string k = Utf8ToString(key);
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(k);
+        int copy = Math.Min(bytes.Length, capacity - 1);
+        for (int i = 0; i < copy; ++i)
+        {
+            outBuf[i] = bytes[i];
+        }
+
+        outBuf[copy] = 0;
         return Native.Ok;
     }
 }
