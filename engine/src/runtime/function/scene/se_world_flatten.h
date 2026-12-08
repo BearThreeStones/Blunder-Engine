@@ -35,6 +35,12 @@ struct SeWorldFlattenStats {
   int skipped_suite{0};
   int set_geo_mesh_refs{0};
   int col_collider_entities{0};
+  int col_box_entities{0};
+  int col_sphere_entities{0};
+  int col_capsule_entities{0};
+  int col_trimesh_entities{0};
+  int col_static_entities{0};
+  int col_area_entities{0};
   int imported_mesh_assets{0};
   eastl::string scene_guid;
   eastl::vector<eastl::string> skipped_ids;
