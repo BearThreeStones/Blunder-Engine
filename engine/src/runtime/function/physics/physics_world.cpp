@@ -3,6 +3,7 @@
 #include "function/physics/physics_collision.h"
 #include "core/debug/physics_frame_trace.h"
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -58,6 +59,8 @@ struct ColliderState {
   Fixed capsule_half_height = Fixed::zero();
   std::vector<PhysicsTriangle> triangles;
   TriangleBvh bvh;
+  FixedAabb world_aabb{};
+  bool has_world_aabb = false;
   uint32_t layer = kDefaultColliderLayer;
   uint32_t mask = kDefaultColliderMask;
   bool query_only = false;
@@ -155,6 +158,35 @@ ColliderWorldShape buildWorldShape(const RigidBodyState& body, const ColliderSta
   return shape;
 }
 
+void updateColliderWorldAabb(const std::vector<RigidBodyState>& bodies, ColliderState& collider) {
+  if (!collider.alive) {
+    collider.has_world_aabb = false;
+    return;
+  }
+  const RigidBodyState* body = findBody(bodies, collider.body);
+  if (body == nullptr) {
+    collider.has_world_aabb = false;
+    return;
+  }
+  collider.world_aabb = shapeWorldAabb(buildWorldShape(*body, collider));
+  collider.has_world_aabb = true;
+}
+
+void refreshNonStaticColliderAabbs(const std::vector<RigidBodyState>& bodies,
+                                   std::vector<ColliderState>& colliders) {
+  for (ColliderState& collider : colliders) {
+    if (!collider.alive) {
+      continue;
+    }
+    const RigidBodyState* body = findBody(bodies, collider.body);
+    if (body == nullptr || body->motion_type == MotionType::Static) {
+      continue;
+    }
+    collider.world_aabb = shapeWorldAabb(buildWorldShape(*body, collider));
+    collider.has_world_aabb = true;
+  }
+}
+
 bool shouldSkipPair(const RigidBodyState& a, const RigidBodyState& b) {
   if (a.motion_type == MotionType::Static && b.motion_type == MotionType::Static) {
     return true;
@@ -190,58 +222,85 @@ void detectContacts(const std::vector<RigidBodyState>& bodies, const std::vector
                     std::vector<ContactConstraint>& out_contacts) {
   out_contacts.clear();
 
+  std::vector<uint32_t> non_static_indices;
+  std::vector<uint8_t> is_non_static(colliders.size(), 0u);
   for (uint32_t i = 0; i < colliders.size(); ++i) {
-    if (!colliders[i].alive) {
+    const ColliderState& collider = colliders[i];
+    if (!collider.alive || collider.query_only) {
       continue;
     }
-    for (uint32_t j = i + 1; j < colliders.size(); ++j) {
-      if (!colliders[j].alive) {
-        continue;
-      }
+    const RigidBodyState* body = findBody(bodies, collider.body);
+    if (body != nullptr && body->motion_type != MotionType::Static) {
+      non_static_indices.push_back(i);
+      is_non_static[i] = 1u;
+    }
+  }
+  if (non_static_indices.empty()) {
+    return;
+  }
 
-      const ColliderState& collider_a = colliders[i];
-      const ColliderState& collider_b = colliders[j];
-      if (collider_a.body == collider_b.body) {
-        continue;
-      }
+  auto testPair = [&](uint32_t i, uint32_t j) {
+    const ColliderState& collider_a = colliders[i];
+    const ColliderState& collider_b = colliders[j];
+    if (!collider_b.alive || collider_b.query_only) {
+      return;
+    }
+    if (collider_a.body == collider_b.body) {
+      return;
+    }
+    if ((collider_a.layer & collider_b.mask) == 0 || (collider_b.layer & collider_a.mask) == 0) {
+      return;
+    }
+    if (collider_a.has_world_aabb && collider_b.has_world_aabb &&
+        !aabbOverlaps(collider_a.world_aabb, collider_b.world_aabb)) {
+      return;
+    }
 
-      if (collider_a.query_only || collider_b.query_only) {
-        continue;
-      }
-      if ((collider_a.layer & collider_b.mask) == 0 || (collider_b.layer & collider_a.mask) == 0) {
-        continue;
-      }
+    const RigidBodyState* body_a = findBody(bodies, collider_a.body);
+    const RigidBodyState* body_b = findBody(bodies, collider_b.body);
+    if (body_a == nullptr || body_b == nullptr) {
+      return;
+    }
+    if (shouldSkipPair(*body_a, *body_b)) {
+      return;
+    }
 
-      const RigidBodyState* body_a = findBody(bodies, collider_a.body);
-      const RigidBodyState* body_b = findBody(bodies, collider_b.body);
-      if (body_a == nullptr || body_b == nullptr) {
-        continue;
-      }
-      if (shouldSkipPair(*body_a, *body_b)) {
-        continue;
-      }
+    const ColliderWorldShape shape_a = buildWorldShape(*body_a, collider_a);
+    const ColliderWorldShape shape_b = buildWorldShape(*body_b, collider_b);
+    const ContactManifold manifold = collide(shape_a, shape_b);
+    if (!manifold.valid) {
+      return;
+    }
 
-      const ColliderWorldShape shape_a = buildWorldShape(*body_a, collider_a);
-      const ColliderWorldShape shape_b = buildWorldShape(*body_b, collider_b);
-      const ContactManifold manifold = collide(shape_a, shape_b);
-      if (!manifold.valid) {
-        continue;
-      }
+    ContactConstraint contact{};
+    contact.body_a = collider_a.body.index;
+    contact.body_b = collider_b.body.index;
+    contact.normal = manifold.normal;
+    contact.penetration = manifold.penetration;
+    contact.friction = collider_a.material.friction;
+    if (collider_b.material.friction.raw() > contact.friction.raw()) {
+      contact.friction = collider_b.material.friction;
+    }
+    contact.restitution = collider_a.material.restitution;
+    if (collider_b.material.restitution.raw() > contact.restitution.raw()) {
+      contact.restitution = collider_b.material.restitution;
+    }
+    out_contacts.push_back(contact);
+  };
 
-      ContactConstraint contact{};
-      contact.body_a = collider_a.body.index;
-      contact.body_b = collider_b.body.index;
-      contact.normal = manifold.normal;
-      contact.penetration = manifold.penetration;
-      contact.friction = collider_a.material.friction;
-      if (collider_b.material.friction.raw() > contact.friction.raw()) {
-        contact.friction = collider_b.material.friction;
+  for (uint32_t i = 0; i < colliders.size(); ++i) {
+    if (!colliders[i].alive || colliders[i].query_only) {
+      continue;
+    }
+    if (is_non_static[i]) {
+      for (uint32_t j = i + 1; j < colliders.size(); ++j) {
+        testPair(i, j);
       }
-      contact.restitution = collider_a.material.restitution;
-      if (collider_b.material.restitution.raw() > contact.restitution.raw()) {
-        contact.restitution = collider_b.material.restitution;
+    } else {
+      auto it = std::upper_bound(non_static_indices.begin(), non_static_indices.end(), i);
+      for (; it != non_static_indices.end(); ++it) {
+        testPair(i, *it);
       }
-      out_contacts.push_back(contact);
     }
   }
 }
@@ -487,6 +546,11 @@ void PhysicsWorld::setPose(RigidBodyHandle body_handle, PhysicsTransform pose) {
   assert(body != nullptr);
   body->pose = pose;
   wakeBody(*body);
+  for (ColliderState& collider : m_impl->colliders) {
+    if (collider.alive && collider.body == body_handle) {
+      updateColliderWorldAabb(m_impl->bodies, collider);
+    }
+  }
 }
 
 FixedVec3 PhysicsWorld::getLinearVelocity(RigidBodyHandle body_handle) const {
@@ -545,6 +609,8 @@ ColliderHandle PhysicsWorld::attachBoxCollider(RigidBodyHandle body_handle, Fixe
   collider.shape = ColliderShape::Box;
   collider.material = material;
   collider.box_half_extents = half_extents;
+  collider.alive = true;
+  updateColliderWorldAabb(m_impl->bodies, collider);
   return insertCollider(m_impl->colliders, std::move(collider));
 }
 
@@ -557,6 +623,8 @@ ColliderHandle PhysicsWorld::attachSphereCollider(RigidBodyHandle body_handle, F
   collider.shape = ColliderShape::Sphere;
   collider.material = material;
   collider.sphere_radius = radius;
+  collider.alive = true;
+  updateColliderWorldAabb(m_impl->bodies, collider);
   return insertCollider(m_impl->colliders, std::move(collider));
 }
 
@@ -570,6 +638,8 @@ ColliderHandle PhysicsWorld::attachCapsuleCollider(RigidBodyHandle body_handle, 
   collider.material = material;
   collider.capsule_radius = radius;
   collider.capsule_half_height = half_height;
+  collider.alive = true;
+  updateColliderWorldAabb(m_impl->bodies, collider);
   return insertCollider(m_impl->colliders, std::move(collider));
 }
 
@@ -591,6 +661,8 @@ ColliderHandle PhysicsWorld::attachTriangleMeshCollider(RigidBodyHandle body_han
   collider.triangles.assign(triangles, triangles + triangle_count);
   buildTriangleBvh(collider.triangles.data(), static_cast<uint32_t>(collider.triangles.size()),
                    collider.bvh);
+  collider.alive = true;
+  updateColliderWorldAabb(m_impl->bodies, collider);
   return insertCollider(m_impl->colliders, std::move(collider));
 }
 
@@ -720,15 +792,15 @@ bool PhysicsWorld::raycast(FixedVec3 origin, FixedVec3 direction, Fixed max_dist
     if (!queryCandidate(collider, mask, collide_with_areas)) {
       continue;
     }
+    if (have_ray_bounds && collider.has_world_aabb &&
+        !aabbOverlaps(ray_bounds, collider.world_aabb)) {
+      continue;
+    }
     const RigidBodyState* body = findBody(m_impl->bodies, collider.body);
     if (body == nullptr) {
       continue;
     }
     const ColliderWorldShape shape = buildWorldShape(*body, collider);
-    if (have_ray_bounds && shape.shape == ColliderShape::TriangleMesh &&
-        !aabbOverlaps(ray_bounds, shapeWorldAabb(shape))) {
-      continue;
-    }
     Fixed t = Fixed::zero();
     FixedVec3 point{};
     FixedVec3 normal{};
@@ -782,15 +854,15 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
     if (!queryCandidate(collider, mask, collide_with_areas)) {
       continue;
     }
+    if (collider.has_world_aabb &&
+        !aabbOverlaps(query_bounds, collider.world_aabb)) {
+      continue;
+    }
     const RigidBodyState* body = findBody(m_impl->bodies, collider.body);
     if (body == nullptr) {
       continue;
     }
     const ColliderWorldShape world_shape = buildWorldShape(*body, collider);
-    if (world_shape.shape == ColliderShape::TriangleMesh &&
-        !aabbOverlaps(query_bounds, shapeWorldAabb(world_shape))) {
-      continue;
-    }
 
     Fixed t = Fixed::zero();
     FixedVec3 point{};
@@ -913,6 +985,7 @@ void PhysicsWorld::step(Fixed dt) {
     body.accumulated_impulse = FixedVec3{};
   }
 
+  refreshNonStaticColliderAabbs(m_impl->bodies, m_impl->colliders);
   detectContacts(m_impl->bodies, m_impl->colliders, m_impl->pre_kinematic_contacts);
 
   for (RigidBodyState& body : m_impl->bodies) {
@@ -932,8 +1005,10 @@ void PhysicsWorld::step(Fixed dt) {
   }
 
   carryDynamicsOnKinematic(m_impl->bodies, m_impl->pre_kinematic_contacts, dt);
+  refreshNonStaticColliderAabbs(m_impl->bodies, m_impl->colliders);
   detectContacts(m_impl->bodies, m_impl->colliders, m_impl->contacts);
   solveContacts(m_impl->bodies, m_impl->contacts, dt);
+  refreshNonStaticColliderAabbs(m_impl->bodies, m_impl->colliders);
   updateSleep(m_impl->bodies);
 }
 

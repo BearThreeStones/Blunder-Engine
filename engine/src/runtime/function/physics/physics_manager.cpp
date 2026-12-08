@@ -8,6 +8,8 @@
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
 
+#include <algorithm>
+#include <cmath>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -27,9 +29,38 @@ MotionType motionTypeFromBody(ColliderBodyKind kind) {
   }
 }
 
+void decomposeWorldPoseAndScale(const Mat4& world, Vec3& out_position,
+                                Quat& out_rotation, Vec3& out_scale,
+                                bool& out_flipped) {
+  out_position = Vec3(world[3]);
+  Vec3 axis_x(world[0]);
+  Vec3 axis_y(world[1]);
+  Vec3 axis_z(world[2]);
+  constexpr float k_eps = 1e-6f;
+  const float sx = glm::length(axis_x);
+  const float sy = glm::length(axis_y);
+  const float sz = glm::length(axis_z);
+  out_scale = Vec3(sx > k_eps ? sx : 1.0f, sy > k_eps ? sy : 1.0f,
+                   sz > k_eps ? sz : 1.0f);
+  axis_x = sx > k_eps ? (axis_x / sx) : Vec3(1.0f, 0.0f, 0.0f);
+  axis_y = sy > k_eps ? (axis_y / sy) : Vec3(0.0f, 1.0f, 0.0f);
+  axis_z = sz > k_eps ? (axis_z / sz) : Vec3(0.0f, 0.0f, 1.0f);
+  Mat3 rot(axis_x, axis_y, axis_z);
+  out_flipped = glm::determinant(rot) < 0.0f;
+  if (out_flipped) {
+    axis_z = -axis_z;
+    rot = Mat3(axis_x, axis_y, axis_z);
+  }
+  out_rotation = glm::normalize(glm::quat_cast(rot));
+}
+
 Quat rotationFromWorld(const Mat4& world) {
-  const Mat3 rot(world);
-  return glm::normalize(glm::quat_cast(rot));
+  Vec3 position{};
+  Quat rotation = glm::identity<Quat>();
+  Vec3 scale(1.0f);
+  bool flipped = false;
+  decomposeWorldPoseAndScale(world, position, rotation, scale, flipped);
+  return rotation;
 }
 
 Vec3 translationFromWorld(const Mat4& world) {
@@ -48,8 +79,11 @@ Vec3 floatVecFromPhysics(FixedVec3 value) {
 
 PhysicsTransform physicsPoseFromWorld(const Mat4& world) {
   PhysicsTransform pose{};
-  const Vec3 position = translationFromWorld(world);
-  const Quat rotation = rotationFromWorld(world);
+  Vec3 position{};
+  Quat rotation = glm::identity<Quat>();
+  Vec3 scale(1.0f);
+  bool flipped = false;
+  decomposeWorldPoseAndScale(world, position, rotation, scale, flipped);
   pose.position = physicsVecFromFloat(position);
   pose.rotation = FixedQuat(fixedFromFloat(rotation.x), fixedFromFloat(rotation.y),
                             fixedFromFloat(rotation.z), fixedFromFloat(rotation.w));
@@ -122,25 +156,56 @@ void PhysicsManager::attachCollider(WorldBinding& binding, SceneInstance& scene,
     return;
   }
 
-  const PhysicsTransform pose = physicsPoseFromWorld(scene.getWorldMatrix(entity_id));
+  const Mat4 world = scene.getWorldMatrix(entity_id);
+  Vec3 world_position{};
+  Quat world_rotation = glm::identity<Quat>();
+  Vec3 world_scale(1.0f);
+  bool world_flipped = false;
+  decomposeWorldPoseAndScale(world, world_position, world_rotation, world_scale,
+                             world_flipped);
+  PhysicsTransform pose{};
+  pose.position = physicsVecFromFloat(world_position);
+  pose.rotation = FixedQuat(fixedFromFloat(world_rotation.x),
+                            fixedFromFloat(world_rotation.y),
+                            fixedFromFloat(world_rotation.z),
+                            fixedFromFloat(world_rotation.w));
   const MotionType motion = motionTypeFromBody(collider->body_kind);
   const RigidBodyHandle body = binding.world->createRigidBody(motion, pose, Fixed::from_int(1));
   ColliderHandle handle{};
   if (collider->shape == ColliderShapeKind::Box) {
-    handle = binding.world->attachBoxCollider(body, physicsVecFromFloat(collider->box_half_extents));
+    const Vec3 scaled_extents(
+        std::max(collider->box_half_extents.x * world_scale.x, 1e-4f),
+        std::max(collider->box_half_extents.y * world_scale.y, 1e-4f),
+        std::max(collider->box_half_extents.z * world_scale.z, 1e-4f));
+    handle = binding.world->attachBoxCollider(body, physicsVecFromFloat(scaled_extents));
   } else if (collider->shape == ColliderShapeKind::Sphere) {
-    handle = binding.world->attachSphereCollider(body, fixedFromFloat(collider->sphere_radius));
+    const float max_scale =
+        std::max(world_scale.x, std::max(world_scale.y, world_scale.z));
+    const float scaled_radius = std::max(collider->sphere_radius * max_scale, 1e-4f);
+    handle = binding.world->attachSphereCollider(body, fixedFromFloat(scaled_radius));
   } else if (collider->shape == ColliderShapeKind::Capsule) {
-    handle = binding.world->attachCapsuleCollider(body, fixedFromFloat(collider->capsule_radius),
-                                                  fixedFromFloat(colliderCapsuleHalfHeight(*collider)));
+    const float radial_scale = std::max(world_scale.x, world_scale.y);
+    const float scaled_radius = std::max(collider->capsule_radius * radial_scale, 1e-4f);
+    const float scaled_height =
+        std::max(collider->capsule_height * world_scale.z, scaled_radius * 2.0f);
+    const float half_height = std::max(0.0f, scaled_height * 0.5f - scaled_radius);
+    handle = binding.world->attachCapsuleCollider(body, fixedFromFloat(scaled_radius),
+                                                  fixedFromFloat(half_height));
   } else {
+    const Vec3 tri_scale(world_scale.x, world_scale.y,
+                         world_flipped ? -world_scale.z : world_scale.z);
     eastl::vector<PhysicsTriangle> tris;
     tris.reserve(collider->triangles.size());
     for (const ColliderTriangle& src : collider->triangles) {
       PhysicsTriangle tri{};
-      tri.v0 = physicsVecFromFloat(src.v0);
-      tri.v1 = physicsVecFromFloat(src.v1);
-      tri.v2 = physicsVecFromFloat(src.v2);
+      tri.v0 = physicsVecFromFloat(src.v0 * tri_scale);
+      if (world_flipped) {
+        tri.v1 = physicsVecFromFloat(src.v2 * tri_scale);
+        tri.v2 = physicsVecFromFloat(src.v1 * tri_scale);
+      } else {
+        tri.v1 = physicsVecFromFloat(src.v1 * tri_scale);
+        tri.v2 = physicsVecFromFloat(src.v2 * tri_scale);
+      }
       tris.push_back(tri);
     }
     handle = binding.world->attachTriangleMeshCollider(body, tris.data(),
@@ -213,9 +278,11 @@ void PhysicsManager::tick(float dt, bool play_host, bool paused) {
       PhysicsFrameTimer collider_sync(&PhysicsFrameTrace::collider_sync_ms);
       scene->forEachCollider([&](EntityId entity_id,
                                  const ColliderComponent& collider) {
-        // Static poses are written at rebuild and by setTransform. Re-uploading
-        // every se-world COL mesh each Player tick is hundreds of ms in Debug.
-        if (collider.body_kind == ColliderBodyKind::Static) {
+        // Static and Area poses are written at rebuild and by setTransform.
+        // Re-uploading thousands of se-world colliders each Player tick is
+        // hundreds of ms in Debug.
+        if (collider.body_kind == ColliderBodyKind::Static ||
+            collider.body_kind == ColliderBodyKind::Area) {
           return;
         }
         syncEntityPose(*scene, entity_id);
