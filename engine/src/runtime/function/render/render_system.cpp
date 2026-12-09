@@ -692,6 +692,11 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   forward_init.mesh_shadows = m_mesh_shadows.get();
   m_forward_path->initialize(forward_init);
 
+  m_sdfgi_slice_debug = sdfgiSliceDebugSettingsFromEnv();
+  m_sdfgi_cascade_pass = eastl::make_unique<SdfgiCascadePass>();
+  m_sdfgi_cascade_pass->initialize(vkCtx(this), vkAlloc(this),
+                                   vkBackend(this)->nativeSlangCompiler());
+
   const bool host_is_player =
       g_runtime_global_context.hostMode() == EngineHostMode::Player;
   if (host_is_player || editorDeferredEnabled()) {
@@ -705,6 +710,7 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
     deferred_init.shadow_map = m_shadow_map.get();
     deferred_init.fallback_texture = m_fallback_texture;
     deferred_init.mesh_shadows = m_mesh_shadows.get();
+    deferred_init.sdfgi_cascade = m_sdfgi_cascade_pass.get();
     m_deferred_path->initialize(deferred_init);
     LOG_INFO(
         "[RenderSystem] {} uses the Deferred Render Path "
@@ -721,11 +727,6 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_volumetric_fog_pass = eastl::make_unique<VolumetricFogPass>();
   m_volumetric_fog_pass->initialize(vkCtx(this), vkAlloc(this),
                                     vkBackend(this)->nativeSlangCompiler());
-
-  m_sdfgi_slice_debug = sdfgiSliceDebugSettingsFromEnv();
-  m_sdfgi_cascade_pass = eastl::make_unique<SdfgiCascadePass>();
-  m_sdfgi_cascade_pass->initialize(vkCtx(this), vkAlloc(this),
-                                   vkBackend(this)->nativeSlangCompiler());
 
   m_gpu_driven_renderer = eastl::make_unique<GpuDrivenRenderer>();
   m_gpu_driven_renderer->initialize(
@@ -2025,14 +2026,14 @@ void RenderSystem::shutdown() {
     m_volumetric_fog_pass.reset();
   }
 
-  if (m_sdfgi_cascade_pass) {
-    m_sdfgi_cascade_pass->shutdown();
-    m_sdfgi_cascade_pass.reset();
-  }
-
   if (m_deferred_path) {
     m_deferred_path->shutdown();
     m_deferred_path.reset();
+  }
+
+  if (m_sdfgi_cascade_pass) {
+    m_sdfgi_cascade_pass->shutdown();
+    m_sdfgi_cascade_pass.reset();
   }
 
   if (m_forward_path) {
