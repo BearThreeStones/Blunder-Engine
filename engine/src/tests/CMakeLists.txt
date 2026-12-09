@@ -4275,6 +4275,36 @@ endif()
 add_test(NAME physics_golden_suite
          COMMAND physics_golden_suite)
 
+add_executable(sdfgi_cascade_test
+    "sdfgi_cascade_test.cpp"
+)
+
+target_link_libraries(sdfgi_cascade_test
+    PRIVATE engine_runtime
+    PRIVATE blunder_engine_c_static
+    PRIVATE vma
+)
+
+target_include_directories(sdfgi_cascade_test
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(sdfgi_cascade_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(sdfgi_cascade_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME sdfgi_cascade_test
+         COMMAND sdfgi_cascade_test
+         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+blunder_copy_runtime_dlls(sdfgi_cascade_test)
+
 if(EXISTS "${PHYSICS_GOLDEN_REFERENCE_DUMP}")
     add_test(NAME physics_golden_suite_cross_platform
              COMMAND physics_golden_suite --compare "${PHYSICS_GOLDEN_REFERENCE_DUMP}")
