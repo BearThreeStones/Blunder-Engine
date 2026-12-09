@@ -3,6 +3,11 @@
 
 static const uint kSdfgiCascadeCount = 4u;
 static const uint kSdfgiCascadeResolution = 64u;
+static const uint kSdfgiProbeVoxelsPerProbe = 4u;
+static const uint kSdfgiProbeResolution = kSdfgiCascadeResolution / kSdfgiProbeVoxelsPerProbe;
+static const float kSdfgiProbeBounceAttenuation = 0.5;
+static const float kSdfgiProbeHistoryBlend = 0.9;
+static const float kSdfgiProbeCurrentBlend = 0.1;
 static const uint kSdfgiTriIndexBits = 19u;
 static const uint kSdfgiTriIndexMask = 0x7FFFFu;
 static const uint kSdfgiEmptyVoxel = 0xFFFFFFFFu;
@@ -34,6 +39,20 @@ struct SdfgiInjectUniforms
     float4 marchParams;     // x = max sun march steps, y = start bias (cells), z = hit epsilon (cells), w = min step (cells)
 };
 
+// Step 3 probe update inputs (mirrors SdfgiProbeUniformData in
+// sdfgi_cascade_pass.h). Written with vkCmdUpdateBuffer each probe update.
+struct SdfgiProbeUniforms
+{
+    float4 cascadeOriginCell[kSdfgiCascadeCount]; // xyz = world min origin, w = cellSize
+    float4 historyValid;    // x,y,z,w = 1 when cascade 0..3 probe history is valid
+    float4 sunDirEnabled;   // xyz = unit direction TOWARD the sun, w = sun enabled
+    float4 skyTopEnergy;    // rgb = sky_top, w = sky_energy
+    float4 skyHorizonCurve; // rgb = sky_horizon, w = sky_curve
+    float4 skySun;          // x = sun_angle_max, y = sun_curve, z = background_energy, w = sky enabled
+    float4 traceParams;     // x = max march steps, y = hit epsilon (cells), z = min step (cells), w = bounce attenuation
+    float4 blendParams;     // x = history blend (0.9), y = current blend (0.1), z = start bias (cells), w = unused
+};
+
 struct SdfgiSliceDebugUniforms
 {
     float4 cascadeOriginCell; // xyz = selected cascade world origin, w = cellSize
@@ -50,6 +69,12 @@ uint sdfgiVoxelIndex(uint3 coord, uint res)
 float3 sdfgiVoxelWorldCenter(uint3 coord, float3 origin, float cellSize)
 {
     return origin + (float3(coord) + 0.5) * cellSize;
+}
+
+float3 sdfgiProbeWorldCenter(uint3 coord, float3 origin, float cellSize)
+{
+    float probeCell = cellSize * float(kSdfgiProbeVoxelsPerProbe);
+    return origin + (float3(coord) + 0.5) * probeCell;
 }
 
 // Exact closest point on triangle (a, b, c) to query point p

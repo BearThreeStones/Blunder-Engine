@@ -198,6 +198,23 @@ void testCascadeGeometry() {
   expect_near("world<->uvw y", rt.y, vc.y);
   expect_near("world<->uvw z", rt.z, vc.z);
 
+  // Step 3 probe grid constants & world alignment (16^3 probes, 1 per 4x4x4 block).
+  expect_true("probe resolution is 16", k_sdfgi_probe_resolution == 16u);
+  expect_true("probe count is 16^3 (4096)", k_sdfgi_probe_count == 4096u);
+  expect_true("4 voxels per probe", k_sdfgi_probe_voxels_per_probe == 4u);
+  for (uint32_t i = 0; i < k_sdfgi_cascade_count; ++i) {
+    const SdfgiCascadeLevel& lvl = set.levels[i];
+    expect_near("probe cell is 4x voxel cell", sdfgiProbeCellSize(lvl),
+                lvl.cell_size * 4.0f, 1e-5f);
+    const glm::vec3 pc = sdfgiProbeWorldCenter(lvl, 3, 5, 7);
+    const glm::vec3 v_min = sdfgiVoxelWorldCenter(lvl, 12, 20, 28);
+    const glm::vec3 v_max = sdfgiVoxelWorldCenter(lvl, 15, 23, 31);
+    const glm::vec3 block_center = 0.5f * (v_min + v_max);
+    expect_near("probe center matches 4x4x4 block center x", pc.x, block_center.x, 1e-4f);
+    expect_near("probe center matches 4x4x4 block center y", pc.y, block_center.y, 1e-4f);
+    expect_near("probe center matches 4x4x4 block center z", pc.z, block_center.z, 1e-4f);
+  }
+
   // Slice UV -> UVW mapping for all 3 axes.
   const glm::vec3 uvw_z = sdfgiSliceUvToUvw(SdfgiSliceAxis::z, 0.5f, glm::vec2(0.25f, 0.75f));
   expect_near("z slice uvw.z", uvw_z.z, 0.5f);
@@ -440,6 +457,13 @@ void testShaderLayouts(Blunder::SlangCompiler& compiler) {
     expect_true("inject shader SPIR-V non-empty", !res.compute.spirv_code.empty());
     fillSdfgiCascadeInjectExpectedBindings(expected, sets, &count, kinds);
     expect_true("inject shader layout matches",
+                shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
+  }
+  {
+    auto res = compiler.compileComputeProgram("engine/shaders/sdfgi_cascade_probes.slang");
+    expect_true("probes shader SPIR-V non-empty", !res.compute.spirv_code.empty());
+    fillSdfgiCascadeProbesExpectedBindings(expected, sets, &count, kinds);
+    expect_true("probes shader layout matches",
                 shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
   }
   {
@@ -989,6 +1013,334 @@ void testGpuCascadeAndSliceDebug(Blunder::SlangCompiler& compiler) {
   ctx.shutdown();
 }
 
+void buildProbeTestScene(Blunder::SceneInstance& scene, glm::vec3 floor_albedo,
+                         bool include_dynamic_character) {
+  using namespace Blunder;
+  const glm::quat id_rot(1.0f, 0.0f, 0.0f, 0.0f);
+  const glm::vec3 one(1.0f);
+
+  // 1. Static opaque sunlit floor: x in [1.0, 6.0], y in [-5.0, 5.0],
+  //    z in [-2.0, 0.0] (top surface at z = 0, n = +Z).
+  {
+    auto mat = makeMaterial("assets/Materials/probe_floor.mat",
+                            glm::vec4(floor_albedo, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/probe_floor.mesh.yaml",
+                            glm::vec3(2.5f, 5.0f, 1.0f), mat);
+    EntityId e = scene.createEntity("ProbeStaticFloor",
+                                    glm::vec3(3.5f, 0.0f, -1.0f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 2. Static opaque vertical occluder wall separating x < -0.5 from the lit
+  //    floor at x in [1.0, 6.0]: x in [-0.5, 0.5], y in [-5.0, 5.0],
+  //    z in [-2.0, 4.0]. Vertical faces have n = (+-1, 0, 0), so under a +Z sun
+  //    the wall's -X face facing the occluded probe is unlit.
+  {
+    auto mat = makeMaterial("assets/Materials/probe_wall.mat",
+                            glm::vec4(0.5f, 0.5f, 0.5f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/probe_wall.mesh.yaml",
+                            glm::vec3(0.5f, 5.0f, 3.0f), mat);
+    EntityId e = scene.createEntity("ProbeOccluderWall",
+                                    glm::vec3(0.0f, 0.0f, 1.0f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 3. Optional dynamic character placed right between the lit floor (z=0) and
+  //    probe (11, 8, 8) at (+3.5, +0.5, +0.5), plus hovering above it. MUST be
+  //    excluded from SDFGI and MUST NOT alter probe irradiance or occlusion.
+  if (include_dynamic_character) {
+    auto mat = makeMaterial("assets/Materials/probe_dynamic_char.mat",
+                            glm::vec4(0.1f, 0.1f, 0.9f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/probe_dynamic_char.mesh.yaml",
+                            glm::vec3(1.25f, 1.25f, 0.15f), mat);
+    EntityId low = scene.createEntity("DynamicCharBetweenProbeAndFloor",
+                                      glm::vec3(3.5f, 0.5f, 0.25f), id_rot, one);
+    scene.setCharacterController(low, CharacterControllerComponent{});
+    MeshRendererComponent mr_low{};
+    mr_low.mesh = mesh;
+    mr_low.material = mat;
+    scene.setMeshRenderer(low, mr_low);
+
+    EntityId high = scene.createEntity("DynamicCharAboveProbe",
+                                       glm::vec3(3.5f, 0.5f, 2.0f), id_rot, one);
+    scene.setCharacterController(high, CharacterControllerComponent{});
+    MeshRendererComponent mr_high{};
+    mr_high.mesh = mesh;
+    mr_high.material = mat;
+    scene.setMeshRenderer(high, mr_high);
+  }
+
+  scene.ensureWorldMatrices();
+}
+
+void testGpuProbesBounceAndTemporal(Blunder::SlangCompiler& compiler) {
+  using namespace Blunder;
+
+  VulkanContext ctx;
+  VulkanContextCreateInfo ctx_info{};
+  ctx_info.window_system = nullptr;
+  ctx_info.enable_validation = false;
+  ctx_info.slang_build_tag = compiler.buildTag();
+  ctx.initialize(ctx_info);
+
+  VulkanSync sync;
+  sync.initialize(&ctx, VulkanSync::k_max_frames_in_flight);
+  ctx.bindSync(&sync);
+
+  VulkanAllocator allocator;
+  allocator.initialize(&ctx);
+
+  SdfgiCascadePass pass;
+  pass.initialize(&ctx, &allocator, &compiler);
+
+  expect_true("pass probeResolution == 16", pass.probeResolution() == 16u);
+
+  const glm::vec3 floor_albedo(0.8f, 0.4f, 0.2f);
+  SceneInstance static_scene;
+  buildProbeTestScene(static_scene, floor_albedo, false);
+  pass.syncSceneGeometry(&static_scene);
+  const uint32_t static_tri_count = pass.uploadedTriangleCount();
+  expect_true("probe test scene has static triangles", static_tri_count > 0u);
+
+  constexpr float kPi = 3.14159265f;
+  SdfgiLightInjectInputs sun_only{};
+  sun_only.sun_enabled = true;
+  sun_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+  sun_only.sun_color = glm::vec3(kPi, kPi, kPi);
+  sun_only.sky_enabled = false;
+
+  const glm::vec3 cam_pos(0.0f, 0.0f, 0.0f);
+  auto pidx = [](uint32_t x, uint32_t y, uint32_t z) -> size_t {
+    return static_cast<size_t>(x) +
+           static_cast<size_t>(y) * k_sdfgi_probe_resolution +
+           static_cast<size_t>(z) * k_sdfgi_probe_resolution *
+               k_sdfgi_probe_resolution;
+  };
+
+  auto check_all_finite = [&](const eastl::vector<glm::vec4>& probes,
+                              const char* label) {
+    bool all_ok = true;
+    for (const glm::vec4& p : probes) {
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+          !std::isfinite(p.w)) {
+        all_ok = false;
+        break;
+      }
+    }
+    expect_true(label, all_ok);
+  };
+
+  // --- Frame 0: direct radiance only (no bounce yet) ---
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
+    pass.recordLightInjection(cmd, sun_only, true);
+    pass.recordProbeUpdate(cmd, sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    expect_true("probe cascade ready", pass.probeReady(c));
+    expect_true("probe image valid", pass.probeImage(c) != VK_NULL_HANDLE);
+    expect_true("probe view valid", pass.probeImageView(c) != VK_NULL_HANDLE);
+    eastl::vector<glm::vec4> check_c;
+    expect_true("readback probe cascade succeeded",
+                pass.readbackProbeVolume(c, check_c));
+    expect_true("probe cascade has 16^3 (4096) probes",
+                check_c.size() == k_sdfgi_probe_count);
+    check_all_finite(check_c, "frame 0 probes finite");
+  }
+
+  eastl::vector<glm::vec4> probes_f0;
+  expect_true("readback cascade 0 frame 0 probes",
+              pass.readbackProbeVolume(0, probes_f0));
+
+  // Cascade 0: origin=(-8,-8,-8), cell=0.25m, probeSpacing=1.0m.
+  // Probe (11, 8, 8) -> world (+3.5, +0.5, +0.5), 0.5m above the lit floor.
+  const glm::vec4 lit_f0 = probes_f0[pidx(11, 8, 8)];
+  // Probe (6, 8, 8) -> world (-1.5, +0.5, +0.5), behind the static vertical wall.
+  const glm::vec4 occ_f0 = probes_f0[pidx(6, 8, 8)];
+
+  expect_true("frame 0 nearby probe has non-zero irradiance from sunlit floor",
+              lit_f0.r > 0.4f && lit_f0.g > 0.2f && lit_f0.b > 0.1f);
+  expect_near("frame 0 history weight == current blend (0.1)", lit_f0.a,
+              k_sdfgi_probe_current_blend, 0.01f);
+  expect_true("occluded probe behind static wall is darker than unoccluded probe",
+              occ_f0.r < lit_f0.r * 0.2f &&
+                  (occ_f0.r + occ_f0.g + occ_f0.b) <
+                      (lit_f0.r + lit_f0.g + lit_f0.b) * 0.2f);
+
+  // --- Frame 1: camera fixed -> temporal accumulation + bounce feedback ---
+  eastl::vector<glm::vec4> c3_f0;
+  expect_true("readback cascade 3 frame 0 probes",
+              pass.readbackProbeVolume(3, c3_f0));
+
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
+    pass.recordLightInjection(cmd, sun_only);
+    pass.recordProbeUpdate(cmd, sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> probes_f1;
+  expect_true("readback cascade 0 frame 1 probes",
+              pass.readbackProbeVolume(0, probes_f1));
+  check_all_finite(probes_f1, "frame 1 cascade 0 probes finite");
+
+  const glm::vec4 lit_f1 = probes_f1[pidx(11, 8, 8)];
+  expect_true("frame 1 history weight > frame 0 history weight",
+              lit_f1.a > lit_f0.a + 0.05f);
+  expect_near("frame 1 history weight == 0.19", lit_f1.a,
+              k_sdfgi_probe_current_blend * k_sdfgi_probe_history_blend +
+                  k_sdfgi_probe_current_blend,
+              0.01f);
+  expect_true("frame 1 bounced irradiance > frame 0 direct-only irradiance",
+              lit_f1.r > lit_f0.r + 1e-3f);
+
+  eastl::vector<glm::vec4> c3_f1;
+  expect_true("readback cascade 3 frame 1 probes",
+              pass.readbackProbeVolume(3, c3_f1));
+  expect_true("cascade 3 frame 1 history weight > frame 0",
+              c3_f1[pidx(8, 8, 8)].a > c3_f0[pidx(8, 8, 8)].a + 0.05f);
+
+  // Run 4 additional stationary frames to verify bounded finite convergence.
+  for (int step = 0; step < 4; ++step) {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordProbeUpdate(cmd, sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+  eastl::vector<glm::vec4> probes_f5;
+  expect_true("readback cascade 0 frame 5 probes",
+              pass.readbackProbeVolume(0, probes_f5));
+  check_all_finite(probes_f5, "frame 5 cascade 0 probes finite");
+  const glm::vec4 lit_f5 = probes_f5[pidx(11, 8, 8)];
+  expect_true("frame 5 irradiance stays bounded and positive",
+              lit_f5.r > lit_f1.r && lit_f5.r < 10.0f);
+  expect_true("frame 5 history weight grows monotonically <= 1.0",
+              lit_f5.a > lit_f1.a + 0.1f && lit_f5.a <= 1.0f + 1e-3f);
+
+  eastl::vector<glm::vec4> c3_f5;
+  expect_true("readback cascade 3 frame 5 probes",
+              pass.readbackProbeVolume(3, c3_f5));
+
+  // --- Recenter check: move camera by (+0.5, 0, 0) ---
+  // Cascade 0 (cell=0.25m) origin moves +0.5m -> MUST reset history weight!
+  // Cascade 3 (cell=2.0m) snapped center remains (0,0,0) -> keeps accumulating!
+  const glm::vec3 moved_cam(0.5f, 0.0f, 0.0f);
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, moved_cam, 0.25f);
+    pass.recordLightInjection(cmd, sun_only);
+    pass.recordProbeUpdate(cmd, sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> probes_recenter;
+  expect_true("readback cascade 0 after recenter",
+              pass.readbackProbeVolume(0, probes_recenter));
+  check_all_finite(probes_recenter, "recentered cascade 0 probes finite");
+  const glm::vec4 lit_recenter = probes_recenter[pidx(11, 8, 8)];
+  expect_near("recentering cascade 0 resets history weight to 0.1",
+              lit_recenter.a, k_sdfgi_probe_current_blend, 0.01f);
+  expect_true("recentered history weight strictly less than pre-recenter weight",
+              lit_recenter.a < lit_f5.a - 0.2f);
+
+  eastl::vector<glm::vec4> c3_after;
+  expect_true("readback cascade 3 after small camera move",
+              pass.readbackProbeVolume(3, c3_after));
+  expect_true("unmoved cascade 3 keeps accumulating history weight",
+              c3_after[pidx(8, 8, 8)].a > c3_f5[pidx(8, 8, 8)].a + 0.01f);
+
+  // --- Dynamic-character exclusion check ---
+  // Rebuild with identical static geometry PLUS dynamic character boxes directly
+  // between probe (11, 8, 8) and the sunlit floor. Triangles and probe
+  // irradiance MUST be completely unchanged!
+  SceneInstance dyn_scene;
+  buildProbeTestScene(dyn_scene, floor_albedo, true);
+  pass.syncSceneGeometry(&dyn_scene);
+  expect_true("dynamic character excluded: triangle count unchanged",
+              pass.uploadedTriangleCount() == static_tri_count);
+
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
+    pass.recordLightInjection(cmd, sun_only, true);
+    pass.recordProbeUpdate(cmd, sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> probes_with_dyn;
+  expect_true("readback cascade 0 with dynamic character",
+              pass.readbackProbeVolume(0, probes_with_dyn));
+  const glm::vec4 lit_dyn = probes_with_dyn[pidx(11, 8, 8)];
+  expect_near("dynamic character does not change probe irradiance.r",
+              lit_dyn.r, lit_f0.r, 1e-3f);
+  expect_near("dynamic character does not change probe irradiance.g",
+              lit_dyn.g, lit_f0.g, 1e-3f);
+  expect_near("dynamic character does not change probe irradiance.b",
+              lit_dyn.b, lit_f0.b, 1e-3f);
+
+  // --- Procedural sky miss check (sky-only, sun disabled) ---
+  SdfgiLightInjectInputs sky_only{};
+  sky_only.sun_enabled = false;
+  sky_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+  sky_only.sky_enabled = true;
+  const EnvironmentComponent env = dogWalkWorldEnvironment();
+  sky_only.sky_top = env.sky_top;
+  sky_only.sky_horizon = env.sky_horizon;
+  sky_only.sky_curve = env.sky_curve;
+  sky_only.sky_energy = env.sky_energy;
+  sky_only.sun_angle_max = env.sun_angle_max;
+  sky_only.sun_curve = env.sun_curve;
+  sky_only.background_energy = env.background_energy;
+
+  pass.invalidateScene();
+  pass.syncSceneGeometry(&static_scene);
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
+    pass.recordLightInjection(cmd, sky_only, true);
+    pass.recordProbeUpdate(cmd, sky_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> probes_sky;
+  expect_true("readback cascade 0 sky-only probes",
+              pass.readbackProbeVolume(0, probes_sky));
+  check_all_finite(probes_sky, "sky-only probes finite");
+  const glm::vec4 open_sky = probes_sky[pidx(11, 8, 12)];  // high open air z=+4.5
+  expect_true("open-air probe rays that miss SDF sample procedural sky",
+              open_sky.r > 0.5f && open_sky.g > 0.5f && open_sky.b > 0.5f);
+
+  std::fprintf(
+      stdout,
+      "GPU SDFGI Step 3 probes verified: lit_f0=(%.3f,%.3f,%.3f | w=%.3f) "
+      "occ_f0=(%.3f,%.3f,%.3f) lit_f1=(%.3f | w=%.3f) lit_f5=(%.3f | w=%.3f) "
+      "recenter_w=%.3f c3_w=%.3f dyn_lit=%.3f sky_open=(%.3f,%.3f,%.3f)\n",
+      static_cast<double>(lit_f0.r), static_cast<double>(lit_f0.g),
+      static_cast<double>(lit_f0.b), static_cast<double>(lit_f0.a),
+      static_cast<double>(occ_f0.r), static_cast<double>(occ_f0.g),
+      static_cast<double>(occ_f0.b), static_cast<double>(lit_f1.r),
+      static_cast<double>(lit_f1.a), static_cast<double>(lit_f5.r),
+      static_cast<double>(lit_f5.a), static_cast<double>(lit_recenter.a),
+      static_cast<double>(c3_after[pidx(8, 8, 8)].a),
+      static_cast<double>(lit_dyn.r), static_cast<double>(open_sky.r),
+      static_cast<double>(open_sky.g), static_cast<double>(open_sky.b));
+
+  pass.shutdown();
+  allocator.shutdown();
+  ctx.bindSync(nullptr);
+  sync.shutdown();
+  ctx.shutdown();
+}
+
 }  // namespace
 
 int main() {
@@ -1004,6 +1356,7 @@ int main() {
   testShaderLayouts(compiler);
   testGpuCascadeAndSliceDebug(compiler);
   testGpuLightInjectionAndOcclusion(compiler);
+  testGpuProbesBounceAndTemporal(compiler);
   compiler.shutdown();
   g_runtime_global_context.m_logger_system.reset();
 

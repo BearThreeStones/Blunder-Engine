@@ -2511,6 +2511,7 @@ void RenderSystem::recordViewportGraph(
         frame_state.world_look_enabled, &frame_state.shading.light_direction,
         &frame_state.shading.light_color);
     m_sdfgi_cascade_pass->recordLightInjection(command_buffer, inject_inputs);
+    m_sdfgi_cascade_pass->recordProbeUpdate(command_buffer, inject_inputs);
   }
   if (m_sdfgi_cascade_pass && m_sdfgi_slice_debug.enabled) {
     const FrameGraphPassHandle sdfgi_slice =
