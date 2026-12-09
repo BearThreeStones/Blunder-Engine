@@ -1793,6 +1793,550 @@ void testProbeTrilinearSamplingCpu() {
               0.9f, 1e-4f);
 }
 
+void testCascadeScrollPlanCpu() {
+  using namespace Blunder;
+
+  // Mathematical floor division by 4 (including negative deltas).
+  expect_true("floorDiv4(0) == 0", sdfgiFloorDiv4(0) == 0);
+  expect_true("floorDiv4(3) == 0", sdfgiFloorDiv4(3) == 0);
+  expect_true("floorDiv4(4) == 1", sdfgiFloorDiv4(4) == 1);
+  expect_true("floorDiv4(5) == 1", sdfgiFloorDiv4(5) == 1);
+  expect_true("floorDiv4(-1) == -1", sdfgiFloorDiv4(-1) == -1);
+  expect_true("floorDiv4(-3) == -1", sdfgiFloorDiv4(-3) == -1);
+  expect_true("floorDiv4(-4) == -1", sdfgiFloorDiv4(-4) == -1);
+  expect_true("floorDiv4(-5) == -2", sdfgiFloorDiv4(-5) == -2);
+
+  const SdfgiCascadeLevel base =
+      computeSdfgiCascadeLevel(glm::vec3(0.0f), 0.25f, 0u);
+
+  // Uninitialized or dirty -> full rebuild.
+  {
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, base, false, false);
+    expect_true("uninitialized requires full rebuild",
+                p.full_rebuild && !p.can_scroll);
+  }
+  {
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, base, true, true);
+    expect_true("dirty requires full rebuild", p.full_rebuild && !p.can_scroll);
+  }
+
+  // Zero movement -> no rebuild and no scroll.
+  {
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, base, true, false);
+    expect_true("stationary does neither rebuild nor scroll",
+                !p.full_rebuild && !p.can_scroll);
+  }
+
+  // +4 cells X -> scrolls both voxels (+4) and probes (+1).
+  {
+    const SdfgiCascadeLevel moved =
+        computeSdfgiCascadeLevel(glm::vec3(1.0f, 0.0f, 0.0f), 0.25f, 0u);
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, moved, true, false);
+    expect_true("+4 cells X scrolls", p.can_scroll && !p.full_rebuild);
+    expect_true("+4 cells X voxel_delta == (4,0,0)",
+                p.voxel_delta == glm::ivec3(4, 0, 0));
+    expect_true("+4 cells X voxel src/dst/extent",
+                p.voxel_src_offset == glm::ivec3(4, 0, 0) &&
+                    p.voxel_dst_offset == glm::ivec3(0, 0, 0) &&
+                    p.voxel_copy_extent == glm::ivec3(60, 64, 64));
+    expect_true("+4 cells X probes scroll by +1",
+                p.probes_can_scroll && p.probe_delta == glm::ivec3(1, 0, 0) &&
+                    p.probe_src_offset == glm::ivec3(1, 0, 0) &&
+                    p.probe_dst_offset == glm::ivec3(0, 0, 0) &&
+                    p.probe_copy_extent == glm::ivec3(15, 16, 16));
+  }
+
+  // Non-multiple-of-4 delta (-2, +3, 0) -> voxels scroll, probes invalidate.
+  {
+    const SdfgiCascadeLevel moved =
+        computeSdfgiCascadeLevel(glm::vec3(-0.5f, 0.75f, 0.0f), 0.25f, 0u);
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, moved, true, false);
+    expect_true("(-2,+3,0) cells scrolls voxels", p.can_scroll && !p.full_rebuild);
+    expect_true("(-2,+3,0) voxel_delta exact",
+                p.voxel_delta == glm::ivec3(-2, 3, 0));
+    expect_true("(-2,+3,0) voxel dst/extent exact",
+                p.voxel_src_offset == glm::ivec3(0, 3, 0) &&
+                    p.voxel_dst_offset == glm::ivec3(2, 0, 0) &&
+                    p.voxel_copy_extent == glm::ivec3(62, 61, 64));
+    expect_true("(-2,+3,0) probes invalidate (not mult of 4)",
+                !p.probes_can_scroll && p.probe_delta == glm::ivec3(-1, 0, 0));
+  }
+
+  // Multi-axis multiple-of-4 delta (-4, +8, -12) -> probes scroll by (-1, +2, -3).
+  {
+    const SdfgiCascadeLevel moved =
+        computeSdfgiCascadeLevel(glm::vec3(-1.0f, 2.0f, -3.0f), 0.25f, 0u);
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, moved, true, false);
+    expect_true("(-4,+8,-12) scrolls voxels and probes",
+                p.can_scroll && p.probes_can_scroll &&
+                    p.probe_delta == glm::ivec3(-1, 2, -3) &&
+                    p.probe_src_offset == glm::ivec3(0, 2, 0) &&
+                    p.probe_dst_offset == glm::ivec3(1, 0, 3) &&
+                    p.probe_copy_extent == glm::ivec3(15, 14, 13));
+  }
+
+  // Jump >= cascade extent (16m = 64 cells) -> full rebuild & reset.
+  {
+    const SdfgiCascadeLevel jumped =
+        computeSdfgiCascadeLevel(glm::vec3(16.0f, 0.0f, 0.0f), 0.25f, 0u);
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, jumped, true, false);
+    expect_true("jump == extent triggers full rebuild",
+                p.full_rebuild && !p.can_scroll && !p.probes_can_scroll);
+  }
+  {
+    const SdfgiCascadeLevel jumped =
+        computeSdfgiCascadeLevel(glm::vec3(0.0f, -25.0f, 0.0f), 0.25f, 0u);
+    const SdfgiCascadeScrollPlan p =
+        computeSdfgiCascadeScrollPlan(base, jumped, true, false);
+    expect_true("jump > extent triggers full rebuild",
+                p.full_rebuild && !p.can_scroll && !p.probes_can_scroll);
+  }
+}
+
+void buildScrollTestScene(Blunder::SceneInstance& scene,
+                          bool include_dynamic_character) {
+  using namespace Blunder;
+  const glm::quat id_rot(1.0f, 0.0f, 0.0f, 0.0f);
+  const glm::vec3 one(1.0f);
+
+  // 1. Static sunlit floor (warm red-orange): x in [1,6], y in [-5,5], z in [-2,0].
+  {
+    auto mat = makeMaterial("assets/Materials/scroll_floor.mat",
+                            glm::vec4(0.8f, 0.4f, 0.2f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/scroll_floor.mesh.yaml",
+                            glm::vec3(2.5f, 5.0f, 1.0f), mat);
+    EntityId e = scene.createEntity("ScrollFloor", glm::vec3(3.5f, 0.0f, -1.0f),
+                                    id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 2. Static vertical occluder wall: x in [-0.5,0.5], y in [-5,5], z in [-2,4].
+  {
+    auto mat = makeMaterial("assets/Materials/scroll_wall.mat",
+                            glm::vec4(0.5f, 0.5f, 0.5f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/scroll_wall.mesh.yaml",
+                            glm::vec3(0.5f, 5.0f, 3.0f), mat);
+    EntityId e = scene.createEntity("ScrollWall", glm::vec3(0.0f, 0.0f, 1.0f),
+                                    id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 3. Static green box OUTSIDE initial cascade 0 ([-8,8]) at x in [8,9],
+  //    y in [-1,1], z in [-1,1]. Enters the newly exposed +X slab when camera
+  //    scrolls by +1.0m (+4 cells)!
+  {
+    auto mat = makeMaterial("assets/Materials/scroll_green_slab.mat",
+                            glm::vec4(0.15f, 0.85f, 0.25f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/scroll_green_slab.mesh.yaml",
+                            glm::vec3(0.5f, 1.0f, 1.0f), mat);
+    EntityId e = scene.createEntity("ScrollGreenNewSlabBox",
+                                    glm::vec3(8.5f, 0.0f, 0.0f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 4. Static blue box inside the -X slab that scrolls AWAY when camera moves
+  //    +X: x in [-8,-7], y in [-1,1], z in [-1,1].
+  {
+    auto mat = makeMaterial("assets/Materials/scroll_blue_old.mat",
+                            glm::vec4(0.1f, 0.2f, 0.9f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/scroll_blue_old.mesh.yaml",
+                            glm::vec3(0.5f, 1.0f, 1.0f), mat);
+    EntityId e = scene.createEntity("ScrollBlueOldSlabBox",
+                                    glm::vec3(-7.5f, 0.0f, 0.0f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 5. Static yellow box at the far jump destination x in [29,31], y in [-1,1],
+  //    z in [-1,1] (for verifying full rebuild after jump >= cascade extent).
+  {
+    auto mat = makeMaterial("assets/Materials/scroll_yellow_jump.mat",
+                            glm::vec4(0.9f, 0.85f, 0.1f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/scroll_yellow_jump.mesh.yaml",
+                            glm::vec3(1.0f, 1.0f, 1.0f), mat);
+    EntityId e = scene.createEntity("ScrollYellowJumpBox",
+                                    glm::vec3(30.0f, 0.0f, 0.0f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 6. Optional dynamic characters placed inside both the newly exposed slab
+  //    and above the sunlit floor -> MUST stay excluded from the SDF!
+  if (include_dynamic_character) {
+    auto mat = makeMaterial("assets/Materials/scroll_dyn_char.mat",
+                            glm::vec4(0.95f, 0.1f, 0.95f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/scroll_dyn_char.mesh.yaml",
+                            glm::vec3(0.5f, 0.5f, 0.5f), mat);
+    EntityId slab_dyn = scene.createEntity(
+        "ScrollDynamicInNewSlab", glm::vec3(8.5f, 3.0f, 0.5f), id_rot, one);
+    scene.setCharacterController(slab_dyn, CharacterControllerComponent{});
+    MeshRendererComponent mr1{};
+    mr1.mesh = mesh;
+    mr1.material = mat;
+    scene.setMeshRenderer(slab_dyn, mr1);
+
+    EntityId floor_dyn = scene.createEntity(
+        "ScrollDynamicOverFloor", glm::vec3(3.5f, 0.5f, 2.0f), id_rot, one);
+    scene.setCharacterController(floor_dyn, CharacterControllerComponent{});
+    MeshRendererComponent mr2{};
+    mr2.mesh = mesh;
+    mr2.material = mat;
+    scene.setMeshRenderer(floor_dyn, mr2);
+  }
+
+  scene.ensureWorldMatrices();
+}
+
+void testGpuCascadeScrolling(Blunder::SlangCompiler& compiler) {
+  using namespace Blunder;
+
+  VulkanContext ctx;
+  VulkanContextCreateInfo ctx_info{};
+  ctx_info.window_system = nullptr;
+  ctx_info.enable_validation = false;
+  ctx_info.slang_build_tag = compiler.buildTag();
+  ctx.initialize(ctx_info);
+
+  VulkanSync sync;
+  sync.initialize(&ctx, VulkanSync::k_max_frames_in_flight);
+  ctx.bindSync(&sync);
+
+  VulkanAllocator allocator;
+  allocator.initialize(&ctx);
+
+  SdfgiCascadePass pass;
+  pass.initialize(&ctx, &allocator, &compiler);
+
+  // Verify dynamic character exclusion in the scroll test scene.
+  SceneInstance static_scene;
+  buildScrollTestScene(static_scene, false);
+  pass.syncSceneGeometry(&static_scene);
+  const uint32_t static_tris = pass.uploadedTriangleCount();
+  expect_true("scroll scene has static triangles", static_tris > 0u);
+
+  SceneInstance dyn_scene;
+  buildScrollTestScene(dyn_scene, true);
+  pass.syncSceneGeometry(&dyn_scene);
+  expect_true("scroll scene excludes dynamic characters (tri count unchanged)",
+              pass.uploadedTriangleCount() == static_tris);
+
+  constexpr float kPi = 3.14159265f;
+  SdfgiLightInjectInputs sun_only{};
+  sun_only.sun_enabled = true;
+  sun_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+  sun_only.sun_color = glm::vec3(kPi, kPi, kPi);
+  sun_only.sky_enabled = false;
+
+  auto vidx = [](uint32_t x, uint32_t y, uint32_t z) -> size_t {
+    return static_cast<size_t>(x) +
+           static_cast<size_t>(y) * k_sdfgi_cascade_resolution +
+           static_cast<size_t>(z) * k_sdfgi_cascade_resolution *
+               k_sdfgi_cascade_resolution;
+  };
+  auto pidx = [](uint32_t x, uint32_t y, uint32_t z) -> size_t {
+    return static_cast<size_t>(x) +
+           static_cast<size_t>(y) * k_sdfgi_probe_resolution +
+           static_cast<size_t>(z) * k_sdfgi_probe_resolution *
+               k_sdfgi_probe_resolution;
+  };
+  auto world_to_voxel = [&](const SdfgiCascadeLevel& lvl,
+                            const glm::vec3& wp) -> glm::ivec3 {
+    return glm::ivec3(glm::floor((wp - lvl.origin) / lvl.cell_size));
+  };
+  auto world_to_probe = [&](const SdfgiCascadeLevel& lvl,
+                            const glm::vec3& wp) -> glm::ivec3 {
+    return glm::ivec3(
+        glm::floor((wp - lvl.origin) / sdfgiProbeCellSize(lvl)));
+  };
+
+  auto step_frame = [&](const glm::vec3& cam) {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam, 0.25f);
+    pass.recordLightInjection(cmd, sun_only);
+    pass.recordProbeUpdate(cmd, sun_only);
+    ctx.endImmediateCommands(cmd);
+  };
+
+  // --- Phase 1: Warm up 6 frames at cam = (0,0,0) so probe history builds up ---
+  const glm::vec3 cam0(0.0f, 0.0f, 0.0f);
+  for (int f = 0; f < 6; ++f) {
+    step_frame(cam0);
+  }
+  const uint64_t rebuilds_initial = pass.cascadeFullRebuildCount(0);
+  const uint64_t scrolls_initial = pass.cascadeScrollCount(0);
+  const uint64_t rad_full_initial = pass.radianceFullInjectCount(0);
+  const uint64_t rad_scroll_initial = pass.radianceScrollInjectCount(0);
+  const uint64_t probe_resets_initial = pass.probeFullResetCount(0);
+  const uint64_t probe_scrolls_initial = pass.probeScrollCount(0);
+
+  const SdfgiCascadeLevel lvl0_before = pass.cascadeSet().levels[0];
+  eastl::vector<glm::vec4> sdf_before, rad_before, probe_before;
+  expect_true("scroll readback sdf before",
+              pass.readbackCascadeVolume(0, sdf_before));
+  expect_true("scroll readback rad before",
+              pass.readbackRadianceVolume(0, rad_before));
+  expect_true("scroll readback probe before",
+              pass.readbackProbeVolume(0, probe_before));
+
+  // World points inside overlap:
+  const glm::vec3 wp_floor(3.625f, 0.125f, 0.125f);
+  const glm::vec3 wp_wall(0.125f, 0.125f, 0.125f);
+  const glm::vec3 wp_probe_lit(3.5f, 0.5f, 0.5f);
+  const glm::vec3 wp_probe_occ(-1.5f, 0.5f, 0.5f);
+
+  const glm::ivec3 vc_floor_0 = world_to_voxel(lvl0_before, wp_floor);
+  const glm::ivec3 vc_wall_0 = world_to_voxel(lvl0_before, wp_wall);
+  const glm::ivec3 pc_lit_0 = world_to_probe(lvl0_before, wp_probe_lit);
+  const glm::ivec3 pc_occ_0 = world_to_probe(lvl0_before, wp_probe_occ);
+
+  const glm::vec4 sdf_floor_0 =
+      sdf_before[vidx(vc_floor_0.x, vc_floor_0.y, vc_floor_0.z)];
+  const glm::vec4 sdf_wall_0 =
+      sdf_before[vidx(vc_wall_0.x, vc_wall_0.y, vc_wall_0.z)];
+  const glm::vec4 rad_floor_0 =
+      rad_before[vidx(vc_floor_0.x, vc_floor_0.y, vc_floor_0.z)];
+  const glm::vec4 probe_lit_0 =
+      probe_before[pidx(pc_lit_0.x, pc_lit_0.y, pc_lit_0.z)];
+  const glm::vec4 probe_occ_0 =
+      probe_before[pidx(pc_occ_0.x, pc_occ_0.y, pc_occ_0.z)];
+  // Texel in the -X slab that is about to scroll away (inside blue box at x=-7.375):
+  const glm::vec4 sdf_blue_old = sdf_before[vidx(2, 32, 32)];
+  expect_true("before scroll: blue old-slab box is inside solid (d < 0, B > 0.7)",
+              sdf_blue_old.a < -0.1f && sdf_blue_old.b > 0.7f);
+  expect_true("before scroll: probe history accumulated (> 0.45)",
+              probe_lit_0.a > 0.45f && probe_occ_0.a > 0.45f);
+
+  // --- Phase 2: Move camera by +1.0m (+4 cells, +1 probe) along +X ---
+  const glm::vec3 cam1(1.0f, 0.0f, 0.0f);
+  step_frame(cam1);
+
+  expect_true("scroll +4 cells took SDF scroll path (no full rebuild)",
+              pass.cascadeScrollCount(0) == scrolls_initial + 1u &&
+                  pass.cascadeFullRebuildCount(0) == rebuilds_initial);
+  expect_true("scroll +4 cells took radiance slab-only path",
+              pass.radianceScrollInjectCount(0) == rad_scroll_initial + 1u &&
+                  pass.radianceFullInjectCount(0) == rad_full_initial);
+  expect_true("scroll +4 cells took probe scroll path (no full reset)",
+              pass.probeScrollCount(0) == probe_scrolls_initial + 1u &&
+                  pass.probeFullResetCount(0) == probe_resets_initial);
+
+  const SdfgiCascadeLevel lvl0_after4 = pass.cascadeSet().levels[0];
+  eastl::vector<glm::vec4> sdf_after4, rad_after4, probe_after4;
+  expect_true("scroll readback sdf after +4",
+              pass.readbackCascadeVolume(0, sdf_after4));
+  expect_true("scroll readback rad after +4",
+              pass.readbackRadianceVolume(0, rad_after4));
+  expect_true("scroll readback probe after +4",
+              pass.readbackProbeVolume(0, probe_after4));
+
+  const glm::ivec3 vc_floor_1 = world_to_voxel(lvl0_after4, wp_floor);
+  const glm::ivec3 vc_wall_1 = world_to_voxel(lvl0_after4, wp_wall);
+  const glm::ivec3 pc_lit_1 = world_to_probe(lvl0_after4, wp_probe_lit);
+  const glm::ivec3 pc_occ_1 = world_to_probe(lvl0_after4, wp_probe_occ);
+  expect_true("overlap voxel index shifted by -4 in X",
+              vc_floor_1.x == vc_floor_0.x - 4 && vc_wall_1.x == vc_wall_0.x - 4);
+  expect_true("overlap probe index shifted by -1 in X",
+              pc_lit_1.x == pc_lit_0.x - 1 && pc_occ_1.x == pc_occ_0.x - 1);
+
+  const glm::vec4 sdf_floor_1 =
+      sdf_after4[vidx(vc_floor_1.x, vc_floor_1.y, vc_floor_1.z)];
+  const glm::vec4 sdf_wall_1 =
+      sdf_after4[vidx(vc_wall_1.x, vc_wall_1.y, vc_wall_1.z)];
+  const glm::vec4 rad_floor_1 =
+      rad_after4[vidx(vc_floor_1.x, vc_floor_1.y, vc_floor_1.z)];
+  const glm::vec4 probe_lit_1 =
+      probe_after4[pidx(pc_lit_1.x, pc_lit_1.y, pc_lit_1.z)];
+  const glm::vec4 probe_occ_1 =
+      probe_after4[pidx(pc_occ_1.x, pc_occ_1.y, pc_occ_1.z)];
+
+  // Overlap world points read exact same SDF, albedo, and injected radiance!
+  expect_near("overlap floor SDF preserved exactly", sdf_floor_1.a,
+              sdf_floor_0.a, 1e-4f);
+  expect_near("overlap floor albedo.r preserved", sdf_floor_1.r, sdf_floor_0.r,
+              1e-4f);
+  expect_near("overlap wall SDF preserved exactly", sdf_wall_1.a, sdf_wall_0.a,
+              1e-4f);
+  expect_near("overlap floor radiance.r preserved exactly", rad_floor_1.r,
+              rad_floor_0.r, 1e-4f);
+  expect_near("overlap floor radiance coverage preserved", rad_floor_1.a,
+              rad_floor_0.a, 1e-4f);
+
+  // Overlap probes keep accumulated history weight (NO reset to 0.1!) and smooth irradiance!
+  const float expected_w_after4 =
+      probe_lit_0.a * k_sdfgi_probe_history_blend + k_sdfgi_probe_current_blend;
+  expect_near("overlap lit probe keeps growing history weight", probe_lit_1.a,
+              expected_w_after4, 0.01f);
+  expect_true("overlap lit probe weight strictly > pre-scroll weight (not reset)",
+              probe_lit_1.a > probe_lit_0.a + 0.03f);
+  expect_near("overlap lit probe irradiance stays continuous", probe_lit_1.r,
+              probe_lit_0.r, 0.05f);
+  expect_near("overlap occluded probe keeps growing history weight",
+              probe_occ_1.a, expected_w_after4, 0.01f);
+  expect_true("overlap occluded probe stays dark",
+              probe_occ_1.r < probe_lit_1.r * 0.2f);
+
+  // Newly exposed +X slab (x in [60..63], probe px == 15):
+  // World (+8.375, +0.125, +0.125) is inside the static GREEN box!
+  // It MUST NOT be a copy of scrolled-away blue box or stale open air!
+  const glm::ivec3 vc_green =
+      world_to_voxel(lvl0_after4, glm::vec3(8.375f, 0.125f, 0.125f));
+  expect_true("green box sits inside newly exposed slab (x >= 60)",
+              vc_green.x >= 60 && vc_green.x < 64);
+  const glm::vec4 sdf_green =
+      sdf_after4[vidx(vc_green.x, vc_green.y, vc_green.z)];
+  expect_true("newly exposed slab voxelizes green box (negative SDF, green albedo)",
+              sdf_green.a < -0.1f && sdf_green.g > 0.75f &&
+                  sdf_green.r < 0.25f && sdf_green.b < 0.35f);
+
+  // Surface top of green box at world (+8.375, +0.125, +1.125) receives sun radiance!
+  const glm::ivec3 vc_green_top =
+      world_to_voxel(lvl0_after4, glm::vec3(8.375f, 0.125f, 1.125f));
+  const glm::vec4 rad_green_top =
+      rad_after4[vidx(vc_green_top.x, vc_green_top.y, vc_green_top.z)];
+  expect_near("newly exposed green box top has surface coverage == 1",
+              rad_green_top.a, 1.0f, 0.01f);
+  expect_true("newly exposed green box top injected green sun radiance",
+              rad_green_top.g > 0.7f && rad_green_top.r < 0.25f);
+
+  // Newly exposed slab dynamic character at (+8.375, +3.125, +0.625) stays EXCLUDED!
+  const glm::ivec3 vc_dyn_slab =
+      world_to_voxel(lvl0_after4, glm::vec3(8.375f, 3.125f, 0.625f));
+  const glm::vec4 sdf_dyn_slab =
+      sdf_after4[vidx(vc_dyn_slab.x, vc_dyn_slab.y, vc_dyn_slab.z)];
+  expect_true("dynamic character in newly exposed slab excluded (positive SDF)",
+              sdf_dyn_slab.a > 1.5f);
+
+  // Newly exposed probe slab (px == 15) must have fresh first-frame weight 0.1!
+  const glm::vec4 probe_new_slab = probe_after4[pidx(15, 8, 8)];
+  expect_near("newly exposed probe slab invalidated & rebuilt with weight 0.1",
+              probe_new_slab.a, k_sdfgi_probe_current_blend, 0.01f);
+
+  // --- Phase 3: Non-multiple-of-4 move (+0.5m = +2 cells) ---
+  // SDF & radiance still scroll by exact +2 cells; unmapped probes invalidate & rebuild!
+  const glm::vec3 cam2(1.5f, 0.0f, 0.0f);
+  step_frame(cam2);
+
+  expect_true("scroll +2 cells took SDF scroll path (no full rebuild)",
+              pass.cascadeScrollCount(0) == scrolls_initial + 2u &&
+                  pass.cascadeFullRebuildCount(0) == rebuilds_initial);
+  expect_true("scroll +2 cells took radiance slab-only path",
+              pass.radianceScrollInjectCount(0) == rad_scroll_initial + 2u &&
+                  pass.radianceFullInjectCount(0) == rad_full_initial);
+  expect_true("scroll +2 cells invalidated unmapped probes",
+              pass.probeFullResetCount(0) == probe_resets_initial + 1u);
+
+  const SdfgiCascadeLevel lvl0_after6 = pass.cascadeSet().levels[0];
+  eastl::vector<glm::vec4> sdf_after6, rad_after6, probe_after6;
+  expect_true("scroll readback sdf after +2",
+              pass.readbackCascadeVolume(0, sdf_after6));
+  expect_true("scroll readback rad after +2",
+              pass.readbackRadianceVolume(0, rad_after6));
+  expect_true("scroll readback probe after +2",
+              pass.readbackProbeVolume(0, probe_after6));
+
+  const glm::ivec3 vc_floor_2 = world_to_voxel(lvl0_after6, wp_floor);
+  const glm::ivec3 vc_green_2 =
+      world_to_voxel(lvl0_after6, glm::vec3(8.375f, 0.125f, 0.125f));
+  expect_near("non-mult-4 overlap floor SDF preserved exactly",
+              sdf_after6[vidx(vc_floor_2.x, vc_floor_2.y, vc_floor_2.z)].a,
+              sdf_floor_0.a, 1e-4f);
+  expect_near("non-mult-4 overlap floor radiance preserved exactly",
+              rad_after6[vidx(vc_floor_2.x, vc_floor_2.y, vc_floor_2.z)].r,
+              rad_floor_0.r, 1e-4f);
+  expect_near("non-mult-4 overlap green box SDF preserved",
+              sdf_after6[vidx(vc_green_2.x, vc_green_2.y, vc_green_2.z)].a,
+              sdf_green.a, 1e-4f);
+  const glm::vec4 probe_nonmult4 = probe_after6[pidx(10, 8, 8)];
+  expect_near("non-mult-4 rebuilt probe has fresh weight 0.1", probe_nonmult4.a,
+              k_sdfgi_probe_current_blend, 0.01f);
+
+  // --- Phase 4: Camera jump larger than cascade 0 extent (16m) -> full rebuild + history reset ---
+  // Warm up probes at cam2 first so history weight is > 0.35 before jumping.
+  for (int f = 0; f < 4; ++f) {
+    step_frame(cam2);
+  }
+  eastl::vector<glm::vec4> probe_pre_jump;
+  expect_true("readback probe pre-jump",
+              pass.readbackProbeVolume(0, probe_pre_jump));
+  expect_true("pre-jump probe weight accumulated (> 0.35)",
+              probe_pre_jump[pidx(10, 8, 8)].a > 0.35f);
+
+  const uint64_t rebuilds_pre_jump = pass.cascadeFullRebuildCount(0);
+  const uint64_t rad_full_pre_jump = pass.radianceFullInjectCount(0);
+  const uint64_t probe_resets_pre_jump = pass.probeFullResetCount(0);
+
+  const glm::vec3 cam_jump(30.0f, 0.0f, 0.0f);  // +28.5m > 16m cascade 0 extent!
+  step_frame(cam_jump);
+
+  expect_true("large jump triggers cascade 0 full rebuild",
+              pass.cascadeFullRebuildCount(0) == rebuilds_pre_jump + 1u);
+  expect_true("large jump triggers cascade 0 full light injection",
+              pass.radianceFullInjectCount(0) == rad_full_pre_jump + 1u);
+  expect_true("large jump resets cascade 0 probe history",
+              pass.probeFullResetCount(0) == probe_resets_pre_jump + 1u);
+
+  const SdfgiCascadeLevel lvl0_jump = pass.cascadeSet().levels[0];
+  eastl::vector<glm::vec4> sdf_jump, probe_jump;
+  expect_true("readback sdf after large jump",
+              pass.readbackCascadeVolume(0, sdf_jump));
+  expect_true("readback probe after large jump",
+              pass.readbackProbeVolume(0, probe_jump));
+
+  const glm::ivec3 vc_yellow =
+      world_to_voxel(lvl0_jump, glm::vec3(30.125f, 0.125f, 0.125f));
+  const glm::vec4 sdf_yellow =
+      sdf_jump[vidx(vc_yellow.x, vc_yellow.y, vc_yellow.z)];
+  expect_true("large jump rebuilt yellow box at destination (negative SDF, yellow)",
+              sdf_yellow.a < -0.5f && sdf_yellow.r > 0.8f &&
+                  sdf_yellow.g > 0.75f && sdf_yellow.b < 0.2f);
+  expect_near("large jump resets probe history weight to 0.1",
+              probe_jump[pidx(8, 8, 8)].a, k_sdfgi_probe_current_blend, 0.01f);
+
+  std::fprintf(
+      stdout,
+      "GPU SDFGI Step 5 cascade scrolling verified: overlap_sdf=(%.3f->%.3f) "
+      "overlap_rad=(%.3f->%.3f) overlap_probe_w=(%.3f->%.3f) "
+      "new_slab_green=(d=%.3f,g=%.3f,rad_g=%.3f,probe_w=%.3f) "
+      "nonmult4_sdf=%.3f nonmult4_w=%.3f jump_yellow=(d=%.3f,w=%.3f) "
+      "dyn_slab_d=%.3f\n",
+      static_cast<double>(sdf_floor_0.a), static_cast<double>(sdf_floor_1.a),
+      static_cast<double>(rad_floor_0.r), static_cast<double>(rad_floor_1.r),
+      static_cast<double>(probe_lit_0.a), static_cast<double>(probe_lit_1.a),
+      static_cast<double>(sdf_green.a), static_cast<double>(sdf_green.g),
+      static_cast<double>(rad_green_top.g), static_cast<double>(probe_new_slab.a),
+      static_cast<double>(
+          sdf_after6[vidx(vc_floor_2.x, vc_floor_2.y, vc_floor_2.z)].a),
+      static_cast<double>(probe_nonmult4.a), static_cast<double>(sdf_yellow.a),
+      static_cast<double>(probe_jump[pidx(8, 8, 8)].a),
+      static_cast<double>(sdf_dyn_slab.a));
+
+  pass.shutdown();
+  allocator.shutdown();
+  ctx.bindSync(nullptr);
+  sync.shutdown();
+  ctx.shutdown();
+}
+
 void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
   using namespace Blunder;
 
@@ -2099,6 +2643,34 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
   expect_near("step4 dynamic character leaves z=2 lit b unchanged",
               z2_lit_dyn.b, z2_lit_warm.b, 1.0f / 255.0f + 1e-4f);
 
+  // --- 5. Step 5 post-scroll deferred sampling consistency (z=1 and z=2) ---
+  {
+    const glm::vec3 scrolled_cam(1.0f, 0.0f, 0.0f);  // +4 cells (+1 probe)
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    sdfgi_pass.recordCascadeUpdate(cmd, scrolled_cam, 0.25f);
+    sdfgi_pass.recordLightInjection(cmd, warm_sun);
+    sdfgi_pass.recordProbeUpdate(cmd, warm_sun);
+    ctx.endImmediateCommands(cmd);
+  }
+  expect_true("step5 deferred scroll preserved cascade 0 probes",
+              sdfgi_pass.probeScrollCount(0) > 0u && sdfgi_pass.allProbesReady());
+  const glm::vec3 z2_lit_scrolled = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  expect_near("step5 post-scroll lookFlags.z = 2 active",
+              deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  expect_true("step5 post-scroll z=2 lit world point stays warm and bright",
+              z2_lit_scrolled.r > 0.45f &&
+                  z2_lit_scrolled.r > z2_lit_scrolled.g + 0.08f);
+  const glm::vec3 z2_occ_scrolled = render_center_rgb(occ_pos, true, &sdfgi_pass);
+  expect_true("step5 post-scroll z=2 occluded world point stays dark",
+              (z2_occ_scrolled.r + z2_occ_scrolled.g + z2_occ_scrolled.b) <
+                  (z2_lit_scrolled.r + z2_lit_scrolled.g + z2_lit_scrolled.b) *
+                      0.2f);
+  const glm::vec3 z1_after_scroll = render_center_rgb(lit_pos, true, nullptr);
+  expect_near("step5 post-scroll lookFlags.z = 1 still selects computeSdfgiIndirect",
+              deferred_path.lastSdfgiLookFlag(), 1.0f, 1e-4f);
+  expect_near("step5 post-scroll z=1 matches pre-scroll z=1", z1_after_scroll.b,
+              z1_null_rgb.b, 1.0f / 255.0f + 1e-4f);
+
   std::fprintf(
       stdout,
       "GPU SDFGI Step 4 deferred sampling verified: z0=(%.3f,%.3f,%.3f) "
@@ -2142,6 +2714,7 @@ int main() {
   testClassificationAndCpuSdf();
   testLightInjectInputsBuilder();
   testProbeTrilinearSamplingCpu();
+  testCascadeScrollPlanCpu();
 
   SlangCompiler compiler;
   compiler.initialize();
@@ -2150,6 +2723,7 @@ int main() {
   testGpuLightInjectionAndOcclusion(compiler);
   testGpuProbesBounceAndTemporal(compiler);
   testGpuStaticMeshMoveAndTriangleRingSync(compiler);
+  testGpuCascadeScrolling(compiler);
   testGpuDeferredSdfgiSampling(compiler);
   compiler.shutdown();
   g_runtime_global_context.m_logger_system.reset();

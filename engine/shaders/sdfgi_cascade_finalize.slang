@@ -22,6 +22,17 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
+    // Step 5 cascade scroll: keep preserved overlap voxels untouched and only
+    // write the newly exposed slab.
+    if (push.preserveMin.w != 0)
+    {
+        int3 ic = int3(id);
+        if (all(ic >= push.preserveMin.xyz) && all(ic < push.preserveMax.xyz))
+        {
+            return;
+        }
+    }
+
     float3 origin = push.originCell.xyz;
     float cellSize = push.originCell.w;
     float extent = cellSize * float(res);

@@ -23,7 +23,7 @@ class VulkanAllocator;
 class VulkanBuffer;
 class VulkanContext;
 
-/// Step 1 + Step 2 + Step 3 SDFGI mid-tier GPU pass:
+/// Step 1–5 SDFGI mid-tier GPU pass:
 ///  - Allocates 4 world-aligned camera-centered 64^3 SDF+albedo 3D volumes
 ///    (`VK_FORMAT_R16G16B16A16_SFLOAT`: rgb = linear surface albedo,
 ///    a = signed distance in world units).
@@ -39,13 +39,13 @@ class VulkanContext;
 ///  - Injects sun direct light (with SDF sphere-march occlusion across
 ///    cascades) and procedural sky irradiance into surface voxels.
 ///  - Traces sparse 16^3 probes across cascades with procedural sky fallback,
-///    one-bounce feedback, and per-cascade temporal accumulation (reset on
-///    recenter).
+///    one-bounce feedback, and per-cascade temporal accumulation.
+///  - Step 5 cascade scrolling: when a cascade's snapped origin moves by an
+///    integer number of cells strictly smaller than the cascade extent, shifts
+///    SDF, radiance, and probe volumes together, preserves overlap data and
+///    probe history weight, and invalidates/rebuilds only newly exposed slabs
+///    (and unmapped probe cells when the voxel delta is not a multiple of 4).
 ///  - Renders a standalone slice debug view of any selected cascade level.
-///
-/// Step 3 deliberately does NOT hook into `deferred_lighting.slang`, does NOT
-/// alter `computeSdfgiIndirect` or `lookFlags.z`, and does NOT perform
-/// toroidal cascade scrolling (Step 5).
 class SdfgiCascadePass final {
  public:
   SdfgiCascadePass() = default;
@@ -116,6 +116,27 @@ class SdfgiCascadePass final {
   uint32_t activeTriangleBufferSlot() const { return m_active_triangle_slot; }
   uint64_t triangleUploadCount() const { return m_triangle_upload_count; }
   uint32_t probeResolution() const { return k_sdfgi_probe_resolution; }
+  uint64_t cascadeScrollCount(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_cascade_scroll_count[level] : 0u;
+  }
+  uint64_t cascadeFullRebuildCount(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_cascade_full_rebuild_count[level]
+                                         : 0u;
+  }
+  uint64_t radianceScrollInjectCount(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_radiance_scroll_inject_count[level]
+                                         : 0u;
+  }
+  uint64_t radianceFullInjectCount(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_radiance_full_inject_count[level]
+                                         : 0u;
+  }
+  uint64_t probeScrollCount(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_probe_scroll_count[level] : 0u;
+  }
+  uint64_t probeFullResetCount(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_probe_full_reset_count[level] : 0u;
+  }
   bool cascadeReady(uint32_t level) const {
     return level < k_sdfgi_cascade_count && m_cascade_initialized[level];
   }
@@ -178,8 +199,10 @@ class SdfgiCascadePass final {
   struct PushData {
     glm::vec4 origin_cell{0.0f};
     glm::uvec4 grid_params{k_sdfgi_cascade_resolution, 0u, 1u, 0u};
+    glm::ivec4 preserve_min{0, 0, 0, 0};
+    glm::ivec4 preserve_max{0, 0, 0, 0};
   };
-  static_assert(sizeof(PushData) == 32, "PushData must match Slang 32 bytes");
+  static_assert(sizeof(PushData) == 64, "PushData must match Slang 64 bytes");
 
   struct SdfgiInjectUniformData {
     glm::vec4 cascade_origin_cell[k_sdfgi_cascade_count]{};
@@ -248,6 +271,10 @@ class SdfgiCascadePass final {
                      VkImageLayout new_layout, VkAccessFlags src_access,
                      VkAccessFlags dst_access, VkPipelineStageFlags src_stage,
                      VkPipelineStageFlags dst_stage);
+  void shiftVolume3D(VkCommandBuffer cmd, Volume3D& volume,
+                     const glm::ivec3& src_offset, const glm::ivec3& dst_offset,
+                     const glm::ivec3& copy_extent,
+                     const glm::vec4& clear_color);
 
   VulkanContext* m_context{nullptr};
   VulkanAllocator* m_allocator{nullptr};
@@ -257,6 +284,7 @@ class SdfgiCascadePass final {
   eastl::array<Volume3D, k_sdfgi_cascade_count> m_radiance_cascades{};
   eastl::array<Volume3D, k_sdfgi_cascade_count> m_probe_cascades{};
   eastl::array<Volume3D, k_sdfgi_cascade_count> m_probe_history{};
+  Volume3D m_scroll_scratch{};
   eastl::array<bool, k_sdfgi_cascade_count> m_cascade_initialized{};
   eastl::array<bool, k_sdfgi_cascade_count> m_radiance_initialized{};
   eastl::array<bool, k_sdfgi_cascade_count> m_probe_initialized{};
@@ -264,6 +292,18 @@ class SdfgiCascadePass final {
   eastl::array<float, k_sdfgi_cascade_count> m_probe_cell_size{};
   eastl::array<bool, k_sdfgi_cascade_count> m_cascade_dirty{true, true, true,
                                                             true};
+  eastl::array<bool, k_sdfgi_cascade_count> m_radiance_needs_update{
+      true, true, true, true};
+  eastl::array<bool, k_sdfgi_cascade_count> m_radiance_preserve_valid{};
+  eastl::array<glm::ivec3, k_sdfgi_cascade_count> m_radiance_valid_min{};
+  eastl::array<glm::ivec3, k_sdfgi_cascade_count> m_radiance_valid_max{};
+  eastl::array<uint64_t, k_sdfgi_cascade_count> m_cascade_scroll_count{};
+  eastl::array<uint64_t, k_sdfgi_cascade_count> m_cascade_full_rebuild_count{};
+  eastl::array<uint64_t, k_sdfgi_cascade_count>
+      m_radiance_scroll_inject_count{};
+  eastl::array<uint64_t, k_sdfgi_cascade_count> m_radiance_full_inject_count{};
+  eastl::array<uint64_t, k_sdfgi_cascade_count> m_probe_scroll_count{};
+  eastl::array<uint64_t, k_sdfgi_cascade_count> m_probe_full_reset_count{};
   bool m_radiance_dirty{true};
   SdfgiLightInjectInputs m_last_inject_inputs{};
   SdfgiCascadeSet m_cascade_set{};
