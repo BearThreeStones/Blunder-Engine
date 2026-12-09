@@ -1731,6 +1731,7 @@ void SceneInstance::noteChangedMeshWorld(size_t index, const Mat4& previous,
     return;
   }
   m_changed_mesh_world_ids.push_back(id);
+  ++m_mesh_world_generation;
 }
 
 Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {

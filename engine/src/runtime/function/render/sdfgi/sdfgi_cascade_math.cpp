@@ -316,7 +316,7 @@ SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
         if (emit_len > 1e-4f) {
           out.sun_direction = -list[i].world_emit / emit_len;
         }
-        out.sun_color = glm::max(list[i].color_times_intensity, glm::vec3(0.0f));
+        out.sun_color = list[i].color_times_intensity;
         out.sun_enabled = true;
         break;
       }
@@ -326,7 +326,7 @@ SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     out.sun_direction =
         dir_len > 1e-4f ? (*fallback_sun_dir / dir_len)
                         : glm::normalize(glm::vec3(0.45f, 0.7f, 0.55f));
-    out.sun_color = glm::max(*fallback_sun_color, glm::vec3(0.0f));
+    out.sun_color = *fallback_sun_color;
     out.sun_enabled = true;
   }
 

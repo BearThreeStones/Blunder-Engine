@@ -12,6 +12,7 @@
 #include "EASTL/vector.h"
 
 #include "runtime/function/render/sdfgi/sdfgi_cascade_math.h"
+#include "runtime/function/render/vulkan/vulkan_sync.h"
 
 namespace Blunder {
 
@@ -60,15 +61,19 @@ class SdfgiCascadePass final {
   /// Destroy cached slice-debug framebuffers before offscreen target resize.
   void dropFramebuffers();
 
-  /// Gather static opaque triangles from `scene` when its generation changes.
+  /// Gather static opaque triangles from `scene` when its generation or mesh
+  /// world transforms change. Skips upload if gathered triangles are unchanged.
   void syncSceneGeometry(const SceneInstance* scene);
 
   /// Upload explicit world-space triangles (used by unit/GPU tests).
   void setTrianglesForTesting(const eastl::vector<SdfgiTriangleGpu>& triangles);
 
   /// Update any dirty world-aligned 64^3 cascades around `camera_position`.
+  /// Pass `frame_index` when recording inside a multi-frame-in-flight loop so
+  /// triangle-ring slot reuse synchronizes against that frame's timeline slot.
   void recordCascadeUpdate(VkCommandBuffer cmd, const glm::vec3& camera_position,
-                           float min_cell_size = k_sdfgi_default_min_cell_size);
+                           float min_cell_size = k_sdfgi_default_min_cell_size,
+                           uint32_t frame_index = ~uint32_t{0});
 
   /// Step 2: inject sun direct light (with SDF-march occlusion) and procedural
   /// sky irradiance into surface voxels of all 4 cascades.
@@ -106,6 +111,10 @@ class SdfgiCascadePass final {
   const SdfgiCascadeSet& cascadeSet() const { return m_cascade_set; }
   const SdfgiGatherStats& lastGatherStats() const { return m_gather_stats; }
   uint32_t uploadedTriangleCount() const { return m_triangle_count; }
+  uint32_t triangleBufferCapacity() const { return m_triangle_capacity; }
+  uint32_t triangleBufferRingSize() const { return k_frames; }
+  uint32_t activeTriangleBufferSlot() const { return m_active_triangle_slot; }
+  uint64_t triangleUploadCount() const { return m_triangle_upload_count; }
   uint32_t probeResolution() const { return k_sdfgi_probe_resolution; }
   bool cascadeReady(uint32_t level) const {
     return level < k_sdfgi_cascade_count && m_cascade_initialized[level];
@@ -190,7 +199,15 @@ class SdfgiCascadePass final {
   static_assert(sizeof(SliceDebugUniformData) == 64,
                 "SliceDebugUniformData must match Slang 64 bytes");
 
-  static constexpr uint32_t k_frames = 2u;
+  static constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
+
+  struct TriangleBufferSlot {
+    eastl::unique_ptr<VulkanBuffer> buffer;
+    bool recorded_since_upload{false};
+    eastl::array<bool, k_frames> used_in_frame_slot{};
+    bool used_without_frame_index{false};
+    uint64_t recorded_after_timeline{0};
+  };
 
   void createVolume3D(Volume3D& volume, uint32_t resolution,
                       const char* debug_label);
@@ -206,6 +223,7 @@ class SdfgiCascadePass final {
   void createPipelines();
   void destroyPipelines();
   void uploadTriangleBuffer(const eastl::vector<SdfgiTriangleGpu>& triangles);
+  void waitForTriangleSlot(uint32_t slot);
   void updateTriangleDescriptors();
   bool readbackVolume3D(Volume3D& vol, eastl::vector<glm::vec4>& out_voxels);
 
@@ -235,9 +253,12 @@ class SdfgiCascadePass final {
   SdfgiCascadeSet m_cascade_set{};
   SdfgiGatherStats m_gather_stats{};
 
-  eastl::unique_ptr<VulkanBuffer> m_triangle_buffer;
+  eastl::array<TriangleBufferSlot, k_frames> m_triangle_slots{};
+  uint32_t m_active_triangle_slot{0};
   uint32_t m_triangle_capacity{0};
   uint32_t m_triangle_count{0};
+  uint64_t m_triangle_upload_count{0};
+  eastl::vector<SdfgiTriangleGpu> m_cached_triangles;
 
   eastl::unique_ptr<VulkanBuffer> m_jfa_buf_a;
   eastl::unique_ptr<VulkanBuffer> m_jfa_buf_b;
@@ -247,6 +268,7 @@ class SdfgiCascadePass final {
 
   const SceneInstance* m_synced_scene{nullptr};
   uint64_t m_synced_scene_generation{~uint64_t{0}};
+  uint64_t m_synced_mesh_world_generation{~uint64_t{0}};
   bool m_geometry_synced{false};
 
   VkSampler m_linear_sampler{VK_NULL_HANDLE};
@@ -277,10 +299,10 @@ class SdfgiCascadePass final {
 
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
   VkDescriptorSet m_clear_set{VK_NULL_HANDLE};
-  VkDescriptorSet m_voxelize_set{VK_NULL_HANDLE};
-  VkDescriptorSet m_jfa_set_ab{VK_NULL_HANDLE};
-  VkDescriptorSet m_jfa_set_ba{VK_NULL_HANDLE};
-  eastl::array<VkDescriptorSet, k_sdfgi_cascade_count> m_finalize_set{};
+  eastl::array<VkDescriptorSet, k_frames> m_voxelize_set{};
+  eastl::array<VkDescriptorSet, k_frames> m_jfa_set_ab{};
+  eastl::array<VkDescriptorSet, k_frames> m_jfa_set_ba{};
+  VkDescriptorSet m_finalize_set[k_frames][k_sdfgi_cascade_count]{};
   eastl::array<VkDescriptorSet, k_sdfgi_cascade_count> m_inject_set{};
   eastl::array<VkDescriptorSet, k_sdfgi_cascade_count> m_probe_set{};
   VkDescriptorSet m_slice_debug_set[k_frames][k_sdfgi_cascade_count]{};

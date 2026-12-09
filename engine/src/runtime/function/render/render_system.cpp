@@ -2503,7 +2503,8 @@ void RenderSystem::recordViewportGraph(
             ? frame_state.world_environment.sdfgi_min_cell_size
             : k_sdfgi_default_min_cell_size;
     m_sdfgi_cascade_pass->recordCascadeUpdate(
-        command_buffer, frame_state.camera_position, sdfgi_cell_size);
+        command_buffer, frame_state.camera_position, sdfgi_cell_size,
+        frame_index);
     const SceneInstance* light_scene =
         frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
     const SdfgiLightInjectInputs inject_inputs = buildSdfgiLightInjectInputs(
