@@ -130,10 +130,14 @@ int main(int argc, char** argv) {
   std::printf("col_box_entities=%d\n", stats.col_box_entities);
   std::printf("col_sphere_entities=%d\n", stats.col_sphere_entities);
   std::printf("col_capsule_entities=%d\n", stats.col_capsule_entities);
+  std::printf("col_cylinder_entities=%d\n", stats.col_cylinder_entities);
   std::printf("col_trimesh_entities=%d\n", stats.col_trimesh_entities);
   std::printf("col_static_entities=%d\n", stats.col_static_entities);
   std::printf("col_area_entities=%d\n", stats.col_area_entities);
+  std::printf("topple_foliage_entities=%d\n", stats.topple_foliage_entities);
+  std::printf("wiggle_bush_entities=%d\n", stats.wiggle_bush_entities);
   std::printf("skipped_missing_id=%d\n", stats.skipped_missing_id);
+  std::printf("aliased_missing_id=%d\n", stats.aliased_missing_id);
   std::printf("skipped_missing_file=%d\n", stats.skipped_missing_file);
   std::printf("imported_mesh_assets=%d\n", stats.imported_mesh_assets);
   std::printf("root.scene.asset before=%s after=%s\n", root_before.c_str(),

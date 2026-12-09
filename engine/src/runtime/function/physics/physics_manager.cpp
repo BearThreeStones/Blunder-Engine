@@ -260,6 +260,12 @@ void PhysicsManager::attachCollider(WorldBinding& binding, SceneInstance& scene,
                                    scaled_radius, half_height);
     handle = binding.world->attachCapsuleCollider(body, fixedFromFloat(scaled_radius),
                                                   fixedFromFloat(half_height));
+  } else if (collider->shape == ColliderShapeKind::Cylinder) {
+    const float radial_scale = std::max(world_scale.x, world_scale.y);
+    const float scaled_radius = std::max(collider->cylinder_radius * radial_scale, 1e-4f);
+    const float scaled_half_height = std::max(collider->cylinder_height * world_scale.z * 0.5f, 5e-5f);
+    handle = binding.world->attachCylinderCollider(body, fixedFromFloat(scaled_radius),
+                                                   fixedFromFloat(scaled_half_height));
   } else {
     const eastl::vector<PhysicsTriangle> tris =
         buildScaledPhysicsTriangles(collider->triangles, world_scale, world_flipped);
