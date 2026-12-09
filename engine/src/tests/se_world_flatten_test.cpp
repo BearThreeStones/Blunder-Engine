@@ -678,15 +678,17 @@ void testBakerBakesPrimitiveCollisionInfo() {
   expect_true("prim total colliders == 5", stats.col_collider_entities == 5);
   expect_true("prim box count == 2", stats.col_box_entities == 2);
   expect_true("prim sphere count == 1", stats.col_sphere_entities == 1);
-  expect_true("prim capsule count == 2", stats.col_capsule_entities == 2);
+  expect_true("prim capsule count == 1", stats.col_capsule_entities == 1);
+  expect_true("prim cylinder count == 1", stats.col_cylinder_entities == 1);
   expect_true("prim trimesh count == 0", stats.col_trimesh_entities == 0);
   expect_true("prim static count == 4", stats.col_static_entities == 4);
   expect_true("prim area count == 1", stats.col_area_entities == 1);
+  expect_true("prim topple foliage tagged", stats.topple_foliage_entities == 1);
 
   const SceneEntityDefinition* trunk = findEntity(scene, "COL-pine_trunk");
-  expect_true("prim trunk is static capsule",
+  expect_true("prim trunk is static cylinder",
               trunk != nullptr && trunk->has_collider &&
-                  trunk->collider.shape == ColliderShapeKind::Capsule &&
+                  trunk->collider.shape == ColliderShapeKind::Cylinder &&
                   trunk->collider.body_kind == ColliderBodyKind::Static &&
                   trunk->collider.layer == 1u);
 
@@ -973,6 +975,7 @@ void testDogWalkSeWorldOpenTiming() {
   size_t col_box = 0;
   size_t col_sphere = 0;
   size_t col_capsule = 0;
+  size_t col_cylinder = 0;
   size_t col_trimesh = 0;
   size_t col_static = 0;
   size_t col_area = 0;
@@ -989,6 +992,9 @@ void testDogWalkSeWorldOpenTiming() {
         case ColliderShapeKind::Capsule:
           ++col_capsule;
           break;
+        case ColliderShapeKind::Cylinder:
+          ++col_cylinder;
+          break;
         case ColliderShapeKind::TriangleMesh:
           ++col_trimesh;
           break;
@@ -1003,13 +1009,14 @@ void testDogWalkSeWorldOpenTiming() {
   std::fprintf(
       stdout,
       "DogWalk se-world colliders: total=%zu (box=%zu sphere=%zu capsule=%zu "
-      "trimesh=%zu static=%zu area=%zu)\n",
-      col_total, col_box, col_sphere, col_capsule, col_trimesh, col_static,
-      col_area);
+      "cylinder=%zu trimesh=%zu static=%zu area=%zu)\n",
+      col_total, col_box, col_sphere, col_capsule, col_cylinder, col_trimesh,
+      col_static, col_area);
 
   if (instance && col_total >= 1000u) {
     expect_true("se-world primitive boxes baked", col_box >= 2400u);
-    expect_true("se-world primitive capsules baked", col_capsule >= 4100u);
+    expect_true("se-world primitive cylinders+capsules baked",
+                (col_cylinder + col_capsule) >= 4100u);
     expect_true("se-world static trimeshes preserved", col_trimesh >= 139u);
     expect_true("se-world static colliders > 3000", col_static >= 3000u);
     expect_true("se-world area colliders > 3000", col_area >= 3000u);
@@ -1039,10 +1046,12 @@ void testDogWalkSeWorldOpenTiming() {
         10.0f, 1u, false, ground_hit);
     expect_true("se-world ground raycast hits under Chocomel", hit_ground);
 
-    // Verify at least one static primitive obstacle (pine trunk capsule) is hit by solid raycast
-    bool hit_tree_capsule = false;
+    // Verify at least one static primitive obstacle (pine trunk cylinder/capsule) is hit by solid raycast
+    bool hit_tree_obstacle = false;
     instance->forEachCollider([&](EntityId eid, const ColliderComponent& col) {
-      if (hit_tree_capsule || col.shape != ColliderShapeKind::Capsule ||
+      if (hit_tree_obstacle ||
+          (col.shape != ColliderShapeKind::Cylinder &&
+           col.shape != ColliderShapeKind::Capsule) ||
           col.body_kind != ColliderBodyKind::Static) {
         return;
       }
@@ -1050,11 +1059,11 @@ void testDogWalkSeWorldOpenTiming() {
       PhysicsSceneHit tree_hit{};
       if (physics.raycast(*instance, center + Vec3(-4.0f, 0.0f, 0.0f),
                           Vec3(1.0f, 0.0f, 0.0f), 8.0f, 1u, false, tree_hit)) {
-        hit_tree_capsule = true;
+        hit_tree_obstacle = true;
       }
     });
-    expect_true("se-world static capsule obstacle blocks solid raycast",
-                hit_tree_capsule);
+    expect_true("se-world static cylinder/capsule obstacle blocks solid raycast",
+                hit_tree_obstacle);
 
     const auto sweep_begin = std::chrono::steady_clock::now();
     for (int i = 0; i < 60; ++i) {
@@ -1071,9 +1080,9 @@ void testDogWalkSeWorldOpenTiming() {
     std::fprintf(
         stdout,
         "DogWalk se-world physics: rebuild=%.1fms tick=%.2fms 60x_shapecast=%.2fms "
-        "ground_hit=%d(dist=%.2f) tree_capsule_hit=%d\n",
+        "ground_hit=%d(dist=%.2f) tree_obstacle_hit=%d\n",
         rebuild_ms, tick_ms, sweep60_ms, hit_ground ? 1 : 0,
-        ground_hit.distance, hit_tree_capsule ? 1 : 0);
+        ground_hit.distance, hit_tree_obstacle ? 1 : 0);
     expect_true("se-world 60Hz physics tick under 50ms", tick_ms < 50.0);
     expect_true("se-world 60x shapecast under 250ms", sweep60_ms < 250.0);
     physics.unbind(instance.get());
@@ -1187,6 +1196,75 @@ void testPromotePondIceFilmToOpaque() {
               bubbles->usesForwardTransparentPass());
 }
 
+void testMissingIdAliasAndGameplayGroups() {
+  using namespace Blunder;
+  const fs::path root = makeTempRoot("alias_groups");
+  writeTextFile(
+      root / "assets" / "lib" / "shrubs_and_grass" / "bushlets_blue_delicate" /
+          "LI-bushlet_blue_delicate_005.gltf",
+      triangleGltfNodes(
+          R"([
+            { "name": "GEO-bushlet", "mesh": 0 },
+            { "name": "COL-bushlet",
+              "extras": { "collision_info": { "type": "PRIMITIVE", "shape": 1, "size": [0.6, 0.6, 0.5] } } }
+          ])",
+          "bushlet005", "[0, 1]"));
+  writeTextFile(
+      root / "assets" / "lib" / "bushes" / "bushes_small" / "LI-bush_small_001.gltf",
+      triangleGltf("[{ \"name\": \"GEO-bush\", \"mesh\": 0 }]", "bush001"));
+  writeTextFile(
+      root / "SE-world.gltf",
+      triangleGltfNodes(
+          R"([
+            { "name": "LI-bushlet_blue_delicate_006",
+              "extras": { "instance_asset_id": "9c53197a476fa552" } },
+            { "name": "LI-bush_small_001",
+              "extras": { "instance_asset_id": "1234567890abcdef" } }
+          ])",
+          "SE-world", "[0, 1]"));
+  writeTextFile(
+      root / "asset_index.json",
+      "{\n  \"assets\": {\n"
+      "    \"fae26a3047162dca\": { \"name\": \"LI-bushlet_blue_delicate_005\", \"filepath\": \"assets/lib/shrubs_and_grass/bushlets_blue_delicate/LI-bushlet_blue_delicate_005.gltf\" },\n"
+      "    \"1234567890abcdef\": { \"name\": \"LI-bush_small_001\", \"filepath\": \"assets/lib/bushes/bushes_small/LI-bush_small_001.gltf\" }\n"
+      "  }\n}\n");
+
+  SeWorldFlattenOptions options;
+  options.layout_gltf = root / "SE-world.gltf";
+  options.asset_index_json = root / "asset_index.json";
+  options.godot_root = root;
+  Scene scene;
+  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  expect_true("alias bake ok", stats.success);
+  expect_true("alias count == 1", stats.aliased_missing_id == 1);
+  expect_true("alias skipped == 0", stats.skipped_missing_id == 0);
+  expect_true("alias topple foliage == 1", stats.topple_foliage_entities == 1);
+  expect_true("alias wiggle bush == 1", stats.wiggle_bush_entities == 1);
+
+  const SceneEntityDefinition* delicate = findEntity(scene, "LI-bushlet_blue_delicate_006");
+  const SceneEntityDefinition* bush = findEntity(scene, "LI-bush_small_001");
+  bool has_topple = false;
+  if (delicate != nullptr) {
+    for (const eastl::string& g : delicate->groups) {
+      if (g == "ToppleFoliage") {
+        has_topple = true;
+      }
+    }
+  }
+  bool has_wiggle = false;
+  if (bush != nullptr) {
+    for (const eastl::string& g : bush->groups) {
+      if (g == "WiggleBush") {
+        has_wiggle = true;
+      }
+    }
+  }
+  expect_true("aliased delicate bushlet emitted with ToppleFoliage",
+              delicate != nullptr && !delicate->mesh_virtual_path.empty() && has_topple);
+  expect_true("bush emitted with WiggleBush", bush != nullptr && has_wiggle);
+  fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
@@ -1194,6 +1272,7 @@ int main() {
   ensureLogger();
   testBakerTwoInstancesUniqueNames();
   testSkipMissingId();
+  testMissingIdAliasAndGameplayGroups();
   testNestedLibraryAndMissingFile();
   testStonePlateauLibraryExpandsDeckGeo();
   testStoneWallLibraryExpandsSnowGeo();

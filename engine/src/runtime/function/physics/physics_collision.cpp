@@ -309,6 +309,165 @@ ContactManifold collideCapsuleBox(const ColliderWorldShape& capsule, const Colli
   return collideSphereBox(proxy_sphere, box);
 }
 
+FixedVec3 toLocalPointEarly(const PhysicsTransform& pose, FixedVec3 world) {
+  const FixedQuat inv(Fixed::zero() - pose.rotation.x, Fixed::zero() - pose.rotation.y,
+                      Fixed::zero() - pose.rotation.z, pose.rotation.w);
+  return rotateVec(inv, world - pose.position);
+}
+
+FixedVec3 closestPointOnLocalCylinder(FixedVec3 p, Fixed radius, Fixed half_height) {
+  const Fixed clamped_z = minFixed(maxFixed(p.z, -half_height), half_height);
+  const Fixed radial_sq = p.x * p.x + p.y * p.y;
+  const Fixed r_sq = radius * radius;
+  if (radial_sq.raw() <= r_sq.raw()) {
+    return FixedVec3(p.x, p.y, clamped_z);
+  }
+  const Fixed radial = sqrt(radial_sq);
+  if (radial.raw() <= 0) {
+    return FixedVec3(radius, Fixed::zero(), clamped_z);
+  }
+  const Fixed scale = radius / radial;
+  return FixedVec3(p.x * scale, p.y * scale, clamped_z);
+}
+
+// Collide cylinder (A) with sphere (B). Normal points from A to B.
+ContactManifold collideCylinderSphere(const ColliderWorldShape& cyl,
+                                      const ColliderWorldShape& sphere) {
+  ContactManifold result{};
+  const Fixed r = cyl.cylinder_radius;
+  const Fixed hh = cyl.cylinder_half_height;
+  if (r.raw() <= 0 || hh.raw() <= 0) {
+    return result;
+  }
+  const FixedVec3 sphere_center = transformPoint(sphere.pose, FixedVec3{});
+  const FixedVec3 local = toLocalPointEarly(cyl.pose, sphere_center);
+  const FixedVec3 closest = closestPointOnLocalCylinder(local, r, hh);
+  const FixedVec3 delta_local = local - closest;
+  const Fixed dist_sq = dot(delta_local, delta_local);
+  const Fixed s_rad = sphere.sphere_radius;
+  const Fixed s_rad_sq = s_rad * s_rad;
+  if (dist_sq.raw() >= s_rad_sq.raw()) {
+    return result;
+  }
+  FixedVec3 normal_local{};
+  Fixed penetration = Fixed::zero();
+  if (dist_sq.raw() > 0) {
+    const Fixed dist = sqrt(dist_sq);
+    normal_local = delta_local / dist;
+    penetration = s_rad - dist;
+  } else {
+    // Sphere center is inside the cylinder: exit via nearest face (side wall or flat cap).
+    const Fixed radial_sq = local.x * local.x + local.y * local.y;
+    const Fixed radial = radial_sq.raw() > 0 ? sqrt(radial_sq) : Fixed::zero();
+    const Fixed dist_side = r - radial;
+    const Fixed dist_cap = hh - absFixed(local.z);
+    if (dist_cap.raw() < dist_side.raw()) {
+      normal_local = FixedVec3(Fixed::zero(), Fixed::zero(),
+                               local.z.raw() >= 0 ? Fixed::from_int(1) : Fixed::from_int(-1));
+      penetration = dist_cap + s_rad;
+    } else {
+      if (radial.raw() > 0) {
+        normal_local = FixedVec3(local.x / radial, local.y / radial, Fixed::zero());
+      } else {
+        normal_local = FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::zero());
+      }
+      penetration = dist_side + s_rad;
+    }
+  }
+  const FixedVec3 normal = transformDirection(cyl.pose, normal_local);
+  result.valid = true;
+  result.normal = normal;
+  result.penetration = penetration;
+  result.point_on_a = transformPoint(cyl.pose, closest);
+  return result;
+}
+
+// Collide cylinder (A) with capsule (B). Normal points from A to B.
+ContactManifold collideCylinderCapsule(const ColliderWorldShape& cyl,
+                                       const ColliderWorldShape& cap) {
+  FixedVec3 seg_a{};
+  FixedVec3 seg_b{};
+  getCapsuleSegment(cap, seg_a, seg_b);
+  const FixedVec3 la = toLocalPointEarly(cyl.pose, seg_a);
+  const FixedVec3 lb = toLocalPointEarly(cyl.pose, seg_b);
+  const FixedVec3 d = lb - la;
+
+  // Evaluate candidate parameters t in [0, 1] along capsule segment: endpoints,
+  // radial closest approach to Z axis, cap crossings z = +/-hh, and midpoint.
+  Fixed ts[7];
+  int t_count = 0;
+  ts[t_count++] = Fixed::zero();
+  ts[t_count++] = Fixed::from_int(1);
+  ts[t_count++] = Fixed::from_raw(Fixed::kOne / 2);
+  const Fixed dxy_sq = d.x * d.x + d.y * d.y;
+  if (dxy_sq.raw() > 0) {
+    Fixed t_rad = -(la.x * d.x + la.y * d.y) / dxy_sq;
+    t_rad = minFixed(maxFixed(t_rad, Fixed::zero()), Fixed::from_int(1));
+    ts[t_count++] = t_rad;
+  }
+  if (absFixed(d.z).raw() > kRayParallelEpsilonRaw) {
+    const Fixed t_top = (cyl.cylinder_half_height - la.z) / d.z;
+    if (t_top.raw() > 0 && t_top.raw() < Fixed::from_int(1).raw()) {
+      ts[t_count++] = t_top;
+    }
+    const Fixed t_bot = (-cyl.cylinder_half_height - la.z) / d.z;
+    if (t_bot.raw() > 0 && t_bot.raw() < Fixed::from_int(1).raw()) {
+      ts[t_count++] = t_bot;
+    }
+  }
+
+  ContactManifold best{};
+  for (int i = 0; i < t_count; ++i) {
+    ColliderWorldShape probe{};
+    probe.shape = ColliderShape::Sphere;
+    probe.pose.position = seg_a + (seg_b - seg_a) * ts[i];
+    probe.pose.rotation = FixedQuat{};
+    probe.sphere_radius = cap.capsule_radius;
+    const ContactManifold hit = collideCylinderSphere(cyl, probe);
+    if (hit.valid && (!best.valid || hit.penetration.raw() > best.penetration.raw())) {
+      best = hit;
+    }
+  }
+  return best;
+}
+
+// Collide cylinder (A) with box (B). Normal points from A to B.
+ContactManifold collideCylinderBox(const ColliderWorldShape& cyl,
+                                   const ColliderWorldShape& box) {
+  // Approximate box via its closest point to cylinder center, then collide
+  // against the cylinder using a bounding-radius sphere proxy around the
+  // closest axis point on the cylinder.
+  const FixedVec3 box_center = transformPoint(box.pose, FixedVec3{});
+  const FixedVec3 box_in_cyl = toLocalPointEarly(cyl.pose, box_center);
+  const Fixed clamped_z =
+      minFixed(maxFixed(box_in_cyl.z, -cyl.cylinder_half_height), cyl.cylinder_half_height);
+  ColliderWorldShape proxy{};
+  proxy.shape = ColliderShape::Sphere;
+  proxy.pose.position = transformPoint(cyl.pose, FixedVec3(Fixed::zero(), Fixed::zero(), clamped_z));
+  proxy.pose.rotation = FixedQuat{};
+  proxy.sphere_radius = cyl.cylinder_radius;
+  // collideSphereBox returns normal pointing from box to sphere, so negate for cyl -> box.
+  ContactManifold m = collideSphereBox(proxy, box);
+  if (m.valid) {
+    m.normal = m.normal * Fixed::from_int(-1);
+  }
+  return m;
+}
+
+// Collide cylinder (A) with cylinder (B). Normal points from A to B.
+ContactManifold collideCylinderCylinder(const ColliderWorldShape& a,
+                                        const ColliderWorldShape& b) {
+  const FixedVec3 b_in_a = toLocalPointEarly(a.pose, transformPoint(b.pose, FixedVec3{}));
+  const Fixed clamped_z =
+      minFixed(maxFixed(b_in_a.z, -b.cylinder_half_height), b.cylinder_half_height);
+  ColliderWorldShape probe{};
+  probe.shape = ColliderShape::Sphere;
+  probe.pose.position = transformPoint(b.pose, FixedVec3(Fixed::zero(), Fixed::zero(), -clamped_z));
+  probe.pose.rotation = FixedQuat{};
+  probe.sphere_radius = b.cylinder_radius;
+  return collideCylinderSphere(a, probe);
+}
+
 FixedVec3 closestPointOnTriangle(FixedVec3 a, FixedVec3 b, FixedVec3 c, FixedVec3 p) {
   const FixedVec3 ab = b - a;
   const FixedVec3 ac = c - a;
@@ -549,6 +708,12 @@ FixedAabb computeShapeWorldAabb(const ColliderWorldShape& shape) {
     const FixedVec3 extent(shape.capsule_radius, shape.capsule_radius, shape.capsule_radius);
     return FixedAabb{minVec(seg_a, seg_b) - extent, maxVec(seg_a, seg_b) + extent};
   }
+  if (shape.shape == ColliderShape::Cylinder) {
+    const Fixed r = shape.cylinder_radius;
+    const Fixed hh = shape.cylinder_half_height;
+    const FixedAabb local{FixedVec3(-r, -r, -hh), FixedVec3(r, r, hh)};
+    return transformAabbByPose(shape.pose, local);
+  }
   if (shape.shape == ColliderShape::Box) {
     const FixedVec3 he = shape.box_half_extents;
     const FixedAabb local{FixedVec3(-he.x, -he.y, -he.z), FixedVec3(he.x, he.y, he.z)};
@@ -773,6 +938,13 @@ ContactManifold collideAgainstMesh(const ColliderWorldShape& other, const Collid
       hit = collideCapsuleTriangle(other, tri);
     } else if (other.shape == ColliderShape::Box) {
       hit = collideBoxTriangle(other, tri);
+    } else if (other.shape == ColliderShape::Cylinder) {
+      ColliderWorldShape cap{};
+      cap.shape = ColliderShape::Capsule;
+      cap.pose = other.pose;
+      cap.capsule_radius = other.cylinder_radius;
+      cap.capsule_half_height = other.cylinder_half_height;
+      hit = collideCapsuleTriangle(cap, tri);
     }
     if (!hit.valid) {
       return;
@@ -862,6 +1034,84 @@ bool rayFiniteCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, Fixe
   out_t = t;
   out_normal = n_len_sq.raw() == 0 ? FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(1))
                                    : n / sqrt(n_len_sq);
+  return true;
+}
+
+bool rayCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
+                 const ColliderWorldShape& shape, Fixed& out_t, FixedVec3& out_normal) {
+  const Fixed r = shape.cylinder_radius;
+  const Fixed hh = shape.cylinder_half_height;
+  if (r.raw() <= 0 || hh.raw() <= 0) {
+    return false;
+  }
+  const FixedVec3 lo = toLocalPoint(shape.pose, origin);
+  const FixedVec3 ld = toLocalDir(shape.pose, dir);
+
+  // Start-inside check.
+  if (absFixed(lo.z).raw() <= hh.raw() && (lo.x * lo.x + lo.y * lo.y).raw() <= (r * r).raw()) {
+    out_t = Fixed::zero();
+    const FixedVec3 local_n = FixedVec3(-ld.x, -ld.y, -ld.z);
+    const Fixed n_sq = dot(local_n, local_n);
+    out_normal = n_sq.raw() > 0 ? transformDirection(shape.pose, local_n / sqrt(n_sq))
+                                : transformDirection(shape.pose,
+                                                     FixedVec3(Fixed::zero(), Fixed::zero(),
+                                                               Fixed::from_int(1)));
+    return true;
+  }
+
+  bool hit = false;
+  Fixed best_t = max_distance;
+  FixedVec3 best_local_n{};
+
+  // 1) Infinite side wall x^2 + y^2 = r^2 clipped to |z| <= hh.
+  const Fixed a_q = ld.x * ld.x + ld.y * ld.y;
+  if (a_q.raw() > kRayParallelEpsilonRaw) {
+    const Fixed b_q = Fixed::from_int(2) * (lo.x * ld.x + lo.y * ld.y);
+    const Fixed c_q = lo.x * lo.x + lo.y * lo.y - r * r;
+    const Fixed disc = b_q * b_q - Fixed::from_int(4) * a_q * c_q;
+    if (disc.raw() >= 0) {
+      const Fixed sqrt_disc = sqrt(disc);
+      const Fixed two_a = Fixed::from_int(2) * a_q;
+      Fixed t = (-b_q - sqrt_disc) / two_a;
+      if (t.raw() < 0) {
+        t = (-b_q + sqrt_disc) / two_a;
+      }
+      if (t.raw() >= 0 && t.raw() <= best_t.raw()) {
+        const FixedVec3 hp = lo + ld * t;
+        if (absFixed(hp.z).raw() <= hh.raw()) {
+          const Fixed radial_sq = hp.x * hp.x + hp.y * hp.y;
+          const Fixed radial = radial_sq.raw() > 0 ? sqrt(radial_sq) : Fixed::from_int(1);
+          hit = true;
+          best_t = t;
+          best_local_n = FixedVec3(hp.x / radial, hp.y / radial, Fixed::zero());
+        }
+      }
+    }
+  }
+
+  // 2) Flat circular caps at z = +hh and z = -hh.
+  if (absFixed(ld.z).raw() > kRayParallelEpsilonRaw) {
+    const Fixed cap_zs[2] = {hh, -hh};
+    const Fixed cap_ns[2] = {Fixed::from_int(1), Fixed::from_int(-1)};
+    for (int i = 0; i < 2; ++i) {
+      const Fixed t = (cap_zs[i] - lo.z) / ld.z;
+      if (t.raw() < 0 || t.raw() > best_t.raw()) {
+        continue;
+      }
+      const FixedVec3 hp = lo + ld * t;
+      if ((hp.x * hp.x + hp.y * hp.y).raw() <= (r * r).raw()) {
+        hit = true;
+        best_t = t;
+        best_local_n = FixedVec3(Fixed::zero(), Fixed::zero(), cap_ns[i]);
+      }
+    }
+  }
+
+  if (!hit) {
+    return false;
+  }
+  out_t = best_t;
+  out_normal = transformDirection(shape.pose, best_local_n);
   return true;
 }
 
@@ -1192,6 +1442,39 @@ ContactManifold dispatchPair(const ColliderWorldShape& a, const ColliderWorldSha
     }
     return flipped;
   }
+  if (shape_a == ColliderShape::Cylinder && shape_b == ColliderShape::Sphere) {
+    return collideCylinderSphere(a, b);
+  }
+  if (shape_a == ColliderShape::Sphere && shape_b == ColliderShape::Cylinder) {
+    ContactManifold flipped = collideCylinderSphere(b, a);
+    if (flipped.valid) {
+      flipped.normal = flipped.normal * Fixed::from_int(-1);
+    }
+    return flipped;
+  }
+  if (shape_a == ColliderShape::Cylinder && shape_b == ColliderShape::Capsule) {
+    return collideCylinderCapsule(a, b);
+  }
+  if (shape_a == ColliderShape::Capsule && shape_b == ColliderShape::Cylinder) {
+    ContactManifold flipped = collideCylinderCapsule(b, a);
+    if (flipped.valid) {
+      flipped.normal = flipped.normal * Fixed::from_int(-1);
+    }
+    return flipped;
+  }
+  if (shape_a == ColliderShape::Cylinder && shape_b == ColliderShape::Box) {
+    return collideCylinderBox(a, b);
+  }
+  if (shape_a == ColliderShape::Box && shape_b == ColliderShape::Cylinder) {
+    ContactManifold flipped = collideCylinderBox(b, a);
+    if (flipped.valid) {
+      flipped.normal = flipped.normal * Fixed::from_int(-1);
+    }
+    return flipped;
+  }
+  if (shape_a == ColliderShape::Cylinder && shape_b == ColliderShape::Cylinder) {
+    return collideCylinderCylinder(a, b);
+  }
 
   return ContactManifold{};
 }
@@ -1245,6 +1528,8 @@ bool raycastShape(const ColliderWorldShape& shape, FixedVec3 origin, FixedVec3 d
     FixedVec3 seg_b{};
     getCapsuleSegment(shape, seg_a, seg_b);
     hit = rayCapsule(origin, dir, max_distance, seg_a, seg_b, shape.capsule_radius, best_t, best_n);
+  } else if (shape.shape == ColliderShape::Cylinder) {
+    hit = rayCylinder(origin, dir, max_distance, shape, best_t, best_n);
   } else if (shape.shape == ColliderShape::TriangleMesh && shape.triangles != nullptr) {
     const FixedVec3 local_origin = toLocalPoint(shape.pose, origin);
     const FixedVec3 local_dir = toLocalDir(shape.pose, dir);

@@ -222,6 +222,8 @@ class DeferredRenderPath final {
   void destroyPipelines();
   void createDescriptorResources();
   void destroyDescriptorResources();
+  void createWorldLutResources();
+  void destroyWorldLutResources();
   void createSlot(uint32_t slot_index);
   void createSlotFramebuffers(uint32_t slot_index);
   void destroySlot(uint32_t slot_index);
@@ -335,6 +337,8 @@ class DeferredRenderPath final {
       m_vrs_mask_descriptor_sets{};
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_vrs_sobel_ubos;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_vrs_mask_ubos;
+  eastl::unique_ptr<VulkanTexture> m_world_lut_texture;
+  VkSampler m_world_lut_sampler{VK_NULL_HANDLE};
 };
 
 }  // namespace Blunder

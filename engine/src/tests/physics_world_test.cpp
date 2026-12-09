@@ -306,6 +306,66 @@ void sphere_drops_and_rests_on_box() {
   world->destroy();
 }
 
+void cylinder_collider_raycast_shapecast_and_contact() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  PhysicsTransform cyl_pose{};
+  cyl_pose.position = FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::zero());
+  const RigidBodyHandle cyl_body =
+      world->createRigidBody(MotionType::Static, cyl_pose, Fixed::zero());
+  // Flat wide cylinder (radius=2, half_height=0.5 -> height=1 < 2*radius)
+  const ColliderHandle cyl = world->attachCylinderCollider(
+      cyl_body, Fixed::from_int(2), Fixed::from_int(1) / Fixed::from_int(2));
+  assert(world->isColliderValid(cyl));
+  assert(world->getColliderShape(cyl) == ColliderShape::Cylinder);
+
+  // Raycast from side hits cylinder wall at x = -2 (distance = 3 from x = -5)
+  Blunder::PhysicsQueryHit hit{};
+  assert(world->raycast(FixedVec3(Fixed::from_int(-5), Fixed::zero(), Fixed::zero()),
+                        FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::zero()),
+                        Fixed::from_int(10), Blunder::kDefaultColliderMask, false, hit));
+  assert(hit.hit && hit.collider == cyl);
+  assert(hit.distance.raw() > Fixed::from_int(2).raw() &&
+         hit.distance.raw() < Fixed::from_int(4).raw());
+
+  // Raycast straight down hits flat top cap at z = +0.5 (not rounded dome at z = +2!)
+  Blunder::PhysicsQueryHit cap_hit{};
+  assert(world->raycast(FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::from_int(3)),
+                        FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(-1)),
+                        Fixed::from_int(5), Blunder::kDefaultColliderMask, false, cap_hit));
+  assert(cap_hit.hit && cap_hit.collider == cyl);
+  // Distance from z=3 to z=0.5 is 2.5
+  assert(cap_hit.distance.raw() > (Fixed::from_int(24) / Fixed::from_int(10)).raw() &&
+         cap_hit.distance.raw() < (Fixed::from_int(26) / Fixed::from_int(10)).raw());
+
+  // Sphere shapecast hits cylinder side wall
+  Blunder::PhysicsQueryHit sweep_hit{};
+  PhysicsTransform sweep_pose{};
+  sweep_pose.position = FixedVec3(Fixed::from_int(-5), Fixed::zero(), Fixed::zero());
+  assert(world->shapecast(Blunder::PhysicsSweepShape::Sphere, sweep_pose, FixedVec3{},
+                          Fixed::from_int(1) / Fixed::from_int(2), Fixed::zero(), Fixed::zero(),
+                          FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::zero()),
+                          Fixed::from_int(10), Blunder::kDefaultColliderMask, false, sweep_hit));
+  assert(sweep_hit.hit && sweep_hit.collider == cyl);
+
+  // Dynamic sphere drops from z=1.3 and rests on flat cylinder cap (z = 0.5 + 0.5 = 1.0).
+  // Without contact it falls to ~0.75; with a rounded capsule dome it would be pushed above z=2.5.
+  PhysicsTransform sphere_pose{};
+  sphere_pose.position =
+      FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::from_int(13) / Fixed::from_int(10));
+  const RigidBodyHandle sphere =
+      world->createRigidBody(MotionType::Dynamic, sphere_pose, Fixed::from_int(1));
+  (void)world->attachSphereCollider(sphere, Fixed::from_int(1) / Fixed::from_int(2));
+  const Fixed dt = testDt();
+  for (int i = 0; i < 60; ++i) {
+    world->step(dt);
+  }
+  const Fixed settled_z = world->getPose(sphere).position.z;
+  assert(settled_z.raw() > (Fixed::from_int(9) / Fixed::from_int(10)).raw() &&
+         settled_z.raw() < (Fixed::from_int(115) / Fixed::from_int(100)).raw());
+
+  world->destroy();
+}
+
 }  // namespace
 
 int main() {
@@ -324,5 +384,6 @@ int main() {
   sleep_then_wake_on_hit();
   incline_friction_holds();
   sphere_drops_and_rests_on_box();
+  cylinder_collider_raycast_shapecast_and_contact();
   return 0;
 }

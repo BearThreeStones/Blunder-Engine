@@ -85,7 +85,7 @@ int main() {
                     nearf(collider.capsule_height, 1.568f));
   }
 
-  // PRIMITIVE shape 3: Cylinder -> vertical Capsule approximation (with sibling extras)
+  // PRIMITIVE shape 3: Cylinder -> native vertical Cylinder collider (with sibling extras)
   {
     const char* json =
         "{\"booleans\":{},\"ant_landscape\":{},\"collision_info\":{"
@@ -94,12 +94,26 @@ int main() {
     ColliderComponent collider{};
     expect_true("primitive cylinder parsed",
                 parseCollisionExtrasJson(json, std::strlen(json), collider));
-    expect_true("primitive cylinder maps to capsule",
-                collider.shape == ColliderShapeKind::Capsule &&
+    expect_true("primitive cylinder maps to native cylinder",
+                collider.shape == ColliderShapeKind::Cylinder &&
                     collider.body_kind == ColliderBodyKind::Static);
     expect_true("primitive cylinder dims",
-                nearf(collider.capsule_radius, 0.375f) &&
-                    nearf(collider.capsule_height, 2.23f));
+                nearf(collider.cylinder_radius, 0.375f) &&
+                    nearf(collider.cylinder_height, 2.23f));
+  }
+
+  // Flat cylinder preserves height < 2*radius (not clamped like Capsule)
+  {
+    const char* json =
+        "{\"collision_info\":{\"type\":\"PRIMITIVE\",\"shape\":3,"
+        "\"radius\":0.8,\"height\":0.4}}";
+    ColliderComponent collider{};
+    expect_true("flat cylinder parsed",
+                parseCollisionExtrasJson(json, std::strlen(json), collider));
+    expect_true("flat cylinder preserves exact height",
+                collider.shape == ColliderShapeKind::Cylinder &&
+                    nearf(collider.cylinder_radius, 0.8f) &&
+                    nearf(collider.cylinder_height, 0.4f));
   }
 
   // MESH type without inline triangles returns false so caller falls back to node->mesh
