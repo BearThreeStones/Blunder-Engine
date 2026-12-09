@@ -22,17 +22,22 @@ class VulkanAllocator;
 class VulkanBuffer;
 class VulkanContext;
 
-/// Step 1 SDFGI mid-tier GPU pass:
-///  - Allocates 4 world-aligned camera-centered 64^3 3D volumes
+/// Step 1 + Step 2 SDFGI mid-tier GPU pass:
+///  - Allocates 4 world-aligned camera-centered 64^3 SDF+albedo 3D volumes
 ///    (`VK_FORMAT_R16G16B16A16_SFLOAT`: rgb = linear surface albedo,
 ///    a = signed distance in world units).
+///  - Allocates 4 matching 64^3 surface-radiance 3D volumes
+///    (`VK_FORMAT_R16G16B16A16_SFLOAT`: rgb = injected outgoing diffuse
+///    radiance, a = surface coverage) readable by later probe steps.
 ///  - Voxelizes static opaque meshes only (excluding paper sheets & vegetation)
 ///    and runs 3D Jump Flooding (JFA+2) + exact point-to-triangle finalize.
+///  - Injects sun direct light (with SDF sphere-march occlusion across
+///    cascades) and procedural sky irradiance into surface voxels.
 ///  - Renders a standalone slice debug view of any selected cascade level.
 ///
-/// Step 1 deliberately does NOT hook into `deferred_lighting.slang`, does NOT
-/// alter `computeSdfgiIndirect` or `lookFlags.z`, and does NOT perform light
-/// injection, probe updates, or toroidal cascade scrolling.
+/// Step 2 deliberately does NOT hook into `deferred_lighting.slang`, does NOT
+/// alter `computeSdfgiIndirect` or `lookFlags.z`, and does NOT perform probe
+/// updates, temporal accumulation, or toroidal cascade scrolling.
 class SdfgiCascadePass final {
  public:
   SdfgiCascadePass() = default;
@@ -58,6 +63,12 @@ class SdfgiCascadePass final {
   void recordCascadeUpdate(VkCommandBuffer cmd, const glm::vec3& camera_position,
                            float min_cell_size = k_sdfgi_default_min_cell_size);
 
+  /// Step 2: inject sun direct light (with SDF-march occlusion) and procedural
+  /// sky irradiance into surface voxels of all 4 cascades.
+  void recordLightInjection(VkCommandBuffer cmd,
+                            const SdfgiLightInjectInputs& inputs,
+                            bool force = false);
+
   /// Render the slice debug view of the selected cascade onto `offscreen`.
   void recordSliceDebug(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                         const glm::vec3& camera_position,
@@ -69,11 +80,19 @@ class SdfgiCascadePass final {
   bool readbackCascadeVolume(uint32_t cascade_index,
                              eastl::vector<glm::vec4>& out_voxels);
 
+  /// Synchronous GPU readback of a 64^3 injected radiance volume
+  /// (radiance.rgb, coverage) for automated GPU verification tests.
+  bool readbackRadianceVolume(uint32_t cascade_index,
+                              eastl::vector<glm::vec4>& out_voxels);
+
   const SdfgiCascadeSet& cascadeSet() const { return m_cascade_set; }
   const SdfgiGatherStats& lastGatherStats() const { return m_gather_stats; }
   uint32_t uploadedTriangleCount() const { return m_triangle_count; }
   bool cascadeReady(uint32_t level) const {
     return level < k_sdfgi_cascade_count && m_cascade_initialized[level];
+  }
+  bool radianceReady(uint32_t level) const {
+    return level < k_sdfgi_cascade_count && m_radiance_initialized[level];
   }
   VkImage cascadeImage(uint32_t level) const {
     return level < k_sdfgi_cascade_count ? m_cascades[level].image
@@ -81,6 +100,14 @@ class SdfgiCascadePass final {
   }
   VkImageView cascadeImageView(uint32_t level) const {
     return level < k_sdfgi_cascade_count ? m_cascades[level].view
+                                         : VK_NULL_HANDLE;
+  }
+  VkImage radianceImage(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_radiance_cascades[level].image
+                                         : VK_NULL_HANDLE;
+  }
+  VkImageView radianceImageView(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_radiance_cascades[level].view
                                          : VK_NULL_HANDLE;
   }
 
@@ -98,6 +125,18 @@ class SdfgiCascadePass final {
   };
   static_assert(sizeof(PushData) == 32, "PushData must match Slang 32 bytes");
 
+  struct SdfgiInjectUniformData {
+    glm::vec4 cascade_origin_cell[k_sdfgi_cascade_count]{};
+    glm::vec4 sun_dir_enabled{0.0f};
+    glm::vec4 sun_color{0.0f};
+    glm::vec4 sky_top_energy{0.0f};
+    glm::vec4 sky_horizon_curve{0.0f};
+    glm::vec4 sky_sun{0.0f};
+    glm::vec4 march_params{0.0f};
+  };
+  static_assert(sizeof(SdfgiInjectUniformData) == 160,
+                "SdfgiInjectUniformData must match Slang 160 bytes");
+
   struct SliceDebugUniformData {
     glm::vec4 cascade_origin_cell{0.0f};
     glm::vec4 slice_params{0.0f};
@@ -109,6 +148,8 @@ class SdfgiCascadePass final {
 
   static constexpr uint32_t k_frames = 2u;
 
+  void createVolume3D(Volume3D& volume, const char* debug_label);
+  void destroyVolume3D(Volume3D& volume);
   void createVolumes();
   void destroyVolumes();
   void createScratchBuffers();
@@ -121,6 +162,7 @@ class SdfgiCascadePass final {
   void destroyPipelines();
   void uploadTriangleBuffer(const eastl::vector<SdfgiTriangleGpu>& triangles);
   void updateTriangleDescriptors();
+  bool readbackVolume3D(Volume3D& vol, eastl::vector<glm::vec4>& out_voxels);
 
   void barrierComputeToCompute(VkCommandBuffer cmd) const;
   void barrierVolume(VkCommandBuffer cmd, Volume3D& volume,
@@ -133,9 +175,13 @@ class SdfgiCascadePass final {
   SlangCompiler* m_compiler{nullptr};
 
   eastl::array<Volume3D, k_sdfgi_cascade_count> m_cascades{};
+  eastl::array<Volume3D, k_sdfgi_cascade_count> m_radiance_cascades{};
   eastl::array<bool, k_sdfgi_cascade_count> m_cascade_initialized{};
+  eastl::array<bool, k_sdfgi_cascade_count> m_radiance_initialized{};
   eastl::array<bool, k_sdfgi_cascade_count> m_cascade_dirty{true, true, true,
                                                             true};
+  bool m_radiance_dirty{true};
+  SdfgiLightInjectInputs m_last_inject_inputs{};
   SdfgiCascadeSet m_cascade_set{};
   SdfgiGatherStats m_gather_stats{};
 
@@ -145,6 +191,7 @@ class SdfgiCascadePass final {
 
   eastl::unique_ptr<VulkanBuffer> m_jfa_buf_a;
   eastl::unique_ptr<VulkanBuffer> m_jfa_buf_b;
+  eastl::unique_ptr<VulkanBuffer> m_inject_ubo;
   eastl::array<eastl::unique_ptr<VulkanBuffer>, k_frames> m_slice_ubo{};
 
   const SceneInstance* m_synced_scene{nullptr};
@@ -157,18 +204,21 @@ class SdfgiCascadePass final {
   VkDescriptorSetLayout m_voxelize_layout{VK_NULL_HANDLE};
   VkDescriptorSetLayout m_jfa_layout{VK_NULL_HANDLE};
   VkDescriptorSetLayout m_finalize_layout{VK_NULL_HANDLE};
+  VkDescriptorSetLayout m_inject_layout{VK_NULL_HANDLE};
   VkDescriptorSetLayout m_slice_debug_layout{VK_NULL_HANDLE};
 
   VkPipelineLayout m_clear_pipeline_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_voxelize_pipeline_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_jfa_pipeline_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_finalize_pipeline_layout{VK_NULL_HANDLE};
+  VkPipelineLayout m_inject_pipeline_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_slice_debug_pipeline_layout{VK_NULL_HANDLE};
 
   VkPipeline m_clear_pipeline{VK_NULL_HANDLE};
   VkPipeline m_voxelize_pipeline{VK_NULL_HANDLE};
   VkPipeline m_jfa_pipeline{VK_NULL_HANDLE};
   VkPipeline m_finalize_pipeline{VK_NULL_HANDLE};
+  VkPipeline m_inject_pipeline{VK_NULL_HANDLE};
   VkPipeline m_slice_debug_pipeline{VK_NULL_HANDLE};
 
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
@@ -177,6 +227,7 @@ class SdfgiCascadePass final {
   VkDescriptorSet m_jfa_set_ab{VK_NULL_HANDLE};
   VkDescriptorSet m_jfa_set_ba{VK_NULL_HANDLE};
   eastl::array<VkDescriptorSet, k_sdfgi_cascade_count> m_finalize_set{};
+  eastl::array<VkDescriptorSet, k_sdfgi_cascade_count> m_inject_set{};
   VkDescriptorSet m_slice_debug_set[k_frames][k_sdfgi_cascade_count]{};
 
   VkRenderPass m_slice_render_pass{VK_NULL_HANDLE};
