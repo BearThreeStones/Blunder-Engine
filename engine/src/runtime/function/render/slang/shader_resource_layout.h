@@ -57,6 +57,11 @@ constexpr uint32_t k_hiz_pyramid_descriptor_binding_count = 4;
 constexpr uint32_t k_meshlet_hiz_retest_descriptor_binding_count = 9;
 constexpr uint32_t k_gpu_driven_mesh_descriptor_binding_count = 16;
 constexpr uint32_t k_gpu_driven_gbuffer_mesh_descriptor_binding_count = 10;
+constexpr uint32_t k_sdfgi_cascade_clear_descriptor_binding_count = 1;
+constexpr uint32_t k_sdfgi_cascade_voxelize_descriptor_binding_count = 2;
+constexpr uint32_t k_sdfgi_cascade_jfa_descriptor_binding_count = 3;
+constexpr uint32_t k_sdfgi_cascade_finalize_descriptor_binding_count = 3;
+constexpr uint32_t k_sdfgi_cascade_slice_debug_descriptor_binding_count = 3;
 
 /// True when extracted (set, binding[, kind]) tuples equal expected tuples.
 /// `expected_sets` nullptr means every expected binding is set 0.
@@ -140,5 +145,25 @@ void fillGpuDrivenMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
 void fillGpuDrivenGBufferMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                               uint32_t* count,
                                               ShaderDescriptorKind* kinds);
+
+void fillSdfgiCascadeClearExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                           uint32_t* count,
+                                           ShaderDescriptorKind* kinds);
+
+void fillSdfgiCascadeVoxelizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                              uint32_t* count,
+                                              ShaderDescriptorKind* kinds);
+
+void fillSdfgiCascadeJfaExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                         uint32_t* count,
+                                         ShaderDescriptorKind* kinds);
+
+void fillSdfgiCascadeFinalizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                              uint32_t* count,
+                                              ShaderDescriptorKind* kinds);
+
+void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
+                                                uint32_t* sets, uint32_t* count,
+                                                ShaderDescriptorKind* kinds);
 
 }  // namespace Blunder
