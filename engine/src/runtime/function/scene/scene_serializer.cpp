@@ -1200,12 +1200,22 @@ bool parseColliderObject(const char* object_start, const char* object_end,
                  Vec3(1.0f, 1.0f, 1.0f));
   parseFloatField(object_start, object_end, "\"radius\"", out_collider.sphere_radius);
   parseFloatField(object_start, object_end, "\"capsuleRadius\"", out_collider.capsule_radius);
+  parseFloatField(object_start, object_end, "\"cylinderRadius\"", out_collider.cylinder_radius);
   if (out_collider.shape == ColliderShapeKind::Sphere) {
     out_collider.sphere_radius = out_collider.sphere_radius;
   } else if (out_collider.shape == ColliderShapeKind::Capsule) {
     parseFloatField(object_start, object_end, "\"radius\"", out_collider.capsule_radius);
+  } else if (out_collider.shape == ColliderShapeKind::Cylinder) {
+    if (!parseFloatField(object_start, object_end, "\"cylinderRadius\"",
+                         out_collider.cylinder_radius)) {
+      parseFloatField(object_start, object_end, "\"radius\"", out_collider.cylinder_radius);
+    }
   }
   parseFloatField(object_start, object_end, "\"height\"", out_collider.capsule_height);
+  if (!parseFloatField(object_start, object_end, "\"cylinderHeight\"",
+                       out_collider.cylinder_height)) {
+    parseFloatField(object_start, object_end, "\"height\"", out_collider.cylinder_height);
+  }
   parseColliderTriangles(object_start, object_end, out_collider.triangles);
   sanitizeColliderComponent(out_collider);
   return true;
@@ -2326,6 +2336,13 @@ void appendColliderJson(eastl::string& out, const ColliderComponent& collider) {
                 static_cast<double>(sanitized.capsule_radius),
                 static_cast<double>(sanitized.capsule_height));
   out.append(buffer);
+  if (sanitized.shape == ColliderShapeKind::Cylinder) {
+    std::snprintf(buffer, sizeof(buffer),
+                  ",\n        \"cylinderRadius\": %.6g,\n        \"cylinderHeight\": %.6g",
+                  static_cast<double>(sanitized.cylinder_radius),
+                  static_cast<double>(sanitized.cylinder_height));
+    out.append(buffer);
+  }
   if (!sanitized.triangles.empty()) {
     out.append(",\n        \"triangles\": [\n");
     for (size_t i = 0; i < sanitized.triangles.size(); ++i) {
