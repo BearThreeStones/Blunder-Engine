@@ -196,6 +196,20 @@ int main() {
     }
     expect_true("hat mesh id queued for pose patch", hat_noted);
     expect_true("face mesh id queued for pose patch", face_noted);
+
+    // Non-consuming mesh-world change log must still report hat & face after
+    // consumeChangedMeshWorldIds() drained the consuming list.
+    eastl::vector<EntityId> log_ids;
+    expect_true("collectMeshWorldChangesSince succeeds after consume",
+                scene.collectMeshWorldChangesSince(0u, log_ids));
+    bool log_hat = false;
+    bool log_face = false;
+    for (EntityId id : log_ids) {
+      log_hat = log_hat || id == hat;
+      log_face = log_face || id == face;
+    }
+    expect_true("non-consuming log retains hat after consume", log_hat);
+    expect_true("non-consuming log retains face after consume", log_face);
   }
 
   g_runtime_global_context.m_logger_system.reset();

@@ -115,6 +115,7 @@ class SdfgiCascadePass final {
   uint32_t triangleBufferRingSize() const { return k_frames; }
   uint32_t activeTriangleBufferSlot() const { return m_active_triangle_slot; }
   uint64_t triangleUploadCount() const { return m_triangle_upload_count; }
+  uint64_t sceneGatherCount() const { return m_scene_gather_count; }
   uint32_t probeResolution() const { return k_sdfgi_probe_resolution; }
   uint64_t cascadeScrollCount(uint32_t level) const {
     return level < k_sdfgi_cascade_count ? m_cascade_scroll_count[level] : 0u;
@@ -122,6 +123,18 @@ class SdfgiCascadePass final {
   uint64_t cascadeFullRebuildCount(uint32_t level) const {
     return level < k_sdfgi_cascade_count ? m_cascade_full_rebuild_count[level]
                                          : 0u;
+  }
+  uint32_t lastScrollJfaVoxels(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_last_scroll_jfa_voxels[level] : 0u;
+  }
+  uint32_t lastScrollJfaWorkgroups(uint32_t level) const {
+    return level < k_sdfgi_cascade_count ? m_last_scroll_jfa_workgroups[level]
+                                         : 0u;
+  }
+  uint32_t lastScrollIntersectingTriangles(uint32_t level) const {
+    return level < k_sdfgi_cascade_count
+               ? m_last_scroll_intersecting_tris[level]
+               : 0u;
   }
   uint64_t radianceScrollInjectCount(uint32_t level) const {
     return level < k_sdfgi_cascade_count ? m_radiance_scroll_inject_count[level]
@@ -201,8 +214,12 @@ class SdfgiCascadePass final {
     glm::uvec4 grid_params{k_sdfgi_cascade_resolution, 0u, 1u, 0u};
     glm::ivec4 preserve_min{0, 0, 0, 0};
     glm::ivec4 preserve_max{0, 0, 0, 0};
+    glm::ivec4 region_min{0, 0, 0, 0};
+    glm::ivec4 region_max{static_cast<int32_t>(k_sdfgi_cascade_resolution),
+                          static_cast<int32_t>(k_sdfgi_cascade_resolution),
+                          static_cast<int32_t>(k_sdfgi_cascade_resolution), 0};
   };
-  static_assert(sizeof(PushData) == 64, "PushData must match Slang 64 bytes");
+  static_assert(sizeof(PushData) == 96, "PushData must match Slang 96 bytes");
 
   struct SdfgiInjectUniformData {
     glm::vec4 cascade_origin_cell[k_sdfgi_cascade_count]{};
@@ -299,6 +316,10 @@ class SdfgiCascadePass final {
   eastl::array<glm::ivec3, k_sdfgi_cascade_count> m_radiance_valid_max{};
   eastl::array<uint64_t, k_sdfgi_cascade_count> m_cascade_scroll_count{};
   eastl::array<uint64_t, k_sdfgi_cascade_count> m_cascade_full_rebuild_count{};
+  eastl::array<uint32_t, k_sdfgi_cascade_count> m_last_scroll_jfa_voxels{};
+  eastl::array<uint32_t, k_sdfgi_cascade_count> m_last_scroll_jfa_workgroups{};
+  eastl::array<uint32_t, k_sdfgi_cascade_count>
+      m_last_scroll_intersecting_tris{};
   eastl::array<uint64_t, k_sdfgi_cascade_count>
       m_radiance_scroll_inject_count{};
   eastl::array<uint64_t, k_sdfgi_cascade_count> m_radiance_full_inject_count{};
@@ -314,6 +335,7 @@ class SdfgiCascadePass final {
   uint32_t m_triangle_capacity{0};
   uint32_t m_triangle_count{0};
   uint64_t m_triangle_upload_count{0};
+  uint64_t m_scene_gather_count{0};
   eastl::vector<SdfgiTriangleGpu> m_cached_triangles;
 
   eastl::unique_ptr<VulkanBuffer> m_jfa_buf_a;

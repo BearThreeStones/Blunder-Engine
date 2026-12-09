@@ -566,6 +566,10 @@ void SceneInstance::clear() {
   m_world_matrices_dirty = true;
   m_physics_dirty = true;
   m_changed_mesh_world_ids.clear();
+  // The scene generation bump below forces observers to re-gather, so the
+  // non-consuming record restarts at the current mesh world generation.
+  m_mesh_world_change_log.clear();
+  m_mesh_world_change_log_floor = m_mesh_world_generation;
   bumpSceneGeneration();
 }
 
@@ -1732,6 +1736,34 @@ void SceneInstance::noteChangedMeshWorld(size_t index, const Mat4& previous,
   }
   m_changed_mesh_world_ids.push_back(id);
   ++m_mesh_world_generation;
+  if (m_mesh_world_change_log.size() >= k_mesh_world_change_log_cap) {
+    const size_t drop = m_mesh_world_change_log.size() / 2u;
+    m_mesh_world_change_log_floor =
+        m_mesh_world_change_log[drop - 1u].generation;
+    m_mesh_world_change_log.erase(m_mesh_world_change_log.begin(),
+                                  m_mesh_world_change_log.begin() + drop);
+  }
+  m_mesh_world_change_log.push_back(
+      MeshWorldChange{id, m_mesh_world_generation});
+}
+
+bool SceneInstance::collectMeshWorldChangesSince(
+    uint64_t since_generation, eastl::vector<EntityId>& out_ids) const {
+  if (since_generation < m_mesh_world_change_log_floor ||
+      since_generation > m_mesh_world_generation) {
+    return false;
+  }
+  // Entries are appended in strictly increasing generation order.
+  auto first = eastl::upper_bound(
+      m_mesh_world_change_log.begin(), m_mesh_world_change_log.end(),
+      since_generation,
+      [](uint64_t generation, const MeshWorldChange& change) {
+        return generation < change.generation;
+      });
+  for (auto it = first; it != m_mesh_world_change_log.end(); ++it) {
+    out_ids.push_back(it->id);
+  }
+  return true;
 }
 
 Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {

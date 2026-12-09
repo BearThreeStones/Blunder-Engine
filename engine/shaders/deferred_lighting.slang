@@ -475,6 +475,10 @@ float4 sdfgiLoadProbe(uint level, int3 coord)
     return sdfgiProbe3.Load(lc);
 }
 
+// Probe volumes store irradiance E = PI * avg(incoming radiance); diffuse
+// outgoing radiance from a Lambertian surface is albedo * E / PI.
+static const float kSdfgiProbeLambertPi = 3.14159265;
+
 // Step 4 SDFGI volume sampling: select the finest 16^3 probe cascade containing
 // `worldPos` (falling back to the coarsest cascade's edge clamp outside all
 // cascades) and trilinearly interpolate the 8 surrounding probes while ignoring
@@ -808,7 +812,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     color *= occluder;
     if (ubo.lookFlags.z >= 1.5)
     {
-        color += albedo * sampleSdfgiProbeIrradiance(worldPos);
+        // Probes store irradiance E = PI * avg(L_i); Lambertian outgoing
+        // radiance is albedo * E / PI.
+        color += albedo * (sampleSdfgiProbeIrradiance(worldPos) / kSdfgiProbeLambertPi);
     }
     else if (ubo.lookFlags.z > 0.5)
     {

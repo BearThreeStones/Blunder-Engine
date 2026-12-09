@@ -156,6 +156,64 @@ float halfToFloat(uint16_t h) {
   return f;
 }
 
+/// Builds an even-length JFA+2 step schedule for a voxel region with maximum
+/// axis extent `max_extent` so the final nearest-triangle index always lands
+/// in `jfaBufA`.
+uint32_t buildJfaSchedule(int32_t max_extent, uint32_t out_steps[12]) {
+  uint32_t count = 0u;
+  if (max_extent <= 1) {
+    out_steps[count++] = 1u;
+    out_steps[count++] = 1u;
+    return count;
+  }
+  uint32_t step = 1u;
+  while ((step << 1u) < static_cast<uint32_t>(max_extent)) {
+    step <<= 1u;
+  }
+  for (uint32_t s = step; s >= 1u; s >>= 1u) {
+    out_steps[count++] = s;
+  }
+  if (step >= 2u) {
+    out_steps[count++] = 2u;
+    out_steps[count++] = 1u;
+  }
+  if ((count & 1u) != 0u) {
+    out_steps[count++] = 1u;
+  }
+  return count;
+}
+
+/// Counts uploaded triangles whose voxelization-band-padded world AABB
+/// intersects `region` inside `level`. Mirrors `sdfgi_cascade_voxelize.slang`.
+uint32_t countIntersectingTriangles(
+    const eastl::vector<SdfgiTriangleGpu>& triangles, uint32_t triangle_count,
+    const SdfgiCascadeLevel& level, const SdfgiVoxelBox& region) {
+  if (region.empty() || triangle_count == 0u || triangles.empty()) {
+    return 0u;
+  }
+  const size_t n = std::min<size_t>(triangles.size(), triangle_count);
+  const float band = level.cell_size * 1.5f;
+  const glm::vec3 r_min =
+      level.origin + glm::vec3(region.min_coord) * level.cell_size;
+  const glm::vec3 r_max =
+      level.origin + glm::vec3(region.max_coord) * level.cell_size;
+  uint32_t hits = 0u;
+  for (size_t i = 0; i < n; ++i) {
+    const SdfgiTriangleGpu& tri = triangles[i];
+    const glm::vec3 v0(tri.v0_albedo_r.x, tri.v0_albedo_r.y, tri.v0_albedo_r.z);
+    const glm::vec3 v1(tri.v1_albedo_g.x, tri.v1_albedo_g.y, tri.v1_albedo_g.z);
+    const glm::vec3 v2(tri.v2_albedo_b.x, tri.v2_albedo_b.y, tri.v2_albedo_b.z);
+    const glm::vec3 t_min = glm::min(v0, glm::min(v1, v2)) - glm::vec3(band);
+    const glm::vec3 t_max = glm::max(v0, glm::max(v1, v2)) + glm::vec3(band);
+    if (t_max.x < r_min.x || t_min.x > r_max.x || t_max.y < r_min.y ||
+        t_min.y > r_max.y || t_max.z < r_min.z || t_min.z > r_max.z) {
+      continue;
+    }
+    ++hits;
+  }
+  return hits;
+}
+
 }  // namespace
 
 SdfgiCascadePass::~SdfgiCascadePass() { shutdown(); }
@@ -196,6 +254,7 @@ void SdfgiCascadePass::initialize(VulkanContext* context,
   eastl::vector<SdfgiTriangleGpu> empty_tris;
   uploadTriangleBuffer(empty_tris);
   m_triangle_upload_count = 0;
+  m_scene_gather_count = 0;
   invalidateScene();
 }
 
@@ -227,6 +286,7 @@ void SdfgiCascadePass::shutdown() {
   m_triangle_count = 0;
   m_triangle_capacity = 0;
   m_triangle_upload_count = 0;
+  m_scene_gather_count = 0;
 }
 
 void SdfgiCascadePass::invalidateScene() {
@@ -345,6 +405,9 @@ void SdfgiCascadePass::createVolumes() {
     m_radiance_valid_max[c] = glm::ivec3(0);
     m_cascade_scroll_count[c] = 0u;
     m_cascade_full_rebuild_count[c] = 0u;
+    m_last_scroll_jfa_voxels[c] = 0u;
+    m_last_scroll_jfa_workgroups[c] = 0u;
+    m_last_scroll_intersecting_tris[c] = 0u;
     m_radiance_scroll_inject_count[c] = 0u;
     m_radiance_full_inject_count[c] = 0u;
     m_probe_scroll_count[c] = 0u;
@@ -1174,8 +1237,38 @@ void SdfgiCascadePass::syncSceneGeometry(const SceneInstance* scene) {
     return;
   }
 
+  // When scene topology/bindings did not change and only mesh world matrices
+  // updated, check the non-consuming change log before gathering so moving
+  // dynamic/skinned/excluded meshes never trigger a full static gather.
+  if (m_geometry_synced && m_synced_scene == scene &&
+      m_synced_scene_generation == generation &&
+      m_synced_mesh_world_generation != mesh_world_generation) {
+    eastl::vector<EntityId> changed_ids;
+    if (scene->collectMeshWorldChangesSince(m_synced_mesh_world_generation,
+                                            changed_ids)) {
+      std::sort(changed_ids.begin(), changed_ids.end());
+      changed_ids.erase(std::unique(changed_ids.begin(), changed_ids.end()),
+                        changed_ids.end());
+      bool any_included = false;
+      for (EntityId id : changed_ids) {
+        const MeshRendererComponent* renderer = scene->getMeshRenderer(id);
+        if (renderer != nullptr &&
+            classifyMeshForSdfgi(*scene, id, *renderer) ==
+                SdfgiMeshExclusionReason::Included) {
+          any_included = true;
+          break;
+        }
+      }
+      if (!any_included) {
+        m_synced_mesh_world_generation = mesh_world_generation;
+        return;
+      }
+    }
+  }
+
   eastl::vector<SdfgiTriangleGpu> triangles;
   SdfgiGatherStats stats{};
+  ++m_scene_gather_count;
   gatherSdfgiStaticOpaqueTriangles(*scene, triangles, &stats);
 
   const bool same_as_cached =
@@ -1372,14 +1465,12 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
 
   const SdfgiCascadeSet desired =
       computeSdfgiCascades(camera_position, min_cell_size);
-  const uint32_t groups_grid = (k_sdfgi_cascade_resolution + 3u) / 4u;
   const uint32_t groups_tris = (m_triangle_count + 63u) / 64u;
   const uint32_t tri_slot = m_active_triangle_slot;
   bool dispatched_any = false;
 
-  // JFA+2 schedule for 64^3: 8 passes (even -> final nearest triangle index
-  // always lands in jfaBufA).
-  static constexpr uint32_t k_jfa_steps[] = {32u, 16u, 8u, 4u, 2u, 1u, 2u, 1u};
+  const SdfgiVoxelBox full_box{
+      glm::ivec3(0), glm::ivec3(static_cast<int32_t>(k_sdfgi_cascade_resolution))};
 
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     const SdfgiCascadeLevel& next = desired.levels[c];
@@ -1395,8 +1486,117 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
     m_cascade_set.levels[c] = next;
     m_cascade_set.min_cell_size = desired.min_cell_size;
 
+    auto dispatch_region = [&](const SdfgiVoxelBox& jfa_box,
+                               const SdfgiVoxelBox& finalize_box,
+                               bool preserve_overlap, bool run_jfa,
+                               uint32_t& out_jfa_workgroups) {
+      const glm::ivec3 jfa_ext = jfa_box.extent();
+      const glm::ivec3 fin_ext = finalize_box.extent();
+      const uint32_t jfa_gx = static_cast<uint32_t>((jfa_ext.x + 3) / 4);
+      const uint32_t jfa_gy = static_cast<uint32_t>((jfa_ext.y + 3) / 4);
+      const uint32_t jfa_gz = static_cast<uint32_t>((jfa_ext.z + 3) / 4);
+
+      PushData push{};
+      push.origin_cell = glm::vec4(next.origin, next.cell_size);
+      push.grid_params =
+          glm::uvec4(k_sdfgi_cascade_resolution, m_triangle_count, 1u, c);
+      push.region_min = glm::ivec4(jfa_box.min_coord, 0);
+      push.region_max = glm::ivec4(jfa_box.max_coord, 0);
+
+      // 1. Clear jfaBufA over jfa_box to kSdfgiEmptyVoxel.
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_clear_pipeline);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              m_clear_pipeline_layout, 0, 1, &m_clear_set, 0,
+                              nullptr);
+      vkCmdPushConstants(cmd, m_clear_pipeline_layout,
+                         VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
+                         &push);
+      vkCmdDispatch(cmd, jfa_gx, jfa_gy, jfa_gz);
+      barrierComputeToCompute(cmd);
+
+      // 2. Voxelize triangles intersecting jfa_box + run 3D JFA+2 over jfa_box.
+      if (run_jfa && m_triangle_count > 0u) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          m_voxelize_pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                m_voxelize_pipeline_layout, 0, 1,
+                                &m_voxelize_set[tri_slot], 0, nullptr);
+        vkCmdPushConstants(cmd, m_voxelize_pipeline_layout,
+                           VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
+                           &push);
+        vkCmdDispatch(cmd, groups_tris, 1, 1);
+        barrierComputeToCompute(cmd);
+
+        uint32_t jfa_steps[12]{};
+        const int32_t max_dim =
+            std::max(jfa_ext.x, std::max(jfa_ext.y, jfa_ext.z));
+        const uint32_t step_count = buildJfaSchedule(max_dim, jfa_steps);
+
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_jfa_pipeline);
+        for (uint32_t s = 0; s < step_count; ++s) {
+          push.grid_params.z = jfa_steps[s];
+          VkDescriptorSet set =
+              (s % 2u == 0u) ? m_jfa_set_ab[tri_slot] : m_jfa_set_ba[tri_slot];
+          vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                  m_jfa_pipeline_layout, 0, 1, &set, 0,
+                                  nullptr);
+          vkCmdPushConstants(cmd, m_jfa_pipeline_layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
+                             &push);
+          vkCmdDispatch(cmd, jfa_gx, jfa_gy, jfa_gz);
+          barrierComputeToCompute(cmd);
+          out_jfa_workgroups += jfa_gx * jfa_gy * jfa_gz;
+        }
+      }
+
+      // 3. Finalize over finalize_box: exact signed distance + linear albedo ->
+      //    3D R16G16B16A16F. On a scroll, preserved overlap voxels stay untouched.
+      if (m_cascades[c].layout != VK_IMAGE_LAYOUT_GENERAL) {
+        barrierVolume(
+            cmd, m_cascades[c], VK_IMAGE_LAYOUT_GENERAL,
+            m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
+                ? 0u
+                : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                       ? VK_ACCESS_TRANSFER_WRITE_BIT
+                       : VK_ACCESS_SHADER_READ_BIT),
+            VK_ACCESS_SHADER_WRITE_BIT,
+            m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
+                ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                       ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                       : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT)),
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      }
+
+      push.grid_params.z = 1u;
+      if (preserve_overlap) {
+        push.preserve_min = glm::ivec4(plan.voxel_valid_min, 1);
+        push.preserve_max = glm::ivec4(plan.voxel_valid_max, 0);
+      } else {
+        push.preserve_min = glm::ivec4(0);
+        push.preserve_max = glm::ivec4(0);
+      }
+      push.region_min = glm::ivec4(finalize_box.min_coord, 0);
+      push.region_max = glm::ivec4(finalize_box.max_coord, 0);
+
+      const uint32_t fin_gx = static_cast<uint32_t>((fin_ext.x + 3) / 4);
+      const uint32_t fin_gy = static_cast<uint32_t>((fin_ext.y + 3) / 4);
+      const uint32_t fin_gz = static_cast<uint32_t>((fin_ext.z + 3) / 4);
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                        m_finalize_pipeline);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              m_finalize_pipeline_layout, 0, 1,
+                              &m_finalize_set[tri_slot][c], 0, nullptr);
+      vkCmdPushConstants(cmd, m_finalize_pipeline_layout,
+                         VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
+                         &push);
+      vkCmdDispatch(cmd, fin_gx, fin_gy, fin_gz);
+    };
+
     if (plan.can_scroll) {
-      // Shift SDF volume in-place (preserving overlap, wiping newly exposed slab).
+      // Shift SDF volume in-place (preserving overlap, wiping newly exposed slab
+      // to max_dist).
       const float max_dist = next.extent * 1.7320508f;
       shiftVolume3D(cmd, m_cascades[c], plan.voxel_src_offset,
                     plan.voxel_dst_offset, plan.voxel_copy_extent,
@@ -1437,6 +1637,65 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       }
       m_radiance_needs_update[c] = true;
       ++m_cascade_scroll_count[c];
+
+      // Scope seeding, voxelization, and JFA to each newly exposed slab plus
+      // k_sdfgi_scroll_slab_margin_cells (falling back to a single full-grid
+      // JFA only if an extreme 3-axis scroll's padded slabs exceed 64^3).
+      uint32_t total_slab_jfa_voxels = 0u;
+      for (uint32_t s = 0; s < plan.slab_count; ++s) {
+        total_slab_jfa_voxels += plan.slabs[s].jfa.voxelCount();
+      }
+
+      uint32_t scroll_jfa_voxels = 0u;
+      uint32_t scroll_jfa_workgroups = 0u;
+      uint32_t scroll_tris = 0u;
+      if (total_slab_jfa_voxels < k_sdfgi_cascade_voxel_count) {
+        bool ran_any_slab = false;
+        for (uint32_t s = 0; s < plan.slab_count; ++s) {
+          const SdfgiScrollSlab& slab = plan.slabs[s];
+          const uint32_t tri_hits = countIntersectingTriangles(
+              m_cached_triangles, m_triangle_count, next, slab.jfa);
+          scroll_tris += tri_hits;
+          if (tri_hits == 0u) {
+            continue;
+          }
+          if (ran_any_slab) {
+            barrierComputeToCompute(cmd);
+          }
+          scroll_jfa_voxels += slab.jfa.voxelCount();
+          dispatch_region(slab.jfa, slab.exposed, true, true,
+                          scroll_jfa_workgroups);
+          ran_any_slab = true;
+        }
+      } else {
+        const uint32_t tri_hits = countIntersectingTriangles(
+            m_cached_triangles, m_triangle_count, next, full_box);
+        scroll_tris = tri_hits;
+        if (tri_hits > 0u) {
+          scroll_jfa_voxels = k_sdfgi_cascade_voxel_count;
+          dispatch_region(full_box, full_box, true, true,
+                          scroll_jfa_workgroups);
+        }
+      }
+      m_last_scroll_jfa_voxels[c] = scroll_jfa_voxels;
+      m_last_scroll_jfa_workgroups[c] = scroll_jfa_workgroups;
+      m_last_scroll_intersecting_tris[c] = scroll_tris;
+
+      if (m_cascades[c].layout == VK_IMAGE_LAYOUT_GENERAL) {
+        barrierVolume(cmd, m_cascades[c],
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+      } else {
+        barrierVolume(cmd, m_cascades[c],
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+      }
     } else {
       // Full rebuild (first frame, geometry/cell_size change, or jump >= extent):
       // invalidate radiance and probe history for this cascade.
@@ -1446,92 +1705,17 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       m_radiance_valid_min[c] = glm::ivec3(0);
       m_radiance_valid_max[c] = glm::ivec3(0);
       ++m_cascade_full_rebuild_count[c];
+
+      uint32_t full_jfa_workgroups = 0u;
+      dispatch_region(full_box, full_box, false, m_triangle_count > 0u,
+                      full_jfa_workgroups);
+      barrierVolume(cmd, m_cascades[c],
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
-
-    PushData push{};
-    push.origin_cell = glm::vec4(next.origin, next.cell_size);
-    push.grid_params =
-        glm::uvec4(k_sdfgi_cascade_resolution, m_triangle_count, 1u, c);
-
-    // 1. Clear jfaBufA to kSdfgiEmptyVoxel.
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_clear_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            m_clear_pipeline_layout, 0, 1, &m_clear_set, 0,
-                            nullptr);
-    vkCmdPushConstants(cmd, m_clear_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
-                       0, sizeof(PushData), &push);
-    vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
-    barrierComputeToCompute(cmd);
-
-    // 2. Voxelize static opaque triangles into narrow band + run 3D JFA+2.
-    if (m_triangle_count > 0) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                        m_voxelize_pipeline);
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              m_voxelize_pipeline_layout, 0, 1,
-                              &m_voxelize_set[tri_slot], 0, nullptr);
-      vkCmdPushConstants(cmd, m_voxelize_pipeline_layout,
-                         VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
-                         &push);
-      vkCmdDispatch(cmd, groups_tris, 1, 1);
-      barrierComputeToCompute(cmd);
-
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_jfa_pipeline);
-      for (size_t s = 0; s < sizeof(k_jfa_steps) / sizeof(k_jfa_steps[0]);
-           ++s) {
-        push.grid_params.z = k_jfa_steps[s];
-        VkDescriptorSet set =
-            (s % 2u == 0u) ? m_jfa_set_ab[tri_slot] : m_jfa_set_ba[tri_slot];
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                m_jfa_pipeline_layout, 0, 1, &set, 0, nullptr);
-        vkCmdPushConstants(cmd, m_jfa_pipeline_layout,
-                           VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
-                           &push);
-        vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
-        barrierComputeToCompute(cmd);
-      }
-    }
-
-    // 3. Finalize: exact signed distance + linear albedo -> 3D R16G16B16A16F.
-    //    On a scroll, preserve overlap voxels untouched and only write the
-    //    newly exposed slab.
-    barrierVolume(
-        cmd, m_cascades[c], VK_IMAGE_LAYOUT_GENERAL,
-        m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
-            ? 0u
-            : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-                   ? VK_ACCESS_TRANSFER_WRITE_BIT
-                   : VK_ACCESS_SHADER_READ_BIT),
-        VK_ACCESS_SHADER_WRITE_BIT,
-        m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
-            ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-            : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-                   ? VK_PIPELINE_STAGE_TRANSFER_BIT
-                   : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT)),
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
-    push.grid_params.z = 1u;
-    if (plan.can_scroll) {
-      push.preserve_min = glm::ivec4(plan.voxel_valid_min, 1);
-      push.preserve_max = glm::ivec4(plan.voxel_valid_max, 0);
-    } else {
-      push.preserve_min = glm::ivec4(0);
-      push.preserve_max = glm::ivec4(0);
-    }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_finalize_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            m_finalize_pipeline_layout, 0, 1,
-                            &m_finalize_set[tri_slot][c], 0, nullptr);
-    vkCmdPushConstants(cmd, m_finalize_pipeline_layout,
-                       VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData), &push);
-    vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
-
-    barrierVolume(cmd, m_cascades[c], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                  VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
     m_cascade_initialized[c] = true;
     m_cascade_dirty[c] = false;

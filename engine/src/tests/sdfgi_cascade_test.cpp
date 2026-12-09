@@ -1436,11 +1436,78 @@ void testGpuProbesBounceAndTemporal(Blunder::SlangCompiler& compiler) {
   expect_true("open-air probe rays that miss SDF sample procedural sky",
               open_sky.r > 0.5f && open_sky.g > 0.5f && open_sky.b > 0.5f);
 
+  // --- Negative directional light check (Fix 2: signed probe irradiance) ---
+  // A negative directional light darkens sunlit surfaces in Step 2 and MUST
+  // produce negative probe irradiance on probes seeing those faces (no clamp
+  // to >= 0 in sdfgi_cascade_probes.slang).
+  SceneInstance neg_light_scene;
+  {
+    const glm::quat id_rot(1.0f, 0.0f, 0.0f, 0.0f);
+    EntityId sun_ent = neg_light_scene.createEntity("NegProbeSun",
+                                                    glm::vec3(0.0f), id_rot,
+                                                    glm::vec3(1.0f));
+    LightComponent neg_lc{};
+    neg_lc.enabled = true;
+    neg_lc.type = LightType::directional;
+    neg_lc.contribution = LightContribution::illuminateAndShadows;
+    neg_lc.color = glm::vec3(1.0f, 1.0f, 1.0f);
+    neg_lc.intensity = kPi;
+    neg_lc.negative = true;
+    neg_light_scene.setLight(sun_ent, neg_lc);
+    neg_light_scene.ensureWorldMatrices();
+  }
+  const SdfgiLightInjectInputs neg_sun_only =
+      buildSdfgiLightInjectInputs(&neg_light_scene, &env, false);
+  expect_true("negative probe test inputs keep signed sun_color",
+              neg_sun_only.sun_enabled && neg_sun_only.sun_color.r < -3.0f);
+
+  pass.invalidateScene();
+  pass.syncSceneGeometry(&static_scene);
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
+    pass.recordLightInjection(cmd, neg_sun_only, true);
+    pass.recordProbeUpdate(cmd, neg_sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> probes_neg_f0;
+  expect_true("readback cascade 0 negative-light frame 0 probes",
+              pass.readbackProbeVolume(0, probes_neg_f0));
+  check_all_finite(probes_neg_f0, "negative-light frame 0 probes finite");
+  const glm::vec4 neg_lit_f0 = probes_neg_f0[pidx(11, 8, 8)];
+  const glm::vec4 neg_occ_f0 = probes_neg_f0[pidx(6, 8, 8)];
+  expect_true("negative directional light produces negative probe irradiance",
+              neg_lit_f0.r < -0.4f && neg_lit_f0.g < -0.2f &&
+                  neg_lit_f0.b < -0.1f);
+  expect_near("negative probe irradiance mirrors positive frame-0 magnitude.r",
+              neg_lit_f0.r, -lit_f0.r, 0.05f);
+  expect_near("negative probe irradiance mirrors positive frame-0 magnitude.g",
+              neg_lit_f0.g, -lit_f0.g, 0.05f);
+  expect_near("occluded probe stays near zero under negative light",
+              neg_occ_f0.r, 0.0f, 0.05f);
+
+  // Second stationary frame: temporal accumulation + bounce must stay signed.
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordProbeUpdate(cmd, neg_sun_only);
+    ctx.endImmediateCommands(cmd);
+  }
+  eastl::vector<glm::vec4> probes_neg_f1;
+  expect_true("readback cascade 0 negative-light frame 1 probes",
+              pass.readbackProbeVolume(0, probes_neg_f1));
+  check_all_finite(probes_neg_f1, "negative-light frame 1 probes finite");
+  const glm::vec4 neg_lit_f1 = probes_neg_f1[pidx(11, 8, 8)];
+  expect_true("negative probe irradiance remains negative after temporal blend",
+              neg_lit_f1.r < -0.4f && neg_lit_f1.g < -0.2f &&
+                  neg_lit_f1.b < -0.1f);
+
   std::fprintf(
       stdout,
       "GPU SDFGI Step 3 probes verified: lit_f0=(%.3f,%.3f,%.3f | w=%.3f) "
       "occ_f0=(%.3f,%.3f,%.3f) lit_f1=(%.3f | w=%.3f) lit_f5=(%.3f | w=%.3f) "
-      "recenter_w=%.3f c3_w=%.3f dyn_lit=%.3f sky_open=(%.3f,%.3f,%.3f)\n",
+      "recenter_w=%.3f c3_w=%.3f dyn_lit=%.3f sky_open=(%.3f,%.3f,%.3f) "
+      "neg_f0=(%.3f,%.3f,%.3f) neg_f1=%.3f\n",
       static_cast<double>(lit_f0.r), static_cast<double>(lit_f0.g),
       static_cast<double>(lit_f0.b), static_cast<double>(lit_f0.a),
       static_cast<double>(occ_f0.r), static_cast<double>(occ_f0.g),
@@ -1449,7 +1516,9 @@ void testGpuProbesBounceAndTemporal(Blunder::SlangCompiler& compiler) {
       static_cast<double>(lit_f5.a), static_cast<double>(lit_recenter.a),
       static_cast<double>(c3_after[pidx(8, 8, 8)].a),
       static_cast<double>(lit_dyn.r), static_cast<double>(open_sky.r),
-      static_cast<double>(open_sky.g), static_cast<double>(open_sky.b));
+      static_cast<double>(open_sky.g), static_cast<double>(open_sky.b),
+      static_cast<double>(neg_lit_f0.r), static_cast<double>(neg_lit_f0.g),
+      static_cast<double>(neg_lit_f0.b), static_cast<double>(neg_lit_f1.r));
 
   pass.shutdown();
   allocator.shutdown();
@@ -1492,12 +1561,13 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
                z * k_sdfgi_cascade_resolution * k_sdfgi_cascade_resolution];
   };
 
-  // --- Part 1: Moving static opaque mesh via setTransform rebuilds SDF;
-  //             moving dynamic character skips upload & does not rebuild ---
+  // --- Part 1: Moving static opaque mesh via setTransform gathers & rebuilds;
+  //             moving dynamic/skinned characters skips gather AND upload ---
   SceneInstance scene;
   const glm::vec3 static_albedo(0.8f, 0.25f, 0.15f);
   EntityId static_ent = k_invalid_entity_id;
   EntityId dyn_ent = k_invalid_entity_id;
+  EntityId skinned_ent = k_invalid_entity_id;
   {
     auto mat = makeMaterial("assets/Materials/mover_stone.mat",
                             glm::vec4(static_albedo, 1.0f));
@@ -1521,6 +1591,18 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
     mr.material = mat;
     scene.setMeshRenderer(dyn_ent, mr);
   }
+  {
+    auto mat = makeMaterial("assets/Materials/mover_skinned.mat",
+                            glm::vec4(0.2f, 0.2f, 0.8f, 1.0f));
+    auto mesh = makeUnitBoxMesh("assets/Meshes/mover_skinned.mesh.yaml", 1.0f,
+                                mat, true);
+    skinned_ent = scene.createEntity(
+        "SkinnedMover", glm::vec3(0.0f, -4.0f, 0.0f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(skinned_ent, mr);
+  }
   scene.ensureWorldMatrices();
   (void)scene.consumeChangedMeshWorldIds();
 
@@ -1528,8 +1610,10 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
   const uint64_t scene_gen_0 = scene.sceneGeneration();
   const uint64_t mesh_world_gen_0 = scene.meshWorldGeneration();
   const uint64_t uploads_0 = pass.triangleUploadCount();
+  const uint64_t gathers_0 = pass.sceneGatherCount();
   expect_true("initial static mover uploaded 12 tris",
               pass.uploadedTriangleCount() == 12u);
+  expect_true("initial sync performed 1 gather", gathers_0 == 1u);
 
   {
     VkCommandBuffer cmd = ctx.beginImmediateCommands();
@@ -1559,8 +1643,20 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
               scene.meshWorldGeneration() == mesh_world_gen_dyn);
 
   pass.syncSceneGeometry(&scene);
-  expect_true("dynamic move skips triangle upload when static tris identical",
+  expect_true("dynamic move does NOT gather static triangles",
+              pass.sceneGatherCount() == gathers_0);
+  expect_true("dynamic move skips triangle upload",
               pass.triangleUploadCount() == uploads_0);
+
+  // Move skinned character via setTransform after consumeChangedMeshWorldIds.
+  scene.setTransform(skinned_ent, glm::vec3(0.0f, 4.0f, 0.0f), id_rot, one);
+  (void)scene.consumeChangedMeshWorldIds();
+  pass.syncSceneGeometry(&scene);
+  expect_true("skinned move does NOT gather static triangles",
+              pass.sceneGatherCount() == gathers_0);
+  expect_true("skinned move skips triangle upload",
+              pass.triangleUploadCount() == uploads_0);
+
   {
     VkCommandBuffer cmd = ctx.beginImmediateCommands();
     pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
@@ -1585,6 +1681,8 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
               static_consumed.size() == 1u && static_consumed[0] == static_ent);
 
   pass.syncSceneGeometry(&scene);
+  expect_true("static included move gathers static triangles",
+              pass.sceneGatherCount() == gathers_0 + 1u);
   expect_true("static move re-uploads triangles",
               pass.triangleUploadCount() == uploads_0 + 1u);
   {
@@ -1601,6 +1699,22 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
               moved_in.a, -0.875f, 0.05f);
   expect_near("after static move: origin voxel now outside (+2.875)",
               moved_old.a, 2.875f, 0.08f);
+
+  // Exceeding the change log cap (> 8192 moves without sync) causes
+  // collectMeshWorldChangesSince to return false, so syncSceneGeometry falls
+  // back to gathering, while the byte-identical skip still avoids upload.
+  const uint64_t gathers_before_trim = pass.sceneGatherCount();
+  const uint64_t uploads_before_trim = pass.triangleUploadCount();
+  for (int i = 0; i < 8300; ++i) {
+    const float x = (i & 1) ? 4.5f : -4.5f;
+    scene.setTransform(dyn_ent, glm::vec3(x, 0.0f, 0.0f), id_rot, one);
+  }
+  (void)scene.consumeChangedMeshWorldIds();
+  pass.syncSceneGeometry(&scene);
+  expect_true("trimmed change log falls back to gather",
+              pass.sceneGatherCount() == gathers_before_trim + 1u);
+  expect_true("trimmed change log skips upload when static tris byte-identical",
+              pass.triangleUploadCount() == uploads_before_trim);
 
   // --- Part 2: Fitting triangle uploads while compute dispatch is in flight ---
   auto build_box_tris = [&](glm::vec3 center, glm::vec3 albedo) {
@@ -1758,6 +1872,17 @@ void testProbeTrilinearSamplingCpu() {
   expect_near("trilinear fractional g", p_frac.g, 1.0f, 1e-4f);
   expect_near("trilinear fractional b", p_frac.b, 3.0f, 1e-4f);
 
+  // Deferred Lambertian diffuse contribution is albedo * E / PI (Fix 3).
+  const glm::vec3 test_albedo(0.9f, 0.5f, 0.25f);
+  const glm::vec3 p_diffuse = sdfgiEvaluateDeferredProbeDiffuseCpu(
+      set, ptrs, glm::vec3(0.75f, 1.0f, 1.25f), test_albedo);
+  expect_near("deferred probe diffuse r == albedo.r * E.r / PI", p_diffuse.r,
+              test_albedo.r * 1.5f / k_sdfgi_probe_lambert_pi, 1e-4f);
+  expect_near("deferred probe diffuse g == albedo.g * E.g / PI", p_diffuse.g,
+              test_albedo.g * 1.0f / k_sdfgi_probe_lambert_pi, 1e-4f);
+  expect_near("deferred probe diffuse b == albedo.b * E.b / PI", p_diffuse.b,
+              test_albedo.b * 3.0f / k_sdfgi_probe_lambert_pi, 1e-4f);
+
   // History weight near 0 ignored and remaining valid weights renormalized:
   // set 4 corners with x=9 to invalid (w=0) and 4 corners with x=8 to uniform (2, 1, 0.5).
   for (uint32_t dz = 0; dz < 2; ++dz) {
@@ -1848,6 +1973,13 @@ void testCascadeScrollPlanCpu() {
                     p.probe_src_offset == glm::ivec3(1, 0, 0) &&
                     p.probe_dst_offset == glm::ivec3(0, 0, 0) &&
                     p.probe_copy_extent == glm::ivec3(15, 16, 16));
+    expect_true("+4 cells X produces 1 exposed slab with margin-padded JFA box",
+                p.slab_count == 1u &&
+                    p.slabs[0].exposed.min_coord == glm::ivec3(60, 0, 0) &&
+                    p.slabs[0].exposed.max_coord == glm::ivec3(64, 64, 64) &&
+                    p.slabs[0].jfa.min_coord ==
+                        glm::ivec3(60 - k_sdfgi_scroll_slab_margin_cells, 0, 0) &&
+                    p.slabs[0].jfa.max_coord == glm::ivec3(64, 64, 64));
   }
 
   // Non-multiple-of-4 delta (-2, +3, 0) -> voxels scroll, probes invalidate.
@@ -1865,6 +1997,15 @@ void testCascadeScrollPlanCpu() {
                     p.voxel_copy_extent == glm::ivec3(62, 61, 64));
     expect_true("(-2,+3,0) probes invalidate (not mult of 4)",
                 !p.probes_can_scroll && p.probe_delta == glm::ivec3(-1, 0, 0));
+    const uint32_t overlap_v =
+        static_cast<uint32_t>(p.voxel_copy_extent.x) *
+        static_cast<uint32_t>(p.voxel_copy_extent.y) *
+        static_cast<uint32_t>(p.voxel_copy_extent.z);
+    expect_true("(-2,+3,0) produces 2 disjoint slabs covering non-overlap",
+                p.slab_count == 2u &&
+                    overlap_v + p.slabs[0].exposed.voxelCount() +
+                            p.slabs[1].exposed.voxelCount() ==
+                        k_sdfgi_cascade_voxel_count);
   }
 
   // Multi-axis multiple-of-4 delta (-4, +8, -12) -> probes scroll by (-1, +2, -3).
@@ -1879,6 +2020,16 @@ void testCascadeScrollPlanCpu() {
                     p.probe_src_offset == glm::ivec3(0, 2, 0) &&
                     p.probe_dst_offset == glm::ivec3(1, 0, 3) &&
                     p.probe_copy_extent == glm::ivec3(15, 14, 13));
+    const uint32_t overlap_v =
+        static_cast<uint32_t>(p.voxel_copy_extent.x) *
+        static_cast<uint32_t>(p.voxel_copy_extent.y) *
+        static_cast<uint32_t>(p.voxel_copy_extent.z);
+    expect_true("(-4,+8,-12) produces 3 disjoint slabs covering non-overlap",
+                p.slab_count == 3u &&
+                    overlap_v + p.slabs[0].exposed.voxelCount() +
+                            p.slabs[1].exposed.voxelCount() +
+                            p.slabs[2].exposed.voxelCount() ==
+                        k_sdfgi_cascade_voxel_count);
   }
 
   // Jump >= cascade extent (16m = 64 cells) -> full rebuild & reset.
@@ -2139,6 +2290,20 @@ void testGpuCascadeScrolling(Blunder::SlangCompiler& compiler) {
   expect_true("scroll +4 cells took probe scroll path (no full reset)",
               pass.probeScrollCount(0) == probe_scrolls_initial + 1u &&
                   pass.probeFullResetCount(0) == probe_resets_initial);
+  const uint32_t expected_scroll4_voxels =
+      static_cast<uint32_t>(4 + k_sdfgi_scroll_slab_margin_cells) *
+      k_sdfgi_cascade_resolution * k_sdfgi_cascade_resolution;
+  const uint32_t full_jfa_workgroups = 8u * 16u * 16u * 16u;
+  expect_true("scroll +4 cells scoped JFA to exposed slab + margin",
+              pass.lastScrollJfaVoxels(0) == expected_scroll4_voxels &&
+                  pass.lastScrollJfaVoxels(0) < k_sdfgi_cascade_voxel_count);
+  expect_true("scroll +4 cells dispatched far fewer JFA workgroups than full grid",
+              pass.lastScrollJfaWorkgroups(0) > 0u &&
+                  pass.lastScrollJfaWorkgroups(0) < full_jfa_workgroups / 2u);
+  expect_true("scroll +4 cells culled distant triangles outside slab + margin",
+              pass.lastScrollIntersectingTriangles(0) > 0u &&
+                  pass.lastScrollIntersectingTriangles(0) <
+                      pass.uploadedTriangleCount());
 
   const SdfgiCascadeLevel lvl0_after4 = pass.cascadeSet().levels[0];
   eastl::vector<glm::vec4> sdf_after4, rad_after4, probe_after4;
@@ -2244,6 +2409,11 @@ void testGpuCascadeScrolling(Blunder::SlangCompiler& compiler) {
                   pass.radianceFullInjectCount(0) == rad_full_initial);
   expect_true("scroll +2 cells invalidated unmapped probes",
               pass.probeFullResetCount(0) == probe_resets_initial + 1u);
+  const uint32_t expected_scroll2_voxels =
+      static_cast<uint32_t>(2 + k_sdfgi_scroll_slab_margin_cells) *
+      k_sdfgi_cascade_resolution * k_sdfgi_cascade_resolution;
+  expect_true("scroll +2 cells scoped JFA to 2+margin slab",
+              pass.lastScrollJfaVoxels(0) == expected_scroll2_voxels);
 
   const SdfgiCascadeLevel lvl0_after6 = pass.cascadeSet().levels[0];
   eastl::vector<glm::vec4> sdf_after6, rad_after6, probe_after6;
@@ -2266,6 +2436,20 @@ void testGpuCascadeScrolling(Blunder::SlangCompiler& compiler) {
   expect_near("non-mult-4 overlap green box SDF preserved",
               sdf_after6[vidx(vc_green_2.x, vc_green_2.y, vc_green_2.z)].a,
               sdf_green.a, 1e-4f);
+  // Newly exposed +X slab [9.0, 9.5] (voxel x == 62) sits just outside the
+  // green box face at x = 9.0 (inside preserved overlap). The margin must seed
+  // the green box so voxel (62, 32, 32) at world (9.125, 0.125, 0.125) gets
+  // exact boundary distance +0.125m and green albedo!
+  const glm::ivec3 vc_seam =
+      world_to_voxel(lvl0_after6, glm::vec3(9.125f, 0.125f, 0.125f));
+  expect_true("seam probe sits inside newly exposed +2 slab (x == 62)",
+              vc_seam.x == 62);
+  const glm::vec4 sdf_seam =
+      sdf_after6[vidx(vc_seam.x, vc_seam.y, vc_seam.z)];
+  expect_near("slab-margin boundary distance across overlap seam == +0.125m",
+              sdf_seam.a, 0.125f, 0.05f);
+  expect_true("slab-margin boundary carries green albedo from overlap box",
+              sdf_seam.g > 0.75f && sdf_seam.r < 0.25f);
   const glm::vec4 probe_nonmult4 = probe_after6[pidx(10, 8, 8)];
   expect_near("non-mult-4 rebuilt probe has fresh weight 0.1", probe_nonmult4.a,
               k_sdfgi_probe_current_blend, 0.01f);
@@ -2312,18 +2496,38 @@ void testGpuCascadeScrolling(Blunder::SlangCompiler& compiler) {
   expect_near("large jump resets probe history weight to 0.1",
               probe_jump[pidx(8, 8, 8)].a, k_sdfgi_probe_current_blend, 0.01f);
 
+  // Scrolling +1m (+4 cells) from cam_jump=(30,0,0) exposes x in [38,39] with
+  // margin [36,39] where NO triangles intersect -> 0 JFA workgroups while
+  // yellow box in overlap stays preserved!
+  step_frame(glm::vec3(31.0f, 0.0f, 0.0f));
+  expect_true("empty exposed slab skips JFA completely (0 tris, 0 workgroups)",
+              pass.lastScrollIntersectingTriangles(0) == 0u &&
+                  pass.lastScrollJfaWorkgroups(0) == 0u);
+  const SdfgiCascadeLevel lvl0_after_empty = pass.cascadeSet().levels[0];
+  eastl::vector<glm::vec4> sdf_empty_scroll;
+  expect_true("readback sdf after empty-slab scroll",
+              pass.readbackCascadeVolume(0, sdf_empty_scroll));
+  const glm::ivec3 vc_yellow_after =
+      world_to_voxel(lvl0_after_empty, glm::vec3(30.125f, 0.125f, 0.125f));
+  expect_near("empty-slab scroll preserves overlap yellow box SDF exactly",
+              sdf_empty_scroll[vidx(vc_yellow_after.x, vc_yellow_after.y,
+                                    vc_yellow_after.z)]
+                  .a,
+              sdf_yellow.a, 1e-4f);
+
   std::fprintf(
       stdout,
       "GPU SDFGI Step 5 cascade scrolling verified: overlap_sdf=(%.3f->%.3f) "
       "overlap_rad=(%.3f->%.3f) overlap_probe_w=(%.3f->%.3f) "
       "new_slab_green=(d=%.3f,g=%.3f,rad_g=%.3f,probe_w=%.3f) "
-      "nonmult4_sdf=%.3f nonmult4_w=%.3f jump_yellow=(d=%.3f,w=%.3f) "
+      "seam_d=%.3f nonmult4_sdf=%.3f nonmult4_w=%.3f jump_yellow=(d=%.3f,w=%.3f) "
       "dyn_slab_d=%.3f\n",
       static_cast<double>(sdf_floor_0.a), static_cast<double>(sdf_floor_1.a),
       static_cast<double>(rad_floor_0.r), static_cast<double>(rad_floor_1.r),
       static_cast<double>(probe_lit_0.a), static_cast<double>(probe_lit_1.a),
       static_cast<double>(sdf_green.a), static_cast<double>(sdf_green.g),
       static_cast<double>(rad_green_top.g), static_cast<double>(probe_new_slab.a),
+      static_cast<double>(sdf_seam.a),
       static_cast<double>(
           sdf_after6[vidx(vc_floor_2.x, vc_floor_2.y, vc_floor_2.z)].a),
       static_cast<double>(probe_nonmult4.a), static_cast<double>(sdf_yellow.a),
@@ -2592,7 +2796,40 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
   expect_near("lookFlags.z = 1 not-ready matches null-pass b",
               z1_not_ready_rgb.b, z1_null_rgb.b, 1.0f / 255.0f + 1e-4f);
 
-  // --- 3. lookFlags.z = 2: trilinear-samples probe volumes ---
+  // --- 3. lookFlags.z = 2: trilinear-samples probe volumes (albedo * E / PI) ---
+  auto reinhard_to_srgb = [](const glm::vec3& lin) -> glm::vec3 {
+    auto ch = [](float x) -> float {
+      float c = std::max(x, 0.0f);
+      c = c / (c + 1.0f);
+      c = std::clamp(c, 0.0f, 1.0f);
+      return (c < 0.0031308f)
+                 ? (c * 12.92f)
+                 : (1.055f * std::pow(std::max(c, 1e-5f), 1.0f / 2.4f) -
+                    0.055f);
+    };
+    return glm::vec3(ch(lin.r), ch(lin.g), ch(lin.b));
+  };
+  auto eval_cpu_deferred_z2 = [&](const glm::vec3& pos,
+                                  const glm::vec3& albedo,
+                                  glm::vec3* out_unscaled_srgb = nullptr) {
+    eastl::array<eastl::vector<glm::vec4>, k_sdfgi_cascade_count> vols;
+    const glm::vec4* ptrs[k_sdfgi_cascade_count]{};
+    for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+      expect_true("readback probe volume for CPU deferred reference",
+                  sdfgi_pass.readbackProbeVolume(c, vols[c]));
+      ptrs[c] = vols[c].data();
+    }
+    const glm::vec3 lin_over_pi = sdfgiEvaluateDeferredProbeDiffuseCpu(
+        sdfgi_pass.cascadeSet(), ptrs, pos, albedo);
+    if (out_unscaled_srgb != nullptr) {
+      const glm::vec3 lin_no_div =
+          albedo * sdfgiSampleProbesTrilinearCpu(sdfgi_pass.cascadeSet(), ptrs,
+                                                 pos);
+      *out_unscaled_srgb = reinhard_to_srgb(lin_no_div);
+    }
+    return reinhard_to_srgb(lin_over_pi);
+  };
+
   sdfgi_pass.syncSceneGeometry(&static_scene);
   run_sdfgi_volumes(warm_sun, true);
   expect_true("step4 warm probes ready", sdfgi_pass.allProbesReady());
@@ -2600,9 +2837,20 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
   const glm::vec3 z2_lit_warm = render_center_rgb(lit_pos, true, &sdfgi_pass);
   expect_near("lookFlags.z = 2 when sdfgi_enabled and probes ready",
               deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  glm::vec3 cpu_warm_no_div(0.0f);
+  const glm::vec3 cpu_warm_over_pi = eval_cpu_deferred_z2(
+      lit_pos, glm::vec3(0.9f), &cpu_warm_no_div);
+  expect_near("lookFlags.z = 2 lit warm matches CPU albedo * E / PI (r)",
+              z2_lit_warm.r, cpu_warm_over_pi.r, 0.04f);
+  expect_near("lookFlags.z = 2 lit warm matches CPU albedo * E / PI (g)",
+              z2_lit_warm.g, cpu_warm_over_pi.g, 0.04f);
+  expect_near("lookFlags.z = 2 lit warm matches CPU albedo * E / PI (b)",
+              z2_lit_warm.b, cpu_warm_over_pi.b, 0.04f);
+  expect_true("lookFlags.z = 2 divides by PI (strictly dimmer than un-divided E)",
+              z2_lit_warm.r < cpu_warm_no_div.r - 0.12f);
   expect_true("lookFlags.z = 2 lit probe neighborhood has warm non-zero irradiance (R > G > B)",
-              z2_lit_warm.r > 0.45f && z2_lit_warm.r > z2_lit_warm.g + 0.08f &&
-                  z2_lit_warm.g > z2_lit_warm.b + 0.05f);
+              z2_lit_warm.r > 0.35f && z2_lit_warm.r > z2_lit_warm.g + 0.06f &&
+                  z2_lit_warm.g > z2_lit_warm.b + 0.04f);
 
   // Occluded neighborhood behind static wall MUST be darker than lit neighborhood.
   const glm::vec3 z2_occ_warm = render_center_rgb(occ_pos, true, &sdfgi_pass);
@@ -2620,11 +2868,15 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
   run_sdfgi_volumes(green_sun, true);
 
   const glm::vec3 z2_lit_green = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  const glm::vec3 cpu_green_over_pi =
+      eval_cpu_deferred_z2(lit_pos, glm::vec3(0.9f));
   expect_near("lookFlags.z = 2 green pass used volume mode",
               deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  expect_near("lookFlags.z = 2 lit green matches CPU albedo * E / PI (g)",
+              z2_lit_green.g, cpu_green_over_pi.g, 0.04f);
   expect_true("lookFlags.z = 2 changes when probe volume changes (shifts to G > R)",
-              z2_lit_green.g > z2_lit_green.r + 0.3f &&
-                  z2_lit_green.r < z2_lit_warm.r - 0.3f);
+              z2_lit_green.g > z2_lit_green.r + 0.25f &&
+                  z2_lit_green.r < z2_lit_warm.r - 0.2f);
 
   // --- 4. Dynamic character still excluded from SDF and does not alter z = 2 ---
   SceneInstance dyn_scene;
@@ -2655,11 +2907,15 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
   expect_true("step5 deferred scroll preserved cascade 0 probes",
               sdfgi_pass.probeScrollCount(0) > 0u && sdfgi_pass.allProbesReady());
   const glm::vec3 z2_lit_scrolled = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  const glm::vec3 cpu_scrolled_over_pi =
+      eval_cpu_deferred_z2(lit_pos, glm::vec3(0.9f));
   expect_near("step5 post-scroll lookFlags.z = 2 active",
               deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  expect_near("step5 post-scroll z=2 matches CPU albedo * E / PI (r)",
+              z2_lit_scrolled.r, cpu_scrolled_over_pi.r, 0.04f);
   expect_true("step5 post-scroll z=2 lit world point stays warm and bright",
-              z2_lit_scrolled.r > 0.45f &&
-                  z2_lit_scrolled.r > z2_lit_scrolled.g + 0.08f);
+              z2_lit_scrolled.r > 0.35f &&
+                  z2_lit_scrolled.r > z2_lit_scrolled.g + 0.06f);
   const glm::vec3 z2_occ_scrolled = render_center_rgb(occ_pos, true, &sdfgi_pass);
   expect_true("step5 post-scroll z=2 occluded world point stays dark",
               (z2_occ_scrolled.r + z2_occ_scrolled.g + z2_occ_scrolled.b) <
