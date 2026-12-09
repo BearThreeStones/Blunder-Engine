@@ -10,6 +10,9 @@ Texture3D<float4> cascadeVolume;
 [[vk::binding(2, 0)]]
 SamplerState cascadeSampler;
 
+[[vk::binding(3, 0)]]
+Texture3D<float4> radianceVolume;
+
 struct VertexOutput
 {
     float4 sv_position : SV_Position;
@@ -102,10 +105,18 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         }
 
         float4 sampleVal = cascadeVolume.SampleLevel(cascadeSampler, uvw, 0);
+        float4 radVal = radianceVolume.SampleLevel(cascadeSampler, uvw, 0);
         float3 sdfCol = visualizeSignedDistance(sampleVal.a, cellSize, extent);
         float3 albedoCol = linearToSrgb(clamp(sampleVal.rgb, 0.0, 1.0));
+        float3 radLinear = max(radVal.rgb, float3(0.0, 0.0, 0.0));
+        float3 radDisplay = linearToSrgb(tonemapReinhard(radLinear));
+        float3 radCol = lerp(float3(0.04, 0.05, 0.07), radDisplay, saturate(radVal.a));
 
-        if (visualMode == 2u)
+        if (visualMode == 3u)
+        {
+            outColor = radCol;
+        }
+        else if (visualMode == 2u)
         {
             outColor = albedoCol;
         }
