@@ -21,6 +21,12 @@ set(SHADER_CANDIDATES
     volumetric_fog_scatter.slang
     volumetric_fog_integrate.slang
     volumetric_fog_composite.slang
+    sdfgi_cascade_common.slang
+    sdfgi_cascade_clear.slang
+    sdfgi_cascade_voxelize.slang
+    sdfgi_cascade_jfa.slang
+    sdfgi_cascade_finalize.slang
+    sdfgi_cascade_slice_debug.slang
     pick_broad_phase.slang
     pick_prepass.slang
     navigate_gizmo.slang

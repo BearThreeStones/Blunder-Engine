@@ -1,0 +1,334 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+#include <glm/glm.hpp>
+
+#include "EASTL/array.h"
+#include "EASTL/vector.h"
+
+#include "runtime/function/scene/entity_id.h"
+
+namespace Blunder {
+
+class MaterialAsset;
+class SceneInstance;
+struct MeshRendererComponent;
+
+/// Step 1 SDFGI mid-tier constants: 4 world-aligned camera-centered cascades,
+/// each validated at 64^3 voxels storing (albedo.rgb, signed_distance).
+inline constexpr uint32_t k_sdfgi_cascade_count = 4u;
+inline constexpr uint32_t k_sdfgi_cascade_resolution = 64u;
+inline constexpr uint32_t k_sdfgi_cascade_voxel_count =
+    k_sdfgi_cascade_resolution * k_sdfgi_cascade_resolution *
+    k_sdfgi_cascade_resolution;
+inline constexpr float k_sdfgi_default_min_cell_size = 0.25f;
+inline constexpr float k_sdfgi_min_allowed_cell_size = 0.05f;
+inline constexpr float k_sdfgi_max_allowed_cell_size = 4.0f;
+
+/// 19-bit triangle index packed alongside 13-bit quantized distance in atomic
+/// voxelization: (q << 19) | (tri_idx & 0x7FFFF), reserving 0xFFFFFFFF empty.
+inline constexpr uint32_t k_sdfgi_tri_index_bits = 19u;
+inline constexpr uint32_t k_sdfgi_tri_index_mask =
+    (1u << k_sdfgi_tri_index_bits) - 1u;
+inline constexpr uint32_t k_sdfgi_max_triangles = k_sdfgi_tri_index_mask;
+inline constexpr uint32_t k_sdfgi_empty_voxel = 0xFFFFFFFFu;
+
+/// World-aligned, camera-centered geometry for a single SDFGI cascade level.
+/// Axes strictly follow Blunder world space (+X right, +Y forward, +Z up) and
+/// never rotate with the camera view or frustum.
+struct SdfgiCascadeLevel {
+  glm::vec3 origin{0.0f};
+  glm::vec3 center{0.0f};
+  float cell_size{k_sdfgi_default_min_cell_size};
+  float extent{k_sdfgi_default_min_cell_size *
+               static_cast<float>(k_sdfgi_cascade_resolution)};
+  uint32_t resolution{k_sdfgi_cascade_resolution};
+  uint32_t level_index{0};
+
+  glm::vec3 maxCorner() const { return origin + glm::vec3(extent); }
+  float halfExtent() const { return extent * 0.5f; }
+};
+
+struct SdfgiCascadeSet {
+  eastl::array<SdfgiCascadeLevel, k_sdfgi_cascade_count> levels{};
+  float min_cell_size{k_sdfgi_default_min_cell_size};
+};
+
+/// World-space static opaque triangle uploaded to the SDFGI voxelizer SSBO.
+/// Matches `SdfgiTriangleGpu` in `engine/shaders/sdfgi_cascade_common.slang`.
+struct SdfgiTriangleGpu {
+  glm::vec4 v0_albedo_r{0.0f};
+  glm::vec4 v1_albedo_g{0.0f};
+  glm::vec4 v2_albedo_b{0.0f};
+  glm::vec4 normal_pad{0.0f, 0.0f, 1.0f, 0.0f};
+};
+
+static_assert(sizeof(SdfgiTriangleGpu) == 64,
+              "SdfgiTriangleGpu must match std430 4xfloat4 stride");
+
+enum class SdfgiSliceAxis : uint32_t {
+  x = 0,  // YZ slice at fixed world X
+  y = 1,  // XZ slice at fixed world Y
+  z = 2,  // XY horizontal slice at fixed world Z (Z-up default)
+};
+
+enum class SdfgiSliceVisualMode : uint32_t {
+  sdf = 0,     // Signed distance field with contour isolines
+  split = 1,   // Left half: signed distance field; right half: voxel albedo
+  albedo = 2,  // Voxel linear albedo slice (encoded to display sRGB)
+};
+
+struct SdfgiSliceDebugSettings {
+  bool enabled{false};
+  uint32_t cascade_index{0};
+  SdfgiSliceAxis axis{SdfgiSliceAxis::z};
+  float slice_position{0.5f};
+  SdfgiSliceVisualMode mode{SdfgiSliceVisualMode::sdf};
+
+  bool operator==(const SdfgiSliceDebugSettings& other) const {
+    return enabled == other.enabled && cascade_index == other.cascade_index &&
+           axis == other.axis &&
+           std::fabs(slice_position - other.slice_position) <= 1e-5f &&
+           mode == other.mode;
+  }
+  bool operator!=(const SdfgiSliceDebugSettings& other) const {
+    return !(*this == other);
+  }
+};
+
+enum class SdfgiMeshExclusionReason : uint8_t {
+  Included = 0,
+  Inactive,
+  MissingMesh,
+  Skinned,
+  DynamicEntity,
+  NonOpaqueAlpha,
+  WaterSurfaceFilm,
+  PaperSheet,
+  Vegetation,
+};
+
+struct SdfgiGatherStats {
+  uint32_t total_renderers{0};
+  uint32_t included_meshes{0};
+  uint32_t included_triangles{0};
+  uint32_t excluded_inactive{0};
+  uint32_t excluded_missing_mesh{0};
+  uint32_t excluded_skinned{0};
+  uint32_t excluded_dynamic{0};
+  uint32_t excluded_non_opaque{0};
+  uint32_t excluded_water_film{0};
+  uint32_t excluded_paper_sheet{0};
+  uint32_t excluded_vegetation{0};
+  bool truncated_to_cap{false};
+};
+
+inline float clampSdfgiMinCellSize(float min_cell_size) {
+  if (!std::isfinite(min_cell_size) || min_cell_size <= 0.0f) {
+    return k_sdfgi_default_min_cell_size;
+  }
+  return std::clamp(min_cell_size, k_sdfgi_min_allowed_cell_size,
+                    k_sdfgi_max_allowed_cell_size);
+}
+
+inline uint32_t clampSdfgiCascadeIndex(uint32_t index) {
+  return index < k_sdfgi_cascade_count ? index : (k_sdfgi_cascade_count - 1u);
+}
+
+inline float clampSdfgiSlicePosition(float pos) {
+  if (!std::isfinite(pos)) {
+    return 0.5f;
+  }
+  return std::clamp(pos, 0.0f, 1.0f);
+}
+
+/// Computes world-aligned cascade level `level_index` centered around
+/// `camera_position`, snapped to multiples of the level's voxel `cell_size`.
+/// Near levels are denser (`cell_size = min_cell_size * 2^level_index`).
+inline SdfgiCascadeLevel computeSdfgiCascadeLevel(
+    const glm::vec3& camera_position, float min_cell_size,
+    uint32_t level_index) {
+  const uint32_t clamped_level = clampSdfgiCascadeIndex(level_index);
+  const float base_cell = clampSdfgiMinCellSize(min_cell_size);
+  const float cell_size = base_cell * static_cast<float>(1u << clamped_level);
+  const float extent =
+      cell_size * static_cast<float>(k_sdfgi_cascade_resolution);
+
+  const glm::vec3 snapped_center =
+      glm::floor(camera_position / cell_size + glm::vec3(0.5f)) * cell_size;
+
+  SdfgiCascadeLevel level{};
+  level.cell_size = cell_size;
+  level.extent = extent;
+  level.center = snapped_center;
+  level.origin = snapped_center - glm::vec3(extent * 0.5f);
+  level.resolution = k_sdfgi_cascade_resolution;
+  level.level_index = clamped_level;
+  return level;
+}
+
+inline SdfgiCascadeSet computeSdfgiCascades(
+    const glm::vec3& camera_position,
+    float min_cell_size = k_sdfgi_default_min_cell_size) {
+  SdfgiCascadeSet set{};
+  set.min_cell_size = clampSdfgiMinCellSize(min_cell_size);
+  for (uint32_t i = 0; i < k_sdfgi_cascade_count; ++i) {
+    set.levels[i] =
+        computeSdfgiCascadeLevel(camera_position, set.min_cell_size, i);
+  }
+  return set;
+}
+
+inline glm::vec3 sdfgiVoxelWorldCenter(const SdfgiCascadeLevel& level,
+                                       uint32_t x, uint32_t y, uint32_t z) {
+  return level.origin +
+         (glm::vec3(static_cast<float>(x), static_cast<float>(y),
+                    static_cast<float>(z)) +
+          glm::vec3(0.5f)) *
+             level.cell_size;
+}
+
+inline glm::vec3 sdfgiWorldToUvw(const SdfgiCascadeLevel& level,
+                                 const glm::vec3& world_pos) {
+  return (world_pos - level.origin) / std::max(level.extent, 1e-6f);
+}
+
+inline glm::vec3 sdfgiUvwToWorld(const SdfgiCascadeLevel& level,
+                                 const glm::vec3& uvw) {
+  return level.origin + uvw * level.extent;
+}
+
+inline bool sdfgiPointInsideCascade(const SdfgiCascadeLevel& level,
+                                    const glm::vec3& world_pos) {
+  const glm::vec3 uvw = sdfgiWorldToUvw(level, world_pos);
+  return uvw.x >= 0.0f && uvw.x <= 1.0f && uvw.y >= 0.0f && uvw.y <= 1.0f &&
+         uvw.z >= 0.0f && uvw.z <= 1.0f;
+}
+
+/// Returns the finest (lowest-index) cascade level containing `world_pos`,
+/// or -1 if the point lies outside all cascades.
+inline int sdfgiSelectCascadeForPoint(const SdfgiCascadeSet& set,
+                                      const glm::vec3& world_pos) {
+  for (uint32_t i = 0; i < k_sdfgi_cascade_count; ++i) {
+    if (sdfgiPointInsideCascade(set.levels[i], world_pos)) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+/// Maps 2D slice UV in [0, 1]^2 and normalized slice depth in [0, 1] to 3D
+/// cascade UVW in [0, 1]^3 for the chosen slice axis.
+inline glm::vec3 sdfgiSliceUvToUvw(SdfgiSliceAxis axis, float slice_position,
+                                   const glm::vec2& uv) {
+  const float s = clampSdfgiSlicePosition(slice_position);
+  switch (axis) {
+    case SdfgiSliceAxis::x:
+      return glm::vec3(s, uv.x, 1.0f - uv.y);
+    case SdfgiSliceAxis::y:
+      return glm::vec3(uv.x, s, 1.0f - uv.y);
+    case SdfgiSliceAxis::z:
+    default:
+      return glm::vec3(uv.x, 1.0f - uv.y, s);
+  }
+}
+
+/// Exact closest point on triangle (a, b, c) to query point `p`
+/// (Christer Ericson, Real-Time Collision Detection). Mirrored in Slang.
+inline glm::vec3 sdfgiClosestPointOnTriangle(const glm::vec3& p,
+                                             const glm::vec3& a,
+                                             const glm::vec3& b,
+                                             const glm::vec3& c) {
+  const glm::vec3 ab = b - a;
+  const glm::vec3 ac = c - a;
+  const glm::vec3 ap = p - a;
+  const float d1 = glm::dot(ab, ap);
+  const float d2 = glm::dot(ac, ap);
+  if (d1 <= 0.0f && d2 <= 0.0f) {
+    return a;
+  }
+
+  const glm::vec3 bp = p - b;
+  const float d3 = glm::dot(ab, bp);
+  const float d4 = glm::dot(ac, bp);
+  if (d3 >= 0.0f && d4 <= d3) {
+    return b;
+  }
+
+  const float vc = d1 * d4 - d3 * d2;
+  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+    const float v = d1 / std::max(d1 - d3, 1e-12f);
+    return a + v * ab;
+  }
+
+  const glm::vec3 cp = p - c;
+  const float d5 = glm::dot(ab, cp);
+  const float d6 = glm::dot(ac, cp);
+  if (d6 >= 0.0f && d5 <= d6) {
+    return c;
+  }
+
+  const float vb = d5 * d2 - d1 * d6;
+  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+    const float w = d2 / std::max(d2 - d6, 1e-12f);
+    return a + w * ac;
+  }
+
+  const float va = d3 * d6 - d5 * d4;
+  if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+    const float denom = (d4 - d3) + (d5 - d6);
+    const float w = (d4 - d3) / std::max(denom, 1e-12f);
+    return b + w * (c - b);
+  }
+
+  const float denom = 1.0f / std::max(va + vb + vc, 1e-12f);
+  const float v = vb * denom;
+  const float w = vc * denom;
+  return a + ab * v + ac * w;
+}
+
+/// CPU reference twin of the GPU finalize pass: returns (albedo.rgb, signed_dist).
+glm::vec4 sdfgiEvaluateVoxelCpu(const glm::vec3& world_pos,
+                                const SdfgiTriangleGpu* triangles,
+                                size_t triangle_count, float max_distance,
+                                float tie_epsilon = 1e-4f);
+
+/// Reads initial slice debug configuration from environment variables:
+///   BLUNDER_SDFGI_SLICE_DEBUG=1
+///   BLUNDER_SDFGI_SLICE_CASCADE=0|1|2|3
+///   BLUNDER_SDFGI_SLICE_AXIS=x|y|z
+///   BLUNDER_SDFGI_SLICE_POS=0.0..1.0
+///   BLUNDER_SDFGI_SLICE_MODE=sdf|split|albedo
+SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv();
+
+/// Path/name heuristic using existing engine conventions (se-world foliage
+/// libraries, bushes, shrubs, grass, leaves).
+bool pathLooksLikeSdfgiVegetation(const char* path_or_name);
+
+/// Material/path check using existing engine paper-card flags & glTF helpers.
+bool materialLooksLikeSdfgiPaperSheet(const MaterialAsset* material,
+                                      const char* mesh_path);
+
+/// Classifies whether a scene MeshRendererComponent should be voxelized into
+/// the SDFGI cascade (static opaque meshes only; excludes paper sheets,
+/// vegetation, water films, transparent/alpha-mask, skinned, and dynamic rigs).
+SdfgiMeshExclusionReason classifyMeshForSdfgi(
+    const SceneInstance& scene, EntityId entity_id,
+    const MeshRendererComponent& renderer);
+
+/// Gathers world-space triangles + linear albedo from static opaque meshes in
+/// `scene`. Oversized triangles (longest edge > `max_edge_length`) are
+/// midpoint-subdivided so GPU voxelization loops stay bounded and uniform.
+void gatherSdfgiStaticOpaqueTriangles(
+    const SceneInstance& scene,
+    eastl::vector<SdfgiTriangleGpu>& out_triangles,
+    SdfgiGatherStats* out_stats = nullptr, float max_edge_length = 4.0f);
+
+const char* sdfgiExclusionReasonName(SdfgiMeshExclusionReason reason);
+const char* sdfgiSliceAxisName(SdfgiSliceAxis axis);
+const char* sdfgiSliceModeName(SdfgiSliceVisualMode mode);
+
+}  // namespace Blunder

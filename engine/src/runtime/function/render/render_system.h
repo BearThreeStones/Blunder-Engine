@@ -16,6 +16,7 @@
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gizmo/transform_gizmo_types.h"
 #include "runtime/function/render/opaque_mesh_draw.h"
+#include "runtime/function/render/sdfgi/sdfgi_cascade_math.h"
 
 #include "runtime/function/render/vulkan/vulkan_sync.h"
 
@@ -32,6 +33,7 @@ class GpuDrivenRenderer;
 class OverlaySystem;
 class SceneInstance;
 class SsaOPass;
+class SdfgiCascadePass;
 class VolumetricFogPass;
 class GpuMesh;
 class MeshShadowSystem;
@@ -244,6 +246,14 @@ class RenderSystem final {
   void vrsTexelSize(uint32_t* width, uint32_t* height) const;
   eastl::string physicalDeviceName() const;
 
+  void setSdfgiSliceDebug(const SdfgiSliceDebugSettings& settings);
+  const SdfgiSliceDebugSettings& sdfgiSliceDebug() const {
+    return m_sdfgi_slice_debug;
+  }
+  SdfgiCascadePass* sdfgiCascadePass() const {
+    return m_sdfgi_cascade_pass.get();
+  }
+
  private:
   void initializeVulkanPath(const RenderSystemInitInfo& info);
   void initializeD3D12SkeletonPath(const RenderSystemInitInfo& info);
@@ -293,6 +303,7 @@ class RenderSystem final {
   eastl::unique_ptr<DeferredRenderPath> m_deferred_path;
   eastl::unique_ptr<SsaOPass> m_ssao_pass;
   eastl::unique_ptr<VolumetricFogPass> m_volumetric_fog_pass;
+  eastl::unique_ptr<SdfgiCascadePass> m_sdfgi_cascade_pass;
   eastl::unique_ptr<GpuDrivenRenderer> m_gpu_driven_renderer;
   eastl::unique_ptr<TextureLoader> m_texture_loader;
 
@@ -319,6 +330,8 @@ class RenderSystem final {
   uint32_t m_last_rendered_viewport_generation{0};
   bool m_last_rendered_froxel_heatmap{false};
   bool m_last_rendered_vrs_rate_mask{false};
+  SdfgiSliceDebugSettings m_sdfgi_slice_debug{};
+  SdfgiSliceDebugSettings m_last_rendered_sdfgi_slice_debug{};
   bool m_force_viewport_render{true};
   bool m_pose_dirty{false};
   uint64_t m_recorded_light_fingerprint{0};
