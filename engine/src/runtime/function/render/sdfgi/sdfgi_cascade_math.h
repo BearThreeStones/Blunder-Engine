@@ -37,6 +37,7 @@ inline constexpr uint32_t k_sdfgi_probe_count =
 inline constexpr float k_sdfgi_probe_bounce_attenuation = 0.5f;
 inline constexpr float k_sdfgi_probe_history_blend = 0.9f;
 inline constexpr float k_sdfgi_probe_current_blend = 0.1f;
+inline constexpr float k_sdfgi_probe_min_history_weight = 1e-4f;
 inline constexpr uint32_t k_sdfgi_probe_march_max_steps = 64u;
 inline constexpr float k_sdfgi_probe_march_start_bias_cells = 0.25f;
 inline constexpr float k_sdfgi_probe_march_hit_epsilon_cells = 0.25f;
@@ -298,6 +299,72 @@ inline int sdfgiSelectCascadeForPoint(const SdfgiCascadeSet& set,
     }
   }
   return -1;
+}
+
+/// CPU reference twin of Step 4 `sampleSdfgiProbeIrradiance` in
+/// `engine/shaders/deferred_lighting.slang`: picks the finest containing
+/// cascade (falling back to the coarsest cascade's edge clamp when outside
+/// all cascades), trilinearly interpolates the 8 surrounding 16^3 probes,
+/// ignores probes with history weight <= `k_sdfgi_probe_min_history_weight`,
+/// and renormalizes the remaining weights.
+inline glm::vec3 sdfgiSampleProbesTrilinearCpu(
+    const SdfgiCascadeSet& set,
+    const glm::vec4* const probe_volumes[k_sdfgi_cascade_count],
+    const glm::vec3& world_pos) {
+  int level_idx = sdfgiSelectCascadeForPoint(set, world_pos);
+  if (level_idx < 0) {
+    level_idx = static_cast<int>(k_sdfgi_cascade_count - 1u);
+  }
+  const SdfgiCascadeLevel& level = set.levels[static_cast<uint32_t>(level_idx)];
+  const glm::vec4* probes = probe_volumes[static_cast<uint32_t>(level_idx)];
+  if (probes == nullptr || level.cell_size <= 1e-6f) {
+    return glm::vec3(0.0f);
+  }
+
+  const float probe_cell = sdfgiProbeCellSize(level);
+  const float max_idx = static_cast<float>(k_sdfgi_probe_resolution - 1u);
+  const glm::vec3 probe_space =
+      (world_pos - level.origin) / std::max(probe_cell, 1e-6f) - glm::vec3(0.5f);
+  const glm::vec3 p = glm::clamp(probe_space, glm::vec3(0.0f), glm::vec3(max_idx));
+  const glm::ivec3 p0(static_cast<int>(std::floor(p.x)),
+                      static_cast<int>(std::floor(p.y)),
+                      static_cast<int>(std::floor(p.z)));
+  const glm::ivec3 p1(
+      std::min(p0.x + 1, static_cast<int>(k_sdfgi_probe_resolution) - 1),
+      std::min(p0.y + 1, static_cast<int>(k_sdfgi_probe_resolution) - 1),
+      std::min(p0.z + 1, static_cast<int>(k_sdfgi_probe_resolution) - 1));
+  const glm::vec3 f = p - glm::vec3(static_cast<float>(p0.x),
+                                    static_cast<float>(p0.y),
+                                    static_cast<float>(p0.z));
+
+  glm::vec3 irr_sum(0.0f);
+  float weight_sum = 0.0f;
+  for (int dz = 0; dz < 2; ++dz) {
+    const int cz = dz == 0 ? p0.z : p1.z;
+    const float wz = dz == 0 ? (1.0f - f.z) : f.z;
+    for (int dy = 0; dy < 2; ++dy) {
+      const int cy = dy == 0 ? p0.y : p1.y;
+      const float wy = dy == 0 ? (1.0f - f.y) : f.y;
+      for (int dx = 0; dx < 2; ++dx) {
+        const int cx = dx == 0 ? p0.x : p1.x;
+        const float wx = dx == 0 ? (1.0f - f.x) : f.x;
+        const float w = wx * wy * wz;
+        const size_t idx =
+            static_cast<size_t>(cx) +
+            static_cast<size_t>(cy) * k_sdfgi_probe_resolution +
+            static_cast<size_t>(cz) * k_sdfgi_probe_resolution *
+                k_sdfgi_probe_resolution;
+        const glm::vec4 sample = probes[idx];
+        if (sample.a > k_sdfgi_probe_min_history_weight) {
+          irr_sum += glm::max(glm::vec3(sample.r, sample.g, sample.b),
+                              glm::vec3(0.0f)) *
+                     w;
+          weight_sum += w;
+        }
+      }
+    }
+  }
+  return weight_sum > 1e-5f ? (irr_sum / weight_sum) : glm::vec3(0.0f);
 }
 
 /// Maps 2D slice UV in [0, 1]^2 and normalized slice depth in [0, 1] to 3D

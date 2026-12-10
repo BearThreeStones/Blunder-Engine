@@ -8,6 +8,7 @@ static const uint kSdfgiProbeResolution = kSdfgiCascadeResolution / kSdfgiProbeV
 static const float kSdfgiProbeBounceAttenuation = 0.5;
 static const float kSdfgiProbeHistoryBlend = 0.9;
 static const float kSdfgiProbeCurrentBlend = 0.1;
+static const float kSdfgiProbeMinHistoryWeight = 1e-4;
 static const uint kSdfgiTriIndexBits = 19u;
 static const uint kSdfgiTriIndexMask = 0x7FFFFu;
 static const uint kSdfgiEmptyVoxel = 0xFFFFFFFFu;

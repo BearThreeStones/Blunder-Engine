@@ -206,6 +206,10 @@ void fillDeferredLightingExpectedBindings(uint32_t* bindings, uint32_t* sets,
   push(15, ShaderDescriptorKind::SampledImage);   // spot 2D array
   push(16, ShaderDescriptorKind::SampledImage);   // world 3D LUT strip
   push(17, ShaderDescriptorKind::Sampler);        // world LUT linear clamp sampler
+  push(18, ShaderDescriptorKind::SampledImage);   // SDFGI probe cascade 0
+  push(19, ShaderDescriptorKind::SampledImage);   // SDFGI probe cascade 1
+  push(20, ShaderDescriptorKind::SampledImage);   // SDFGI probe cascade 2
+  push(21, ShaderDescriptorKind::SampledImage);   // SDFGI probe cascade 3
   *count = n;
   ASSERT(n == k_deferred_lighting_descriptor_binding_count);
 }

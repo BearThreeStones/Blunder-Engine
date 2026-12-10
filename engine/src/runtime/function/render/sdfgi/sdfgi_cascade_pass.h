@@ -125,6 +125,22 @@ class SdfgiCascadePass final {
   bool probeReady(uint32_t level) const {
     return level < k_sdfgi_cascade_count && m_probe_initialized[level];
   }
+  bool allProbesReady() const {
+    for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+      if (!m_probe_initialized[c] ||
+          m_probe_cascades[c].view == VK_NULL_HANDLE ||
+          m_probe_cell_size[c] <= 0.0f) {
+        return false;
+      }
+    }
+    return true;
+  }
+  glm::vec4 probeOriginCell(uint32_t level) const {
+    if (level >= k_sdfgi_cascade_count) {
+      return glm::vec4(0.0f);
+    }
+    return glm::vec4(m_probe_origin[level], m_probe_cell_size[level]);
+  }
   VkImage cascadeImage(uint32_t level) const {
     return level < k_sdfgi_cascade_count ? m_cascades[level].image
                                          : VK_NULL_HANDLE;

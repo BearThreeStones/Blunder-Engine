@@ -9,6 +9,7 @@
 #include "display_transform.slang"
 #include "froxel_common.slang"
 #include "procedural_sky.slang"
+#include "sdfgi_cascade_common.slang"
 #include "shadow_sampling_ubo.slang"
 
 struct GpuSceneLight
@@ -49,10 +50,11 @@ struct DeferredLightingUniformData
     float4 paperPinda;
     float4 skyTopEnergy;
     float4 skyHorizonCurve;
-    float4 lookFlags; // x sky, y ssr, z sdfgi, w glow
+    float4 lookFlags; // x sky, y ssr, z sdfgi (0 off, 1 screen-space, 2 volume probes), w glow
     float4 ssrParams; // max_steps, fade_in, fade_out, depth_tol
     float4 glowLut;   // strength, bloom, level3, lut
     float4 skySun;    // sun_angle_max, sun_curve, background_energy, unused
+    float4 sdfgiCascadeOriginCell[kSdfgiCascadeCount]; // xyz = cascade world min origin, w = voxel cell size
 };
 
 [[vk::binding(0, 0)]]
@@ -108,6 +110,18 @@ Texture2D<float4> worldLut;
 
 [[vk::binding(17, 0)]]
 SamplerState worldLutSampler;
+
+[[vk::binding(18, 0)]]
+Texture3D<float4> sdfgiProbe0;
+
+[[vk::binding(19, 0)]]
+Texture3D<float4> sdfgiProbe1;
+
+[[vk::binding(20, 0)]]
+Texture3D<float4> sdfgiProbe2;
+
+[[vk::binding(21, 0)]]
+Texture3D<float4> sdfgiProbe3;
 
 // shadow_sampling.slang: VSM compare bias is 5 cm on the 2048 map, not shadowParams.x.
 #include "shadow_sampling.slang"
@@ -451,6 +465,85 @@ float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
            occlusion * bounceFeedback;
 }
 
+float4 sdfgiLoadProbe(uint level, int3 coord)
+{
+    int3 c = clamp(coord, int3(0, 0, 0), int3(int(kSdfgiProbeResolution) - 1));
+    int4 lc = int4(c, 0);
+    if (level == 0u) return sdfgiProbe0.Load(lc);
+    if (level == 1u) return sdfgiProbe1.Load(lc);
+    if (level == 2u) return sdfgiProbe2.Load(lc);
+    return sdfgiProbe3.Load(lc);
+}
+
+// Step 4 SDFGI volume sampling: select the finest 16^3 probe cascade containing
+// `worldPos` (falling back to the coarsest cascade's edge clamp outside all
+// cascades) and trilinearly interpolate the 8 surrounding probes while ignoring
+// probes with history weight near 0 and renormalizing the remaining weights.
+float3 sampleSdfgiProbeIrradiance(float3 worldPos)
+{
+    int selectedLevel = -1;
+    for (uint c = 0u; c < kSdfgiCascadeCount; ++c)
+    {
+        float4 oc = ubo.sdfgiCascadeOriginCell[c];
+        if (oc.w > 1e-6)
+        {
+            float extent = oc.w * float(kSdfgiCascadeResolution);
+            float3 uvw = (worldPos - oc.xyz) / extent;
+            if (all(uvw >= float3(0.0, 0.0, 0.0)) &&
+                all(uvw <= float3(1.0, 1.0, 1.0)))
+            {
+                selectedLevel = int(c);
+                break;
+            }
+        }
+    }
+    if (selectedLevel < 0)
+    {
+        selectedLevel = int(kSdfgiCascadeCount - 1u);
+    }
+
+    float4 oc = ubo.sdfgiCascadeOriginCell[uint(selectedLevel)];
+    if (oc.w <= 1e-6)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+
+    float probeCell = oc.w * float(kSdfgiProbeVoxelsPerProbe);
+    float maxIdx = float(kSdfgiProbeResolution - 1u);
+    float3 probeSpace = (worldPos - oc.xyz) / max(probeCell, 1e-6) - 0.5;
+    float3 p = clamp(probeSpace, float3(0.0, 0.0, 0.0), float3(maxIdx, maxIdx, maxIdx));
+    int3 p0 = int3(floor(p));
+    int3 p1 = min(p0 + int3(1, 1, 1), int3(int(kSdfgiProbeResolution) - 1));
+    float3 f = p - float3(p0);
+
+    float3 irradianceSum = float3(0.0, 0.0, 0.0);
+    float weightSum = 0.0;
+    for (int dz = 0; dz < 2; ++dz)
+    {
+        int cz = (dz == 0) ? p0.z : p1.z;
+        float wz = (dz == 0) ? (1.0 - f.z) : f.z;
+        for (int dy = 0; dy < 2; ++dy)
+        {
+            int cy = (dy == 0) ? p0.y : p1.y;
+            float wy = (dy == 0) ? (1.0 - f.y) : f.y;
+            for (int dx = 0; dx < 2; ++dx)
+            {
+                int cx = (dx == 0) ? p0.x : p1.x;
+                float wx = (dx == 0) ? (1.0 - f.x) : f.x;
+                float w = wx * wy * wz;
+                float4 probeSample = sdfgiLoadProbe(uint(selectedLevel), int3(cx, cy, cz));
+                if (probeSample.a > kSdfgiProbeMinHistoryWeight)
+                {
+                    irradianceSum += max(probeSample.rgb, float3(0.0, 0.0, 0.0)) * w;
+                    weightSum += w;
+                }
+            }
+        }
+    }
+
+    return weightSum > 1e-5 ? (irradianceSum / weightSum) : float3(0.0, 0.0, 0.0);
+}
+
 float paperWearAt(float3 worldPos)
 {
     if (ubo.paperChocomel.w < 0.5)
@@ -713,7 +806,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     color = max(color, float3(0.0, 0.0, 0.0));
     color += albedo * ubo.ambientColor.rgb * ao;
     color *= occluder;
-    if (ubo.lookFlags.z > 0.5)
+    if (ubo.lookFlags.z >= 1.5)
+    {
+        color += albedo * sampleSdfgiProbeIrradiance(worldPos);
+    }
+    else if (ubo.lookFlags.z > 0.5)
     {
         color += albedo * computeSdfgiIndirect(pixel.xy, worldPos, normal, ao,
                                                depthWidth, depthHeight);
