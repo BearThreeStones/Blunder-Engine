@@ -41,6 +41,11 @@ class PhysicsWorld final {
                                                           const PhysicsTriangle* triangles,
                                                           uint32_t triangle_count,
                                                           PhysicsMaterial material = {});
+  void updateBoxCollider(ColliderHandle collider, FixedVec3 half_extents);
+  void updateSphereCollider(ColliderHandle collider, Fixed radius);
+  void updateCapsuleCollider(ColliderHandle collider, Fixed radius, Fixed half_height);
+  void updateTriangleMeshCollider(ColliderHandle collider, const PhysicsTriangle* triangles,
+                                  uint32_t triangle_count);
   void destroyCollider(ColliderHandle collider);
 
   void setColliderLayer(ColliderHandle collider, uint32_t layer);

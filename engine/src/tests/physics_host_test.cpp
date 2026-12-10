@@ -258,6 +258,256 @@ int main() {
                                  kDefaultColliderMask, false, hit));
   }
 
+  {
+    // Scaled box collider updates both raycast bounds/hits and contact size after setTransform.
+    SceneInstance scene;
+    const EntityId box_id =
+        scene.createEntity("ScaledBox", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+    ColliderComponent box{};
+    box.shape = ColliderShapeKind::Box;
+    box.body_kind = ColliderBodyKind::Static;
+    box.box_half_extents = Vec3(1.0f, 1.0f, 1.0f);
+    scene.setCollider(box_id, box);
+
+    const EntityId walker_id =
+        scene.createEntity("ScaledWalker", Vec3(2.0f, 0.0f, 5.0f),
+                           glm::identity<Quat>(), Vec3(1));
+    CharacterControllerComponent cct{};
+    scene.setCharacterController(walker_id, cct);
+
+    auto physics = eastl::make_shared<PhysicsManager>();
+    g_runtime_global_context.m_physics_manager = physics;
+    PhysicsWorld* world = physics->ensureWorld(scene);
+    expect_true("scaled box world", world != nullptr);
+
+    PhysicsSceneHit hit{};
+    expect_true("unscaled box misses x=2 ray",
+                !physics->raycast(scene, Vec3(2.0f, 0.0f, 10.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                  kDefaultColliderMask, false, hit));
+    expect_true("unscaled box hits center at z=1",
+                physics->raycast(scene, Vec3(0.0f, 0.0f, 10.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    float_near(hit.distance, 9.0f, 0.1f));
+
+    if (world != nullptr) {
+      PhysicsTransform crate_pose{};
+      crate_pose.position = physicsVecFromFloat(Vec3(2.0f, 0.0f, 2.6f));
+      const RigidBodyHandle crate_before =
+          world->createRigidBody(MotionType::Dynamic, crate_pose, Fixed::from_int(1));
+      world->attachBoxCollider(
+          crate_before, physicsVecFromFloat(Vec3(0.5f, 0.5f, 0.5f)));
+      for (int i = 0; i < 18; ++i) {
+        physics->tick(1.0f / 60.0f, true, false);
+      }
+      const float crate_before_z =
+          floatFromFixed(world->getPose(crate_before).position.z);
+      expect_true("dynamic box falls past z=2.5 before scale",
+                  crate_before_z < 2.25f);
+      world->destroyRigidBody(crate_before);
+    }
+
+    scene.setTransform(box_id, Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(3.0f, 3.0f, 2.0f));
+    expect_true("scale change does not rebuild world",
+                physics->worldFor(&scene) == world);
+    expect_true("scaled box hits x=2 ray at z=2",
+                physics->raycast(scene, Vec3(2.0f, 0.0f, 10.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    float_near(hit.distance, 8.0f, 0.1f));
+    expect_true("scaled box hits center at z=2",
+                physics->raycast(scene, Vec3(0.0f, 0.0f, 10.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    float_near(hit.distance, 8.0f, 0.1f));
+
+    if (world != nullptr) {
+      PhysicsTransform crate_pose{};
+      crate_pose.position = physicsVecFromFloat(Vec3(2.0f, 0.0f, 2.6f));
+      const RigidBodyHandle crate =
+          world->createRigidBody(MotionType::Dynamic, crate_pose, Fixed::from_int(1));
+      world->attachBoxCollider(
+          crate, physicsVecFromFloat(Vec3(0.5f, 0.5f, 0.5f)));
+      for (int i = 0; i < 18; ++i) {
+        physics->tick(1.0f / 60.0f, true, false);
+      }
+      const float crate_z = floatFromFixed(world->getPose(crate).position.z);
+      expect_true("dynamic box rests on scaled box top (z~2.5)",
+                  crate_z > 2.42f && crate_z < 2.65f);
+      world->destroyRigidBody(crate);
+    }
+
+    expect_true("walker drops onto scaled box",
+                physics->moveAndSlide(scene, walker_id, Vec3(0.0f, 0.0f, -10.0f)));
+    Vec3 walker_pos{};
+    Quat walker_rot = glm::identity<Quat>();
+    Vec3 walker_scale{1.0f};
+    const CharacterControllerComponent* walker_after =
+        scene.getCharacterController(walker_id);
+    expect_true("walker lands on scaled box top (z~2.94)",
+                scene.getTransform(walker_id, walker_pos, walker_rot, walker_scale) &&
+                    float_near(walker_pos.z, 2.94f, 0.12f) &&
+                    walker_after != nullptr && walker_after->on_floor);
+
+    scene.setTransform(box_id, Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(0.5f, 0.5f, 0.5f));
+    expect_true("shrink does not rebuild world",
+                physics->worldFor(&scene) == world);
+    expect_true("shrunk box misses x=2 ray",
+                !physics->raycast(scene, Vec3(2.0f, 0.0f, 10.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                  kDefaultColliderMask, false, hit));
+    expect_true("shrunk box hits center at z=0.5",
+                physics->raycast(scene, Vec3(0.0f, 0.0f, 10.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    float_near(hit.distance, 9.5f, 0.1f));
+    g_runtime_global_context.m_physics_manager.reset();
+  }
+
+  {
+    // Scaled sphere, capsule, and triangle mesh colliders update dimensions after setTransform.
+    SceneInstance scene;
+    const EntityId sphere_id =
+        scene.createEntity("ScaledSphere", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+    ColliderComponent sphere{};
+    sphere.shape = ColliderShapeKind::Sphere;
+    sphere.sphere_radius = 0.5f;
+    scene.setCollider(sphere_id, sphere);
+
+    const EntityId capsule_id =
+        scene.createEntity("ScaledCapsule", Vec3(20, 0, 0), glm::identity<Quat>(), Vec3(1));
+    ColliderComponent capsule{};
+    capsule.shape = ColliderShapeKind::Capsule;
+    capsule.capsule_radius = 0.5f;
+    capsule.capsule_height = 2.0f;
+    scene.setCollider(capsule_id, capsule);
+
+    const EntityId mesh_id =
+        scene.createEntity("ScaledMesh", Vec3(40, 0, 0), glm::identity<Quat>(), Vec3(1));
+    ColliderComponent mesh{};
+    mesh.shape = ColliderShapeKind::TriangleMesh;
+    ColliderTriangle tri{};
+    tri.v0 = Vec3(-1.0f, -1.0f, 0.0f);
+    tri.v1 = Vec3(1.0f, -1.0f, 0.0f);
+    tri.v2 = Vec3(0.0f, 1.0f, 0.0f);
+    mesh.triangles.push_back(tri);
+    scene.setCollider(mesh_id, mesh);
+
+    auto physics = eastl::make_shared<PhysicsManager>();
+    g_runtime_global_context.m_physics_manager = physics;
+    physics->ensureWorld(scene);
+
+    PhysicsSceneHit hit{};
+    expect_true("unscaled sphere misses x=1.5",
+                !physics->raycast(scene, Vec3(1.5f, 0.0f, 10.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                  kDefaultColliderMask, false, hit));
+    scene.setTransform(sphere_id, Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(4.0f, 4.0f, 4.0f));
+    expect_true("scaled sphere hits x=1.5",
+                physics->raycast(scene, Vec3(1.5f, 0.0f, 10.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    hit.entity_id == sphere_id);
+
+    expect_true("unscaled capsule misses x=20.8",
+                !physics->raycast(scene, Vec3(20.8f, 0.0f, 10.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                  kDefaultColliderMask, false, hit));
+    scene.setTransform(capsule_id, Vec3(20.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(2.0f, 2.0f, 3.0f));
+    expect_true("scaled capsule hits x=20.8",
+                physics->raycast(scene, Vec3(20.8f, 0.0f, 10.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    hit.entity_id == capsule_id);
+
+    expect_true("unscaled trimesh misses x=42",
+                !physics->raycast(scene, Vec3(42.0f, -2.0f, 5.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 10.0f,
+                                  kDefaultColliderMask, false, hit));
+    scene.setTransform(mesh_id, Vec3(40.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(3.0f, 3.0f, 1.0f));
+    expect_true("scaled trimesh hits x=42",
+                physics->raycast(scene, Vec3(42.0f, -2.0f, 5.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 10.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    hit.entity_id == mesh_id);
+    g_runtime_global_context.m_physics_manager.reset();
+  }
+
+  {
+    // Moving or scaling a parent syncs Area and Static descendant colliders.
+    SceneInstance scene;
+    const EntityId parent_id =
+        scene.createEntity("Parent", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+    const EntityId mid_id = scene.createEntity(
+        "Mid", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1), parent_id);
+    const EntityId area_id = scene.createEntity(
+        "AreaChild", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1), mid_id);
+    ColliderComponent area{};
+    area.shape = ColliderShapeKind::Box;
+    area.body_kind = ColliderBodyKind::Area;
+    area.box_half_extents = Vec3(1.0f, 1.0f, 1.0f);
+    scene.setCollider(area_id, area);
+
+    const EntityId static_child_id = scene.createEntity(
+        "StaticChild", Vec3(0, 4, 0), glm::identity<Quat>(), Vec3(1), parent_id);
+    ColliderComponent static_col{};
+    static_col.shape = ColliderShapeKind::Box;
+    static_col.body_kind = ColliderBodyKind::Static;
+    static_col.box_half_extents = Vec3(1.0f, 1.0f, 1.0f);
+    scene.setCollider(static_child_id, static_col);
+
+    auto physics = eastl::make_shared<PhysicsManager>();
+    g_runtime_global_context.m_physics_manager = physics;
+    physics->ensureWorld(scene);
+
+    PhysicsSceneHit hit{};
+    expect_true("area hits at initial parent pose",
+                physics->raycast(scene, Vec3(0.0f, 0.0f, 5.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, true, hit) &&
+                    hit.hit && hit.is_area && hit.entity_id == area_id);
+
+    scene.setTransform(parent_id, Vec3(12.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(1.0f));
+    physics->tick(1.0f / 60.0f, true, false);
+
+    expect_true("area misses old location after parent move",
+                !physics->raycast(scene, Vec3(0.0f, 0.0f, 5.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                  kDefaultColliderMask, true, hit));
+    expect_true("area hits new location after parent move",
+                physics->raycast(scene, Vec3(12.0f, 0.0f, 5.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, true, hit) &&
+                    hit.hit && hit.is_area && hit.entity_id == area_id &&
+                    float_near(hit.point.x, 12.0f, 0.1f));
+
+    expect_true("static child misses old location after parent move",
+                !physics->raycast(scene, Vec3(0.0f, 4.0f, 5.0f),
+                                  Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                  kDefaultColliderMask, false, hit));
+    expect_true("static child hits new location after parent move",
+                physics->raycast(scene, Vec3(12.0f, 4.0f, 5.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, false, hit) &&
+                    hit.hit && !hit.is_area && hit.entity_id == static_child_id);
+
+    scene.setTransform(parent_id, Vec3(12.0f, 0.0f, 0.0f), glm::identity<Quat>(),
+                       Vec3(3.0f, 3.0f, 1.0f));
+    expect_true("area scales with parent transform",
+                physics->raycast(scene, Vec3(14.5f, 0.0f, 5.0f),
+                                 Vec3(0.0f, 0.0f, -1.0f), 20.0f,
+                                 kDefaultColliderMask, true, hit) &&
+                    hit.hit && hit.is_area && hit.entity_id == area_id);
+    g_runtime_global_context.m_physics_manager.reset();
+  }
+
   ObjectDB::clear();
   g_runtime_global_context.m_logger_system.reset();
   if (g_failures != 0) {
