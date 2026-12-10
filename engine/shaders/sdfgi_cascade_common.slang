@@ -21,10 +21,23 @@ struct SdfgiCascadePushData
     uint4 gridParams;  // x = resolution (64), y = triangleCount, z = jfaStep, w = cascadeIndex
 };
 
+// Step 2 surface-voxel light injection inputs (mirrors SdfgiInjectUniformData
+// in sdfgi_cascade_pass.h). Written with vkCmdUpdateBuffer each injection.
+struct SdfgiInjectUniforms
+{
+    float4 cascadeOriginCell[kSdfgiCascadeCount]; // xyz = world min origin, w = cellSize
+    float4 sunDirEnabled;   // xyz = unit direction TOWARD the sun, w = 1 when sun lights voxels
+    float4 sunColor;        // rgb = sun color * intensity (deferred lights[0].colorFlags.rgb)
+    float4 skyTopEnergy;    // rgb = sky_top, w = sky_energy
+    float4 skyHorizonCurve; // rgb = sky_horizon, w = sky_curve
+    float4 skySun;          // x = sun_angle_max, y = sun_curve, z = background_energy, w = sky enabled
+    float4 marchParams;     // x = max sun march steps, y = start bias (cells), z = hit epsilon (cells), w = min step (cells)
+};
+
 struct SdfgiSliceDebugUniforms
 {
     float4 cascadeOriginCell; // xyz = selected cascade world origin, w = cellSize
-    float4 sliceParams;       // x = cascadeIndex, y = axis (0=X,1=Y,2=Z), z = slicePos [0..1], w = mode (0=sdf,1=split,2=albedo)
+    float4 sliceParams;       // x = cascadeIndex, y = axis (0=X,1=Y,2=Z), z = slicePos [0..1], w = mode (0=sdf,1=split,2=albedo,3=radiance)
     float4 viewportAndRange;  // x = viewportW, y = viewportH, z = resolution (64), w = extent
     float4 cameraPosPad;      // xyz = camera world pos, w = 0
 };

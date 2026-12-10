@@ -10,6 +10,8 @@
 #include "runtime/function/render/vulkan/vulkan_context.h"
 #include "runtime/function/render/vulkan/vulkan_sync.h"
 #include "runtime/function/scene/character_controller_component.h"
+#include "runtime/function/scene/environment_component.h"
+#include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/resource/asset/material_asset.h"
@@ -53,8 +55,8 @@ void ensureLogger() {
 }
 
 /// Builds a closed outward-winding box centered at origin with half-extents `he`.
-eastl::shared_ptr<Blunder::MeshAsset> makeUnitBoxMesh(
-    const char* virtual_path, float half_extent,
+eastl::shared_ptr<Blunder::MeshAsset> makeBoxMesh(
+    const char* virtual_path, glm::vec3 half_extents,
     eastl::shared_ptr<Blunder::MaterialAsset> material,
     bool skinned = false) {
   using namespace Blunder;
@@ -84,19 +86,27 @@ eastl::shared_ptr<Blunder::MeshAsset> makeUnitBoxMesh(
     indices.push_back(base + 3);
   };
 
-  const float h = half_extent;
+  const float hx = half_extents.x;
+  const float hy = half_extents.y;
+  const float hz = half_extents.z;
   // +X
-  add_face({1, 0, 0}, {h, -h, -h}, {h, h, -h}, {h, h, h}, {h, -h, h});
+  add_face({1, 0, 0}, {hx, -hy, -hz}, {hx, hy, -hz}, {hx, hy, hz},
+           {hx, -hy, hz});
   // -X
-  add_face({-1, 0, 0}, {-h, h, -h}, {-h, -h, -h}, {-h, -h, h}, {-h, h, h});
+  add_face({-1, 0, 0}, {-hx, hy, -hz}, {-hx, -hy, -hz}, {-hx, -hy, hz},
+           {-hx, hy, hz});
   // +Y
-  add_face({0, 1, 0}, {h, h, -h}, {-h, h, -h}, {-h, h, h}, {h, h, h});
+  add_face({0, 1, 0}, {hx, hy, -hz}, {-hx, hy, -hz}, {-hx, hy, hz},
+           {hx, hy, hz});
   // -Y
-  add_face({0, -1, 0}, {-h, -h, -h}, {h, -h, -h}, {h, -h, h}, {-h, -h, h});
+  add_face({0, -1, 0}, {-hx, -hy, -hz}, {hx, -hy, -hz}, {hx, -hy, hz},
+           {-hx, -hy, hz});
   // +Z
-  add_face({0, 0, 1}, {-h, -h, h}, {h, -h, h}, {h, h, h}, {-h, h, h});
+  add_face({0, 0, 1}, {-hx, -hy, hz}, {hx, -hy, hz}, {hx, hy, hz},
+           {-hx, hy, hz});
   // -Z
-  add_face({0, 0, -1}, {-h, h, -h}, {h, h, -h}, {h, -h, -h}, {-h, -h, -h});
+  add_face({0, 0, -1}, {-hx, hy, -hz}, {hx, hy, -hz}, {hx, -hy, -hz},
+           {-hx, -hy, -hz});
 
   Asset::Meta meta{};
   meta.virtual_path = virtual_path;
@@ -110,6 +120,14 @@ eastl::shared_ptr<Blunder::MeshAsset> makeUnitBoxMesh(
   return eastl::make_shared<MeshAsset>(eastl::move(meta), eastl::move(verts),
                                        eastl::move(indices), AssetHandle{},
                                        eastl::move(material), eastl::move(skin));
+}
+
+eastl::shared_ptr<Blunder::MeshAsset> makeUnitBoxMesh(
+    const char* virtual_path, float half_extent,
+    eastl::shared_ptr<Blunder::MaterialAsset> material,
+    bool skinned = false) {
+  return makeBoxMesh(virtual_path, glm::vec3(half_extent),
+                     eastl::move(material), skinned);
 }
 
 eastl::shared_ptr<Blunder::MaterialAsset> makeMaterial(
@@ -418,6 +436,13 @@ void testShaderLayouts(Blunder::SlangCompiler& compiler) {
                 shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
   }
   {
+    auto res = compiler.compileComputeProgram("engine/shaders/sdfgi_cascade_inject.slang");
+    expect_true("inject shader SPIR-V non-empty", !res.compute.spirv_code.empty());
+    fillSdfgiCascadeInjectExpectedBindings(expected, sets, &count, kinds);
+    expect_true("inject shader layout matches",
+                shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
+  }
+  {
     auto res = compiler.compileGraphicsProgram("engine/shaders/sdfgi_cascade_slice_debug.slang");
     expect_true("slice debug VS non-empty", !res.vertex.spirv_code.empty());
     expect_true("slice debug FS non-empty", !res.fragment.spirv_code.empty());
@@ -425,6 +450,385 @@ void testShaderLayouts(Blunder::SlangCompiler& compiler) {
     expect_true("slice debug layout matches",
                 shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
   }
+  {
+    auto res = compiler.compileGraphicsProgram("engine/shaders/deferred_lighting.slang");
+    expect_true("deferred lighting VS non-empty after procedural_sky split",
+                !res.vertex.spirv_code.empty());
+    expect_true("deferred lighting FS non-empty after procedural_sky split",
+                !res.fragment.spirv_code.empty());
+    fillDeferredLightingExpectedBindings(expected, sets, &count, kinds);
+    expect_true("deferred lighting layout unchanged",
+                shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
+  }
+}
+
+void testLightInjectInputsBuilder() {
+  using namespace Blunder;
+  SceneInstance scene;
+  const glm::quat id_rot(1.0f, 0.0f, 0.0f, 0.0f);
+  EntityId sun_e = scene.createEntity("SunLight", glm::vec3(0.0f), id_rot,
+                                      glm::vec3(1.0f));
+  LightComponent lc{};
+  lc.enabled = true;
+  lc.type = LightType::directional;
+  lc.contribution = LightContribution::illuminateAndShadows;
+  lc.color = glm::vec3(1.0f, 0.9f, 0.8f);
+  lc.intensity = 2.5f;
+  scene.setLight(sun_e, lc);
+  scene.ensureWorldMatrices();
+
+  EnvironmentComponent env = dogWalkWorldEnvironment();
+  const SdfgiLightInjectInputs from_scene =
+      buildSdfgiLightInjectInputs(&scene, &env, true);
+  expect_true("scene sun enabled", from_scene.sun_enabled);
+  expect_near("scene sun dir unit len", glm::length(from_scene.sun_direction),
+              1.0f, 1e-4f);
+  // Identity rotation directional emits along -Z -> sun direction toward +Z.
+  expect_near("scene sun dir z (+1)", from_scene.sun_direction.z, 1.0f, 1e-3f);
+  expect_near("scene sun color.r", from_scene.sun_color.r, 2.5f, 1e-3f);
+  expect_near("scene sun color.g", from_scene.sun_color.g, 2.25f, 1e-3f);
+  expect_true("scene sky enabled when world_look on", from_scene.sky_enabled);
+  expect_near("scene sky energy", from_scene.sky_energy, env.sky_energy, 1e-4f);
+
+  const glm::vec3 fb_dir(0.0f, 1.0f, 1.0f);
+  const glm::vec3 fb_col(1.2f, 1.0f, 0.8f);
+  const SdfgiLightInjectInputs fallback =
+      buildSdfgiLightInjectInputs(nullptr, &env, false, &fb_dir, &fb_col);
+  expect_true("fallback sun enabled", fallback.sun_enabled);
+  expect_true("sky disabled when world_look off", !fallback.sky_enabled);
+  expect_near("fallback sun dir len", glm::length(fallback.sun_direction), 1.0f,
+              1e-4f);
+  expect_near("fallback sun color.r", fallback.sun_color.r, 1.2f, 1e-4f);
+}
+
+void buildOcclusionTestScene(Blunder::SceneInstance& scene,
+                             glm::vec3 floor_albedo) {
+  using namespace Blunder;
+  const glm::quat id_rot(1.0f, 0.0f, 0.0f, 0.0f);
+  const glm::vec3 one(1.0f);
+
+  // 1. Static opaque floor slab: x,y in [-5, 5], z in [-2, 0] (top at z = 0).
+  {
+    auto mat = makeMaterial("assets/Materials/floor_stone.mat",
+                            glm::vec4(floor_albedo, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/floor_slab.mesh.yaml",
+                            glm::vec3(5.0f, 5.0f, 1.0f), mat);
+    EntityId e = scene.createEntity("StaticFloor", glm::vec3(0.0f, 0.0f, -1.0f),
+                                    id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 2. Near static opaque overhead roof inside Cascade 0:
+  //    x,y in [-1.5, 1.5], z in [2.0, 3.0]. Casts +Z sun shadow onto floor
+  //    center (0.125, 0.125, 0.0) while leaving x = +3.625 unoccluded.
+  {
+    auto mat = makeMaterial("assets/Materials/roof_stone.mat",
+                            glm::vec4(0.6f, 0.6f, 0.6f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/roof_slab.mesh.yaml",
+                            glm::vec3(1.5f, 1.5f, 0.5f), mat);
+    EntityId e = scene.createEntity("NearRoofBlocker",
+                                    glm::vec3(0.0f, 0.0f, 2.5f), id_rot, one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 3. Distant static opaque roof OUTSIDE Cascade 0 ([-8,8]) and INSIDE
+  //    Cascade 1 ([-16,16]): x in [-5.375, -2.375], y in [-1.5, 1.5],
+  //    z in [10.0, 12.0]. Tests cross-cascade SDF sphere-march occlusion!
+  {
+    auto mat = makeMaterial("assets/Materials/high_roof.mat",
+                            glm::vec4(0.5f, 0.5f, 0.5f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/high_roof.mesh.yaml",
+                            glm::vec3(1.5f, 1.5f, 1.0f), mat);
+    EntityId e = scene.createEntity("Cascade1HighBlocker",
+                                    glm::vec3(-3.875f, 0.0f, 11.0f), id_rot,
+                                    one);
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  // 4. Dynamic character hovering directly over the unoccluded floor spot
+  //    (x = +3.625, y = 0, z = 2.5): MUST stay out of the SDF and MUST NOT
+  //    block the sun on the floor below!
+  {
+    auto mat = makeMaterial("assets/Materials/dynamic_char.mat",
+                            glm::vec4(0.9f, 0.2f, 0.2f, 1.0f));
+    auto mesh = makeBoxMesh("assets/Meshes/char_proxy.mesh.yaml",
+                            glm::vec3(1.0f, 1.0f, 0.5f), mat);
+    EntityId e = scene.createEntity("HoveringDynamicChar",
+                                    glm::vec3(3.625f, 0.0f, 2.5f), id_rot, one);
+    scene.setCharacterController(e, CharacterControllerComponent{});
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    mr.material = mat;
+    scene.setMeshRenderer(e, mr);
+  }
+
+  scene.ensureWorldMatrices();
+}
+
+void testGpuLightInjectionAndOcclusion(Blunder::SlangCompiler& compiler) {
+  using namespace Blunder;
+
+  VulkanContext ctx;
+  VulkanContextCreateInfo ctx_info{};
+  ctx_info.window_system = nullptr;
+  ctx_info.enable_validation = false;
+  ctx_info.slang_build_tag = compiler.buildTag();
+  ctx.initialize(ctx_info);
+
+  VulkanSync sync;
+  sync.initialize(&ctx, VulkanSync::k_max_frames_in_flight);
+  ctx.bindSync(&sync);
+
+  VulkanAllocator allocator;
+  allocator.initialize(&ctx);
+
+  SdfgiCascadePass pass;
+  pass.initialize(&ctx, &allocator, &compiler);
+
+  const glm::vec3 floor_albedo(0.8f, 0.4f, 0.2f);
+  SceneInstance scene;
+  buildOcclusionTestScene(scene, floor_albedo);
+  pass.syncSceneGeometry(&scene);
+
+  const glm::vec3 cam_pos(0.0f, 0.0f, 0.0f);
+  auto idx = [](uint32_t x, uint32_t y, uint32_t z) -> size_t {
+    return static_cast<size_t>(x) +
+           static_cast<size_t>(y) * k_sdfgi_cascade_resolution +
+           static_cast<size_t>(z) * k_sdfgi_cascade_resolution *
+               k_sdfgi_cascade_resolution;
+  };
+
+  // --- Sub-test A: Sun-only direct light + SDF-march occlusion ---
+  // sun_color = PI => expected unoccluded Lambertian outgoing radiance = albedo.
+  constexpr float kPi = 3.14159265f;
+  SdfgiLightInjectInputs sun_only{};
+  sun_only.sun_enabled = true;
+  sun_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+  sun_only.sun_color = glm::vec3(kPi, kPi, kPi);
+  sun_only.sky_enabled = false;
+
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordCascadeUpdate(cmd, cam_pos, 0.25f);
+    pass.recordLightInjection(cmd, sun_only, true);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    expect_true("radiance cascade ready", pass.radianceReady(c));
+    expect_true("radiance image valid", pass.radianceImage(c) != VK_NULL_HANDLE);
+    expect_true("radiance view valid",
+                pass.radianceImageView(c) != VK_NULL_HANDLE);
+  }
+
+  eastl::vector<glm::vec4> rad_sun;
+  expect_true("readback cascade 0 sun-only radiance",
+              pass.readbackRadianceVolume(0, rad_sun));
+  expect_true("radiance volume has 64^3 voxels",
+              rad_sun.size() == k_sdfgi_cascade_voxel_count);
+
+  // Unoccluded floor surface voxel (46, 32, 32) -> world (+3.625, +0.125, +0.125),
+  // directly beneath the EXCLUDED dynamic character -> MUST be fully sun-lit!
+  const glm::vec4 lit_floor_sun = rad_sun[idx(46, 32, 32)];
+  expect_near("sun-only unoccluded floor coverage == 1", lit_floor_sun.a, 1.0f,
+              0.01f);
+  expect_near("sun-only unoccluded floor radiance.r == albedo.r",
+              lit_floor_sun.r, floor_albedo.r, 0.04f);
+  expect_near("sun-only unoccluded floor radiance.g == albedo.g",
+              lit_floor_sun.g, floor_albedo.g, 0.04f);
+  expect_near("sun-only unoccluded floor radiance.b == albedo.b",
+              lit_floor_sun.b, floor_albedo.b, 0.04f);
+
+  // Near-occluded floor surface voxel (32, 32, 32) -> world (+0.125, +0.125, +0.125)
+  // directly beneath NearRoofBlocker -> MUST be shadowed (0 sun)!
+  const glm::vec4 near_occ_sun = rad_sun[idx(32, 32, 32)];
+  expect_near("sun-only near-occluded floor coverage == 1", near_occ_sun.a,
+              1.0f, 0.01f);
+  expect_near("sun-only near-occluded floor radiance.r == 0", near_occ_sun.r,
+              0.0f, 0.02f);
+  expect_near("sun-only near-occluded floor radiance.g == 0", near_occ_sun.g,
+              0.0f, 0.02f);
+  expect_near("sun-only near-occluded floor radiance.b == 0", near_occ_sun.b,
+              0.0f, 0.02f);
+
+  // Cross-cascade occluded floor voxel (16, 32, 32) -> world (-3.875, +0.125, +0.125)
+  // directly beneath Cascade1HighBlocker (z in [10, 12], outside cascade 0!) ->
+  // SDF march must promote to cascade 1 and hit the blocker!
+  const glm::vec4 far_occ_sun = rad_sun[idx(16, 32, 32)];
+  expect_near("sun-only cross-cascade occluded floor coverage == 1",
+              far_occ_sun.a, 1.0f, 0.01f);
+  expect_near("sun-only cross-cascade occluded floor radiance.r == 0",
+              far_occ_sun.r, 0.0f, 0.02f);
+
+  // Top of near roof (32, 32, 44) -> world (+0.125, +0.125, +3.125), albedo=0.6 -> LIT.
+  const glm::vec4 roof_top_sun = rad_sun[idx(32, 32, 44)];
+  expect_near("sun-only roof top coverage == 1", roof_top_sun.a, 1.0f, 0.01f);
+  expect_near("sun-only roof top radiance.r == 0.6", roof_top_sun.r, 0.6f,
+              0.04f);
+
+  // Underside of near roof (32, 32, 39) -> world (+0.125, +0.125, +1.875), n=-Z -> 0.
+  const glm::vec4 roof_bot_sun = rad_sun[idx(32, 32, 39)];
+  expect_near("sun-only roof underside coverage == 1", roof_bot_sun.a, 1.0f,
+              0.01f);
+  expect_near("sun-only roof underside radiance.r == 0", roof_bot_sun.r, 0.0f,
+              0.02f);
+
+  // Empty air voxel (46, 32, 52) -> world (+3.625, +0.125, +5.125) -> 0 coverage & 0 rad.
+  const glm::vec4 empty_air = rad_sun[idx(46, 32, 52)];
+  expect_near("empty air coverage == 0", empty_air.a, 0.0f, 0.001f);
+  expect_near("empty air radiance.r == 0", empty_air.r, 0.0f, 0.001f);
+
+  // Deep solid voxel inside floor (46, 32, 28) -> world (+3.625, +0.125, -0.875) -> 0.
+  const glm::vec4 deep_solid = rad_sun[idx(46, 32, 28)];
+  expect_near("deep solid coverage == 0", deep_solid.a, 0.0f, 0.001f);
+  expect_near("deep solid radiance.r == 0", deep_solid.r, 0.0f, 0.001f);
+
+  // --- Sub-test B: Procedural sky-only injection ---
+  SdfgiLightInjectInputs sky_only{};
+  sky_only.sun_enabled = false;
+  sky_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+  sky_only.sky_enabled = true;
+  const EnvironmentComponent env = dogWalkWorldEnvironment();
+  sky_only.sky_top = env.sky_top;
+  sky_only.sky_horizon = env.sky_horizon;
+  sky_only.sky_curve = env.sky_curve;
+  sky_only.sky_energy = env.sky_energy;
+  sky_only.sun_angle_max = env.sun_angle_max;
+  sky_only.sun_curve = env.sun_curve;
+  sky_only.background_energy = env.background_energy;
+
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordLightInjection(cmd, sky_only);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> rad_sky;
+  expect_true("readback cascade 0 sky-only radiance",
+              pass.readbackRadianceVolume(0, rad_sky));
+
+  const glm::vec4 lit_floor_sky = rad_sky[idx(46, 32, 32)];
+  const glm::vec4 occ_floor_sky = rad_sky[idx(32, 32, 32)];
+  const glm::vec4 roof_bot_sky = rad_sky[idx(32, 32, 39)];
+  expect_near("sky-only floor coverage == 1", lit_floor_sky.a, 1.0f, 0.01f);
+  expect_true("sky-only upward floor receives positive sky radiance",
+              lit_floor_sky.r > 0.2f && lit_floor_sky.g > 0.1f &&
+                  lit_floor_sky.b > 0.1f);
+  expect_near("sky-only shadowed floor receives unoccluded sky in Step 2",
+              occ_floor_sky.r, lit_floor_sky.r, 0.05f);
+  expect_near("sky-only downward underside receives zero underground sky",
+              roof_bot_sky.r + roof_bot_sky.g + roof_bot_sky.b, 0.0f, 0.01f);
+
+  // --- Sub-test C: Combined sun + sky injection + radiance slice debug ---
+  SdfgiLightInjectInputs both = sky_only;
+  both.sun_enabled = true;
+  both.sun_color = sun_only.sun_color;
+
+  {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    pass.recordLightInjection(cmd, both);
+    ctx.endImmediateCommands(cmd);
+  }
+
+  eastl::vector<glm::vec4> rad_both;
+  expect_true("readback cascade 0 combined radiance",
+              pass.readbackRadianceVolume(0, rad_both));
+
+  const glm::vec4 lit_both = rad_both[idx(46, 32, 32)];
+  const glm::vec4 occ_both = rad_both[idx(32, 32, 32)];
+  expect_near("combined lit floor.r == sun + sky", lit_both.r,
+              lit_floor_sun.r + lit_floor_sky.r, 0.05f);
+  expect_near("combined occ floor.r == sky only", occ_both.r, occ_floor_sky.r,
+              0.05f);
+  expect_true("combined lit floor strictly brighter than shadowed floor",
+              lit_both.r > occ_both.r + 0.5f);
+
+  // Coarser Cascade 1 readback check (cell=0.5m, origin=(-16,-16,-16)):
+  // Floor top at (+3.75, +0.25, +0.25) -> voxel (39, 32, 32) -> lit!
+  eastl::vector<glm::vec4> rad_c1;
+  expect_true("readback cascade 1 combined radiance",
+              pass.readbackRadianceVolume(1, rad_c1));
+  const glm::vec4 c1_lit = rad_c1[idx(39, 32, 32)];
+  expect_near("cascade 1 lit floor coverage == 1", c1_lit.a, 1.0f, 0.01f);
+  expect_true("cascade 1 lit floor radiance > 0.5", c1_lit.r > 0.5f);
+
+  // Verify radiance slice debug mode renders non-zero colored pixels.
+  OffscreenRenderTarget offscreen;
+  offscreen.initialize(&ctx, &allocator, 128, 128);
+  offscreen.setActiveBufferIndex(0);
+
+  SdfgiSliceDebugSettings debug_cfg{};
+  debug_cfg.enabled = true;
+  debug_cfg.cascade_index = 0;
+  debug_cfg.axis = SdfgiSliceAxis::z;
+  debug_cfg.slice_position = 32.5f / 64.0f;  // z = +0.125 floor surface slice
+  debug_cfg.mode = SdfgiSliceVisualMode::radiance;
+
+  VulkanBuffer readback;
+  const VkDeviceSize rgba_bytes = 128u * 128u * 4u;
+  readback.create(&allocator, rgba_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                  VMA_MEMORY_USAGE_GPU_TO_CPU);
+
+  {
+    VkCommandBuffer slice_cmd = ctx.beginImmediateCommands();
+    offscreen.cmdBarrierToShaderRead(slice_cmd);
+    pass.recordSliceDebug(slice_cmd, &offscreen, cam_pos, debug_cfg, 0);
+    offscreen.cmdBarrierToTransferSrc(slice_cmd);
+    VkBufferImageCopy copy{};
+    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy.imageSubresource.layerCount = 1;
+    copy.imageExtent = {128, 128, 1};
+    vkCmdCopyImageToBuffer(slice_cmd, offscreen.getImage(),
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           readback.getBuffer(), 1, &copy);
+    ctx.endImmediateCommands(slice_cmd);
+  }
+
+  eastl::vector<uint8_t> pixels(rgba_bytes, 0);
+  expect_true("radiance slice debug readback succeeded",
+              readback.download(pixels.data(), rgba_bytes));
+  uint32_t bright_rad_pixels = 0;
+  for (size_t i = 0; i < 128u * 128u; ++i) {
+    const uint8_t r = pixels[i * 4u + 0u];
+    const uint8_t g = pixels[i * 4u + 1u];
+    if (r > 120 && g > 80) {
+      ++bright_rad_pixels;
+    }
+  }
+  expect_true("radiance slice debug renders lit surface voxels",
+              bright_rad_pixels > 50u);
+
+  std::fprintf(
+      stdout,
+      "GPU SDFGI Step 2 light injection verified: sun_lit=(%.3f,%.3f,%.3f) "
+      "near_occ=(%.3f) cross_cascade_occ=(%.3f) sky=(%.3f,%.3f,%.3f) "
+      "combined_lit=%.3f combined_occ=%.3f rad_slice_px=%u\n",
+      static_cast<double>(lit_floor_sun.r),
+      static_cast<double>(lit_floor_sun.g),
+      static_cast<double>(lit_floor_sun.b),
+      static_cast<double>(near_occ_sun.r),
+      static_cast<double>(far_occ_sun.r),
+      static_cast<double>(lit_floor_sky.r),
+      static_cast<double>(lit_floor_sky.g),
+      static_cast<double>(lit_floor_sky.b), static_cast<double>(lit_both.r),
+      static_cast<double>(occ_both.r), bright_rad_pixels);
+
+  readback.destroy();
+  offscreen.shutdown();
+  pass.shutdown();
+  allocator.shutdown();
+  ctx.bindSync(nullptr);
+  sync.shutdown();
+  ctx.shutdown();
 }
 
 void testGpuCascadeAndSliceDebug(Blunder::SlangCompiler& compiler) {
@@ -593,11 +997,13 @@ int main() {
 
   testCascadeGeometry();
   testClassificationAndCpuSdf();
+  testLightInjectInputsBuilder();
 
   SlangCompiler compiler;
   compiler.initialize();
   testShaderLayouts(compiler);
   testGpuCascadeAndSliceDebug(compiler);
+  testGpuLightInjectionAndOcclusion(compiler);
   compiler.shutdown();
   g_runtime_global_context.m_logger_system.reset();
 
