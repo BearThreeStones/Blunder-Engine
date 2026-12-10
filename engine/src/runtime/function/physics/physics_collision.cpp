@@ -315,6 +315,61 @@ FixedVec3 toLocalPointEarly(const PhysicsTransform& pose, FixedVec3 world) {
   return rotateVec(inv, world - pose.position);
 }
 
+FixedVec3 toLocalDirEarly(const PhysicsTransform& pose, FixedVec3 world_dir) {
+  const FixedQuat inv(Fixed::zero() - pose.rotation.x, Fixed::zero() - pose.rotation.y,
+                      Fixed::zero() - pose.rotation.z, pose.rotation.w);
+  return rotateVec(inv, world_dir);
+}
+
+bool tryNormalizeAxis(FixedVec3 v, FixedVec3& out) {
+  const Fixed max_comp = maxFixed(absFixed(v.x), maxFixed(absFixed(v.y), absFixed(v.z)));
+  if (max_comp.raw() <= kRayParallelEpsilonRaw) {
+    return false;
+  }
+  if (max_comp.raw() > Fixed::from_int(1024).raw()) {
+    v = v / max_comp;
+  }
+  const Fixed len_sq = dot(v, v);
+  if (len_sq.raw() <= 0) {
+    return false;
+  }
+  const Fixed len = sqrt(len_sq);
+  if (len.raw() <= kRayParallelEpsilonRaw) {
+    return false;
+  }
+  out = v / len;
+  return true;
+}
+
+Fixed cylinderSupportExtent(FixedVec3 unit_axis, Fixed radius, Fixed half_height) {
+  const Fixed radial_sq = unit_axis.x * unit_axis.x + unit_axis.y * unit_axis.y;
+  const Fixed radial = radial_sq.raw() > 0 ? sqrt(radial_sq) : Fixed::zero();
+  return absFixed(unit_axis.z) * half_height + radial * radius;
+}
+
+FixedVec3 cylinderSurfacePointAlong(FixedVec3 unit_dir, FixedVec3 fallback_ref, Fixed radius,
+                                    Fixed half_height) {
+  const Fixed radial_sq = unit_dir.x * unit_dir.x + unit_dir.y * unit_dir.y;
+  const Fixed z = absFixed(unit_dir.z).raw() > kRayParallelEpsilonRaw
+                      ? (unit_dir.z.raw() >= 0 ? half_height : -half_height)
+                      : minFixed(maxFixed(fallback_ref.z, -half_height), half_height);
+  if (radial_sq.raw() > kRayParallelEpsilonRaw) {
+    const Fixed radial = sqrt(radial_sq);
+    return FixedVec3(unit_dir.x * radius / radial, unit_dir.y * radius / radial, z);
+  }
+  const Fixed ref_r_sq = fallback_ref.x * fallback_ref.x + fallback_ref.y * fallback_ref.y;
+  const Fixed r_sq = radius * radius;
+  if (ref_r_sq.raw() <= r_sq.raw()) {
+    return FixedVec3(fallback_ref.x, fallback_ref.y, z);
+  }
+  const Fixed ref_r = sqrt(ref_r_sq);
+  if (ref_r.raw() <= 0) {
+    return FixedVec3(Fixed::zero(), Fixed::zero(), z);
+  }
+  const Fixed scale = radius / ref_r;
+  return FixedVec3(fallback_ref.x * scale, fallback_ref.y * scale, z);
+}
+
 FixedVec3 closestPointOnLocalCylinder(FixedVec3 p, Fixed radius, Fixed half_height) {
   const Fixed clamped_z = minFixed(maxFixed(p.z, -half_height), half_height);
   const Fixed radial_sq = p.x * p.x + p.y * p.y;
@@ -328,6 +383,24 @@ FixedVec3 closestPointOnLocalCylinder(FixedVec3 p, Fixed radius, Fixed half_heig
   }
   const Fixed scale = radius / radial;
   return FixedVec3(p.x * scale, p.y * scale, clamped_z);
+}
+
+FixedVec3 segmentCylinderRimAxis(FixedVec3 a, FixedVec3 b, Fixed radius, Fixed half_height,
+                                 Fixed cap_sign) {
+  const FixedVec3 cap_center(Fixed::zero(), Fixed::zero(), cap_sign * half_height);
+  FixedVec3 p = closestPointOnSegment(a, b, cap_center);
+  const Fixed r_sq = p.x * p.x + p.y * p.y;
+  if (r_sq.raw() > kRayParallelEpsilonRaw) {
+    const Fixed r_len = sqrt(r_sq);
+    const FixedVec3 rim_guess(p.x * radius / r_len, p.y * radius / r_len, cap_center.z);
+    p = closestPointOnSegment(a, b, rim_guess);
+  }
+  FixedVec3 c_pt = closestPointOnLocalCylinder(p, radius, half_height);
+  for (int iter = 0; iter < 3; ++iter) {
+    p = closestPointOnSegment(a, b, c_pt);
+    c_pt = closestPointOnLocalCylinder(p, radius, half_height);
+  }
+  return p - c_pt;
 }
 
 // Collide cylinder (A) with sphere (B). Normal points from A to B.
@@ -431,27 +504,144 @@ ContactManifold collideCylinderCapsule(const ColliderWorldShape& cyl,
   return best;
 }
 
-// Collide cylinder (A) with box (B). Normal points from A to B.
+// Collide cylinder (A) with box (B) using SAT against the actual cylinder
+// surface (flat caps + side wall + rim). Normal points from A to B.
 ContactManifold collideCylinderBox(const ColliderWorldShape& cyl,
                                    const ColliderWorldShape& box) {
-  // Approximate box via its closest point to cylinder center, then collide
-  // against the cylinder using a bounding-radius sphere proxy around the
-  // closest axis point on the cylinder.
-  const FixedVec3 box_center = transformPoint(box.pose, FixedVec3{});
-  const FixedVec3 box_in_cyl = toLocalPointEarly(cyl.pose, box_center);
-  const Fixed clamped_z =
-      minFixed(maxFixed(box_in_cyl.z, -cyl.cylinder_half_height), cyl.cylinder_half_height);
-  ColliderWorldShape proxy{};
-  proxy.shape = ColliderShape::Sphere;
-  proxy.pose.position = transformPoint(cyl.pose, FixedVec3(Fixed::zero(), Fixed::zero(), clamped_z));
-  proxy.pose.rotation = FixedQuat{};
-  proxy.sphere_radius = cyl.cylinder_radius;
-  // collideSphereBox returns normal pointing from box to sphere, so negate for cyl -> box.
-  ContactManifold m = collideSphereBox(proxy, box);
-  if (m.valid) {
-    m.normal = m.normal * Fixed::from_int(-1);
+  ContactManifold result{};
+  const Fixed r = cyl.cylinder_radius;
+  const Fixed hh = cyl.cylinder_half_height;
+  const FixedVec3 he = box.box_half_extents;
+  if (r.raw() <= 0 || hh.raw() <= 0 || he.x.raw() <= 0 || he.y.raw() <= 0 || he.z.raw() <= 0) {
+    return result;
   }
-  return m;
+
+  const FixedVec3 box_center_world = transformPoint(box.pose, FixedVec3{});
+  const FixedVec3 c = toLocalPointEarly(cyl.pose, box_center_world);
+  const FixedVec3 u[3] = {
+      toLocalDirEarly(cyl.pose,
+                      transformDirection(box.pose, FixedVec3(Fixed::from_int(1), Fixed::zero(), Fixed::zero()))),
+      toLocalDirEarly(cyl.pose,
+                      transformDirection(box.pose, FixedVec3(Fixed::zero(), Fixed::from_int(1), Fixed::zero()))),
+      toLocalDirEarly(cyl.pose,
+                      transformDirection(box.pose, FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(1))))};
+  const Fixed e[3] = {he.x, he.y, he.z};
+
+  Fixed best_overlap = Fixed::from_int(1000000);
+  FixedVec3 best_normal_local{};
+  const FixedVec3 cyl_axis(Fixed::zero(), Fixed::zero(), Fixed::from_int(1));
+
+  auto testAxis = [&](FixedVec3 raw_axis) -> bool {
+    FixedVec3 axis{};
+    if (!tryNormalizeAxis(raw_axis, axis)) {
+      return true;
+    }
+    const Fixed h_cyl = cylinderSupportExtent(axis, r, hh);
+    const Fixed h_box = absFixed(dot(u[0], axis)) * e[0] +
+                        absFixed(dot(u[1], axis)) * e[1] +
+                        absFixed(dot(u[2], axis)) * e[2];
+    const Fixed center_proj = dot(c, axis);
+    const Fixed overlap = h_cyl + h_box - absFixed(center_proj);
+    if (overlap.raw() <= 0) {
+      return false;
+    }
+    FixedVec3 directed = axis;
+    if (center_proj.raw() < 0) {
+      directed = directed * Fixed::from_int(-1);
+    } else if (center_proj.raw() == 0 && directed.z.raw() < 0) {
+      directed = directed * Fixed::from_int(-1);
+    }
+    if (overlap.raw() < best_overlap.raw()) {
+      best_overlap = overlap;
+      best_normal_local = directed;
+    }
+    return true;
+  };
+
+  // 1) Cylinder flat cap axis and box face normals.
+  if (!testAxis(cyl_axis)) {
+    return result;
+  }
+  for (int i = 0; i < 3; ++i) {
+    if (!testAxis(u[i])) {
+      return result;
+    }
+  }
+
+  // 2) Cylinder axis x box edges (side wall vs box edges).
+  for (int i = 0; i < 3; ++i) {
+    if (!testAxis(cross(cyl_axis, u[i]))) {
+      return result;
+    }
+  }
+
+  // 3) Closest points on box to cylinder center and cap centers.
+  const FixedVec3 cyl_refs[3] = {
+      FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::zero()),
+      FixedVec3(Fixed::zero(), Fixed::zero(), hh),
+      FixedVec3(Fixed::zero(), Fixed::zero(), -hh),
+  };
+  for (const FixedVec3& ref : cyl_refs) {
+    const FixedVec3 d = ref - c;
+    const Fixed px = minFixed(maxFixed(dot(d, u[0]), -e[0]), e[0]);
+    const Fixed py = minFixed(maxFixed(dot(d, u[1]), -e[1]), e[1]);
+    const Fixed pz = minFixed(maxFixed(dot(d, u[2]), -e[2]), e[2]);
+    const FixedVec3 closest_box = c + u[0] * px + u[1] * py + u[2] * pz;
+    if (!testAxis(FixedVec3(closest_box.x, closest_box.y, Fixed::zero()))) {
+      return result;
+    }
+    const FixedVec3 closest_cyl = closestPointOnLocalCylinder(closest_box, r, hh);
+    if (!testAxis(closest_box - closest_cyl)) {
+      return result;
+    }
+  }
+
+  // 4) Box vertices against cylinder side wall and caps.
+  FixedVec3 corners[8];
+  const FixedVec3 ex = u[0] * e[0];
+  const FixedVec3 ey = u[1] * e[1];
+  const FixedVec3 ez = u[2] * e[2];
+  for (int idx = 0; idx < 8; ++idx) {
+    const FixedVec3 sx = (idx & 1) ? ex : (ex * Fixed::from_int(-1));
+    const FixedVec3 sy = (idx & 2) ? ey : (ey * Fixed::from_int(-1));
+    const FixedVec3 sz = (idx & 4) ? ez : (ez * Fixed::from_int(-1));
+    corners[idx] = c + sx + sy + sz;
+    if (!testAxis(FixedVec3(corners[idx].x, corners[idx].y, Fixed::zero()))) {
+      return result;
+    }
+    const FixedVec3 closest_cyl = closestPointOnLocalCylinder(corners[idx], r, hh);
+    if (!testAxis(corners[idx] - closest_cyl)) {
+      return result;
+    }
+  }
+
+  // 5) Box edges against cylinder circular cap rims.
+  static constexpr int kBoxEdges[12][2] = {
+      {0, 1}, {2, 3}, {4, 5}, {6, 7},
+      {0, 2}, {1, 3}, {4, 6}, {5, 7},
+      {0, 4}, {1, 5}, {2, 6}, {3, 7},
+  };
+  for (int i = 0; i < 12; ++i) {
+    const FixedVec3 pa = corners[kBoxEdges[i][0]];
+    const FixedVec3 pb = corners[kBoxEdges[i][1]];
+    if (!testAxis(segmentCylinderRimAxis(pa, pb, r, hh, Fixed::from_int(1)))) {
+      return result;
+    }
+    if (!testAxis(segmentCylinderRimAxis(pa, pb, r, hh, Fixed::from_int(-1)))) {
+      return result;
+    }
+  }
+
+  if (best_overlap.raw() >= Fixed::from_int(1000000).raw()) {
+    return result;
+  }
+
+  result.valid = true;
+  result.penetration = best_overlap;
+  result.normal = transformDirection(cyl.pose, best_normal_local);
+  result.point_on_a =
+      transformPoint(cyl.pose, cylinderSurfacePointAlong(best_normal_local, c, r, hh));
+  return result;
 }
 
 // Collide cylinder (A) with cylinder (B). Normal points from A to B.
@@ -604,6 +794,149 @@ ContactManifold collideBoxTriangle(const ColliderWorldShape& box, const PhysicsT
   }
   sphere.sphere_radius = max_extent;
   return collideSphereTriangle(sphere, tri);
+}
+
+// Collide cylinder (other) with triangle (mesh) using SAT against the actual
+// cylinder surface (flat caps + side wall + rim). Normal points from cylinder
+// toward triangle (other -> mesh), matching collideAgainstMesh's sign flip.
+ContactManifold collideCylinderTriangle(const ColliderWorldShape& cyl, const PhysicsTriangle& tri) {
+  ContactManifold result{};
+  const Fixed r = cyl.cylinder_radius;
+  const Fixed hh = cyl.cylinder_half_height;
+  if (r.raw() <= 0 || hh.raw() <= 0) {
+    return result;
+  }
+
+  const FixedVec3 v[3] = {
+      toLocalPointEarly(cyl.pose, tri.v0),
+      toLocalPointEarly(cyl.pose, tri.v1),
+      toLocalPointEarly(cyl.pose, tri.v2),
+  };
+  const FixedVec3 edges[3] = {v[1] - v[0], v[2] - v[1], v[0] - v[2]};
+
+  FixedVec3 u_e0{};
+  FixedVec3 u_e2{};
+  FixedVec3 tn{};
+  if (!tryNormalizeAxis(edges[0], u_e0) || !tryNormalizeAxis(v[2] - v[0], u_e2) ||
+      !tryNormalizeAxis(cross(u_e0, u_e2), tn)) {
+    return result;
+  }
+
+  Fixed best_overlap = Fixed::from_int(1000000);
+  FixedVec3 best_normal_local{};
+  const FixedVec3 cyl_axis(Fixed::zero(), Fixed::zero(), Fixed::from_int(1));
+
+  auto testAxis = [&](FixedVec3 raw_axis) -> bool {
+    FixedVec3 axis{};
+    if (!tryNormalizeAxis(raw_axis, axis)) {
+      return true;
+    }
+    const Fixed h_cyl = cylinderSupportExtent(axis, r, hh);
+    const Fixed p0 = dot(v[0], axis);
+    const Fixed p1 = dot(v[1], axis);
+    const Fixed p2 = dot(v[2], axis);
+    const Fixed t_min = minFixed(p0, minFixed(p1, p2));
+    const Fixed t_max = maxFixed(p0, maxFixed(p1, p2));
+    const Fixed overlap_pos = h_cyl - t_min;
+    const Fixed overlap_neg = t_max + h_cyl;
+    if (overlap_pos.raw() <= 0 || overlap_neg.raw() <= 0) {
+      return false;
+    }
+    Fixed overlap = overlap_pos;
+    FixedVec3 directed = axis;
+    if (overlap_neg.raw() < overlap_pos.raw()) {
+      overlap = overlap_neg;
+      directed = axis * Fixed::from_int(-1);
+    } else if (overlap_neg.raw() == overlap_pos.raw() && dot(axis, tn).raw() >= 0) {
+      directed = axis * Fixed::from_int(-1);
+    }
+    if (overlap.raw() < best_overlap.raw()) {
+      best_overlap = overlap;
+      best_normal_local = directed;
+    }
+    return true;
+  };
+
+  // 1) Triangle face normal and cylinder cap normal.
+  if (!testAxis(tn) || !testAxis(cyl_axis)) {
+    return result;
+  }
+
+  // 2) Cylinder axis x triangle edges and in-plane triangle edge normals.
+  for (int i = 0; i < 3; ++i) {
+    if (!testAxis(cross(cyl_axis, edges[i]))) {
+      return result;
+    }
+    if (!testAxis(cross(tn, edges[i]))) {
+      return result;
+    }
+  }
+
+  // 3) Closest points on triangle to cylinder center and cap centers.
+  const FixedVec3 cyl_refs[3] = {
+      FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::zero()),
+      FixedVec3(Fixed::zero(), Fixed::zero(), hh),
+      FixedVec3(Fixed::zero(), Fixed::zero(), -hh),
+  };
+  for (const FixedVec3& ref : cyl_refs) {
+    const FixedVec3 q = closestPointOnTriangle(v[0], v[1], v[2], ref);
+    if (!testAxis(FixedVec3(q.x, q.y, Fixed::zero()))) {
+      return result;
+    }
+    const FixedVec3 closest_cyl = closestPointOnLocalCylinder(q, r, hh);
+    if (!testAxis(q - closest_cyl)) {
+      return result;
+    }
+  }
+
+  // 4) Triangle vertices against cylinder side wall and caps.
+  for (int i = 0; i < 3; ++i) {
+    if (!testAxis(FixedVec3(v[i].x, v[i].y, Fixed::zero()))) {
+      return result;
+    }
+    const FixedVec3 closest_cyl = closestPointOnLocalCylinder(v[i], r, hh);
+    if (!testAxis(v[i] - closest_cyl)) {
+      return result;
+    }
+  }
+
+  // 5) Triangle edges against cylinder axis and circular cap rims.
+  for (int i = 0; i < 3; ++i) {
+    const FixedVec3 pa = v[i];
+    const FixedVec3 pb = v[(i + 1) % 3];
+    const FixedVec3 d = pb - pa;
+    const Fixed dxy_sq = d.x * d.x + d.y * d.y;
+    if (dxy_sq.raw() > kRayParallelEpsilonRaw) {
+      Fixed t = -(pa.x * d.x + pa.y * d.y) / dxy_sq;
+      t = minFixed(maxFixed(t, Fixed::zero()), Fixed::from_int(1));
+      const FixedVec3 q = pa + d * t;
+      if (!testAxis(FixedVec3(q.x, q.y, Fixed::zero()))) {
+        return result;
+      }
+      const FixedVec3 closest_cyl = closestPointOnLocalCylinder(q, r, hh);
+      if (!testAxis(q - closest_cyl)) {
+        return result;
+      }
+    }
+    if (!testAxis(segmentCylinderRimAxis(pa, pb, r, hh, Fixed::from_int(1)))) {
+      return result;
+    }
+    if (!testAxis(segmentCylinderRimAxis(pa, pb, r, hh, Fixed::from_int(-1)))) {
+      return result;
+    }
+  }
+
+  if (best_overlap.raw() >= Fixed::from_int(1000000).raw()) {
+    return result;
+  }
+
+  const FixedVec3 tri_ref = closestPointOnTriangle(v[0], v[1], v[2], FixedVec3{});
+  result.valid = true;
+  result.penetration = best_overlap;
+  result.normal = transformDirection(cyl.pose, best_normal_local);
+  result.point_on_a =
+      transformPoint(cyl.pose, cylinderSurfacePointAlong(best_normal_local, tri_ref, r, hh));
+  return result;
 }
 
 PhysicsTriangle triangleInWorld(const PhysicsTransform& pose, const PhysicsTriangle& local) {
@@ -939,12 +1272,7 @@ ContactManifold collideAgainstMesh(const ColliderWorldShape& other, const Collid
     } else if (other.shape == ColliderShape::Box) {
       hit = collideBoxTriangle(other, tri);
     } else if (other.shape == ColliderShape::Cylinder) {
-      ColliderWorldShape cap{};
-      cap.shape = ColliderShape::Capsule;
-      cap.pose = other.pose;
-      cap.capsule_radius = other.cylinder_radius;
-      cap.capsule_half_height = other.cylinder_half_height;
-      hit = collideCapsuleTriangle(cap, tri);
+      hit = collideCylinderTriangle(other, tri);
     }
     if (!hit.valid) {
       return;

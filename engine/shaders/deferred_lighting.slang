@@ -424,7 +424,7 @@ float3 finalizeWorldDisplay(float3 linearColor)
 {
     float3 safe = max(linearColor, float3(0.0, 0.0, 0.0));
     float3 display = (ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5)
-                         ? tonemapAgx(safe)
+                         ? linearToSrgb(tonemapAgx(safe))
                          : linearToSrgb(tonemapReinhard(safe));
     if (ubo.glowLut.w > 0.5)
     {

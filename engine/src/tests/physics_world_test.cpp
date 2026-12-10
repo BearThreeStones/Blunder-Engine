@@ -363,6 +363,24 @@ void cylinder_collider_raycast_shapecast_and_contact() {
   assert(settled_z.raw() > (Fixed::from_int(9) / Fixed::from_int(10)).raw() &&
          settled_z.raw() < (Fixed::from_int(115) / Fixed::from_int(100)).raw());
 
+  // Dynamic box drops from z=1.25 onto flat cylinder cap (z = 0.5 + 0.5 = 1.0).
+  // A sphere proxy of radius=2 would produce ~2.0 penetration and launch it above z=2.5.
+  PhysicsTransform box_pose{};
+  box_pose.position =
+      FixedVec3(Fixed::from_int(-1), Fixed::zero(), Fixed::from_int(125) / Fixed::from_int(100));
+  const RigidBodyHandle box =
+      world->createRigidBody(MotionType::Dynamic, box_pose, Fixed::from_int(1));
+  (void)world->attachBoxCollider(
+      box, FixedVec3(Fixed::from_int(1) / Fixed::from_int(2),
+                     Fixed::from_int(1) / Fixed::from_int(2),
+                     Fixed::from_int(1) / Fixed::from_int(2)));
+  for (int i = 0; i < 60; ++i) {
+    world->step(dt);
+  }
+  const Fixed box_z = world->getPose(box).position.z;
+  assert(box_z.raw() > (Fixed::from_int(9) / Fixed::from_int(10)).raw() &&
+         box_z.raw() < (Fixed::from_int(115) / Fixed::from_int(100)).raw());
+
   world->destroy();
 }
 

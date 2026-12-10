@@ -12,6 +12,7 @@
 #include "runtime/core/object/animation_player.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object.h"
+#include "runtime/function/editor/animation_clip_resolve.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/resource/asset/asset_descriptor.h"
 #include "runtime/resource/asset/material_asset.h"
@@ -171,6 +172,7 @@ void bindClipPreferRealAsset(AnimationPlayer& player, const char* name,
     const eastl::string guid =
         g_runtime_global_context.m_asset_registry->findGuidForPath(vp);
     if (!guid.empty()) {
+      wireAnimationPlayerAssetResolver(player);
       player.setClipGuid(name, guid);
       return;
     }
