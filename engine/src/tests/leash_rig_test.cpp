@@ -14,6 +14,8 @@
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/terrain_speed.h"
 #include "runtime/function/scene/walk_drive.h"
+#include "runtime/core/object/animation_player.h"
+#include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object.h"
 #include "runtime/core/reflection/engine_c_abi.h"
 #include "runtime/platform/input/gameplay_input.h"
@@ -681,6 +683,49 @@ int main() {
     }
     expect_true("pushing the kid caps the dog at 2",
                 push_speed > 1.4f && push_speed < 2.15f);
+
+    // applyDogGait preserves explicit non-locomotion states while stopped and
+    // falls back to Moving if Pulling clip is absent.
+    {
+      SceneInstance gait_scene;
+      scenes->setActiveInstance(&gait_scene);
+      const EntityId g_dog = gait_scene.createEntity(
+          "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+      gait_scene.addGroup(g_dog, "Chocomel");
+      gait_scene.setCharacterController(g_dog, body);
+      Object* dog_obj = gait_scene.ensureBoundObject(g_dog);
+      AnimationPlayer* player = dog_obj->ensureAnimationPlayer();
+      AnimationTree* tree = dog_obj->ensureAnimationTree();
+      AnimationClipData clip{};
+      clip.duration = 1.0f;
+      player->setClipGuid("idle", "11111111-1111-1111-1111-111111111111");
+      player->injectClipData("11111111-1111-1111-1111-111111111111", clip);
+      player->setClipGuid("walk", "22222222-2222-2222-2222-222222222222");
+      player->injectClipData("22222222-2222-2222-2222-222222222222", clip);
+      tree->setActive(true);
+      tree->setStateClip("Idle", "idle");
+      tree->setStateClip("Digging", "idle");
+      tree->addBlendSpacePoint("movement_speed", "walk", 0.0f);
+      tree->setStateBlendSpace("Moving", "movement_speed");
+      tree->start("Digging");
+
+      GameplayInputKeys no_keys{};
+      no_keys.player_host = true;
+      gameplayInputState().sample(no_keys);
+      submitScriptDrive(5.5f, 0);
+      tickChocomelWalk(gait_scene, dt, true);
+      expect_true("stopped tick preserves Digging state",
+                  tree->getCurrentStateName() == "Digging");
+
+      // Moving with Pulling pose when Pulling clip is absent falls back to Moving.
+      stick_x(true);
+      submitScriptDrive(3.0f, 1);
+      for (int i = 0; i < 15; ++i) {
+        tickChocomelWalk(gait_scene, dt, true);
+      }
+      expect_true("missing Pulling clip falls back to Moving",
+                  tree->getCurrentStateName() == "Moving");
+    }
 
     gameplayInputState().reset();
     scenes->setActiveInstance(&scene);
