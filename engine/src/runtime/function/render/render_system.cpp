@@ -24,6 +24,7 @@
 #include "runtime/function/render/overlay/overlay_system.h"
 #include "runtime/function/render/post/ssao_pass.h"
 #include "runtime/function/render/post/volumetric_fog_pass.h"
+#include "runtime/function/render/sdfgi/sdfgi_cascade_pass.h"
 #include "runtime/function/render/volumetric_fog_math.h"
 #include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
@@ -221,6 +222,11 @@ bool isViewportPickInputPoint(const EditorCamera& camera, float window_x,
 bool editorShadowsForcedOff() {
   const char* env = std::getenv("BLUNDER_EDITOR_SHADOWS");
   return env != nullptr && (env[0] == '0' || env[0] == 'f' || env[0] == 'F');
+}
+
+bool sdfgiCascadeForcedOn() {
+  const char* env = std::getenv("BLUNDER_SDFGI_CASCADE");
+  return env != nullptr && (env[0] == '1' || env[0] == 't' || env[0] == 'T');
 }
 
 bool playFrameAabbRequested() {
@@ -715,6 +721,11 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_volumetric_fog_pass = eastl::make_unique<VolumetricFogPass>();
   m_volumetric_fog_pass->initialize(vkCtx(this), vkAlloc(this),
                                     vkBackend(this)->nativeSlangCompiler());
+
+  m_sdfgi_slice_debug = sdfgiSliceDebugSettingsFromEnv();
+  m_sdfgi_cascade_pass = eastl::make_unique<SdfgiCascadePass>();
+  m_sdfgi_cascade_pass->initialize(vkCtx(this), vkAlloc(this),
+                                   vkBackend(this)->nativeSlangCompiler());
 
   m_gpu_driven_renderer = eastl::make_unique<GpuDrivenRenderer>();
   m_gpu_driven_renderer->initialize(
@@ -1848,6 +1859,9 @@ void RenderSystem::applyDeferredOffscreenResize() {
   if (m_deferred_path) {
     m_deferred_path->dropGpuTargets();
   }
+  if (m_sdfgi_cascade_pass) {
+    m_sdfgi_cascade_pass->dropFramebuffers();
+  }
   m_offscreen->resize(width, height);
   if (isVulkanBackend()) {
     if (auto* vk_target =
@@ -2011,6 +2025,11 @@ void RenderSystem::shutdown() {
     m_volumetric_fog_pass.reset();
   }
 
+  if (m_sdfgi_cascade_pass) {
+    m_sdfgi_cascade_pass->shutdown();
+    m_sdfgi_cascade_pass.reset();
+  }
+
   if (m_deferred_path) {
     m_deferred_path->shutdown();
     m_deferred_path.reset();
@@ -2109,6 +2128,9 @@ void RenderSystem::notifyActiveSceneChanged() {
   requestSceneCameraFocus();
   if (m_volumetric_fog_pass) {
     m_volumetric_fog_pass->invalidateHistory();
+  }
+  if (m_sdfgi_cascade_pass) {
+    m_sdfgi_cascade_pass->invalidateScene();
   }
   if (m_gpu_driven_renderer) {
     m_gpu_driven_renderer->invalidateSceneOcclusion();
@@ -2465,6 +2487,32 @@ void RenderSystem::recordViewportGraph(
                            "viewport.volumetric_fog");
       m_volumetric_fog_pass->apply(command_buffer, offscreen, frame_state, active_fog,
                                    frame_index);
+    });
+  }
+  const bool run_sdfgi_cascade =
+      m_sdfgi_cascade_pass &&
+      (m_sdfgi_slice_debug.enabled ||
+       (frame_state.world_look_enabled &&
+        frame_state.world_environment.sdfgi_enabled) ||
+       sdfgiCascadeForcedOn());
+  if (run_sdfgi_cascade) {
+    m_sdfgi_cascade_pass->syncSceneGeometry(frame_state.lighting_scene);
+    const float sdfgi_cell_size =
+        frame_state.world_look_enabled &&
+                frame_state.world_environment.sdfgi_min_cell_size > 0.0f
+            ? frame_state.world_environment.sdfgi_min_cell_size
+            : k_sdfgi_default_min_cell_size;
+    m_sdfgi_cascade_pass->recordCascadeUpdate(
+        command_buffer, frame_state.camera_position, sdfgi_cell_size);
+  }
+  if (m_sdfgi_cascade_pass && m_sdfgi_slice_debug.enabled) {
+    const FrameGraphPassHandle sdfgi_slice =
+        builder.addPass("viewport.sdfgi_slice_debug");
+    color_handshake(sdfgi_slice);
+    builder.setExecute(sdfgi_slice, [&](IFrameGraphRecorder&) {
+      m_sdfgi_cascade_pass->recordSliceDebug(
+          command_buffer, offscreen, frame_state.camera_position,
+          m_sdfgi_slice_debug, frame_index);
     });
   }
   if (m_overlay_system && m_overlay_system->hasActiveDebugDraw()) {
@@ -2964,6 +3012,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
                                m_last_rendered_froxel_heatmap;
   const bool vrs_mask_changed =
       frame_state.shading.vrs_rate_mask != m_last_rendered_vrs_rate_mask;
+  const bool sdfgi_debug_changed =
+      m_sdfgi_slice_debug != m_last_rendered_sdfgi_slice_debug;
   uint32_t packed_instances = 0;
   uint32_t packed_batches = 0;
   uint32_t surviving_cmds = 0;
@@ -3020,7 +3070,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   const bool world_still = !textures_dirty && !m_force_viewport_render &&
                            !viewport_target_changed && !camera_changed &&
                            !scene_changed && !heatmap_changed &&
-                           !vrs_mask_changed && !m_pose_dirty && !lights_changed;
+                           !vrs_mask_changed && !sdfgi_debug_changed &&
+                           !m_pose_dirty && !lights_changed;
   if (world_still) {
     m_pose_dirty = false;
     phases.flag("skip", 1);
@@ -3240,18 +3291,72 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   m_last_rendered_viewport_generation = m_viewport_render_generation;
   m_last_rendered_froxel_heatmap = frame_state.shading.froxel_occupancy_heatmap;
   m_last_rendered_vrs_rate_mask = frame_state.shading.vrs_rate_mask;
+  m_last_rendered_sdfgi_slice_debug = m_sdfgi_slice_debug;
   m_last_rendered_scene_instance = active_scene;
   m_force_viewport_render = false;
 
   m_current_frame = (m_current_frame + 1) % VulkanSync::k_max_frames_in_flight;
 }
 
+void RenderSystem::setSdfgiSliceDebug(const SdfgiSliceDebugSettings& settings) {
+  SdfgiSliceDebugSettings clamped = settings;
+  clamped.cascade_index = clampSdfgiCascadeIndex(clamped.cascade_index);
+  clamped.slice_position = clampSdfgiSlicePosition(clamped.slice_position);
+  if (m_sdfgi_slice_debug != clamped) {
+    m_sdfgi_slice_debug = clamped;
+    requestViewportRedraw();
+  }
+}
+
 void RenderSystem::onEvent(Event& event) {
-  if (m_renderdoc_capture && m_renderdoc_capture->isAttached() &&
-      event.getEventType() == EventType::KeyPressed) {
+  if (event.getEventType() == EventType::KeyPressed) {
     auto& key_event = static_cast<KeyPressedEvent&>(event);
-    if (!key_event.isRepeat() && key_event.getKeyCode() == SDLK_F11) {
-      m_renderdoc_capture->triggerCapture();
+    if (!key_event.isRepeat()) {
+      const SDL_Keycode key = key_event.getKeyCode();
+      if (m_renderdoc_capture && m_renderdoc_capture->isAttached() &&
+          key == SDLK_F11) {
+        m_renderdoc_capture->triggerCapture();
+      } else if (key == SDLK_F9) {
+        SdfgiSliceDebugSettings next = m_sdfgi_slice_debug;
+        next.enabled = !next.enabled;
+        setSdfgiSliceDebug(next);
+        LOG_INFO(
+            "[SdfgiCascade] slice debug: enabled={} cascade={} axis={} "
+            "pos={:.2f} mode={}",
+            next.enabled ? "on" : "off", next.cascade_index,
+            sdfgiSliceAxisName(next.axis), next.slice_position,
+            sdfgiSliceModeName(next.mode));
+        event.handled = true;
+        return;
+      } else if (m_sdfgi_slice_debug.enabled &&
+                 (key == SDLK_F10 || key == SDLK_F8 ||
+                  key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET ||
+                  key == SDLK_BACKSLASH)) {
+        SdfgiSliceDebugSettings next = m_sdfgi_slice_debug;
+        if (key == SDLK_F10) {
+          next.cascade_index = (next.cascade_index + 1u) % k_sdfgi_cascade_count;
+        } else if (key == SDLK_F8) {
+          next.mode = static_cast<SdfgiSliceVisualMode>(
+              (static_cast<uint32_t>(next.mode) + 1u) % 3u);
+        } else if (key == SDLK_LEFTBRACKET) {
+          next.slice_position =
+              clampSdfgiSlicePosition(next.slice_position - 1.0f / 16.0f);
+        } else if (key == SDLK_RIGHTBRACKET) {
+          next.slice_position =
+              clampSdfgiSlicePosition(next.slice_position + 1.0f / 16.0f);
+        } else if (key == SDLK_BACKSLASH) {
+          next.axis = static_cast<SdfgiSliceAxis>(
+              (static_cast<uint32_t>(next.axis) + 1u) % 3u);
+        }
+        setSdfgiSliceDebug(next);
+        LOG_INFO(
+            "[SdfgiCascade] slice debug: enabled=on cascade={} axis={} "
+            "pos={:.2f} mode={}",
+            next.cascade_index, sdfgiSliceAxisName(next.axis),
+            next.slice_position, sdfgiSliceModeName(next.mode));
+        event.handled = true;
+        return;
+      }
     }
   }
 
