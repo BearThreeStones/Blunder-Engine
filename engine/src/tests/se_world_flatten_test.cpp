@@ -1,6 +1,7 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/entity_id.h"
+#include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/gltf_scene_importer.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/resource/asset/material_asset.h"
@@ -600,6 +601,146 @@ void testBakerBakesColColliders() {
   fs::remove_all(root);
 }
 
+void testBakerBakesPrimitiveCollisionInfo() {
+  using namespace Blunder;
+  const fs::path root = makeTempRoot("colprim");
+
+  // Solid tree with Cylinder (shape=3) + Sphere (shape=0)
+  writeTextFile(
+      root / "assets" / "lib" / "trees" / "pine_trees" / "LI-pine_test.gltf",
+      triangleGltfNodes(
+          R"([
+            { "name": "GEO-pine_test", "mesh": 0 },
+            { "name": "COL-pine_trunk",
+              "translation": [0, 1.0, 0],
+              "extras": { "collision_info": { "type": "PRIMITIVE", "shape": 3, "radius": 0.4, "height": 2.2, "size": [1, 1, 1] } } },
+            { "name": "COL-pine_crown",
+              "translation": [0, 3.0, 0],
+              "extras": { "collision_info": { "type": "PRIMITIVE", "shape": 0, "radius": 0.9 } } }
+          ])",
+          "pine_test", "[0, 1, 2]"));
+
+  // Solid fence plank with Box (shape=1) + willow root Capsule (shape=2)
+  writeTextFile(
+      root / "assets" / "lib" / "fence_parts" / "LI-fence_test.gltf",
+      triangleGltfNodes(
+          R"([
+            { "name": "GEO-fence_test", "mesh": 0 },
+            { "name": "COL-fence_box",
+              "translation": [0, 0.5, 0],
+              "extras": { "collision_info": { "type": "PRIMITIVE", "shape": 1, "size": [3.0, 0.2, 1.0] } } },
+            { "name": "COL-fence_cap",
+              "translation": [2.0, 0.6, 0],
+              "extras": { "collision_info": { "type": "PRIMITIVE", "shape": 2, "radius": 0.3, "height": 1.4 } } }
+          ])",
+          "fence_test", "[0, 1, 2]"));
+
+  // Walk-through grass Area (shrubs_and_grass/) with Box (shape=1)
+  writeTextFile(
+      root / "assets" / "lib" / "shrubs_and_grass" / "grass" / "LI-grass_test.gltf",
+      triangleGltfNodes(
+          R"([
+            { "name": "GEO-grass_test", "mesh": 0 },
+            { "name": "COL-grass_area",
+              "translation": [0, 0.4, 0],
+              "extras": { "collision_info": { "type": "PRIMITIVE", "shape": 1, "size": [0.6, 0.2, 0.8] } } }
+          ])",
+          "grass_test", "[0, 1]"));
+
+  writeTextFile(
+      root / "SE-world.gltf",
+      triangleGltfNodes(
+          R"([
+            { "name": "Pine", "translation": [5, 0, 0], "scale": [2, 2, 2],
+              "extras": { "instance_asset_id": "1111111111111111" } },
+            { "name": "Fence", "translation": [-4, 0, 0],
+              "extras": { "instance_asset_id": "2222222222222222" } },
+            { "name": "Grass", "translation": [0, 0, 0],
+              "extras": { "instance_asset_id": "3333333333333333" } }
+          ])",
+          "SE-world", "[0, 1, 2]"));
+
+  writeTextFile(
+      root / "asset_index.json",
+      "{\n  \"assets\": {\n"
+      "    \"1111111111111111\": { \"name\": \"pine\", \"filepath\": \"assets/lib/trees/pine_trees/LI-pine_test.gltf\" },\n"
+      "    \"2222222222222222\": { \"name\": \"fence\", \"filepath\": \"assets/lib/fence_parts/LI-fence_test.gltf\" },\n"
+      "    \"3333333333333333\": { \"name\": \"grass\", \"filepath\": \"assets/lib/shrubs_and_grass/grass/LI-grass_test.gltf\" }\n"
+      "  }\n}\n");
+
+  SeWorldFlattenOptions options;
+  options.layout_gltf = root / "SE-world.gltf";
+  options.asset_index_json = root / "asset_index.json";
+  options.godot_root = root;
+  Scene scene;
+  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  expect_true("prim bake ok", stats.success);
+  expect_true("prim total colliders == 5", stats.col_collider_entities == 5);
+  expect_true("prim box count == 2", stats.col_box_entities == 2);
+  expect_true("prim sphere count == 1", stats.col_sphere_entities == 1);
+  expect_true("prim capsule count == 2", stats.col_capsule_entities == 2);
+  expect_true("prim trimesh count == 0", stats.col_trimesh_entities == 0);
+  expect_true("prim static count == 4", stats.col_static_entities == 4);
+  expect_true("prim area count == 1", stats.col_area_entities == 1);
+
+  const SceneEntityDefinition* trunk = findEntity(scene, "COL-pine_trunk");
+  expect_true("prim trunk is static capsule",
+              trunk != nullptr && trunk->has_collider &&
+                  trunk->collider.shape == ColliderShapeKind::Capsule &&
+                  trunk->collider.body_kind == ColliderBodyKind::Static &&
+                  trunk->collider.layer == 1u);
+
+  const SceneEntityDefinition* fence_box = findEntity(scene, "COL-fence_box");
+  expect_true("prim fence box half extents Z-up",
+              fence_box != nullptr && fence_box->has_collider &&
+                  fence_box->collider.shape == ColliderShapeKind::Box &&
+                  std::fabs(fence_box->collider.box_half_extents.x - 1.5f) < 1e-4f &&
+                  std::fabs(fence_box->collider.box_half_extents.y - 0.1f) < 1e-4f &&
+                  std::fabs(fence_box->collider.box_half_extents.z - 0.5f) < 1e-4f);
+
+  const SceneEntityDefinition* grass_area = findEntity(scene, "COL-grass_area");
+  expect_true("prim grass is layer-16 area",
+              grass_area != nullptr && grass_area->has_collider &&
+                  grass_area->collider.shape == ColliderShapeKind::Box &&
+                  grass_area->collider.body_kind == ColliderBodyKind::Area &&
+                  grass_area->collider.layer == 16u);
+
+  // Live PhysicsManager test: scaled pine trunk blocks raycast at scaled radius (0.4*2=0.8),
+  // grass area is skipped when collide_with_areas=false and hit when collide_with_areas=true.
+  SceneInstance instance;
+  instance.instantiate(scene);
+  PhysicsManager physics;
+  physics.rebuild(instance);
+
+  PhysicsSceneHit hit{};
+  const bool hit_grass_solid = physics.raycast(
+      instance, Vec3(0.0f, -2.0f, 0.4f), Vec3(0.0f, 1.0f, 0.0f), 4.0f, 0xFFFFFFFFu,
+      false, hit);
+  expect_true("prim grass area does not block solid ray", !hit_grass_solid);
+
+  const bool hit_grass_area = physics.raycast(
+      instance, Vec3(0.0f, -2.0f, 0.4f), Vec3(0.0f, 1.0f, 0.0f), 4.0f, 16u,
+      true, hit);
+  expect_true("prim grass area detected by area query", hit_grass_area && hit.is_area);
+
+  // Pine is at x=5, scale=2 -> trunk center (5, 0, 2.0), scaled radius=0.8 -> edge at x=4.2
+  const bool hit_scaled_trunk = physics.raycast(
+      instance, Vec3(2.0f, 0.0f, 2.0f), Vec3(1.0f, 0.0f, 0.0f), 5.0f, 1u,
+      false, hit);
+  expect_true("prim scaled pine trunk blocks solid ray",
+              hit_scaled_trunk && hit.distance > 2.0f && hit.distance < 2.4f);
+
+  // Fence box at x=-4, half_extents=(1.5, 0.1, 0.5) -> hit from y=-2 at distance ~1.9
+  const bool hit_fence = physics.raycast(
+      instance, Vec3(-4.0f, -2.0f, 0.5f), Vec3(0.0f, 1.0f, 0.0f), 4.0f, 1u,
+      false, hit);
+  expect_true("prim fence box blocks solid ray",
+              hit_fence && hit.distance > 1.8f && hit.distance < 2.0f);
+
+  physics.unbind(&instance);
+  fs::remove_all(root);
+}
+
 void testColBakeAttachesOnImport() {
   using namespace Blunder;
   ensureLogger();
@@ -828,6 +969,116 @@ void testDogWalkSeWorldOpenTiming() {
                instance ? liveMeshRendererCount(*instance) : 0u,
                manager.gltfDocumentOpenCount());
 
+  size_t col_total = 0;
+  size_t col_box = 0;
+  size_t col_sphere = 0;
+  size_t col_capsule = 0;
+  size_t col_trimesh = 0;
+  size_t col_static = 0;
+  size_t col_area = 0;
+  if (instance) {
+    instance->forEachCollider([&](EntityId, const ColliderComponent& col) {
+      ++col_total;
+      switch (col.shape) {
+        case ColliderShapeKind::Box:
+          ++col_box;
+          break;
+        case ColliderShapeKind::Sphere:
+          ++col_sphere;
+          break;
+        case ColliderShapeKind::Capsule:
+          ++col_capsule;
+          break;
+        case ColliderShapeKind::TriangleMesh:
+          ++col_trimesh;
+          break;
+      }
+      if (col.body_kind == ColliderBodyKind::Area) {
+        ++col_area;
+      } else {
+        ++col_static;
+      }
+    });
+  }
+  std::fprintf(
+      stdout,
+      "DogWalk se-world colliders: total=%zu (box=%zu sphere=%zu capsule=%zu "
+      "trimesh=%zu static=%zu area=%zu)\n",
+      col_total, col_box, col_sphere, col_capsule, col_trimesh, col_static,
+      col_area);
+
+  if (instance && col_total >= 1000u) {
+    expect_true("se-world primitive boxes baked", col_box >= 2400u);
+    expect_true("se-world primitive capsules baked", col_capsule >= 4100u);
+    expect_true("se-world static trimeshes preserved", col_trimesh >= 139u);
+    expect_true("se-world static colliders > 3000", col_static >= 3000u);
+    expect_true("se-world area colliders > 3000", col_area >= 3000u);
+
+    PhysicsManager physics;
+    const auto phys_begin = std::chrono::steady_clock::now();
+    physics.rebuild(*instance);
+    const double rebuild_ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - phys_begin)
+                                  .count();
+
+    // Benchmark 60Hz tick + 60 character shapecasts on the full 6740-collider world
+    const auto tick_begin = std::chrono::steady_clock::now();
+    physics.tick(1.0f / 60.0f, true, false);
+    const double tick_ms = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - tick_begin)
+                               .count();
+
+    const EntityId chocomel = instance->findEntityByName("Chocomel");
+    Vec3 dog_pos(0.0f, 0.0f, 1.0f);
+    if (isValid(chocomel)) {
+      dog_pos = Vec3(instance->getWorldMatrix(chocomel)[3]);
+    }
+    PhysicsSceneHit ground_hit{};
+    const bool hit_ground = physics.raycast(
+        *instance, dog_pos + Vec3(0.0f, 0.0f, 3.0f), Vec3(0.0f, 0.0f, -1.0f),
+        10.0f, 1u, false, ground_hit);
+    expect_true("se-world ground raycast hits under Chocomel", hit_ground);
+
+    // Verify at least one static primitive obstacle (pine trunk capsule) is hit by solid raycast
+    bool hit_tree_capsule = false;
+    instance->forEachCollider([&](EntityId eid, const ColliderComponent& col) {
+      if (hit_tree_capsule || col.shape != ColliderShapeKind::Capsule ||
+          col.body_kind != ColliderBodyKind::Static) {
+        return;
+      }
+      const Vec3 center = Vec3(instance->getWorldMatrix(eid)[3]);
+      PhysicsSceneHit tree_hit{};
+      if (physics.raycast(*instance, center + Vec3(-4.0f, 0.0f, 0.0f),
+                          Vec3(1.0f, 0.0f, 0.0f), 8.0f, 1u, false, tree_hit)) {
+        hit_tree_capsule = true;
+      }
+    });
+    expect_true("se-world static capsule obstacle blocks solid raycast",
+                hit_tree_capsule);
+
+    const auto sweep_begin = std::chrono::steady_clock::now();
+    for (int i = 0; i < 60; ++i) {
+      PhysicsSceneHit sweep_hit{};
+      (void)physics.shapecast(*instance, PhysicsSweepShape::Sphere,
+                              dog_pos + Vec3(0.0f, 0.0f, 0.5f),
+                              glm::identity<Quat>(), Vec3(0.0f), 0.35f, 0.0f,
+                              0.0f, Vec3(1.0f, 0.0f, 0.0f), 0.5f, 1u, false,
+                              sweep_hit);
+    }
+    const double sweep60_ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - sweep_begin)
+                                  .count();
+    std::fprintf(
+        stdout,
+        "DogWalk se-world physics: rebuild=%.1fms tick=%.2fms 60x_shapecast=%.2fms "
+        "ground_hit=%d(dist=%.2f) tree_capsule_hit=%d\n",
+        rebuild_ms, tick_ms, sweep60_ms, hit_ground ? 1 : 0,
+        ground_hit.distance, hit_tree_capsule ? 1 : 0);
+    expect_true("se-world 60Hz physics tick under 50ms", tick_ms < 50.0);
+    expect_true("se-world 60x shapecast under 250ms", sweep60_ms < 250.0);
+    physics.unbind(instance.get());
+  }
+
   expect_true("se-world loadScene returned", instance != nullptr);
   expect_true("se-world entity count",
               instance && instance->getEntityCount() >= 10000u);
@@ -948,6 +1199,7 @@ int main() {
   testStoneWallLibraryExpandsSnowGeo();
   testMetresAndNegativeScale();
   testBakerBakesColColliders();
+  testBakerBakesPrimitiveCollisionInfo();
   testColBakeAttachesOnImport();
   testAttachMeshAssetsBindWithoutGraphImport();
   testSeWorldOpenPath();
