@@ -342,8 +342,8 @@ static unsafe class Program
         RunSyncFireOneShotSmokeTests();
         RunPhysicsGroupsAndCctSmokeTests();
         RunSceneQuerySmokeTests();
-        RunDebugDrawSmokeTests();
         RunDecemberGameplaySmokeTests();
+        RunDebugDrawSmokeTests();
 
         if (s_failures == 0)
         {
@@ -695,11 +695,11 @@ static unsafe class Program
         Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
         Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
         Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
-        Expect(SpringBoneChains.CloudRig.Length == 8, "CloudRig chain count");
+        Expect(SpringBoneChains.CloudRig.Length == 21, "CloudRig chain count");
         SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
         Expect(logo.Length == 4, "ApplyLogo");
         SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
-        Expect(cloud.Length == 8, "ApplyCloudRig");
+        Expect(cloud.Length == 21, "ApplyCloudRig");
         GameplayAutoloads.ResetForTests();
     }
 
@@ -1707,7 +1707,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneRootBoneName(ulong id, int index, byte* boneName)
     {
-        if (id == 0 || index != 3 || boneName == null)
+        if (id == 0 || index < 3 || boneName == null)
         {
             return Native.Error;
         }
@@ -1720,7 +1720,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneRootBoneName(
         ulong id, int index, byte* outBoneName, int nameCapacity)
     {
-        if (id == 0 || index != 3 || outBoneName == null || nameCapacity <= 0)
+        if (id == 0 || index < 3 || outBoneName == null || nameCapacity <= 0)
         {
             return Native.Error;
         }
@@ -1732,7 +1732,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneEndBoneName(ulong id, int index, byte* boneName)
     {
-        if (id == 0 || index != 3 || boneName == null)
+        if (id == 0 || index < 3 || boneName == null)
         {
             return Native.Error;
         }
@@ -1745,7 +1745,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneEndBoneName(
         ulong id, int index, byte* outBoneName, int nameCapacity)
     {
-        if (id == 0 || index != 3 || outBoneName == null || nameCapacity <= 0)
+        if (id == 0 || index < 3 || outBoneName == null || nameCapacity <= 0)
         {
             return Native.Error;
         }
@@ -1757,7 +1757,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneStiffness(ulong id, int index, float stiffness)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1769,7 +1769,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneStiffness(ulong id, int index, float* outStiffness)
     {
-        if (id == 0 || index != 3 || outStiffness == null)
+        if (id == 0 || index < 3 || outStiffness == null)
         {
             return Native.Error;
         }
@@ -1781,7 +1781,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneDrag(ulong id, int index, float drag)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1793,7 +1793,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneDrag(ulong id, int index, float* outDrag)
     {
-        if (id == 0 || index != 3 || outDrag == null)
+        if (id == 0 || index < 3 || outDrag == null)
         {
             return Native.Error;
         }
@@ -1806,7 +1806,7 @@ static unsafe class Program
     static int StubSkeletonModifierSetSpringBoneGravity(
         ulong id, int index, float x, float y, float z)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1821,7 +1821,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneGravity(
         ulong id, int index, float* outX, float* outY, float* outZ)
     {
-        if (id == 0 || index != 3 || outX == null || outY == null || outZ == null)
+        if (id == 0 || index < 3 || outX == null || outY == null || outZ == null)
         {
             return Native.Error;
         }
@@ -1835,7 +1835,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneEndLength(ulong id, int index, float length)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1847,7 +1847,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneEndLength(ulong id, int index, float* outLength)
     {
-        if (id == 0 || index != 3 || outLength == null)
+        if (id == 0 || index < 3 || outLength == null)
         {
             return Native.Error;
         }
