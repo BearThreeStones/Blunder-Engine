@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v18 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v19 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -233,6 +233,8 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
     public delegate* unmanaged[Cdecl]<ulong, float, float, float, float, int>
         camera_follow_set_framing;
+    public delegate* unmanaged[Cdecl]<ulong, int, int>
+        camera_follow_set_dof_enabled;
 }
 
 /// <summary>

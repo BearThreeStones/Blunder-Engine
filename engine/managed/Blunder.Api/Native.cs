@@ -200,7 +200,8 @@ internal static unsafe class Native
         abi.walk_submit != null &&
         abi.line3d_set != null &&
         abi.line3d_path_length != null &&
-        abi.camera_follow_set_framing != null;
+        abi.camera_follow_set_framing != null &&
+        abi.camera_follow_set_dof_enabled != null;
 
     static void EnsureRegistered()
     {
@@ -1965,6 +1966,12 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.camera_follow_set_framing(id, closeShare, farShare, zoomOut, maxLeash);
+    }
+
+    public static int blunder_camera_follow_set_dof_enabled(ulong id, int enabled)
+    {
+        EnsureRegistered();
+        return s_abi.camera_follow_set_dof_enabled(id, enabled);
     }
 
     public static unsafe int blunder_line3d_set(

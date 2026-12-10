@@ -56,4 +56,7 @@ public sealed class CameraFollow
     public void SetFraming(float closeShare, float farShare, float zoomOut, float maxLeash) =>
         Native.blunder_camera_follow_set_framing(
             _owner.Id, closeShare, farShare, zoomOut, maxLeash);
+
+    public void SetDofEnabled(bool enabled) =>
+        Native.blunder_camera_follow_set_dof_enabled(_owner.Id, enabled ? 1 : 0);
 }

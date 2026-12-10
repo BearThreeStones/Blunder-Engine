@@ -56,7 +56,7 @@ inline float magnetPullFactor(float distance, float radius) {
   if (radius <= 1e-6f) {
     return 0.0f;
   }
-  return followRemapClamped(distance / radius, 1.0f, 0.75f, 0.0f, 0.8f);
+  return followRemapClamped(distance / radius, 0.75f, 0.0f, 0.0f, 0.8f);
 }
 
 inline Vec3 applyMagnetLookAt(const Vec3& look_at, const CameraMagnetZoneState& zone,
@@ -67,7 +67,8 @@ inline Vec3 applyMagnetLookAt(const Vec3& look_at, const CameraMagnetZoneState& 
   const Vec3 center(zone.center.x, zone.center.y, 0.0f);
   const Vec3 subject_flat(subject.x, subject.y, 0.0f);
   const float factor = magnetPullFactor(glm::length(center - subject_flat), zone.radius);
-  return followLerp(look_at, zone.interest, factor * zone.position_override);
+  const float blend = std::clamp(factor * zone.position_override, 0.0f, 0.8f);
+  return followLerp(look_at, zone.interest, blend);
 }
 
 inline float applyMagnetZoom(float zoom, const CameraMagnetZoneState& zone,

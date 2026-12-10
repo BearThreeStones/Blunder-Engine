@@ -103,8 +103,8 @@ static unsafe class Program
     static int Main()
     {
         Expect(
-            sizeof(BlunderNativeAbi) == 159 * sizeof(nint),
-            "BlunderNativeAbi layout size is 159 pointers");
+            sizeof(BlunderNativeAbi) == 160 * sizeof(nint),
+            "BlunderNativeAbi layout size is 160 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -303,6 +303,7 @@ static unsafe class Program
         abi.line3d_set = &StubLine3DSet;
         abi.line3d_path_length = &StubLine3DPathLength;
         abi.camera_follow_set_framing = &StubCameraFollowSetFraming;
+        abi.camera_follow_set_dof_enabled = &StubCameraFollowSetDofEnabled;
 
         Native.Register(in abi);
 
@@ -2151,6 +2152,18 @@ static unsafe class Program
         _ = farShare;
         _ = zoomOut;
         _ = maxLeash;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraFollowSetDofEnabled(ulong id, int enabled)
+    {
+        if (id == 0)
+        {
+            return Native.Error;
+        }
+
+        _ = enabled;
         return Native.Ok;
     }
 

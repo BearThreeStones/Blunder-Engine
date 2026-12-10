@@ -929,11 +929,13 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         ensureFollowCamera(*follow_scene);
         if (player_host) {
           tickChocomelWalk(*follow_scene, delta_time, true);
+        }
+        tickLeashes(*follow_scene, delta_time, player_host);
+        phases.mark("leashMs");
+        if (player_host) {
           tickFollowCameras(*follow_scene, delta_time);
         }
         phases.mark("followMs");
-        tickLeashes(*follow_scene, delta_time, player_host);
-        phases.mark("leashMs");
         tickJanuaryWorldLook(*follow_scene, delta_time,
                              g_runtime_global_context.isPlayPaused());
         phases.mark("januaryMs");

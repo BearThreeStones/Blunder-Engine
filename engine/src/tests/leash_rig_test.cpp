@@ -239,13 +239,19 @@ int main() {
     const Vec3 handler(0.0f, 0.0f, 0.0f);
     eastl::vector<LeashPivotSample> none;
     stepLeashWrap(leash, handler, Vec3(8.0f, 0.0f, 0.0f), none);
-    const LeashForces standing =
+    const LeashForces empty_drag =
         stepLeashForces(leash, handler, Vec3(8.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f / 60.0f,
                         ropeMove());
-    expect_true("empty stamina does not drag", !leash.dragging);
-    expect_true("standing past max does not snap the kid",
-                glm::length(standing.handler_delta) < 1.0f);
-    (void)standing;
+    expect_true("empty stamina drags when over max", leash.dragging);
+    expect_true("empty stamina drag moves the kid along polyline",
+                empty_drag.handler_delta.x > 1.5f);
+
+    // Recover stamina while slack -> dragging clears and pull works again.
+    leash.points.front() = handler;
+    leash.points.back() = Vec3(1.0f, 0.0f, 0.0f);
+    leash.path_length = 1.0f;
+    stepLeashForces(leash, handler, Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f), 1.0f, ropeMove());
+    expect_true("stamina recovers while slack", leash.stamina > 0.5f && !leash.dragging);
 
     LeashComponent yanked{};
     yanked.max_length = 6.0f;
@@ -522,6 +528,74 @@ int main() {
                     path > 3.0f);
     scenes->setActiveInstance(&scene);
     }
+  }
+
+  {
+    // Verify Line3D slots on a live Chocomel+Pinda+LeashPivots scene preserve
+    // wrapped polyline bends and WalkDrive external stamina bridges drag/pull.
+    SceneInstance bridge;
+    scenes->setActiveInstance(&bridge);
+    const EntityId b_dog = bridge.createEntity(
+        "Chocomel", Vec3(2.0f, 0.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    bridge.addGroup(b_dog, "Chocomel");
+    const EntityId b_kid = bridge.createEntity(
+        "PindaKid", Vec3(0.0f, 0.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    bridge.addGroup(b_kid, "Pinda");
+    const EntityId b_pole = bridge.createEntity(
+        "TreePivot", Vec3(1.0f, 1.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    bridge.addGroup(b_pole, "LeashPivots");
+    const EntityId b_rope = bridge.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent b_leash{};
+    b_leash.max_length = 20.0f;
+    bridge.setLeash(b_rope, b_leash);
+    Object* rope_obj = bridge.ensureBoundObject(b_rope);
+    const BlunderObjectId rope_abi =
+        rope_obj != nullptr ? static_cast<BlunderObjectId>(rope_obj->getId()) : 0;
+    const float init_ends[6] = {0.0f, 0.0f, 1.8f, 2.0f, 0.0f, 1.8f};
+    expect_true("bridge attach line slot 0",
+                blunder_line3d_set(rope_abi, 0, 1, 0.03f, 1.0f, 0.341f, 0.24f, 1.0f, 2,
+                                   init_ends) == BLUNDER_ENGINE_OK);
+    expect_true("bridge attach line slot 1",
+                blunder_line3d_set(rope_abi, 1, 0, 0.03f, 1.0f, 1.0f, 1.0f, 1.0f, 2,
+                                   init_ends) == BLUNDER_ENGINE_OK);
+    clearWalkDrive();
+    tickLeashes(bridge, 1.0f / 60.0f, false);
+    bridge.setTransform(b_dog, Vec3(2.0f, 2.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    tickLeashes(bridge, 1.0f / 60.0f, false);
+    bridge.setTransform(b_dog, Vec3(0.0f, 2.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    tickLeashes(bridge, 1.0f / 60.0f, false);
+    const Line3DComponent* b_sim = bridge.getLine3D(b_rope, 1);
+    const Line3DComponent* b_vis = bridge.getLine3D(b_rope, 0);
+    expect_true("live scene with Line3D wraps around raised/ground pivot",
+                b_sim != nullptr && b_sim->points.size() == 3 &&
+                    b_vis != nullptr && b_vis->points.size() > 3);
+
+    // Bridge external stamina = 0 via WalkDrive -> drags kid when over max.
+    bridge.setTransform(b_dog, Vec3(8.0f, 0.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    bridge.setTransform(b_kid, Vec3(0.0f, 0.0f, 1.8f), glm::identity<Quat>(), Vec3(1.0f));
+    WalkDrive ext{};
+    ext.active = true;
+    ext.leash_max = 6.0f;
+    ext.sag_gone = 5.1f;
+    ext.spring_power = 0.2f;
+    ext.kid_walk = 0.0f;
+    ext.pull_start = 4.4f;
+    ext.pull_full = 5.5f;
+    ext.kid_pull_cap = 5.5f;
+    ext.yank_fall = 5.5f;
+    ext.catch_up_distance = 2.5f;
+    ext.catch_up_ramp = 0.5f;
+    ext.stamina = 0.0f;
+    ext.fallen = 1;
+    ext.use_stamina = 1;
+    setWalkDrive(ext);
+    tickLeashes(bridge, 1.0f / 60.0f, true);
+    const LeashComponent* dragged = bridge.getLeash(b_rope);
+    expect_true("external stamina 0 triggers drag",
+                dragged != nullptr && dragged->dragging && dragged->stamina <= 0.0f);
+    clearWalkDrive();
+    scenes->setActiveInstance(&scene);
   }
 
   {

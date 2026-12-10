@@ -37,6 +37,9 @@ public struct WalkDriveValues
     public float StickX;
     public float StickY;
     public int UseStick;
+    public float Stamina;
+    public int Fallen;
+    public int UseStamina;
 }
 
 public static class WalkDrive

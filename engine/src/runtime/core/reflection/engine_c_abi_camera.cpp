@@ -3,6 +3,7 @@
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
@@ -174,6 +175,22 @@ int blunder_camera_follow_set_framing(BlunderObjectId id, float close_share,
   follow->zoom_out_threshold = zoom_out;
   follow->max_leash_length = max_leash;
   sanitizeCameraFollowComponent(*follow);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_camera_follow_set_dof_enabled(BlunderObjectId id, int enabled) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  SceneInstance* scene = nullptr;
+  CameraFollowComponent* follow = followForObject(object, &scene, true);
+  if (follow == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  follow->dof_enabled = enabled != 0;
+  if (scene != nullptr && object != nullptr && object->hasEntity()) {
+    if (CameraComponent* camera = scene->getCamera(object->getEntityId())) {
+      camera->dof_enabled = follow->dof_enabled;
+    }
+  }
   return BLUNDER_ENGINE_OK;
 }
 

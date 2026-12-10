@@ -69,9 +69,18 @@ int main() {
     zone.interest = Vec3(10.0f, 0.0f, 0.0f);
     zone.position_override = 1.0f;
     const Vec3 outside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(20.0f, 0.0f, 0.0f));
+    const Vec3 outer_ring = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(3.4f, 0.0f, 0.0f));
+    const Vec3 edge_75 = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(3.0f, 0.0f, 0.0f));
+    const Vec3 mid_inside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(1.5f, 0.0f, 0.0f));
     const Vec3 inside = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(0.0f, 0.0f, 0.0f));
+    zone.position_override = 2.0f;
+    const Vec3 capped = applyMagnetLookAt(Vec3(0.0f), zone, Vec3(0.0f, 0.0f, 0.0f));
     expect_near("magnet outside no pull", outside.x, 0.0f);
-    expect_true("magnet inside pulls", inside.x > 5.0f);
+    expect_near("magnet outer ring (85% radius) no pull", outer_ring.x, 0.0f);
+    expect_near("magnet 75% boundary no pull", edge_75.x, 0.0f);
+    expect_near("magnet mid inside blends", mid_inside.x, 4.0f);
+    expect_near("magnet center caps at 0.8", inside.x, 8.0f);
+    expect_near("magnet override still caps at 0.8", capped.x, 8.0f);
   }
 
   {
@@ -213,7 +222,7 @@ int main() {
   expect_true("bound camera and dog", cam_object != nullptr && dog_object != nullptr);
   const BlunderObjectId cam_abi = static_cast<BlunderObjectId>(cam_object->getId());
   const BlunderObjectId dog_abi = static_cast<BlunderObjectId>(dog_object->getId());
-  expect_true("abi version 18", blunder_engine_abi_version() == 18);
+  expect_true("abi version 19", blunder_engine_abi_version() == 19);
   expect_true("set targets",
               blunder_camera_follow_set_targets(cam_abi, dog_abi, 0) == BLUNDER_ENGINE_OK);
   expect_true("set leash",
@@ -235,6 +244,17 @@ int main() {
                                  std::fabs(driven->leash_length - 8.0f) < 1e-4f);
   expect_true("abi pan mode", driven != nullptr && driven->mode == CameraFollowMode::Pan);
   expect_true("abi magnet on", driven != nullptr && driven->magnet.enabled);
+  expect_true("abi dof disable",
+              blunder_camera_follow_set_dof_enabled(cam_abi, 0) == BLUNDER_ENGINE_OK);
+  tickFollowCameras(scene, 1.0f / 60.0f);
+  expect_true("dof disabled propagates to camera",
+              scene.getCamera(cam_id) != nullptr && !scene.getCamera(cam_id)->dof_enabled);
+  expect_true("abi dof re-enable",
+              blunder_camera_follow_set_dof_enabled(cam_abi, 1) == BLUNDER_ENGINE_OK);
+  tickFollowCameras(scene, 1.0f / 60.0f);
+  expect_true("dof re-enabled propagates to camera",
+              scene.getCamera(cam_id) != nullptr && scene.getCamera(cam_id)->dof_enabled &&
+                  scene.getCamera(cam_id)->dof_near_distance >= 5.24f);
 
   Vec3 before_debug;
   Quat before_debug_rot;
