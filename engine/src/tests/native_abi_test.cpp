@@ -353,7 +353,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 18", BLUNDER_ENGINE_C_ABI_VERSION >= 18);
+  expect_true("abi version >= 19", BLUNDER_ENGINE_C_ABI_VERSION >= 19);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;
