@@ -1,5 +1,6 @@
 #include "runtime/function/scene/gltf_collision_extras.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -12,6 +13,10 @@ void expect_true(const char* label, bool ok) {
     std::fprintf(stderr, "FAIL %s\n", label);
     ++g_failures;
   }
+}
+
+bool nearf(float a, float b, float eps = 1e-4f) {
+  return std::fabs(a - b) <= eps;
 }
 
 }  // namespace
@@ -32,6 +37,78 @@ int main() {
                     collider.body_kind == ColliderBodyKind::Static);
     expect_true("one triangle", collider.triangles.size() == 1);
     expect_true("v0 x", collider.triangles[0].v0.x == -10.0f);
+  }
+
+  // PRIMITIVE shape 0: Sphere
+  {
+    const char* json =
+        "{\"collision_info\":{\"type\":\"PRIMITIVE\",\"shape\":0,\"radius\":0.75}}";
+    ColliderComponent collider{};
+    expect_true("primitive sphere parsed",
+                parseCollisionExtrasJson(json, std::strlen(json), collider));
+    expect_true("primitive sphere kind",
+                collider.shape == ColliderShapeKind::Sphere &&
+                    collider.body_kind == ColliderBodyKind::Static);
+    expect_true("primitive sphere radius", nearf(collider.sphere_radius, 0.75f));
+  }
+
+  // PRIMITIVE shape 1: Box (Blender Z-up size -> half extents)
+  {
+    const char* json =
+        "{\"collision_info\":{\"type\":\"PRIMITIVE\",\"shape\":1,"
+        "\"radius\":0.5,\"height\":2.0,\"size\":[3.345,0.171,0.367]}}";
+    ColliderComponent collider{};
+    expect_true("primitive box parsed",
+                parseCollisionExtrasJson(json, std::strlen(json), collider));
+    expect_true("primitive box kind",
+                collider.shape == ColliderShapeKind::Box &&
+                    collider.body_kind == ColliderBodyKind::Static);
+    expect_true("primitive box half extents Z-up",
+                nearf(collider.box_half_extents.x, 1.6725f) &&
+                    nearf(collider.box_half_extents.y, 0.0855f) &&
+                    nearf(collider.box_half_extents.z, 0.1835f));
+  }
+
+  // PRIMITIVE shape 2: Capsule
+  {
+    const char* json =
+        "{\"collision_info\":{\"type\":\"PRIMITIVE\",\"shape\":2,"
+        "\"radius\":0.551,\"height\":1.568,\"size\":[1.0,1.0,1.0]}}";
+    ColliderComponent collider{};
+    expect_true("primitive capsule parsed",
+                parseCollisionExtrasJson(json, std::strlen(json), collider));
+    expect_true("primitive capsule kind",
+                collider.shape == ColliderShapeKind::Capsule &&
+                    collider.body_kind == ColliderBodyKind::Static);
+    expect_true("primitive capsule dims",
+                nearf(collider.capsule_radius, 0.551f) &&
+                    nearf(collider.capsule_height, 1.568f));
+  }
+
+  // PRIMITIVE shape 3: Cylinder -> vertical Capsule approximation (with sibling extras)
+  {
+    const char* json =
+        "{\"booleans\":{},\"ant_landscape\":{},\"collision_info\":{"
+        "\"type\":\"PRIMITIVE\",\"shape\":3,\"radius\":0.375,\"height\":2.23,"
+        "\"size\":[1.0,1.0,1.0]}}";
+    ColliderComponent collider{};
+    expect_true("primitive cylinder parsed",
+                parseCollisionExtrasJson(json, std::strlen(json), collider));
+    expect_true("primitive cylinder maps to capsule",
+                collider.shape == ColliderShapeKind::Capsule &&
+                    collider.body_kind == ColliderBodyKind::Static);
+    expect_true("primitive cylinder dims",
+                nearf(collider.capsule_radius, 0.375f) &&
+                    nearf(collider.capsule_height, 2.23f));
+  }
+
+  // MESH type without inline triangles returns false so caller falls back to node->mesh
+  {
+    const char* json =
+        "{\"collision_info\":{\"type\":\"MESH\",\"concave\":true}}";
+    ColliderComponent collider{};
+    expect_true("mesh collision_info defers to mesh extraction",
+                !parseCollisionExtrasJson(json, std::strlen(json), collider));
   }
 
   {

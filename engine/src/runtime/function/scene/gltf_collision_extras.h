@@ -8,8 +8,14 @@
 
 namespace Blunder {
 
+/// Returns true when `node` carries a `collision_info` entry in its glTF extras.
+bool gltfNodeHasCollisionExtras(const cgltf_node* node);
+
 /// Parse glTF extras JSON for blender-studio / Godot `collision_info`.
-/// Returns true only when a usable triangle list is present (Static trimesh).
+/// Supports:
+/// - `type: "PRIMITIVE"` (`shape`: 0=Sphere, 1=Box, 2=Capsule, 3=Cylinder→Capsule)
+/// - explicit `triangles` list (Static trimesh)
+/// Returns true only when a usable collider shape is parsed.
 bool parseCollisionExtrasJson(const char* json, size_t length, ColliderComponent& out);
 
 /// Extract triangle list from a glTF mesh primitive (POSITION + indices).
@@ -20,5 +26,10 @@ bool extractColliderTrianglesFromPrimitive(const cgltf_primitive& primitive,
 /// Build a Static triangleMesh Collider from all triangle primitives on a mesh.
 /// Returns false when no usable triangles (caller should skip / omit collision).
 bool buildStaticTrimeshColliderFromMesh(const cgltf_mesh* mesh, ColliderComponent& out);
+
+/// Build a ColliderComponent from a glTF node: tries `collision_info` extras
+/// (PRIMITIVE or explicit triangle list) first, then falls back to Static
+/// trimesh extraction from `node->mesh` when present.
+bool buildColliderFromGltfNode(const cgltf_node* node, ColliderComponent& out);
 
 }  // namespace Blunder
