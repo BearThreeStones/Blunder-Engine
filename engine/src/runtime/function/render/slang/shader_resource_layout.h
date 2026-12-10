@@ -62,6 +62,7 @@ constexpr uint32_t k_sdfgi_cascade_voxelize_descriptor_binding_count = 2;
 constexpr uint32_t k_sdfgi_cascade_jfa_descriptor_binding_count = 3;
 constexpr uint32_t k_sdfgi_cascade_finalize_descriptor_binding_count = 3;
 constexpr uint32_t k_sdfgi_cascade_inject_descriptor_binding_count = 7;
+constexpr uint32_t k_sdfgi_cascade_probes_descriptor_binding_count = 15;
 constexpr uint32_t k_sdfgi_cascade_slice_debug_descriptor_binding_count = 4;
 
 /// True when extracted (set, binding[, kind]) tuples equal expected tuples.
@@ -164,6 +165,10 @@ void fillSdfgiCascadeFinalizeExpectedBindings(uint32_t* bindings, uint32_t* sets
                                               ShaderDescriptorKind* kinds);
 
 void fillSdfgiCascadeInjectExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                            uint32_t* count,
+                                            ShaderDescriptorKind* kinds);
+
+void fillSdfgiCascadeProbesExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                             uint32_t* count,
                                             ShaderDescriptorKind* kinds);
 

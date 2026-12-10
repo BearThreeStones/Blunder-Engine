@@ -196,10 +196,11 @@ void SdfgiCascadePass::initialize(VulkanContext* context,
   createDescriptorResources();
   createPipelines();
 
-  // Initialize a 1-triangle placeholder buffer so descriptors stay valid before
+  // Initialize a 1-triangle placeholder ring so descriptors stay valid before
   // any scene geometry is gathered.
   eastl::vector<SdfgiTriangleGpu> empty_tris;
   uploadTriangleBuffer(empty_tris);
+  m_triangle_upload_count = 0;
   invalidateScene();
 }
 
@@ -224,17 +225,24 @@ void SdfgiCascadePass::shutdown() {
   m_compiler = nullptr;
   m_synced_scene = nullptr;
   m_synced_scene_generation = ~uint64_t{0};
+  m_synced_mesh_world_generation = ~uint64_t{0};
+  m_cached_triangles.clear();
   m_geometry_synced = false;
+  m_active_triangle_slot = 0;
   m_triangle_count = 0;
   m_triangle_capacity = 0;
+  m_triangle_upload_count = 0;
 }
 
 void SdfgiCascadePass::invalidateScene() {
   m_synced_scene = nullptr;
   m_synced_scene_generation = ~uint64_t{0};
+  m_synced_mesh_world_generation = ~uint64_t{0};
+  m_cached_triangles.clear();
   m_geometry_synced = false;
   for (uint32_t i = 0; i < k_sdfgi_cascade_count; ++i) {
     m_cascade_dirty[i] = true;
+    m_probe_initialized[i] = false;
   }
   m_radiance_dirty = true;
 }
@@ -255,15 +263,14 @@ void SdfgiCascadePass::dropFramebuffers() {
   }
 }
 
-void SdfgiCascadePass::createVolume3D(Volume3D& volume,
+void SdfgiCascadePass::createVolume3D(Volume3D& volume, uint32_t resolution,
                                       const char* debug_label) {
   VkDevice device = m_context->getDevice();
   VkImageCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
   info.imageType = VK_IMAGE_TYPE_3D;
   info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-  info.extent = {k_sdfgi_cascade_resolution, k_sdfgi_cascade_resolution,
-                 k_sdfgi_cascade_resolution};
+  info.extent = {resolution, resolution, resolution};
   info.mipLevels = 1;
   info.arrayLayers = 1;
   info.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -297,6 +304,7 @@ void SdfgiCascadePass::createVolume3D(Volume3D& volume,
               static_cast<int>(vr));
   }
   volume.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  volume.resolution = resolution;
 }
 
 void SdfgiCascadePass::destroyVolume3D(Volume3D& volume) {
@@ -312,14 +320,23 @@ void SdfgiCascadePass::destroyVolume3D(Volume3D& volume) {
     volume.allocation = VK_NULL_HANDLE;
   }
   volume.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  volume.resolution = 0;
 }
 
 void SdfgiCascadePass::createVolumes() {
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
-    createVolume3D(m_cascades[c], "sdf_cascade");
-    createVolume3D(m_radiance_cascades[c], "radiance_cascade");
+    createVolume3D(m_cascades[c], k_sdfgi_cascade_resolution, "sdf_cascade");
+    createVolume3D(m_radiance_cascades[c], k_sdfgi_cascade_resolution,
+                   "radiance_cascade");
+    createVolume3D(m_probe_cascades[c], k_sdfgi_probe_resolution,
+                   "probe_cascade");
+    createVolume3D(m_probe_history[c], k_sdfgi_probe_resolution,
+                   "probe_history");
     m_cascade_initialized[c] = false;
     m_radiance_initialized[c] = false;
+    m_probe_initialized[c] = false;
+    m_probe_origin[c] = glm::vec3(0.0f);
+    m_probe_cell_size[c] = 0.0f;
     m_cascade_dirty[c] = true;
   }
   m_radiance_dirty = true;
@@ -332,8 +349,13 @@ void SdfgiCascadePass::destroyVolumes() {
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     destroyVolume3D(m_cascades[c]);
     destroyVolume3D(m_radiance_cascades[c]);
+    destroyVolume3D(m_probe_cascades[c]);
+    destroyVolume3D(m_probe_history[c]);
     m_cascade_initialized[c] = false;
     m_radiance_initialized[c] = false;
+    m_probe_initialized[c] = false;
+    m_probe_origin[c] = glm::vec3(0.0f);
+    m_probe_cell_size[c] = 0.0f;
   }
   m_radiance_dirty = true;
 }
@@ -355,6 +377,12 @@ void SdfgiCascadePass::createScratchBuffers() {
                            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                        VMA_MEMORY_USAGE_GPU_ONLY);
 
+  m_probe_ubo = eastl::make_unique<VulkanBuffer>();
+  m_probe_ubo->create(m_allocator, sizeof(SdfgiProbeUniformData),
+                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                          VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                      VMA_MEMORY_USAGE_GPU_ONLY);
+
   for (uint32_t slot = 0; slot < k_frames; ++slot) {
     m_slice_ubo[slot] = eastl::make_unique<VulkanBuffer>();
     m_slice_ubo[slot]->create(m_allocator, sizeof(SliceDebugUniformData),
@@ -364,9 +392,15 @@ void SdfgiCascadePass::createScratchBuffers() {
 }
 
 void SdfgiCascadePass::destroyScratchBuffers() {
-  if (m_triangle_buffer) {
-    m_triangle_buffer->destroy();
-    m_triangle_buffer.reset();
+  for (uint32_t slot = 0; slot < k_frames; ++slot) {
+    if (m_triangle_slots[slot].buffer) {
+      m_triangle_slots[slot].buffer->destroy();
+      m_triangle_slots[slot].buffer.reset();
+    }
+    m_triangle_slots[slot].recorded_since_upload = false;
+    m_triangle_slots[slot].used_in_frame_slot.fill(false);
+    m_triangle_slots[slot].used_without_frame_index = false;
+    m_triangle_slots[slot].recorded_after_timeline = 0;
   }
   if (m_jfa_buf_a) {
     m_jfa_buf_a->destroy();
@@ -379,6 +413,10 @@ void SdfgiCascadePass::destroyScratchBuffers() {
   if (m_inject_ubo) {
     m_inject_ubo->destroy();
     m_inject_ubo.reset();
+  }
+  if (m_probe_ubo) {
+    m_probe_ubo->destroy();
+    m_probe_ubo.reset();
   }
   for (uint32_t slot = 0; slot < k_frames; ++slot) {
     if (m_slice_ubo[slot]) {
@@ -535,6 +573,20 @@ void SdfgiCascadePass::createDescriptorResources() {
   make_set_layout(inject_b, 7, &m_inject_layout);
   make_pipe_layout(m_inject_layout, true, &m_inject_pipeline_layout);
 
+  VkDescriptorSetLayoutBinding probe_b[15]{};
+  probe_b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+                VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+  for (uint32_t b = 1; b <= 12; ++b) {
+    probe_b[b] = {b, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,
+                  VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+  }
+  probe_b[13] = {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1,
+                 VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+  probe_b[14] = {14, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
+                 VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+  make_set_layout(probe_b, 15, &m_probe_layout);
+  make_pipe_layout(m_probe_layout, true, &m_probe_pipeline_layout);
+
   VkDescriptorSetLayoutBinding slice_b[4]{};
   slice_b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
                 VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
@@ -547,23 +599,24 @@ void SdfgiCascadePass::createDescriptorResources() {
   make_set_layout(slice_b, 4, &m_slice_debug_layout);
   make_pipe_layout(m_slice_debug_layout, false, &m_slice_debug_pipeline_layout);
 
-  // Pool sizes:
-  //  - clear: 1 SSBO
-  //  - voxelize: 2 SSBO
-  //  - jfa x2: 6 SSBO
-  //  - finalize x4: 8 SSBO + 4 storage images
+  // Pool sizes (with per-frame-in-flight triangle-ring descriptor sets):
+  //  - clear: 1 SSBO (1 set)
+  //  - voxelize x k_frames: 4 SSBO (2 sets)
+  //  - jfa x (2 * k_frames): 12 SSBO (4 sets)
+  //  - finalize x (k_frames * 4): 16 SSBO + 8 storage images (8 sets)
   //  - inject x4: 4 UBO + 16 sampled images + 4 samplers + 4 storage images
+  //  - probe x4: 4 UBO + 48 sampled images + 4 samplers + 4 storage images
   //  - slice_debug x(2*4)=8: 8 UBO + 16 sampled images + 8 samplers
   VkDescriptorPoolSize pool_sizes[5]{};
-  pool_sizes[0] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 24};
-  pool_sizes[1] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 12};
-  pool_sizes[2] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 16};
-  pool_sizes[3] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 36};
-  pool_sizes[4] = {VK_DESCRIPTOR_TYPE_SAMPLER, 16};
+  pool_sizes[0] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 48};
+  pool_sizes[1] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 24};
+  pool_sizes[2] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 24};
+  pool_sizes[3] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 96};
+  pool_sizes[4] = {VK_DESCRIPTOR_TYPE_SAMPLER, 24};
 
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool_info.maxSets = 24;
+  pool_info.maxSets = 48;
   pool_info.poolSizeCount = 5;
   pool_info.pPoolSizes = pool_sizes;
   const VkResult pr =
@@ -589,12 +642,17 @@ void SdfgiCascadePass::createDescriptorResources() {
   };
 
   m_clear_set = alloc_set(m_clear_layout);
-  m_voxelize_set = alloc_set(m_voxelize_layout);
-  m_jfa_set_ab = alloc_set(m_jfa_layout);
-  m_jfa_set_ba = alloc_set(m_jfa_layout);
+  for (uint32_t slot = 0; slot < k_frames; ++slot) {
+    m_voxelize_set[slot] = alloc_set(m_voxelize_layout);
+    m_jfa_set_ab[slot] = alloc_set(m_jfa_layout);
+    m_jfa_set_ba[slot] = alloc_set(m_jfa_layout);
+    for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+      m_finalize_set[slot][c] = alloc_set(m_finalize_layout);
+    }
+  }
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
-    m_finalize_set[c] = alloc_set(m_finalize_layout);
     m_inject_set[c] = alloc_set(m_inject_layout);
+    m_probe_set[c] = alloc_set(m_probe_layout);
   }
   for (uint32_t slot = 0; slot < k_frames; ++slot) {
     for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
@@ -623,58 +681,57 @@ void SdfgiCascadePass::createDescriptorResources() {
     vkUpdateDescriptorSets(device, 1, &w, 0, nullptr);
   }
 
-  // voxelize binding 1 = buf A; jfa_ab bindings 1,2 = A,B; jfa_ba = B,A
-  {
+  // Per-ring-slot voxelize/JFA/finalize static bindings (JFA A/B + cascade views).
+  for (uint32_t slot = 0; slot < k_frames; ++slot) {
     VkWriteDescriptorSet writes[5]{};
     for (int i = 0; i < 5; ++i) {
       writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       writes[i].descriptorCount = 1;
       writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     }
-    writes[0].dstSet = m_voxelize_set;
+    writes[0].dstSet = m_voxelize_set[slot];
     writes[0].dstBinding = 1;
     writes[0].pBufferInfo = &buf_a_info;
 
-    writes[1].dstSet = m_jfa_set_ab;
+    writes[1].dstSet = m_jfa_set_ab[slot];
     writes[1].dstBinding = 1;
     writes[1].pBufferInfo = &buf_a_info;
 
-    writes[2].dstSet = m_jfa_set_ab;
+    writes[2].dstSet = m_jfa_set_ab[slot];
     writes[2].dstBinding = 2;
     writes[2].pBufferInfo = &buf_b_info;
 
-    writes[3].dstSet = m_jfa_set_ba;
+    writes[3].dstSet = m_jfa_set_ba[slot];
     writes[3].dstBinding = 1;
     writes[3].pBufferInfo = &buf_b_info;
 
-    writes[4].dstSet = m_jfa_set_ba;
+    writes[4].dstSet = m_jfa_set_ba[slot];
     writes[4].dstBinding = 2;
     writes[4].pBufferInfo = &buf_a_info;
 
     vkUpdateDescriptorSets(device, 5, writes, 0, nullptr);
-  }
 
-  // finalize sets: binding 1 = buf A, binding 2 = cascade[c] storage image
-  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
-    VkDescriptorImageInfo img{};
-    img.imageView = m_cascades[c].view;
-    img.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+      VkDescriptorImageInfo img{};
+      img.imageView = m_cascades[c].view;
+      img.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
-    VkWriteDescriptorSet writes[2]{};
-    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].dstSet = m_finalize_set[c];
-    writes[0].dstBinding = 1;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    writes[0].pBufferInfo = &buf_a_info;
+      VkWriteDescriptorSet fin_writes[2]{};
+      fin_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      fin_writes[0].dstSet = m_finalize_set[slot][c];
+      fin_writes[0].dstBinding = 1;
+      fin_writes[0].descriptorCount = 1;
+      fin_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+      fin_writes[0].pBufferInfo = &buf_a_info;
 
-    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[1].dstSet = m_finalize_set[c];
-    writes[1].dstBinding = 2;
-    writes[1].descriptorCount = 1;
-    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    writes[1].pImageInfo = &img;
-    vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+      fin_writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      fin_writes[1].dstSet = m_finalize_set[slot][c];
+      fin_writes[1].dstBinding = 2;
+      fin_writes[1].descriptorCount = 1;
+      fin_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+      fin_writes[1].pImageInfo = &img;
+      vkUpdateDescriptorSets(device, 2, fin_writes, 0, nullptr);
+    }
   }
 
   // slice debug sets: binding 0 = UBO, binding 1 = cascade[c] sampled image,
@@ -725,6 +782,67 @@ void SdfgiCascadePass::createDescriptorResources() {
       writes[6].pImageInfo = &rad_storage;
 
       vkUpdateDescriptorSets(device, 7, writes, 0, nullptr);
+    }
+  }
+
+  // probe sets: binding 0 = probe UBO, bindings 1..4 = all 4 SDF cascades,
+  // bindings 5..8 = all 4 radiance cascades, bindings 9..12 = all 4 probe
+  // history volumes, binding 13 = linear sampler, binding 14 = probe[c] storage
+  {
+    VkDescriptorBufferInfo probe_ubo_info{};
+    probe_ubo_info.buffer = m_probe_ubo->getBuffer();
+    probe_ubo_info.range = sizeof(SdfgiProbeUniformData);
+
+    VkDescriptorImageInfo sdf_infos[k_sdfgi_cascade_count]{};
+    VkDescriptorImageInfo rad_infos[k_sdfgi_cascade_count]{};
+    VkDescriptorImageInfo hist_infos[k_sdfgi_cascade_count]{};
+    for (uint32_t k = 0; k < k_sdfgi_cascade_count; ++k) {
+      sdf_infos[k].imageView = m_cascades[k].view;
+      sdf_infos[k].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      rad_infos[k].imageView = m_radiance_cascades[k].view;
+      rad_infos[k].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      hist_infos[k].imageView = m_probe_history[k].view;
+      hist_infos[k].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+
+    for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+      VkDescriptorImageInfo probe_storage{};
+      probe_storage.imageView = m_probe_cascades[c].view;
+      probe_storage.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+      VkWriteDescriptorSet writes[15]{};
+      for (int i = 0; i < 15; ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = m_probe_set[c];
+        writes[i].descriptorCount = 1;
+      }
+      writes[0].dstBinding = 0;
+      writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      writes[0].pBufferInfo = &probe_ubo_info;
+
+      for (uint32_t k = 0; k < k_sdfgi_cascade_count; ++k) {
+        writes[1 + k].dstBinding = 1 + k;
+        writes[1 + k].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[1 + k].pImageInfo = &sdf_infos[k];
+
+        writes[5 + k].dstBinding = 5 + k;
+        writes[5 + k].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[5 + k].pImageInfo = &rad_infos[k];
+
+        writes[9 + k].dstBinding = 9 + k;
+        writes[9 + k].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[9 + k].pImageInfo = &hist_infos[k];
+      }
+
+      writes[13].dstBinding = 13;
+      writes[13].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+      writes[13].pImageInfo = &sampler_info;
+
+      writes[14].dstBinding = 14;
+      writes[14].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+      writes[14].pImageInfo = &probe_storage;
+
+      vkUpdateDescriptorSets(device, 15, writes, 0, nullptr);
     }
   }
 
@@ -789,6 +907,7 @@ void SdfgiCascadePass::destroyDescriptorResources() {
   destroy_pl(m_jfa_pipeline_layout);
   destroy_pl(m_finalize_pipeline_layout);
   destroy_pl(m_inject_pipeline_layout);
+  destroy_pl(m_probe_pipeline_layout);
   destroy_pl(m_slice_debug_pipeline_layout);
 
   auto destroy_dsl = [&](VkDescriptorSetLayout& layout) {
@@ -802,6 +921,7 @@ void SdfgiCascadePass::destroyDescriptorResources() {
   destroy_dsl(m_jfa_layout);
   destroy_dsl(m_finalize_layout);
   destroy_dsl(m_inject_layout);
+  destroy_dsl(m_probe_layout);
   destroy_dsl(m_slice_debug_layout);
 }
 
@@ -830,6 +950,8 @@ void SdfgiCascadePass::createPipelines() {
                                 m_finalize_pipeline_layout);
   m_inject_pipeline = load_cs("engine/shaders/sdfgi_cascade_inject.slang",
                               m_inject_pipeline_layout);
+  m_probe_pipeline = load_cs("engine/shaders/sdfgi_cascade_probes.slang",
+                             m_probe_pipeline_layout);
 
   eastl::vector<VulkanShader::EntryPointSpec> gfx;
   gfx.push_back({"vertexMain", VK_SHADER_STAGE_VERTEX_BIT, SLANG_STAGE_VERTEX});
@@ -860,7 +982,49 @@ void SdfgiCascadePass::destroyPipelines() {
   destroy_p(m_jfa_pipeline);
   destroy_p(m_finalize_pipeline);
   destroy_p(m_inject_pipeline);
+  destroy_p(m_probe_pipeline);
   destroy_p(m_slice_debug_pipeline);
+}
+
+void SdfgiCascadePass::waitForTriangleSlot(uint32_t slot) {
+  if (slot >= k_frames || m_context == nullptr) {
+    return;
+  }
+  TriangleBufferSlot& entry = m_triangle_slots[slot];
+  if (!entry.recorded_since_upload) {
+    return;
+  }
+  VulkanSync* sync = m_context->sync();
+  if (sync != nullptr && sync->isTimelineAllocated()) {
+    for (uint32_t f = 0; f < k_frames; ++f) {
+      if (entry.used_in_frame_slot[f]) {
+        const VkResult wait_res = sync->waitSlot(f, UINT64_MAX);
+        if (wait_res != VK_SUCCESS) {
+          LOG_WARN("[SdfgiCascadePass] waitSlot({}) returned {}", f,
+                   static_cast<int>(wait_res));
+        }
+      }
+    }
+    if (entry.used_without_frame_index) {
+      const uint64_t issued = sync->lastIssuedValue();
+      if (issued > entry.recorded_after_timeline) {
+        const VkResult wait_res =
+            sync->waitValue(entry.recorded_after_timeline + 1u, UINT64_MAX);
+        if (wait_res != VK_SUCCESS) {
+          LOG_WARN("[SdfgiCascadePass] waitValue({}) returned {}",
+                   static_cast<unsigned long long>(
+                       entry.recorded_after_timeline + 1u),
+                   static_cast<int>(wait_res));
+        }
+      }
+    }
+  } else {
+    vkDeviceWaitIdle(m_context->getDevice());
+  }
+  entry.recorded_since_upload = false;
+  entry.used_in_frame_slot.fill(false);
+  entry.used_without_frame_index = false;
+  entry.recorded_after_timeline = 0;
 }
 
 void SdfgiCascadePass::uploadTriangleBuffer(
@@ -870,63 +1034,91 @@ void SdfgiCascadePass::uploadTriangleBuffer(
   const uint32_t needed_capacity = std::max(count, 1u);
 
   const bool need_recreate =
-      !m_triangle_buffer || needed_capacity > m_triangle_capacity;
+      !m_triangle_slots[0].buffer || needed_capacity > m_triangle_capacity;
   if (need_recreate) {
-    if (m_triangle_buffer) {
+    if (m_triangle_slots[0].buffer) {
       vkDeviceWaitIdle(m_context->getDevice());
-      m_triangle_buffer->destroy();
-      m_triangle_buffer.reset();
+      for (uint32_t slot = 0; slot < k_frames; ++slot) {
+        if (m_triangle_slots[slot].buffer) {
+          m_triangle_slots[slot].buffer->destroy();
+          m_triangle_slots[slot].buffer.reset();
+        }
+      }
     }
     const uint32_t alloc_capacity =
         std::min(std::max(needed_capacity, m_triangle_capacity * 2u),
                  k_sdfgi_max_triangles);
     const VkDeviceSize bytes =
         static_cast<VkDeviceSize>(alloc_capacity) * sizeof(SdfgiTriangleGpu);
-    m_triangle_buffer = eastl::make_unique<VulkanBuffer>();
-    m_triangle_buffer->create(m_allocator, bytes,
-                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                              VMA_MEMORY_USAGE_CPU_TO_GPU);
+    for (uint32_t slot = 0; slot < k_frames; ++slot) {
+      m_triangle_slots[slot].buffer = eastl::make_unique<VulkanBuffer>();
+      m_triangle_slots[slot].buffer->create(
+          m_allocator, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+          VMA_MEMORY_USAGE_CPU_TO_GPU);
+      m_triangle_slots[slot].recorded_since_upload = false;
+      m_triangle_slots[slot].used_in_frame_slot.fill(false);
+      m_triangle_slots[slot].used_without_frame_index = false;
+      m_triangle_slots[slot].recorded_after_timeline = 0;
+    }
     m_triangle_capacity = alloc_capacity;
+    m_active_triangle_slot = 0;
     updateTriangleDescriptors();
+  } else {
+    // Advance to the next ring slot whenever the active slot has already been
+    // referenced by a recorded cascade dispatch, and wait only on that target
+    // slot's timeline fence if it is still in flight.
+    const uint32_t target_slot =
+        m_triangle_slots[m_active_triangle_slot].recorded_since_upload
+            ? ((m_active_triangle_slot + 1u) % k_frames)
+            : m_active_triangle_slot;
+    waitForTriangleSlot(target_slot);
+    m_active_triangle_slot = target_slot;
   }
 
+  VulkanBuffer& target_buf = *m_triangle_slots[m_active_triangle_slot].buffer;
   if (count > 0) {
-    m_triangle_buffer->upload(
+    target_buf.upload(
         triangles.data(),
         static_cast<VkDeviceSize>(count) * sizeof(SdfgiTriangleGpu));
   } else {
     SdfgiTriangleGpu zero{};
-    m_triangle_buffer->upload(&zero, sizeof(SdfgiTriangleGpu));
+    target_buf.upload(&zero, sizeof(SdfgiTriangleGpu));
   }
   m_triangle_count = count;
+  ++m_triangle_upload_count;
 }
 
 void SdfgiCascadePass::updateTriangleDescriptors() {
-  if (!m_triangle_buffer || m_context == nullptr) {
+  if (m_context == nullptr) {
     return;
   }
-  VkDescriptorBufferInfo tri_info{};
-  tri_info.buffer = m_triangle_buffer->getBuffer();
-  tri_info.range = VK_WHOLE_SIZE;
+  for (uint32_t slot = 0; slot < k_frames; ++slot) {
+    if (!m_triangle_slots[slot].buffer) {
+      continue;
+    }
+    VkDescriptorBufferInfo tri_info{};
+    tri_info.buffer = m_triangle_slots[slot].buffer->getBuffer();
+    tri_info.range = VK_WHOLE_SIZE;
 
-  VkWriteDescriptorSet writes[3 + k_sdfgi_cascade_count]{};
-  uint32_t n = 0;
-  auto add = [&](VkDescriptorSet set) {
-    writes[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[n].dstSet = set;
-    writes[n].dstBinding = 0;
-    writes[n].descriptorCount = 1;
-    writes[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    writes[n].pBufferInfo = &tri_info;
-    ++n;
-  };
-  add(m_voxelize_set);
-  add(m_jfa_set_ab);
-  add(m_jfa_set_ba);
-  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
-    add(m_finalize_set[c]);
+    VkWriteDescriptorSet writes[3 + k_sdfgi_cascade_count]{};
+    uint32_t n = 0;
+    auto add = [&](VkDescriptorSet set) {
+      writes[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[n].dstSet = set;
+      writes[n].dstBinding = 0;
+      writes[n].descriptorCount = 1;
+      writes[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+      writes[n].pBufferInfo = &tri_info;
+      ++n;
+    };
+    add(m_voxelize_set[slot]);
+    add(m_jfa_set_ab[slot]);
+    add(m_jfa_set_ba[slot]);
+    for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+      add(m_finalize_set[slot][c]);
+    }
+    vkUpdateDescriptorSets(m_context->getDevice(), n, writes, 0, nullptr);
   }
-  vkUpdateDescriptorSets(m_context->getDevice(), n, writes, 0, nullptr);
 }
 
 void SdfgiCascadePass::syncSceneGeometry(const SceneInstance* scene) {
@@ -940,33 +1132,55 @@ void SdfgiCascadePass::syncSceneGeometry(const SceneInstance* scene) {
     }
     eastl::vector<SdfgiTriangleGpu> empty_tris;
     uploadTriangleBuffer(empty_tris);
+    m_cached_triangles.clear();
     m_gather_stats = SdfgiGatherStats{};
     m_synced_scene = nullptr;
     m_synced_scene_generation = ~uint64_t{0};
+    m_synced_mesh_world_generation = ~uint64_t{0};
     m_geometry_synced = true;
     for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
       m_cascade_dirty[c] = true;
+      m_probe_initialized[c] = false;
     }
     m_radiance_dirty = true;
     return;
   }
 
   const uint64_t generation = scene->sceneGeneration();
+  const uint64_t mesh_world_generation = scene->meshWorldGeneration();
   if (m_geometry_synced && m_synced_scene == scene &&
-      m_synced_scene_generation == generation) {
+      m_synced_scene_generation == generation &&
+      m_synced_mesh_world_generation == mesh_world_generation) {
     return;
   }
 
   eastl::vector<SdfgiTriangleGpu> triangles;
   SdfgiGatherStats stats{};
   gatherSdfgiStaticOpaqueTriangles(*scene, triangles, &stats);
+
+  const bool same_as_cached =
+      m_geometry_synced && triangles.size() == m_cached_triangles.size() &&
+      (triangles.empty() ||
+       std::memcmp(triangles.data(), m_cached_triangles.data(),
+                   triangles.size() * sizeof(SdfgiTriangleGpu)) == 0);
+  if (same_as_cached) {
+    m_gather_stats = stats;
+    m_synced_scene = scene;
+    m_synced_scene_generation = generation;
+    m_synced_mesh_world_generation = mesh_world_generation;
+    return;
+  }
+
   uploadTriangleBuffer(triangles);
+  m_cached_triangles = eastl::move(triangles);
   m_gather_stats = stats;
   m_synced_scene = scene;
   m_synced_scene_generation = generation;
+  m_synced_mesh_world_generation = mesh_world_generation;
   m_geometry_synced = true;
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     m_cascade_dirty[c] = true;
+    m_probe_initialized[c] = false;
   }
   m_radiance_dirty = true;
 
@@ -986,13 +1200,18 @@ void SdfgiCascadePass::setTrianglesForTesting(
     return;
   }
   uploadTriangleBuffer(triangles);
+  const size_t uploaded =
+      std::min<size_t>(triangles.size(), k_sdfgi_max_triangles);
+  m_cached_triangles.assign(triangles.data(), triangles.data() + uploaded);
   m_gather_stats = SdfgiGatherStats{};
   m_gather_stats.included_triangles = m_triangle_count;
   m_synced_scene = nullptr;
   m_synced_scene_generation = ~uint64_t{0};
+  m_synced_mesh_world_generation = ~uint64_t{0};
   m_geometry_synced = true;
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     m_cascade_dirty[c] = true;
+    m_probe_initialized[c] = false;
   }
   m_radiance_dirty = true;
 }
@@ -1033,7 +1252,8 @@ void SdfgiCascadePass::barrierVolume(VkCommandBuffer cmd, Volume3D& volume,
 
 void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
                                            const glm::vec3& camera_position,
-                                           float min_cell_size) {
+                                           float min_cell_size,
+                                           uint32_t frame_index) {
   if (m_context == nullptr || cmd == VK_NULL_HANDLE) {
     return;
   }
@@ -1042,6 +1262,8 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       computeSdfgiCascades(camera_position, min_cell_size);
   const uint32_t groups_grid = (k_sdfgi_cascade_resolution + 3u) / 4u;
   const uint32_t groups_tris = (m_triangle_count + 63u) / 64u;
+  const uint32_t tri_slot = m_active_triangle_slot;
+  bool dispatched_any = false;
 
   // JFA+2 schedule for 64^3: 8 passes (even -> final nearest triangle index
   // always lands in jfaBufA).
@@ -1058,6 +1280,7 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       continue;
     }
 
+    dispatched_any = true;
     m_cascade_set.levels[c] = next;
     m_cascade_set.min_cell_size = desired.min_cell_size;
 
@@ -1081,8 +1304,8 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                         m_voxelize_pipeline);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              m_voxelize_pipeline_layout, 0, 1, &m_voxelize_set,
-                              0, nullptr);
+                              m_voxelize_pipeline_layout, 0, 1,
+                              &m_voxelize_set[tri_slot], 0, nullptr);
       vkCmdPushConstants(cmd, m_voxelize_pipeline_layout,
                          VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
                          &push);
@@ -1093,7 +1316,8 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       for (size_t s = 0; s < sizeof(k_jfa_steps) / sizeof(k_jfa_steps[0]);
            ++s) {
         push.grid_params.z = k_jfa_steps[s];
-        VkDescriptorSet set = (s % 2u == 0u) ? m_jfa_set_ab : m_jfa_set_ba;
+        VkDescriptorSet set =
+            (s % 2u == 0u) ? m_jfa_set_ab[tri_slot] : m_jfa_set_ba[tri_slot];
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                                 m_jfa_pipeline_layout, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(cmd, m_jfa_pipeline_layout,
@@ -1120,7 +1344,7 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_finalize_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                             m_finalize_pipeline_layout, 0, 1,
-                            &m_finalize_set[c], 0, nullptr);
+                            &m_finalize_set[tri_slot][c], 0, nullptr);
     vkCmdPushConstants(cmd, m_finalize_pipeline_layout,
                        VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData), &push);
     vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
@@ -1134,6 +1358,19 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
     m_cascade_initialized[c] = true;
     m_cascade_dirty[c] = false;
     m_radiance_dirty = true;
+  }
+
+  if (dispatched_any) {
+    TriangleBufferSlot& entry = m_triangle_slots[tri_slot];
+    entry.recorded_since_upload = true;
+    if (frame_index != ~uint32_t{0}) {
+      entry.used_in_frame_slot[frame_index % k_frames] = true;
+    } else {
+      entry.used_without_frame_index = true;
+      if (VulkanSync* sync = m_context->sync()) {
+        entry.recorded_after_timeline = sync->lastIssuedValue();
+      }
+    }
   }
 }
 
@@ -1169,7 +1406,7 @@ void SdfgiCascadePass::recordLightInjection(
           ? (inputs.sun_direction / sun_len)
           : glm::normalize(glm::vec3(-0.502215f, -0.479927f, 0.71934f));
   ubo.sun_dir_enabled = glm::vec4(sun_dir, inputs.sun_enabled ? 1.0f : 0.0f);
-  ubo.sun_color = glm::vec4(glm::max(inputs.sun_color, glm::vec3(0.0f)), 0.0f);
+  ubo.sun_color = glm::vec4(inputs.sun_color, 0.0f);
   ubo.sky_top_energy = glm::vec4(glm::max(inputs.sky_top, glm::vec3(0.0f)),
                                  std::max(inputs.sky_energy, 0.0f));
   ubo.sky_horizon_curve =
@@ -1257,6 +1494,203 @@ void SdfgiCascadePass::recordLightInjection(
 
   m_radiance_dirty = false;
   m_last_inject_inputs = inputs;
+}
+
+void SdfgiCascadePass::recordProbeUpdate(
+    VkCommandBuffer cmd, const SdfgiLightInjectInputs& inputs) {
+  if (m_context == nullptr || cmd == VK_NULL_HANDLE) {
+    return;
+  }
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    if (!m_cascade_initialized[c] || !m_radiance_initialized[c]) {
+      return;
+    }
+  }
+
+  eastl::array<bool, k_sdfgi_cascade_count> history_valid{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    const SdfgiCascadeLevel& level = m_cascade_set.levels[c];
+    history_valid[c] =
+        m_probe_initialized[c] &&
+        vec3NearlyEqual(level.origin, m_probe_origin[c]) &&
+        std::fabs(level.cell_size - m_probe_cell_size[c]) <= 1e-5f;
+  }
+
+  // Prepare per-cascade probe history snapshots (copy previous frame when that
+  // cascade's origin and cell size are unchanged; clear to zero on Frame 0 or
+  // recenter so temporal blend and cross-cascade bounce both reset cleanly).
+  VkImageSubresourceRange color_range{};
+  color_range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  color_range.levelCount = 1;
+  color_range.layerCount = 1;
+
+  VkClearColorValue zero_clear{};
+
+  VkImageCopy copy_region{};
+  copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  copy_region.srcSubresource.layerCount = 1;
+  copy_region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  copy_region.dstSubresource.layerCount = 1;
+  copy_region.extent = {k_sdfgi_probe_resolution, k_sdfgi_probe_resolution,
+                        k_sdfgi_probe_resolution};
+
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    Volume3D& curr = m_probe_cascades[c];
+    Volume3D& hist = m_probe_history[c];
+
+    if (history_valid[c]) {
+      barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? 0u
+                        : VK_ACCESS_SHADER_READ_BIT,
+                    VK_ACCESS_TRANSFER_WRITE_BIT,
+                    hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                        : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+      vkCmdCopyImage(cmd, curr.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     hist.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                     &copy_region);
+
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    } else {
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? 0u
+                        : VK_ACCESS_SHADER_READ_BIT,
+                    VK_ACCESS_TRANSFER_WRITE_BIT,
+                    hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                        : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+      vkCmdClearColorImage(cmd, hist.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero_clear, 1,
+                           &color_range);
+
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_GENERAL,
+                    curr.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? 0u
+                        : VK_ACCESS_SHADER_READ_BIT,
+                    VK_ACCESS_SHADER_WRITE_BIT,
+                    curr.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                        : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    }
+  }
+
+  SdfgiProbeUniformData ubo{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    const SdfgiCascadeLevel& level = m_cascade_set.levels[c];
+    ubo.cascade_origin_cell[c] = glm::vec4(level.origin, level.cell_size);
+  }
+  ubo.history_valid = glm::vec4(
+      history_valid[0] ? 1.0f : 0.0f, history_valid[1] ? 1.0f : 0.0f,
+      history_valid[2] ? 1.0f : 0.0f, history_valid[3] ? 1.0f : 0.0f);
+
+  const float sun_len = glm::length(inputs.sun_direction);
+  const glm::vec3 sun_dir =
+      sun_len > 1e-4f
+          ? (inputs.sun_direction / sun_len)
+          : glm::normalize(glm::vec3(-0.502215f, -0.479927f, 0.71934f));
+  ubo.sun_dir_enabled = glm::vec4(sun_dir, inputs.sun_enabled ? 1.0f : 0.0f);
+  ubo.sky_top_energy = glm::vec4(glm::max(inputs.sky_top, glm::vec3(0.0f)),
+                                 std::max(inputs.sky_energy, 0.0f));
+  ubo.sky_horizon_curve =
+      glm::vec4(glm::max(inputs.sky_horizon, glm::vec3(0.0f)),
+                std::max(inputs.sky_curve, 0.01f));
+  ubo.sky_sun = glm::vec4(inputs.sun_angle_max, inputs.sun_curve,
+                          std::max(inputs.background_energy, 0.0f),
+                          inputs.sky_enabled ? 1.0f : 0.0f);
+  ubo.trace_params = glm::vec4(
+      static_cast<float>(k_sdfgi_probe_march_max_steps),
+      k_sdfgi_probe_march_hit_epsilon_cells,
+      k_sdfgi_probe_march_min_step_cells, k_sdfgi_probe_bounce_attenuation);
+  ubo.blend_params =
+      glm::vec4(k_sdfgi_probe_history_blend, k_sdfgi_probe_current_blend,
+                k_sdfgi_probe_march_start_bias_cells, 0.0f);
+
+  // Ensure prior compute reads of m_probe_ubo complete before overwriting it.
+  {
+    VkBufferMemoryBarrier pre_update{};
+    pre_update.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    pre_update.srcAccessMask = VK_ACCESS_UNIFORM_READ_BIT;
+    pre_update.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    pre_update.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    pre_update.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    pre_update.buffer = m_probe_ubo->getBuffer();
+    pre_update.offset = 0;
+    pre_update.size = sizeof(SdfgiProbeUniformData);
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1,
+                         &pre_update, 0, nullptr);
+  }
+
+  vkCmdUpdateBuffer(cmd, m_probe_ubo->getBuffer(), 0,
+                    sizeof(SdfgiProbeUniformData), &ubo);
+
+  {
+    VkBufferMemoryBarrier post_update{};
+    post_update.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    post_update.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    post_update.dstAccessMask = VK_ACCESS_UNIFORM_READ_BIT;
+    post_update.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    post_update.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    post_update.buffer = m_probe_ubo->getBuffer();
+    post_update.offset = 0;
+    post_update.size = sizeof(SdfgiProbeUniformData);
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1,
+                         &post_update, 0, nullptr);
+  }
+
+  const uint32_t groups_probes = (k_sdfgi_probe_resolution + 3u) / 4u;
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_probe_pipeline);
+
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    const SdfgiCascadeLevel& level = m_cascade_set.levels[c];
+    PushData push{};
+    push.origin_cell = glm::vec4(level.origin, level.cell_size);
+    push.grid_params = glm::uvec4(k_sdfgi_probe_resolution, 0u,
+                                  history_valid[c] ? 1u : 0u, c);
+
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            m_probe_pipeline_layout, 0, 1, &m_probe_set[c], 0,
+                            nullptr);
+    vkCmdPushConstants(cmd, m_probe_pipeline_layout,
+                       VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData), &push);
+    vkCmdDispatch(cmd, groups_probes, groups_probes, groups_probes);
+
+    barrierVolume(cmd, m_probe_cascades[c],
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+    m_probe_initialized[c] = true;
+    m_probe_origin[c] = level.origin;
+    m_probe_cell_size[c] = level.cell_size;
+  }
 }
 
 void SdfgiCascadePass::recordSliceDebug(VkCommandBuffer cmd,
@@ -1374,13 +1808,14 @@ void SdfgiCascadePass::recordSliceDebug(VkCommandBuffer cmd,
 bool SdfgiCascadePass::readbackVolume3D(
     Volume3D& vol, eastl::vector<glm::vec4>& out_voxels) {
   if (m_context == nullptr || m_allocator == nullptr ||
-      vol.image == VK_NULL_HANDLE) {
+      vol.image == VK_NULL_HANDLE || vol.resolution == 0) {
     return false;
   }
 
+  const uint32_t res = vol.resolution;
+  const uint32_t voxel_count = res * res * res;
   const VkDeviceSize byte_size =
-      static_cast<VkDeviceSize>(k_sdfgi_cascade_voxel_count) * 4u *
-      sizeof(uint16_t);
+      static_cast<VkDeviceSize>(voxel_count) * 4u * sizeof(uint16_t);
   VulkanBuffer staging;
   staging.create(m_allocator, byte_size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                  VMA_MEMORY_USAGE_GPU_TO_CPU);
@@ -1400,8 +1835,7 @@ bool SdfgiCascadePass::readbackVolume3D(
   region.imageSubresource.mipLevel = 0;
   region.imageSubresource.baseArrayLayer = 0;
   region.imageSubresource.layerCount = 1;
-  region.imageExtent = {k_sdfgi_cascade_resolution, k_sdfgi_cascade_resolution,
-                        k_sdfgi_cascade_resolution};
+  region.imageExtent = {res, res, res};
   vkCmdCopyImageToBuffer(cmd, vol.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          staging.getBuffer(), 1, &region);
 
@@ -1415,15 +1849,15 @@ bool SdfgiCascadePass::readbackVolume3D(
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   m_context->endImmediateCommands(cmd);
 
-  eastl::vector<uint16_t> raw_halfs(k_sdfgi_cascade_voxel_count * 4u);
+  eastl::vector<uint16_t> raw_halfs(voxel_count * 4u);
   const bool ok = staging.download(raw_halfs.data(), byte_size);
   staging.destroy();
   if (!ok) {
     return false;
   }
 
-  out_voxels.resize(k_sdfgi_cascade_voxel_count);
-  for (uint32_t i = 0; i < k_sdfgi_cascade_voxel_count; ++i) {
+  out_voxels.resize(voxel_count);
+  for (uint32_t i = 0; i < voxel_count; ++i) {
     out_voxels[i] = glm::vec4(halfToFloat(raw_halfs[i * 4u + 0u]),
                               halfToFloat(raw_halfs[i * 4u + 1u]),
                               halfToFloat(raw_halfs[i * 4u + 2u]),
@@ -1448,6 +1882,15 @@ bool SdfgiCascadePass::readbackRadianceVolume(
     return false;
   }
   return readbackVolume3D(m_radiance_cascades[cascade_index], out_voxels);
+}
+
+bool SdfgiCascadePass::readbackProbeVolume(
+    uint32_t cascade_index, eastl::vector<glm::vec4>& out_probes) {
+  if (cascade_index >= k_sdfgi_cascade_count ||
+      !m_probe_initialized[cascade_index]) {
+    return false;
+  }
+  return readbackVolume3D(m_probe_cascades[cascade_index], out_probes);
 }
 
 }  // namespace Blunder

@@ -91,6 +91,10 @@ class SceneInstance final : public IEntityStore {
   /// rebuild every se-world draw every tick. Pose patches use
   /// consumeChangedMeshWorldIds().
   uint64_t sceneGeneration() const { return m_scene_generation; }
+  /// Non-consuming monotonic counter bumped whenever a mesh renderer's world
+  /// matrix actually changes. Safe for observers (e.g. SDFGI) after
+  /// consumeChangedMeshWorldIds() has already drained the per-entity list.
+  uint64_t meshWorldGeneration() const { return m_mesh_world_generation; }
   /// Unique mesh renderer entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedMeshWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
@@ -494,6 +498,7 @@ class SceneInstance final : public IEntityStore {
   bool m_instantiate_completed{false};
   bool m_physics_dirty{true};
   uint64_t m_scene_generation{0};
+  uint64_t m_mesh_world_generation{0};
   eastl::vector<EntityId> m_changed_mesh_world_ids;
 
   void bumpSceneGeneration() { ++m_scene_generation; }
