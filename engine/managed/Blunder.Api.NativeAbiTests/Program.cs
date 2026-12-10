@@ -359,6 +359,7 @@ static unsafe class Program
         RunPhysicsGroupsAndCctSmokeTests();
         RunSceneQuerySmokeTests();
         RunDecemberGameplaySmokeTests();
+        RunShellAutoSaveSyncTests();
         RunDebugDrawSmokeTests();
 
         if (s_failures == 0)
@@ -739,6 +740,83 @@ static unsafe class Program
         SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
         Expect(cloud.Length == SpringBoneChains.CloudRig.Length, "ApplyCloudRig");
         GameplayAutoloads.ResetForTests();
+    }
+
+    static void RunShellAutoSaveSyncTests()
+    {
+        string origSaveDir = Persist.SaveDirectory;
+        string? origSettingsDir = GameSettings.SettingsDirectory;
+        string tmp = Path.Combine(Path.GetTempPath(), "blunder-shell-autosave-sync-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tmp);
+            GameplayAutoloads.ResetForTests();
+            Persist.SaveDirectory = tmp;
+            GameSettings.SettingsDirectory = null;
+            GameStatus.SetState(GameState.Gameplay);
+            GameSettings.AutoSave = true;
+            GameSettings.Save();
+
+            // Simulate native GameShell::applySettings() disabling Auto-Save in the same session.
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+
+            // RequestAutoSave must reload before checking GameSettings.AutoSave.
+            Persist.RequestAutoSave();
+            Expect(!GameSettings.AutoSave, "RequestAutoSave syncs native auto_save=0");
+            Expect(!GameSettings.Dof, "RequestAutoSave syncs native dof=0");
+            Expect(!File.Exists(Persist.PendingSettingsReloadPath), "RequestAutoSave consumes reload marker");
+            Expect(Persist.SaveCount == 0 && !Persist.SaveExists(), "RequestAutoSave skips save when auto_save=0");
+
+            // Persist.Tick must also reload before deciding whether to auto-save.
+            GameSettings.AutoSave = true;
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            Persist.Tick(Persist.AutoSaveInterval + 1f);
+            Expect(!GameSettings.AutoSave, "Persist.Tick syncs native auto_save=0");
+            Expect(Persist.SaveCount == 0 && !Persist.SaveExists(), "Persist.Tick skips save when auto_save=0");
+
+            // A later managed GameSettings.Store must not restore the stale auto_save=1 value.
+            GameSettings.AutoSave = true;
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            GameSettings.Store("mouse_sensitivity", 1.5f);
+            Expect(!GameSettings.AutoSave, "GameSettings.Store keeps native auto_save=0");
+            string storedBody = File.ReadAllText(GameSettings.SettingsPath);
+            Expect(storedBody.Contains("auto_save=0", StringComparison.Ordinal),
+                "settings.cfg preserves auto_save=0 after managed Store");
+            Expect(storedBody.Contains("mouse_sensitivity=1.5", StringComparison.Ordinal),
+                "settings.cfg writes managed mouse_sensitivity");
+
+            // Simulate native GameShell::resetSettingsToDefaults() re-enabling Auto-Save.
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=1\ndof=1\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            Persist.ProcessShellMarkers();
+            Expect(GameSettings.AutoSave, "ProcessShellMarkers reloads auto_save=1");
+            Expect(GameSettings.Dof, "ProcessShellMarkers reloads dof=1");
+            Expect(!File.Exists(Persist.PendingSettingsReloadPath), "ProcessShellMarkers consumes reload marker");
+            Persist.RequestAutoSave();
+            Expect(Persist.SaveCount == 1 && Persist.SaveExists(),
+                "RequestAutoSave writes save once auto_save is re-enabled");
+
+            // GameplayAutoloads.Tick syncs pending_settings_reload before auto-save logic.
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            GameplayAutoloads.Tick(0.016f);
+            Expect(!GameSettings.AutoSave, "GameplayAutoloads.Tick syncs auto_save=0");
+            Expect(!File.Exists(Persist.PendingSettingsReloadPath),
+                "GameplayAutoloads.Tick consumes reload marker");
+        }
+        finally
+        {
+            GameplayAutoloads.ResetForTests();
+            Persist.SaveDirectory = origSaveDir;
+            GameSettings.SettingsDirectory = origSettingsDir;
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
     }
 
     static void RunSyncFireOneShotSmokeTests()

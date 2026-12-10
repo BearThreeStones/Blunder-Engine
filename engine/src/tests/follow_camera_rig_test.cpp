@@ -19,6 +19,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 namespace {
 
@@ -222,7 +224,9 @@ int main() {
   expect_true("bound camera and dog", cam_object != nullptr && dog_object != nullptr);
   const BlunderObjectId cam_abi = static_cast<BlunderObjectId>(cam_object->getId());
   const BlunderObjectId dog_abi = static_cast<BlunderObjectId>(dog_object->getId());
-  expect_true("abi version 19", blunder_engine_abi_version() == 19);
+  expect_true("abi version >= 19",
+              blunder_engine_abi_version() >= 19 &&
+                  blunder_engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
   expect_true("set targets",
               blunder_camera_follow_set_targets(cam_abi, dog_abi, 0) == BLUNDER_ENGINE_OK);
   expect_true("set leash",
@@ -298,15 +302,92 @@ int main() {
     hung_camera.is_main = true;
     missing.setCamera(hung_cam, hung_camera);
     missing.ensureWorldMatrices();
-    ensureFollowCamera(missing);
+    const bool first_ensure = ensureFollowCamera(missing);
     const CameraFollowComponent* hung = missing.getCameraFollow(hung_cam);
+    expect_true("ensure returns true on create", first_ensure);
     expect_true("ensure hangs follow Unique", hung != nullptr && hung->enabled);
     expect_true("ensure magnet stays off", hung != nullptr && !hung->magnet.enabled);
     expect_near("ensure leash max 6",
                 hung != nullptr ? hung->max_leash_length : 0.0f, 6.0f);
-    ensureFollowCamera(missing);
+    expect_true("ensure returns false when already present",
+                !ensureFollowCamera(missing));
     expect_true("ensure follow is idempotent",
                 missing.getCameraFollow(hung_cam) == hung);
+    scenes->setActiveInstance(&scene);
+  }
+
+  {
+    // Boot with dof=0 in settings.cfg before ensureFollowCamera creates the
+    // follow Unique, then verify persisted DoF sticks on creation and updates
+    // on later applySettings.
+    const auto tmp =
+        std::filesystem::temp_directory_path() / "blunder-follow-dof-boot-test";
+    std::filesystem::remove_all(tmp);
+    std::filesystem::create_directories(tmp);
+    GameShell::setSaveDirectoryOverride(tmp.string().c_str());
+    {
+      std::ofstream cfg(GameShell::settingsPath().c_str(),
+                        std::ios::binary | std::ios::trunc);
+      cfg << "dof=0\n";
+    }
+
+    SceneInstance no_follow;
+    scenes->setActiveInstance(&no_follow);
+    const EntityId dog_id = no_follow.createEntity(
+        "Chocomel", Vec3(1.0f, 2.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    no_follow.addGroup(dog_id, "Chocomel");
+    const EntityId cam_no_follow = no_follow.createEntity(
+        "Main Camera", Vec3(0.0f, 0.0f, 8.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    CameraComponent cam_comp{};
+    cam_comp.is_main = true;
+    cam_comp.dof_enabled = true;
+    no_follow.setCamera(cam_no_follow, cam_comp);
+    no_follow.ensureWorldMatrices();
+
+    GameShell::instance().reset();
+    GameShell::instance().onPlayerBoot();
+    expect_true("boot loaded dof=0", !GameShell::instance().settings().dof_enabled);
+    expect_true("no follow camera yet at boot",
+                no_follow.getCameraFollow(cam_no_follow) == nullptr);
+
+    const bool created = ensureFollowCamera(no_follow);
+    expect_true("ensureFollowCamera creates missing follow", created);
+    const CameraFollowComponent* created_follow =
+        no_follow.getCameraFollow(cam_no_follow);
+    expect_true("newly created follow inherits dof=0",
+                created_follow != nullptr && !created_follow->dof_enabled);
+    expect_true("camera component inherits dof=0 on create",
+                no_follow.getCamera(cam_no_follow) != nullptr &&
+                    !no_follow.getCamera(cam_no_follow)->dof_enabled);
+
+    GameShell::instance().newGame();
+    tickFollowCameras(no_follow, 1.0f / 60.0f);
+    expect_true("tick keeps dof=0 after ensureFollowCamera",
+                no_follow.getCamera(cam_no_follow) != nullptr &&
+                    !no_follow.getCamera(cam_no_follow)->dof_enabled);
+
+    GameShell::instance().settings().dof_enabled = true;
+    GameShell::instance().applySettings();
+    expect_true("later applySettings enables follow dof",
+                no_follow.getCameraFollow(cam_no_follow) != nullptr &&
+                    no_follow.getCameraFollow(cam_no_follow)->dof_enabled);
+    expect_true("later applySettings enables camera dof",
+                no_follow.getCamera(cam_no_follow) != nullptr &&
+                    no_follow.getCamera(cam_no_follow)->dof_enabled);
+
+    GameShell::instance().settings().dof_enabled = false;
+    GameShell::instance().applySettings();
+    expect_true("later applySettings disables follow dof",
+                no_follow.getCameraFollow(cam_no_follow) != nullptr &&
+                    !no_follow.getCameraFollow(cam_no_follow)->dof_enabled);
+    expect_true("later applySettings disables camera dof",
+                no_follow.getCamera(cam_no_follow) != nullptr &&
+                    !no_follow.getCamera(cam_no_follow)->dof_enabled);
+
+    GameShell::instance().reset();
+    GameShell::setSaveDirectoryOverride(nullptr);
+    std::filesystem::remove_all(tmp);
     scenes->setActiveInstance(&scene);
   }
 

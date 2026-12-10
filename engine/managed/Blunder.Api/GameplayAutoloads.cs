@@ -27,6 +27,7 @@ public static class GameplayAutoloads
     public static void Tick(float deltaTime)
     {
         Ready();
+        GameSettings.SyncPendingReload();
         InputController.SampleFrame();
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);

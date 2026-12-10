@@ -27,6 +27,34 @@ public static class GameSettings
     public static string SettingsPath =>
         Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "settings.cfg");
 
+    public static string PendingSettingsReloadPath =>
+        Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "pending_settings_reload");
+
+    /// <summary>
+    /// Reloads <c>settings.cfg</c> if native <c>GameShell</c> wrote a
+    /// <c>pending_settings_reload</c> marker since the last sync.
+    /// </summary>
+    public static bool SyncPendingReload()
+    {
+        string path = PendingSettingsReloadPath;
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+
+        Load();
+        return true;
+    }
+
     public static bool AutoSave { get; set; } = true;
     public static string WindowMode { get; set; } = Borderless;
     public static int ResolutionX { get; set; } = 1920;
@@ -100,6 +128,7 @@ public static class GameSettings
 
     public static void Apply(string setting, object value, bool store)
     {
+        SyncPendingReload();
         switch (setting)
         {
             case "auto_save":
@@ -303,6 +332,18 @@ public static class GameSettings
         }
 
         PushAudioVolumes();
+        string marker = PendingSettingsReloadPath;
+        if (File.Exists(marker))
+        {
+            try
+            {
+                File.Delete(marker);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
         return true;
     }
 

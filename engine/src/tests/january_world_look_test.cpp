@@ -275,6 +275,10 @@ int main() {
     GameShell::instance().settings().resolution_x = 1600;
     GameShell::instance().settings().resolution_y = 900;
     GameShell::instance().applySettings();
+    expect_true("apply writes pending_settings_reload marker",
+                std::filesystem::exists(
+                    GameShell::pendingSettingsReloadPath().c_str()));
+    std::filesystem::remove(GameShell::pendingSettingsReloadPath().c_str());
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
     expect_near("persist volume",
@@ -287,9 +291,27 @@ int main() {
                 GameShell::instance().settings().resolution_x == 1600 &&
                     GameShell::instance().settings().resolution_y == 900);
     GameShell::instance().resetSettingsToDefaults();
+    expect_true("reset defaults writes pending_settings_reload marker",
+                std::filesystem::exists(
+                    GameShell::pendingSettingsReloadPath().c_str()));
     expect_true("reset defaults restores dof and auto_save",
                 GameShell::instance().settings().auto_save &&
                     GameShell::instance().settings().dof_enabled);
+    // CRLF settings.cfg written by managed GameSettings.Save() on Windows.
+    {
+      std::ofstream crlf_out(GameShell::settingsPath().c_str(),
+                             std::ios::binary | std::ios::trunc);
+      crlf_out << "auto_save=0\r\ndof=0\r\nwindow_mode=FULLSCREEN\r\n";
+    }
+    GameShell::instance().reset();
+    GameShell::instance().onPlayerBoot();
+    expect_true("crlf auto_save=0 parsed",
+                !GameShell::instance().settings().auto_save);
+    expect_true("crlf dof=0 parsed",
+                !GameShell::instance().settings().dof_enabled);
+    expect_true("crlf window_mode parsed",
+                GameShell::instance().settings().window_mode == "FULLSCREEN");
+    GameShell::instance().resetSettingsToDefaults();
     GameShell::instance().newGame();
     expect_true("new game unpauses", !GameShell::instance().gameplayPaused());
     GameShell::instance().tick(0.5f, true, false, 0.0f, 0.0f, 100.0f, 200.0f,

@@ -14,6 +14,7 @@
 #include "runtime/engine.h"
 #include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/project/authorship_issue.h"
@@ -212,6 +213,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
       if (Blunder::SceneSystem* scenes =
               Blunder::g_runtime_global_context.m_scene_system.get()) {
         ok = scenes->reloadActiveFromDisk();
+        if (ok) {
+          Blunder::GameShell::instance().applyCameraSettings();
+        }
       }
       if (g_play_ipc) {
         g_play_ipc->sendReloadAck(ok);
