@@ -95,6 +95,15 @@ class SceneInstance final : public IEntityStore {
   /// matrix actually changes. Safe for observers (e.g. SDFGI) after
   /// consumeChangedMeshWorldIds() has already drained the per-entity list.
   uint64_t meshWorldGeneration() const { return m_mesh_world_generation; }
+  /// Non-consuming query of the second changed-mesh-world record: appends the
+  /// mesh renderer ids whose world matrix changed after `since_generation`
+  /// (a prior meshWorldGeneration() value) to `out_ids`, possibly with
+  /// duplicates. consumeChangedMeshWorldIds() does not clear this record.
+  /// Returns false when the record no longer reaches back to
+  /// `since_generation` (trimmed or scene cleared); callers must then assume
+  /// any mesh may have changed.
+  bool collectMeshWorldChangesSince(uint64_t since_generation,
+                                    eastl::vector<EntityId>& out_ids) const;
   /// Unique mesh renderer entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedMeshWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
@@ -500,6 +509,18 @@ class SceneInstance final : public IEntityStore {
   uint64_t m_scene_generation{0};
   uint64_t m_mesh_world_generation{0};
   eastl::vector<EntityId> m_changed_mesh_world_ids;
+  /// Second, non-consuming record of mesh-renderer world changes (each entry
+  /// tagged with the meshWorldGeneration() it produced). Not cleared by
+  /// consumeChangedMeshWorldIds(); trimmed oldest-first past
+  /// k_mesh_world_change_log_cap.
+  struct MeshWorldChange final {
+    EntityId id{k_invalid_entity_id};
+    uint64_t generation{0};
+  };
+  static constexpr size_t k_mesh_world_change_log_cap = 8192u;
+  eastl::vector<MeshWorldChange> m_mesh_world_change_log;
+  /// Generations <= this value have been trimmed from the change log.
+  uint64_t m_mesh_world_change_log_floor{0};
 
   void bumpSceneGeneration() { ++m_scene_generation; }
 };

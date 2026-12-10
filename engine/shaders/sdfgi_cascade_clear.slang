@@ -11,9 +11,13 @@ RWStructuredBuffer<uint> jfaBufA;
 void main(uint3 id : SV_DispatchThreadID)
 {
     uint res = push.gridParams.x;
-    if (id.x >= res || id.y >= res || id.z >= res)
+    int iRes = int(res);
+    int3 rMin = clamp(push.regionMin.xyz, int3(0, 0, 0), int3(iRes, iRes, iRes));
+    int3 rMax = clamp(push.regionMax.xyz, int3(0, 0, 0), int3(iRes, iRes, iRes));
+    int3 coord = rMin + int3(id);
+    if (any(coord >= rMax))
     {
         return;
     }
-    jfaBufA[sdfgiVoxelIndex(id, res)] = kSdfgiEmptyVoxel;
+    jfaBufA[sdfgiVoxelIndex(uint3(coord), res)] = kSdfgiEmptyVoxel;
 }

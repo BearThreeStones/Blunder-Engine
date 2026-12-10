@@ -38,6 +38,14 @@ inline constexpr float k_sdfgi_probe_bounce_attenuation = 0.5f;
 inline constexpr float k_sdfgi_probe_history_blend = 0.9f;
 inline constexpr float k_sdfgi_probe_current_blend = 0.1f;
 inline constexpr float k_sdfgi_probe_min_history_weight = 1e-4f;
+/// Probe volumes store omnidirectional diffuse irradiance E = PI * avg(L_i);
+/// Lambertian outgoing diffuse radiance is albedo * E / PI.
+inline constexpr float k_sdfgi_probe_lambert_pi = 3.14159265f;
+/// Margin (in cascade voxels) added around each newly exposed scroll slab when
+/// culling triangles, seeding JFA, and running JFA so surfaces just inside the
+/// preserved overlap still produce exact boundary distances inside the slab.
+inline constexpr int32_t k_sdfgi_scroll_slab_margin_cells = 8;
+inline constexpr uint32_t k_sdfgi_max_scroll_slabs = 3u;
 inline constexpr uint32_t k_sdfgi_probe_march_max_steps = 64u;
 inline constexpr float k_sdfgi_probe_march_start_bias_cells = 0.25f;
 inline constexpr float k_sdfgi_probe_march_hit_epsilon_cells = 0.25f;
@@ -301,6 +309,205 @@ inline int sdfgiSelectCascadeForPoint(const SdfgiCascadeSet& set,
   return -1;
 }
 
+/// Mathematical floor division by 4 (rounds toward -infinity for negative deltas).
+inline int32_t sdfgiFloorDiv4(int32_t v) {
+  return (v >= 0) ? (v / 4) : -((-v + 3) / 4);
+}
+
+/// Axis-aligned half-open voxel box `[min_coord, max_coord)` inside a cascade.
+struct SdfgiVoxelBox {
+  glm::ivec3 min_coord{0};
+  glm::ivec3 max_coord{0};
+
+  bool empty() const {
+    return min_coord.x >= max_coord.x || min_coord.y >= max_coord.y ||
+           min_coord.z >= max_coord.z;
+  }
+  glm::ivec3 extent() const {
+    return empty() ? glm::ivec3(0) : (max_coord - min_coord);
+  }
+  uint32_t voxelCount() const {
+    if (empty()) {
+      return 0u;
+    }
+    const glm::ivec3 e = max_coord - min_coord;
+    return static_cast<uint32_t>(e.x) * static_cast<uint32_t>(e.y) *
+           static_cast<uint32_t>(e.z);
+  }
+};
+
+/// One disjoint newly exposed scroll slab plus its margin-expanded seeding/JFA
+/// region clamped to `[0, k_sdfgi_cascade_resolution)`.
+struct SdfgiScrollSlab {
+  SdfgiVoxelBox exposed{};
+  SdfgiVoxelBox jfa{};
+};
+
+/// Step 5 cascade scroll plan for moving a cascade from `prev` to `next`.
+struct SdfgiCascadeScrollPlan {
+  bool can_scroll{false};
+  bool full_rebuild{false};
+  bool probes_can_scroll{false};
+  glm::ivec3 voxel_delta{0};
+  glm::ivec3 probe_delta{0};
+  glm::ivec3 voxel_valid_min{0};
+  glm::ivec3 voxel_valid_max{0};
+  glm::ivec3 voxel_src_offset{0};
+  glm::ivec3 voxel_dst_offset{0};
+  glm::ivec3 voxel_copy_extent{0};
+  glm::ivec3 probe_valid_min{0};
+  glm::ivec3 probe_valid_max{0};
+  glm::ivec3 probe_src_offset{0};
+  glm::ivec3 probe_dst_offset{0};
+  glm::ivec3 probe_copy_extent{0};
+  uint32_t slab_count{0};
+  eastl::array<SdfgiScrollSlab, k_sdfgi_max_scroll_slabs> slabs{};
+};
+
+/// Computes whether a cascade origin transition from `prev` to `next` can be
+/// handled by scrolling (integer cell delta strictly smaller than the cascade
+/// extent on every axis) or requires a full rebuild & probe history reset.
+///
+/// SDF and radiance scroll by the exact `voxel_delta`. Probes (16^3, one per
+/// 4^3 voxel block) scroll by `floor(voxel_delta / 4)` when `voxel_delta` is a
+/// multiple of 4 on all axes so overlap probes map onto the exact same 4^3
+/// world block; otherwise unmapped probe cells are invalidated and rebuilt.
+inline SdfgiCascadeScrollPlan computeSdfgiCascadeScrollPlan(
+    const SdfgiCascadeLevel& prev, const SdfgiCascadeLevel& next,
+    bool initialized, bool dirty) {
+  SdfgiCascadeScrollPlan plan{};
+  if (!initialized || dirty ||
+      std::fabs(next.cell_size - prev.cell_size) > 1e-5f ||
+      next.cell_size <= 1e-6f) {
+    plan.full_rebuild = true;
+    return plan;
+  }
+
+  const glm::vec3 delta_f = (next.origin - prev.origin) / next.cell_size;
+  if (!std::isfinite(delta_f.x) || !std::isfinite(delta_f.y) ||
+      !std::isfinite(delta_f.z)) {
+    plan.full_rebuild = true;
+    return plan;
+  }
+
+  const int32_t res = static_cast<int32_t>(k_sdfgi_cascade_resolution);
+  const float res_limit = static_cast<float>(res) - 1e-3f;
+  if (std::fabs(delta_f.x) >= res_limit || std::fabs(delta_f.y) >= res_limit ||
+      std::fabs(delta_f.z) >= res_limit) {
+    plan.full_rebuild = true;
+    return plan;
+  }
+
+  const glm::ivec3 delta_i(static_cast<int32_t>(std::round(delta_f.x)),
+                           static_cast<int32_t>(std::round(delta_f.y)),
+                           static_cast<int32_t>(std::round(delta_f.z)));
+  if (std::fabs(delta_f.x - static_cast<float>(delta_i.x)) > 1e-3f ||
+      std::fabs(delta_f.y - static_cast<float>(delta_i.y)) > 1e-3f ||
+      std::fabs(delta_f.z - static_cast<float>(delta_i.z)) > 1e-3f) {
+    plan.full_rebuild = true;
+    return plan;
+  }
+
+  if (delta_i.x == 0 && delta_i.y == 0 && delta_i.z == 0) {
+    return plan;
+  }
+
+  if (std::abs(delta_i.x) >= res || std::abs(delta_i.y) >= res ||
+      std::abs(delta_i.z) >= res) {
+    plan.full_rebuild = true;
+    return plan;
+  }
+
+  plan.can_scroll = true;
+  plan.voxel_delta = delta_i;
+  for (int a = 0; a < 3; ++a) {
+    const int32_t d = delta_i[a];
+    if (d >= 0) {
+      plan.voxel_src_offset[a] = d;
+      plan.voxel_dst_offset[a] = 0;
+      plan.voxel_copy_extent[a] = res - d;
+    } else {
+      plan.voxel_src_offset[a] = 0;
+      plan.voxel_dst_offset[a] = -d;
+      plan.voxel_copy_extent[a] = res + d;
+    }
+    plan.voxel_valid_min[a] = plan.voxel_dst_offset[a];
+    plan.voxel_valid_max[a] =
+        plan.voxel_dst_offset[a] + plan.voxel_copy_extent[a];
+  }
+
+  // Partition [0, res)^3 \ [voxel_valid_min, voxel_valid_max) into at most 3
+  // disjoint newly exposed slabs and expand each slab's seeding/JFA box by
+  // k_sdfgi_scroll_slab_margin_cells so surfaces inside the overlap produce
+  // exact boundary distances across the slab seam.
+  auto add_slab = [&](const glm::ivec3& smin, const glm::ivec3& smax) {
+    SdfgiVoxelBox exposed{smin, smax};
+    if (exposed.empty() || plan.slab_count >= k_sdfgi_max_scroll_slabs) {
+      return;
+    }
+    SdfgiScrollSlab slab{};
+    slab.exposed = exposed;
+    const glm::ivec3 pad(k_sdfgi_scroll_slab_margin_cells);
+    slab.jfa.min_coord = glm::max(smin - pad, glm::ivec3(0));
+    slab.jfa.max_coord = glm::min(smax + pad, glm::ivec3(res));
+    plan.slabs[plan.slab_count++] = slab;
+  };
+  if (delta_i.x > 0) {
+    add_slab(glm::ivec3(plan.voxel_valid_max.x, 0, 0),
+             glm::ivec3(res, res, res));
+  } else if (delta_i.x < 0) {
+    add_slab(glm::ivec3(0, 0, 0),
+             glm::ivec3(plan.voxel_valid_min.x, res, res));
+  }
+  if (delta_i.y > 0) {
+    add_slab(glm::ivec3(plan.voxel_valid_min.x, plan.voxel_valid_max.y, 0),
+             glm::ivec3(plan.voxel_valid_max.x, res, res));
+  } else if (delta_i.y < 0) {
+    add_slab(glm::ivec3(plan.voxel_valid_min.x, 0, 0),
+             glm::ivec3(plan.voxel_valid_max.x, plan.voxel_valid_min.y, res));
+  }
+  if (delta_i.z > 0) {
+    add_slab(glm::ivec3(plan.voxel_valid_min.x, plan.voxel_valid_min.y,
+                        plan.voxel_valid_max.z),
+             glm::ivec3(plan.voxel_valid_max.x, plan.voxel_valid_max.y, res));
+  } else if (delta_i.z < 0) {
+    add_slab(glm::ivec3(plan.voxel_valid_min.x, plan.voxel_valid_min.y, 0),
+             glm::ivec3(plan.voxel_valid_max.x, plan.voxel_valid_max.y,
+                        plan.voxel_valid_min.z));
+  }
+
+  plan.probe_delta = glm::ivec3(sdfgiFloorDiv4(delta_i.x),
+                                sdfgiFloorDiv4(delta_i.y),
+                                sdfgiFloorDiv4(delta_i.z));
+  const bool mult4 =
+      (delta_i.x % static_cast<int32_t>(k_sdfgi_probe_voxels_per_probe) == 0) &&
+      (delta_i.y % static_cast<int32_t>(k_sdfgi_probe_voxels_per_probe) == 0) &&
+      (delta_i.z % static_cast<int32_t>(k_sdfgi_probe_voxels_per_probe) == 0);
+  const int32_t pres = static_cast<int32_t>(k_sdfgi_probe_resolution);
+  if (mult4 && std::abs(plan.probe_delta.x) < pres &&
+      std::abs(plan.probe_delta.y) < pres &&
+      std::abs(plan.probe_delta.z) < pres) {
+    plan.probes_can_scroll = true;
+    for (int a = 0; a < 3; ++a) {
+      const int32_t pd = plan.probe_delta[a];
+      if (pd >= 0) {
+        plan.probe_src_offset[a] = pd;
+        plan.probe_dst_offset[a] = 0;
+        plan.probe_copy_extent[a] = pres - pd;
+      } else {
+        plan.probe_src_offset[a] = 0;
+        plan.probe_dst_offset[a] = -pd;
+        plan.probe_copy_extent[a] = pres + pd;
+      }
+      plan.probe_valid_min[a] = plan.probe_dst_offset[a];
+      plan.probe_valid_max[a] =
+          plan.probe_dst_offset[a] + plan.probe_copy_extent[a];
+    }
+  }
+
+  return plan;
+}
+
 /// CPU reference twin of Step 4 `sampleSdfgiProbeIrradiance` in
 /// `engine/shaders/deferred_lighting.slang`: picks the finest containing
 /// cascade (falling back to the coarsest cascade's edge clamp when outside
@@ -365,6 +572,18 @@ inline glm::vec3 sdfgiSampleProbesTrilinearCpu(
     }
   }
   return weight_sum > 1e-5f ? (irr_sum / weight_sum) : glm::vec3(0.0f);
+}
+
+/// CPU reference twin of Step 4 `lookFlags.z >= 1.5` deferred diffuse indirect
+/// contribution in `engine/shaders/deferred_lighting.slang`:
+///   albedo * (sampleSdfgiProbeIrradiance(worldPos) / PI)
+inline glm::vec3 sdfgiEvaluateDeferredProbeDiffuseCpu(
+    const SdfgiCascadeSet& set,
+    const glm::vec4* const probe_volumes[k_sdfgi_cascade_count],
+    const glm::vec3& world_pos, const glm::vec3& albedo) {
+  const glm::vec3 irradiance =
+      sdfgiSampleProbesTrilinearCpu(set, probe_volumes, world_pos);
+  return albedo * (irradiance / k_sdfgi_probe_lambert_pi);
 }
 
 /// Maps 2D slice UV in [0, 1]^2 and normalized slice depth in [0, 1] to 3D
