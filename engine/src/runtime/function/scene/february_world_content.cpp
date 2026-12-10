@@ -12,7 +12,13 @@
 #include "runtime/core/object/animation_player.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object.h"
+#include "runtime/function/editor/animation_clip_resolve.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/resource/asset/asset_descriptor.h"
+#include "runtime/resource/asset/material_asset.h"
+#include "runtime/resource/asset/mesh_asset.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/resource/asset_registry/asset_registry.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/dogwalk_world_content_data.h"
@@ -20,6 +26,7 @@
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/localization.h"
+#include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/path3d_math.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/world_content_component.h"
@@ -156,6 +163,54 @@ void bindStubClip(AnimationPlayer& player, const char* name, float duration) {
   player.injectClipData(guid, eastl::move(clip));
 }
 
+void bindClipPreferRealAsset(AnimationPlayer& player, const char* name,
+                             float fallback_duration) {
+  if (g_runtime_global_context.m_asset_registry) {
+    eastl::string vp("assets/Animations/");
+    vp.append(name);
+    vp.append(".animation.yaml");
+    const eastl::string guid =
+        g_runtime_global_context.m_asset_registry->findGuidForPath(vp);
+    if (!guid.empty()) {
+      wireAnimationPlayerAssetResolver(player);
+      player.setClipGuid(name, guid);
+      return;
+    }
+  }
+  bindStubClip(player, name, fallback_duration);
+}
+
+eastl::shared_ptr<MeshAsset> tryLoadMeshVirtual(const char* virtual_path) {
+  if (!g_runtime_global_context.m_asset_manager || virtual_path == nullptr) {
+    return nullptr;
+  }
+  eastl::string key(virtual_path);
+  if (g_runtime_global_context.m_asset_registry) {
+    const eastl::string guid =
+        g_runtime_global_context.m_asset_registry->findGuidForPath(key);
+    if (!guid.empty()) {
+      key = guid;
+    }
+  }
+  return g_runtime_global_context.m_asset_manager->loadMesh(key);
+}
+
+void attachRealMeshIfLoaded(SceneInstance& scene, EntityId id,
+                            const eastl::shared_ptr<MeshAsset>& mesh) {
+  if (!mesh || scene.getMeshRenderer(id) != nullptr) {
+    return;
+  }
+  MeshRendererComponent renderer{};
+  renderer.mesh = mesh;
+  renderer.material = mesh->getMaterialAsset();
+  if (renderer.material) {
+    renderer.alpha_mode = renderer.material->getAlphaMode();
+    renderer.alpha_cutoff = renderer.material->getAlphaCutoff();
+    renderer.double_sided = renderer.material->isDoubleSided();
+  }
+  scene.setMeshRenderer(id, eastl::move(renderer));
+}
+
 void buildBirdTree(AnimationTree& tree) {
   tree.addBlendSpacePoint("Idle Loops", "LOOP-bird-eat", 0.0f);
   tree.addBlendSpacePoint("Idle Loops", "LOOP-bird-look", 0.2f);
@@ -245,12 +300,25 @@ void ensureFebruaryWorldContent(SceneInstance& scene) {
       "FebruaryWorldContent", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
   (void)marker;
 
+  const eastl::shared_ptr<MeshAsset> bird_meshes[3] = {
+      tryLoadMeshVirtual("assets/Meshes/bird_01.mesh.yaml"),
+      tryLoadMeshVirtual("assets/Meshes/bird_02.mesh.yaml"),
+      tryLoadMeshVirtual("assets/Meshes/bird_03.mesh.yaml"),
+  };
+  const eastl::shared_ptr<MeshAsset> fish_mesh =
+      tryLoadMeshVirtual("assets/Meshes/fish.mesh.yaml");
+
   for (uint32_t i = 0; i < k_dogwalk_bird_count; ++i) {
     const DogWalkAuthoredBird& authored = k_dogwalk_birds[i];
-    const EntityId id = scene.createEntity(
-        authored.name, authored.xform.position, authored.xform.rotation,
-        authored.xform.scale);
+    EntityId id = scene.findEntityByName(authored.name);
+    if (!isValid(id)) {
+      id = scene.createEntity(authored.name, authored.xform.position,
+                              authored.xform.rotation, authored.xform.scale);
+    }
     scene.addGroup(id, "Bird");
+    const uint32_t mesh_idx =
+        (authored.type >= 1 && authored.type <= 3) ? static_cast<uint32_t>(authored.type - 1) : 0u;
+    attachRealMeshIfLoaded(scene, id, bird_meshes[mesh_idx]);
     BirdComponent bird{};
     bird.type = static_cast<uint8_t>(authored.type);
     bird.custom_rotation = authored.custom_rotation != 0;
@@ -261,14 +329,14 @@ void ensureFebruaryWorldContent(SceneInstance& scene) {
     scene.setBird(id, eastl::move(bird));
     if (Object* object = scene.ensureBoundObject(id)) {
       if (AnimationPlayer* player = object->ensureAnimationPlayer()) {
-        bindStubClip(*player, "LOOP-bird-eat", 2.0f);
-        bindStubClip(*player, "LOOP-bird-look", 2.0f);
-        bindStubClip(*player, "LOOP-bird-sing", 2.0f);
-        bindStubClip(*player, "LOOP-bird-spin", 2.0f);
-        bindStubClip(*player, "LOOP-bird-stroll01", 2.0f);
-        bindStubClip(*player, "LOOP-bird-stroll02", 2.0f);
-        bindStubClip(*player, "ACTN-bird-fly01", 1.2f);
-        bindStubClip(*player, "ACTN-bird-fly02", 1.2f);
+        bindClipPreferRealAsset(*player, "LOOP-bird-eat", 2.0f);
+        bindClipPreferRealAsset(*player, "LOOP-bird-look", 2.0f);
+        bindClipPreferRealAsset(*player, "LOOP-bird-sing", 2.0f);
+        bindClipPreferRealAsset(*player, "LOOP-bird-spin", 2.0f);
+        bindClipPreferRealAsset(*player, "LOOP-bird-stroll01", 2.0f);
+        bindClipPreferRealAsset(*player, "LOOP-bird-stroll02", 2.0f);
+        bindClipPreferRealAsset(*player, "ACTN-bird-fly01", 1.2f);
+        bindClipPreferRealAsset(*player, "ACTN-bird-fly02", 1.2f);
       }
       if (AnimationTree* tree = object->ensureAnimationTree()) {
         buildBirdTree(*tree);
@@ -289,10 +357,13 @@ void ensureFebruaryWorldContent(SceneInstance& scene) {
 
   for (uint32_t i = 0; i < k_dogwalk_carp_count; ++i) {
     const DogWalkAuthoredCarp& authored = k_dogwalk_carps[i];
-    const EntityId id = scene.createEntity(
-        authored.name, authored.xform.position, authored.xform.rotation,
-        authored.xform.scale);
+    EntityId id = scene.findEntityByName(authored.name);
+    if (!isValid(id)) {
+      id = scene.createEntity(authored.name, authored.xform.position,
+                              authored.xform.rotation, authored.xform.scale);
+    }
     scene.addGroup(id, "Koi");
+    attachRealMeshIfLoaded(scene, id, fish_mesh);
     PathFollowComponent follow{};
     follow.path_id = path_id;
     follow.progress = static_cast<float>(i) * 4.0f;
@@ -365,22 +436,30 @@ void ensureFebruaryWorldContent(SceneInstance& scene) {
     }
   }
 
+  // Reuse MenuCamera / EndingCamera entities authored in se-world.scene.asset
+  // when present so scene-authored cameras are never shadowed by duplicates.
   for (uint32_t i = 0; i < k_dogwalk_camera_shot_count; ++i) {
     const DogWalkAuthoredCameraShot& authored = k_dogwalk_camera_shots[i];
-    const EntityId id = scene.createEntity(
-        authored.name, authored.xform.position, authored.xform.rotation,
-        authored.xform.scale);
-    CameraComponent camera{};
-    camera.vertical_fov_degrees = authored.fov_degrees;
-    camera.far_clip = authored.far_clip;
-    camera.near_clip = 0.1f;
-    camera.is_main = false;
-    scene.setCamera(id, camera);
-    CameraShotComponent shot{};
-    shot.ending = authored.ending != 0;
-    shot.fov_degrees = authored.fov_degrees;
-    shot.far_clip = authored.far_clip;
-    scene.setCameraShot(id, shot);
+    EntityId id = scene.findEntityByName(authored.name);
+    if (!isValid(id)) {
+      id = scene.createEntity(authored.name, authored.xform.position,
+                              authored.xform.rotation, authored.xform.scale);
+    }
+    if (scene.getCamera(id) == nullptr) {
+      CameraComponent camera{};
+      camera.vertical_fov_degrees = authored.fov_degrees;
+      camera.far_clip = authored.far_clip;
+      camera.near_clip = 0.1f;
+      camera.is_main = false;
+      scene.setCamera(id, camera);
+    }
+    if (scene.getCameraShot(id) == nullptr) {
+      CameraShotComponent shot{};
+      shot.ending = authored.ending != 0;
+      shot.fov_degrees = authored.fov_degrees;
+      shot.far_clip = authored.far_clip;
+      scene.setCameraShot(id, shot);
+    }
   }
 
   auto attach_emote_id = [&](EntityId host_id) {
@@ -672,7 +751,7 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
 
   DebugDraw::markGameplayOverlay();
   scene.forEachBird([&](EntityId id, const BirdComponent& bird) {
-    if (!bird.visible) {
+    if (!bird.visible || scene.getMeshRenderer(id) != nullptr) {
       return;
     }
     const Vec3 pos = Vec3(scene.getWorldMatrix(id)[3]);
@@ -682,6 +761,9 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
     DebugDraw::wireBox(pos, Vec3(0.18f, 0.18f, 0.12f), color);
   });
   scene.forEachPathFollow([&](EntityId id, const PathFollowComponent&) {
+    if (scene.getMeshRenderer(id) != nullptr) {
+      return;
+    }
     const Vec3 pos = Vec3(scene.getWorldMatrix(id)[3]);
     DebugDraw::wireCapsule(pos + Vec3(0.0f, 0.0f, -0.05f),
                            pos + Vec3(0.0f, 0.0f, 0.05f), 0.12f,

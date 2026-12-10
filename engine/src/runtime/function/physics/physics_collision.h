@@ -39,6 +39,8 @@ struct ColliderWorldShape {
   Fixed sphere_radius = Fixed::zero();
   Fixed capsule_radius = Fixed::zero();
   Fixed capsule_half_height = Fixed::zero();
+  Fixed cylinder_radius = Fixed::zero();
+  Fixed cylinder_half_height = Fixed::zero();
   const PhysicsTriangle* triangles = nullptr;
   uint32_t triangle_count = 0;
   const TriangleBvh* bvh = nullptr;

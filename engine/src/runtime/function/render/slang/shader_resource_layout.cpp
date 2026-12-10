@@ -204,6 +204,8 @@ void fillDeferredLightingExpectedBindings(uint32_t* bindings, uint32_t* sets,
   push(13, ShaderDescriptorKind::StorageBuffer);  // VSM page table
   push(14, ShaderDescriptorKind::SampledImage);   // point cube array
   push(15, ShaderDescriptorKind::SampledImage);   // spot 2D array
+  push(16, ShaderDescriptorKind::SampledImage);   // world 3D LUT strip
+  push(17, ShaderDescriptorKind::Sampler);        // world LUT linear clamp sampler
   *count = n;
   ASSERT(n == k_deferred_lighting_descriptor_binding_count);
 }

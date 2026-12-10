@@ -57,6 +57,8 @@ struct ColliderState {
   Fixed sphere_radius = Fixed::zero();
   Fixed capsule_radius = Fixed::zero();
   Fixed capsule_half_height = Fixed::zero();
+  Fixed cylinder_radius = Fixed::zero();
+  Fixed cylinder_half_height = Fixed::zero();
   std::vector<PhysicsTriangle> triangles;
   TriangleBvh bvh;
   FixedAabb world_aabb{};
@@ -150,6 +152,8 @@ ColliderWorldShape buildWorldShape(const RigidBodyState& body, const ColliderSta
   shape.sphere_radius = collider.sphere_radius;
   shape.capsule_radius = collider.capsule_radius;
   shape.capsule_half_height = collider.capsule_half_height;
+  shape.cylinder_radius = collider.cylinder_radius;
+  shape.cylinder_half_height = collider.cylinder_half_height;
   if (!collider.triangles.empty()) {
     shape.triangles = collider.triangles.data();
     shape.triangle_count = static_cast<uint32_t>(collider.triangles.size());
@@ -643,6 +647,21 @@ ColliderHandle PhysicsWorld::attachCapsuleCollider(RigidBodyHandle body_handle, 
   return insertCollider(m_impl->colliders, std::move(collider));
 }
 
+ColliderHandle PhysicsWorld::attachCylinderCollider(RigidBodyHandle body_handle, Fixed radius, Fixed half_height,
+                                                    PhysicsMaterial material) {
+  assert(findBody(m_impl->bodies, body_handle) != nullptr);
+
+  ColliderState collider{};
+  collider.body = body_handle;
+  collider.shape = ColliderShape::Cylinder;
+  collider.material = material;
+  collider.cylinder_radius = radius;
+  collider.cylinder_half_height = half_height;
+  collider.alive = true;
+  updateColliderWorldAabb(m_impl->bodies, collider);
+  return insertCollider(m_impl->colliders, std::move(collider));
+}
+
 ColliderHandle PhysicsWorld::attachTriangleMeshCollider(RigidBodyHandle body_handle,
                                                         const PhysicsTriangle* triangles,
                                                         uint32_t triangle_count, PhysicsMaterial material) {
@@ -949,6 +968,10 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
         } else if (expanded.shape == ColliderShape::Capsule) {
           expanded.capsule_radius = expanded.capsule_radius + capsule_radius;
           expanded.capsule_half_height = expanded.capsule_half_height + capsule_half_height;
+        } else if (expanded.shape == ColliderShape::Cylinder) {
+          expanded.cylinder_radius = expanded.cylinder_radius + capsule_radius;
+          expanded.cylinder_half_height =
+              expanded.cylinder_half_height + capsule_radius + absFixed(axis.z) * capsule_half_height;
         } else if (expanded.shape == ColliderShape::Box) {
           expanded.box_half_extents = FixedVec3(
               expanded.box_half_extents.x + inflated + absFixed(axis.x) * capsule_half_height,
@@ -959,6 +982,9 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
         expanded.sphere_radius = expanded.sphere_radius + inflated;
       } else if (expanded.shape == ColliderShape::Capsule) {
         expanded.capsule_radius = expanded.capsule_radius + inflated;
+      } else if (expanded.shape == ColliderShape::Cylinder) {
+        expanded.cylinder_radius = expanded.cylinder_radius + inflated;
+        expanded.cylinder_half_height = expanded.cylinder_half_height + inflated;
       } else if (expanded.shape == ColliderShape::Box) {
         expanded.box_half_extents = FixedVec3(expanded.box_half_extents.x + inflated,
                                               expanded.box_half_extents.y + inflated,
