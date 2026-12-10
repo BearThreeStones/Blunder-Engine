@@ -104,6 +104,35 @@ void empty_triangle_list_skips() {
   world->destroy();
 }
 
+void cylinder_rests_on_flat_face_of_static_trimesh() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  const PhysicsTriangle floor = unitFloor();
+  const RigidBodyHandle mesh_body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  const ColliderHandle mesh =
+      world->attachTriangleMeshCollider(mesh_body, &floor, 1);
+  assert(mesh.isValid());
+
+  // Flat wide cylinder (radius=2, half_height=0.5). Start at z=0.75 (0.25m above
+  // the floor) so it lands on its flat bottom face at z=0.5 rather than floating
+  // at capsule height hh + r = 2.5.
+  Blunder::PhysicsTransform cyl_pose{};
+  cyl_pose.position.z = Fixed::from_int(75) / Fixed::from_int(100);
+  const RigidBodyHandle cyl =
+      world->createRigidBody(MotionType::Dynamic, cyl_pose, Fixed::from_int(1));
+  (void)world->attachCylinderCollider(cyl, Fixed::from_int(2),
+                                      Fixed::from_int(1) / Fixed::from_int(2));
+
+  for (int i = 0; i < 60; ++i) {
+    world->step(testDt());
+  }
+
+  const Fixed z = world->getPose(cyl).position.z;
+  assert(z.raw() > (Fixed::from_int(45) / Fixed::from_int(100)).raw());
+  assert(z.raw() < (Fixed::from_int(60) / Fixed::from_int(100)).raw());
+  world->destroy();
+}
+
 }  // namespace
 
 int main() {
@@ -111,5 +140,6 @@ int main() {
   capsule_rests_on_many_triangle_mesh();
   dynamic_trimesh_attach_rejected();
   empty_triangle_list_skips();
+  cylinder_rests_on_flat_face_of_static_trimesh();
   return 0;
 }

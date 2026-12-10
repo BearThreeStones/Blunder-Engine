@@ -1,6 +1,8 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/clustered/froxel_grid.h"
+#include "runtime/function/render/slang/shader_resource_layout.h"
+#include "runtime/function/render/slang/slang_compiler.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/january_world_look.h"
@@ -18,6 +20,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -332,6 +335,65 @@ int main() {
                     GameShell::pendingContinuePath().c_str()));
     GameShell::setSaveDirectoryOverride(nullptr);
     std::filesystem::remove_all(tmp);
+  }
+
+  {
+    // Deferred world display transform: tonemapAgx outputs linear color, so
+    // finalizeWorldDisplay must apply linearToSrgb before sampleWorldLut3D
+    // and return display sRGB without double-encoding the Reinhard path or
+    // altering lookFlags ranges.
+    const std::filesystem::path shader_path =
+        std::filesystem::exists("engine/shaders/deferred_lighting.slang")
+            ? std::filesystem::path("engine/shaders/deferred_lighting.slang")
+            : (std::filesystem::path(__FILE__)
+                   .parent_path()
+                   .parent_path()
+                   .parent_path() /
+               "shaders" / "deferred_lighting.slang");
+    std::ifstream shader_in(shader_path);
+    std::ostringstream shader_buf;
+    shader_buf << shader_in.rdbuf();
+    const std::string shader_src = shader_buf.str();
+    const std::size_t fn_pos = shader_src.find("float3 finalizeWorldDisplay(");
+    const std::size_t fn_end = fn_pos != std::string::npos
+                                   ? shader_src.find("\n}", fn_pos)
+                                   : std::string::npos;
+    expect_true("deferred_lighting.slang defines finalizeWorldDisplay",
+                fn_pos != std::string::npos && fn_end != std::string::npos);
+    if (fn_pos != std::string::npos && fn_end != std::string::npos) {
+      const std::string body = shader_src.substr(fn_pos, fn_end - fn_pos + 2);
+      const std::size_t agx_srgb_pos = body.find("linearToSrgb(tonemapAgx(");
+      const std::size_t reinhard_srgb_pos =
+          body.find("linearToSrgb(tonemapReinhard(");
+      const std::size_t lut_pos = body.find("sampleWorldLut3D(");
+      expect_true("finalizeWorldDisplay encodes AgX to sRGB before LUT",
+                  agx_srgb_pos != std::string::npos &&
+                      lut_pos != std::string::npos && agx_srgb_pos < lut_pos);
+      expect_true("finalizeWorldDisplay encodes Reinhard once without double-encoding",
+                  reinhard_srgb_pos != std::string::npos &&
+                      body.find("linearToSrgb(linearToSrgb(") ==
+                          std::string::npos);
+      expect_true("finalizeWorldDisplay keeps lookFlags range unchanged",
+                  body.find("ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5") !=
+                      std::string::npos);
+    }
+
+    SlangCompiler compiler;
+    compiler.initialize();
+    const SlangCompiler::GraphicsProgramResult lighting =
+        compiler.compileGraphicsProgram(shader_path.generic_string().c_str());
+    expect_true("deferred_lighting.slang compiles VS and FS SPIR-V",
+                !lighting.vertex.spirv_code.empty() &&
+                    !lighting.fragment.spirv_code.empty());
+    uint32_t bindings[k_max_expected_descriptor_bindings];
+    uint32_t sets[k_max_expected_descriptor_bindings];
+    ShaderDescriptorKind kinds[k_max_expected_descriptor_bindings]{};
+    uint32_t count = 0;
+    fillDeferredLightingExpectedBindings(bindings, sets, &count, kinds);
+    expect_true("deferred_lighting.slang descriptor layout intact",
+                shaderResourceBindingsMatch(lighting.layout, bindings, count,
+                                            sets, kinds));
+    compiler.shutdown();
   }
 
   if (g_failures != 0) {
