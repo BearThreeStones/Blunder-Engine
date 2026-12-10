@@ -600,6 +600,31 @@ void fillSdfgiCascadeFinalizeExpectedBindings(uint32_t* bindings, uint32_t* sets
   *count = k_sdfgi_cascade_finalize_descriptor_binding_count;
 }
 
+void fillSdfgiCascadeInjectExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                            uint32_t* count,
+                                            ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  uint32_t n = 0;
+  auto push = [&](uint32_t binding, ShaderDescriptorKind kind) {
+    bindings[n] = binding;
+    sets[n] = 0;
+    kinds[n] = kind;
+    ++n;
+  };
+  push(0, ShaderDescriptorKind::UniformBuffer);  // SdfgiInjectUniforms
+  push(1, ShaderDescriptorKind::SampledImage);   // sdfCascade0
+  push(2, ShaderDescriptorKind::SampledImage);   // sdfCascade1
+  push(3, ShaderDescriptorKind::SampledImage);   // sdfCascade2
+  push(4, ShaderDescriptorKind::SampledImage);   // sdfCascade3
+  push(5, ShaderDescriptorKind::Sampler);        // sdfSampler
+  push(6, ShaderDescriptorKind::StorageImage);   // radianceVolume
+  *count = n;
+  ASSERT(n == k_sdfgi_cascade_inject_descriptor_binding_count);
+}
+
 void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
                                                 uint32_t* sets, uint32_t* count,
                                                 ShaderDescriptorKind* kinds) {
@@ -616,6 +641,9 @@ void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
   bindings[2] = 2;
   sets[2] = 0;
   kinds[2] = ShaderDescriptorKind::Sampler;
+  bindings[3] = 3;
+  sets[3] = 0;
+  kinds[3] = ShaderDescriptorKind::SampledImage;
   *count = k_sdfgi_cascade_slice_debug_descriptor_binding_count;
 }
 

@@ -15,6 +15,7 @@ namespace Blunder {
 
 class MaterialAsset;
 class SceneInstance;
+struct EnvironmentComponent;
 struct MeshRendererComponent;
 
 /// Step 1 SDFGI mid-tier constants: 4 world-aligned camera-centered cascades,
@@ -76,9 +77,59 @@ enum class SdfgiSliceAxis : uint32_t {
 };
 
 enum class SdfgiSliceVisualMode : uint32_t {
-  sdf = 0,     // Signed distance field with contour isolines
-  split = 1,   // Left half: signed distance field; right half: voxel albedo
-  albedo = 2,  // Voxel linear albedo slice (encoded to display sRGB)
+  sdf = 0,       // Signed distance field with contour isolines
+  split = 1,     // Left half: signed distance field; right half: voxel albedo
+  albedo = 2,    // Voxel linear albedo slice (encoded to display sRGB)
+  radiance = 3,  // Step 2 injected surface-voxel radiance slice
+};
+
+/// Step 2 light-injection inputs (sun direct light + procedural sky + SDF
+/// sphere-march occlusion parameters).
+struct SdfgiLightInjectInputs {
+  bool sun_enabled{false};
+  glm::vec3 sun_direction{-0.502215f, -0.479927f, 0.71934f};
+  glm::vec3 sun_color{0.0f};
+
+  bool sky_enabled{false};
+  glm::vec3 sky_top{0.4042f, 0.502957f, 0.86f};
+  glm::vec3 sky_horizon{0.605372f, 0.847798f, 1.0f};
+  float sky_curve{0.166435f};
+  float sky_energy{5.0f};
+  float sun_angle_max{5.91f};
+  float sun_curve{0.344609f};
+  float background_energy{0.5f};
+
+  uint32_t sun_march_max_steps{64u};
+  float sun_march_start_bias_cells{1.5f};
+  float sun_march_hit_epsilon_cells{0.25f};
+  float sun_march_min_step_cells{0.25f};
+
+  bool operator==(const SdfgiLightInjectInputs& other) const {
+    auto near_f = [](float a, float b) { return std::fabs(a - b) <= 1e-5f; };
+    auto near_v3 = [&](const glm::vec3& a, const glm::vec3& b) {
+      return near_f(a.x, b.x) && near_f(a.y, b.y) && near_f(a.z, b.z);
+    };
+    return sun_enabled == other.sun_enabled &&
+           near_v3(sun_direction, other.sun_direction) &&
+           near_v3(sun_color, other.sun_color) &&
+           sky_enabled == other.sky_enabled &&
+           near_v3(sky_top, other.sky_top) &&
+           near_v3(sky_horizon, other.sky_horizon) &&
+           near_f(sky_curve, other.sky_curve) &&
+           near_f(sky_energy, other.sky_energy) &&
+           near_f(sun_angle_max, other.sun_angle_max) &&
+           near_f(sun_curve, other.sun_curve) &&
+           near_f(background_energy, other.background_energy) &&
+           sun_march_max_steps == other.sun_march_max_steps &&
+           near_f(sun_march_start_bias_cells,
+                  other.sun_march_start_bias_cells) &&
+           near_f(sun_march_hit_epsilon_cells,
+                  other.sun_march_hit_epsilon_cells) &&
+           near_f(sun_march_min_step_cells, other.sun_march_min_step_cells);
+  }
+  bool operator!=(const SdfgiLightInjectInputs& other) const {
+    return !(*this == other);
+  }
 };
 
 struct SdfgiSliceDebugSettings {
@@ -301,8 +352,16 @@ glm::vec4 sdfgiEvaluateVoxelCpu(const glm::vec3& world_pos,
 ///   BLUNDER_SDFGI_SLICE_CASCADE=0|1|2|3
 ///   BLUNDER_SDFGI_SLICE_AXIS=x|y|z
 ///   BLUNDER_SDFGI_SLICE_POS=0.0..1.0
-///   BLUNDER_SDFGI_SLICE_MODE=sdf|split|albedo
+///   BLUNDER_SDFGI_SLICE_MODE=sdf|split|albedo|radiance
 SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv();
+
+/// Builds Step 2 light-injection inputs from the active scene's primary
+/// directional sun light and WorldEnvironment procedural sky settings (falling
+/// back to editor directional light when `scene == nullptr`).
+SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
+    const SceneInstance* scene, const EnvironmentComponent* world_env,
+    bool world_look_enabled, const glm::vec3* fallback_sun_dir = nullptr,
+    const glm::vec3* fallback_sun_color = nullptr);
 
 /// Path/name heuristic using existing engine conventions (se-world foliage
 /// libraries, bushes, shrubs, grass, leaves).

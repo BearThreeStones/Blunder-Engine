@@ -2504,6 +2504,13 @@ void RenderSystem::recordViewportGraph(
             : k_sdfgi_default_min_cell_size;
     m_sdfgi_cascade_pass->recordCascadeUpdate(
         command_buffer, frame_state.camera_position, sdfgi_cell_size);
+    const SceneInstance* light_scene =
+        frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
+    const SdfgiLightInjectInputs inject_inputs = buildSdfgiLightInjectInputs(
+        light_scene, &frame_state.world_environment,
+        frame_state.world_look_enabled, &frame_state.shading.light_direction,
+        &frame_state.shading.light_color);
+    m_sdfgi_cascade_pass->recordLightInjection(command_buffer, inject_inputs);
   }
   if (m_sdfgi_cascade_pass && m_sdfgi_slice_debug.enabled) {
     const FrameGraphPassHandle sdfgi_slice =
@@ -3337,7 +3344,7 @@ void RenderSystem::onEvent(Event& event) {
           next.cascade_index = (next.cascade_index + 1u) % k_sdfgi_cascade_count;
         } else if (key == SDLK_F8) {
           next.mode = static_cast<SdfgiSliceVisualMode>(
-              (static_cast<uint32_t>(next.mode) + 1u) % 3u);
+              (static_cast<uint32_t>(next.mode) + 1u) % 4u);
         } else if (key == SDLK_LEFTBRACKET) {
           next.slice_position =
               clampSdfgiSlicePosition(next.slice_position - 1.0f / 16.0f);
