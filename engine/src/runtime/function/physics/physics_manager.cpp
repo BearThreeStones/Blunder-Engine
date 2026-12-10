@@ -191,6 +191,12 @@ void PhysicsManager::attachCollider(WorldBinding& binding, SceneInstance& scene,
     const float half_height = std::max(0.0f, scaled_height * 0.5f - scaled_radius);
     handle = binding.world->attachCapsuleCollider(body, fixedFromFloat(scaled_radius),
                                                   fixedFromFloat(half_height));
+  } else if (collider->shape == ColliderShapeKind::Cylinder) {
+    const float radial_scale = std::max(world_scale.x, world_scale.y);
+    const float scaled_radius = std::max(collider->cylinder_radius * radial_scale, 1e-4f);
+    const float scaled_half_height = std::max(collider->cylinder_height * world_scale.z * 0.5f, 5e-5f);
+    handle = binding.world->attachCylinderCollider(body, fixedFromFloat(scaled_radius),
+                                                   fixedFromFloat(scaled_half_height));
   } else {
     const Vec3 tri_scale(world_scale.x, world_scale.y,
                          world_flipped ? -world_scale.z : world_scale.z);

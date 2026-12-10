@@ -5,9 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/geometric.hpp>
+#include <stb_image.h>
 #include <vulkan/vulkan.h>
 
 #include "runtime/core/base/macro.h"
@@ -41,6 +43,8 @@
 #include "runtime/function/scene/light_eval.h"
 #include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/platform/file_system/file_system.h"
+#include "runtime/resource/asset/texture2d_asset.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/gpu_timestamp_queries.h"
 #include "runtime/function/debug/tracy_vk_instrument.h"
@@ -282,6 +286,7 @@ void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {
 
   createRenderPasses();
   createPipelines();
+  createWorldLutResources();
   createDescriptorResources();
 
   const VkExtent2D extent = m_offscreen->getExtent();
@@ -303,6 +308,7 @@ void DeferredRenderPath::shutdown() {
 
   destroySlots();
   destroyDescriptorResources();
+  destroyWorldLutResources();
   destroyPipelines();
   destroyRenderPasses();
 
@@ -973,10 +979,10 @@ void DeferredRenderPath::createDescriptorResources() {
       total_slot_sets * 2u + kDeferredDescriptorFrames * 2u +
       (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 8u +
+  pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 9u +
                                   (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
-  pool_sizes[2].descriptorCount = kDeferredDescriptorFrames;
+  pool_sizes[2].descriptorCount = kDeferredDescriptorFrames * 2u;
   pool_sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   pool_sizes[3].descriptorCount =
       kDeferredDescriptorFrames * 10u + total_slot_sets;
@@ -1072,6 +1078,111 @@ void DeferredRenderPath::createDescriptorResources() {
 
   for (uint32_t i = 0; i < kDeferredDescriptorFrames; ++i) {
     writeFroxelDescriptors(i);
+  }
+}
+
+void DeferredRenderPath::createWorldLutResources() {
+  destroyWorldLutResources();
+  if (m_vk_context == nullptr || m_vk_allocator == nullptr) {
+    return;
+  }
+
+  // Locate real DogWalk 33x33x33 LUT (`lut_world_01.png`, 1089x33 strip) from
+  // the open project first; fall back to identity 33^3 LUT when absent.
+  eastl::vector<std::filesystem::path> candidates;
+  if (g_runtime_global_context.m_file_system) {
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    if (!root.empty()) {
+      candidates.push_back(root / "Resources" / "Textures" / "lut_world_01.png");
+      candidates.push_back(root / "Resources" / "lut_world_01.png");
+      candidates.push_back(root / "Assets" / "Textures" / "lut_world_01.png");
+    }
+  }
+  candidates.push_back(
+      std::filesystem::path(R"(D:\Dev\dogwalk-repo\pro\game\assets\textures\lut_world_01.png)"));
+
+  uint32_t lut_w = 0;
+  uint32_t lut_h = 0;
+  eastl::vector<uint8_t> rgba;
+  std::filesystem::path loaded_path;
+  for (const std::filesystem::path& path : candidates) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+      continue;
+    }
+    int w = 0;
+    int h = 0;
+    int ch = 0;
+    stbi_uc* decoded = stbi_load(path.string().c_str(), &w, &h, &ch, 4);
+    if (decoded != nullptr && w > 0 && h > 1 && (w % h) == 0) {
+      lut_w = static_cast<uint32_t>(w);
+      lut_h = static_cast<uint32_t>(h);
+      rgba.assign(decoded, decoded + static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+      loaded_path = path;
+      stbi_image_free(decoded);
+      break;
+    }
+    if (decoded != nullptr) {
+      stbi_image_free(decoded);
+    }
+  }
+
+  if (rgba.empty()) {
+    constexpr uint32_t kN = 33u;
+    lut_w = kN * kN;
+    lut_h = kN;
+    rgba.resize(static_cast<size_t>(lut_w) * static_cast<size_t>(lut_h) * 4u);
+    for (uint32_t b = 0; b < kN; ++b) {
+      for (uint32_t g = 0; g < kN; ++g) {
+        for (uint32_t r = 0; r < kN; ++r) {
+          const uint32_t x = b * kN + r;
+          const size_t idx = (static_cast<size_t>(g) * lut_w + x) * 4u;
+          rgba[idx + 0] = static_cast<uint8_t>((r * 255u + (kN - 1u) / 2u) / (kN - 1u));
+          rgba[idx + 1] = static_cast<uint8_t>((g * 255u + (kN - 1u) / 2u) / (kN - 1u));
+          rgba[idx + 2] = static_cast<uint8_t>((b * 255u + (kN - 1u) / 2u) / (kN - 1u));
+          rgba[idx + 3] = 255u;
+        }
+      }
+    }
+  }
+
+  Asset::Meta meta{};
+  meta.virtual_path = loaded_path.empty()
+                          ? eastl::string("generated://world_lut_identity")
+                          : eastl::string(loaded_path.generic_string().c_str());
+  Texture2DAsset lut_asset(eastl::move(meta), lut_w, lut_h, 4u, eastl::move(rgba));
+  m_world_lut_texture = eastl::make_unique<VulkanTexture>();
+  m_world_lut_texture->createFromTexture2DAsset(m_vk_context, m_vk_allocator, lut_asset);
+
+  VkSamplerCreateInfo sampler_info{};
+  sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+  sampler_info.magFilter = VK_FILTER_LINEAR;
+  sampler_info.minFilter = VK_FILTER_LINEAR;
+  sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler_info.minLod = 0.0f;
+  sampler_info.maxLod = 0.0f;
+  const VkResult sr =
+      vkCreateSampler(m_vk_context->getDevice(), &sampler_info, nullptr, &m_world_lut_sampler);
+  if (sr != VK_SUCCESS) {
+    LOG_WARN("[DeferredRenderPath] world LUT vkCreateSampler failed: {}", static_cast<int>(sr));
+    m_world_lut_sampler = VK_NULL_HANDLE;
+  }
+  LOG_INFO("[DeferredRenderPath] world LUT ready: {}x{} ({})", lut_w, lut_h,
+           loaded_path.empty() ? "identity fallback" : loaded_path.generic_string().c_str());
+}
+
+void DeferredRenderPath::destroyWorldLutResources() {
+  if (m_world_lut_sampler != VK_NULL_HANDLE && m_vk_context != nullptr) {
+    vkDestroySampler(m_vk_context->getDevice(), m_world_lut_sampler, nullptr);
+    m_world_lut_sampler = VK_NULL_HANDLE;
+  }
+  if (m_world_lut_texture) {
+    m_world_lut_texture->destroy();
+    m_world_lut_texture.reset();
   }
 }
 
@@ -1931,8 +2042,26 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
         "available");
   }
 
-  VkWriteDescriptorSet writes[6]{};
-  for (uint32_t i = 0; i < 6; ++i) {
+  VkDescriptorImageInfo lut_image_info{};
+  VkDescriptorImageInfo lut_sampler_info{};
+  if (m_world_lut_texture != nullptr &&
+      m_world_lut_texture->getImageView() != VK_NULL_HANDLE) {
+    lut_image_info.imageView = m_world_lut_texture->getImageView();
+    lut_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    lut_sampler_info.sampler = m_world_lut_sampler != VK_NULL_HANDLE
+                                   ? m_world_lut_sampler
+                                   : m_world_lut_texture->getSampler();
+  } else if (m_fallback_texture != nullptr) {
+    lut_image_info.imageView = m_fallback_texture->getImageView();
+    lut_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    lut_sampler_info.sampler = m_fallback_texture->getSampler();
+  } else {
+    lut_image_info = shadow_image_info;
+    lut_sampler_info = shadow_sampler_info;
+  }
+
+  VkWriteDescriptorSet writes[8]{};
+  for (uint32_t i = 0; i < 8; ++i) {
     writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[i].dstSet = m_lighting_descriptor_sets[frame_index];
     writes[i].descriptorCount = 1;
@@ -1951,7 +2080,12 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
   writes[5].dstBinding = 6;
   writes[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   writes[5].pImageInfo = &shadow_sampler_info;
-  vkUpdateDescriptorSets(device, 6, writes, 0, nullptr);
+  writes[6].dstBinding = 16;
+  writes[6].pImageInfo = &lut_image_info;
+  writes[7].dstBinding = 17;
+  writes[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+  writes[7].pImageInfo = &lut_sampler_info;
+  vkUpdateDescriptorSets(device, 8, writes, 0, nullptr);
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->writeSamplingDescriptors(
         device, m_lighting_descriptor_sets[frame_index], 12, frame_index);

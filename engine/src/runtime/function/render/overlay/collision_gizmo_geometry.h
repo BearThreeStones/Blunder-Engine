@@ -102,6 +102,11 @@ void forEachColliderWireSegment(const ColliderComponent& collider, Fn&& fn) {
           collider.capsule_radius, colliderCapsuleHalfHeight(collider), fn);
       break;
     }
+    case ColliderShapeKind::Cylinder: {
+      collision_gizmo_detail::emitCapsuleWire(
+          collider.cylinder_radius, colliderCylinderHalfHeight(collider), fn);
+      break;
+    }
     case ColliderShapeKind::TriangleMesh: {
       for (const ColliderTriangle& tri : collider.triangles) {
         fn(tri.v0, tri.v1);
@@ -135,6 +140,9 @@ inline bool colliderGizmoTryLocalCullRadius(const ColliderComponent& collider,
       return true;
     case ColliderShapeKind::Capsule:
       out_radius = colliderCapsuleHalfHeight(collider) + collider.capsule_radius;
+      return true;
+    case ColliderShapeKind::Cylinder:
+      out_radius = std::hypot(colliderCylinderHalfHeight(collider), collider.cylinder_radius);
       return true;
     case ColliderShapeKind::TriangleMesh:
       return false;

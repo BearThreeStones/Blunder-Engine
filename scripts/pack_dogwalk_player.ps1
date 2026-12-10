@@ -133,7 +133,8 @@ if ([string]::IsNullOrWhiteSpace($GodotAssetsRoot)) {
     $GodotAssetsRoot = $audioCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 $packedAudio = Join-Path $OutDir "project\Audio"
-if ($GodotAssetsRoot -and (Test-Path $GodotAssetsRoot)) {
+$alreadyHasAudio = (Test-Path (Join-Path $packedAudio "music")) -and (Test-Path (Join-Path $packedAudio "sfx"))
+if (-not $alreadyHasAudio -and $GodotAssetsRoot -and (Test-Path $GodotAssetsRoot)) {
     New-Item -ItemType Directory -Force -Path $packedAudio | Out-Null
     foreach ($bucket in @("music", "sfx")) {
         $src = Join-Path $GodotAssetsRoot $bucket
@@ -207,6 +208,8 @@ $iss = Join-Path $EngineRoot "scripts\dogwalk_player.iss"
 $nsi = Join-Path $EngineRoot "scripts\dogwalk_player.nsi"
 $isccCandidates = @(
     (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+    "C:\Tools\InnoSetup6\ISCC.exe",
+    (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     "C:\Program Files\Inno Setup 6\ISCC.exe"
 )

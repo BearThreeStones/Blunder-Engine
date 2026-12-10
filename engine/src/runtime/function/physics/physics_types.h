@@ -8,7 +8,7 @@ namespace Blunder {
 
 enum class MotionType { Dynamic, Static, Kinematic };
 
-enum class ColliderShape { Box, Sphere, Capsule, TriangleMesh };
+enum class ColliderShape { Box, Sphere, Capsule, TriangleMesh, Cylinder };
 
 enum class PhysicsSweepShape { Ray, Box, Sphere, Capsule, TriangleMesh };
 

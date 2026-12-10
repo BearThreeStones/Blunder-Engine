@@ -83,6 +83,13 @@ inline void expandAabbWithCollider(AABB& bounds, bool& any,
       expandAabbWithLocalAabb(bounds, any, local, world);
       break;
     }
+    case ColliderShapeKind::Cylinder: {
+      const float half_h = colliderCylinderHalfHeight(collider);
+      const float r = collider.cylinder_radius;
+      const AABB local{Vec3(-r, -r, -half_h), Vec3(r, r, half_h)};
+      expandAabbWithLocalAabb(bounds, any, local, world);
+      break;
+    }
     case ColliderShapeKind::TriangleMesh: {
       bool wrote = false;
       for (const ColliderTriangle& tri : collider.triangles) {
