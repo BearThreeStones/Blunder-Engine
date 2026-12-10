@@ -533,4 +533,90 @@ void fillGpuDrivenGBufferMeshExpectedBindings(uint32_t* bindings, uint32_t* sets
   ASSERT(n == k_gpu_driven_gbuffer_mesh_descriptor_binding_count);
 }
 
+void fillSdfgiCascadeClearExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                           uint32_t* count,
+                                           ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  bindings[0] = 0;
+  sets[0] = 0;
+  kinds[0] = ShaderDescriptorKind::StorageBuffer;
+  *count = k_sdfgi_cascade_clear_descriptor_binding_count;
+}
+
+void fillSdfgiCascadeVoxelizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                              uint32_t* count,
+                                              ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  bindings[0] = 0;
+  sets[0] = 0;
+  kinds[0] = ShaderDescriptorKind::StorageBuffer;
+  bindings[1] = 1;
+  sets[1] = 0;
+  kinds[1] = ShaderDescriptorKind::StorageBuffer;
+  *count = k_sdfgi_cascade_voxelize_descriptor_binding_count;
+}
+
+void fillSdfgiCascadeJfaExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                         uint32_t* count,
+                                         ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  bindings[0] = 0;
+  sets[0] = 0;
+  kinds[0] = ShaderDescriptorKind::StorageBuffer;
+  bindings[1] = 1;
+  sets[1] = 0;
+  kinds[1] = ShaderDescriptorKind::StorageBuffer;
+  bindings[2] = 2;
+  sets[2] = 0;
+  kinds[2] = ShaderDescriptorKind::StorageBuffer;
+  *count = k_sdfgi_cascade_jfa_descriptor_binding_count;
+}
+
+void fillSdfgiCascadeFinalizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                              uint32_t* count,
+                                              ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  bindings[0] = 0;
+  sets[0] = 0;
+  kinds[0] = ShaderDescriptorKind::StorageBuffer;
+  bindings[1] = 1;
+  sets[1] = 0;
+  kinds[1] = ShaderDescriptorKind::StorageBuffer;
+  bindings[2] = 2;
+  sets[2] = 0;
+  kinds[2] = ShaderDescriptorKind::StorageImage;
+  *count = k_sdfgi_cascade_finalize_descriptor_binding_count;
+}
+
+void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
+                                                uint32_t* sets, uint32_t* count,
+                                                ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  bindings[0] = 0;
+  sets[0] = 0;
+  kinds[0] = ShaderDescriptorKind::UniformBuffer;
+  bindings[1] = 1;
+  sets[1] = 0;
+  kinds[1] = ShaderDescriptorKind::SampledImage;
+  bindings[2] = 2;
+  sets[2] = 0;
+  kinds[2] = ShaderDescriptorKind::Sampler;
+  *count = k_sdfgi_cascade_slice_debug_descriptor_binding_count;
+}
+
 }  // namespace Blunder
