@@ -666,6 +666,49 @@ ColliderHandle PhysicsWorld::attachTriangleMeshCollider(RigidBodyHandle body_han
   return insertCollider(m_impl->colliders, std::move(collider));
 }
 
+void PhysicsWorld::updateBoxCollider(ColliderHandle collider_handle, FixedVec3 half_extents) {
+  ColliderState* collider = findCollider(m_impl->colliders, collider_handle);
+  if (collider == nullptr || collider->shape != ColliderShape::Box) {
+    return;
+  }
+  collider->box_half_extents = half_extents;
+  updateColliderWorldAabb(m_impl->bodies, *collider);
+}
+
+void PhysicsWorld::updateSphereCollider(ColliderHandle collider_handle, Fixed radius) {
+  ColliderState* collider = findCollider(m_impl->colliders, collider_handle);
+  if (collider == nullptr || collider->shape != ColliderShape::Sphere) {
+    return;
+  }
+  collider->sphere_radius = radius;
+  updateColliderWorldAabb(m_impl->bodies, *collider);
+}
+
+void PhysicsWorld::updateCapsuleCollider(ColliderHandle collider_handle, Fixed radius,
+                                         Fixed half_height) {
+  ColliderState* collider = findCollider(m_impl->colliders, collider_handle);
+  if (collider == nullptr || collider->shape != ColliderShape::Capsule) {
+    return;
+  }
+  collider->capsule_radius = radius;
+  collider->capsule_half_height = half_height;
+  updateColliderWorldAabb(m_impl->bodies, *collider);
+}
+
+void PhysicsWorld::updateTriangleMeshCollider(ColliderHandle collider_handle,
+                                              const PhysicsTriangle* triangles,
+                                              uint32_t triangle_count) {
+  ColliderState* collider = findCollider(m_impl->colliders, collider_handle);
+  if (collider == nullptr || collider->shape != ColliderShape::TriangleMesh ||
+      triangles == nullptr || triangle_count == 0) {
+    return;
+  }
+  collider->triangles.assign(triangles, triangles + triangle_count);
+  buildTriangleBvh(collider->triangles.data(), static_cast<uint32_t>(collider->triangles.size()),
+                   collider->bvh);
+  updateColliderWorldAabb(m_impl->bodies, *collider);
+}
+
 void PhysicsWorld::destroyCollider(ColliderHandle collider_handle) {
   ColliderState* collider = findCollider(m_impl->colliders, collider_handle);
   if (collider == nullptr) {

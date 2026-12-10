@@ -93,6 +93,8 @@ class SceneInstance final : public IEntityStore {
   uint64_t sceneGeneration() const { return m_scene_generation; }
   /// Unique mesh renderer entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedMeshWorldIds();
+  /// Unique collider entities whose world matrix changed since last consume.
+  eastl::vector<EntityId> consumeChangedColliderWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
   bool consumePhysicsDirty() {
     const bool dirty = m_physics_dirty;
@@ -444,8 +446,7 @@ class SceneInstance final : public IEntityStore {
   bool validateParentChains() const;
   void rebuildWorldMatrices();
   void updateWorldMatricesForEntityAndDescendants(EntityId id);
-  void noteChangedMeshWorld(size_t index, const Mat4& previous,
-                            const Mat4& next);
+  void noteChangedWorld(size_t index, const Mat4& previous, const Mat4& next);
   Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
@@ -495,6 +496,7 @@ class SceneInstance final : public IEntityStore {
   bool m_physics_dirty{true};
   uint64_t m_scene_generation{0};
   eastl::vector<EntityId> m_changed_mesh_world_ids;
+  eastl::vector<EntityId> m_changed_collider_world_ids;
 
   void bumpSceneGeneration() { ++m_scene_generation; }
 };
