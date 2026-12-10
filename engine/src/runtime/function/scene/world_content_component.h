@@ -69,6 +69,8 @@ struct SnowmanComponent final {
 struct GateComponent final {
   bool opened{false};
   float open_t{0.0f};
+  Quat rest_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+  bool rest_rotation_captured{false};
 };
 
 inline bool snowmanComplete(const SnowmanComponent& snowman) {

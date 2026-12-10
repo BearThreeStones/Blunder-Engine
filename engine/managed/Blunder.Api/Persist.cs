@@ -87,6 +87,7 @@ public static class Persist
 
     public static void Tick(float deltaTime)
     {
+        GameSettings.SyncPendingReload();
         if (deltaTime <= 0f || !GameSettings.AutoSave || !CanSave)
         {
             return;
@@ -104,6 +105,7 @@ public static class Persist
 
     public static void RequestAutoSave()
     {
+        GameSettings.SyncPendingReload();
         if (GameSettings.AutoSave)
         {
             SaveGame();
@@ -119,14 +121,23 @@ public static class Persist
     public static string PendingManualSavePath =>
         Path.Combine(SaveDirectory, "pending_manual_save");
 
+    public static string PendingSettingsReloadPath =>
+        Path.Combine(SaveDirectory, "pending_settings_reload");
+
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
 
     /// <summary>
-    /// Consumes HUD Continue / Save markers written by native <c>GameShell</c>.
+    /// Consumes HUD Continue / Save / Settings markers written by native <c>GameShell</c>.
     /// Call from Tick after Continue/Save — not from Ready (marker is written after Ready).
     /// </summary>
     public static void ProcessShellMarkers(string key = DefaultKey)
     {
+        // Propagate shell Auto-Save / DoF / volumes into managed GameSettings (Codex P2).
+        if (!GameSettings.SyncPendingReload() && TryDeleteMarker(PendingSettingsReloadPath))
+        {
+            GameSettings.Load();
+        }
+
         if (TryDeleteMarker(PendingManualSavePath))
         {
             SaveGameForced(key);
@@ -134,7 +145,10 @@ public static class Persist
 
         if (File.Exists(PendingContinuePath))
         {
-            ConsumePendingContinue(key);
+            if (ConsumePendingContinue(key))
+            {
+                WorldContent.PushGameStatusToNative();
+            }
         }
     }
 

@@ -342,6 +342,20 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.audio_get_dogwalk_stats != nullptr);
   expect_true((std::string(label) + ": particles_get_stats").c_str(),
               abi.particles_get_stats != nullptr);
+  expect_true((std::string(label) + ": world_content_get_item_state").c_str(),
+              abi.world_content_get_item_state != nullptr);
+  expect_true((std::string(label) + ": world_content_set_item_state").c_str(),
+              abi.world_content_set_item_state != nullptr);
+  expect_true((std::string(label) + ": world_content_get_gate_opened").c_str(),
+              abi.world_content_get_gate_opened != nullptr);
+  expect_true((std::string(label) + ": world_content_set_gate_opened").c_str(),
+              abi.world_content_set_gate_opened != nullptr);
+  expect_true((std::string(label) + ": world_content_show_label").c_str(),
+              abi.world_content_show_label != nullptr);
+  expect_true((std::string(label) + ": game_shell_show_subtitle").c_str(),
+              abi.game_shell_show_subtitle != nullptr);
+  expect_true((std::string(label) + ": localization_tr").c_str(),
+              abi.localization_tr != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -399,6 +413,15 @@ int main() {
                   BLUNDER_ENGINE_OK);
   expect_true("cabi particle stats non-negative",
               snow_alive >= 0 && feet_active >= 0 && boxes >= 0);
+  char loc_buf[128]{};
+  expect_true("cabi localization_tr ok",
+              blunder_localization_tr("ui.new_game", loc_buf, sizeof(loc_buf)) ==
+                  BLUNDER_ENGINE_OK);
+  expect_true("cabi localization_tr resolves en",
+              std::string(loc_buf) == "New Game");
+  expect_true("cabi game_shell_show_subtitle ok",
+              blunder_game_shell_show_subtitle("sub.lets_walk", 2.0f) ==
+                  BLUNDER_ENGINE_OK);
 
   const std::filesystem::path dll_path = sharedEngineCPath();
   expect_true("shared dll path defined", !dll_path.empty());

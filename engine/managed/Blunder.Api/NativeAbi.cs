@@ -243,6 +243,20 @@ public unsafe struct BlunderNativeAbi
         audio_get_dogwalk_stats;
     public delegate* unmanaged[Cdecl]<int*, int*, int*, int>
         particles_get_stats;
+    public delegate* unmanaged[Cdecl]<int, int*, int>
+        world_content_get_item_state;
+    public delegate* unmanaged[Cdecl]<int, int, int>
+        world_content_set_item_state;
+    public delegate* unmanaged[Cdecl]<int*, int>
+        world_content_get_gate_opened;
+    public delegate* unmanaged[Cdecl]<int, int>
+        world_content_set_gate_opened;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, float, int>
+        world_content_show_label;
+    public delegate* unmanaged[Cdecl]<byte*, float, int>
+        game_shell_show_subtitle;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, int, int>
+        localization_tr;
 }
 
 /// <summary>

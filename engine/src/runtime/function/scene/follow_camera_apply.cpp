@@ -33,11 +33,11 @@ bool resolveFollowTarget(const SceneInstance& scene, EntityId entity_id,
 
 }  // namespace
 
-void ensureFollowCamera(SceneInstance& scene) {
+bool ensureFollowCamera(SceneInstance& scene) {
   bool any = false;
   scene.forEachCameraFollow([&](EntityId, const CameraFollowComponent&) { any = true; });
   if (any) {
-    return;
+    return false;
   }
 
   EntityId cam = scene.findEntityByName("Main Camera");
@@ -50,7 +50,7 @@ void ensureFollowCamera(SceneInstance& scene) {
     });
   }
   if (!isValid(cam) || scene.getCamera(cam) == nullptr) {
-    return;
+    return false;
   }
 
   CameraFollowComponent follow{};
@@ -60,9 +60,14 @@ void ensureFollowCamera(SceneInstance& scene) {
   follow.zoom_out_threshold = 2.0f;
   follow.close_share = 0.4f;
   follow.far_share = 1.2f;
-  follow.dof_enabled = true;
+  const bool dof_enabled = GameShell::instance().settings().dof_enabled;
+  follow.dof_enabled = dof_enabled;
   follow.magnet.enabled = false;
   scene.setCameraFollow(cam, follow);
+  if (CameraComponent* camera = scene.getCamera(cam)) {
+    camera->dof_enabled = dof_enabled;
+  }
+  return true;
 }
 
 void tickFollowCameras(SceneInstance& scene, float delta_time) {

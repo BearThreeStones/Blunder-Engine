@@ -19,6 +19,7 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/path3d_math.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/world_content_component.h"
@@ -44,6 +45,106 @@ bool findNamedOrGroup(const SceneInstance& scene, const char* name,
     found = true;
   });
   return found;
+}
+
+bool findPindaKid(const SceneInstance& scene, EntityId& out_id, Vec3& out_pos) {
+  // Never findEntityByName("Pinda") — in se-world that hits the dog skeleton empty.
+  const EntityId by_name = scene.findEntityByName("PindaKid");
+  if (isValid(by_name) && scene.isActiveInHierarchy(by_name)) {
+    out_id = by_name;
+    out_pos = Vec3(scene.getWorldMatrix(by_name)[3]);
+    return true;
+  }
+  bool found = false;
+  scene.forEachEntity([&](EntityId id, const Entity&) {
+    if (found || !scene.isActiveInHierarchy(id) || !scene.isInGroup(id, "Pinda")) {
+      return;
+    }
+    out_id = id;
+    out_pos = Vec3(scene.getWorldMatrix(id)[3]);
+    found = true;
+  });
+  return found;
+}
+
+const char* collectibleEntityName(int item_id) {
+  switch (item_id) {
+    case 11:
+      return "PR-branch";
+    case 12:
+      return "PR-tennis_ball";
+    case 13:
+      return "PR-shovel";
+    case 14:
+      return "PR-traffic_cone";
+    default:
+      return nullptr;
+  }
+}
+
+const char* collectibleSubtitleKey(int item_id) {
+  switch (item_id) {
+    case 11:
+      return "sub.item_branch";
+    case 12:
+      return "sub.item_tennis_ball";
+    case 13:
+      return "sub.item_shovel";
+    case 14:
+      return "sub.item_traffic_cone";
+    default:
+      return nullptr;
+  }
+}
+
+Vec3 snowmanPlacementPosition(const Vec3& snow_pos, int item_id) {
+  Vec3 place = snow_pos;
+  if (item_id == 14) {
+    place.z += 1.5f;
+  } else if (item_id == 12) {
+    place.z += 1.1f;
+  } else if (item_id == 13) {
+    place += Vec3(0.35f, 0.0f, 0.7f);
+  } else {
+    place += Vec3(-0.35f, 0.0f, 0.7f);
+  }
+  return place;
+}
+
+void setGateBlockingCollidersActive(SceneInstance& scene, EntityId gate_id,
+                                    bool active) {
+  eastl::vector<EntityId> col_children;
+  scene.forEachChild(gate_id, [&](EntityId id, const Entity& entity) {
+    const eastl::string& name = entity.getName();
+    if (name.size() >= 4 && std::strncmp(name.c_str(), "COL-", 4) == 0) {
+      col_children.push_back(id);
+    }
+  });
+  for (EntityId col_id : col_children) {
+    scene.setObjectActive(col_id, active);
+  }
+  if (!col_children.empty()) {
+    scene.markPhysicsDirty();
+  }
+}
+
+void applyGateVisualAndTree(SceneInstance& scene, EntityId gate_id,
+                            GateComponent& gate, bool opened) {
+  gate.opened = opened;
+  if (opened) {
+    setGateBlockingCollidersActive(scene, gate_id, false);
+  } else {
+    gate.open_t = 0.0f;
+    setGateBlockingCollidersActive(scene, gate_id, true);
+  }
+  if (Object* object = scene.findBoundObject(gate_id)) {
+    if (AnimationTree* tree = object->getAnimationTree()) {
+      const char* target = opened ? "opened" : "default";
+      if (!tree->travel(target)) {
+        tree->start(target);
+      }
+    }
+  }
 }
 
 void bindStubClip(AnimationPlayer& player, const char* name, float duration) {
@@ -212,20 +313,43 @@ void ensureFebruaryWorldContent(SceneInstance& scene) {
     scene.setCollectible(id, eastl::move(item));
   }
 
-  const EntityId snowman_id = scene.createEntity(
-      "PR-snowman", k_dogwalk_snowman_xform.position,
-      k_dogwalk_snowman_xform.rotation, k_dogwalk_snowman_xform.scale);
+  // Reuse existing PR-snowman / PR-fence_gate mesh entities authored in
+  // se-world.scene.asset when present so components attach to the real meshes
+  // instead of creating shadowed duplicates.
+  EntityId snowman_id = scene.findEntityByName("PR-snowman");
+  if (!isValid(snowman_id)) {
+    snowman_id = scene.createEntity(
+        "PR-snowman", k_dogwalk_snowman_xform.position,
+        k_dogwalk_snowman_xform.rotation, k_dogwalk_snowman_xform.scale);
+  }
   scene.addGroup(snowman_id, "Snowman");
-  scene.setSnowman(snowman_id, SnowmanComponent{});
-  Label3DComponent snowman_label{};
-  snowman_label.height = 1.8f;
-  scene.setLabel3D(snowman_id, eastl::move(snowman_label));
+  if (scene.getSnowman(snowman_id) == nullptr) {
+    scene.setSnowman(snowman_id, SnowmanComponent{});
+  }
+  if (scene.getLabel3D(snowman_id) == nullptr) {
+    Label3DComponent snowman_label{};
+    snowman_label.height = 1.8f;
+    scene.setLabel3D(snowman_id, eastl::move(snowman_label));
+  }
 
-  const EntityId gate_id = scene.createEntity(
-      "PR-fence_gate", k_dogwalk_gate_xform.position,
-      k_dogwalk_gate_xform.rotation, k_dogwalk_gate_xform.scale);
+  EntityId gate_id = scene.findEntityByName("PR-fence_gate");
+  if (!isValid(gate_id)) {
+    gate_id = scene.createEntity(
+        "PR-fence_gate", k_dogwalk_gate_xform.position,
+        k_dogwalk_gate_xform.rotation, k_dogwalk_gate_xform.scale);
+  }
   scene.addGroup(gate_id, "Door");
-  scene.setGate(gate_id, GateComponent{});
+  GateComponent gate{};
+  Vec3 gate_pos_unused{0.0f};
+  Quat gate_rot = k_dogwalk_gate_xform.rotation;
+  Vec3 gate_scale_unused{1.0f};
+  if (scene.getTransform(gate_id, gate_pos_unused, gate_rot, gate_scale_unused)) {
+    gate.rest_rotation = gate_rot;
+    gate.rest_rotation_captured = true;
+  }
+  if (scene.getGate(gate_id) == nullptr) {
+    scene.setGate(gate_id, gate);
+  }
   if (Object* object = scene.ensureBoundObject(gate_id)) {
     if (AnimationPlayer* player = object->ensureAnimationPlayer()) {
       bindStubClip(*player, "default", 1.0f);
@@ -259,22 +383,20 @@ void ensureFebruaryWorldContent(SceneInstance& scene) {
     scene.setCameraShot(id, shot);
   }
 
-  auto attach_emote = [&](const char* host, const char* label_name) {
-    EntityId host_id = k_invalid_entity_id;
-    Vec3 host_pos{0.0f};
-    if (!findNamedOrGroup(scene, host, host_id, host_pos)) {
-      return;
-    }
-    if (scene.getLabel3D(host_id) != nullptr) {
+  auto attach_emote_id = [&](EntityId host_id) {
+    if (!isValid(host_id) || scene.getLabel3D(host_id) != nullptr) {
       return;
     }
     Label3DComponent label{};
     label.height = 1.45f;
     scene.setLabel3D(host_id, eastl::move(label));
-    (void)label_name;
   };
-  attach_emote("Pinda", "PindaEmote");
-  attach_emote("Chocomel", "ChocomelEmote");
+  EntityId pinda_host = k_invalid_entity_id;
+  Vec3 pinda_host_pos{0.0f};
+  if (findPindaKid(scene, pinda_host, pinda_host_pos)) {
+    attach_emote_id(pinda_host);
+  }
+  attach_emote_id(choc_id);
 
   scene.ensureWorldMatrices();
 }
@@ -291,7 +413,7 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
   Vec3 choc{0.0f};
   Vec3 pinda{0.0f};
   const bool has_choc = findNamedOrGroup(scene, "Chocomel", choc_id, choc);
-  const bool has_pinda = findNamedOrGroup(scene, "Pinda", pinda_id, pinda);
+  const bool has_pinda = findPindaKid(scene, pinda_id, pinda);
   const Vec3 actor = has_pinda ? pinda : choc;
   const bool has_actor = has_pinda || has_choc;
   if (has_pinda && scene.getLabel3D(pinda_id) == nullptr) {
@@ -441,6 +563,10 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
                   has_pinda ? scene.getLabel3D(pinda_id) : nullptr) {
             showLabel(*label, "TREAT", 2.0f);
           }
+          if (const char* sub_key = collectibleSubtitleKey(item.item_id)) {
+            GameShell::instance().showSubtitle(
+                Localization::instance().tr(sub_key), 2.5f);
+          }
         }
       }
       if (item.state == CollectibleState::held && has_actor) {
@@ -472,24 +598,15 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
         Vec3 scale{1.0f};
         Vec3 unused;
         Quat unused_r;
-        const EntityId held_id = scene.findEntityByName(
-            held->item_id == 11   ? "PR-branch"
-            : held->item_id == 12 ? "PR-tennis_ball"
-            : held->item_id == 13 ? "PR-shovel"
-                                  : "PR-traffic_cone");
+        const char* held_name = collectibleEntityName(held->item_id);
+        const EntityId held_id =
+            held_name != nullptr ? scene.findEntityByName(held_name)
+                                 : k_invalid_entity_id;
         if (isValid(held_id) &&
             scene.getTransform(held_id, unused, unused_r, scale)) {
-          Vec3 place = snow_pos;
-          if (held->item_id == 14) {
-            place.z += 1.5f;
-          } else if (held->item_id == 12) {
-            place.z += 1.1f;
-          } else if (held->item_id == 13) {
-            place += Vec3(0.35f, 0.0f, 0.7f);
-          } else {
-            place += Vec3(-0.35f, 0.0f, 0.7f);
-          }
-          scene.setTransform(held_id, place, glm::identity<Quat>(), scale);
+          scene.setTransform(held_id,
+                             snowmanPlacementPosition(snow_pos, held->item_id),
+                             glm::identity<Quat>(), scale);
         }
         held = nullptr;
         if (snowmanComplete(*snowman)) {
@@ -497,6 +614,9 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
           if (Label3DComponent* label = scene.getLabel3D(snowman_id)) {
             showLabel(*label, "FIREWORKS", 4.0f);
           }
+        } else {
+          GameShell::instance().showSubtitle(
+              Localization::instance().tr("sub.snowman_piece"), 2.5f);
         }
       } else if (d < 6.0f && GameShell::instance().screen() ==
                                  GameShellScreen::gameplay) {
@@ -521,18 +641,25 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
       const float d =
           glm::length(Vec2(gate_pos.x - actor.x, gate_pos.y - actor.y));
       if (gate != nullptr && !gate->opened && d < 3.0f) {
-        gate->opened = true;
         gate->open_t = 0.0f;
-        if (Object* object = scene.findBoundObject(gate_id)) {
-          if (AnimationTree* tree = object->getAnimationTree()) {
-            if (!tree->travel("opened")) {
-              tree->start("opened");
-            }
-          }
-        }
+        applyGateVisualAndTree(scene, gate_id, *gate, true);
+        GameShell::instance().showSubtitle(
+            Localization::instance().tr("sub.gate_opened"), 2.5f);
       }
       if (gate != nullptr && gate->opened) {
         gate->open_t = glm::clamp(gate->open_t + delta_time, 0.0f, 1.0f);
+        if (gate->rest_rotation_captured) {
+          Vec3 pos{0.0f};
+          Quat rot{};
+          Vec3 scale{1.0f};
+          if (scene.getTransform(gate_id, pos, rot, scale)) {
+            const float swing_rad = glm::radians(85.0f) * gate->open_t;
+            const Quat swung =
+                gate->rest_rotation *
+                glm::angleAxis(swing_rad, Vec3(0.0f, 0.0f, 1.0f));
+            scene.setTransform(gate_id, pos, swung, scale);
+          }
+        }
       }
     }
   }
@@ -645,6 +772,157 @@ void applyFebruaryCameraShots(SceneInstance& scene, float delta_time) {
       camera->far_clip = shot->far_clip;
     }
   }
+}
+
+int getFebruaryCollectibleState(SceneInstance& scene, int item_id) {
+  const char* name = collectibleEntityName(item_id);
+  if (name == nullptr) {
+    return -1;
+  }
+  const EntityId id = scene.findEntityByName(name);
+  if (!isValid(id)) {
+    return -1;
+  }
+  const CollectibleComponent* item = scene.getCollectible(id);
+  if (item == nullptr) {
+    return -1;
+  }
+  switch (item->state) {
+    case CollectibleState::held:
+      return 1;
+    case CollectibleState::placed:
+      return 2;
+    case CollectibleState::world:
+    default:
+      return -1;
+  }
+}
+
+bool setFebruaryCollectibleState(SceneInstance& scene, int item_id, int state) {
+  ensureFebruaryWorldContent(scene);
+  const char* name = collectibleEntityName(item_id);
+  if (name == nullptr) {
+    return false;
+  }
+  const EntityId id = scene.findEntityByName(name);
+  if (!isValid(id)) {
+    return false;
+  }
+  CollectibleComponent* item = scene.getCollectible(id);
+  if (item == nullptr) {
+    return false;
+  }
+  Vec3 pos{0.0f};
+  Quat rot{};
+  Vec3 scale{1.0f};
+  scene.getTransform(id, pos, rot, scale);
+
+  const EntityId snowman_id = scene.findEntityByName("PR-snowman");
+  SnowmanComponent* snowman =
+      isValid(snowman_id) ? scene.getSnowman(snowman_id) : nullptr;
+  auto set_snowman_flag = [&](bool v) {
+    if (snowman == nullptr) {
+      return;
+    }
+    if (item_id == 14) {
+      snowman->has_hat = v;
+    } else if (item_id == 12) {
+      snowman->has_nose = v;
+    } else if (item_id == 13) {
+      snowman->has_cane = v;
+    } else if (item_id == 11) {
+      snowman->has_arm = v;
+    }
+  };
+
+  if (state == 1) {
+    item->state = CollectibleState::held;
+    set_snowman_flag(false);
+    EntityId pinda_id = k_invalid_entity_id;
+    Vec3 pinda_pos{0.0f};
+    if (findPindaKid(scene, pinda_id, pinda_pos)) {
+      scene.setTransform(id, pinda_pos + Vec3(0.0f, 0.0f, 1.1f),
+                         glm::identity<Quat>(), scale);
+    }
+  } else if (state == 2) {
+    item->state = CollectibleState::placed;
+    set_snowman_flag(true);
+    if (isValid(snowman_id)) {
+      const Vec3 snow_pos = Vec3(scene.getWorldMatrix(snowman_id)[3]);
+      scene.setTransform(id, snowmanPlacementPosition(snow_pos, item_id),
+                         glm::identity<Quat>(), scale);
+    }
+  } else {
+    item->state = CollectibleState::world;
+    set_snowman_flag(false);
+    scene.setTransform(id, item->rest_position, item->rest_rotation, scale);
+  }
+  return true;
+}
+
+bool getFebruaryGateOpened(SceneInstance& scene) {
+  const EntityId gate_id = scene.findEntityByName("PR-fence_gate");
+  if (!isValid(gate_id)) {
+    return false;
+  }
+  const GateComponent* gate = scene.getGate(gate_id);
+  return gate != nullptr && gate->opened;
+}
+
+bool setFebruaryGateOpened(SceneInstance& scene, bool opened) {
+  ensureFebruaryWorldContent(scene);
+  const EntityId gate_id = scene.findEntityByName("PR-fence_gate");
+  if (!isValid(gate_id)) {
+    return false;
+  }
+  GateComponent* gate = scene.getGate(gate_id);
+  if (gate == nullptr) {
+    return false;
+  }
+  applyGateVisualAndTree(scene, gate_id, *gate, opened);
+  if (opened) {
+    gate->open_t = 1.0f;
+  }
+  if (gate->rest_rotation_captured) {
+    Vec3 pos{0.0f};
+    Quat rot{};
+    Vec3 scale{1.0f};
+    if (scene.getTransform(gate_id, pos, rot, scale)) {
+      const float swing_rad = opened ? glm::radians(85.0f) : 0.0f;
+      const Quat target_rot =
+          gate->rest_rotation *
+          glm::angleAxis(swing_rad, Vec3(0.0f, 0.0f, 1.0f));
+      scene.setTransform(gate_id, pos, target_rot, scale);
+    }
+  }
+  return true;
+}
+
+bool showFebruaryLabel3D(SceneInstance& scene, const char* entity_name,
+                         const char* text, float duration_s) {
+  if (entity_name == nullptr || entity_name[0] == '\0') {
+    return false;
+  }
+  EntityId target = k_invalid_entity_id;
+  Vec3 unused_pos{0.0f};
+  if (std::strcmp(entity_name, "Pinda") == 0 ||
+      std::strcmp(entity_name, "PindaKid") == 0) {
+    findPindaKid(scene, target, unused_pos);
+  } else {
+    target = scene.findEntityByName(entity_name);
+  }
+  if (!isValid(target)) {
+    return false;
+  }
+  if (scene.getLabel3D(target) == nullptr) {
+    scene.setLabel3D(target, Label3DComponent{});
+  }
+  Label3DComponent* label = scene.getLabel3D(target);
+  if (label == nullptr) {
+    return false;
+  }
+  showLabel(*label, text, duration_s > 0.0f ? duration_s : 2.0f);
+  return true;
 }
 
 }  // namespace Blunder

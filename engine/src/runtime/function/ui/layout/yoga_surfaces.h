@@ -107,17 +107,24 @@ struct HudStartSlots {
 struct HudPauseSlots {
   static constexpr int title = 0;
   static constexpr int button0 = 1;
-  static constexpr int count = 5;
+  static constexpr int count = 7;
 };
 
 struct HudSettingsSlots {
   static constexpr int title = 0;
   static constexpr int window_label = 1;
   static constexpr int window_button = 2;
-  static constexpr int volume0 = 3;
-  static constexpr int apply = 23;
-  static constexpr int back = 24;
-  static constexpr int count = 25;
+  static constexpr int resolution_label = 3;
+  static constexpr int resolution_button = 4;
+  static constexpr int autosave_label = 5;
+  static constexpr int autosave_button = 6;
+  static constexpr int dof_label = 7;
+  static constexpr int dof_button = 8;
+  static constexpr int volume0 = 9;
+  static constexpr int apply = 29;
+  static constexpr int reset = 30;
+  static constexpr int back = 31;
+  static constexpr int count = 32;
 };
 
 // Fixed chrome heights shared with editor_theme.slint and DockChromeMetrics.

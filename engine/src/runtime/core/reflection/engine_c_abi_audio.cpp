@@ -1,12 +1,15 @@
 #include "runtime/core/reflection/engine_c_abi.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/audio/dogwalk_audio.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/february_world_content.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/january_world_look.h"
+#include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 
@@ -111,6 +114,101 @@ int blunder_particles_get_stats(int* out_snow_alive, int* out_footprints_active,
   if (out_collision_boxes != nullptr) {
     *out_collision_boxes = boxes;
   }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_world_content_get_item_state(int item_id, int* out_state) {
+  if (out_state == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  int state = -1;
+  if (g_runtime_global_context.m_scene_system) {
+    if (SceneInstance* scene =
+            g_runtime_global_context.m_scene_system->getActiveInstance()) {
+      state = getFebruaryCollectibleState(*scene, item_id);
+    }
+  }
+  *out_state = state;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_world_content_set_item_state(int item_id, int state) {
+  if (g_runtime_global_context.m_scene_system) {
+    if (SceneInstance* scene =
+            g_runtime_global_context.m_scene_system->getActiveInstance()) {
+      return setFebruaryCollectibleState(*scene, item_id, state)
+                 ? BLUNDER_ENGINE_OK
+                 : BLUNDER_ENGINE_ERROR;
+    }
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_world_content_get_gate_opened(int* out_opened) {
+  if (out_opened == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  bool opened = false;
+  if (g_runtime_global_context.m_scene_system) {
+    if (SceneInstance* scene =
+            g_runtime_global_context.m_scene_system->getActiveInstance()) {
+      opened = getFebruaryGateOpened(*scene);
+    }
+  }
+  *out_opened = opened ? 1 : 0;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_world_content_set_gate_opened(int opened) {
+  if (g_runtime_global_context.m_scene_system) {
+    if (SceneInstance* scene =
+            g_runtime_global_context.m_scene_system->getActiveInstance()) {
+      return setFebruaryGateOpened(*scene, opened != 0) ? BLUNDER_ENGINE_OK
+                                                        : BLUNDER_ENGINE_ERROR;
+    }
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_world_content_show_label(const char* entity_name, const char* text,
+                                     float duration_s) {
+  if (entity_name == nullptr || text == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  if (g_runtime_global_context.m_scene_system) {
+    if (SceneInstance* scene =
+            g_runtime_global_context.m_scene_system->getActiveInstance()) {
+      return showFebruaryLabel3D(*scene, entity_name, text, duration_s)
+                 ? BLUNDER_ENGINE_OK
+                 : BLUNDER_ENGINE_ERROR;
+    }
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_game_shell_show_subtitle(const char* text_or_key,
+                                     float duration_s) {
+  if (text_or_key == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const char* resolved = Localization::instance().tr(text_or_key);
+  GameShell::instance().showSubtitle(resolved,
+                                     duration_s > 0.0f ? duration_s : 2.5f);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_localization_tr(const char* key, char* out_buf, int capacity) {
+  if (key == nullptr || out_buf == nullptr || capacity <= 0) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const char* resolved = Localization::instance().tr(key);
+  const size_t len = std::strlen(resolved);
+  const size_t copy =
+      len < static_cast<size_t>(capacity - 1) ? len : static_cast<size_t>(capacity - 1);
+  if (copy > 0) {
+    std::memcpy(out_buf, resolved, copy);
+  }
+  out_buf[copy] = '\0';
   return BLUNDER_ENGINE_OK;
 }
 
