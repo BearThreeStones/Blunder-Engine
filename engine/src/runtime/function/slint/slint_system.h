@@ -240,6 +240,7 @@ class SlintSystem final : public IEditorUiPresentation {
   void toggleSlintPreviewDock();
   void syncSlintReadonlyPreview();
   void syncFrameTimingUi();
+  void syncGameShell();
 
   /// Viewport-only VRS rate-mask overlay (not persisted).
   bool vrsRateMaskEnabled() const;

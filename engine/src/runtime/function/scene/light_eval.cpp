@@ -141,6 +141,9 @@ void fillEvaluatedLight(EntityId entity_id, const LightComponent& light,
   out_light.world_emit = lightWorldEmit(world);
   out_light.world_axis_x = lightWorldAxisX(world);
   out_light.color_times_intensity = light.color * light.intensity;
+  if (light.negative) {
+    out_light.color_times_intensity = -out_light.color_times_intensity;
+  }
   out_light.range = light.range;
   out_light.inner_cone_degrees = light.inner_cone_degrees;
   out_light.outer_cone_degrees = light.outer_cone_degrees;

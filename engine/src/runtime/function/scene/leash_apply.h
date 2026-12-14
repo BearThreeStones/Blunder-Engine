@@ -1,8 +1,13 @@
 #pragma once
 
+#include "runtime/function/scene/terrain_speed.h"
+
 namespace Blunder {
 
 class SceneInstance;
+
+/// Downward area ray. Ice wins over snow. None when the ray misses an area.
+TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position);
 
 /// If the scene has Chocomel + Pinda and no leash Unique, hang the Godot Player
 /// Leash node as a saved-style Unique named "Leash". se-world authors this;

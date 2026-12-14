@@ -25,6 +25,7 @@
 #include "runtime/function/render/post/ssao_pass.h"
 #include "runtime/function/render/post/volumetric_fog_pass.h"
 #include "runtime/function/render/volumetric_fog_math.h"
+#include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
 #include "runtime/function/render/shadow/shadow_map_target.h"
@@ -2751,6 +2752,16 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   SceneInstance* active_scene = nullptr;
   if (g_runtime_global_context.m_scene_system != nullptr) {
     active_scene = g_runtime_global_context.m_scene_system->getActiveInstance();
+  }
+  if (active_scene != nullptr) {
+    if (const EnvironmentComponent* env = pickEnvironment(*active_scene)) {
+      frame_state.world_look_enabled = env->enabled;
+      frame_state.world_environment = *env;
+      frame_state.paper_look = januaryPaperGlobals();
+      frame_state.shading.ssao_enabled = env->enabled && env->ssao_enabled;
+      frame_state.shading.ssao_radius = env->ssao_radius;
+      frame_state.shading.ssao_strength = env->ssao_strength;
+    }
   }
   frame_state.lighting_scene = active_scene;
   frame_state.live_scene_lighting = true;

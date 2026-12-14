@@ -1,5 +1,7 @@
 #include "runtime/platform/window/window_system.h"
 
+#include <cstring>
+
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_keyboard.h>
@@ -656,5 +658,43 @@ void WindowSystem::handleDropEvent(const SDL_Event& event) {
   }
 
   LOG_INFO("[WindowSystem] drop event: {}", event.drop.data);
+}
+
+void WindowSystem::applyGameShellWindow(const char* window_mode, int width,
+                                        int height) {
+  if (!m_window) {
+    return;
+  }
+  const char* mode = window_mode != nullptr ? window_mode : "WINDOWED";
+  if (std::strcmp(mode, "FULLSCREEN") == 0) {
+    if (width > 0 && height > 0) {
+      SDL_DisplayID display = SDL_GetDisplayForWindow(m_window);
+      int count = 0;
+      SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &count);
+      const SDL_DisplayMode* picked = nullptr;
+      if (modes != nullptr) {
+        for (int i = 0; i < count; ++i) {
+          if (modes[i] != nullptr && modes[i]->w == width &&
+              modes[i]->h == height) {
+            picked = modes[i];
+            break;
+          }
+        }
+        SDL_free(modes);
+      }
+      SDL_SetWindowFullscreenMode(m_window, picked);
+    }
+    SDL_SetWindowFullscreen(m_window, true);
+  } else if (std::strcmp(mode, "BORDERLESS") == 0) {
+    SDL_SetWindowFullscreenMode(m_window, nullptr);
+    SDL_SetWindowFullscreen(m_window, true);
+  } else {
+    SDL_SetWindowFullscreen(m_window, false);
+    SDL_SetWindowBordered(m_window, true);
+    if (width > 0 && height > 0) {
+      SDL_SetWindowSize(m_window, width, height);
+    }
+  }
+  refreshWindowPixelSize();
 }
 }  // namespace Blunder

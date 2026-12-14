@@ -9,6 +9,8 @@
 #include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/shadow/mesh_shadow_casters.h"
 #include "runtime/function/scene/entity_id.h"
+#include "runtime/function/scene/environment_component.h"
+#include "runtime/function/scene/paper_look.h"
 
 namespace Blunder {
 
@@ -56,6 +58,9 @@ struct ForwardFrameState {
   /// Editor camera-only records: scene identity, lights, and mesh list are
   /// unchanged, so skip CPU gather / caster rebuild / descriptor rewrites.
   bool scene_static{false};
+  bool world_look_enabled{false};
+  PaperLookGlobals paper_look{};
+  EnvironmentComponent world_environment{};
 };
 
 }  // namespace Blunder

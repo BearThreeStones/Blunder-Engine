@@ -6,6 +6,7 @@
 #include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/scene/leash_apply.h"
+#include "runtime/function/scene/playtest_status.h"
 #include "runtime/function/scene/leash_debug.h"
 #include "runtime/function/scene/leash_rig.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -15,6 +16,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 namespace {
 
@@ -38,6 +40,30 @@ void expect_near(const char* label, float actual, float expected, float eps = 1e
 
 int main() {
   using namespace Blunder;
+
+  {
+    PlaytestNumbers numbers{};
+    numbers.terrain = "Ice";
+    numbers.dog_speed = 5.4f;
+    numbers.kid_speed = 0.0f;
+    numbers.has_leash = true;
+    numbers.leash_len = 5.8f;
+    numbers.leash_max = 6.0f;
+    numbers.stamina = 3.2f;
+    numbers.pull = 1.0f;
+    numbers.dragging = true;
+    numbers.pivots = 2;
+    numbers.has_cam = true;
+    numbers.cam_mode = "pan";
+    numbers.dof = true;
+    numbers.magnet = false;
+    const eastl::string line = formatPlaytestStatus(numbers);
+    expect_true("playtest status ice drag",
+                line == "Ice d5.4 k0.0 L5.8/6 s3.2 drag p2 | pan dof1 mag0");
+    setPlaytestNote("fsm CatchingUp loco 0 msg none");
+    expect_true("playtest note",
+                std::string(playtestNote()) == "fsm CatchingUp loco 0 msg none");
+  }
 
   {
     eastl::vector<Vec3> straight;

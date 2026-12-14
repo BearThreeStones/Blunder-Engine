@@ -546,6 +546,11 @@ void SceneInstance::clear() {
   m_character_controllers.clear();
   m_camera_follows.clear();
   m_leashes.clear();
+  m_environments.clear();
+  m_light_areas.clear();
+  m_gpu_particles.clear();
+  m_particle_collision_boxes.clear();
+  m_multimeshes.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -682,6 +687,14 @@ const LightComponent* SceneInstance::getLight(EntityId id) const {
   return &it->second;
 }
 
+LightComponent* SceneInstance::getLight(EntityId id) {
+  const auto it = m_lights.find(id);
+  if (it == m_lights.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
 void SceneInstance::clearLight(EntityId id) {
   if (!isValid(id)) {
     return;
@@ -791,6 +804,114 @@ void SceneInstance::clearCameraFollow(EntityId id) {
     return;
   }
   m_camera_follows.erase(id);
+}
+
+void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_environments[id] = eastl::move(environment);
+}
+
+const EnvironmentComponent* SceneInstance::getEnvironment(EntityId id) const {
+  const auto it = m_environments.find(id);
+  if (it == m_environments.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearEnvironment(EntityId id) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_environments.erase(id);
+}
+
+void SceneInstance::setLightArea(EntityId id, LightAreaComponent area) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_light_areas[id] = eastl::move(area);
+}
+
+LightAreaComponent* SceneInstance::getLightArea(EntityId id) {
+  const auto it = m_light_areas.find(id);
+  if (it == m_light_areas.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+const LightAreaComponent* SceneInstance::getLightArea(EntityId id) const {
+  const auto it = m_light_areas.find(id);
+  if (it == m_light_areas.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setGpuParticle(EntityId id, GpuParticleComponent particles) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_gpu_particles[id] = eastl::move(particles);
+}
+
+GpuParticleComponent* SceneInstance::getGpuParticle(EntityId id) {
+  const auto it = m_gpu_particles.find(id);
+  if (it == m_gpu_particles.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+const GpuParticleComponent* SceneInstance::getGpuParticle(EntityId id) const {
+  const auto it = m_gpu_particles.find(id);
+  if (it == m_gpu_particles.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setGpuParticleCollisionBox(
+    EntityId id, GpuParticleCollisionBoxComponent box) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_particle_collision_boxes[id] = eastl::move(box);
+}
+
+const GpuParticleCollisionBoxComponent* SceneInstance::getGpuParticleCollisionBox(
+    EntityId id) const {
+  const auto it = m_particle_collision_boxes.find(id);
+  if (it == m_particle_collision_boxes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setMultiMesh(EntityId id, MultiMeshComponent mesh) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_multimeshes[id] = eastl::move(mesh);
+}
+
+MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) {
+  const auto it = m_multimeshes.find(id);
+  if (it == m_multimeshes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+const MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) const {
+  const auto it = m_multimeshes.find(id);
+  if (it == m_multimeshes.end()) {
+    return nullptr;
+  }
+  return &it->second;
 }
 
 void SceneInstance::setLeash(EntityId id, LeashComponent leash) {

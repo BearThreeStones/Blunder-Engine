@@ -1959,6 +1959,30 @@ target_precompile_headers(leash_rig_test
 add_test(NAME leash_rig_test
          COMMAND leash_rig_test)
 
+add_executable(january_world_look_test
+    "january_world_look_test.cpp"
+)
+
+target_include_directories(january_world_look_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(january_world_look_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(january_world_look_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(january_world_look_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME january_world_look_test
+         COMMAND january_world_look_test)
+
 add_executable(terrain_speed_test
     "terrain_speed_test.cpp"
 )

@@ -1,6 +1,63 @@
 import { EditorTheme } from "editor_controls.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 
+component ShellButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 240px;
+    height: 36px;
+    background: enabled ? #2b2b2b : #1c1c1c;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #5a5a5a;
+    Text {
+        text: root.label;
+        color: root.enabled ? #f0f0f0 : #777777;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component VolumeRow inherits HorizontalLayout {
+    in property <string> label: "";
+    in-out property <float> value: 1.0;
+    spacing: 8px;
+    Text {
+        text: label;
+        color: #dddddd;
+        font-size: 14px;
+        vertical-alignment: center;
+        min-width: 90px;
+    }
+    ShellButton {
+        width: 36px;
+        height: 28px;
+        label: "-";
+        clicked => { root.value = max(0.0, root.value - 0.1); }
+    }
+    Text {
+        text: "\{root.value}";
+        color: #f0f0f0;
+        font-size: 14px;
+        vertical-alignment: center;
+        min-width: 48px;
+    }
+    ShellButton {
+        width: 36px;
+        height: 28px;
+        label: "+";
+        clicked => { root.value = min(1.0, root.value + 0.1); }
+    }
+}
+
 /// HUD-only Slint root for windowed Player. Not the editor shell.
 export component PlayerHudWindow inherits Window {
     title: "Blunder Player";
@@ -21,7 +78,34 @@ export component PlayerHudWindow inherits Window {
     in property <bool> hud-gpu-unreliable: false;
     in property <[FrameTimingPassRow]> hud-passes: [];
 
-    // Same stacking as the editor Viewport tile: scene Image then HUD overlay.
+    in property <bool> shell-start-visible: false;
+    in property <bool> shell-pause-visible: false;
+    in property <bool> shell-settings-visible: false;
+    in property <bool> shell-continue-enabled: false;
+    in property <string> shell-subtitle: "";
+    in property <bool> shell-subtitle-visible: false;
+    in property <float> shell-cursor-x: 0;
+    in property <float> shell-cursor-y: 0;
+    in property <int> shell-cursor-frame: 0;
+    in-out property <string> settings-window-mode: "WINDOWED";
+    in-out property <int> settings-resolution-x: 1920;
+    in-out property <int> settings-resolution-y: 1080;
+    in-out property <float> settings-master-volume: 1.0;
+    in-out property <float> settings-music-volume: 1.0;
+    in-out property <float> settings-ambience-volume: 1.0;
+    in-out property <float> settings-sfx-volume: 1.0;
+    in-out property <float> settings-ui-volume: 1.0;
+
+    callback new-game-clicked();
+    callback continue-clicked();
+    callback open-settings-clicked();
+    callback apply-settings-clicked();
+    callback close-settings-clicked();
+    callback resume-clicked();
+    callback save-clicked();
+    callback quit-to-menu-clicked();
+    callback quit-clicked();
+
     Rectangle {
         width: parent.width;
         height: parent.height;
@@ -53,6 +137,129 @@ export component PlayerHudWindow inherits Window {
             draw-count: root.hud-draw-count;
             gpu-unreliable: root.hud-gpu-unreliable;
             passes: root.hud-passes;
+        }
+
+        if root.shell-start-visible: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000aa;
+            z: 4;
+            VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                padding: 24px;
+                Text {
+                    text: "Dog Walk";
+                    color: #f4e6c3;
+                    font-size: 36px;
+                    horizontal-alignment: center;
+                }
+                ShellButton { label: "New Game"; clicked => { root.new-game-clicked(); } }
+                ShellButton {
+                    label: "Continue";
+                    enabled: root.shell-continue-enabled;
+                    clicked => { root.continue-clicked(); }
+                }
+                ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
+                ShellButton { label: "Quit"; clicked => { root.quit-clicked(); } }
+            }
+        }
+
+        if root.shell-pause-visible: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000099;
+            z: 4;
+            VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                padding: 24px;
+                Text {
+                    text: "Paused";
+                    color: #f4e6c3;
+                    font-size: 28px;
+                    horizontal-alignment: center;
+                }
+                ShellButton { label: "Resume"; clicked => { root.resume-clicked(); } }
+                ShellButton { label: "Save"; clicked => { root.save-clicked(); } }
+                ShellButton { label: "Settings"; clicked => { root.open-settings-clicked(); } }
+                ShellButton { label: "Quit to Menu"; clicked => { root.quit-to-menu-clicked(); } }
+            }
+        }
+
+        if root.shell-settings-visible: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000bb;
+            z: 5;
+            VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                padding: 24px;
+                Text {
+                    text: "Settings";
+                    color: #f4e6c3;
+                    font-size: 28px;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Window";
+                        color: #dddddd;
+                        vertical-alignment: center;
+                        min-width: 90px;
+                    }
+                    ShellButton {
+                        width: 160px;
+                        label: root.settings-window-mode;
+                        clicked => {
+                            if (root.settings-window-mode == "WINDOWED") {
+                                root.settings-window-mode = "BORDERLESS";
+                            } else if (root.settings-window-mode == "BORDERLESS") {
+                                root.settings-window-mode = "FULLSCREEN";
+                            } else {
+                                root.settings-window-mode = "WINDOWED";
+                            }
+                        }
+                    }
+                }
+                VolumeRow { label: "Master"; value <=> root.settings-master-volume; }
+                VolumeRow { label: "Music"; value <=> root.settings-music-volume; }
+                VolumeRow { label: "Ambience"; value <=> root.settings-ambience-volume; }
+                VolumeRow { label: "SFX"; value <=> root.settings-sfx-volume; }
+                VolumeRow { label: "UI"; value <=> root.settings-ui-volume; }
+                ShellButton { label: "Apply"; clicked => { root.apply-settings-clicked(); } }
+                ShellButton { label: "Back"; clicked => { root.close-settings-clicked(); } }
+            }
+        }
+
+        if root.shell-subtitle-visible: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - 80px;
+            width: min(parent.width - 40px, 720px);
+            height: 40px;
+            background: #00000088;
+            z: 6;
+            Text {
+                text: root.shell-subtitle;
+                color: #ffffff;
+                font-size: 18px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+        }
+
+        Rectangle {
+            x: root.shell-cursor-x * 1px - 6px;
+            y: root.shell-cursor-y * 1px - 6px;
+            width: 12px + root.shell-cursor-frame * 3px;
+            height: 12px + root.shell-cursor-frame * 3px;
+            background: #f2d38a;
+            border-radius: 2px;
+            z: 20;
         }
     }
 }
