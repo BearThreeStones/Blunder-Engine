@@ -155,7 +155,7 @@ It configures with the `vs2026-debug` preset from [build.md](build.md) (`-DBLUND
 - `ptrcall_lifecycle_test`
 
 ```powershell
-ctest --test-dir build/vs2026-debug -C Debug --output-on-failure --no-tests=error `
+ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error `
   -R "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
 ```
 

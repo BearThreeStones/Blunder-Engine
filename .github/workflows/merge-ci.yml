@@ -180,7 +180,6 @@ jobs:
           & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test -- /m:1 /p:CL_MPCount=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $dllNames = @("slang.dll", "slint_cpp.dll")
           $searchRoots = @(
             (Join-Path $env:GITHUB_WORKSPACE ".cmake_deps"),
             (Join-Path $env:GITHUB_WORKSPACE "build\vs2026-debug")
@@ -188,16 +187,15 @@ jobs:
           $binDirs = New-Object System.Collections.Generic.List[string]
           foreach ($root in $searchRoots) {
             if (-not (Test-Path -LiteralPath $root)) { continue }
-            foreach ($dllName in $dllNames) {
-              Get-ChildItem -LiteralPath $root -Filter $dllName -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-                if (-not $binDirs.Contains($_.DirectoryName)) { $binDirs.Add($_.DirectoryName) }
-              }
+            Get-ChildItem -LiteralPath $root -Filter *.dll -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+              if (-not $binDirs.Contains($_.DirectoryName)) { $binDirs.Add($_.DirectoryName) }
             }
           }
           if ($binDirs.Count -gt 0) {
             $env:PATH = (($binDirs -join ";") + ";" + $env:PATH)
           }
 
-          ctest --test-dir build/vs2026-debug -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX
+          # enable_testing() lives in engine/src/tests, so the VS build lists tests there.
+          ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
