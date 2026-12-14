@@ -1033,6 +1033,15 @@ eastl::shared_ptr<SceneAsset> AssetManager::loadScene(
     return nullptr;
   }
 
+  // Index the file text before building the Scene entity tree, so a field
+  // can be addressed from the original bytes.
+  auto document = eastl::make_shared<SceneDocument>();
+  if (!document->open(json_text)) {
+    LOG_WARN("[AssetManager] scene index skipped for {} (file still opens)",
+             absolute.generic_string().c_str());
+    document.reset();
+  }
+
   Scene scene;
   if (!SceneSerializer::deserialize(json_text, scene, registry)) {
     LOG_ERROR("[AssetManager] loadScene: deserialize failed for {}",
@@ -1047,6 +1056,7 @@ eastl::shared_ptr<SceneAsset> AssetManager::loadScene(
   meta.absolute_path = absolute;
   meta.source_timestamp = querySourceTimestamp(absolute);
   auto asset = eastl::make_shared<SceneAsset>(eastl::move(meta), eastl::move(scene));
+  asset->setDocument(eastl::move(document));
   m_scene_cache[key] = asset;
 
   LOG_INFO("[AssetManager] loaded Scene {} (resolved: {}, entities={})",
