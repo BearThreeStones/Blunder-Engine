@@ -1,7 +1,8 @@
 # Merge CI — Agent environment Phase 3.
-# Linux configure + full tree build (docs/agents/cursor-cloud.md), then the
-# no-GPU ClassDB Test run allowlist. Not Completion evidence. Not clang-tidy.
-# Required GitHub check name: "Merge CI / Linux"
+# Windows configure (vs2026-debug) + the no-GPU ClassDB Test run allowlist.
+# Runs on the self-hosted runner CHINAMI-KJ1F27S (labels: self-hosted, Windows, X64).
+# Not Completion evidence. Not clang-tidy.
+# Required GitHub check name: "Linux" (job display name; the runner is still Windows).
 
 name: Merge CI
 
@@ -20,13 +21,18 @@ concurrency:
 
 env:
   MERGE_CI_CTEST_REGEX: "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
-  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CMAKE_BUILD_PARALLEL_LEVEL: "1"
 
 jobs:
-  linux:
+  windows:
     name: Linux
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 120
+    env:
+      # Slint and CMake trees exceed MAX_PATH unless git allows long paths.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.longpaths
+      GIT_CONFIG_VALUE_0: "true"
 
     steps:
       - name: Checkout
@@ -37,74 +43,159 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - name: Install build packages
+      - name: Configure, build, and run ClassDB tests
+        shell: powershell
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build \
-            g++ \
-            gcc \
-            pkg-config \
-            python3 \
-            clang \
-            libclang-dev \
-            libvulkan-dev \
-            mesa-vulkan-drivers \
-            libssl-dev \
-            libfontconfig1-dev \
-            libfreetype6-dev \
-            libx11-dev \
-            libxext-dev \
-            libxrandr-dev \
-            libxcursor-dev \
-            libxfixes-dev \
-            libxi-dev \
-            libxss-dev \
-            libxtst-dev \
-            libxkbcommon-dev \
-            libdrm-dev \
-            libgbm-dev \
-            libgl1-mesa-dev \
-            libegl1-mesa-dev \
-            libdbus-1-dev \
-            libudev-dev \
-            libinput-dev \
-            libseat-dev \
-            libasound2-dev \
-            libpulse-dev \
-            libibus-1.0-dev \
-            libusb-1.0-0-dev
+          $ErrorActionPreference = "Stop"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path -LiteralPath $vswhere)) {
+            throw "vswhere.exe not found. Install Visual Studio 2026 on this runner."
+          }
+          $install = & $vswhere -latest -version "[18.0,19.0)" -products * -property installationPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $install = @($install) | Where-Object { $_ } | Select-Object -First 1
+          if (-not $install) {
+            throw "Visual Studio 2026 (version 18, toolset v145) was not found. The vs2026-debug preset cannot configure."
+          }
+          $install = $install.Trim()
+          $bundled = Join-Path $install "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+          if (Test-Path -LiteralPath $bundled) {
+            $cmake = $bundled
+          } else {
+            $cmd = Get-Command cmake -ErrorAction SilentlyContinue
+            if (-not $cmd) {
+              throw "CMake 4.x was not found in Visual Studio 2026 or on PATH."
+            }
+            $cmake = $cmd.Source
+          }
+          $cmakeBin = Split-Path -Parent $cmake
+          $vsDevCmd = Join-Path $install "Common7\Tools\VsDevCmd.bat"
+          if (-not (Test-Path -LiteralPath $vsDevCmd)) {
+            throw "VsDevCmd.bat not found under $install"
+          }
+          $vsDevCmdFile = Join-Path $env:RUNNER_TEMP "blunder-vsdevcmd.cmd"
+          @(
+            "@echo off"
+            "call `"$vsDevCmd`" -no_logo -arch=amd64 -host_arch=amd64"
+            "if errorlevel 1 exit /b 1"
+            "set"
+          ) | Set-Content -Path $vsDevCmdFile -Encoding ASCII
+          $envDump = & cmd.exe /d /c $vsDevCmdFile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($line in $envDump) {
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+              Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]
+            }
+          }
+          $env:PATH = "$cmakeBin;$env:PATH"
 
-      - name: Cache CMake FetchContent
-        uses: actions/cache@v4
-        with:
-          path: |
-            .cmake_deps
-          key: merge-ci-linux-${{ hashFiles('CMakeLists_linux.cmake', 'cmake/**/*.cmake', 'engine/3rdparty/slint.cmake', '.gitmodules') }}
-          restore-keys: |
-            merge-ci-linux-
+          function Use-CargoBin([string]$bin) {
+            $rustc = Join-Path $bin "rustc.exe"
+            $cargo = Join-Path $bin "cargo.exe"
+            try {
+              $rustcOk = Test-Path -LiteralPath $rustc -ErrorAction Stop
+              $cargoOk = Test-Path -LiteralPath $cargo -ErrorAction Stop
+            } catch {
+              Write-Host "Skipping $bin ($($_.Exception.Message))"
+              return $false
+            }
+            if ($rustcOk -and $cargoOk) {
+              $env:PATH = "$bin;$env:PATH"
+              Write-Host "Using Cargo at $bin"
+              return $true
+            }
+            return $false
+          }
 
-      - name: Configure (Linux)
-        run: |
-          set -euo pipefail
-          ln -sfn CMakeLists_linux.cmake CMakeLists.txt
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_CXX_COMPILER=g++ \
-            -DCMAKE_C_COMPILER=gcc \
-            -DSDL_WAYLAND=OFF \
-            -DCMAKE_CXX_FLAGS="-DEASTL_USER_DEFINED_ALLOCATOR"
+          $cargoReady = $false
+          $rustcCmd = Get-Command rustc -ErrorAction SilentlyContinue
+          $cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+          if ($rustcCmd -and $cargoCmd) {
+            $cargoReady = $true
+            Write-Host "rustc already on PATH: $($rustcCmd.Source)"
+          }
+          if (-not $cargoReady -and $env:CARGO_HOME) {
+            $cargoReady = Use-CargoBin (Join-Path $env:CARGO_HOME "bin")
+          }
+          if (-not $cargoReady -and $env:USERPROFILE) {
+            $cargoReady = Use-CargoBin (Join-Path $env:USERPROFILE ".cargo\bin")
+          }
+          if (-not $cargoReady) {
+            Write-Host "Installing Rust (rustup stable, minimal) for this runner account"
+            $rustupInit = Join-Path $env:RUNNER_TEMP "rustup-init.exe"
+            Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustupInit
+            & $rustupInit -y --default-toolchain stable --profile minimal
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+            if (-not (Use-CargoBin $cargoBin)) {
+              throw "rustup completed but cargo.exe was not found at $cargoBin"
+            }
+          }
+          $rustcVersionText = & rustc --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host $rustcVersionText
+          $rustcTooOld = $true
+          if ($rustcVersionText -match '(\d+)\.(\d+)\.') {
+            $rustMajor = [int]$Matches[1]
+            $rustMinor = [int]$Matches[2]
+            if (($rustMajor -gt 1) -or (($rustMajor -eq 1) -and ($rustMinor -ge 88))) {
+              $rustcTooOld = $false
+            }
+          }
+          if ($rustcTooOld) {
+            $rustupCmd = Get-Command rustup -ErrorAction SilentlyContinue
+            if (-not $rustupCmd) {
+              throw "rustc is older than 1.88 and rustup is not available to upgrade it. $rustcVersionText"
+            }
+            & rustup toolchain install stable
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & rustup default stable
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $rustcVersionText = & rustc --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host $rustcVersionText
+          }
 
-      - name: Build
-        run: |
-          # Runner disk fills if every test binary is linked. CI only runs these four.
-          cmake --build build --target classdb_test variant_test object_db_test ptrcall_lifecycle_test
+          if (-not $env:VULKAN_SDK -or -not (Test-Path -LiteralPath $env:VULKAN_SDK)) {
+            $fromMachine = [Environment]::GetEnvironmentVariable("VULKAN_SDK", "Machine")
+            if ($fromMachine -and (Test-Path -LiteralPath $fromMachine)) {
+              $env:VULKAN_SDK = $fromMachine
+            }
+          }
+          if (-not $env:VULKAN_SDK -or -not (Test-Path -LiteralPath $env:VULKAN_SDK)) {
+            $sdkRoot = "C:\VulkanSDK"
+            if (Test-Path -LiteralPath $sdkRoot) {
+              $found = Get-ChildItem -LiteralPath $sdkRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+              if ($found) { $env:VULKAN_SDK = $found.FullName }
+            }
+          }
+          if ($env:VULKAN_SDK) {
+            Write-Host "VULKAN_SDK=$env:VULKAN_SDK"
+          } else {
+            Write-Host "VULKAN_SDK is not set. Configure will fail if this tree requires the Vulkan SDK."
+          }
 
-      - name: ClassDB Test runs
-        run: |
-          set -euo pipefail
-          slang_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" -name 'libslang.so' -printf '%h:' 2>/dev/null || true)"
-          slint_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
-          export LD_LIBRARY_PATH="${slang_lib_dirs}${slint_lib_dirs}${GITHUB_WORKSPACE}/.cmake_deps/slint-sdk-1.16.1/install/lib:${LD_LIBRARY_PATH:-}"
-          ctest --test-dir build --output-on-failure --no-tests=error \
-            -R "${MERGE_CI_CTEST_REGEX}"
+          & $cmake --preset vs2026-debug -DBLUNDER_CL_MP_COUNT=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test -- /m:1 /p:CL_MPCount=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $searchRoots = @(
+            (Join-Path $env:GITHUB_WORKSPACE ".cmake_deps"),
+            (Join-Path $env:GITHUB_WORKSPACE "build\vs2026-debug")
+          )
+          $binDirs = New-Object System.Collections.Generic.List[string]
+          foreach ($root in $searchRoots) {
+            if (-not (Test-Path -LiteralPath $root)) { continue }
+            Get-ChildItem -LiteralPath $root -Filter *.dll -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+              if (-not $binDirs.Contains($_.DirectoryName)) { $binDirs.Add($_.DirectoryName) }
+            }
+          }
+          if ($binDirs.Count -gt 0) {
+            $env:PATH = (($binDirs -join ";") + ";" + $env:PATH)
+          }
+
+          # enable_testing() lives in engine/src/tests, so the VS build lists tests there.
+          ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+

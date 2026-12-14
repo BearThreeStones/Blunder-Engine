@@ -26,7 +26,7 @@ Multi-file work follows the **Default change path** (`docs/agents/workflow.md`, 
 | Slint submodule / UI renderer | `docs/agents/slint-fork.md` | `render-pipeline.md` |
 | New feature (multi-file) | `docs/design-docs/architecture.md` | `docs/agents/workflow.md`, `AGENTS.md` |
 | Add tests | `docs/agents/testing.md` | `cmake.md` |
-| Merge CI (GitHub Actions Linux) | `docs/agents/testing.md` | `cursor-cloud.md` |
+| Merge CI (self-hosted Windows) | `docs/agents/testing.md` | `build.md` |
 
 ## Golden principles (summary)
 
@@ -54,7 +54,7 @@ Windows uses the commands below. On Linux, configure and build with `docs/agents
 2. Run relevant tests (`ctest --test-dir build/vs2026-debug -C Debug -R <stem> --output-on-failure`). Compiling a `*_test` target is not a Test run. If no test name matches the edited basename stems, the `engine_editor` build is enough.
 3. If meshes/textures/import changed: re-cook per `CONTENT_LAYOUT.md`.
 
-Or use slash command `/validate`. The Completion gate only counts observed Shell success from this session. Escaped defects: `/promote`, then RED then GREEN on the same test name (does not replace Phase 1 evidence). Merge CI is the GitHub Actions Linux gate at merge time; it is not this session's Completion evidence.
+Or use slash command `/validate`. The Completion gate only counts observed Shell success from this session. Escaped defects: `/promote`, then RED then GREEN on the same test name (does not replace Phase 1 evidence). Merge CI is the GitHub Actions Windows self-hosted gate at merge time; it is not this session's Completion evidence.
 
 ## MCP setup (project: `.cursor/mcp.json`)
 
