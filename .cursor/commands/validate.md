@@ -18,7 +18,7 @@ If this session is Failure promotion (`/promote`), do that RED then GREEN cycle 
    Prefer `ctest --output-on-failure` so the Agent environment can observe success. See [docs/agents/testing.md](docs/agents/testing.md).
 4. If meshes, textures, or import pipeline changed: re-cook per [CONTENT_LAYOUT.md](CONTENT_LAYOUT.md) or run `asset_compiler --force`.
 
-Merge CI (GitHub Actions Linux) is a merge-time gate, not this command and not Completion evidence. See [docs/agents/testing.md](docs/agents/testing.md#merge-ci).
+Merge CI (self-hosted Windows) is a merge-time gate, not this command and not Completion evidence. See [docs/agents/testing.md](docs/agents/testing.md#merge-ci).
 
 ## Report
 
