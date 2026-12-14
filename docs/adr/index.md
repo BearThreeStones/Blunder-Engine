@@ -87,4 +87,3 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0073](0073-editor-open-progress-overlay.md) | Editor open progress is a Shell modal, not a second splash |
 | [0074](0074-image-based-variable-rate-shading.md) | Image-based VRS hangs off clustered-deferred lighting |
 | [0075](0075-frame-timing-hud-and-tracy.md) | Frame timing HUD and dock; Tracy is dual-write only |
-| [0076](0076-editor-and-dogwalk-ui-naming.md) | Editor and DogWalk UI names use BEM |
