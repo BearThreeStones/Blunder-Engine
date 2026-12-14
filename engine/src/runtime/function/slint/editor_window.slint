@@ -141,6 +141,7 @@ export component MainEditorWindow inherits Window {
     callback browser-item-move(string, float, float);
     callback browser-item-release(string, float, float);
     callback browser-search-changed(string);
+    callback browser-search-focus-changed(bool);
     callback browser-path-segment-clicked(string);
     callback browser-sort-clicked(int);
     callback history-filter-changed();
@@ -864,6 +865,7 @@ export component MainEditorWindow inherits Window {
                         item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                         item-release(path, x, y) => { root.browser-item-release(path, x, y); }
                         search-changed(text) => { root.browser-search-changed(text); }
+                        search-focus-changed(focused) => { root.browser-search-focus-changed(focused); }
                         path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
                         sort-clicked(column) => { root.browser-sort-clicked(column); }
                         history-filter-changed => { root.history-filter-changed(); }
@@ -1526,6 +1528,7 @@ export component MainEditorWindow inherits Window {
                         item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                         item-release(path, x, y) => { root.browser-item-release(path, x, y); }
                         search-changed(text) => { root.browser-search-changed(text); }
+                        search-focus-changed(focused) => { root.browser-search-focus-changed(focused); }
                         path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
                         sort-clicked(column) => { root.browser-sort-clicked(column); }
                         history-filter-changed => { root.history-filter-changed(); }

@@ -745,7 +745,7 @@ bool designFileIsEditorUi(std::string_view filename) {
 }
 
 std::string designEmptyPageSource() {
-  return "export component Page inherits Window {\n}\n";
+  return "export component Page inherits Window {\n    background: #e7ebf0;\n}\n";
 }
 
 std::vector<std::string> designLibrary(std::string_view filename) {
@@ -927,6 +927,7 @@ DesignEdit insertDesignElement(std::string source, std::string_view filename, in
                         std::to_string(height) + "px;" + nl;
   if (kind == "Text") {
     snippet += indent + "    text: \"Text\";" + nl;
+    snippet += indent + "    color: #1a1d21;" + nl;
   }
   snippet += indent + "}" + nl + parent_indent;
   edit.source.insert(host.body_close, snippet);
