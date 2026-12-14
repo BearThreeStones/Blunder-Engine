@@ -724,10 +724,20 @@ export component MainEditorWindow inherits Window {
                             if (root.view-menu-visible) {
                                 root.view-menu-visible = false;
                             } else {
-                                // Right-align the 240px panel to this button so it
-                                // stays on-screen (button sits at the far right).
-                                root.view-menu-anchor-x = max(8px, self.absolute-position.x + self.width - 240px);
-                                root.view-menu-anchor-y = self.absolute-position.y + self.height;
+                                // Shell places are parent-relative. absolute-position
+                                // put the popup under the window, so only "Slint Preview"
+                                // clipped along the bottom edge.
+                                root.view-menu-anchor-x = root.shell-ready
+                                    ? max(8px, root.shell-places[1].x + root.shell-places[12].x + root.shell-places[12].width - 240px)
+                                    : max(8px, self.x + self.width - 240px);
+                                root.view-menu-anchor-y = root.shell-ready
+                                    ? root.shell-places[1].y + root.shell-places[12].y + root.shell-places[12].height
+                                    : self.y + self.height;
+                                if (root.view-menu-anchor-y + 216px > root.height - 8px) {
+                                    root.view-menu-anchor-y = max(8px, (root.shell-ready
+                                        ? root.shell-places[1].y + root.shell-places[12].y
+                                        : self.y) - 216px);
+                                }
                                 root.view-menu-visible = true;
                             }
                         }
@@ -2033,8 +2043,9 @@ export component MainEditorWindow inherits Window {
             z: 3601;
             x: root.view-menu-anchor-x;
             y: root.view-menu-anchor-y;
-            width: root.shell-ready ? root.shell-places[17].width : 240px;
-            height: root.shell-ready ? root.shell-places[17].height : 216px;
+            width: 240px;
+            height: 216px;
+            clip: true;
             background: EditorTheme.window;
             border-color: EditorTheme.hairline;
             border-width: 1px;
@@ -2047,10 +2058,10 @@ export component MainEditorWindow inherits Window {
             }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[18].x : 4px;
-                    y: root.shell-ready ? root.shell-places[18].y : 4px;
-                    width: root.shell-ready ? root.shell-places[18].width : 232px;
-                    height: root.shell-ready ? root.shell-places[18].height : 26px;
+                    x: 4px;
+                    y: 4px;
+                    width: 232px;
+                    height: 26px;
                     text: root.froxel-occupancy-heatmap ? "Froxel Occupancy Heatmap ✓" : "Froxel Occupancy Heatmap";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2059,9 +2070,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[19].x : 4px;
-                    y: root.shell-ready ? root.shell-places[19].y : 30px;
-                    width: root.shell-ready ? root.shell-places[19].width : 232px;
+                    x: 4px;
+                    y: 30px;
+                    width: 232px;
                     height: 26px;
                     text: root.vrs-rate-mask ? "VRS Rate Mask ✓" : "VRS Rate Mask";
                     clicked => {
@@ -2071,9 +2082,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[20].x : 4px;
-                    y: root.shell-ready ? root.shell-places[20].y : 56px;
-                    width: root.shell-ready ? root.shell-places[20].width : 232px;
+                    x: 4px;
+                    y: 56px;
+                    width: 232px;
                     height: 26px;
                     text: root.frame-timing-hud-visible ? "Frame Timing HUD ✓" : "Frame Timing HUD (F3)";
                     clicked => {
@@ -2083,9 +2094,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[21].x : 4px;
-                    y: root.shell-ready ? root.shell-places[21].y : 82px;
-                    width: root.shell-ready ? root.shell-places[21].width : 232px;
+                    x: 4px;
+                    y: 82px;
+                    width: 232px;
                     height: 26px;
                     text: root.profiler-dock-open ? "Profiler Dock ✓" : "Profiler Dock (F4)";
                     clicked => {
@@ -2095,9 +2106,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[22].x : 4px;
-                    y: root.shell-ready ? root.shell-places[22].y : 108px;
-                    width: root.shell-ready ? root.shell-places[22].width : 232px;
+                    x: 4px;
+                    y: 108px;
+                    width: 232px;
                     height: 26px;
                     text: "Slint Preview";
                     clicked => {
@@ -2107,9 +2118,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[23].x : 4px;
-                    y: root.shell-ready ? root.shell-places[23].y : 134px;
-                    width: root.shell-ready ? root.shell-places[23].width : 232px;
+                    x: 4px;
+                    y: 134px;
+                    width: 232px;
                     height: 26px;
                     text: root.collision-gizmos-visible ? "Collision Debug ✓" : "Collision Debug";
                     clicked => {
@@ -2119,9 +2130,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[24].x : 4px;
-                    y: root.shell-ready ? root.shell-places[24].y : 160px;
-                    width: root.shell-ready ? root.shell-places[24].width : 232px;
+                    x: 4px;
+                    y: 160px;
+                    width: 232px;
                     height: 26px;
                     text: "Align View to Camera";
                     clicked => {
@@ -2131,9 +2142,9 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[25].x : 4px;
-                    y: root.shell-ready ? root.shell-places[25].y : 186px;
-                    width: root.shell-ready ? root.shell-places[25].width : 232px;
+                    x: 4px;
+                    y: 186px;
+                    width: 232px;
                     height: 26px;
                     text: "Align Camera to View";
                     clicked => {

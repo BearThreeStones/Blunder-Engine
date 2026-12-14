@@ -225,7 +225,7 @@ int main() {
   expect_true("bound camera and dog", cam_object != nullptr && dog_object != nullptr);
   const BlunderObjectId cam_abi = static_cast<BlunderObjectId>(cam_object->getId());
   const BlunderObjectId dog_abi = static_cast<BlunderObjectId>(dog_object->getId());
-  expect_true("abi version 18", blunder_engine_abi_version() == 18);
+  expect_true("abi version 19", blunder_engine_abi_version() == 19);
   expect_true("set targets",
               blunder_camera_follow_set_targets(cam_abi, dog_abi, 0) == BLUNDER_ENGINE_OK);
   expect_true("set leash",

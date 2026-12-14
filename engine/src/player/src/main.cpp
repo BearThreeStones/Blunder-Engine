@@ -135,7 +135,6 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 
     Blunder::PlayIpcEndpoint ipc_endpoint{};
     if (!g_launch.play_ipc.empty()) {
-      Blunder::g_runtime_global_context.setSkipGameShell(true);
       ipc_endpoint = Blunder::parsePlayIpcEndpoint(g_launch.play_ipc);
       if (!ipc_endpoint.ok) {
         std::cerr << "[engine_player] invalid --play-ipc: "

@@ -2,6 +2,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/ui/layout/player_shell_chrome.h"
 #include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/scene/light_area_component.h"
 #include "runtime/function/scene/paper_look.h"
@@ -14,7 +15,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace {
@@ -34,6 +37,258 @@ void expect_near(const char* label, float actual, float expected,
     std::fprintf(stderr, "FAIL %s (got %f want %f)\n", label, actual, expected);
     ++g_failures;
   }
+}
+
+bool has_name(const Blunder::ShellChromeView& view, const std::string& name) {
+  for (const Blunder::ShellControl& control : view.controls) {
+    if (control.name == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool fits_window(const Blunder::ShellChromeView& view) {
+  for (const Blunder::ShellControl& control : view.controls) {
+    if (control.x < -0.1f || control.y < -0.1f ||
+        control.x + control.w > 960.0f + 0.1f ||
+        control.y + control.h > 640.0f + 0.1f ||
+        !Blunder::shellLabelFits(control)) {
+      std::fprintf(stderr, "FAIL fit '%s' x=%f y=%f w=%f h=%f\n",
+                   control.name.c_str(), control.x, control.y, control.w,
+                   control.h);
+      return false;
+    }
+  }
+  return true;
+}
+
+void idle_flow(float) {}
+
+void expect_original_screens() {
+  using namespace Blunder;
+  const std::vector<std::string> title_names = shellTitleLabels();
+  expect_true("seven title controls", title_names.size() == 7);
+  expect_true("continue is the original name", title_names[0] == "Continue");
+  expect_true("new game is the original name", title_names[1] == "New Game");
+  expect_true("settings is the original name", title_names[2] == "Settings");
+  expect_true("credits is the original name", title_names[3] == "Credits");
+  expect_true("quit is the original name", title_names[4] == "Quit");
+  expect_true("support is the original name", title_names[5] == "Support");
+  expect_true("version is the original name", title_names[6] == "v1.0.2");
+  expect_true("dog walk font file",
+              std::string(shellDogWalkFontFileName()) == "chocotini-regular.otf");
+  expect_true("dog walk font family",
+              std::string(shellDogWalkFontFamily()) == "Chocotini");
+  const std::string font_path = shellDogWalkFontPath();
+  if (!font_path.empty()) {
+    expect_true("dog walk font path is the original file",
+                font_path.find("chocotini-regular.otf") != std::string::npos);
+  }
+
+  ShellChromeState state;
+  state.screen = ShellChromeScreen::title;
+  state.continue_enabled = false;
+  state.wordmark_visible = true;
+  state.cover_age = kShellCoverSeconds;
+  ShellChromeView title = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("title order", title.controls.size() == title_names.size());
+  for (std::size_t i = 0; i < title_names.size() && i < title.controls.size(); ++i) {
+    expect_true("title name order", title.controls[i].name == title_names[i]);
+  }
+  expect_true("continue disabled without a save", !title.controls.empty() && !title.controls[0].enabled);
+  expect_true("focus starts on new game", title.focus_name == "New Game");
+  expect_true("title labels fit 960x640", fits_window(title));
+  expect_true("wordmark is on the title", title.wordmark_visible && !title.wordmark_rising);
+  expect_true("no opening subtitle on the title", !title.subtitle_visible);
+  expect_true("no bubble on the title", title.bubble == ShellBubble::none);
+  expect_true("menu cursor is visible", title.cursor_visible && !title.cursor_walk && !title.system_cursor_hidden);
+  expect_true("paper look stays the existing material path", title.paper && !title.credits_video);
+
+  state.continue_enabled = true;
+  title = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("continue enabled from the fake save", title.controls[0].enabled);
+  expect_true("focus moves to continue", title.focus_name == "Continue");
+
+  state.return_focus_settings = true;
+  title = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("closing settings returns focus", title.focus_name == "Settings");
+
+  state = ShellChromeState{};
+  state.screen = ShellChromeScreen::pause;
+  state.can_save = false;
+  ShellChromeView pause = presentShellChrome(state, 960.0f, 640.0f);
+  const std::vector<std::string> pause_quit = shellPauseLabels(false);
+  expect_true("pause order without a save", pause.controls.size() == 4);
+  for (std::size_t i = 0; i < pause_quit.size() && i < pause.controls.size(); ++i) {
+    expect_true("pause name", pause.controls[i].name == pause_quit[i]);
+  }
+  expect_true("pause quit is quit", pause.controls[3].name == "Quit");
+  expect_true("pause focus is continue", pause.focus_name == "Continue");
+  expect_true("pause hides save game", !has_name(pause, "Save Game"));
+  expect_true("pause hides load game", !has_name(pause, "Load Game"));
+  expect_true("pause labels fit 960x640", fits_window(pause));
+  state.can_save = true;
+  pause = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("pause can save", pause.controls[3].name == "Save & Quit");
+  expect_true("main menu stays second", pause.controls[1].name == "Main Menu");
+
+  for (int tab = 0; tab < 4; ++tab) {
+    state = ShellChromeState{};
+    state.screen = ShellChromeScreen::settings;
+    state.settings_tab = tab;
+    const ShellChromeView page = presentShellChrome(state, 960.0f, 640.0f);
+    expect_true("settings page fits 960x640", fits_window(page));
+    expect_true("settings page has reset", has_name(page, shellSettingsLabels(state)[HudSettingsSlots::apply]));
+    expect_true("settings page has back", has_name(page, shellSettingsLabels(state)[HudSettingsSlots::back]));
+  }
+  state.settings_tab = 0;
+  const std::vector<std::string> settings_names = shellSettingsLabels(state);
+  expect_true("general tab", settings_names[HudSettingsSlots::tab_general] == "General");
+  expect_true("graphics tab", settings_names[HudSettingsSlots::tab_graphics] == "Graphics");
+  expect_true("sounds tab", settings_names[HudSettingsSlots::tab_sounds] == "Sounds");
+  expect_true("controls tab", settings_names[HudSettingsSlots::tab_controls] == "Controls");
+  expect_true("general page is auto save",
+              has_name(presentShellChrome(state, 960.0f, 640.0f),
+                       shellSettingsLabels(state)[HudSettingsSlots::auto_save]));
+  state.settings_tab = 1;
+  expect_true("graphics page has resolution",
+              has_name(presentShellChrome(state, 960.0f, 640.0f),
+                       shellSettingsLabels(state)[HudSettingsSlots::resolution_label]));
+  state.settings_tab = 2;
+  expect_true("sounds page has master",
+              has_name(presentShellChrome(state, 960.0f, 640.0f),
+                       shellSettingsLabels(state)[HudSettingsSlots::volume0]));
+  state.settings_tab = 3;
+  expect_true("controls page has the move hint",
+              has_name(presentShellChrome(state, 960.0f, 640.0f),
+                       shellSettingsLabels(state)[HudSettingsSlots::move_label]));
+  expect_true("auto save applies now", shellSettingAppliesNow("auto_save"));
+  expect_true("window mode applies now", shellSettingAppliesNow("window_mode"));
+  expect_true("mouse applies now", shellSettingAppliesNow("mouse_sensitivity"));
+  expect_true("resolution is remembered only", !shellSettingAppliesNow("resolution"));
+  expect_true("shadow is remembered only", !shellSettingAppliesNow("shadow_quality"));
+  expect_true("depth of field is remembered only", !shellSettingAppliesNow("dof"));
+  expect_true("anti alias is remembered only", !shellSettingAppliesNow("ss_aa"));
+  expect_true("bass cut is remembered only", !shellSettingAppliesNow("bass_cut"));
+  expect_true("bass freq is remembered only", !shellSettingAppliesNow("bass_freq"));
+  expect_true("mono is remembered only", !shellSettingAppliesNow("audio_mono"));
+
+  state = ShellChromeState{};
+  state.screen = ShellChromeScreen::cover;
+  state.cover_age = 7.9f;
+  ShellChromeView cover = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("cover stays up before 8 seconds", cover.cover_visible && cover.controls.empty());
+  expect_near("cover length", cover.cover_seconds, 8.0f, 0.01f);
+  state.cover_age = 8.0f;
+  cover = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("cover ends at 8 seconds", !cover.cover_visible);
+
+  state = ShellChromeState{};
+  state.screen = ShellChromeScreen::gameplay;
+  state.bubble = ShellBubble::branch;
+  state.subtitle = true;
+  state.wordmark_visible = true;
+  state.wordmark_rising = true;
+  state.walked = false;
+  ShellChromeView intro = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("branch bubble shows while picking it up",
+              intro.bubble == ShellBubble::branch && intro.bubble_name == "Branch");
+  expect_true("opening subtitle shows", intro.subtitle_visible);
+  expect_true("wordmark rises on a new game", intro.wordmark_visible && intro.wordmark_rising);
+  state.walked = true;
+  state.wordmark_visible = false;
+  state.wordmark_rising = false;
+  state.bubble = ShellBubble::snowman;
+  state.subtitle = false;
+  ShellChromeView walk = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("snowman bubble shows for a missing piece",
+              walk.bubble == ShellBubble::snowman && walk.bubble_name == "Snowman");
+  expect_true("walk cursor hides the system arrow",
+              walk.cursor_visible && walk.cursor_walk && walk.system_cursor_hidden);
+  expect_true("wordmark is gone after the leash comes off", !walk.wordmark_visible);
+  state.bubble = ShellBubble::treat;
+  expect_true("treat bubble shows at the ending",
+              presentShellChrome(state, 960.0f, 640.0f).bubble == ShellBubble::treat &&
+                  presentShellChrome(state, 960.0f, 640.0f).bubble_name == "Treat");
+
+  state = ShellChromeState{};
+  state.screen = ShellChromeScreen::gameplay;
+  state.continue_mask = true;
+  state.subtitle = true;
+  ShellChromeView mask = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("continue covers the screen", mask.continue_mask && mask.controls.empty() && !mask.subtitle_visible);
+
+  state = ShellChromeState{};
+  state.screen = ShellChromeScreen::credits;
+  ShellChromeView credits = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("credits are text", !credits.credits_video && !credits.controls.empty() &&
+                                      credits.controls[0].name == "Credits");
+  expect_near("each credit card keeps the original length", credits.credit_slide_seconds, 4.3f, 0.01f);
+  expect_true("credit text fits 960x640", fits_window(credits));
+
+  PaperLookGlobals paper;
+  paper.chocomel_position = Vec3(0.0f, 0.0f, 0.0f);
+  expect_near("paper wear is the existing proximity",
+              paperProximityWear(Vec3(0.0f, 0.0f, 0.0f), paper), 1.0f, 0.01f);
+  expect_near("paper wear falls off away from the cast",
+              paperProximityWear(Vec3(10.0f, 0.0f, 0.0f), paper), 0.0f, 0.01f);
+
+  const auto tmp = std::filesystem::temp_directory_path() / "blunder-original-screens";
+  std::filesystem::remove_all(tmp);
+  std::filesystem::create_directories(tmp);
+  GameShell::setSaveDirectoryOverride(tmp.string().c_str());
+  {
+    std::ofstream save(GameShell::savePath().c_str(), std::ios::binary);
+    save << "Lap dog=0,0,0\n";
+  }
+  GameShell::instance().reset();
+  g_runtime_global_context.setSkipGameShell(true);
+  GameShell::instance().onPlayerBoot();
+  expect_true("play-ipc still opens on the cover", GameShell::instance().coverVisible());
+  expect_true("play-ipc does not show the title yet", !GameShell::instance().startVisible());
+  expect_true("play-ipc stays paused under the cover", GameShell::instance().gameplayPaused());
+  GameShell::instance().tick(7.9f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
+  expect_true("cover holds most of the 8 seconds", GameShell::instance().coverVisible());
+  GameShell::instance().tick(0.2f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
+  expect_true("cover finishes into the title", !GameShell::instance().coverVisible() &&
+                                                   GameShell::instance().startVisible());
+  expect_true("title stays paused", GameShell::instance().gameplayPaused());
+  expect_true("cover does not start the walk line", !GameShell::instance().subtitleVisible());
+
+  GameShell::instance().reset();
+  GameShell::instance().setFlowHook(idle_flow);
+  GameShell::instance().onPlayerBoot();
+  GameShell::instance().setContinueEnabled(false);
+  GameShell::instance().tick(0.1f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
+  expect_true("hooked shell keeps the game's enabled bit", !GameShell::instance().continueEnabled());
+  expect_true("fake save is still on disk", GameShell::saveExists());
+
+  GameShell::instance().settings().master_volume = 0.2f;
+  GameShell::instance().settings().shadow_quality = "LOW";
+  GameShell::instance().resetSettingsPage(2);
+  expect_near("reset restores only the sound page", GameShell::instance().settings().master_volume, 1.0f, 0.01f);
+  expect_true("reset leaves the picture page", GameShell::instance().settings().shadow_quality == "LOW");
+  GameShell::instance().noteSupport();
+  expect_true("support records the studio page",
+              GameShell::instance().supportNoted() &&
+                  GameShell::instance().supportUrl() == kShellSupportUrl);
+  expect_true("support returns to a window",
+              GameShell::instance().settings().window_mode == "WINDOWED");
+
+  GameShell::instance().setFlowHook(nullptr);
+  std::filesystem::remove(GameShell::savePath().c_str());
+  expect_true("unhooked pause starts without a save", !GameShell::saveExists());
+  GameShell::instance().pauseQuitAction();
+  expect_true("unhooked pause still writes the save", GameShell::saveExists());
+  GameShell::instance().setFlowHook(idle_flow);
+  GameShell::instance().setCanSave(false);
+  GameShell::instance().pauseQuitAction();
+  expect_true("hooked pause quit does not save",
+              GameShell::instance().takeCommand() == static_cast<int>(GameShellCommand::Quit));
+  GameShell::setSaveDirectoryOverride(nullptr);
+  g_runtime_global_context.setSkipGameShell(false);
+  std::filesystem::remove_all(tmp);
 }
 
 void ensureLogger() {
@@ -153,7 +408,7 @@ int main() {
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
     expect_true("boot starts paused", GameShell::instance().gameplayPaused());
-    expect_true("start overlay", GameShell::instance().startVisible());
+    expect_true("boot starts on the cover", GameShell::instance().coverVisible());
     GameShell::instance().settings().master_volume = 0.4f;
     GameShell::instance().settings().window_mode = "BORDERLESS";
     GameShell::instance().applySettings();
@@ -168,13 +423,15 @@ int main() {
     GameShell::instance().reset();
     g_runtime_global_context.setSkipGameShell(true);
     GameShell::instance().onPlayerBoot();
-    expect_true("play-ipc skips start overlay", !GameShell::instance().startVisible());
-    expect_true("play-ipc unpauses", !GameShell::instance().gameplayPaused());
-    expect_true("play-ipc let's walk", GameShell::instance().subtitleVisible());
+    expect_true("play-ipc keeps the cover", GameShell::instance().coverVisible());
+    expect_true("play-ipc stays paused", GameShell::instance().gameplayPaused());
+    expect_true("play-ipc does not skip to the walk", !GameShell::instance().subtitleVisible());
     g_runtime_global_context.setSkipGameShell(false);
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
-    expect_true("standalone keeps start overlay", GameShell::instance().startVisible());
+    expect_true("standalone keeps the cover", GameShell::instance().coverVisible());
+    GameShell::instance().tick(8.0f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
+    expect_true("standalone reaches the title", GameShell::instance().startVisible());
     GameShell::instance().newGame();
     expect_true("standalone new game unpauses", !GameShell::instance().gameplayPaused());
     GameShell::instance().saveGame();
@@ -185,6 +442,8 @@ int main() {
     GameShell::setSaveDirectoryOverride(nullptr);
     std::filesystem::remove_all(tmp);
   }
+
+  expect_original_screens();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

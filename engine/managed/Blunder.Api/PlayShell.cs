@@ -28,6 +28,11 @@ public static class PlayShell
     public const int CmdCredits = 10;
     public const int CmdEscape = 11;
 
+    public const int BubbleNone = 0;
+    public const int BubbleBranch = 1;
+    public const int BubbleSnowman = 2;
+    public const int BubbleTreat = 3;
+
     public const int BusSfx = 3;
     public const int BusUi = 4;
 
@@ -91,6 +96,38 @@ public static class PlayShell
     }
 
     public static void SetQuitLabel(string text) => Native.blunder_shell_set_quit_label(text);
+
+    public static void SetContinueEnabled(bool enabled) =>
+        Native.blunder_shell_set_flag(1, enabled ? 1 : 0);
+
+    public static void SetCanSave(bool canSave) =>
+        Native.blunder_shell_set_flag(2, canSave ? 1 : 0);
+
+    public static void SetBubble(int kind) => Native.blunder_shell_set_flag(3, kind);
+
+    public static void SetWordmark(bool visible, bool rising)
+    {
+        Native.blunder_shell_set_flag(4, visible ? 1 : 0);
+        Native.blunder_shell_set_flag(5, rising ? 1 : 0);
+    }
+
+    public static void SetWalked(bool walked) => Native.blunder_shell_set_flag(6, walked ? 1 : 0);
+
+    public static void SetReturnFocusSettings(bool enabled) =>
+        Native.blunder_shell_set_flag(8, enabled ? 1 : 0);
+
+    public static bool CoverVisible
+    {
+        get
+        {
+            if (Native.blunder_shell_query(1, out int visible, out _) != Native.Ok)
+            {
+                return false;
+            }
+
+            return visible != 0;
+        }
+    }
 
     public static string PrefsLine()
     {

@@ -121,7 +121,7 @@ eastl::string formatPlaytestStatus(const PlaytestNumbers& numbers) {
   const char* rope = "slack";
   if (numbers.dragging) {
     rope = "drag";
-  } else if (numbers.pull >= 1.0f) {
+  } else if (numbers.pull > 0.05f) {
     rope = "pull";
   }
   char buf[192];

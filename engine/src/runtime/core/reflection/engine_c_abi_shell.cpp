@@ -22,8 +22,7 @@ int blunder_shell_active(int* out_active) {
   }
   const bool active =
       Blunder::g_runtime_global_context.hostMode() ==
-          Blunder::EngineHostMode::Player &&
-      !Blunder::g_runtime_global_context.skipGameShell();
+      Blunder::EngineHostMode::Player;
   *out_active = active ? 1 : 0;
   return BLUNDER_ENGINE_OK;
 }
@@ -114,6 +113,60 @@ int blunder_shell_prefs_line(char* out, int capacity) {
 int blunder_shell_quit(void) {
   Blunder::GameShell::instance().quitGame();
   return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_set_flag(int kind, int value) {
+  using Blunder::GameShell;
+  GameShell& shell = GameShell::instance();
+  switch (kind) {
+    case 1:
+      shell.setContinueEnabled(value != 0);
+      return BLUNDER_ENGINE_OK;
+    case 2:
+      shell.setCanSave(value != 0);
+      return BLUNDER_ENGINE_OK;
+    case 3:
+      shell.setBubble(value);
+      return BLUNDER_ENGINE_OK;
+    case 4:
+      shell.setWordmarkVisible(value != 0);
+      return BLUNDER_ENGINE_OK;
+    case 5:
+      shell.setWordmarkRising(value != 0);
+      return BLUNDER_ENGINE_OK;
+    case 6:
+      shell.setWalked(value != 0);
+      return BLUNDER_ENGINE_OK;
+    case 7:
+      if (value != 0) {
+        shell.noteSupport();
+      }
+      return BLUNDER_ENGINE_OK;
+    case 8:
+      shell.setReturnFocusSettings(value != 0);
+      return BLUNDER_ENGINE_OK;
+    default:
+      return BLUNDER_ENGINE_ERROR;
+  }
+}
+
+int blunder_shell_query(int kind, int* out_int, float* out_float) {
+  const Blunder::GameShell& shell = Blunder::GameShell::instance();
+  if (kind == 1) {
+    if (out_int == nullptr) {
+      return BLUNDER_ENGINE_ERROR;
+    }
+    *out_int = shell.coverVisible() ? 1 : 0;
+    return BLUNDER_ENGINE_OK;
+  }
+  if (kind == 2) {
+    if (out_float == nullptr) {
+      return BLUNDER_ENGINE_ERROR;
+    }
+    *out_float = shell.coverAge();
+    return BLUNDER_ENGINE_OK;
+  }
+  return BLUNDER_ENGINE_ERROR;
 }
 
 int blunder_play_set_paused(int paused) {

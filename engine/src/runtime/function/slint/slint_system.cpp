@@ -97,6 +97,7 @@
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene_serializer.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/ui/layout/player_shell_chrome.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -2057,6 +2058,18 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
+      const std::string dogwalk_font = shellDogWalkFontPath();
+      if (!dogwalk_font.empty()) {
+        if (std::optional<slint::SharedString> font_error =
+                component->window().window_handle().register_font_from_path(
+                    slint::SharedString(dogwalk_font.c_str()))) {
+          LOG_WARN("[SlintSystem] Dog Walk font {} failed: {}", dogwalk_font,
+                   font_error->data());
+        } else {
+          LOG_INFO("[SlintSystem] Dog Walk font {} ({})", shellDogWalkFontFileName(),
+                   dogwalk_font);
+        }
+      }
       auto note_or = [](GameShellCommand command, auto fallback) {
         if (GameShell::instance().flowOwned()) {
           GameShell::instance().noteCommand(command);
@@ -2111,10 +2124,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       component->on_resume_clicked([note_or]() {
         note_or(GameShellCommand::Resume, []() { GameShell::instance().resume(); });
       });
-      component->on_save_clicked([note_or]() {
-        note_or(GameShellCommand::SaveAndQuit,
-                []() { GameShell::instance().saveGame(); });
-      });
+      component->on_save_clicked([]() { GameShell::instance().pauseQuitAction(); });
       component->on_quit_to_menu_clicked([note_or]() {
         note_or(GameShellCommand::QuitToMenu,
                 []() { GameShell::instance().quitToMenu(); });
@@ -2123,9 +2133,59 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         note_or(GameShellCommand::Quit, []() { GameShell::instance().quitGame(); });
       });
       component->on_credits_clicked([]() {
+        GameShell::instance().setReturnFocusSettings(false);
         if (GameShell::instance().flowOwned()) {
           GameShell::instance().noteCommand(GameShellCommand::Credits);
         }
+      });
+      component->on_support_clicked([]() { GameShell::instance().noteSupport(); });
+      component->on_settings_live_clicked([this]() {
+        if (!m_player_hud_component) {
+          return;
+        }
+        auto& ui = *m_player_hud_component->operator->();
+        GameShellSettings& settings = GameShell::instance().settings();
+        settings.window_mode = ui.get_settings_window_mode().data();
+        settings.resolution_x = ui.get_settings_resolution_x();
+        settings.resolution_y = ui.get_settings_resolution_y();
+        settings.master_volume = ui.get_settings_master_volume();
+        settings.music_volume = ui.get_settings_music_volume();
+        settings.ambience_volume = ui.get_settings_ambience_volume();
+        settings.sfx_volume = ui.get_settings_sfx_volume();
+        settings.ui_volume = ui.get_settings_ui_volume();
+        settings.auto_save = ui.get_settings_auto_save() ? 1 : 0;
+        settings.shadow_quality = ui.get_settings_shadow().data();
+        settings.dof = ui.get_settings_dof() ? 1 : 0;
+        settings.ss_aa = ui.get_settings_ss_aa() ? 1 : 0;
+        settings.bass_cut = ui.get_settings_bass_cut() ? 1 : 0;
+        settings.bass_freq = ui.get_settings_bass_freq();
+        settings.audio_mono = ui.get_settings_mono() ? 1 : 0;
+        settings.mouse_sensitivity = ui.get_settings_mouse_sensitivity();
+        GameShell::instance().commitSettings();
+      });
+      component->on_reset_settings_clicked([this]() {
+        if (!m_player_hud_component) {
+          return;
+        }
+        auto& ui = *m_player_hud_component->operator->();
+        GameShell::instance().resetSettingsPage(ui.get_settings_tab());
+        const GameShellSettings& settings = GameShell::instance().settings();
+        ui.set_settings_window_mode(slint::SharedString(settings.window_mode.c_str()));
+        ui.set_settings_resolution_x(settings.resolution_x);
+        ui.set_settings_resolution_y(settings.resolution_y);
+        ui.set_settings_master_volume(settings.master_volume);
+        ui.set_settings_music_volume(settings.music_volume);
+        ui.set_settings_ambience_volume(settings.ambience_volume);
+        ui.set_settings_sfx_volume(settings.sfx_volume);
+        ui.set_settings_ui_volume(settings.ui_volume);
+        ui.set_settings_auto_save(settings.auto_save != 0);
+        ui.set_settings_shadow(slint::SharedString(settings.shadow_quality.c_str()));
+        ui.set_settings_dof(settings.dof != 0);
+        ui.set_settings_ss_aa(settings.ss_aa != 0);
+        ui.set_settings_bass_cut(settings.bass_cut != 0);
+        ui.set_settings_bass_freq(settings.bass_freq);
+        ui.set_settings_mono(settings.audio_mono != 0);
+        ui.set_settings_mouse_sensitivity(settings.mouse_sensitivity);
       });
       component->show();
       m_player_hud_component = component;
@@ -3134,6 +3194,15 @@ void SlintSystem::syncGameShell() {
     ui.set_shell_cursor_x(shell.cursorX());
     ui.set_shell_cursor_y(shell.cursorY());
     ui.set_shell_cursor_frame(shell.cursorFrame());
+    ui.set_shell_cover_visible(shell.coverVisible());
+    ui.set_shell_wordmark_visible(shell.wordmarkVisible());
+    ui.set_shell_wordmark_rise(shell.wordmarkRise());
+    ui.set_shell_bubble_visible(shell.bubble() != 0 && !shell.coverVisible() &&
+                                !shell.startVisible() && !shell.pauseVisible() &&
+                                !shell.settingsVisible());
+    ui.set_shell_bubble_text(slint::SharedString(
+        shellBubbleName(static_cast<ShellBubble>(shell.bubble()))));
+    ui.set_shell_cursor_visible(true);
     if (!shell.settingsVisible()) {
       const GameShellSettings& settings = shell.settings();
       ui.set_settings_window_mode(
@@ -3163,13 +3232,79 @@ void SlintSystem::syncGameShell() {
         hud_h = static_cast<float>(logical[1]);
       }
     }
+    const int settings_tab = ui.get_settings_tab();
     ui.set_start_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudStart(hud_w, hud_h)));
     ui.set_pause_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudPause(hud_w, hud_h)));
-    ui.set_settings_places(
-        yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudSettings(hud_w, hud_h)));
+    ui.set_settings_places(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(
+        layoutHudSettingsTab(hud_w, hud_h, settings_tab)));
+    ShellChromeState chrome;
+    if (shell.coverVisible()) {
+      chrome.screen = ShellChromeScreen::cover;
+    } else if (shell.settingsVisible()) {
+      chrome.screen = ShellChromeScreen::settings;
+    } else if (shell.pauseVisible()) {
+      chrome.screen = ShellChromeScreen::pause;
+    } else if (shell.startVisible()) {
+      chrome.screen = ShellChromeScreen::title;
+    } else if (shell.bodyVisible()) {
+      chrome.screen = ShellChromeScreen::credits;
+    } else {
+      chrome.screen = ShellChromeScreen::gameplay;
+    }
+    chrome.settings_tab = settings_tab;
+    chrome.continue_enabled = shell.continueEnabled();
+    chrome.can_save = shell.canSave();
+    chrome.walked = shell.walked();
+    chrome.subtitle = shell.subtitleVisible();
+    chrome.wordmark_visible = shell.wordmarkVisible();
+    chrome.wordmark_rising = shell.wordmarkRising();
+    chrome.return_focus_settings = shell.returnFocusSettings();
+    chrome.continue_mask = shell.fade() > 0.05f && !shell.coverVisible();
+    chrome.cover_age = shell.coverAge();
+    chrome.bubble = static_cast<ShellBubble>(shell.bubble());
+    const GameShellSettings& live = shell.settings();
+    const std::string window_mode = shell.settingsVisible()
+                                        ? std::string(ui.get_settings_window_mode().data())
+                                        : std::string(live.window_mode.c_str());
+    const std::string shadow = shell.settingsVisible()
+                                   ? std::string(ui.get_settings_shadow().data())
+                                   : std::string(live.shadow_quality.c_str());
+    chrome.window_mode = window_mode.c_str();
+    chrome.shadow = shadow.c_str();
+    if (shell.settingsVisible()) {
+      chrome.auto_save = ui.get_settings_auto_save();
+      chrome.dof = ui.get_settings_dof();
+      chrome.ss_aa = ui.get_settings_ss_aa();
+      chrome.bass_cut = ui.get_settings_bass_cut();
+      chrome.mono = ui.get_settings_mono();
+      chrome.resolution_x = ui.get_settings_resolution_x();
+      chrome.resolution_y = ui.get_settings_resolution_y();
+    } else {
+      chrome.auto_save = live.auto_save != 0;
+      chrome.dof = live.dof != 0;
+      chrome.ss_aa = live.ss_aa != 0;
+      chrome.bass_cut = live.bass_cut != 0;
+      chrome.mono = live.audio_mono != 0;
+      chrome.resolution_x = live.resolution_x;
+      chrome.resolution_y = live.resolution_y;
+    }
+    const ShellChromeView presented = presentShellChrome(chrome, hud_w, hud_h);
+    auto labels_of = [](const std::vector<std::string>& names) {
+      auto model = std::make_shared<slint::VectorModel<slint::SharedString>>();
+      for (const std::string& name : names) {
+        model->push_back(slint::SharedString(name.c_str()));
+      }
+      return model;
+    };
+    ui.set_start_labels(labels_of(shellTitleLabels()));
+    ui.set_pause_labels(labels_of(shellPauseLabels(shell.canSave())));
+    ui.set_settings_labels(labels_of(shellSettingsLabels(chrome)));
+    ui.set_shell_focus(presented.focus_slot);
+    ui.set_shell_cursor_visible(presented.cursor_visible);
     if (shell.startVisible() || shell.pauseVisible() ||
         shell.settingsVisible() || shell.subtitleVisible() ||
-        shell.bodyVisible() || shell.fade() > 0.001f) {
+        shell.bodyVisible() || shell.fade() > 0.001f || shell.coverVisible() ||
+        shell.wordmarkVisible() || shell.bubble() != 0) {
       markFullSkiaRefresh();
     }
   } catch (const std::exception& e) {

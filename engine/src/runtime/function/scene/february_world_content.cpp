@@ -422,8 +422,7 @@ void tickFebruaryWorldContent(SceneInstance& scene, float delta_time,
 
     const bool script_lap =
         GameShell::instance().flowOwned() &&
-        g_runtime_global_context.hostMode() == EngineHostMode::Player &&
-        !g_runtime_global_context.skipGameShell();
+        g_runtime_global_context.hostMode() == EngineHostMode::Player;
     if (!script_lap) {
     CollectibleComponent* held = nullptr;
     scene.forEachCollectible([&](EntityId, CollectibleComponent& item) {
