@@ -19,6 +19,7 @@
 | New recurring agent rule | [docs/golden-principles.md](golden-principles.md) (one line + link) |
 | Default change path, Grill, or archive stops | [docs/agents/workflow.md](agents/workflow.md), [AGENTS.md](../AGENTS.md), [ADR 0050](adr/0050-default-change-path.md), [.cursor/commands/opsx-propose.md](../.cursor/commands/opsx-propose.md), [.cursor/commands/opsx-archive.md](../.cursor/commands/opsx-archive.md) |
 | Docs site (GitHub Pages) | [index.md](index.md), [.github/workflows/docs-pages.yml](../.github/workflows/docs-pages.yml), [ADR 0051](adr/0051-docs-github-pages.md) |
+| New ADR file under `docs/adr/` | [docs/adr/index.md](adr/index.md) — one row, filename number and heading title |
 | Agent map / skills / glossary only (no engine behavior) | Agent-doc maintenance: edit those files. Do **not** open an OpenSpec change. |
 
 ## AGENTS.md

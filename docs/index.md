@@ -24,8 +24,7 @@ On GitHub Pages this file is `/`. In the git tree it lives at `docs/index.md`.
 ## Design
 
 - [Design docs index](docs/design-docs/index.md)
-- [ADR 0050 — Default change path](docs/adr/0050-default-change-path.md)
-- [ADR 0051 — Docs site](docs/adr/0051-docs-github-pages.md) — other ADRs are `docs/adr/NNNN-*.md` (no generated catalog)
+- [Architecture decision records](docs/adr/index.md)
 
 ## Also in this tree
 
