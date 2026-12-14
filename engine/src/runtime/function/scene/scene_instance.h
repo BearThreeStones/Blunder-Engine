@@ -11,8 +11,6 @@
 #include "runtime/core/object/object_id.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
-#include "runtime/function/scene/camera_follow_component.h"
-#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/environment_component.h"
@@ -202,52 +200,6 @@ class SceneInstance final : public IEntityStore {
   CharacterControllerComponent* getCharacterController(EntityId id);
   void clearCharacterController(EntityId id);
 
-  void setCameraFollow(EntityId id, CameraFollowComponent follow);
-  const CameraFollowComponent* getCameraFollow(EntityId id) const;
-  CameraFollowComponent* getCameraFollow(EntityId id);
-  void clearCameraFollow(EntityId id);
-  template <typename Fn>
-  void forEachCameraFollow(const Fn& fn) {
-    for (auto& entry : m_camera_follows) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
-  }
-  template <typename Fn>
-  void forEachCameraFollow(const Fn& fn) const {
-    for (const auto& entry : m_camera_follows) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
-  }
-
-  void setLeash(EntityId id, LeashComponent leash);
-  const LeashComponent* getLeash(EntityId id) const;
-  LeashComponent* getLeash(EntityId id);
-  void clearLeash(EntityId id);
-  template <typename Fn>
-  void forEachLeash(const Fn& fn) {
-    for (auto& entry : m_leashes) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
-  }
-  template <typename Fn>
-  void forEachLeash(const Fn& fn) const {
-    for (const auto& entry : m_leashes) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
-  }
-
   void setEnvironment(EntityId id, EnvironmentComponent environment);
   const EnvironmentComponent* getEnvironment(EntityId id) const;
   void clearEnvironment(EntityId id);
@@ -323,24 +275,21 @@ class SceneInstance final : public IEntityStore {
     }
   }
 
-  void setBird(EntityId id, BirdComponent bird);
-  BirdComponent* getBird(EntityId id);
-  const BirdComponent* getBird(EntityId id) const;
+  void setLine3D(EntityId id, Line3DComponent line);
+  Line3DComponent* getLine3D(EntityId id);
+  const Line3DComponent* getLine3D(EntityId id) const;
   template <typename Fn>
-  void forEachBird(const Fn& fn) {
-    for (auto& entry : m_birds) {
+  void forEachLine3D(const Fn& fn) {
+    for (auto& entry : m_lines) {
       if (isTombstoned(entry.first)) {
         continue;
       }
       fn(entry.first, entry.second);
     }
   }
-
-  void setCollectible(EntityId id, CollectibleComponent item);
-  CollectibleComponent* getCollectible(EntityId id);
   template <typename Fn>
-  void forEachCollectible(const Fn& fn) {
-    for (auto& entry : m_collectibles) {
+  void forEachLine3D(const Fn& fn) const {
+    for (const auto& entry : m_lines) {
       if (isTombstoned(entry.first)) {
         continue;
       }
@@ -374,12 +323,6 @@ class SceneInstance final : public IEntityStore {
     }
   }
 
-  void setCameraShot(EntityId id, CameraShotComponent shot);
-  const CameraShotComponent* getCameraShot(EntityId id) const;
-  void setSnowman(EntityId id, SnowmanComponent snowman);
-  SnowmanComponent* getSnowman(EntityId id);
-  void setGate(EntityId id, GateComponent gate);
-  GateComponent* getGate(EntityId id);
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -415,7 +358,7 @@ class SceneInstance final : public IEntityStore {
   /// Walks entity parents for a bound Object with a Skeleton. Prefers a host
   /// that owns AnimationTree / AnimationPlayer over a nearer rest Skeleton.
   /// When `required_bones` > 0, skips hosts with fewer bones than the mesh
-  /// joint list (Chocomel 318-joint GEO must not bind Pinda's 215-bone tree).
+  /// joint list so a child mesh does not bind a shorter skeleton.
   Skeleton* findSkeletonForEntity(EntityId entity_id,
                                   size_t required_bones = 0) const;
 
@@ -444,22 +387,16 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, FogComponent> m_fogs;
   eastl::unordered_map<EntityId, ColliderComponent> m_colliders;
   eastl::unordered_map<EntityId, CharacterControllerComponent> m_character_controllers;
-  eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
-  eastl::unordered_map<EntityId, LeashComponent> m_leashes;
   eastl::unordered_map<EntityId, EnvironmentComponent> m_environments;
   eastl::unordered_map<EntityId, LightAreaComponent> m_light_areas;
   eastl::unordered_map<EntityId, GpuParticleComponent> m_gpu_particles;
   eastl::unordered_map<EntityId, GpuParticleCollisionBoxComponent>
       m_particle_collision_boxes;
   eastl::unordered_map<EntityId, MultiMeshComponent> m_multimeshes;
-  eastl::unordered_map<EntityId, BirdComponent> m_birds;
-  eastl::unordered_map<EntityId, CollectibleComponent> m_collectibles;
+  eastl::unordered_map<EntityId, Line3DComponent> m_lines;
   eastl::unordered_map<EntityId, Path3DComponent> m_paths;
   eastl::unordered_map<EntityId, PathFollowComponent> m_path_follows;
   eastl::unordered_map<EntityId, Label3DComponent> m_labels;
-  eastl::unordered_map<EntityId, CameraShotComponent> m_camera_shots;
-  eastl::unordered_map<EntityId, SnowmanComponent> m_snowmen;
-  eastl::unordered_map<EntityId, GateComponent> m_gates;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;
