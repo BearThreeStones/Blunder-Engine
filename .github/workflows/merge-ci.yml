@@ -68,7 +68,94 @@ jobs:
             }
             $cmake = $cmd.Source
           }
-          $env:PATH = "$(Split-Path -Parent $cmake);$env:PATH"
+          $cmakeBin = Split-Path -Parent $cmake
+          $vsDevCmd = Join-Path $install "Common7\Tools\VsDevCmd.bat"
+          if (-not (Test-Path -LiteralPath $vsDevCmd)) {
+            throw "VsDevCmd.bat not found under $install"
+          }
+          $vsDevCmdFile = Join-Path $env:RUNNER_TEMP "blunder-vsdevcmd.cmd"
+          @(
+            "@echo off"
+            "call `"$vsDevCmd`" -no_logo -arch=amd64 -host_arch=amd64"
+            "if errorlevel 1 exit /b 1"
+            "set"
+          ) | Set-Content -Path $vsDevCmdFile -Encoding ASCII
+          $envDump = & cmd.exe /d /c $vsDevCmdFile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($line in $envDump) {
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+              Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]
+            }
+          }
+          $env:PATH = "$cmakeBin;$env:PATH"
+
+          function Use-CargoBin([string]$bin) {
+            $rustc = Join-Path $bin "rustc.exe"
+            $cargo = Join-Path $bin "cargo.exe"
+            if ((Test-Path -LiteralPath $rustc) -and (Test-Path -LiteralPath $cargo)) {
+              $env:PATH = "$bin;$env:PATH"
+              Write-Host "Using Cargo at $bin"
+              return $true
+            }
+            return $false
+          }
+
+          $cargoReady = $false
+          $rustcCmd = Get-Command rustc -ErrorAction SilentlyContinue
+          $cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+          if ($rustcCmd -and $cargoCmd) {
+            $cargoReady = $true
+            Write-Host "rustc already on PATH: $($rustcCmd.Source)"
+          }
+          if (-not $cargoReady -and $env:CARGO_HOME) {
+            $cargoReady = Use-CargoBin (Join-Path $env:CARGO_HOME "bin")
+          }
+          if (-not $cargoReady -and $env:USERPROFILE) {
+            $cargoReady = Use-CargoBin (Join-Path $env:USERPROFILE ".cargo\bin")
+          }
+          if (-not $cargoReady -and (Test-Path -LiteralPath "C:\Users")) {
+            foreach ($profileDir in (Get-ChildItem -LiteralPath "C:\Users" -Directory -ErrorAction SilentlyContinue)) {
+              if (Use-CargoBin (Join-Path $profileDir.FullName ".cargo\bin")) {
+                $cargoReady = $true
+                break
+              }
+            }
+          }
+          if (-not $cargoReady) {
+            Write-Host "Installing Rust (rustup stable, minimal) for this runner account"
+            $rustupInit = Join-Path $env:RUNNER_TEMP "rustup-init.exe"
+            Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustupInit
+            & $rustupInit -y --default-toolchain stable --profile minimal
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+            if (-not (Use-CargoBin $cargoBin)) {
+              throw "rustup completed but cargo.exe was not found at $cargoBin"
+            }
+          }
+          $rustcVersionText = & rustc --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host $rustcVersionText
+          $rustcTooOld = $true
+          if ($rustcVersionText -match '(\d+)\.(\d+)\.') {
+            $rustMajor = [int]$Matches[1]
+            $rustMinor = [int]$Matches[2]
+            if (($rustMajor -gt 1) -or (($rustMajor -eq 1) -and ($rustMinor -ge 88))) {
+              $rustcTooOld = $false
+            }
+          }
+          if ($rustcTooOld) {
+            $rustupCmd = Get-Command rustup -ErrorAction SilentlyContinue
+            if (-not $rustupCmd) {
+              throw "rustc is older than 1.88 and rustup is not available to upgrade it. $rustcVersionText"
+            }
+            & rustup toolchain install stable
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & rustup default stable
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $rustcVersionText = & rustc --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host $rustcVersionText
+          }
 
           if (-not $env:VULKAN_SDK -or -not (Test-Path -LiteralPath $env:VULKAN_SDK)) {
             $fromMachine = [Environment]::GetEnvironmentVariable("VULKAN_SDK", "Machine")
