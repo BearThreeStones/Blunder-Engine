@@ -1,7 +1,8 @@
 # Merge CI — Agent environment Phase 3.
-# Linux configure + full tree build (docs/agents/cursor-cloud.md), then the
-# no-GPU ClassDB Test run allowlist. Not Completion evidence. Not clang-tidy.
-# Required GitHub check name: "Merge CI / Linux"
+# Windows configure (vs2026-debug) + the no-GPU ClassDB Test run allowlist.
+# Runs on the self-hosted runner CHINAMI-KJ1F27S (labels: self-hosted, Windows, X64).
+# Not Completion evidence. Not clang-tidy.
+# Required GitHub check name: "Merge CI / Windows"
 
 name: Merge CI
 
@@ -20,13 +21,18 @@ concurrency:
 
 env:
   MERGE_CI_CTEST_REGEX: "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
-  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CMAKE_BUILD_PARALLEL_LEVEL: "1"
 
 jobs:
-  linux:
-    name: Linux
-    runs-on: ubuntu-24.04
+  windows:
+    name: Windows
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 120
+    env:
+      # Slint and CMake trees exceed MAX_PATH unless git allows long paths.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.longpaths
+      GIT_CONFIG_VALUE_0: "true"
 
     steps:
       - name: Checkout
@@ -37,74 +43,75 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - name: Install build packages
+      - name: Configure, build, and run ClassDB tests
+        shell: powershell
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build \
-            g++ \
-            gcc \
-            pkg-config \
-            python3 \
-            clang \
-            libclang-dev \
-            libvulkan-dev \
-            mesa-vulkan-drivers \
-            libssl-dev \
-            libfontconfig1-dev \
-            libfreetype6-dev \
-            libx11-dev \
-            libxext-dev \
-            libxrandr-dev \
-            libxcursor-dev \
-            libxfixes-dev \
-            libxi-dev \
-            libxss-dev \
-            libxtst-dev \
-            libxkbcommon-dev \
-            libdrm-dev \
-            libgbm-dev \
-            libgl1-mesa-dev \
-            libegl1-mesa-dev \
-            libdbus-1-dev \
-            libudev-dev \
-            libinput-dev \
-            libseat-dev \
-            libasound2-dev \
-            libpulse-dev \
-            libibus-1.0-dev \
-            libusb-1.0-0-dev
+          $ErrorActionPreference = "Stop"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path -LiteralPath $vswhere)) {
+            throw "vswhere.exe not found. Install Visual Studio 2026 on this runner."
+          }
+          $install = & $vswhere -latest -version "[18.0,19.0)" -products * -property installationPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $install = @($install) | Where-Object { $_ } | Select-Object -First 1
+          if (-not $install) {
+            throw "Visual Studio 2026 (version 18, toolset v145) was not found. The vs2026-debug preset cannot configure."
+          }
+          $install = $install.Trim()
+          $bundled = Join-Path $install "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+          if (Test-Path -LiteralPath $bundled) {
+            $cmake = $bundled
+          } else {
+            $cmd = Get-Command cmake -ErrorAction SilentlyContinue
+            if (-not $cmd) {
+              throw "CMake 4.x was not found in Visual Studio 2026 or on PATH."
+            }
+            $cmake = $cmd.Source
+          }
+          $env:PATH = "$(Split-Path -Parent $cmake);$env:PATH"
 
-      - name: Cache CMake FetchContent
-        uses: actions/cache@v4
-        with:
-          path: |
-            .cmake_deps
-          key: merge-ci-linux-${{ hashFiles('CMakeLists_linux.cmake', 'cmake/**/*.cmake', 'engine/3rdparty/slint.cmake', '.gitmodules') }}
-          restore-keys: |
-            merge-ci-linux-
+          if (-not $env:VULKAN_SDK -or -not (Test-Path -LiteralPath $env:VULKAN_SDK)) {
+            $fromMachine = [Environment]::GetEnvironmentVariable("VULKAN_SDK", "Machine")
+            if ($fromMachine -and (Test-Path -LiteralPath $fromMachine)) {
+              $env:VULKAN_SDK = $fromMachine
+            }
+          }
+          if (-not $env:VULKAN_SDK -or -not (Test-Path -LiteralPath $env:VULKAN_SDK)) {
+            $sdkRoot = "C:\VulkanSDK"
+            if (Test-Path -LiteralPath $sdkRoot) {
+              $found = Get-ChildItem -LiteralPath $sdkRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+              if ($found) { $env:VULKAN_SDK = $found.FullName }
+            }
+          }
+          if ($env:VULKAN_SDK) {
+            Write-Host "VULKAN_SDK=$env:VULKAN_SDK"
+          } else {
+            Write-Host "VULKAN_SDK is not set. Configure will fail if this tree requires the Vulkan SDK."
+          }
 
-      - name: Configure (Linux)
-        run: |
-          set -euo pipefail
-          ln -sfn CMakeLists_linux.cmake CMakeLists.txt
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_CXX_COMPILER=g++ \
-            -DCMAKE_C_COMPILER=gcc \
-            -DSDL_WAYLAND=OFF \
-            -DCMAKE_CXX_FLAGS="-DEASTL_USER_DEFINED_ALLOCATOR"
+          & $cmake --preset vs2026-debug -DBLUNDER_CL_MP_COUNT=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test -- /m:1 /p:CL_MPCount=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build
-        run: |
-          # Runner disk fills if every test binary is linked. CI only runs these four.
-          cmake --build build --target classdb_test variant_test object_db_test ptrcall_lifecycle_test
+          $dllNames = @("slang.dll", "slint_cpp.dll")
+          $searchRoots = @(
+            (Join-Path $env:GITHUB_WORKSPACE ".cmake_deps"),
+            (Join-Path $env:GITHUB_WORKSPACE "build\vs2026-debug")
+          )
+          $binDirs = New-Object System.Collections.Generic.List[string]
+          foreach ($root in $searchRoots) {
+            if (-not (Test-Path -LiteralPath $root)) { continue }
+            foreach ($dllName in $dllNames) {
+              Get-ChildItem -LiteralPath $root -Filter $dllName -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+                if (-not $binDirs.Contains($_.DirectoryName)) { $binDirs.Add($_.DirectoryName) }
+              }
+            }
+          }
+          if ($binDirs.Count -gt 0) {
+            $env:PATH = (($binDirs -join ";") + ";" + $env:PATH)
+          }
 
-      - name: ClassDB Test runs
-        run: |
-          set -euo pipefail
-          slang_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" -name 'libslang.so' -printf '%h:' 2>/dev/null || true)"
-          slint_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
-          export LD_LIBRARY_PATH="${slang_lib_dirs}${slint_lib_dirs}${GITHUB_WORKSPACE}/.cmake_deps/slint-sdk-1.16.1/install/lib:${LD_LIBRARY_PATH:-}"
-          ctest --test-dir build --output-on-failure --no-tests=error \
-            -R "${MERGE_CI_CTEST_REGEX}"
+          ctest --test-dir build/vs2026-debug -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
