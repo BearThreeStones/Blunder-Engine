@@ -92,7 +92,14 @@ jobs:
           function Use-CargoBin([string]$bin) {
             $rustc = Join-Path $bin "rustc.exe"
             $cargo = Join-Path $bin "cargo.exe"
-            if ((Test-Path -LiteralPath $rustc) -and (Test-Path -LiteralPath $cargo)) {
+            try {
+              $rustcOk = Test-Path -LiteralPath $rustc -ErrorAction Stop
+              $cargoOk = Test-Path -LiteralPath $cargo -ErrorAction Stop
+            } catch {
+              Write-Host "Skipping $bin ($($_.Exception.Message))"
+              return $false
+            }
+            if ($rustcOk -and $cargoOk) {
               $env:PATH = "$bin;$env:PATH"
               Write-Host "Using Cargo at $bin"
               return $true
@@ -112,14 +119,6 @@ jobs:
           }
           if (-not $cargoReady -and $env:USERPROFILE) {
             $cargoReady = Use-CargoBin (Join-Path $env:USERPROFILE ".cargo\bin")
-          }
-          if (-not $cargoReady -and (Test-Path -LiteralPath "C:\Users")) {
-            foreach ($profileDir in (Get-ChildItem -LiteralPath "C:\Users" -Directory -ErrorAction SilentlyContinue)) {
-              if (Use-CargoBin (Join-Path $profileDir.FullName ".cargo\bin")) {
-                $cargoReady = $true
-                break
-              }
-            }
           }
           if (-not $cargoReady) {
             Write-Host "Installing Rust (rustup stable, minimal) for this runner account"
