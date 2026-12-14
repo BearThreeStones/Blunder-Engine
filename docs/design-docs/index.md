@@ -1,6 +1,6 @@
 # Design docs
 
-> Why and boundaries — not step-by-step how-to. For procedures, see [docs/agents/](../agents/).
+> Why and boundaries — not step-by-step how-to. For procedures, see [docs/agents/](../agents/). Every decision record is listed in [../adr/index.md](../adr/index.md).
 
 | Document | Purpose |
 |----------|---------|
