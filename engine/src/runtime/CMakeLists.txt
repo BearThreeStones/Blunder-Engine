@@ -50,6 +50,8 @@ add_library(engine_runtime STATIC
     "function/ui/layout/yoga_layout.cpp"
     "function/ui/layout/yoga_surfaces.h"
     "function/ui/layout/yoga_surfaces.cpp"
+    "function/ui/layout/player_shell_chrome.h"
+    "function/ui/layout/player_shell_chrome.cpp"
     "function/ui/layout/yoga_recipe.cpp"
     "function/ui/layout/editor_faces_bind.cpp"
     "function/ui/docking/dock_types.h"
@@ -356,6 +358,8 @@ add_library(engine_runtime STATIC
     "function/scene/scene_instance.cpp"
     "function/scene/scene_serializer.h"
     "function/scene/scene_serializer.cpp"
+    "function/scene/scene_document.h"
+    "function/scene/scene_document.cpp"
     "function/scene/scene_system.h"
     "function/scene/scene_system.cpp"
     "function/scene/mesh_renderer_component.h"
@@ -615,6 +619,7 @@ add_library(blunder_engine_c_static STATIC
     "core/reflection/engine_c_abi_debug_draw.cpp"
     "core/reflection/engine_c_abi_camera.cpp"
     "core/reflection/engine_c_abi_walk.cpp"
+    "core/reflection/engine_c_abi_shell.cpp"
 )
 target_include_directories(blunder_engine_c_static
     PUBLIC
@@ -640,6 +645,7 @@ add_library(blunder_engine_c SHARED
     "core/reflection/engine_c_abi_debug_draw.cpp"
     "core/reflection/engine_c_abi_camera.cpp"
     "core/reflection/engine_c_abi_walk.cpp"
+    "core/reflection/engine_c_abi_shell.cpp"
 )
 target_include_directories(blunder_engine_c
     PUBLIC

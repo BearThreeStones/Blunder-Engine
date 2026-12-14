@@ -273,10 +273,25 @@ int main() {
     const LeashForces yank = stepLeashForces(
         wrapped, Vec3(0.0f, 0.0f, 0.0f), Vec3(4.0f, 0.0f, 0.0f), Vec3(0.0f),
         1.0f / 60.0f, ropeMove());
-    const Vec2 back_to_pivot(-2.0f, 1.0f);
     expect_true(
-        "wrapped stop springs toward the pivot",
-        glm::dot(Vec2(yank.dog_delta.x, yank.dog_delta.y), back_to_pivot) > 0.05f);
+        "wrapped under the band does not reel the dog",
+        glm::length(Vec2(yank.dog_delta.x, yank.dog_delta.y)) < 0.02f);
+
+    LeashComponent stuck_kid{};
+    stuck_kid.max_length = 6.0f;
+    stuck_kid.path_length = 4.9f;
+    stuck_kid.points.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    stuck_kid.points.push_back(Vec3(0.0f, 0.0f, 0.0f));
+    stuck_kid.points.push_back(Vec3(4.9f, 0.0f, 0.0f));
+    LeashMove snow = ropeMove();
+    snow.kid_walk = 2.0f;
+    snow.pull_start = 4.95f;
+    snow.pull_cap = 1.5f;
+    const LeashForces snow_walk = stepLeashForces(
+        stuck_kid, Vec3(0.0f, 0.0f, 0.0f), Vec3(4.9f, 0.0f, 0.0f), Vec3(0.2f, 0.0f, 0.0f),
+        0.1f, snow);
+    expect_true("snow kid still walks when the first segment is tiny",
+                snow_walk.handler_delta.x > 0.15f);
   }
 
   {
@@ -826,6 +841,49 @@ int main() {
     setWalkDrive(follow_drive);
     const float turned = horizontal_step(turn, turn_dog, follow_dt);
     expect_true("30 Hz full turn is about 4.1", turned > 3.8f && turned < 4.5f);
+
+    const float fps25 = 1.0f / 25.0f;
+    SceneInstance apart;
+    scenes->setActiveInstance(&apart);
+    const EntityId apart_dog = apart.createEntity(
+        "Chocomel", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    apart.addGroup(apart_dog, "Chocomel");
+    apart.setCharacterController(apart_dog, body);
+    const EntityId apart_kid = apart.createEntity(
+        "PindaKid", Vec3(-2.6f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    apart.addGroup(apart_kid, "Pinda");
+    apart.setCharacterController(apart_kid, body);
+    const EntityId apart_rope = apart.createEntity(
+        "Leash", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LeashComponent apart_leash{};
+    apart_leash.max_length = 6.0f;
+    apart.setLeash(apart_rope, apart_leash);
+    follow_drive.stick_x = 1.0f;
+    follow_drive.stick_y = 0.0f;
+    follow_drive.dog_cap = 5.5f;
+    follow_drive.kid_walk = 3.0f;
+    follow_drive.pull_start = 4.4f;
+    follow_drive.pull_full = 5.5f;
+    follow_drive.kid_pull_cap = 5.5f;
+    follow_drive.pose = 0;
+    follow_drive.use_stick = 1;
+    setWalkDrive(follow_drive);
+    float apart_run = 0.0f;
+    int apart_n = 0;
+    for (int i = 0; i < 40; ++i) {
+      const float before = sample_x(apart, apart_dog);
+      tickChocomelWalk(apart, fps25, true);
+      tickLeashes(apart, fps25, true);
+      if (i >= 10 && i < 25) {
+        apart_run += sample_x(apart, apart_dog) - before;
+        ++apart_n;
+      }
+    }
+    expect_near("25 Hz full stick stays 5.5 while the leash is still slack",
+                apart_run, 5.5f * fps25 * static_cast<float>(apart_n), 0.35f);
+    const LeashComponent* apart_solved = apart.getLeash(apart_rope);
+    expect_true("25 Hz leash leaves the starting 2.6 m",
+                apart_solved != nullptr && apart_solved->path_length > 4.0f);
 
     gameplayInputState().reset();
     scenes->setActiveInstance(&scene);

@@ -12,6 +12,7 @@ internal static unsafe class Native
 {
     public const int Ok = 0;
     public const int Error = 1;
+    public const int AbiVersion = 19;
 
     static BlunderNativeAbi s_abi;
     static bool s_registered;
@@ -27,6 +28,14 @@ internal static unsafe class Native
         {
             throw new ArgumentException(
                 "BlunderNativeAbi is incomplete: every entry point must be non-null.",
+                nameof(abi));
+        }
+
+        int version = abi.engine_abi_version();
+        if (version < AbiVersion)
+        {
+            throw new ArgumentException(
+                "BlunderNativeAbi version " + version + " is older than " + AbiVersion + ".",
                 nameof(abi));
         }
 
@@ -200,7 +209,25 @@ internal static unsafe class Native
         abi.walk_submit != null &&
         abi.line3d_set != null &&
         abi.line3d_path_length != null &&
-        abi.camera_follow_set_framing != null;
+        abi.camera_follow_set_framing != null &&
+        abi.flow_set_hook != null &&
+        abi.shell_active != null &&
+        abi.shell_get_screen != null &&
+        abi.shell_set_screen != null &&
+        abi.shell_set_fade != null &&
+        abi.shell_set_body != null &&
+        abi.shell_set_hold != null &&
+        abi.shell_set_ending != null &&
+        abi.shell_set_subtitle != null &&
+        abi.shell_take_command != null &&
+        abi.shell_set_quit_label != null &&
+        abi.shell_prefs_line != null &&
+        abi.shell_quit != null &&
+        abi.shell_set_flag != null &&
+        abi.shell_query != null &&
+        abi.gameplay_input_get_mouse_delta != null &&
+        abi.play_set_paused != null &&
+        abi.audio_play != null;
 
     static void EnsureRegistered()
     {
@@ -426,6 +453,12 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.lifecycle_clear_hooks();
+    }
+
+    public static int blunder_gameplay_input_get_mouse_delta(float* outX, float* outY)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_get_mouse_delta(outX, outY);
     }
 
     public static int blunder_gameplay_input_get_move(float* outX, float* outY)
@@ -1965,6 +1998,163 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.camera_follow_set_framing(id, closeShare, farShare, zoomOut, maxLeash);
+    }
+
+    public static int blunder_flow_set_hook(delegate* unmanaged[Cdecl]<float, void> hook)
+    {
+        EnsureRegistered();
+        return s_abi.flow_set_hook(hook);
+    }
+
+    public static int blunder_shell_active(out int active)
+    {
+        EnsureRegistered();
+        active = 0;
+        int value = 0;
+        int rc = s_abi.shell_active(&value);
+        active = value;
+        return rc;
+    }
+
+    public static int blunder_shell_get_screen(out int screen)
+    {
+        EnsureRegistered();
+        screen = 0;
+        int value = 0;
+        int rc = s_abi.shell_get_screen(&value);
+        screen = value;
+        return rc;
+    }
+
+    public static int blunder_shell_set_screen(int screen)
+    {
+        EnsureRegistered();
+        return s_abi.shell_set_screen(screen);
+    }
+
+    public static int blunder_shell_set_fade(float alpha)
+    {
+        EnsureRegistered();
+        return s_abi.shell_set_fade(alpha);
+    }
+
+    public static int blunder_shell_set_body(string? text)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(text ?? "");
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_set_body(ptr);
+        }
+    }
+
+    public static int blunder_shell_set_hold(int hold)
+    {
+        EnsureRegistered();
+        return s_abi.shell_set_hold(hold);
+    }
+
+    public static int blunder_shell_set_ending(int active)
+    {
+        EnsureRegistered();
+        return s_abi.shell_set_ending(active);
+    }
+
+    public static int blunder_shell_set_subtitle(string? text, float seconds)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(text ?? "");
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_set_subtitle(ptr, seconds);
+        }
+    }
+
+    public static int blunder_shell_take_command(out int command)
+    {
+        EnsureRegistered();
+        command = 0;
+        int value = 0;
+        int rc = s_abi.shell_take_command(&value);
+        command = value;
+        return rc;
+    }
+
+    public static int blunder_shell_set_quit_label(string? text)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(text ?? "");
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_set_quit_label(ptr);
+        }
+    }
+
+    public static int blunder_shell_prefs_line(out string line)
+    {
+        EnsureRegistered();
+        line = "";
+        const int capacity = 512;
+        byte[] buffer = new byte[capacity];
+        fixed (byte* ptr = buffer)
+        {
+            int rc = s_abi.shell_prefs_line(ptr, capacity);
+            if (rc != Ok)
+            {
+                return rc;
+            }
+
+            int length = 0;
+            while (length < capacity - 1 && buffer[length] != 0)
+            {
+                ++length;
+            }
+
+            line = Encoding.UTF8.GetString(buffer, 0, length);
+            return rc;
+        }
+    }
+
+    public static int blunder_shell_quit()
+    {
+        EnsureRegistered();
+        return s_abi.shell_quit();
+    }
+
+    public static int blunder_shell_set_flag(int kind, int value)
+    {
+        EnsureRegistered();
+        return s_abi.shell_set_flag(kind, value);
+    }
+
+    public static int blunder_shell_query(int kind, out int number, out float scalar)
+    {
+        EnsureRegistered();
+        number = 0;
+        scalar = 0f;
+        int value = 0;
+        float age = 0f;
+        int rc = s_abi.shell_query(kind, &value, &age);
+        number = value;
+        scalar = age;
+        return rc;
+    }
+
+    public static int blunder_play_set_paused(int paused)
+    {
+        EnsureRegistered();
+        return s_abi.play_set_paused(paused);
+    }
+
+    public static int blunder_audio_play(
+        string key, int bus, float x, float y, float z, int spatial, int loop)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(key);
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.audio_play(ptr, bus, x, y, z, spatial, loop);
+        }
     }
 
     public static unsafe int blunder_line3d_set(

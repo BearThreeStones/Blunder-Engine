@@ -525,6 +525,14 @@ bool SceneInstance::instantiate(const Scene& scene) {
   return true;
 }
 
+void SceneInstance::setSceneDocument(eastl::shared_ptr<SceneDocument> document) {
+  m_scene_document = eastl::move(document);
+}
+
+const SceneDocument* SceneInstance::sceneDocument() const {
+  return m_scene_document.get();
+}
+
 void SceneInstance::clear() {
   // Destroy Objects bound for Behaviour slots so findByEntityId cannot return
   // stale process-global entries after re-instantiate (EntityId is local).
@@ -535,6 +543,7 @@ void SceneInstance::clear() {
   m_bound_object_ids_by_entity.clear();
   m_default_animation_clip_names.clear();
 
+  m_scene_document.reset();
   m_entities.clear();
   m_world_matrices.clear();
   m_name_to_id.clear();

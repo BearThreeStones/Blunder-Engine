@@ -332,6 +332,12 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.line3d_path_length != nullptr);
   expect_true((std::string(label) + ": camera_follow_set_framing").c_str(),
               abi.camera_follow_set_framing != nullptr);
+  expect_true((std::string(label) + ": flow_set_hook").c_str(),
+              abi.flow_set_hook != nullptr);
+  expect_true((std::string(label) + ": audio_play").c_str(),
+              abi.audio_play != nullptr);
+  expect_true((std::string(label) + ": play_set_paused").c_str(),
+              abi.play_set_paused != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {

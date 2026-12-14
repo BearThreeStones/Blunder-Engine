@@ -25,12 +25,17 @@ struct GameplayInputSnapshot {
   float move_x{0.f};
   float move_y{0.f};
   bool jump_pressed{false};
+  /// Relative mouse motion, already scaled by the shell sensitivity.
+  /// Not part of the keyboard stick.
+  float mouse_dx{0.f};
+  float mouse_dy{0.f};
 };
 
 class GameplayInputState {
  public:
   GameplayInputSnapshot sample(const GameplayInputKeys& keys);
   GameplayInputSnapshot current() const { return m_current; }
+  void setMouseDelta(float x, float y);
   void reset();
 
  private:

@@ -6,7 +6,7 @@
 
 namespace Blunder {
 
-/// Player-only Slint game shell. Editor Play does not host this, so fly stays.
+/// Player-only Slint game shell. Editor fly is a different host.
 enum class GameShellScreen {
   start,
   gameplay,
@@ -23,28 +23,82 @@ struct GameShellSettings {
   float ambience_volume{1.0f};
   float sfx_volume{1.0f};
   float ui_volume{1.0f};
+  /// Remembered. The shell does not change the picture for these.
+  int auto_save{1};
+  eastl::string shadow_quality{"DEFAULT"};
+  int dof{1};
+  int ss_aa{1};
+  int bass_cut{0};
+  float bass_freq{70.0f};
+  int audio_mono{0};
+  float mouse_sensitivity{1.0f};
 };
+
+enum class GameShellCommand : int {
+  None = 0,
+  NewGame = 1,
+  Continue = 2,
+  OpenSettings = 3,
+  Quit = 4,
+  Resume = 5,
+  SaveAndQuit = 6,
+  QuitToMenu = 7,
+  ApplySettings = 8,
+  CloseSettings = 9,
+  Credits = 10,
+  Escape = 11,
+};
+
+using GameFlowHook = void (*)(float delta_time);
 
 class GameShell final {
  public:
   static GameShell& instance();
 
   void reset();
-  /// Player host only. First show is the start overlay; gameplay is paused
-  /// unless RuntimeGlobalContext::skipGameShell() (editor Play / --play-ipc).
+  /// Player host only. Editor Play and a direct launch both hold the cover.
+  /// `--play-ipc` does not skip it.
   void onPlayerBoot();
   void tick(float delta_time, bool player_host, bool esc_pressed,
             float move_x, float move_y, float cursor_x, float cursor_y,
             uint32_t window_w, uint32_t window_h);
 
   GameShellScreen screen() const { return m_screen; }
-  bool startVisible() const { return m_screen == GameShellScreen::start; }
+  bool startVisible() const {
+    return m_screen == GameShellScreen::start && !m_cover;
+  }
   bool pauseVisible() const { return m_screen == GameShellScreen::pause; }
   bool settingsVisible() const { return m_screen == GameShellScreen::settings; }
+  /// Logos, credits, and an explicit hold freeze the simulation. The editor
+  /// fly camera is a different host and is never locked from here.
   bool gameplayPaused() const {
-    return m_screen != GameShellScreen::gameplay;
+    return m_screen != GameShellScreen::gameplay || m_hold;
   }
   bool continueEnabled() const { return m_continue_enabled; }
+  /// Game C# sets this. A hooked shell does not replace it from the save file.
+  void setContinueEnabled(bool enabled) { m_continue_enabled = enabled; }
+  bool canSave() const { return m_can_save; }
+  void setCanSave(bool can_save) { m_can_save = can_save; }
+  int bubble() const { return m_bubble; }
+  void setBubble(int bubble) { m_bubble = bubble; }
+  bool wordmarkVisible() const { return m_wordmark_visible && !m_cover; }
+  bool wordmarkRising() const { return m_wordmark_rising && wordmarkVisible(); }
+  float wordmarkRise() const { return m_wordmark_rise; }
+  void setWordmark(bool visible, bool rising);
+  void setWordmarkVisible(bool visible) { m_wordmark_visible = visible; }
+  void setWordmarkRising(bool rising);
+  bool walked() const { return m_walked; }
+  void setWalked(bool walked) { m_walked = walked; }
+  bool coverVisible() const { return m_cover; }
+  float coverAge() const { return m_cover_age; }
+  bool returnFocusSettings() const { return m_focus_settings; }
+  void setReturnFocusSettings(bool enabled) { m_focus_settings = enabled; }
+  bool supportNoted() const { return m_support_noted; }
+  const eastl::string& supportUrl() const { return m_support_url; }
+  void noteSupport();
+  /// No flow hook: the pause button still writes the save.
+  void pauseQuitAction();
+  void resetSettingsPage(int tab);
   const GameShellSettings& settings() const { return m_settings; }
   GameShellSettings& settings() { return m_settings; }
 
@@ -62,6 +116,7 @@ class GameShell final {
   void continueGame();
   void openSettings();
   void closeSettings();
+  void commitSettings();
   void applySettings();
   void resume();
   void saveGame();
@@ -70,6 +125,7 @@ class GameShell final {
   void quitGame();
   void showSubtitle(const char* text, float duration_s);
   void triggerEnding();
+  void clearEnding();
   bool endingActive() const { return m_ending; }
   float endingBlend() const { return m_ending_blend; }
   void advanceEnding(float delta_time);
@@ -81,6 +137,23 @@ class GameShell final {
   static bool saveExists();
   /// Tests only. Empty restores `%LOCALAPPDATA%/Blunder/DogWalk`.
   static void setSaveDirectoryOverride(const char* path);
+
+  void setFlowHook(GameFlowHook hook) { m_flow_hook = hook; }
+  bool flowOwned() const { return m_flow_hook != nullptr; }
+  void noteCommand(GameShellCommand command) {
+    m_command = static_cast<int>(command);
+  }
+  int takeCommand();
+  void setScreen(GameShellScreen screen) { m_screen = screen; }
+  void setHold(bool hold) { m_hold = hold; }
+  bool hold() const { return m_hold; }
+  void setFade(float alpha);
+  float fade() const { return m_fade; }
+  void setBody(const char* text);
+  const eastl::string& body() const { return m_body; }
+  bool bodyVisible() const { return !m_body.empty(); }
+  void setQuitLabel(const char* text);
+  const eastl::string& quitLabel() const { return m_quit_label; }
 
  private:
   void loadSettingsFile();
@@ -101,6 +174,23 @@ class GameShell final {
   int m_cursor_frame{0};
   bool m_ending{false};
   float m_ending_blend{0.0f};
+  bool m_hold{false};
+  float m_fade{0.0f};
+  eastl::string m_body;
+  eastl::string m_quit_label{"Quit"};
+  int m_command{0};
+  GameFlowHook m_flow_hook{nullptr};
+  bool m_can_save{false};
+  int m_bubble{0};
+  bool m_wordmark_visible{false};
+  bool m_wordmark_rising{false};
+  float m_wordmark_rise{0.0f};
+  bool m_walked{false};
+  bool m_cover{true};
+  float m_cover_age{0.0f};
+  bool m_focus_settings{false};
+  bool m_support_noted{false};
+  eastl::string m_support_url;
 };
 
 }  // namespace Blunder
