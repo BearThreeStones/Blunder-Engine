@@ -607,6 +607,7 @@ add_library(blunder_engine_c_static STATIC
     "core/reflection/engine_c_abi_debug_draw.cpp"
     "core/reflection/engine_c_abi_camera.cpp"
     "core/reflection/engine_c_abi_walk.cpp"
+    "core/reflection/engine_c_abi_audio.cpp"
 )
 target_include_directories(blunder_engine_c_static
     PUBLIC
@@ -632,6 +633,7 @@ add_library(blunder_engine_c SHARED
     "core/reflection/engine_c_abi_debug_draw.cpp"
     "core/reflection/engine_c_abi_camera.cpp"
     "core/reflection/engine_c_abi_walk.cpp"
+    "core/reflection/engine_c_abi_audio.cpp"
 )
 target_include_directories(blunder_engine_c
     PUBLIC

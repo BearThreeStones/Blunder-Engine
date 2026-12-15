@@ -10,6 +10,7 @@ void tickDogWalkAudio(SceneInstance* scene, float delta_time, bool paused,
 void resetDogWalkAudio();
 int dogWalkPlacedSourceCount();
 int dogWalkMusicLayerCount();
+int dogWalkMusicZoneCount();
 int dogWalkActiveMusicZone();
 int dogWalkFootstepPlayingCount();
 

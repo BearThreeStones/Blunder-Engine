@@ -35,6 +35,8 @@ public static class WalkMotion
     public const float KidPullGround = 4f;
     public const float KidPullSnow = 1.5f;
     public const float KidPullIce = 10f;
+    /// Godot Layer 5. Solid cover on other layers must not hide terrain areas.
+    public const uint TerrainAreaMask = 16u;
 
     static Vec2 s_plan;
     static Vec2 s_heading = new(1f, 0f);
@@ -203,14 +205,26 @@ public static class WalkMotion
     public static WalkTerrain Probe(Vec3 position)
     {
         Vec3 origin = new(position.X, position.Y, position.Z + 3f);
-        if (!Physics.Raycast(origin, new Vec3(0f, 0f, -1f), 5f, 0xFFFFFFFFu, true, out PhysicsHit hit) ||
+        Vec3 down = new(0f, 0f, -1f);
+        if (Physics.Raycast(origin, down, 5f, TerrainAreaMask, true, out PhysicsHit layered) &&
+            layered.IsArea)
+        {
+            return TerrainFromGroups(layered.Groups);
+        }
+
+        if (!Physics.Raycast(origin, down, 5f, 0xFFFFFFFFu, true, out PhysicsHit hit) ||
             !hit.IsArea)
         {
             return WalkTerrain.None;
         }
 
+        return TerrainFromGroups(hit.Groups);
+    }
+
+    static WalkTerrain TerrainFromGroups(string[] groups)
+    {
         bool snow = false;
-        foreach (string group in hit.Groups)
+        foreach (string group in groups)
         {
             if (group == "TerrainIce")
             {
@@ -324,18 +338,30 @@ public static class WalkMotion
         bool Present(ObjectHandle host)
         {
             AnimationTree tree = host.EnsureAnimationTree();
-            if (!tree.Travel(state) && tree.CurrentState.Length == 0)
+            string current = tree.CurrentState;
+            bool locomotion = current.Length == 0 || current == "Idle" || current == "Moving" ||
+                current == "Pulling" || current == "Pushing Pinda" || current == "Locomotion";
+            if (speed < moveGate && !locomotion)
+            {
+                // Digging, Sleeping, and the other authored states stay while stopped.
+                host.EnsureAnimationPlayer().TimeScale = walkScale;
+                tree.SetBlendSpaceScalar("movement_speed", gait);
+                return true;
+            }
+
+            bool traveled = current == state || tree.Travel(state);
+            if (!traveled && (state == "Pulling" || state == "Pushing Pinda"))
+            {
+                traveled = tree.Travel("Moving");
+            }
+
+            if (!traveled && current.Length == 0)
             {
                 return false;
             }
 
             host.EnsureAnimationPlayer().TimeScale = walkScale;
             tree.SetBlendSpaceScalar("movement_speed", gait);
-            if (tree.CurrentState != state)
-            {
-                tree.Travel(state);
-            }
-
             return true;
         }
 

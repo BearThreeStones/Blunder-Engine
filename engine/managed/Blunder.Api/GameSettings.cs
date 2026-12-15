@@ -1,6 +1,12 @@
+using System.Globalization;
+using System.Text;
+
 namespace Blunder;
 
-/// <summary>Godot Settings autoload: apply/store values. Audio apply waits on the kernel.</summary>
+/// <summary>
+/// Godot Settings autoload: apply, persist (<c>settings.cfg</c>), and push
+/// volume fields to native <see cref="Audio"/> buses. English strings only.
+/// </summary>
 public static class GameSettings
 {
     public const string Windowed = "WINDOWED";
@@ -9,6 +15,18 @@ public static class GameSettings
     public const string ShadowLow = "LOW";
     public const string ShadowDefault = "DEFAULT";
 
+    static float s_masterVolume = 1f;
+    static float s_musicVolume = 1f;
+    static float s_ambienceVolume = 1f;
+    static float s_sfxVolume = 1f;
+    static float s_uiVolume = 1f;
+
+    /// <summary>Optional directory override; defaults to <see cref="Persist.SaveDirectory"/>.</summary>
+    public static string? SettingsDirectory { get; set; }
+
+    public static string SettingsPath =>
+        Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "settings.cfg");
+
     public static bool AutoSave { get; set; } = true;
     public static string WindowMode { get; set; } = Borderless;
     public static int ResolutionX { get; set; } = 1920;
@@ -16,21 +34,71 @@ public static class GameSettings
     public static string ShadowQuality { get; set; } = ShadowDefault;
     public static bool Dof { get; set; } = true;
     public static bool SsAa { get; set; } = true;
-    public static float MasterVolume { get; set; } = 1f;
-    public static float MusicVolume { get; set; } = 1f;
-    public static float AmbienceVolume { get; set; } = 1f;
-    public static float SfxVolume { get; set; } = 1f;
-    public static float UiVolume { get; set; } = 1f;
+
+    public static float MasterVolume
+    {
+        get => s_masterVolume;
+        set
+        {
+            s_masterVolume = Math.Clamp(value, 0f, 1f);
+            PushAudioVolumes();
+        }
+    }
+
+    public static float MusicVolume
+    {
+        get => s_musicVolume;
+        set
+        {
+            s_musicVolume = Math.Clamp(value, 0f, 1f);
+            PushAudioVolumes();
+        }
+    }
+
+    public static float AmbienceVolume
+    {
+        get => s_ambienceVolume;
+        set
+        {
+            s_ambienceVolume = Math.Clamp(value, 0f, 1f);
+            PushAudioVolumes();
+        }
+    }
+
+    public static float SfxVolume
+    {
+        get => s_sfxVolume;
+        set
+        {
+            s_sfxVolume = Math.Clamp(value, 0f, 1f);
+            PushAudioVolumes();
+        }
+    }
+
+    public static float UiVolume
+    {
+        get => s_uiVolume;
+        set
+        {
+            s_uiVolume = Math.Clamp(value, 0f, 1f);
+            PushAudioVolumes();
+        }
+    }
+
     public static bool BassCut { get; set; }
     public static float BassFreq { get; set; } = 70f;
     public static bool AudioMono { get; set; }
+
     public static float MouseSensitivity
     {
         get => InputController.MouseSensitivity;
         set => InputController.MouseSensitivity = value;
     }
 
-    public static void Apply(string setting, object value)
+    public static void Apply(string setting, object value) =>
+        Apply(setting, value, store: false);
+
+    public static void Apply(string setting, object value, bool store)
     {
         switch (setting)
         {
@@ -85,7 +153,162 @@ public static class GameSettings
                 MouseSensitivity = AsFloat(value, 1f);
                 break;
         }
+
+        if (store)
+        {
+            Save();
+        }
     }
+
+    public static void Store(string setting, object value) =>
+        Apply(setting, value, store: true);
+
+    public static void Save()
+    {
+        string path = SettingsPath;
+        string? dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        StringBuilder sb = new();
+        sb.AppendLine("auto_save=" + (AutoSave ? "1" : "0"));
+        sb.AppendLine("window_mode=" + WindowMode);
+        sb.AppendLine("resolution_x=" + ResolutionX.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("resolution_y=" + ResolutionY.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("shadow_quality=" + ShadowQuality);
+        sb.AppendLine("dof=" + (Dof ? "1" : "0"));
+        sb.AppendLine("ss_aa=" + (SsAa ? "1" : "0"));
+        sb.AppendLine("master_volume=" + s_masterVolume.ToString("0.####", CultureInfo.InvariantCulture));
+        sb.AppendLine("music_volume=" + s_musicVolume.ToString("0.####", CultureInfo.InvariantCulture));
+        sb.AppendLine("ambience_volume=" + s_ambienceVolume.ToString("0.####", CultureInfo.InvariantCulture));
+        sb.AppendLine("sfx_volume=" + s_sfxVolume.ToString("0.####", CultureInfo.InvariantCulture));
+        sb.AppendLine("ui_volume=" + s_uiVolume.ToString("0.####", CultureInfo.InvariantCulture));
+        sb.AppendLine("bass_cut=" + (BassCut ? "1" : "0"));
+        sb.AppendLine("bass_freq=" + BassFreq.ToString("0.####", CultureInfo.InvariantCulture));
+        sb.AppendLine("audio_mono=" + (AudioMono ? "1" : "0"));
+        sb.AppendLine("mouse_sensitivity=" + MouseSensitivity.ToString("0.####", CultureInfo.InvariantCulture));
+        File.WriteAllText(path, sb.ToString());
+    }
+
+    public static bool Load()
+    {
+        string path = SettingsPath;
+        if (!File.Exists(path))
+        {
+            PushAudioVolumes();
+            return false;
+        }
+
+        string[] lines = File.ReadAllLines(path);
+        for (int i = 0; i < lines.Length; ++i)
+        {
+            string line = lines[i].Trim();
+            int eq = line.IndexOf('=');
+            if (eq <= 0 || eq >= line.Length - 1)
+            {
+                continue;
+            }
+
+            string key = line[..eq].Trim();
+            string raw = line[(eq + 1)..].Trim();
+            switch (key)
+            {
+                case "auto_save":
+                    AutoSave = ParseBool(raw, true);
+                    break;
+                case "window_mode":
+                    WindowMode = raw;
+                    break;
+                case "resolution_x":
+                    if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rx) && rx > 0)
+                    {
+                        ResolutionX = rx;
+                    }
+
+                    break;
+                case "resolution_y":
+                    if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ry) && ry > 0)
+                    {
+                        ResolutionY = ry;
+                    }
+
+                    break;
+                case "shadow_quality":
+                    ShadowQuality = raw;
+                    break;
+                case "dof":
+                    Dof = ParseBool(raw, true);
+                    break;
+                case "ss_aa":
+                    SsAa = ParseBool(raw, true);
+                    break;
+                case "master_volume":
+                    if (TryParseFloat(raw, out float mv))
+                    {
+                        s_masterVolume = Math.Clamp(mv, 0f, 1f);
+                    }
+
+                    break;
+                case "music_volume":
+                    if (TryParseFloat(raw, out float muv))
+                    {
+                        s_musicVolume = Math.Clamp(muv, 0f, 1f);
+                    }
+
+                    break;
+                case "ambience_volume":
+                    if (TryParseFloat(raw, out float av))
+                    {
+                        s_ambienceVolume = Math.Clamp(av, 0f, 1f);
+                    }
+
+                    break;
+                case "sfx_volume":
+                    if (TryParseFloat(raw, out float sv))
+                    {
+                        s_sfxVolume = Math.Clamp(sv, 0f, 1f);
+                    }
+
+                    break;
+                case "ui_volume":
+                    if (TryParseFloat(raw, out float uv))
+                    {
+                        s_uiVolume = Math.Clamp(uv, 0f, 1f);
+                    }
+
+                    break;
+                case "bass_cut":
+                    BassCut = ParseBool(raw, false);
+                    break;
+                case "bass_freq":
+                    if (TryParseFloat(raw, out float bf))
+                    {
+                        BassFreq = bf;
+                    }
+
+                    break;
+                case "audio_mono":
+                    AudioMono = ParseBool(raw, false);
+                    break;
+                case "mouse_sensitivity":
+                    if (TryParseFloat(raw, out float ms))
+                    {
+                        MouseSensitivity = ms;
+                    }
+
+                    break;
+            }
+        }
+
+        PushAudioVolumes();
+        return true;
+    }
+
+    public static void PushAudioVolumes() =>
+        Audio.SetBusVolumes(
+            s_masterVolume, s_musicVolume, s_ambienceVolume, s_sfxVolume, s_uiVolume);
 
     public static void Reset()
     {
@@ -96,19 +319,38 @@ public static class GameSettings
         ShadowQuality = ShadowDefault;
         Dof = true;
         SsAa = true;
-        MasterVolume = 1f;
-        MusicVolume = 1f;
-        AmbienceVolume = 1f;
-        SfxVolume = 1f;
-        UiVolume = 1f;
+        s_masterVolume = 1f;
+        s_musicVolume = 1f;
+        s_ambienceVolume = 1f;
+        s_sfxVolume = 1f;
+        s_uiVolume = 1f;
         BassCut = false;
         BassFreq = 70f;
         AudioMono = false;
         MouseSensitivity = 1f;
+        PushAudioVolumes();
     }
 
     static bool AsBool(object value, bool fallback) =>
         value is bool b ? b : fallback;
+
+    static bool ParseBool(string raw, bool fallback)
+    {
+        if (raw == "1" || raw.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (raw == "0" || raw.Equals("false", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return fallback;
+    }
+
+    static bool TryParseFloat(string raw, out float value) =>
+        float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
     static float AsFloat(object value, float fallback) =>
         value switch

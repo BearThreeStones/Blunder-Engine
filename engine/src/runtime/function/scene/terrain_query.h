@@ -21,6 +21,8 @@ enum class TerrainKind : uint8_t {
 
 inline constexpr float kTerrainRayLift = 3.0f;
 inline constexpr float kTerrainRayLength = 5.0f;
+/// Godot Layer 5. Solid cover on other layers must not hide terrain areas.
+inline constexpr uint32_t kTerrainAreaLayerMask = 16u;
 inline constexpr const char* kTerrainIceGroup = "TerrainIce";
 inline constexpr const char* kTerrainSnowGroup = "TerrainSnow";
 
@@ -50,7 +52,7 @@ inline TerrainKind terrainKindFromGroups(const eastl::vector<eastl::string>& gro
   return snow ? TerrainKind::Snow : TerrainKind::None;
 }
 
-/// Downward area ray. Ice wins over snow. None when the ray misses an area.
+/// Downward area ray. Layer 5 first, then any area. Ice wins over snow.
 TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position);
 
 }  // namespace Blunder

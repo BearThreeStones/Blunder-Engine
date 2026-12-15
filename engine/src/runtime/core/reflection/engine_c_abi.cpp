@@ -1996,6 +1996,10 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->skeleton_modifier_add = &blunder_skeleton_modifier_add;
   out->walk_submit = &blunder_walk_submit;
   out->line3d_path_length = &blunder_line3d_path_length;
+  out->audio_set_bus_volumes = &blunder_audio_set_bus_volumes;
+  out->audio_get_bus_volumes = &blunder_audio_get_bus_volumes;
+  out->audio_get_dogwalk_stats = &blunder_audio_get_dogwalk_stats;
+  out->particles_get_stats = &blunder_particles_get_stats;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2286,6 +2290,11 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_add, "blunder_skeleton_modifier_add");
   BLUNDER_NATIVE_ABI_LOAD(walk_submit, "blunder_walk_submit");
   BLUNDER_NATIVE_ABI_LOAD(line3d_path_length, "blunder_line3d_path_length");
+  BLUNDER_NATIVE_ABI_LOAD(audio_set_bus_volumes, "blunder_audio_set_bus_volumes");
+  BLUNDER_NATIVE_ABI_LOAD(audio_get_bus_volumes, "blunder_audio_get_bus_volumes");
+  BLUNDER_NATIVE_ABI_LOAD(audio_get_dogwalk_stats,
+                          "blunder_audio_get_dogwalk_stats");
+  BLUNDER_NATIVE_ABI_LOAD(particles_get_stats, "blunder_particles_get_stats");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

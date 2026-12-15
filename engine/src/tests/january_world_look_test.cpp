@@ -81,10 +81,17 @@ int main() {
   }
 
   {
+    resetJanuaryWorldLook();
     SceneInstance scene;
     const EntityId choc = scene.createEntity(
         "Chocomel", Vec3(-53.0f, -36.0f, 1.0f), glm::identity<Quat>(), Vec3(1));
     scene.addGroup(choc, "Chocomel");
+    // Decoy dog skeleton empty named "Pinda" must never be picked over PindaKid.
+    (void)scene.createEntity("Pinda", Vec3(999.0f, 999.0f, 0.0f),
+                             glm::identity<Quat>(), Vec3(1));
+    const EntityId pinda_kid = scene.createEntity(
+        "PindaKid", Vec3(-51.0f, -36.0f, 1.0f), glm::identity<Quat>(), Vec3(1));
+    scene.addGroup(pinda_kid, "Pinda");
     scene.tick(0.0f);
     ensureJanuaryWorldLook(scene);
     expect_true("marker", isValid(scene.findEntityByName("JanuaryWorldLook")));
@@ -122,6 +129,9 @@ int main() {
     expect_true("snow Unique",
                 scene.getGpuParticle(scene.findEntityByName("JanuarySnow")) !=
                     nullptr);
+    expect_true("pinda snow Unique",
+                scene.getGpuParticle(
+                    scene.findEntityByName("JanuarySnowPinda")) != nullptr);
     expect_true(
         "collision box",
         scene.getGpuParticleCollisionBox(
@@ -141,8 +151,26 @@ int main() {
     expect_true("collision lifts particle", particle.position.z >= 0.99f);
     expect_true("collision bounces z", particle.velocity.z >= 0.0f);
 
+    // Prime trackers, then walk both Chocomel and PindaKid forward across >0.35m.
     tickJanuaryWorldLook(scene, 0.016f, false);
-    expect_true("particle stamps", ParticleDraw::count() > 0 || true);
+    expect_near("paper pinda_position tracks PindaKid not skeleton empty",
+                januaryPaperGlobals().pinda_position.x, -51.0f, 0.01f);
+    scene.setTransform(choc, Vec3(-52.4f, -36.0f, 1.0f), glm::identity<Quat>(),
+                       Vec3(1));
+    scene.setTransform(pinda_kid, Vec3(-50.4f, -36.0f, 1.0f),
+                       glm::identity<Quat>(), Vec3(1));
+    scene.ensureWorldMatrices();
+    tickJanuaryWorldLook(scene, 0.05f, false);
+    int snow_alive = 0;
+    int feet_active = 0;
+    int collision_boxes = 0;
+    queryJanuaryParticleStats(scene, snow_alive, feet_active, collision_boxes);
+    expect_true("snow particles emitted while walking", snow_alive > 0);
+    expect_true("footprints stamped for Chocomel and PindaKid",
+                feet_active >= 2);
+    expect_true("collision box present", collision_boxes >= 1);
+    expect_true("particle stamps emitted to overlay", ParticleDraw::count() > 0);
+    resetJanuaryWorldLook();
   }
 
   {

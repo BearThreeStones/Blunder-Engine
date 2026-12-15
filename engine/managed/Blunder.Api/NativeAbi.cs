@@ -231,6 +231,14 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
     public delegate* unmanaged[Cdecl]<WalkDriveValues*, int> walk_submit;
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
+    public delegate* unmanaged[Cdecl]<float, float, float, float, float, int>
+        audio_set_bus_volumes;
+    public delegate* unmanaged[Cdecl]<float*, float*, float*, float*, float*, int>
+        audio_get_bus_volumes;
+    public delegate* unmanaged[Cdecl]<int*, int*, int*, int*, int*, int>
+        audio_get_dogwalk_stats;
+    public delegate* unmanaged[Cdecl]<int*, int*, int*, int>
+        particles_get_stats;
 }
 
 /// <summary>

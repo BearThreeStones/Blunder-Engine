@@ -536,6 +536,49 @@ void test_logo_and_cloudrig_chains() {
   ClassDB::shutdown();
 }
 
+void test_cloudrig_ear_chain_and_logo_params() {
+  using namespace Blunder;
+  Skeleton skel;
+  const int head = skel.addBone("BARK-head", -1);
+  const int p_ear = skel.addBone("P-ear-1-L", head);
+  const int ear1 = skel.addBone("ear-1-L", p_ear);
+  const int ear2 = skel.addBone("ear-2-L", ear1);
+  const int ear3 = skel.addBone("ear-3-L", ear2);
+  BoneTransform t_p;
+  t_p.translation = Vec3(0.187f, 0.32f, 0.07f);
+  skel.setBoneRestLocal(static_cast<size_t>(p_ear), t_p);
+  BoneTransform t_e2;
+  t_e2.translation = Vec3(0.0f, 0.195f, 0.0f);
+  skel.setBoneRestLocal(static_cast<size_t>(ear2), t_e2);
+  BoneTransform t_e3;
+  t_e3.translation = Vec3(0.0f, 0.162f, 0.0f);
+  skel.setBoneRestLocal(static_cast<size_t>(ear3), t_e3);
+  skel.resetPoseToRest();
+
+  const Vec3 rest_tip =
+      Vec3(skel.getBoneGlobalPoseMatrix(static_cast<size_t>(ear3))[3]);
+
+  SkeletonSpringBoneModifier ear_spring;
+  ear_spring.setRootBoneName("P-ear-1-L");
+  ear_spring.setEndBoneName("ear-3-L");
+  ear_spring.setStiffness(0.35f);
+  ear_spring.setDrag(0.3f);
+  ear_spring.setGravity(Vec3(0.0f, 0.0f, -2.5f));
+  ear_spring.setDeltaTime(1.0f / 60.0f);
+  ear_spring.setHostWorldMatrix(host_matrix(Vec3(0.0f), 1.0f));
+  ear_spring.apply(skel);
+  for (int i = 1; i <= 15; ++i) {
+    ear_spring.setHostWorldMatrix(
+        host_matrix(Vec3(0.0f, static_cast<float>(i) * 0.08f, 0.0f), 1.0f));
+    ear_spring.apply(skel);
+  }
+  const Vec3 swayed_tip =
+      Vec3(skel.getBoneGlobalPoseMatrix(static_cast<size_t>(ear3))[3]);
+  const float delta = glm::length(swayed_tip - rest_tip);
+  expect_true("CloudRig ear chain sways lightly when moving",
+              delta > 1.0e-3f && delta < 0.35f);
+}
+
 void test_play_frame_integrates() {
   using namespace Blunder;
   ObjectDB::clear();
@@ -591,6 +634,7 @@ int main() {
   test_scene_round_trip();
   test_c_abi();
   test_logo_and_cloudrig_chains();
+  test_cloudrig_ear_chain_and_logo_params();
   test_play_frame_integrates();
 
   if (g_failures != 0) {

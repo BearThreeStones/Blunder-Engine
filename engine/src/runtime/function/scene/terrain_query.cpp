@@ -13,8 +13,14 @@ TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position) {
   }
   PhysicsSceneHit hit{};
   const Vec3 origin = position + Vec3(0.0f, 0.0f, kTerrainRayLift);
-  if (!physics->raycast(scene, origin, Vec3(0.0f, 0.0f, -1.0f), kTerrainRayLength,
-                        0xFFFFFFFFu, true, hit) ||
+  const Vec3 down(0.0f, 0.0f, -1.0f);
+  // Prefer Godot Layer 5 (mask 16) so solid geometry never occludes terrain areas.
+  if (physics->raycast(scene, origin, down, kTerrainRayLength, kTerrainAreaLayerMask,
+                       true, hit) &&
+      hit.hit && hit.is_area) {
+    return terrainKindFromGroups(hit.groups);
+  }
+  if (!physics->raycast(scene, origin, down, kTerrainRayLength, 0xFFFFFFFFu, true, hit) ||
       !hit.hit || !hit.is_area) {
     return TerrainKind::None;
   }
