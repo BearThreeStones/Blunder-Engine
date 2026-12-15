@@ -257,11 +257,13 @@ Sponza demo (Test project): set `BLUNDER_STARTUP_SCENE=assets/Scenes/sponza.scen
 
 ## Notes / known limitations
 
-- Slint is source-built from the **fork** submodule (`blunder/v1.16.1` on
-  `BearThreeStones/slint`, based on upstream `v1.16.1`). See
+- Slint is source-built from the **fork** submodule (`blunder/v1.19.1` on
+  `BearThreeStones/slint`, based on upstream `v1.19.1`). See
   `engine/3rdparty/slint/BLUNDER_PATCHES.md`. The C++ custom platform now defaults
   to **Vulkan** window composition on Windows (`SkiaRenderer::default_vulkan`),
-  sharing the engine's headless Vulkan device when possible. Set
+  sharing the engine's headless Vulkan device when possible. The self-owned
+  Windows path uses wgpu Vulkan (age 0, full redraw); real partial compositing
+  only runs on the shared Vulkan surface. Set
   `BLUNDER_SLINT_RENDERER=d3d12` to fall back to the D3D12 backend.
 - Rebuild target `slint_cpp` whenever the Slint submodule commit changes.
 - **Zero-copy 3D viewport (shared Vulkan device):** when the Slint Skia renderer
