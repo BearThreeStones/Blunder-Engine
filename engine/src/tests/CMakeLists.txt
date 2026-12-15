@@ -4260,6 +4260,32 @@ endif()
 add_test(NAME slint_binding_gen_test
          COMMAND slint_binding_gen_test)
 
+# Compiles slint_readonly_preview.cpp directly: engine_runtime already defines
+# slintSourceExportsWindow via slint_preview.cpp, so do not link engine_runtime.
+add_executable(slint_readonly_preview_test
+    "slint_readonly_preview_test.cpp"
+    "../runtime/function/slint/slint_readonly_preview.cpp"
+)
+
+target_link_libraries(slint_readonly_preview_test
+    PRIVATE Slint::Slint
+)
+
+target_include_directories(slint_readonly_preview_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_readonly_preview_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
+if(MSVC)
+    target_compile_options(slint_readonly_preview_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME slint_readonly_preview_test
+         COMMAND slint_readonly_preview_test)
+
 # GNU ld is left-to-right on static archives and includes whole TUs.
 # global_context.cpp calls blunder_native_abi_fill_from_process, so the
 # C-ABI archive must appear *after* engine_runtime on the link line.
