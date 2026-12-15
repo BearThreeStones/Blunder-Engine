@@ -196,7 +196,9 @@ internal static unsafe class Native
         abi.animation_tree_set_state_blend_space_2d != null &&
         abi.animation_tree_set_state_blend2 != null &&
         abi.animation_tree_get_current_state != null &&
-        abi.skeleton_modifier_add != null;
+        abi.skeleton_modifier_add != null &&
+        abi.walk_submit != null &&
+        abi.line3d_path_length != null;
 
     static void EnsureRegistered()
     {
@@ -1463,14 +1465,6 @@ internal static unsafe class Native
             id, fovDegrees, nearClip, farClip, dofEnabled, dofNear, dofTransition, dofAmount);
     }
 
-    public static int blunder_line3d_set(
-        ulong id, int visible, float width, float r, float g, float b, float a,
-        int pointCount, float* xyz)
-    {
-        EnsureRegistered();
-        return s_abi.line3d_set(id, visible, width, r, g, b, a, pointCount, xyz);
-    }
-
     public static int blunder_scene_create_object(
         string name, float x, float y, float z, float qx, float qy, float qz, float qw,
         float sx, float sy, float sz, out ulong id)
@@ -1970,6 +1964,31 @@ internal static unsafe class Native
             index = value;
             return rc;
         }
+    }
+
+    public static int blunder_walk_submit(in WalkDriveValues values)
+    {
+        EnsureRegistered();
+        WalkDriveValues copy = values;
+        return s_abi.walk_submit(&copy);
+    }
+
+    public static unsafe int blunder_line3d_set(
+        ulong id, int slot, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
+    {
+        EnsureRegistered();
+        return s_abi.line3d_set(
+            id, slot, visible, width, r, g, b, a, pointCount, xyz);
+    }
+
+    public static int blunder_line3d_path_length(ulong id, int slot, out float length)
+    {
+        EnsureRegistered();
+        float value = 0f;
+        int rc = s_abi.line3d_path_length(id, slot, &value);
+        length = value;
+        return rc;
     }
 
     static byte[] ToUtf8(string value)

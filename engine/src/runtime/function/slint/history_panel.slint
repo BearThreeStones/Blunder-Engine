@@ -1,3 +1,5 @@
+import { YogaPlace } from "yoga_place.slint";
+import { EditorFaces } from "yoga_faces.slint";
 import { EditorTheme, EditorToggle, EditorTab } from "editor_controls.slint";
 import {
     ContentBrowser,
@@ -16,6 +18,18 @@ export struct HistoryRow {
 }
 
 export component HistoryPanel {
+    in-out property <[YogaPlace]> yoga-places: [];
+    private property <int> yoga-epoch: EditorFaces.epoch;
+    function yoga-reflow() {
+        if (root.yoga-epoch == 0) { return; }
+        root.yoga-places = EditorFaces.panel(2, root.width, root.height, [true], [(root.rows).length]);
+    }
+    changed width => { root.yoga-reflow(); }
+    changed height => { root.yoga-reflow(); }
+    changed yoga-epoch => { root.yoga-reflow(); }
+    changed rows => { root.yoga-reflow(); }
+    init => { root.yoga-reflow(); }
+
     in-out property <[HistoryRow]> rows: [];
     in-out property <bool> filter-scene: true;
     in-out property <bool> filter-global: true;
@@ -32,26 +46,29 @@ export component HistoryPanel {
         border-color: EditorTheme.hairline;
         border-width: 1px;
 
-        VerticalLayout {
-            spacing: 0px;
-            padding: 0px;
+        Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
+
 
             Rectangle {
-                height: 34px;
+ x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
+
                 background: EditorTheme.toolbar;
 
-                HorizontalLayout {
-                    padding: 6px;
-                    padding-left: 10px;
-                    spacing: 14px;
-                    alignment: start;
+                Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
+
 
                     EditorToggle {
+ x: root.yoga-places[4].x; y: root.yoga-places[4].y; width: root.yoga-places[4].width; height: root.yoga-places[4].height;
+
                         text: "Scene";
                         checked <=> root.filter-scene;
                         toggled => { root.filter-changed(); }
                     }
                     EditorToggle {
+ x: root.yoga-places[5].x; y: root.yoga-places[5].y; width: root.yoga-places[5].width; height: root.yoga-places[5].height;
+
                         text: "Global";
                         checked <=> root.filter-global;
                         toggled => { root.filter-changed(); }
@@ -60,7 +77,8 @@ export component HistoryPanel {
             }
 
             Rectangle {
-                vertical-stretch: 1;
+ x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
+
                 background: EditorTheme.field;
                 clip: true;
 
@@ -68,31 +86,30 @@ export component HistoryPanel {
                     width: 100%;
                     height: 100%;
                     viewport-width: self.width;
-                    viewport-height: history-list.preferred-height;
+                    viewport-height: history-list.height;
 
-                    history-list := VerticalLayout {
-                        alignment: start;
-                        spacing: 0px;
-                        width: parent.width;
+                    history-list := Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[6].width; height: root.yoga-places[6].height;
+
 
                         for row[i] in root.rows: Rectangle {
-                            height: 26px;
-                            width: parent.width;
+ x: root.yoga-places[7].x; y: root.yoga-places[7].y + i * 26.000px; width: root.yoga-places[7].width; height: 26.000px;
+
                             background: row.is-group ? EditorTheme.toolbar
                                 : (row.is-current ? EditorTheme.accent-sel-fill : transparent);
 
-                            HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 8px;
-                                alignment: center;
+                            Rectangle {
+ x: root.yoga-places[9].x; y: root.yoga-places[9].y; width: root.yoga-places[9].width; height: root.yoga-places[9].height;
+
 
                                 Text {
+ x: root.yoga-places[10].x; y: root.yoga-places[10].y; width: root.yoga-places[10].width; height: root.yoga-places[10].height;
+
                                     text: row.label;
                                     color: row.is-group ? EditorTheme.muted
                                         : (row.is-applied ? EditorTheme.default-text : EditorTheme.muted);
                                     font-size: row.is-group ? 11px : 12px;
                                     overflow: elide;
-                                    horizontal-stretch: 1;
                                 }
                             }
 
@@ -115,6 +132,17 @@ export component HistoryPanel {
 
 /// Sibling File System / History tabs wrapping ContentBrowser + HistoryPanel.
 export component FilesystemHistoryHost {
+    in-out property <[YogaPlace]> yoga-places: [];
+    private property <int> yoga-epoch: EditorFaces.epoch;
+    function yoga-reflow() {
+        if (root.yoga-epoch == 0) { return; }
+        root.yoga-places = EditorFaces.panel(3, root.width, root.height, [true], [0]);
+    }
+    changed width => { root.yoga-reflow(); }
+    changed height => { root.yoga-reflow(); }
+    changed yoga-epoch => { root.yoga-reflow(); }
+    init => { root.yoga-reflow(); }
+
     in-out property <[BrowserTreeRow]> tree-rows: [];
     in-out property <[BrowserGridRow]> grid-rows: [];
     in-out property <[BrowserPathSegment]> path-segments: [];
@@ -199,17 +227,20 @@ export component FilesystemHistoryHost {
                 height: 28px;
                 background: EditorTheme.app-bar;
 
-                HorizontalLayout {
-                    padding-left: 8px;
-                    spacing: 4px;
-                    alignment: start;
+                Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
+
 
                     EditorTab {
+ x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
+
                         text: "File System";
                         active: root.active-subtab == 0;
                         clicked => { root.active-subtab = 0; }
                     }
                     EditorTab {
+ x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
+
                         text: "History";
                         active: root.active-subtab == 1;
                         clicked => { root.active-subtab = 1; }

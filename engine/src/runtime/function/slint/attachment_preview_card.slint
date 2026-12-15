@@ -1,10 +1,10 @@
-import { VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { EditorTheme, EditorButton, EditorCloseButton, EditorToggle, EditorCompactField } from "editor_controls.slint";
 import { EditorGlyphs } from "editor_icons.slint";
 import { DockChromePinIcon } from "dock_chrome_icons.slint";
-import { AxisNumberField } from "axis_number_field.slint";
 import { InspectorScalarRow } from "inspector_scalar_row.slint";
 import { InspectorColorCell } from "inspector_color_cell.slint";
+import { EditorFaces, FieldRow } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 // Local copy — do not import inspector_panel.slint (that inlines the whole Inspector
 // into editor_window's generated TU and trips MSVC C1060).
@@ -25,29 +25,45 @@ component PreviewFloatField {
     callback focused();
 
     height: EditorTheme.line;
-    HorizontalLayout {
-        spacing: 4px;
-        Text {
-            text: root.label;
-            color: EditorTheme.muted;
-            font-size: 11px;
-            width: 14px;
-            vertical-alignment: center;
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <FieldRow> face;
+    function reface() {
+        if (root.face-epoch == 0 || root.width <= 1px) {
+            return;
         }
-        EditorCompactField {
-            horizontal-stretch: 1;
-            text: "" + root.value;
-            accepted => {
+        root.face = EditorFaces.field-row(root.width, root.height, 14px, 0px, 4px, 0px);
+    }
+    changed width => { root.reface(); }
+    changed height => { root.reface(); }
+    changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
+
+    Text {
+        x: root.face.label.x;
+        y: root.face.label.y;
+        width: root.face.label.width;
+        height: root.face.label.height;
+        text: root.label;
+        color: EditorTheme.muted;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    EditorCompactField {
+        x: root.face.field.x;
+        y: root.face.field.y;
+        width: root.face.field.width;
+        height: root.face.field.height;
+        text: "" + root.value;
+        accepted => {
+            root.value = self.text.to-float();
+            root.committed();
+        }
+        changed has-focus => {
+            if self.has-focus {
+                root.focused();
+            } else {
                 root.value = self.text.to-float();
                 root.committed();
-            }
-            changed has-focus => {
-                if self.has-focus {
-                    root.focused();
-                } else {
-                    root.value = self.text.to-float();
-                    root.committed();
-                }
             }
         }
     }
@@ -192,6 +208,27 @@ export component AttachmentPreviewCard inherits Rectangle {
             root.card.cct-mask, commit);
     }
 
+    private property <[YogaPlace]> places: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <bool> placed: root.places.length >= 67;
+    private property <FieldRow> pair-face;
+    function reflow() {
+        if (root.face-epoch == 0) {
+            return;
+        }
+        root.places = EditorFaces.card(
+            root.width, root.height, root.card.kind, root.card.collider-shape,
+            root.card.behaviour-props.length, root.card.mesh-path);
+        root.pair-face = EditorFaces.field-row(
+            root.placed ? max(1px, root.places[6].width - 16px) : 248px,
+            22px, 72px, 0px, 6px, 0px);
+    }
+    changed face-epoch => { root.reflow(); }
+    changed width => { root.reflow(); }
+    changed height => { root.reflow(); }
+    changed card => { root.reflow(); }
+    init => { root.reflow(); }
+
     width: 280px;
     height: 360px;
     background: EditorTheme.window;
@@ -211,584 +248,833 @@ export component AttachmentPreviewCard inherits Rectangle {
         }
     }
 
-    VerticalLayout {
-        padding: 0;
-        spacing: 0;
+    Rectangle {
+        x: root.placed ? root.places[0].x : 0px;
+        y: root.placed ? root.places[0].y : 0px;
+        width: root.placed ? root.places[0].width : parent.width;
+        height: root.placed ? root.places[0].height : 26px;
+        background: EditorTheme.app-bar;
 
-        Rectangle {
-            height: 26px;
-            background: EditorTheme.app-bar;
+        Text {
+            x: root.placed ? root.places[1].x : 8px;
+            y: root.placed ? root.places[1].y : 2px;
+            width: root.placed ? root.places[1].width : parent.width - 64px;
+            height: root.placed ? root.places[1].height : 22px;
+            text: root.card.title;
+            color: EditorTheme.default-text;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
 
-            HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 4px;
-                spacing: 4px;
-
-                Text {
-                    text: root.card.title;
-                    color: EditorTheme.default-text;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-
-                pin-area := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.pin-toggled(); }
-                    Rectangle {
-                        width: 22px;
-                        height: 22px;
-                        background: parent.has-hover ? EditorTheme.titlebar-hover : transparent;
-                        border-radius: 3px;
-                        DockChromePinIcon {
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            icon-color: root.card.pinned
-                                ? (pin-area.has-hover ? EditorTheme.accent-hover : EditorTheme.accent)
-                                : (pin-area.has-hover ? EditorTheme.default-text : EditorTheme.icon);
-                        }
-                    }
-                }
-
-                EditorCloseButton {
-                    width: 22px;
-                    height: 22px;
-                    pointer: true;
-                    hover-fill: #5a2a2a;
-                    corner-radius: 3px;
-                    use-glyph: true;
-                    glyph: EditorGlyphs.close;
-                    glyph-color: EditorTheme.muted;
-                    brighten-glyph: false;
-                    clicked => { root.close-requested(); }
+        pin-area := TouchArea {
+            x: root.placed ? root.places[2].x : parent.width - 52px;
+            y: root.placed ? root.places[2].y : 2px;
+            width: root.placed ? root.places[2].width : 22px;
+            height: root.placed ? root.places[2].height : 22px;
+            mouse-cursor: pointer;
+            clicked => { root.pin-toggled(); }
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                background: pin-area.has-hover ? EditorTheme.titlebar-hover : transparent;
+                border-radius: 3px;
+                DockChromePinIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    icon-color: root.card.pinned
+                        ? (pin-area.has-hover ? EditorTheme.accent-hover : EditorTheme.accent)
+                        : (pin-area.has-hover ? EditorTheme.default-text : EditorTheme.icon);
                 }
             }
         }
 
-        Rectangle { height: 1px; background: EditorTheme.hairline; }
+        EditorCloseButton {
+            x: root.placed ? root.places[3].x : parent.width - 26px;
+            y: root.placed ? root.places[3].y : 2px;
+            width: root.placed ? root.places[3].width : 22px;
+            height: root.placed ? root.places[3].height : 22px;
+            pointer: true;
+            hover-fill: #5a2a2a;
+            corner-radius: 3px;
+            use-glyph: true;
+            glyph: EditorGlyphs.close;
+            glyph-color: EditorTheme.muted;
+            brighten-glyph: false;
+            clicked => { root.close-requested(); }
+        }
+    }
 
-        Flickable {
-            vertical-stretch: 1;
-            viewport-width: self.width;
-            viewport-height: body.preferred-height;
+    Rectangle {
+        x: root.placed ? root.places[4].x : 0px;
+        y: root.placed ? root.places[4].y : 26px;
+        width: root.placed ? root.places[4].width : parent.width;
+        height: root.placed ? root.places[4].height : 1px;
+        background: EditorTheme.hairline;
+    }
 
-            body := VerticalBox {
-                width: parent.width;
-                padding: 8px;
-                spacing: 6px;
-                alignment: start;
+    Flickable {
+        x: root.placed ? root.places[5].x : 0px;
+        y: root.placed ? root.places[5].y : 27px;
+        width: root.placed ? root.places[5].width : parent.width;
+        height: root.placed ? root.places[5].height : parent.height - 27px;
+        viewport-width: self.width;
+        viewport-height: root.placed ? root.places[6].height : 200px;
 
-                if root.card.kind == 0: VerticalBox {
-                    spacing: 6px;
-                    Text { text: "Position (m)"; color: EditorTheme.muted; font-size: 11px; }
-                    HorizontalBox {
-                        spacing: 4px;
-                        PreviewFloatField { label: "x"; value <=> root.card.pos-x; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                        PreviewFloatField { label: "y"; value <=> root.card.pos-y; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                        PreviewFloatField { label: "z"; value <=> root.card.pos-z; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                    }
-                    Text { text: "Rotation (°)"; color: EditorTheme.muted; font-size: 11px; }
-                    HorizontalBox {
-                        spacing: 4px;
-                        PreviewFloatField { label: "x"; value <=> root.card.rot-x; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                        PreviewFloatField { label: "y"; value <=> root.card.rot-y; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                        PreviewFloatField { label: "z"; value <=> root.card.rot-z; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                    }
-                    Text { text: "Scale"; color: EditorTheme.muted; font-size: 11px; }
-                    HorizontalBox {
-                        spacing: 4px;
-                        PreviewFloatField { label: "x"; value <=> root.card.scale-x; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                        PreviewFloatField { label: "y"; value <=> root.card.scale-y; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                        PreviewFloatField { label: "z"; value <=> root.card.scale-z; committed => { root.emit-transform(); } focused => { root.focus-changed(true); } }
-                    }
+        Rectangle {
+            width: parent.width;
+            height: root.placed ? root.places[6].height : 200px;
+
+            if root.card.kind == 0: Text {
+                x: root.placed ? root.places[7].x : 8px;
+                y: root.placed ? root.places[7].y : 8px;
+                width: root.placed ? root.places[7].width : parent.width - 16px;
+                height: root.placed ? root.places[7].height : 16px;
+                text: "Position (m)";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[8].x : 8px) + (root.placed ? root.places[64].x : 0px);
+                y: (root.placed ? root.places[8].y : 30px) + (root.placed ? root.places[64].y : 0px);
+                width: root.placed ? root.places[64].width : 80px;
+                label: "x";
+                value <=> root.card.pos-x;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[8].x : 8px) + (root.placed ? root.places[65].x : 84px);
+                y: (root.placed ? root.places[8].y : 30px) + (root.placed ? root.places[65].y : 0px);
+                width: root.placed ? root.places[65].width : 80px;
+                label: "y";
+                value <=> root.card.pos-y;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[8].x : 8px) + (root.placed ? root.places[66].x : 168px);
+                y: (root.placed ? root.places[8].y : 30px) + (root.placed ? root.places[66].y : 0px);
+                width: root.placed ? root.places[66].width : 80px;
+                label: "z";
+                value <=> root.card.pos-z;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: Text {
+                x: root.placed ? root.places[9].x : 8px;
+                y: root.placed ? root.places[9].y : 58px;
+                width: root.placed ? root.places[9].width : parent.width - 16px;
+                height: root.placed ? root.places[9].height : 16px;
+                text: "Rotation (°)";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[10].x : 8px) + (root.placed ? root.places[64].x : 0px);
+                y: (root.placed ? root.places[10].y : 80px) + (root.placed ? root.places[64].y : 0px);
+                width: root.placed ? root.places[64].width : 80px;
+                label: "x";
+                value <=> root.card.rot-x;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[10].x : 8px) + (root.placed ? root.places[65].x : 84px);
+                y: (root.placed ? root.places[10].y : 80px) + (root.placed ? root.places[65].y : 0px);
+                width: root.placed ? root.places[65].width : 80px;
+                label: "y";
+                value <=> root.card.rot-y;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[10].x : 8px) + (root.placed ? root.places[66].x : 168px);
+                y: (root.placed ? root.places[10].y : 80px) + (root.placed ? root.places[66].y : 0px);
+                width: root.placed ? root.places[66].width : 80px;
+                label: "z";
+                value <=> root.card.rot-z;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: Text {
+                x: root.placed ? root.places[11].x : 8px;
+                y: root.placed ? root.places[11].y : 108px;
+                width: root.placed ? root.places[11].width : parent.width - 16px;
+                height: root.placed ? root.places[11].height : 16px;
+                text: "Scale";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[12].x : 8px) + (root.placed ? root.places[64].x : 0px);
+                y: (root.placed ? root.places[12].y : 130px) + (root.placed ? root.places[64].y : 0px);
+                width: root.placed ? root.places[64].width : 80px;
+                label: "x";
+                value <=> root.card.scale-x;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[12].x : 8px) + (root.placed ? root.places[65].x : 84px);
+                y: (root.placed ? root.places[12].y : 130px) + (root.placed ? root.places[65].y : 0px);
+                width: root.placed ? root.places[65].width : 80px;
+                label: "y";
+                value <=> root.card.scale-y;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+            if root.card.kind == 0: PreviewFloatField {
+                x: (root.placed ? root.places[12].x : 8px) + (root.placed ? root.places[66].x : 168px);
+                y: (root.placed ? root.places[12].y : 130px) + (root.placed ? root.places[66].y : 0px);
+                width: root.placed ? root.places[66].width : 80px;
+                label: "z";
+                value <=> root.card.scale-z;
+                committed => { root.emit-transform(); }
+                focused => { root.focus-changed(true); }
+            }
+
+            if root.card.kind == 1: Text {
+                x: root.placed ? root.places[13].x : 8px;
+                y: root.placed ? root.places[13].y : 8px;
+                width: root.placed ? root.places[13].width : parent.width - 16px;
+                height: root.placed ? root.places[13].height : 16px;
+                text: root.card.mesh-path;
+                color: EditorTheme.default-text;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+
+            if root.card.kind == 2: InspectorScalarRow {
+                x: root.placed ? root.places[14].x : 8px;
+                y: root.placed ? root.places[14].y : 8px;
+                width: root.placed ? root.places[14].width : parent.width - 16px;
+                label: "FOV";
+                label-width: 72px;
+                value <=> root.card.camera-fov;
+                reset-value: 45.0;
+                live-edited => { root.emit-camera(false); }
+                committed => { root.emit-camera(true); }
+            }
+            if root.card.kind == 2: InspectorScalarRow {
+                x: root.placed ? root.places[15].x : 8px;
+                y: root.placed ? root.places[15].y : 36px;
+                width: root.placed ? root.places[15].width : parent.width - 16px;
+                label: "Near";
+                label-width: 72px;
+                value <=> root.card.camera-near;
+                reset-value: 0.1;
+                live-edited => { root.emit-camera(false); }
+                committed => { root.emit-camera(true); }
+            }
+            if root.card.kind == 2: InspectorScalarRow {
+                x: root.placed ? root.places[16].x : 8px;
+                y: root.placed ? root.places[16].y : 64px;
+                width: root.placed ? root.places[16].width : parent.width - 16px;
+                label: "Far";
+                label-width: 72px;
+                value <=> root.card.camera-far;
+                reset-value: 1000.0;
+                live-edited => { root.emit-camera(false); }
+                committed => { root.emit-camera(true); }
+            }
+            if root.card.kind == 2: EditorToggle {
+                x: root.placed ? root.places[17].x : 8px;
+                y: root.placed ? root.places[17].y : 92px;
+                text: "Main Camera";
+                checked: root.card.camera-is-main;
+                toggled => {
+                    root.card.camera-is-main = self.checked;
+                    root.emit-camera(true);
                 }
+            }
+            if root.card.kind == 2: EditorButton {
+                x: root.placed ? root.places[18].x : 8px;
+                y: root.placed ? root.places[18].y : 120px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
+            }
 
-                if root.card.kind == 1: Text {
-                    text: root.card.mesh-path;
+            if root.card.kind == 3: Text {
+                x: (root.placed ? root.places[19].x : 8px) + root.pair-face.label.x;
+                y: (root.placed ? root.places[19].y : 8px) + root.pair-face.label.y;
+                width: root.pair-face.label.width;
+                height: root.pair-face.label.height;
+                text: "Type";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 3: TouchArea {
+                x: (root.placed ? root.places[19].x : 8px) + root.pair-face.field.x;
+                y: (root.placed ? root.places[19].y : 8px) + root.pair-face.field.y;
+                width: root.pair-face.field.width;
+                height: root.pair-face.field.height;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.card.light-type = root.card.light-type >= 3 ? 0 : root.card.light-type + 1;
+                    root.emit-light(true);
+                }
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.card.light-type == 0 ? "Directional" : (root.card.light-type == 1 ? "Point" : (root.card.light-type == 2 ? "Spot" : "Area"));
                     color: EditorTheme.default-text;
                     font-size: 11px;
-                    wrap: word-wrap;
+                    vertical-alignment: center;
                 }
+            }
+            if root.card.kind == 3: preview-light-color := InspectorColorCell {
+                x: root.placed ? root.places[20].x : 8px;
+                y: root.placed ? root.places[20].y : 36px;
+                width: root.placed ? root.places[20].width : parent.width - 16px;
+                label: "Color";
+                label-width: 72px;
+                r <=> root.card.light-color-r;
+                g <=> root.card.light-color-g;
+                b <=> root.card.light-color-b;
+                enable-reset: true;
+                reset-r: 1.0;
+                reset-g: 1.0;
+                reset-b: 1.0;
+                live-edited => {
+                    root.card.light-color-r = preview-light-color.r;
+                    root.card.light-color-g = preview-light-color.g;
+                    root.card.light-color-b = preview-light-color.b;
+                    root.emit-light(false);
+                }
+                committed => { root.emit-light(true); }
+                hex-entered(t) => { root.color-hex-entered(t); }
+            }
+            if root.card.kind == 3: InspectorScalarRow {
+                x: root.placed ? root.places[21].x : 8px;
+                y: root.placed ? root.places[21].y : 64px;
+                width: root.placed ? root.places[21].width : parent.width - 16px;
+                label: "Intensity";
+                label-width: 72px;
+                value <=> root.card.light-intensity;
+                reset-value: 1.0;
+                live-edited => { root.emit-light(false); }
+                committed => { root.emit-light(true); }
+            }
+            if root.card.kind == 3: EditorToggle {
+                x: root.placed ? root.places[22].x : 8px;
+                y: root.placed ? root.places[22].y : 92px;
+                text: "Enabled";
+                checked: root.card.light-enabled;
+                toggled => {
+                    root.card.light-enabled = self.checked;
+                    root.emit-light(true);
+                }
+            }
+            if root.card.kind == 3: InspectorScalarRow {
+                x: root.placed ? root.places[23].x : 8px;
+                y: root.placed ? root.places[23].y : 120px;
+                width: root.placed ? root.places[23].width : parent.width - 16px;
+                label: "Range";
+                label-width: 72px;
+                value <=> root.card.light-range;
+                reset-value: 10.0;
+                live-edited => { root.emit-light(false); }
+                committed => { root.emit-light(true); }
+            }
+            if root.card.kind == 3: EditorButton {
+                x: root.placed ? root.places[24].x : 8px;
+                y: root.placed ? root.places[24].y : 148px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
+            }
 
-                if root.card.kind == 2: VerticalBox {
-                    spacing: 6px;
-                    InspectorScalarRow {
-                        label: "FOV";
-                        label-width: 72px;
-                        value <=> root.card.camera-fov;
-                        reset-value: 45.0;
-                        live-edited => { root.emit-camera(false); }
-                        committed => { root.emit-camera(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Near";
-                        label-width: 72px;
-                        value <=> root.card.camera-near;
-                        reset-value: 0.1;
-                        live-edited => { root.emit-camera(false); }
-                        committed => { root.emit-camera(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Far";
-                        label-width: 72px;
-                        value <=> root.card.camera-far;
-                        reset-value: 1000.0;
-                        live-edited => { root.emit-camera(false); }
-                        committed => { root.emit-camera(true); }
-                    }
-                    EditorToggle {
-                        text: "Main Camera";
-                        checked: root.card.camera-is-main;
-                        toggled => {
-                            root.card.camera-is-main = self.checked;
-                            root.emit-camera(true);
-                        }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
-                    }
-                }
+            if root.card.kind == 4: Text {
+                x: root.placed ? root.places[25].x : 8px;
+                y: root.placed ? root.places[25].y : 8px;
+                width: root.placed ? root.places[25].width : parent.width - 16px;
+                height: root.placed ? root.places[25].height : 16px;
+                text: "Rest/bind on this Object";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 4: EditorButton {
+                x: root.placed ? root.places[26].x : 8px;
+                y: root.placed ? root.places[26].y : 30px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
+            }
 
-                if root.card.kind == 3: VerticalBox {
-                    spacing: 6px;
-                    HorizontalBox {
-                        spacing: 6px;
-                        Text { text: "Type"; color: EditorTheme.muted; font-size: 11px; width: 72px; vertical-alignment: center; }
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.card.light-type = root.card.light-type >= 3 ? 0 : root.card.light-type + 1;
-                                root.emit-light(true);
-                            }
-                            Text {
-                                text: root.card.light-type == 0 ? "Directional" : (root.card.light-type == 1 ? "Point" : (root.card.light-type == 2 ? "Spot" : "Area"));
-                                color: EditorTheme.default-text;
-                                font-size: 11px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    preview-light-color := InspectorColorCell {
-                        label: "Color";
-                        label-width: 72px;
-                        r <=> root.card.light-color-r;
-                        g <=> root.card.light-color-g;
-                        b <=> root.card.light-color-b;
-                        enable-reset: true;
-                        reset-r: 1.0;
-                        reset-g: 1.0;
-                        reset-b: 1.0;
-                        live-edited => {
-                            root.card.light-color-r = preview-light-color.r;
-                            root.card.light-color-g = preview-light-color.g;
-                            root.card.light-color-b = preview-light-color.b;
-                            root.emit-light(false);
-                        }
-                        committed => { root.emit-light(true); }
-                        hex-entered(t) => { root.color-hex-entered(t); }
-                    }
-                    InspectorScalarRow {
-                        label: "Intensity";
-                        label-width: 72px;
-                        value <=> root.card.light-intensity;
-                        reset-value: 1.0;
-                        live-edited => { root.emit-light(false); }
-                        committed => { root.emit-light(true); }
-                    }
-                    EditorToggle {
-                        text: "Enabled";
-                        checked: root.card.light-enabled;
-                        toggled => {
-                            root.card.light-enabled = self.checked;
-                            root.emit-light(true);
-                        }
-                    }
-                    InspectorScalarRow {
-                        label: "Range";
-                        label-width: 72px;
-                        value <=> root.card.light-range;
-                        reset-value: 10.0;
-                        live-edited => { root.emit-light(false); }
-                        committed => { root.emit-light(true); }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
-                    }
-                }
+            if root.card.kind == 5: EditorButton {
+                x: root.placed ? root.places[27].x : 8px;
+                y: root.placed ? root.places[27].y : 8px;
+                text: "Open Canvas";
+                enabled: root.card.tree-canvas-enabled;
+                clicked => { root.tree-canvas-requested(); }
+            }
+            if root.card.kind == 5: EditorButton {
+                x: root.placed ? root.places[28].x : 8px;
+                y: root.placed ? root.places[28].y : 36px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
+            }
 
-                if root.card.kind == 4: VerticalBox {
-                    spacing: 6px;
-                    Text {
-                        text: "Rest/bind on this Object";
-                        color: EditorTheme.muted;
-                        font-size: 11px;
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
-                    }
-                }
+            if root.card.kind == 6: Text {
+                x: root.placed ? root.places[29].x : 8px;
+                y: root.placed ? root.places[29].y : 8px;
+                width: root.placed ? root.places[29].width : parent.width - 16px;
+                height: root.placed ? root.places[29].height : 16px;
+                text: root.card.behaviour-type + (root.card.behaviour-missing ? " (missing)" : "");
+                color: root.card.behaviour-missing ? #ff9a9a : EditorTheme.default-text;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            for prop[index] in root.card.behaviour-props: Rectangle {
+                visible: root.card.kind == 6;
+                x: root.placed ? root.places[30].x : 8px;
+                y: (root.placed ? root.places[30].y : 30px) + index * (root.placed ? root.places[31].height : 28px);
+                width: root.placed ? root.places[30].width : parent.width - 16px;
+                height: root.placed ? root.places[30].height : 22px;
 
-                if root.card.kind == 5: VerticalBox {
-                    spacing: 6px;
-                    EditorButton {
-                        text: "Open Canvas";
-                        enabled: root.card.tree-canvas-enabled;
-                        clicked => { root.tree-canvas-requested(); }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
+                if prop.kind == "bool": EditorToggle {
+                    text: prop.key;
+                    checked: prop.bool-value;
+                    toggled => {
+                        root.behaviour-prop-committed(
+                            root.card.behaviour-id, prop.key, "", 0.0, self.checked, true);
                     }
                 }
+                if prop.kind == "number": InspectorScalarRow {
+                    width: 100%;
+                    label: prop.key;
+                    label-width: 72px;
+                    value: prop.number-value;
+                    reset-value: 0.0;
+                    live-edited => {
+                        root.behaviour-prop-committed(
+                            root.card.behaviour-id, prop.key, "", self.value, false, false);
+                    }
+                    committed => {
+                        root.behaviour-prop-committed(
+                            root.card.behaviour-id, prop.key, "", self.value, false, true);
+                    }
+                }
+                if prop.kind == "string" || prop.kind == "clip_name": Text {
+                    x: root.pair-face.label.x;
+                    y: root.pair-face.label.y;
+                    width: root.pair-face.label.width;
+                    height: root.pair-face.label.height;
+                    text: prop.key;
+                    color: EditorTheme.muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+                if prop.kind == "string" || prop.kind == "clip_name": str-input := EditorCompactField {
+                    x: root.pair-face.field.x;
+                    y: root.pair-face.field.y;
+                    width: root.pair-face.field.width;
+                    height: root.pair-face.field.height;
+                    text: prop.string-value;
+                    accepted => {
+                        root.behaviour-prop-committed(
+                            root.card.behaviour-id, prop.key, self.text, 0.0, false, true);
+                    }
+                    changed has-focus => {
+                        if self.has-focus {
+                            root.focus-changed(true);
+                        } else {
+                            root.behaviour-prop-committed(
+                                root.card.behaviour-id, prop.key, self.text, 0.0, false, true);
+                        }
+                    }
+                }
+            }
+            if root.card.kind == 6: EditorButton {
+                x: root.placed ? root.places[32].x : 8px;
+                y: root.placed ? root.places[32].y : 58px;
+                text: "Remove";
+                clicked => { root.behaviour-remove-requested(); }
+            }
 
-                if root.card.kind == 6: VerticalBox {
-                    spacing: 6px;
-                    Text {
-                        text: root.card.behaviour-type + (root.card.behaviour-missing ? " (missing)" : "");
-                        color: root.card.behaviour-missing ? #ff9a9a : EditorTheme.default-text;
-                        font-size: 12px;
-                    }
-                    for prop in root.card.behaviour-props: VerticalBox {
-                        spacing: 2px;
-                        if prop.kind == "bool": EditorToggle {
-                            text: prop.key;
-                            checked: prop.bool-value;
-                            toggled => {
-                                root.behaviour-prop-committed(
-                                    root.card.behaviour-id, prop.key, "", 0.0, self.checked, true);
-                            }
-                        }
-                        if prop.kind == "number": InspectorScalarRow {
-                            label: prop.key;
-                            label-width: 72px;
-                            value: prop.number-value;
-                            reset-value: 0.0;
-                            live-edited => {
-                                root.behaviour-prop-committed(
-                                    root.card.behaviour-id, prop.key, "", self.value, false, false);
-                            }
-                            committed => {
-                                root.behaviour-prop-committed(
-                                    root.card.behaviour-id, prop.key, "", self.value, false, true);
-                            }
-                        }
-                        if prop.kind == "string" || prop.kind == "clip_name": HorizontalBox {
-                            spacing: 6px;
-                            Text {
-                                text: prop.key;
-                                color: EditorTheme.muted;
-                                font-size: 11px;
-                                width: 72px;
-                                vertical-alignment: center;
-                            }
-                            str-input := EditorCompactField {
-                                horizontal-stretch: 1;
-                                text: prop.string-value;
-                                accepted => {
-                                    root.behaviour-prop-committed(
-                                        root.card.behaviour-id, prop.key, self.text, 0.0, false, true);
-                                }
-                                changed has-focus => {
-                                    if self.has-focus {
-                                        root.focus-changed(true);
-                                    } else {
-                                        root.behaviour-prop-committed(
-                                            root.card.behaviour-id, prop.key, self.text, 0.0, false, true);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.behaviour-remove-requested(); }
+            if root.card.kind == 7: Text {
+                x: root.placed ? root.places[33].x : 8px;
+                y: root.placed ? root.places[33].y : 8px;
+                width: root.placed ? root.places[33].width : parent.width - 16px;
+                height: root.placed ? root.places[33].height : 16px;
+                text: root.card.modifier-type + (root.card.modifier-missing ? " (missing)" : "");
+                color: root.card.modifier-missing ? #ff9a9a : EditorTheme.default-text;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 7: EditorToggle {
+                x: root.placed ? root.places[34].x : 8px;
+                y: root.placed ? root.places[34].y : 30px;
+                text: "Enabled";
+                checked: root.card.modifier-enabled;
+                toggled => { root.modifier-enabled-toggled(self.checked); }
+            }
+            if root.card.kind == 7: Text {
+                x: (root.placed ? root.places[35].x : 8px) + root.pair-face.label.x;
+                y: (root.placed ? root.places[35].y : 58px) + root.pair-face.label.y;
+                width: root.pair-face.label.width;
+                height: root.pair-face.label.height;
+                text: "Bone";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 7: bone-input := EditorCompactField {
+                x: (root.placed ? root.places[35].x : 8px) + root.pair-face.field.x;
+                y: (root.placed ? root.places[35].y : 58px) + root.pair-face.field.y;
+                width: root.pair-face.field.width;
+                height: root.pair-face.field.height;
+                text: root.card.modifier-bone;
+                accepted => {
+                    root.modifier-field-committed("bone_name", self.text, 0.0, false, true);
+                }
+                changed has-focus => {
+                    if self.has-focus {
+                        root.focus-changed(true);
+                    } else {
+                        root.modifier-field-committed("bone_name", self.text, 0.0, false, true);
                     }
                 }
+            }
+            if root.card.kind == 7: EditorButton {
+                x: root.placed ? root.places[36].x : 8px;
+                y: root.placed ? root.places[36].y : 86px;
+                text: "Remove";
+                clicked => { root.modifier-remove-requested(); }
+            }
 
-                if root.card.kind == 7: VerticalBox {
-                    spacing: 6px;
-                    Text {
-                        text: root.card.modifier-type + (root.card.modifier-missing ? " (missing)" : "");
-                        color: root.card.modifier-missing ? #ff9a9a : EditorTheme.default-text;
-                        font-size: 12px;
-                    }
-                    EditorToggle {
-                        text: "Enabled";
-                        checked: root.card.modifier-enabled;
-                        toggled => { root.modifier-enabled-toggled(self.checked); }
-                    }
-                    HorizontalBox {
-                        spacing: 6px;
-                        Text { text: "Bone"; color: EditorTheme.muted; font-size: 11px; width: 72px; vertical-alignment: center; }
-                        bone-input := EditorCompactField {
-                            horizontal-stretch: 1;
-                            text: root.card.modifier-bone;
-                            accepted => {
-                                root.modifier-field-committed("bone_name", self.text, 0.0, false, true);
-                            }
-                            changed has-focus => {
-                                if self.has-focus {
-                                    root.focus-changed(true);
-                                } else {
-                                    root.modifier-field-committed("bone_name", self.text, 0.0, false, true);
-                                }
-                            }
-                        }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.modifier-remove-requested(); }
-                    }
+            if root.card.kind == 8: EditorToggle {
+                x: root.placed ? root.places[37].x : 8px;
+                y: root.placed ? root.places[37].y : 8px;
+                text: "Enabled";
+                checked: root.card.fog-enabled;
+                toggled => {
+                    root.card.fog-enabled = self.checked;
+                    root.emit-fog(true);
                 }
+            }
+            if root.card.kind == 8: EditorToggle {
+                x: root.placed ? root.places[38].x : 8px;
+                y: root.placed ? root.places[38].y : 36px;
+                text: "Volumetric";
+                checked: root.card.fog-volumetric-enabled;
+                toggled => {
+                    root.card.fog-volumetric-enabled = self.checked;
+                    root.emit-fog(true);
+                }
+            }
+            if root.card.kind == 8: InspectorScalarRow {
+                x: root.placed ? root.places[39].x : 8px;
+                y: root.placed ? root.places[39].y : 64px;
+                width: root.placed ? root.places[39].width : parent.width - 16px;
+                label: "Density";
+                label-width: 72px;
+                value <=> root.card.fog-density;
+                reset-value: 0.02;
+                live-edited => { root.emit-fog(false); }
+                committed => { root.emit-fog(true); }
+            }
+            if root.card.kind == 8: InspectorScalarRow {
+                x: root.placed ? root.places[40].x : 8px;
+                y: root.placed ? root.places[40].y : 92px;
+                width: root.placed ? root.places[40].width : parent.width - 16px;
+                label: "Falloff";
+                label-width: 72px;
+                value <=> root.card.fog-height-falloff;
+                reset-value: 0.2;
+                live-edited => { root.emit-fog(false); }
+                committed => { root.emit-fog(true); }
+            }
+            if root.card.kind == 8: InspectorScalarRow {
+                x: root.placed ? root.places[41].x : 8px;
+                y: root.placed ? root.places[41].y : 120px;
+                width: root.placed ? root.places[41].width : parent.width - 16px;
+                label: "View distance";
+                label-width: 72px;
+                value <=> root.card.fog-view-distance;
+                reset-value: 60.0;
+                live-edited => { root.emit-fog(false); }
+                committed => { root.emit-fog(true); }
+            }
+            if root.card.kind == 8: preview-fog-albedo := InspectorColorCell {
+                x: root.placed ? root.places[42].x : 8px;
+                y: root.placed ? root.places[42].y : 148px;
+                width: root.placed ? root.places[42].width : parent.width - 16px;
+                label: "Albedo";
+                label-width: 72px;
+                r <=> root.card.fog-albedo-r;
+                g <=> root.card.fog-albedo-g;
+                b <=> root.card.fog-albedo-b;
+                enable-reset: true;
+                reset-r: 1.0;
+                reset-g: 1.0;
+                reset-b: 1.0;
+                live-edited => {
+                    root.card.fog-albedo-r = preview-fog-albedo.r;
+                    root.card.fog-albedo-g = preview-fog-albedo.g;
+                    root.card.fog-albedo-b = preview-fog-albedo.b;
+                    root.emit-fog(false);
+                }
+                committed => { root.emit-fog(true); }
+                hex-entered(t) => { root.color-hex-entered(t); }
+            }
+            if root.card.kind == 8: InspectorScalarRow {
+                x: root.placed ? root.places[43].x : 8px;
+                y: root.placed ? root.places[43].y : 176px;
+                width: root.placed ? root.places[43].width : parent.width - 16px;
+                label: "g";
+                label-width: 72px;
+                value <=> root.card.fog-g;
+                reset-value: 0.2;
+                live-edited => { root.emit-fog(false); }
+                committed => { root.emit-fog(true); }
+            }
+            if root.card.kind == 8: EditorButton {
+                x: root.placed ? root.places[44].x : 8px;
+                y: root.placed ? root.places[44].y : 204px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
+            }
 
-                if root.card.kind == 8: VerticalBox {
-                    spacing: 6px;
-                    EditorToggle {
-                        text: "Enabled";
-                        checked: root.card.fog-enabled;
-                        toggled => {
-                            root.card.fog-enabled = self.checked;
-                            root.emit-fog(true);
-                        }
-                    }
-                    EditorToggle {
-                        text: "Volumetric";
-                        checked: root.card.fog-volumetric-enabled;
-                        toggled => {
-                            root.card.fog-volumetric-enabled = self.checked;
-                            root.emit-fog(true);
-                        }
-                    }
-                    InspectorScalarRow {
-                        label: "Density";
-                        label-width: 72px;
-                        value <=> root.card.fog-density;
-                        reset-value: 0.02;
-                        live-edited => { root.emit-fog(false); }
-                        committed => { root.emit-fog(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Falloff";
-                        label-width: 72px;
-                        value <=> root.card.fog-height-falloff;
-                        reset-value: 0.2;
-                        live-edited => { root.emit-fog(false); }
-                        committed => { root.emit-fog(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "View distance";
-                        label-width: 72px;
-                        value <=> root.card.fog-view-distance;
-                        reset-value: 60.0;
-                        live-edited => { root.emit-fog(false); }
-                        committed => { root.emit-fog(true); }
-                    }
-                    preview-fog-albedo := InspectorColorCell {
-                        label: "Albedo";
-                        label-width: 72px;
-                        r <=> root.card.fog-albedo-r;
-                        g <=> root.card.fog-albedo-g;
-                        b <=> root.card.fog-albedo-b;
-                        enable-reset: true;
-                        reset-r: 1.0;
-                        reset-g: 1.0;
-                        reset-b: 1.0;
-                        live-edited => {
-                            root.card.fog-albedo-r = preview-fog-albedo.r;
-                            root.card.fog-albedo-g = preview-fog-albedo.g;
-                            root.card.fog-albedo-b = preview-fog-albedo.b;
-                            root.emit-fog(false);
-                        }
-                        committed => { root.emit-fog(true); }
-                        hex-entered(t) => { root.color-hex-entered(t); }
-                    }
-                    InspectorScalarRow {
-                        label: "g";
-                        label-width: 72px;
-                        value <=> root.card.fog-g;
-                        reset-value: 0.2;
-                        live-edited => { root.emit-fog(false); }
-                        committed => { root.emit-fog(true); }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
-                    }
+            if root.card.kind == 9: Text {
+                x: (root.placed ? root.places[45].x : 8px) + root.pair-face.label.x;
+                y: (root.placed ? root.places[45].y : 8px) + root.pair-face.label.y;
+                width: root.pair-face.label.width;
+                height: root.pair-face.label.height;
+                text: "Shape";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 9: TouchArea {
+                x: (root.placed ? root.places[45].x : 8px) + root.pair-face.field.x;
+                y: (root.placed ? root.places[45].y : 8px) + root.pair-face.field.y;
+                width: root.pair-face.field.width;
+                height: root.pair-face.field.height;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.card.collider-shape = root.card.collider-shape >= 3 ? 0 : root.card.collider-shape + 1;
+                    root.emit-collider(true);
                 }
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.card.collider-shape == 0 ? "Box" : (root.card.collider-shape == 1 ? "Sphere" : (root.card.collider-shape == 2 ? "Capsule" : "Triangle Mesh"));
+                    color: EditorTheme.default-text;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+            if root.card.kind == 9: Text {
+                x: (root.placed ? root.places[46].x : 8px) + root.pair-face.label.x;
+                y: (root.placed ? root.places[46].y : 36px) + root.pair-face.label.y;
+                width: root.pair-face.label.width;
+                height: root.pair-face.label.height;
+                text: "Body";
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            if root.card.kind == 9: TouchArea {
+                x: (root.placed ? root.places[46].x : 8px) + root.pair-face.field.x;
+                y: (root.placed ? root.places[46].y : 36px) + root.pair-face.field.y;
+                width: root.pair-face.field.width;
+                height: root.pair-face.field.height;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.card.collider-body = root.card.collider-body >= 2 ? 0 : root.card.collider-body + 1;
+                    root.emit-collider(true);
+                }
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.card.collider-body == 0 ? "Static" : (root.card.collider-body == 1 ? "Kinematic" : "Area");
+                    color: EditorTheme.default-text;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+            if root.card.kind == 9: InspectorScalarRow {
+                x: root.placed ? root.places[47].x : 8px;
+                y: root.placed ? root.places[47].y : 64px;
+                width: root.placed ? root.places[47].width : parent.width - 16px;
+                label: "Layer";
+                label-width: 72px;
+                value <=> root.card.collider-layer;
+                reset-value: 1.0;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9: InspectorScalarRow {
+                x: root.placed ? root.places[48].x : 8px;
+                y: root.placed ? root.places[48].y : 92px;
+                width: root.placed ? root.places[48].width : parent.width - 16px;
+                label: "Mask";
+                label-width: 72px;
+                value <=> root.card.collider-mask;
+                reset-value: -1.0;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9 && root.card.collider-shape == 0: InspectorScalarRow {
+                x: root.placed ? root.places[49].x : 8px;
+                y: root.placed ? root.places[49].y : 120px;
+                width: root.placed ? root.places[49].width : parent.width - 16px;
+                label: "Half X";
+                label-width: 72px;
+                value <=> root.card.collider-box-x;
+                reset-value: 1.0;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9 && root.card.collider-shape == 0: InspectorScalarRow {
+                x: root.placed ? root.places[50].x : 8px;
+                y: root.placed ? root.places[50].y : 148px;
+                width: root.placed ? root.places[50].width : parent.width - 16px;
+                label: "Half Y";
+                label-width: 72px;
+                value <=> root.card.collider-box-y;
+                reset-value: 1.0;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9 && root.card.collider-shape == 0: InspectorScalarRow {
+                x: root.placed ? root.places[51].x : 8px;
+                y: root.placed ? root.places[51].y : 176px;
+                width: root.placed ? root.places[51].width : parent.width - 16px;
+                label: "Half Z";
+                label-width: 72px;
+                value <=> root.card.collider-box-z;
+                reset-value: 1.0;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9 && root.card.collider-shape == 1: InspectorScalarRow {
+                x: root.placed ? root.places[52].x : 8px;
+                y: root.placed ? root.places[52].y : 120px;
+                width: root.placed ? root.places[52].width : parent.width - 16px;
+                label: "Radius";
+                label-width: 72px;
+                value <=> root.card.collider-sphere-radius;
+                reset-value: 0.5;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9 && root.card.collider-shape == 2: InspectorScalarRow {
+                x: root.placed ? root.places[53].x : 8px;
+                y: root.placed ? root.places[53].y : 120px;
+                width: root.placed ? root.places[53].width : parent.width - 16px;
+                label: "Radius";
+                label-width: 72px;
+                value <=> root.card.collider-capsule-radius;
+                reset-value: 0.5;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9 && root.card.collider-shape == 2: InspectorScalarRow {
+                x: root.placed ? root.places[54].x : 8px;
+                y: root.placed ? root.places[54].y : 148px;
+                width: root.placed ? root.places[54].width : parent.width - 16px;
+                label: "Height";
+                label-width: 72px;
+                value <=> root.card.collider-capsule-height;
+                reset-value: 2.0;
+                live-edited => { root.emit-collider(false); }
+                committed => { root.emit-collider(true); }
+            }
+            if root.card.kind == 9: EditorButton {
+                x: root.placed ? root.places[55].x : 8px;
+                y: root.placed ? root.places[55].y : 176px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
+            }
 
-                if root.card.kind == 9: VerticalBox {
-                    spacing: 6px;
-                    HorizontalBox {
-                        spacing: 6px;
-                        Text { text: "Shape"; color: EditorTheme.muted; font-size: 11px; width: 72px; vertical-alignment: center; }
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.card.collider-shape = root.card.collider-shape >= 3 ? 0 : root.card.collider-shape + 1;
-                                root.emit-collider(true);
-                            }
-                            Text {
-                                text: root.card.collider-shape == 0 ? "Box" : (root.card.collider-shape == 1 ? "Sphere" : (root.card.collider-shape == 2 ? "Capsule" : "Triangle Mesh"));
-                                color: EditorTheme.default-text;
-                                font-size: 11px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    HorizontalBox {
-                        spacing: 6px;
-                        Text { text: "Body"; color: EditorTheme.muted; font-size: 11px; width: 72px; vertical-alignment: center; }
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.card.collider-body = root.card.collider-body >= 2 ? 0 : root.card.collider-body + 1;
-                                root.emit-collider(true);
-                            }
-                            Text {
-                                text: root.card.collider-body == 0 ? "Static" : (root.card.collider-body == 1 ? "Kinematic" : "Area");
-                                color: EditorTheme.default-text;
-                                font-size: 11px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    InspectorScalarRow {
-                        label: "Layer";
-                        label-width: 72px;
-                        value <=> root.card.collider-layer;
-                        reset-value: 1.0;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Mask";
-                        label-width: 72px;
-                        value <=> root.card.collider-mask;
-                        reset-value: -1.0;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    if root.card.collider-shape == 0: InspectorScalarRow {
-                        label: "Half X";
-                        label-width: 72px;
-                        value <=> root.card.collider-box-x;
-                        reset-value: 1.0;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    if root.card.collider-shape == 0: InspectorScalarRow {
-                        label: "Half Y";
-                        label-width: 72px;
-                        value <=> root.card.collider-box-y;
-                        reset-value: 1.0;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    if root.card.collider-shape == 0: InspectorScalarRow {
-                        label: "Half Z";
-                        label-width: 72px;
-                        value <=> root.card.collider-box-z;
-                        reset-value: 1.0;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    if root.card.collider-shape == 1: InspectorScalarRow {
-                        label: "Radius";
-                        label-width: 72px;
-                        value <=> root.card.collider-sphere-radius;
-                        reset-value: 0.5;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    if root.card.collider-shape == 2: InspectorScalarRow {
-                        label: "Radius";
-                        label-width: 72px;
-                        value <=> root.card.collider-capsule-radius;
-                        reset-value: 0.5;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    if root.card.collider-shape == 2: InspectorScalarRow {
-                        label: "Height";
-                        label-width: 72px;
-                        value <=> root.card.collider-capsule-height;
-                        reset-value: 2.0;
-                        live-edited => { root.emit-collider(false); }
-                        committed => { root.emit-collider(true); }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
-                    }
-                }
-
-                if root.card.kind == 10: VerticalBox {
-                    spacing: 6px;
-                    InspectorScalarRow {
-                        label: "Radius";
-                        label-width: 72px;
-                        value <=> root.card.cct-radius;
-                        reset-value: 0.4;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Height";
-                        label-width: 72px;
-                        value <=> root.card.cct-height;
-                        reset-value: 1.8;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Slope Limit";
-                        label-width: 72px;
-                        value <=> root.card.cct-slope-limit;
-                        reset-value: 45.0;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Step Height";
-                        label-width: 72px;
-                        value <=> root.card.cct-step-height;
-                        reset-value: 0.3;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Snap";
-                        label-width: 72px;
-                        value <=> root.card.cct-snap;
-                        reset-value: 0.2;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Skin";
-                        label-width: 72px;
-                        value <=> root.card.cct-skin;
-                        reset-value: 0.04;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    InspectorScalarRow {
-                        label: "Mask";
-                        label-width: 72px;
-                        value <=> root.card.cct-mask;
-                        reset-value: -1.0;
-                        live-edited => { root.emit-cct(false); }
-                        committed => { root.emit-cct(true); }
-                    }
-                    EditorButton {
-                        text: "Remove";
-                        clicked => { root.unique-remove-requested(); }
-                    }
-                }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[56].x : 8px;
+                y: root.placed ? root.places[56].y : 8px;
+                width: root.placed ? root.places[56].width : parent.width - 16px;
+                label: "Radius";
+                label-width: 72px;
+                value <=> root.card.cct-radius;
+                reset-value: 0.4;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[57].x : 8px;
+                y: root.placed ? root.places[57].y : 36px;
+                width: root.placed ? root.places[57].width : parent.width - 16px;
+                label: "Height";
+                label-width: 72px;
+                value <=> root.card.cct-height;
+                reset-value: 1.8;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[58].x : 8px;
+                y: root.placed ? root.places[58].y : 64px;
+                width: root.placed ? root.places[58].width : parent.width - 16px;
+                label: "Slope Limit";
+                label-width: 72px;
+                value <=> root.card.cct-slope-limit;
+                reset-value: 45.0;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[59].x : 8px;
+                y: root.placed ? root.places[59].y : 92px;
+                width: root.placed ? root.places[59].width : parent.width - 16px;
+                label: "Step Height";
+                label-width: 72px;
+                value <=> root.card.cct-step-height;
+                reset-value: 0.3;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[60].x : 8px;
+                y: root.placed ? root.places[60].y : 120px;
+                width: root.placed ? root.places[60].width : parent.width - 16px;
+                label: "Snap";
+                label-width: 72px;
+                value <=> root.card.cct-snap;
+                reset-value: 0.2;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[61].x : 8px;
+                y: root.placed ? root.places[61].y : 148px;
+                width: root.placed ? root.places[61].width : parent.width - 16px;
+                label: "Skin";
+                label-width: 72px;
+                value <=> root.card.cct-skin;
+                reset-value: 0.04;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: InspectorScalarRow {
+                x: root.placed ? root.places[62].x : 8px;
+                y: root.placed ? root.places[62].y : 176px;
+                width: root.placed ? root.places[62].width : parent.width - 16px;
+                label: "Mask";
+                label-width: 72px;
+                value <=> root.card.cct-mask;
+                reset-value: -1.0;
+                live-edited => { root.emit-cct(false); }
+                committed => { root.emit-cct(true); }
+            }
+            if root.card.kind == 10: EditorButton {
+                x: root.placed ? root.places[63].x : 8px;
+                y: root.placed ? root.places[63].y : 204px;
+                text: "Remove";
+                clicked => { root.unique-remove-requested(); }
             }
         }
     }

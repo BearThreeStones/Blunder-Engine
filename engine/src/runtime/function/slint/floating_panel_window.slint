@@ -1,4 +1,5 @@
 import { EditorTheme } from "editor_theme.slint";
+import { YogaPlace } from "yoga_place.slint";
 import { HierarchyPanel, HierarchyTreeRow } from "hierarchy.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
 import { BrowserTreeRow, BrowserGridRow, BrowserPathSegment } from "content_browser.slint";
@@ -36,6 +37,11 @@ export component FloatingPanelWindow inherits Window {
     in property <[string]> slint-preview-library: [];
     in property <bool> slint-preview-dirty: false;
     in property <bool> slint-preview-switch-ask: false;
+    in property <[YogaPlace]> shell-places;
+    in property <[YogaPlace]> hierarchy-chrome;
+    in property <[YogaPlace]> slint-preview-places;
+    in property <[YogaPlace]> slint-preview-file-places;
+    in property <[YogaPlace]> slint-preview-library-places;
     callback slint-preview-node-selected(int);
     callback slint-preview-length-changed(int, string);
     callback slint-preview-component-dropped(string);
@@ -346,12 +352,11 @@ export component FloatingPanelWindow inherits Window {
     property <length> grip-size: 14px;
     property <length> resize-edge: 5px;
 
-    VerticalLayout {
-        padding: 0;
-        spacing: 0;
-
         chrome-bar := DockChromeBar {
-            height: DockChromeMetrics.bar-height;
+            x: root.shell-places.length > 0 ? root.shell-places[0].x : 0px;
+            y: root.shell-places.length > 0 ? root.shell-places[0].y : 0px;
+            width: root.shell-places.length > 0 ? root.shell-places[0].width : parent.width;
+            height: root.shell-places.length > 0 ? root.shell-places[0].height : DockChromeMetrics.bar-height;
             embedded: true;
             show-chrome-move: true;
             show-window-close: true;
@@ -389,12 +394,16 @@ export component FloatingPanelWindow inherits Window {
         }
 
         Rectangle {
-            vertical-stretch: 1;
+            x: root.shell-places.length > 1 ? root.shell-places[1].x : 0px;
+            y: root.shell-places.length > 1 ? root.shell-places[1].y : DockChromeMetrics.bar-height;
+            width: root.shell-places.length > 1 ? root.shell-places[1].width : parent.width;
+            height: root.shell-places.length > 1 ? root.shell-places[1].height : parent.height - DockChromeMetrics.bar-height;
             clip: true;
 
             if root.panel-kind == 2 : HierarchyPanel {
                 width: 100%;
                 height: 100%;
+                chrome: root.hierarchy-chrome;
                 tree-rows: root.hierarchy-tree-rows;
                 selected-entity-id: root.hierarchy-selected-entity-id;
                 scene-display-name: root.hierarchy-scene-display-name;
@@ -679,6 +688,9 @@ export component FloatingPanelWindow inherits Window {
             if root.panel-kind == 8 : SlintPreviewPanel {
                 width: 100%;
                 height: 100%;
+                places: root.slint-preview-places;
+                file-places: root.slint-preview-file-places;
+                library-places: root.slint-preview-library-places;
                 files: root.slint-preview-files;
                 selected-index: root.slint-preview-selected-index;
                 preview-image: root.slint-preview-image;
@@ -1008,7 +1020,6 @@ export component FloatingPanelWindow inherits Window {
                 }
             }
         }
-    }
 
     if root.window-hot-has-image: Image {
         x: 0px;

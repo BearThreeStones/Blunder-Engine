@@ -1,5 +1,8 @@
 #include "runtime/function/slint/slint_designer.h"
 
+#include "runtime/function/ui/layout/yoga_layout.h"
+
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <sstream>
@@ -7,8 +10,7 @@
 namespace Blunder {
 namespace {
 
-constexpr const char* k_runtime_library[] = {"Rectangle", "Text", "VerticalLayout",
-                                             "HorizontalLayout"};
+constexpr const char* k_runtime_library[] = {"Rectangle", "Text", "YogaColumn", "YogaRow"};
 constexpr const char* k_editor_ui[] = {
     "animation_tree_canvas_panel.slint",
     "animation_window_panel.slint",
@@ -63,7 +65,12 @@ bool isLengthName(std::string_view name) {
 }
 
 bool isLayoutKind(std::string_view kind) {
-  return kind == "VerticalLayout" || kind == "HorizontalLayout";
+  return kind == "VerticalLayout" || kind == "HorizontalLayout" || kind == "YogaColumn" ||
+         kind == "YogaRow";
+}
+
+bool isRowKind(std::string_view kind) {
+  return kind == "HorizontalLayout" || kind == "YogaRow";
 }
 
 bool isKnownKind(std::string_view kind) {
@@ -950,5 +957,137 @@ DesignEdit insertDesignElement(std::string source, std::string_view filename, in
 }
 
 bool designDiskChanged(std::string_view baseline, std::string_view disk) { return baseline != disk; }
+
+namespace {
+
+float designLengthPx(const DesignNode& node, std::string_view name, float fallback) {
+  for (const DesignLength& length : node.lengths) {
+    if (length.name == name && length.plain_px) {
+      return static_cast<float>(length.px);
+    }
+  }
+  return fallback;
+}
+
+bool designHasLength(const DesignNode& node, std::string_view name) {
+  for (const DesignLength& length : node.lengths) {
+    if (length.name == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string designPx(float value) {
+  if (!std::isfinite(value) || value <= 0.0f) {
+    return "0px";
+  }
+  const double tenths = std::round(static_cast<double>(value) * 10.0);
+  const double whole = std::round(tenths / 10.0);
+  if (std::abs(tenths - whole * 10.0) < 0.01) {
+    return std::to_string(static_cast<long long>(std::llround(whole))) + "px";
+  }
+  std::ostringstream stream;
+  stream.setf(std::ios::fixed);
+  stream.precision(1);
+  stream << (tenths / 10.0) << "px";
+  return stream.str();
+}
+
+}  // namespace
+
+std::string placeDesignSource(std::string_view source, float page_width, float page_height) {
+  const DesignDocument document = parseDesignDocument(source);
+  if (!document.ok) {
+    return std::string(source);
+  }
+  const float page_w = page_width > 1.0f ? page_width : 800.0f;
+  const float page_h = page_height > 1.0f ? page_height : 600.0f;
+  struct Placed {
+    float x{0.0f};
+    float y{0.0f};
+    bool set{false};
+  };
+  std::vector<Placed> placed(document.nodes.size());
+  bool any_layout = false;
+  for (const DesignNode& layout : document.nodes) {
+    if (!layout.layout) {
+      continue;
+    }
+    any_layout = true;
+    std::vector<int> children;
+    for (const DesignNode& item : document.nodes) {
+      if (item.parent == layout.id) {
+        children.push_back(item.id);
+      }
+    }
+    const float box_w = designLengthPx(layout, "width", page_w);
+    const float box_h = designLengthPx(layout, "height", page_h);
+    std::vector<YogaSpec> specs(children.size() + 1);
+    specs[0].width = box_w;
+    specs[0].height = box_h;
+    specs[0].direction = isRowKind(layout.kind) ? YogaDirection::row : YogaDirection::column;
+    specs[0].flex_shrink = 0.0f;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+      const DesignNode& child = document.nodes[static_cast<std::size_t>(children[i])];
+      const float fallback_w = child.layout ? 200.0f : 120.0f;
+      const float fallback_h = child.layout ? 80.0f : 32.0f;
+      const float child_w = designLengthPx(child, "width", fallback_w);
+      const float child_h = designLengthPx(child, "height", fallback_h);
+      YogaSpec& spec = specs[i + 1];
+      spec.parent = 0;
+      spec.width = child_w;
+      spec.height = child_h;
+      spec.min_width = child_w;
+      spec.min_height = child_h;
+      spec.flex_shrink = 0.0f;
+    }
+    const std::vector<YogaFrame> frames = layoutYoga(specs);
+    for (std::size_t i = 0; i < children.size() && i + 1 < frames.size(); ++i) {
+      Placed& item = placed[static_cast<std::size_t>(children[i])];
+      item.x = frames[i + 1].x;
+      item.y = frames[i + 1].y;
+      item.set = true;
+    }
+  }
+  if (!any_layout) {
+    return std::string(source);
+  }
+
+  struct Edit {
+    std::size_t pos{0};
+    std::size_t remove{0};
+    std::string insert;
+  };
+  std::vector<Edit> edits;
+  const std::string text(source);
+  for (const DesignNode& item : document.nodes) {
+    if (item.layout && item.body_open < text.size()) {
+      const std::size_t kind_at = text.rfind(item.kind, item.body_open);
+      if (kind_at != std::string::npos &&
+          text.compare(kind_at, item.kind.size(), item.kind) == 0) {
+        edits.push_back(Edit{kind_at, item.kind.size(), "Rectangle"});
+      }
+    }
+    if (item.id >= 0 && static_cast<std::size_t>(item.id) < placed.size() &&
+        placed[static_cast<std::size_t>(item.id)].set && !designHasLength(item, "x") &&
+        item.body_open + 1 <= text.size()) {
+      const Placed& box = placed[static_cast<std::size_t>(item.id)];
+      edits.push_back(Edit{item.body_open + 1, 0,
+                           "\n        x: " + designPx(box.x) + ";\n        y: " + designPx(box.y) +
+                               ";"});
+    }
+  }
+  std::sort(edits.begin(), edits.end(),
+            [](const Edit& a, const Edit& b) { return a.pos > b.pos; });
+  std::string out = text;
+  for (const Edit& edit : edits) {
+    if (edit.pos > out.size()) {
+      continue;
+    }
+    out.replace(edit.pos, edit.remove, edit.insert);
+  }
+  return out;
+}
 
 }  // namespace Blunder

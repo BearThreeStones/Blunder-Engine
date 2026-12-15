@@ -1,4 +1,5 @@
 import { EditorTheme } from "editor_theme.slint";
+import { EditorFaces, FieldRow } from "yoga_faces.slint";
 import { EditorIconReloadSmall } from "editor_icons.slint";
 import { ColorPicker } from "color_picker.slint";
 
@@ -31,6 +32,14 @@ export component InspectorColorCell inherits Rectangle {
     height: EditorTheme.line;
     vertical-stretch: 0;
     background: transparent;
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <FieldRow> label-row;
+    function reface() {
+        if (root.face-epoch == 0) { return; }
+        root.label-row = EditorFaces.field-row(root.width, root.height, root.label-width, 16px, 6px, 0px);
+    }
+    changed width => { root.reface(); }
+    changed face-epoch => { root.reface(); }
 
     cell-fs := FocusScope {
         height: EditorTheme.line;
@@ -42,22 +51,23 @@ export component InspectorColorCell inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
-            spacing: 6px;
-            alignment: stretch;
+        Text {
+            x: root.label-row.label.x;
+            y: 0px;
+            width: root.label-row.label.width;
+            height: 100%;
+            text: root.label;
+            color: EditorTheme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
 
-            Text {
-                text: root.label;
-                color: EditorTheme.muted;
-                font-size: 11px;
-                width: root.label-width;
-                vertical-alignment: center;
-            }
-
-            reset-slot := Rectangle {
-                width: 16px;
-                height: EditorTheme.line;
-                background: transparent;
+        reset-slot := Rectangle {
+            x: root.label-row.extra.x;
+            y: 0px;
+            width: root.label-row.extra.width;
+            height: EditorTheme.line;
+            background: transparent;
 
                 if root.show-reset: TouchArea {
                     width: 100%;
@@ -80,7 +90,9 @@ export component InspectorColorCell inherits Rectangle {
             }
 
             swatch := Rectangle {
-                horizontal-stretch: 1;
+                x: root.label-row.field.x;
+                y: 0px;
+                width: root.label-row.field.width;
                 height: EditorTheme.line;
                 border-radius: 3px;
                 border-width: 1px;
@@ -129,7 +141,6 @@ export component InspectorColorCell inherits Rectangle {
                     }
                 }
             }
-        }
 
         picker := PopupWindow {
             x: -236px;

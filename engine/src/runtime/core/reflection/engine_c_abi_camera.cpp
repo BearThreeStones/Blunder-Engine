@@ -92,30 +92,6 @@ int blunder_camera_set_view(BlunderObjectId id, float fov_degrees, float near_cl
   return BLUNDER_ENGINE_OK;
 }
 
-int blunder_line3d_set(BlunderObjectId id, int visible, float width, float r, float g,
-                       float b, float a, int point_count, const float* xyz) {
-  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
-  SceneInstance* scene = sceneForObject(object);
-  if (scene == nullptr || point_count < 0 || (point_count > 0 && xyz == nullptr)) {
-    return BLUNDER_ENGINE_ERROR;
-  }
-  Line3DComponent line{};
-  if (const Line3DComponent* existing = scene->getLine3D(object->getEntityId())) {
-    line = *existing;
-  }
-  line.visible = visible != 0;
-  line.width = width;
-  line.color = Vec4(r, g, b, a);
-  line.points.clear();
-  line.points.reserve(static_cast<size_t>(point_count));
-  for (int i = 0; i < point_count; ++i) {
-    const float* p = xyz + static_cast<size_t>(i) * 3;
-    line.points.push_back(Vec3(p[0], p[1], p[2]));
-  }
-  scene->setLine3D(object->getEntityId(), eastl::move(line));
-  return BLUNDER_ENGINE_OK;
-}
-
 int blunder_scene_create_object(const char* name, float x, float y, float z, float qx,
                                 float qy, float qz, float qw, float sx, float sy,
                                 float sz, BlunderObjectId* out_id) {

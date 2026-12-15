@@ -1,5 +1,6 @@
-import { VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { EditorButton } from "editor_controls.slint";
+import { EditorFaces } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export struct AnimationTreeCanvasNodeRow {
     node-id: string,
@@ -24,6 +25,24 @@ export component AnimationTreeCanvasPanel inherits Rectangle {
     callback save-requested();
     callback open-from-selection-requested();
 
+    private property <[YogaPlace]> places: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <bool> placed: root.places.length >= 17;
+
+    function reflow() {
+        if (root.face-epoch == 0) {
+            return;
+        }
+        root.places = EditorFaces.canvas(root.width, root.height, root.nodes.length, root.edges.length, root.dirty);
+    }
+    changed face-epoch => { root.reflow(); }
+    changed width => { root.reflow(); }
+    changed height => { root.reflow(); }
+    changed nodes => { root.reflow(); }
+    changed edges => { root.reflow(); }
+    changed dirty => { root.reflow(); }
+    init => { root.reflow(); }
+
     visible: root.canvas-open;
     background: #1e1e1ef2;
     border-width: 1px;
@@ -31,84 +50,105 @@ export component AnimationTreeCanvasPanel inherits Rectangle {
     border-radius: 4px;
     clip: true;
 
-    VerticalBox {
-        padding: 8px;
-        spacing: 6px;
-
-        HorizontalBox {
-            spacing: 8px;
-            Text {
-                text: "AnimationTree Canvas";
-                color: #f0f0f0;
-                font-size: 13px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.dirty ? "(dirty)" : "";
-                color: #e0a060;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; background: transparent; }
-            EditorButton {
-                text: "Save";
-                enabled: root.dirty;
-                clicked => { root.save-requested(); }
-            }
-            EditorButton {
-                text: "Close";
-                clicked => { root.close-requested(); }
-            }
-        }
-
-        Text {
-            text: root.asset-guid != "" ? root.asset-guid : "(no Asset)";
-            color: #a8a8a8;
-            font-size: 11px;
-            overflow: elide;
-        }
-
-        Text {
-            text: "Nodes (topology-only — no live preview)";
-            color: #c8c8c8;
-            font-size: 11px;
-        }
-
-        VerticalBox {
-            spacing: 2px;
-            for row[index] in root.nodes: HorizontalBox {
-                spacing: 8px;
-                Text {
-                    text: row.kind;
-                    color: #8ab4f8;
-                    font-size: 11px;
-                    width: 100px;
-                }
-                Text {
-                    text: row.node-id;
-                    color: #e0e0e0;
-                    font-size: 11px;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-            }
-        }
-
-        Text {
-            text: "Transitions";
-            color: #c8c8c8;
-            font-size: 11px;
-        }
-
-        VerticalBox {
-            spacing: 2px;
-            for edge[index] in root.edges: Text {
-                text: edge.label;
-                color: #d8d8d8;
-                font-size: 11px;
-                overflow: elide;
-            }
-        }
+    Text {
+        x: root.placed ? root.places[2].x : 8px;
+        y: root.placed ? root.places[2].y : 8px;
+        width: root.placed ? root.places[2].width : 160px;
+        height: root.placed ? root.places[2].height : 22px;
+        text: "AnimationTree Canvas";
+        color: #f0f0f0;
+        font-size: 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: root.placed ? root.places[3].x : 176px;
+        y: root.placed ? root.places[3].y : 8px;
+        width: root.placed ? root.places[3].width : 0px;
+        height: root.placed ? root.places[3].height : 22px;
+        text: root.dirty ? "(dirty)" : "";
+        color: #e0a060;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    EditorButton {
+        x: root.placed ? root.places[4].x : 240px;
+        y: root.placed ? root.places[4].y : 8px;
+        width: root.placed ? root.places[4].width : 52px;
+        text: "Save";
+        enabled: root.dirty;
+        clicked => { root.save-requested(); }
+    }
+    EditorButton {
+        x: root.placed ? root.places[5].x : 300px;
+        y: root.placed ? root.places[5].y : 8px;
+        width: root.placed ? root.places[5].width : 60px;
+        text: "Close";
+        clicked => { root.close-requested(); }
+    }
+    Text {
+        x: root.placed ? root.places[6].x : 8px;
+        y: root.placed ? root.places[6].y : 36px;
+        width: root.placed ? root.places[6].width : parent.width - 16px;
+        height: root.placed ? root.places[6].height : 16px;
+        text: root.asset-guid != "" ? root.asset-guid : "(no Asset)";
+        color: #a8a8a8;
+        font-size: 11px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.placed ? root.places[7].x : 8px;
+        y: root.placed ? root.places[7].y : 58px;
+        width: root.placed ? root.places[7].width : parent.width - 16px;
+        height: root.placed ? root.places[7].height : 16px;
+        text: "Nodes (topology-only — no live preview)";
+        color: #c8c8c8;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    for row[index] in root.nodes: Text {
+        x: (root.placed ? root.places[8].x : 8px) + (root.placed ? root.places[10].x : 0px);
+        y: (root.placed ? root.places[8].y : 80px) + index * (root.placed ? root.places[12].height : 18px) + (root.placed ? root.places[10].y : 0px);
+        width: root.placed ? root.places[10].width : 100px;
+        height: root.placed ? root.places[9].height : 16px;
+        text: row.kind;
+        color: #8ab4f8;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for row[index] in root.nodes: Text {
+        x: (root.placed ? root.places[8].x : 8px) + (root.placed ? root.places[11].x : 108px);
+        y: (root.placed ? root.places[8].y : 80px) + index * (root.placed ? root.places[12].height : 18px) + (root.placed ? root.places[11].y : 0px);
+        width: root.placed ? root.places[11].width : 200px;
+        height: root.placed ? root.places[9].height : 16px;
+        text: row.node-id;
+        color: #e0e0e0;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: root.placed ? root.places[13].x : 8px;
+        y: root.placed ? root.places[13].y : 120px;
+        width: root.placed ? root.places[13].width : parent.width - 16px;
+        height: root.placed ? root.places[13].height : 16px;
+        text: "Transitions";
+        color: #c8c8c8;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    for edge[index] in root.edges: Text {
+        x: (root.placed ? root.places[14].x : 8px) + (root.placed ? root.places[15].x : 0px);
+        y: (root.placed ? root.places[14].y : 142px) + index * (root.placed ? root.places[16].height : 18px);
+        width: root.placed ? root.places[15].width : parent.width - 16px;
+        height: root.placed ? root.places[15].height : 16px;
+        text: edge.label;
+        color: #d8d8d8;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
     }
 }

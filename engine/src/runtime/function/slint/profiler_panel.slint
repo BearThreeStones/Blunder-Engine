@@ -1,3 +1,5 @@
+import { YogaPlace } from "yoga_place.slint";
+import { EditorFaces } from "yoga_faces.slint";
 import { EditorTheme } from "editor_controls.slint";
 
 export struct ProfilerFrameBar {
@@ -13,6 +15,19 @@ export struct ProfilerLaneRow {
 
 /// Layer 2 editor Profiler dock. Binds the engine Frame timing ring.
 export component ProfilerPanel inherits Rectangle {
+    in-out property <[YogaPlace]> yoga-places: [];
+    private property <int> yoga-epoch: EditorFaces.epoch;
+    function yoga-reflow() {
+        if (root.yoga-epoch == 0) { return; }
+        root.yoga-places = EditorFaces.panel(1, root.width, root.height, [true], [(root.lanes).length, (root.frames).length]);
+    }
+    changed width => { root.yoga-reflow(); }
+    changed height => { root.yoga-reflow(); }
+    changed yoga-epoch => { root.yoga-reflow(); }
+    changed frames => { root.yoga-reflow(); }
+    changed lanes => { root.yoga-reflow(); }
+    init => { root.yoga-reflow(); }
+
     in property <[ProfilerFrameBar]> frames: [];
     in property <[ProfilerLaneRow]> lanes: [];
     in property <int> selected-index: -1;
@@ -23,51 +38,59 @@ export component ProfilerPanel inherits Rectangle {
     background: EditorTheme.window;
     min-height: 240px;
 
-    VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
+    Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
+
 
         Text {
+ x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
+
             text: root.inspect-name == "" ? "Click a frame bar" : root.inspect-name;
             color: EditorTheme.default-text;
             font-size: 12px;
             font-weight: 600;
-            vertical-stretch: 0;
         }
         Text {
+ x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
+
             text: root.inspect-detail;
             color: EditorTheme.muted;
             font-size: 11px;
             wrap: word-wrap;
-            vertical-stretch: 0;
         }
 
         Text {
+ x: root.yoga-places[3].x; y: root.yoga-places[3].y; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
+
             text: "Lanes";
             color: EditorTheme.muted;
             font-size: 11px;
-            vertical-stretch: 0;
         }
 
-        for lane in root.lanes: Rectangle {
-            height: 18px;
-            vertical-stretch: 0;
-            HorizontalLayout {
-                spacing: 8px;
+        for lane[yoga-i] in root.lanes: Rectangle {
+ x: root.yoga-places[4].x; y: root.yoga-places[4].y + yoga-i * 18.000px; width: root.yoga-places[4].width; height: 18.000px;
+
+            Rectangle {
+ x: root.yoga-places[6].x; y: root.yoga-places[6].y; width: root.yoga-places[6].width; height: root.yoga-places[6].height;
+
                 Text {
+ x: root.yoga-places[7].x; y: root.yoga-places[7].y; width: root.yoga-places[7].width; height: root.yoga-places[7].height;
+
                     text: lane.is-gpu ? "GPU" : "CPU";
                     color: EditorTheme.muted;
                     font-size: 10px;
-                    width: 28px;
                 }
                 Text {
+ x: root.yoga-places[8].x; y: root.yoga-places[8].y; width: root.yoga-places[8].width; height: root.yoga-places[8].height;
+
                     text: lane.name;
                     color: EditorTheme.default-text;
                     font-size: 11px;
-                    horizontal-stretch: 1;
                     overflow: elide;
                 }
                 Text {
+ x: root.yoga-places[9].x; y: root.yoga-places[9].y; width: root.yoga-places[9].width; height: root.yoga-places[9].height;
+
                     text: lane.ms-text + " ms";
                     color: EditorTheme.default-text;
                     font-size: 11px;
@@ -76,15 +99,16 @@ export component ProfilerPanel inherits Rectangle {
         }
 
         Text {
+ x: root.yoga-places[10].x; y: root.yoga-places[10].y; width: root.yoga-places[10].width; height: root.yoga-places[10].height;
+
             text: "Frame strip";
             color: EditorTheme.muted;
             font-size: 11px;
-            vertical-stretch: 0;
         }
 
         Rectangle {
-            height: 56px;
-            vertical-stretch: 0;
+ x: root.yoga-places[11].x; y: root.yoga-places[11].y; width: root.yoga-places[11].width; height: root.yoga-places[11].height;
+
             background: EditorTheme.app-bar;
             border-radius: 2px;
             clip: true;
@@ -99,14 +123,13 @@ export component ProfilerPanel inherits Rectangle {
                     }
                 }
 
-                HorizontalLayout {
-                    padding: 4px;
-                    spacing: 1px;
-                    alignment: end;
+                Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[12].width; height: root.yoga-places[12].height;
+
 
                     for bar[index] in root.frames: TouchArea {
-                        width: 6px;
-                        height: 100%;
+ x: root.yoga-places[13].x + index * 6.000px; y: root.yoga-places[13].y; width: 6.000px; height: root.yoga-places[13].height;
+
                         mouse-cursor: pointer;
                         clicked => { root.frame-clicked(index); }
 

@@ -197,7 +197,7 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, float, float, float, int> object_set_world_position;
     public delegate* unmanaged[Cdecl]<ulong, float, float, float, int, float, float, float, int>
         camera_set_view;
-    public delegate* unmanaged[Cdecl]<ulong, int, float, float, float, float, float, int, float*, int>
+    public delegate* unmanaged[Cdecl]<ulong, int, int, float, float, float, float, float, int, float*, int>
         line3d_set;
     public delegate* unmanaged[Cdecl]<byte*, float, float, float, float, float, float, float, float, float, float, ulong*, int>
         scene_create_object;
@@ -229,6 +229,8 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend2;
     public delegate* unmanaged[Cdecl]<ulong, byte*, int, int> animation_tree_get_current_state;
     public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
+    public delegate* unmanaged[Cdecl]<WalkDriveValues*, int> walk_submit;
+    public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
 }
 
 /// <summary>

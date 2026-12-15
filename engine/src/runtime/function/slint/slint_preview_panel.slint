@@ -1,9 +1,12 @@
 import { EditorTheme } from "editor_theme.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export struct SlintDesignRow {
     depth: int,
     label: string,
     node: int,
+    row-y: length,
+    row-height: length,
 }
 
 export struct SlintLengthRow {
@@ -12,6 +15,13 @@ export struct SlintLengthRow {
     name: string,
     text: string,
     px: float,
+    row-y: length,
+    row-height: length,
+    field-x: length,
+    field-y: length,
+    field-width: length,
+    handle-x: length,
+    handle-width: length,
 }
 
 // Same dock panel as the preview. Hierarchy, canvas, inspector, and the
@@ -40,34 +50,36 @@ export component SlintPreviewPanel inherits Rectangle {
     callback save-requested();
     callback discard-requested();
 
-    // 200px column + 1px rule + 220px inspector + 1px rule. C++ subtracts 422px.
-    property <length> list-width: 200px;
-    property <length> inspector-width: 220px;
+    // PreviewSlots in yoga_surfaces.h. File and library rows are separate models.
+    in property <[YogaPlace]> places;
+    in property <[YogaPlace]> file-places;
+    in property <[YogaPlace]> library-places;
+    property <bool> placed: root.places.length >= 24;
+    property <length> list-width: root.placed ? root.places[1].width : 200px;
+    property <length> inspector-width: root.placed ? root.places[5].width : 220px;
     property <bool> drag-active: false;
     property <string> drag-kind: "";
 
     background: EditorTheme.window;
 
-    HorizontalLayout {
-        spacing: 0;
-
         Rectangle {
+            x: root.placed ? root.places[1].x : 0px;
+            y: root.placed ? root.places[1].y : 0px;
             width: root.list-width;
+            height: root.placed ? root.places[1].height : parent.height;
             background: EditorTheme.app-bar;
 
-            VerticalLayout {
-                spacing: 0;
-
                 Rectangle {
-                    height: 28px;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 6px;
-                        spacing: 6px;
-                        alignment: center;
+                    x: root.placed ? root.places[6].x : 0px;
+                    y: root.placed ? root.places[6].y : 0px;
+                    width: root.placed ? root.places[6].width : parent.width;
+                    height: root.placed ? root.places[6].height : 28px;
 
                         Text {
-                            horizontal-stretch: 1;
+                            x: root.placed ? root.places[14].x : 8px;
+                            y: root.placed ? root.places[14].y : 4px;
+                            width: root.placed ? root.places[14].width : parent.width - 100px;
+                            height: root.placed ? root.places[14].height : 20px;
                             text: root.dirty ? "Unsaved" : (root.status-text == "" ? "Slint" : root.status-text);
                             color: root.dirty ? #e6c35c : EditorTheme.default-text;
                             font-size: 12px;
@@ -77,8 +89,10 @@ export component SlintPreviewPanel inherits Rectangle {
                         }
 
                         Rectangle {
-                            width: 40px;
-                            height: 20px;
+                            x: root.placed ? root.places[15].x : parent.width - 100px;
+                            y: root.placed ? root.places[15].y : 4px;
+                            width: root.placed ? root.places[15].width : 40px;
+                            height: root.placed ? root.places[15].height : 20px;
                             border-radius: 3px;
                             background: EditorTheme.button;
 
@@ -98,8 +112,10 @@ export component SlintPreviewPanel inherits Rectangle {
                         }
 
                         Rectangle {
-                            width: 48px;
-                            height: 20px;
+                            x: root.placed ? root.places[16].x : parent.width - 54px;
+                            y: root.placed ? root.places[16].y : 4px;
+                            width: root.placed ? root.places[16].width : 48px;
+                            height: root.placed ? root.places[16].height : 20px;
                             border-radius: 3px;
                             background: root.dirty ? EditorTheme.accent : EditorTheme.button;
 
@@ -117,16 +133,21 @@ export component SlintPreviewPanel inherits Rectangle {
                                 clicked => { root.save-requested(); }
                             }
                         }
-                    }
                 }
 
                 Rectangle {
+                    x: root.placed ? root.places[7].x : 0px;
+                    y: root.placed ? root.places[7].y : 28px;
+                    width: parent.width;
                     height: 1px;
                     background: EditorTheme.hairline;
                 }
 
                 Rectangle {
-                    vertical-stretch: 1;
+                    x: root.placed ? root.places[8].x : 0px;
+                    y: root.placed ? root.places[8].y : 29px;
+                    width: root.placed ? root.places[8].width : parent.width;
+                    height: root.placed ? root.places[8].height : 80px;
                     clip: true;
 
                     Flickable {
@@ -134,13 +155,17 @@ export component SlintPreviewPanel inherits Rectangle {
                         height: parent.height;
                         interactive: true;
                         viewport-width: parent.width;
-                        viewport-height: file-list.preferred-height;
+                        viewport-height: root.files.length * 22px;
 
-                        file-list := VerticalLayout {
-                            spacing: 0;
+                        file-list := Rectangle {
+                            width: parent.width;
+                            height: root.files.length * 22px;
 
                             for file[index] in root.files: Rectangle {
-                                height: 22px;
+                                x: 0px;
+                                y: root.file-places.length > index ? root.file-places[index].y : index * 22px;
+                                width: parent.width;
+                                height: root.file-places.length > index ? root.file-places[index].height : 22px;
                                 background: root.selected-index == index ? EditorTheme.accent-sel-fill
                                     : (file-touch.has-hover ? EditorTheme.tab-hover : transparent);
 
@@ -165,12 +190,18 @@ export component SlintPreviewPanel inherits Rectangle {
                 }
 
                 Rectangle {
+                    x: root.placed ? root.places[9].x : 0px;
+                    y: root.placed ? root.places[9].y : 110px;
+                    width: parent.width;
                     height: 1px;
                     background: EditorTheme.hairline;
                 }
 
                 Rectangle {
-                    height: 18px;
+                    x: root.placed ? root.places[10].x : 0px;
+                    y: root.placed ? root.places[10].y : 111px;
+                    width: parent.width;
+                    height: root.placed ? root.places[10].height : 18px;
 
                     Text {
                         x: 8px;
@@ -184,7 +215,10 @@ export component SlintPreviewPanel inherits Rectangle {
                 }
 
                 hierarchy-host := Rectangle {
-                    vertical-stretch: 1;
+                    x: root.placed ? root.places[11].x : 0px;
+                    y: root.placed ? root.places[11].y : 129px;
+                    width: root.placed ? root.places[11].width : parent.width;
+                    height: root.placed ? root.places[11].height : 80px;
                     clip: true;
 
                     Flickable {
@@ -192,13 +226,17 @@ export component SlintPreviewPanel inherits Rectangle {
                         height: parent.height;
                         interactive: true;
                         viewport-width: parent.width;
-                        viewport-height: hierarchy-list.preferred-height;
+                        viewport-height: root.hierarchy.length * 22px;
 
-                        hierarchy-list := VerticalLayout {
-                            spacing: 0;
+                        hierarchy-list := Rectangle {
+                            width: parent.width;
+                            height: root.hierarchy.length * 22px;
 
                             for row in root.hierarchy: Rectangle {
-                                height: 22px;
+                                x: 0px;
+                                y: row.row-height > 0px ? row.row-y : 0px;
+                                width: parent.width;
+                                height: row.row-height > 0px ? row.row-height : 22px;
                                 background: root.node == row.node ? EditorTheme.accent-sel-fill
                                     : (node-touch.has-hover ? EditorTheme.tab-hover : transparent);
 
@@ -223,17 +261,27 @@ export component SlintPreviewPanel inherits Rectangle {
                 }
 
                 Rectangle {
+                    x: root.placed ? root.places[12].x : 0px;
+                    y: root.placed ? root.places[12].y : parent.height - 120px;
+                    width: parent.width;
                     height: 1px;
                     background: EditorTheme.hairline;
                 }
 
-                library-list := VerticalLayout {
-                            spacing: 0;
+                library-list := Rectangle {
+                            x: root.placed ? root.places[13].x : 0px;
+                            y: root.placed ? root.places[13].y : parent.height - 119px;
+                            width: root.placed ? root.places[13].width : parent.width;
+                            height: root.placed ? root.places[13].height : 118px;
 
-                            for name[index] in root.library: VerticalLayout {
-                                spacing: 0;
+                            for name[index] in root.library: Rectangle {
+                                x: 0px;
+                                y: root.library-places.length > index ? root.library-places[index].y : index * 22px;
+                                width: parent.width;
+                                height: root.library-places.length > index ? root.library-places[index].height : 22px;
 
                                 if index == 0: Text {
+                                    y: 0px;
                                     height: 18px;
                                     text: "  Components";
                                     color: EditorTheme.muted;
@@ -242,6 +290,8 @@ export component SlintPreviewPanel inherits Rectangle {
                                 }
 
                                 Rectangle {
+                                    y: index == 0 ? 18px : 0px;
+                                    width: parent.width;
                                     height: 22px;
                                     background: lib-touch.has-hover ? EditorTheme.tab-hover : transparent;
 
@@ -312,16 +362,20 @@ export component SlintPreviewPanel inherits Rectangle {
                             }
                         }
             }
-        }
 
         Rectangle {
+            x: root.placed ? root.places[2].x : root.list-width;
+            y: 0px;
             width: 1px;
+            height: parent.height;
             background: EditorTheme.hairline;
         }
 
         design-canvas := Rectangle {
-            horizontal-stretch: 1;
-            vertical-stretch: 1;
+            x: root.placed ? root.places[3].x : root.list-width + 1px;
+            y: 0px;
+            width: root.placed ? root.places[3].width : parent.width - root.list-width - root.inspector-width - 2px;
+            height: root.placed ? root.places[3].height : parent.height;
             clip: true;
             background: EditorTheme.viewport;
 
@@ -372,20 +426,25 @@ export component SlintPreviewPanel inherits Rectangle {
         }
 
         Rectangle {
+            x: root.placed ? root.places[4].x : parent.width - root.inspector-width - 1px;
+            y: 0px;
             width: 1px;
+            height: parent.height;
             background: EditorTheme.hairline;
         }
 
         Rectangle {
+            x: root.placed ? root.places[5].x : parent.width - root.inspector-width;
+            y: 0px;
             width: root.inspector-width;
+            height: root.placed ? root.places[5].height : parent.height;
             background: EditorTheme.app-bar;
 
-            VerticalLayout {
-                spacing: 0;
-                padding: 0;
-
                 Text {
-                    height: 28px;
+                    x: root.placed ? root.places[17].x : 0px;
+                    y: root.placed ? root.places[17].y : 0px;
+                    width: root.placed ? root.places[17].width : parent.width;
+                    height: root.placed ? root.places[17].height : 28px;
                     text: "  " + (root.node-label == "" ? "Inspector" : root.node-label);
                     color: EditorTheme.default-text;
                     font-size: 12px;
@@ -395,11 +454,17 @@ export component SlintPreviewPanel inherits Rectangle {
                 }
 
                 Rectangle {
+                    x: root.placed ? root.places[18].x : 0px;
+                    y: root.placed ? root.places[18].y : 28px;
+                    width: parent.width;
                     height: 1px;
                     background: EditorTheme.hairline;
                 }
 
                 if root.lengths.length == 0: Rectangle {
+                    x: 8px;
+                    y: 36px;
+                    width: parent.width - 16px;
                     height: 36px;
 
                     Text {
@@ -414,28 +479,38 @@ export component SlintPreviewPanel inherits Rectangle {
                 }
 
                 Rectangle {
-                    vertical-stretch: 1;
-                    width: parent.width;
+                    x: root.placed ? root.places[19].x : 0px;
+                    y: root.placed ? root.places[19].y : 29px;
+                    width: root.placed ? root.places[19].width : parent.width;
+                    height: root.placed ? root.places[19].height : parent.height - 29px;
                     clip: true;
 
-                    length-list := VerticalLayout {
+                    length-list := Rectangle {
                         width: parent.width;
-                        spacing: 2px;
-                        padding: 6px;
+                        height: parent.height;
 
                         for row in root.lengths: Rectangle {
-                            height: row.plain ? 52px : 36px;
-
-                            VerticalLayout {
-                                spacing: 2px;
+                            x: 0px;
+                            y: row.row-height > 0px ? row.row-y : 0px;
+                            width: parent.width;
+                            height: row.row-height > 0px ? row.row-height : (row.plain ? 52px : 36px);
 
                                 Text {
+                                    x: 6px;
+                                    y: 0px;
+                                    width: parent.width - 12px;
+                                    height: 16px;
                                     text: row.name;
                                     color: EditorTheme.muted;
                                     font-size: 11px;
+                                    vertical-alignment: center;
                                 }
 
                                 if !row.plain: Text {
+                                    x: row.field-width > 0px ? row.field-x : 6px;
+                                    y: row.field-y > 0px ? row.field-y : 18px;
+                                    width: row.field-width > 0px ? row.field-width : parent.width - 12px;
+                                    height: 16px;
                                     text: row.text;
                                     color: EditorTheme.default-text;
                                     font-size: 11px;
@@ -443,11 +518,10 @@ export component SlintPreviewPanel inherits Rectangle {
                                     overflow: elide;
                                 }
 
-                                if row.plain: HorizontalLayout {
-                                    spacing: 4px;
-
-                                    Rectangle {
-                                        horizontal-stretch: 1;
+                                if row.plain: Rectangle {
+                                        x: row.field-width > 0px ? row.field-x : 6px;
+                                        y: row.field-y > 0px ? row.field-y : 22px;
+                                        width: row.field-width > 0px ? row.field-width : parent.width - 32px;
                                         height: 22px;
                                         background: EditorTheme.field;
                                         border-radius: 2px;
@@ -476,7 +550,9 @@ export component SlintPreviewPanel inherits Rectangle {
 
                                     // Press and release only. The drag itself is the window pointer.
                                     handle := TouchArea {
-                                        width: 16px;
+                                        x: row.handle-width > 0px ? row.handle-x : parent.width - 22px;
+                                        y: row.field-y > 0px ? row.field-y : 22px;
+                                        width: row.handle-width > 0px ? row.handle-width : 16px;
                                         height: 22px;
                                         mouse-cursor: MouseCursor.ew-resize;
 
@@ -500,14 +576,10 @@ export component SlintPreviewPanel inherits Rectangle {
                                             }
                                         }
                                     }
-                                }
-                            }
                         }
                     }
                 }
             }
-        }
-    }
 
     if root.switch-ask: Rectangle {
         width: 100%;
@@ -517,33 +589,31 @@ export component SlintPreviewPanel inherits Rectangle {
         TouchArea {}
 
         Rectangle {
-            width: 280px;
-            height: 118px;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            width: root.placed ? root.places[20].width : 280px;
+            height: root.placed ? root.places[20].height : 118px;
+            x: root.placed ? root.places[20].x : (parent.width - self.width) / 2;
+            y: root.placed ? root.places[20].y : (parent.height - self.height) / 2;
             background: EditorTheme.window;
             border-width: 1px;
             border-color: EditorTheme.hairline;
             border-radius: 4px;
 
-            VerticalLayout {
-                padding: 12px;
-                spacing: 12px;
-
                 Text {
+                    x: root.placed ? root.places[21].x : 12px;
+                    y: root.placed ? root.places[21].y : 12px;
+                    width: root.placed ? root.places[21].width : parent.width - 24px;
+                    height: root.placed ? root.places[21].height : 36px;
                     text: "Save changes before switching files?";
                     color: EditorTheme.default-text;
                     font-size: 12px;
                     wrap: word-wrap;
                 }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: end;
-
                     Rectangle {
-                        width: 72px;
-                        height: 24px;
+                        x: root.placed ? root.places[22].x : parent.width - 164px;
+                        y: root.placed ? root.places[22].y : parent.height - 36px;
+                        width: root.placed ? root.places[22].width : 72px;
+                        height: root.placed ? root.places[22].height : 24px;
                         border-radius: 3px;
                         background: EditorTheme.accent;
 
@@ -563,8 +633,10 @@ export component SlintPreviewPanel inherits Rectangle {
                     }
 
                     Rectangle {
-                        width: 72px;
-                        height: 24px;
+                        x: root.placed ? root.places[23].x : parent.width - 84px;
+                        y: root.placed ? root.places[23].y : parent.height - 36px;
+                        width: root.placed ? root.places[23].width : 72px;
+                        height: root.placed ? root.places[23].height : 24px;
                         border-radius: 3px;
                         background: EditorTheme.button;
 
@@ -582,8 +654,6 @@ export component SlintPreviewPanel inherits Rectangle {
                             clicked => { root.discard-requested(); }
                         }
                     }
-                }
-            }
         }
     }
 }

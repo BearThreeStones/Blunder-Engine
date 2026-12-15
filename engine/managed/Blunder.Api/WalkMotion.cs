@@ -96,38 +96,85 @@ public static class WalkMotion
             return;
         }
 
+        bool hasSubmission = WalkDrive.HasSubmission;
+        WalkDriveValues drive = WalkDrive.Current;
         Vec2 stick;
-        try
+        if (hasSubmission && drive.UseStick != 0)
         {
-            stick = Input.GetMove();
+            stick = new Vec2(drive.StickX, drive.StickY);
         }
-        catch (InvalidOperationException)
+        else
         {
-            return;
-        }
-        WalkTerrain terrain = Probe(dog.WorldPosition);
-        ObjectHandle? kid = FirstInGroup("Pinda");
-        float kidDistance = 1e9f;
-        Vec2 toKid = default;
-        float kidSpeed = 0f;
-        if (kid != null)
-        {
-            Vec3 kidPos = kid.WorldPosition;
-            Vec3 dogPos = dog.WorldPosition;
-            toKid = new Vec2(kidPos.X - dogPos.X, kidPos.Y - dogPos.Y);
-            kidDistance = SimMath.Len2(toKid);
-            CharacterController? kidController = kid.CharacterController;
-            if (kidController != null)
+            try
             {
-                Vec3 velocity = kidController.Velocity;
-                kidSpeed = SimMath.Len2(new Vec2(velocity.X, velocity.Y));
+                stick = Input.GetMove();
+            }
+            catch (InvalidOperationException)
+            {
+                return;
             }
         }
 
-        float cap = SpeedCap(
-            LeashSim.PathLength, LeashSim.MaxLength, LeashSim.LockingThreshold,
-            kidDistance, stick, toKid, kidSpeed);
-        Step(stick, cap, dt, terrain, out Vec2 moved, out float speed, out float gait, out float walkScale);
+        float cap;
+        float accel;
+        bool ice;
+        float turnAngle;
+        float turnFull;
+        float walkMatch;
+        float runFactor;
+        float moveGate;
+        int pose;
+        if (hasSubmission)
+        {
+            cap = drive.DogCap;
+            accel = drive.Accel;
+            ice = drive.Ice != 0;
+            turnAngle = drive.TurnAngle;
+            turnFull = drive.TurnFull;
+            walkMatch = drive.WalkMatch;
+            runFactor = drive.RunFactor;
+            moveGate = drive.MoveGate;
+            pose = drive.Pose;
+        }
+        else
+        {
+            WalkTerrain terrain = Probe(dog.WorldPosition);
+            ObjectHandle? kid = FirstInGroup("Pinda");
+            float kidDistance = 1e9f;
+            Vec2 toKid = default;
+            float kidSpeed = 0f;
+            if (kid != null)
+            {
+                Vec3 kidPos = kid.WorldPosition;
+                Vec3 dogPos = dog.WorldPosition;
+                toKid = new Vec2(kidPos.X - dogPos.X, kidPos.Y - dogPos.Y);
+                kidDistance = SimMath.Len2(toKid);
+                CharacterController? kidController = kid.CharacterController;
+                if (kidController != null)
+                {
+                    Vec3 velocity = kidController.Velocity;
+                    kidSpeed = SimMath.Len2(new Vec2(velocity.X, velocity.Y));
+                }
+            }
+
+            cap = SpeedCap(
+                LeashSim.PathLength, LeashSim.ActiveMaxLength, LeashSim.LockingThreshold,
+                kidDistance, stick, toKid, kidSpeed);
+            ice = terrain == WalkTerrain.Ice;
+            accel = ice ? DogAccelIce : DogAccel;
+            turnAngle = TurnAngle;
+            turnFull = TurnFull;
+            walkMatch = WalkMatch;
+            runFactor = RunFactor;
+            moveGate = MoveGate;
+            pose = MathF.Abs(cap - DogSpeedPushing) < 1e-3f
+                ? 2
+                : MathF.Abs(cap - DogSpeedPulling) < 1e-3f ? 1 : 0;
+        }
+
+        Step(
+            stick, cap, accel, ice, turnAngle, turnFull, walkMatch, runFactor, moveGate,
+            pose == 0, dt, out Vec2 moved, out float speed, out float gait, out float walkScale);
         float vz = controller.Velocity.Z;
         if (controller.IsOnFloor)
         {
@@ -150,7 +197,7 @@ public static class WalkMotion
             dog.WorldPosition = SimMath.Add(world, delta);
         }
 
-        ApplyGait(dog, speed, cap, gait, walkScale);
+        ApplyGait(dog, speed, moveGate, pose, gait, walkScale);
     }
 
     public static WalkTerrain Probe(Vec3 position)
@@ -180,13 +227,14 @@ public static class WalkMotion
     }
 
     static void Step(
-        Vec2 stick, float cap, float dt, WalkTerrain terrain, out Vec2 moved, out float speed,
-        out float gait, out float walkScale)
+        Vec2 stick, float cap, float accel, bool ice, float turnAngle, float turnFull,
+        float walkMatch, float runFactor, float moveGate, bool plain, float dt,
+        out Vec2 moved, out float speed, out float gait, out float walkScale)
     {
         float stickLen = SimMath.Len2(stick);
         Vec2 stickDir = stickLen > 1e-5f ? SimMath.Scale2(stick, 1f / stickLen) : s_heading;
         float angle = 0f;
-        if (SimMath.Len2(s_plan) < MoveGate && stickLen > 1e-5f)
+        if (SimMath.Len2(s_plan) < moveGate && stickLen > 1e-5f)
         {
             s_heading = stickDir;
         }
@@ -204,40 +252,43 @@ public static class WalkMotion
             }
         }
 
-        float turn = 1f + ((TurnFull - 1f) * SimMath.Clamp(MathF.Abs(angle) / TurnAngle, 0f, 1f));
+        float turn = turnAngle > 1e-5f
+            ? 1f + ((turnFull - 1f) * SimMath.Clamp(MathF.Abs(angle) / turnAngle, 0f, 1f))
+            : 1f;
         Vec2 target = SimMath.Scale2(stickDir, stickLen * cap);
-        s_plan = Integrate(s_plan, target, terrain, dt);
+        s_plan = Integrate(s_plan, target, accel, ice, dt);
         float planLen = SimMath.Len2(s_plan);
         speed = planLen * turn;
         moved = planLen > 1e-5f ? SimMath.Scale2(s_plan, speed / planLen) : default;
-        bool moving = speed >= MoveGate;
-        bool plain = MathF.Abs(cap - DogSpeed) < 1e-3f;
+        bool moving = speed >= moveGate;
         gait = 0f;
         if (moving)
         {
             float factor = cap <= 1e-5f ? 0f : SimMath.Clamp(speed / cap, 0f, 1f);
-            gait = factor >= RunFactor ? 1f : factor >= TrotFactor ? 0.5f : 0f;
+            gait = factor >= runFactor ? 1f : factor >= TrotFactor ? 0.5f : 0f;
         }
 
-        walkScale = moving && plain && gait <= 0f && speed > 1e-4f ? speed / WalkMatch : 1f;
+        walkScale = moving && plain && gait <= 0f && speed > 1e-4f && walkMatch > 1e-5f
+            ? speed / walkMatch
+            : 1f;
     }
 
-    static Vec2 Integrate(Vec2 current, Vec2 target, WalkTerrain terrain, float dt)
+    static Vec2 Integrate(Vec2 current, Vec2 target, float accel, bool ice, float dt)
     {
         if (dt <= 0f)
         {
             return current;
         }
 
-        if (terrain == WalkTerrain.Ice)
+        if (ice)
         {
-            float ice = MathF.Min(DogAccelIce * dt, 1f);
-            return SimMath.Add2(current, SimMath.Scale2(SimMath.Sub2(target, current), ice));
+            float iceAlpha = MathF.Min(accel * dt, 1f);
+            return SimMath.Add2(current, SimMath.Scale2(SimMath.Sub2(target, current), iceAlpha));
         }
 
         float prev = SimMath.Len2(current);
         float next = SimMath.Len2(target);
-        float alpha = MathF.Min(DogAccel * dt, 1f);
+        float alpha = MathF.Min(accel * dt, 1f);
         float length = prev + ((next - prev) * alpha);
         if (next > 1e-5f)
         {
@@ -259,14 +310,15 @@ public static class WalkMotion
         return new Vec2((c * value.X) - (s * value.Y), (s * value.X) + (c * value.Y));
     }
 
-    static void ApplyGait(ObjectHandle dog, float speed, float cap, float gait, float walkScale)
+    static void ApplyGait(
+        ObjectHandle dog, float speed, float moveGate, int pose, float gait, float walkScale)
     {
         string state = "Idle";
-        if (speed >= MoveGate)
+        if (speed >= moveGate)
         {
-            state = MathF.Abs(cap - DogSpeedPushing) < 1e-3f
+            state = pose == 2
                 ? "Pushing Pinda"
-                : MathF.Abs(cap - DogSpeedPulling) < 1e-3f ? "Pulling" : "Moving";
+                : pose == 1 ? "Pulling" : "Moving";
         }
 
         bool Present(ObjectHandle host)

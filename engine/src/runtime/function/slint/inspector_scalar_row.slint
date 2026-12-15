@@ -1,4 +1,5 @@
 import { EditorTheme } from "editor_theme.slint";
+import { EditorFaces, FieldRow } from "yoga_faces.slint";
 import { AxisNumberField } from "axis_number_field.slint";
 import { EditorIconReloadSmall } from "editor_icons.slint";
 
@@ -19,56 +20,68 @@ export component InspectorScalarRow inherits Rectangle {
     height: EditorTheme.line;
     vertical-stretch: 0;
     background: transparent;
+    private property <int> face-epoch: EditorFaces.epoch;
+    private property <FieldRow> label-row;
+    function reface() {
+        if (root.face-epoch == 0) { return; }
+        root.label-row = EditorFaces.field-row(root.width, root.height, root.label-width, 16px, 6px, 0px);
+    }
+    changed width => { root.reface(); }
+    changed label-width => { root.reface(); }
+    changed face-epoch => { root.reface(); }
 
-    HorizontalLayout {
-        spacing: 6px;
-        alignment: stretch;
+    Text {
+        x: root.label-row.label.x;
+        y: 0px;
+        width: root.label-row.label.width;
+        height: 100%;
+        text: root.label;
+        color: EditorTheme.muted;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
 
-        Text {
-            text: root.label;
-            color: EditorTheme.muted;
-            font-size: 11px;
-            width: root.label-width;
-            vertical-alignment: center;
-        }
+    reset-slot := Rectangle {
+        x: root.label-row.extra.x;
+        y: 0px;
+        width: root.label-row.extra.width;
+        height: EditorTheme.line;
+        background: transparent;
 
-        reset-slot := Rectangle {
-            width: 16px;
-            height: EditorTheme.line;
-            background: transparent;
-
-            if root.show-reset: TouchArea {
-                width: 100%;
-                height: 100%;
-                mouse-cursor: pointer;
-                clicked => {
-                    root.value = root.reset-value;
-                    root.committed();
-                }
-                EditorIconReloadSmall {
-                    icon-size: 12px;
-                    icon-color: parent.has-hover ? EditorTheme.default-text : EditorTheme.icon;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                }
-            }
-        }
-
-        AxisNumberField {
-            show-axis-label: false;
-            value <=> root.value;
-            scrub-sensitivity: root.scrub-sensitivity;
-            horizontal-stretch: 1;
-            live-edited => { root.live-edited(); }
-            scrub-ended => { root.committed(); }
-            text-committed(t) => {
-                root.value = t.to-float();
+        if root.show-reset: TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => {
+                root.value = root.reset-value;
                 root.committed();
             }
-            focus-changed(focused) => {
-                if (!focused) {
-                    root.committed();
-                }
+            EditorIconReloadSmall {
+                icon-size: 12px;
+                icon-color: parent.has-hover ? EditorTheme.default-text : EditorTheme.icon;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+
+    AxisNumberField {
+        x: root.label-row.field.x;
+        y: 0px;
+        width: root.label-row.field.width;
+        height: 100%;
+        show-axis-label: false;
+        value <=> root.value;
+        scrub-sensitivity: root.scrub-sensitivity;
+        live-edited => { root.live-edited(); }
+        scrub-ended => { root.committed(); }
+        text-committed(t) => {
+            root.value = t.to-float();
+            root.committed();
+        }
+        focus-changed(focused) => {
+            if (!focused) {
+                root.committed();
             }
         }
     }

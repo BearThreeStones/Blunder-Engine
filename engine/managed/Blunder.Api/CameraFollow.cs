@@ -44,4 +44,16 @@ public sealed class CameraFollow
     }
 
     public void ClearMagnet() => SetMagnet(false, default, 1f, default);
+
+    /// <summary>
+    /// Close share, far share, the distance where zoom starts, and the
+    /// distance where the far share is reached. The game chooses the numbers.
+    /// </summary>
+    public void SetFraming(float closeShare, float farShare, float zoomOut, float maxLeash)
+    {
+        CameraRig.CloseShare = closeShare;
+        CameraRig.FarShare = farShare;
+        CameraRig.ZoomOutThreshold = zoomOut;
+        CameraRig.MaxLeashLength = maxLeash;
+    }
 }

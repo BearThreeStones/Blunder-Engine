@@ -1,8 +1,11 @@
 import { EditorTheme } from "editor_controls.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export struct FrameTimingPassRow {
     name: string,
     ms-text: string,
+    y: length,
+    row-height: length,
 }
 
 /// Layer 1 Frame timing HUD. Display-only: no TouchArea so gameplay / viewport
@@ -19,57 +22,91 @@ export component FrameTimingHud inherits Rectangle {
     in property <int> draw-count: 0;
     in property <bool> gpu-unreliable: false;
     in property <[FrameTimingPassRow]> passes: [];
+    // Six fixed lines from layoutFrameTiming, then one place per pass.
+    in property <[YogaPlace]> lines;
+    in property <length> box-height: 110px;
 
     visible: root.hud-visible;
     width: 268px;
-    height: 110px + 14px * root.passes.length + (root.gpu-unreliable ? 32px : 0px);
+    height: root.box-height;
     background: #141414aa;
     border-width: 1px;
     border-color: EditorTheme.hairline;
     border-radius: EditorTheme.radius-ctl;
     clip: true;
 
-    VerticalLayout {
-        padding: 8px;
-        spacing: 3px;
+    property <bool> lines-ready: root.lines.length >= 6;
 
-        Text {
-            text: "FPS  " + root.fps;
-            color: EditorTheme.default-text;
-            font-size: 13px;
-            font-weight: 700;
-        }
-        Text {
-            text: "CPU  " + root.cpu-text + " ms";
-            color: EditorTheme.default-text;
-            font-size: 12px;
-        }
-        Text {
-            text: "GPU  " + root.gpu-text + " ms";
-            color: root.gpu-unreliable ? #E8A84A : EditorTheme.default-text;
-            font-size: 12px;
-        }
-        if root.gpu-unreliable: Text {
-            text: "GPU timings unreliable (not discrete)";
-            color: #E8A84A;
-            font-size: 11px;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "inst " + root.instance-count + "   lights " + root.light-count;
-            color: EditorTheme.muted;
-            font-size: 11px;
-        }
-        Text {
-            text: "batches " + root.batch-count + "   cmds " + root.draw-count;
-            color: EditorTheme.muted;
-            font-size: 11px;
-        }
-        for pass in root.passes: Text {
-            text: pass.name + "  " + pass.ms-text + " ms";
-            color: EditorTheme.muted;
-            font-size: 11px;
-            overflow: elide;
-        }
+    Text {
+        x: root.lines-ready ? root.lines[0].x : 8px;
+        y: root.lines-ready ? root.lines[0].y : 8px;
+        width: root.lines-ready ? root.lines[0].width : parent.width - 16px;
+        height: root.lines-ready ? root.lines[0].height : 16px;
+        text: "FPS  " + root.fps;
+        color: EditorTheme.default-text;
+        font-size: 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.lines-ready ? root.lines[1].x : 8px;
+        y: root.lines-ready ? root.lines[1].y : 27px;
+        width: root.lines-ready ? root.lines[1].width : parent.width - 16px;
+        height: root.lines-ready ? root.lines[1].height : 15px;
+        text: "CPU  " + root.cpu-text + " ms";
+        color: EditorTheme.default-text;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.lines-ready ? root.lines[2].x : 8px;
+        y: root.lines-ready ? root.lines[2].y : 45px;
+        width: root.lines-ready ? root.lines[2].width : parent.width - 16px;
+        height: root.lines-ready ? root.lines[2].height : 15px;
+        text: "GPU  " + root.gpu-text + " ms";
+        color: root.gpu-unreliable ? #E8A84A : EditorTheme.default-text;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    if root.gpu-unreliable: Text {
+        x: root.lines-ready ? root.lines[3].x : 8px;
+        y: root.lines-ready ? root.lines[3].y : 63px;
+        width: root.lines-ready ? root.lines[3].width : parent.width - 16px;
+        height: root.lines-ready ? root.lines[3].height : 28px;
+        text: "GPU timings unreliable (not discrete)";
+        color: #E8A84A;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+    Text {
+        x: root.lines-ready ? root.lines[4].x : 8px;
+        y: root.lines-ready ? root.lines[4].y : 80px;
+        width: root.lines-ready ? root.lines[4].width : parent.width - 16px;
+        height: root.lines-ready ? root.lines[4].height : 14px;
+        text: "inst " + root.instance-count + "   lights " + root.light-count;
+        color: EditorTheme.muted;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.lines-ready ? root.lines[5].x : 8px;
+        y: root.lines-ready ? root.lines[5].y : 97px;
+        width: root.lines-ready ? root.lines[5].width : parent.width - 16px;
+        height: root.lines-ready ? root.lines[5].height : 14px;
+        text: "batches " + root.batch-count + "   cmds " + root.draw-count;
+        color: EditorTheme.muted;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+    for pass in root.passes: Text {
+        x: 8px;
+        y: pass.row-height > 0px ? pass.y : 0px;
+        width: parent.width - 16px;
+        height: pass.row-height > 0px ? pass.row-height : 14px;
+        text: pass.name + "  " + pass.ms-text + " ms";
+        color: EditorTheme.muted;
+        font-size: 11px;
+        overflow: elide;
+        vertical-alignment: center;
     }
 }

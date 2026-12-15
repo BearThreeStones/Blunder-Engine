@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EASTL/shared_ptr.h"
 #include "EASTL/sort.h"
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
@@ -11,6 +12,7 @@
 #include "runtime/core/object/object_id.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/environment_component.h"
@@ -23,6 +25,7 @@
 #include "runtime/function/scene/play_camera_resolve.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/scene/scene_document.h"
 
 namespace Blunder {
 
@@ -51,6 +54,11 @@ class SceneInstance final : public IEntityStore {
 
   const eastl::string& getSourcePath() const { return m_source_path; }
   void setSourcePath(eastl::string path) { m_source_path = eastl::move(path); }
+
+  /// Loaded scene text. Tick keeps using these entities; save projects them
+  /// back onto this text. Call after `instantiate` (`instantiate` clears it).
+  void setSceneDocument(eastl::shared_ptr<SceneDocument> document);
+  const SceneDocument* sceneDocument() const;
 
   EntityId createEntity(eastl::string name, const Vec3& position,
                         const Quat& rotation, const Vec3& scale,
@@ -275,16 +283,22 @@ class SceneInstance final : public IEntityStore {
     }
   }
 
-  void setLine3D(EntityId id, Line3DComponent line);
-  Line3DComponent* getLine3D(EntityId id);
-  const Line3DComponent* getLine3D(EntityId id) const;
+  /// Slot is an index on this entity (0..7). Path3D and PathFollow are separate.
+  void setLine3D(EntityId id, int slot, Line3DComponent line);
+  Line3DComponent* getLine3D(EntityId id, int slot);
+  const Line3DComponent* getLine3D(EntityId id, int slot) const;
   template <typename Fn>
   void forEachLine3D(const Fn& fn) {
     for (auto& entry : m_lines) {
       if (isTombstoned(entry.first)) {
         continue;
       }
-      fn(entry.first, entry.second);
+      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
+        if (!entry.second[slot].used) {
+          continue;
+        }
+        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+      }
     }
   }
   template <typename Fn>
@@ -293,7 +307,12 @@ class SceneInstance final : public IEntityStore {
       if (isTombstoned(entry.first)) {
         continue;
       }
-      fn(entry.first, entry.second);
+      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
+        if (!entry.second[slot].used) {
+          continue;
+        }
+        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+      }
     }
   }
 
@@ -373,6 +392,7 @@ class SceneInstance final : public IEntityStore {
   Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
+  eastl::shared_ptr<SceneDocument> m_scene_document;
   SceneInstance* m_parent_instance{nullptr};
   Vec3 m_root_position{0.0f};
   Quat m_root_rotation{glm::identity<Quat>()};
@@ -393,7 +413,11 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, GpuParticleCollisionBoxComponent>
       m_particle_collision_boxes;
   eastl::unordered_map<EntityId, MultiMeshComponent> m_multimeshes;
-  eastl::unordered_map<EntityId, Line3DComponent> m_lines;
+  struct Line3DSlot final {
+    bool used{false};
+    Line3DComponent line{};
+  };
+  eastl::unordered_map<EntityId, eastl::vector<Line3DSlot>> m_lines;
   eastl::unordered_map<EntityId, Path3DComponent> m_paths;
   eastl::unordered_map<EntityId, PathFollowComponent> m_path_follows;
   eastl::unordered_map<EntityId, Label3DComponent> m_labels;

@@ -5,17 +5,9 @@
 
 #include "runtime/core/math/math_types.h"
 #include "runtime/function/scene/entity_id.h"
+#include "runtime/function/scene/line3d_component.h"
 
 namespace Blunder {
-
-/// Generic polyline. Gameplay ribbons (a leash, a cable) are points on this
-/// component. Dog-walk rules live in C#, not in the component.
-struct Line3DComponent final {
-  eastl::vector<Vec3> points;
-  float width{0.03f};
-  Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
-  bool visible{true};
-};
 
 struct Path3DComponent final {
   eastl::vector<Vec3> samples;

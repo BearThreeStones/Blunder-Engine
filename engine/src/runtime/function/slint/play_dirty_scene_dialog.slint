@@ -1,4 +1,6 @@
 import { EditorTheme, EditorButton, EditorModalPanel } from "editor_controls.slint";
+import { EditorFaces } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export component PlayDirtySceneDialog inherits Rectangle {
     in property <bool> show-dialog: false;
@@ -9,6 +11,18 @@ export component PlayDirtySceneDialog inherits Rectangle {
     callback save-and-play();
     callback play-last-saved();
     callback cancelled();
+
+    in-out property <[YogaPlace]> stack: [];
+    in-out property <[YogaPlace]> actions: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    function reflow() {
+        if (root.face-epoch == 0) { return; }
+        root.stack = EditorFaces.column(420px, [22px, 48px, 22px], 20px, 12px);
+        root.actions = EditorFaces.end-row(380px, 22px, ["Cancel", root.last-saved-button-text, root.save-button-text], true);
+    }
+    changed face-epoch => { root.reflow(); }
+    changed last-saved-button-text => { root.reflow(); }
+    changed save-button-text => { root.reflow(); }
 
     visible: root.show-dialog;
     background: EditorTheme.modal-dim;
@@ -22,36 +36,54 @@ export component PlayDirtySceneDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 420px;
+        panel-height: root.stack.length > 0 ? root.stack[0].height : 160px;
 
         Text {
+            x: root.stack.length > 1 ? root.stack[1].x : 20px;
+            y: root.stack.length > 1 ? root.stack[1].y : 20px;
+            width: root.stack.length > 1 ? root.stack[1].width : 380px;
+            height: root.stack.length > 1 ? root.stack[1].height : 22px;
             text: "Scene has unsaved changes";
             color: EditorTheme.default-text;
             font-size: EditorTheme.font-lg;
+            vertical-alignment: center;
         }
 
         Text {
+            x: root.stack.length > 2 ? root.stack[2].x : 20px;
+            y: root.stack.length > 2 ? root.stack[2].y : 54px;
+            width: root.stack.length > 2 ? root.stack[2].width : 380px;
+            height: root.stack.length > 2 ? root.stack[2].height : 48px;
             text: root.body-text;
             color: EditorTheme.window-text;
             font-size: EditorTheme.font;
             wrap: word-wrap;
         }
 
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            EditorButton {
-                text: "Cancel";
-                clicked => { root.cancelled(); }
-            }
-            EditorButton {
-                text: root.last-saved-button-text;
-                clicked => { root.play-last-saved(); }
-            }
-            EditorButton {
-                text: root.save-button-text;
-                primary: true;
-                clicked => { root.save-and-play(); }
-            }
+        EditorButton {
+            x: (root.stack.length > 3 ? root.stack[3].x : 20px) + (root.actions.length > 0 ? root.actions[0].x : 0px);
+            y: (root.stack.length > 3 ? root.stack[3].y : 114px) + (root.actions.length > 0 ? root.actions[0].y : 0px);
+            width: root.actions.length > 0 ? root.actions[0].width : 72px;
+            height: 22px;
+            text: "Cancel";
+            clicked => { root.cancelled(); }
+        }
+        EditorButton {
+            x: (root.stack.length > 3 ? root.stack[3].x : 20px) + (root.actions.length > 1 ? root.actions[1].x : 80px);
+            y: (root.stack.length > 3 ? root.stack[3].y : 114px) + (root.actions.length > 1 ? root.actions[1].y : 0px);
+            width: root.actions.length > 1 ? root.actions[1].width : 120px;
+            height: 22px;
+            text: root.last-saved-button-text;
+            clicked => { root.play-last-saved(); }
+        }
+        EditorButton {
+            x: (root.stack.length > 3 ? root.stack[3].x : 20px) + (root.actions.length > 2 ? root.actions[2].x : 208px);
+            y: (root.stack.length > 3 ? root.stack[3].y : 114px) + (root.actions.length > 2 ? root.actions[2].y : 0px);
+            width: root.actions.length > 2 ? root.actions[2].width : 120px;
+            height: 22px;
+            text: root.save-button-text;
+            primary: true;
+            clicked => { root.save-and-play(); }
         }
     }
 }

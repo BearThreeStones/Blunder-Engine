@@ -123,6 +123,9 @@ else()
     )
 endif()
 
+# Facebook Yoga 3.2.2 (MIT) — flex layout for docks, HUD, and designer pages.
+add_subdirectory(yoga)
+
 # RecastNavigation - navigation mesh generation and query libraries
 set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
 set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)

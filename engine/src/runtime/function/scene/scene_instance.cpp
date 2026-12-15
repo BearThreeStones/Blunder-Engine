@@ -515,6 +515,14 @@ bool SceneInstance::instantiate(const Scene& scene) {
   return true;
 }
 
+void SceneInstance::setSceneDocument(eastl::shared_ptr<SceneDocument> document) {
+  m_scene_document = eastl::move(document);
+}
+
+const SceneDocument* SceneInstance::sceneDocument() const {
+  return m_scene_document.get();
+}
+
 void SceneInstance::clear() {
   // Destroy Objects bound for Behaviour slots so findByEntityId cannot return
   // stale process-global entries after re-instantiate (EntityId is local).
@@ -525,6 +533,7 @@ void SceneInstance::clear() {
   m_bound_object_ids_by_entity.clear();
   m_default_animation_clip_names.clear();
 
+  m_scene_document.reset();
   m_entities.clear();
   m_world_matrices.clear();
   m_name_to_id.clear();
@@ -875,24 +884,39 @@ const MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) const {
   return &it->second;
 }
 
-void SceneInstance::setLine3D(EntityId id, Line3DComponent line) {
-  if (!isValid(id)) {
+void SceneInstance::setLine3D(EntityId id, int slot, Line3DComponent line) {
+  if (!isValid(id) || slot < 0 || slot > 7) {
     return;
   }
   if (line.width < 1e-3f) {
     line.width = 1e-3f;
   }
-  m_lines[id] = eastl::move(line);
+  eastl::vector<Line3DSlot>& slots = m_lines[id];
+  if (slots.size() <= static_cast<size_t>(slot)) {
+    slots.resize(static_cast<size_t>(slot) + 1);
+  }
+  slots[static_cast<size_t>(slot)].used = true;
+  slots[static_cast<size_t>(slot)].line = eastl::move(line);
 }
 
-Line3DComponent* SceneInstance::getLine3D(EntityId id) {
+Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) {
   const auto it = m_lines.find(id);
-  return it == m_lines.end() ? nullptr : &it->second;
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
 }
 
-const Line3DComponent* SceneInstance::getLine3D(EntityId id) const {
+const Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) const {
   const auto it = m_lines.find(id);
-  return it == m_lines.end() ? nullptr : &it->second;
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
 }
 
 void SceneInstance::setPath3D(EntityId id, Path3DComponent path) {

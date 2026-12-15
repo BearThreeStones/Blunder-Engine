@@ -1,3 +1,5 @@
+import { YogaPlace } from "yoga_place.slint";
+import { EditorFaces, FieldRow } from "yoga_faces.slint";
 import { EditorTheme, EditorButton, EditorSlider, EditorSearchField } from "editor_controls.slint";
 import { EditorGlyphs } from "editor_icons.slint";
 
@@ -18,6 +20,25 @@ export struct ClipAnatomyRow {
 }
 
 export component AnimationWindowPanel inherits Rectangle {
+    in-out property <[YogaPlace]> yoga-places: [];
+    private property <int> yoga-epoch: EditorFaces.epoch;
+    in-out property <FieldRow> group-name;
+    in-out property <FieldRow> channel-name;
+    function yoga-reflow() {
+        if (root.yoga-epoch == 0) { return; }
+        root.yoga-places = EditorFaces.panel(6, root.width, root.height, [true], [(root.fire-clips).length, ((root.ruler-h) / 1px), ((root.name-col-w) / 1px), (root.anatomy-rows).length]);
+        root.group-name = EditorFaces.name-cell(root.name-col-w, root.row-h, 6px);
+        root.channel-name = EditorFaces.name-cell(root.name-col-w, root.row-h, 22px);
+    }
+    changed width => { root.yoga-reflow(); }
+    changed height => { root.yoga-reflow(); }
+    changed yoga-epoch => { root.yoga-reflow(); }
+    changed anatomy-rows => { root.yoga-reflow(); }
+    changed fire-clips => { root.yoga-reflow(); }
+    changed name-col-w => { root.yoga-reflow(); }
+    changed ruler-h => { root.yoga-reflow(); }
+    init => { root.yoga-reflow(); }
+
     in property <bool> bound: false;
     in property <bool> playing: false;
     in property <bool> paused: false;
@@ -59,35 +80,43 @@ export component AnimationWindowPanel inherits Rectangle {
     private property <length> row-h: 20px;
     private property <length> ruler-h: 36px;
 
-    VerticalLayout {
-        padding: 6px;
-        spacing: 6px;
+    Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
 
-        HorizontalLayout {
-            spacing: 4px;
-            vertical-stretch: 0;
 
-            HorizontalLayout {
-                spacing: 2px;
-                vertical-stretch: 0;
+        Rectangle {
+ x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
+
+
+            Rectangle {
+ x: root.yoga-places[6].x; y: root.yoga-places[6].y; width: root.yoga-places[6].width; height: root.yoga-places[6].height;
+
 
                 EditorButton {
+ x: root.yoga-places[7].x; y: root.yoga-places[7].y; width: root.yoga-places[7].width; height: root.yoga-places[7].height;
+
                     icon: EditorGlyphs.play;
                     primary: true;
                     enabled: root.bound && !root.playing;
                     clicked => { root.play-requested(); }
                 }
                 EditorButton {
+ x: root.yoga-places[8].x; y: root.yoga-places[8].y; width: root.yoga-places[8].width; height: root.yoga-places[8].height;
+
                     icon: root.paused ? EditorGlyphs.play : EditorGlyphs.pause;
                     enabled: root.bound && root.pause-enabled;
                     clicked => { root.pause-requested(); }
                 }
                 EditorButton {
+ x: root.yoga-places[9].x; y: root.yoga-places[9].y; width: root.yoga-places[9].width; height: root.yoga-places[9].height;
+
                     icon: EditorGlyphs.stop;
                     enabled: root.bound && root.stop-enabled;
                     clicked => { root.stop-requested(); }
                 }
                 EditorButton {
+ x: root.yoga-places[10].x; y: root.yoga-places[10].y; width: root.yoga-places[10].width; height: root.yoga-places[10].height;
+
                     icon: EditorGlyphs.loop;
                     checked: root.looping;
                     enabled: root.bound;
@@ -95,23 +124,24 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
             }
 
-            Rectangle { width: 8px; }
+            Rectangle {
+ x: root.yoga-places[3].x; y: root.yoga-places[3].y; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
+ }
 
-            HorizontalLayout {
-                spacing: 6px;
-                vertical-stretch: 0;
-                min-width: 160px;
+            Rectangle {
+ x: root.yoga-places[11].x; y: root.yoga-places[11].y; width: root.yoga-places[11].width; height: root.yoga-places[11].height;
+
 
                 Image {
-                    width: 14px;
-                    height: 14px;
-                    y: (parent.height - self.height) / 2;
+ x: root.yoga-places[12].x; y: root.yoga-places[12].y; width: root.yoga-places[12].width; height: root.yoga-places[12].height;
+
                     source: EditorGlyphs.time;
                     colorize: EditorTheme.muted;
                     image-fit: contain;
                 }
                 EditorSlider {
-                    horizontal-stretch: 1;
+ x: root.yoga-places[13].x; y: root.yoga-places[13].y; width: root.yoga-places[13].width; height: root.yoga-places[13].height;
+
                     minimum: 0.1;
                     maximum: 2.0;
                     enabled: root.bound;
@@ -121,17 +151,22 @@ export component AnimationWindowPanel inherits Rectangle {
                     committed => { root.timescale-committed(); }
                 }
                 Text {
+ x: root.yoga-places[14].x; y: root.yoga-places[14].y; width: root.yoga-places[14].width; height: root.yoga-places[14].height;
+
                     text: root.time-scale-text;
                     color: EditorTheme.muted;
                     font-size: EditorTheme.font-sm;
                     vertical-alignment: center;
-                    min-width: 28px;
                 }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+ x: root.yoga-places[4].x; y: root.yoga-places[4].y; width: root.yoga-places[4].width; height: root.yoga-places[4].height;
+ }
 
             Text {
+ x: root.yoga-places[5].x; y: root.yoga-places[5].y; width: root.yoga-places[5].width; height: root.yoga-places[5].height;
+
                 text: root.bound ? root.clock-text : "";
                 color: EditorTheme.muted;
                 font-size: EditorTheme.font-sm;
@@ -139,35 +174,34 @@ export component AnimationWindowPanel inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
-            spacing: 4px;
-            vertical-stretch: 0;
+        Rectangle {
+ x: root.yoga-places[15].x; y: root.yoga-places[15].y; width: root.yoga-places[15].width; height: root.yoga-places[15].height;
+
 
             fire-combo := Rectangle {
-                height: EditorTheme.line;
-                min-width: 120px;
+ x: root.yoga-places[16].x; y: root.yoga-places[16].y; width: root.yoga-places[16].width; height: root.yoga-places[16].height;
+
                 border-radius: EditorTheme.radius-ctl;
                 border-width: 1px;
                 border-color: EditorTheme.hairline;
                 background: EditorTheme.field;
                 opacity: root.bound ? 1.0 : 0.45;
 
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 6px;
-                    spacing: 4px;
+                Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[24].width; height: root.yoga-places[24].height;
+
                     Text {
+ x: root.yoga-places[25].x; y: root.yoga-places[25].y; width: root.yoga-places[25].width; height: root.yoga-places[25].height;
+
                         text: root.fire-target;
                         color: EditorTheme.default-text;
                         font-size: EditorTheme.font;
                         vertical-alignment: center;
-                        horizontal-stretch: 1;
                         overflow: elide;
                     }
                     Image {
-                        width: 10px;
-                        height: 10px;
-                        y: (parent.height - self.height) / 2;
+ x: root.yoga-places[26].x; y: root.yoga-places[26].y; width: root.yoga-places[26].width; height: root.yoga-places[26].height;
+
                         source: EditorGlyphs.option-arrow;
                         colorize: EditorTheme.muted;
                         image-fit: contain;
@@ -190,17 +224,20 @@ export component AnimationWindowPanel inherits Rectangle {
                         border-width: 1px;
                         border-color: EditorTheme.hairline;
                         border-radius: EditorTheme.radius-ctl;
-                        VerticalLayout {
-                            padding: 4px;
-                            spacing: 0px;
-                            for name in root.fire-clips: Rectangle {
-                                height: EditorTheme.line;
+                        Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[27].width; height: root.yoga-places[27].height;
+
+                            for name[yoga-i] in root.fire-clips: Rectangle {
+ x: root.yoga-places[28].x; y: root.yoga-places[28].y + yoga-i * 22.000px; width: root.yoga-places[28].width; height: 22.000px;
+
                                 border-radius: 2px;
                                 background: choice-touch.has-hover ? EditorTheme.button-hover : transparent;
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
+                                Rectangle {
+ x: root.yoga-places[30].x; y: root.yoga-places[30].y; width: root.yoga-places[30].width; height: root.yoga-places[30].height;
+
                                     Text {
+ x: root.yoga-places[31].x; y: root.yoga-places[31].y; width: root.yoga-places[31].width; height: root.yoga-places[31].height;
+
                                         text: name;
                                         color: name == root.fire-target ? EditorTheme.accent-sel-text : EditorTheme.default-text;
                                         font-size: EditorTheme.font;
@@ -223,27 +260,35 @@ export component AnimationWindowPanel inherits Rectangle {
             }
 
             EditorButton {
+ x: root.yoga-places[17].x; y: root.yoga-places[17].y; width: root.yoga-places[17].width; height: root.yoga-places[17].height;
+
                 icon: EditorGlyphs.play-start;
                 enabled: root.bound && root.fire-target != "";
                 clicked => { root.fire-requested(); }
             }
 
-            Rectangle { width: 8px; }
+            Rectangle {
+ x: root.yoga-places[18].x; y: root.yoga-places[18].y; width: root.yoga-places[18].width; height: root.yoga-places[18].height;
+ }
 
             EditorButton {
+ x: root.yoga-places[19].x; y: root.yoga-places[19].y; width: root.yoga-places[19].width; height: root.yoga-places[19].height;
+
                 icon: EditorGlyphs.camera;
                 enabled: root.bound && !root.in-cine;
                 clicked => { root.enter-cine-requested(); }
             }
             EditorButton {
+ x: root.yoga-places[20].x; y: root.yoga-places[20].y; width: root.yoga-places[20].width; height: root.yoga-places[20].height;
+
                 icon: EditorGlyphs.transition-end;
                 enabled: root.bound && root.in-cine;
                 clicked => { root.end-cine-requested(); }
             }
 
             Rectangle {
-                height: EditorTheme.line;
-                min-width: 40px;
+ x: root.yoga-places[21].x; y: root.yoga-places[21].y; width: root.yoga-places[21].width; height: root.yoga-places[21].height;
+
                 border-radius: 999px;
                 border-width: 1px;
                 border-color: root.in-cine ? #b06aff : EditorTheme.hairline;
@@ -260,8 +305,8 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
             }
             Rectangle {
-                height: EditorTheme.line;
-                min-width: 32px;
+ x: root.yoga-places[22].x; y: root.yoga-places[22].y; width: root.yoga-places[22].width; height: root.yoga-places[22].height;
+
                 border-radius: 999px;
                 border-width: 1px;
                 border-color: root.input-suppressed ? #ff6a6a : EditorTheme.hairline;
@@ -278,7 +323,9 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+ x: root.yoga-places[23].x; y: root.yoga-places[23].y; width: root.yoga-places[23].width; height: root.yoga-places[23].height;
+ }
         }
 
         // Clip anatomy: left names / filter / fold column, right ruler + key lanes.
@@ -295,22 +342,25 @@ export component AnimationWindowPanel inherits Rectangle {
             private property <length> lane-w: Math.max(1px, anatomy.width - root.name-col-w);
             private property <length> lane-span: Math.max(1px, anatomy.lane-w - 16px);
 
-            VerticalLayout {
-                spacing: 0px;
+            Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[32].width; height: root.yoga-places[32].height;
 
-                HorizontalLayout {
-                    spacing: 0px;
-                    vertical-stretch: 0;
-                    height: root.ruler-h;
+
+                Rectangle {
+ x: root.yoga-places[35].x; y: root.yoga-places[35].y; width: root.yoga-places[35].width; height: root.yoga-places[35].height;
+
 
                     Rectangle {
-                        width: root.name-col-w;
+ x: root.yoga-places[36].x; y: root.yoga-places[36].y; width: root.yoga-places[36].width; height: root.yoga-places[36].height;
 
-                        VerticalLayout {
-                            padding: 7px;
-                            alignment: center;
+
+                        Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[38].width; height: root.yoga-places[38].height;
+
 
                             EditorSearchField {
+ x: root.yoga-places[39].x; y: root.yoga-places[39].y; width: root.yoga-places[39].width; height: root.yoga-places[39].height;
+
                                 placeholder: "Filter bones";
                                 text <=> root.anatomy-filter;
                                 edited => { root.anatomy-filter-changed(self.text); }
@@ -319,7 +369,8 @@ export component AnimationWindowPanel inherits Rectangle {
                     }
 
                     ruler := Rectangle {
-                        horizontal-stretch: 1;
+ x: root.yoga-places[37].x; y: root.yoga-places[37].y; width: root.yoga-places[37].width; height: root.yoga-places[37].height;
+
 
                         Rectangle {
                             x: 8px;
@@ -339,62 +390,65 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
 
                 Rectangle {
-                    height: 1px;
-                    vertical-stretch: 0;
+ x: root.yoga-places[33].x; y: root.yoga-places[33].y; width: root.yoga-places[33].width; height: root.yoga-places[33].height;
+
                     background: EditorTheme.hairline;
                 }
 
                 rows-scroll := Flickable {
-                    vertical-stretch: 1;
+ x: root.yoga-places[34].x; y: root.yoga-places[34].y; width: root.yoga-places[34].width; height: root.yoga-places[34].height;
+
                     interactive: true;
                     viewport-width: self.width;
-                    viewport-height: rows-list.preferred-height;
+                    viewport-height: rows-list.height;
 
-                    rows-list := VerticalLayout {
-                        spacing: 0px;
-                        alignment: start;
+                    rows-list := Rectangle {
+ x: 0px; y: 0px; width: root.yoga-places[40].width; height: root.yoga-places[40].height;
 
-                        for row in root.anatomy-rows: Rectangle {
-                            height: root.row-h;
+
+                        for row[yoga-i] in root.anatomy-rows: Rectangle {
+ x: root.yoga-places[41].x; y: root.yoga-places[41].y + yoga-i * 22.000px; width: root.yoga-places[41].width; height: 22.000px;
+
                             background: row.is-group ? #FFFFFF0A : transparent;
 
-                            HorizontalLayout {
-                                spacing: 0px;
+                            Rectangle {
+ x: root.yoga-places[43].x; y: root.yoga-places[43].y; width: root.yoga-places[43].width; height: root.yoga-places[43].height;
+
 
                                 Rectangle {
-                                    width: root.name-col-w;
+ x: root.yoga-places[44].x; y: root.yoga-places[44].y; width: root.yoga-places[44].width; height: root.yoga-places[44].height;
 
-                                    HorizontalLayout {
-                                        padding-left: row.is-group ? 6px : 22px;
-                                        padding-right: 6px;
-                                        spacing: 5px;
-                                        alignment: start;
 
-                                        if row.is-group: Image {
-                                            width: 12px;
-                                            height: 12px;
-                                            y: (parent.height - self.height) / 2;
-                                            source: row.collapsed ? EditorGlyphs.arrow-right : EditorGlyphs.arrow-down;
-                                            colorize: EditorTheme.icon;
-                                            image-fit: contain;
-                                        }
-                                        // Channel glyphs keep their Godot fills: no colorize.
-                                        if !row.is-group: Image {
-                                            width: 12px;
-                                            height: 12px;
-                                            y: (parent.height - self.height) / 2;
-                                            source: row.channel == 1 ? EditorGlyphs.track-rotation
-                                                : row.channel == 2 ? EditorGlyphs.track-scale
-                                                : EditorGlyphs.track-position;
-                                            image-fit: contain;
-                                        }
-                                        Text {
-                                            text: row.label;
-                                            color: row.is-group ? EditorTheme.default-text : EditorTheme.muted;
-                                            font-size: EditorTheme.font-sm;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                        }
+                                    if row.is-group: Image {
+                                        x: root.group-name.extra.x;
+                                        y: root.group-name.extra.y;
+                                        width: root.group-name.extra.width;
+                                        height: root.group-name.extra.height;
+                                        source: row.collapsed ? EditorGlyphs.arrow-right : EditorGlyphs.arrow-down;
+                                        colorize: EditorTheme.icon;
+                                        image-fit: contain;
+                                    }
+                                    // Channel glyphs keep their Godot fills: no colorize.
+                                    if !row.is-group: Image {
+                                        x: root.channel-name.extra.x;
+                                        y: root.channel-name.extra.y;
+                                        width: root.channel-name.extra.width;
+                                        height: root.channel-name.extra.height;
+                                        source: row.channel == 1 ? EditorGlyphs.track-rotation
+                                            : row.channel == 2 ? EditorGlyphs.track-scale
+                                            : EditorGlyphs.track-position;
+                                        image-fit: contain;
+                                    }
+                                    Text {
+                                        x: row.is-group ? root.group-name.field.x : root.channel-name.field.x;
+                                        y: 0px;
+                                        width: row.is-group ? root.group-name.field.width : root.channel-name.field.width;
+                                        height: 100%;
+                                        text: row.label;
+                                        color: row.is-group ? EditorTheme.default-text : EditorTheme.muted;
+                                        font-size: EditorTheme.font-sm;
+                                        vertical-alignment: center;
+                                        overflow: elide;
                                     }
 
                                     if row.is-group: TouchArea {
@@ -406,7 +460,8 @@ export component AnimationWindowPanel inherits Rectangle {
                                 }
 
                                 Rectangle {
-                                    horizontal-stretch: 1;
+ x: root.yoga-places[45].x; y: root.yoga-places[45].y; width: root.yoga-places[45].width; height: root.yoga-places[45].height;
+
 
                                     for key in row.keys: Path {
                                         x: 8px + anatomy.lane-span
@@ -457,10 +512,11 @@ export component AnimationWindowPanel inherits Rectangle {
         }
 
         if !root.bound: Text {
+ x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
+
             text: "Select an Object with an AnimationTree";
             color: EditorTheme.muted;
             font-size: EditorTheme.font-sm;
-            vertical-stretch: 1;
             vertical-alignment: center;
             horizontal-alignment: center;
         }

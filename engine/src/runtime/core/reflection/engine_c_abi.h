@@ -426,9 +426,6 @@ BLUNDER_ENGINE_C_API int blunder_camera_set_view(BlunderObjectId id, float fov_d
                                                  float near_clip, float far_clip,
                                                  int dof_enabled, float dof_near,
                                                  float dof_transition, float dof_amount);
-BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int visible, float width,
-                                            float r, float g, float b, float a,
-                                            int point_count, const float* xyz);
 BLUNDER_ENGINE_C_API int blunder_scene_create_object(
     const char* name, float x, float y, float z, float qx, float qy, float qz, float qw,
     float sx, float sy, float sz, BlunderObjectId* out_id);
@@ -480,6 +477,46 @@ BLUNDER_ENGINE_C_API int blunder_animation_tree_get_current_state(
 BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_add(BlunderObjectId id,
                                                        const char* type_name,
                                                        int* out_index);
+
+typedef struct BlunderWalkDrive {
+  float dog_cap;
+  float accel;
+  float turn_angle;
+  float turn_full;
+  float walk_match;
+  float run_factor;
+  float move_gate;
+  float leash_max;
+  float sag_gone;
+  float spring_power;
+  float kid_walk;
+  float pull_start;
+  float pull_full;
+  float kid_pull_cap;
+  float slide_cap;
+  float pull_back_past;
+  float yank_fall;
+  float catch_up_distance;
+  float catch_up_ramp;
+  float camera_close;
+  float camera_far;
+  float camera_zoom_near;
+  float camera_leash_max;
+  int pose;
+  int ice;
+  float stick_x;
+  float stick_y;
+  int use_stick;
+} BlunderWalkDrive;
+
+BLUNDER_ENGINE_C_API int blunder_walk_submit(const BlunderWalkDrive* drive);
+/// Generic polyline. `point_count` < 0 keeps the current points.
+BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int slot,
+                                            int visible, float width, float r,
+                                            float g, float b, float a,
+                                            int point_count, const float* xyz);
+BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id, int slot,
+                                                    float* out_length);
 
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
@@ -730,8 +767,9 @@ typedef struct BlunderNativeAbi {
   int (*camera_set_view)(BlunderObjectId id, float fov_degrees, float near_clip,
                          float far_clip, int dof_enabled, float dof_near,
                          float dof_transition, float dof_amount);
-  int (*line3d_set)(BlunderObjectId id, int visible, float width, float r, float g,
-                    float b, float a, int point_count, const float* xyz);
+  int (*line3d_set)(BlunderObjectId id, int slot, int visible, float width,
+                    float r, float g, float b, float a, int point_count,
+                    const float* xyz);
   int (*scene_create_object)(const char* name, float x, float y, float z, float qx,
                              float qy, float qz, float qw, float sx, float sy,
                              float sz, BlunderObjectId* out_id);
@@ -788,6 +826,8 @@ typedef struct BlunderNativeAbi {
                                           int name_capacity);
   int (*skeleton_modifier_add)(BlunderObjectId id, const char* type_name,
                                int* out_index);
+  int (*walk_submit)(const BlunderWalkDrive* drive);
+  int (*line3d_path_length)(BlunderObjectId id, int slot, float* out_length);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

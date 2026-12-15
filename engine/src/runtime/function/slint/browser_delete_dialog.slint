@@ -1,4 +1,6 @@
 import { EditorTheme, EditorButton, EditorModalPanel } from "editor_controls.slint";
+import { EditorFaces } from "yoga_faces.slint";
+import { YogaPlace } from "yoga_place.slint";
 
 export component BrowserDeleteDialog inherits Rectangle {
     in property <bool> show-dialog: false;
@@ -7,6 +9,16 @@ export component BrowserDeleteDialog inherits Rectangle {
 
     callback confirmed();
     callback cancelled();
+
+    in-out property <[YogaPlace]> stack: [];
+    in-out property <[YogaPlace]> actions: [];
+    private property <int> face-epoch: EditorFaces.epoch;
+    function reflow() {
+        if (root.face-epoch == 0) { return; }
+        root.stack = EditorFaces.column(440px, [22px, 48px, 22px], 20px, 12px);
+        root.actions = EditorFaces.end-row(400px, 22px, ["Cancel", "Delete"], true);
+    }
+    changed face-epoch => { root.reflow(); }
 
     visible: root.show-dialog;
     background: EditorTheme.modal-dim;
@@ -20,14 +32,24 @@ export component BrowserDeleteDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 440px;
+        panel-height: root.stack.length > 0 ? root.stack[0].height : 160px;
 
         Text {
+            x: root.stack.length > 1 ? root.stack[1].x : 20px;
+            y: root.stack.length > 1 ? root.stack[1].y : 20px;
+            width: root.stack.length > 1 ? root.stack[1].width : 400px;
+            height: 22px;
             text: "Delete from Content Browser";
             color: EditorTheme.default-text;
             font-size: EditorTheme.font-lg;
+            vertical-alignment: center;
         }
 
         Text {
+            x: root.stack.length > 2 ? root.stack[2].x : 20px;
+            y: root.stack.length > 2 ? root.stack[2].y : 54px;
+            width: root.stack.length > 2 ? root.stack[2].width : 400px;
+            height: 48px;
             text: "Delete \"" + root.folder-name + "\" and "
                 + root.asset-count + " Asset(s)? This can be undone from Global History.";
             color: EditorTheme.window-text;
@@ -35,18 +57,22 @@ export component BrowserDeleteDialog inherits Rectangle {
             wrap: word-wrap;
         }
 
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            EditorButton {
-                text: "Cancel";
-                clicked => { root.cancelled(); }
-            }
-            EditorButton {
-                text: "Delete";
-                primary: true;
-                clicked => { root.confirmed(); }
-            }
+        EditorButton {
+            x: (root.stack.length > 3 ? root.stack[3].x : 20px) + (root.actions.length > 0 ? root.actions[0].x : 0px);
+            y: root.stack.length > 3 ? root.stack[3].y : 114px;
+            width: root.actions.length > 0 ? root.actions[0].width : 72px;
+            height: 22px;
+            text: "Cancel";
+            clicked => { root.cancelled(); }
+        }
+        EditorButton {
+            x: (root.stack.length > 3 ? root.stack[3].x : 20px) + (root.actions.length > 1 ? root.actions[1].x : 80px);
+            y: root.stack.length > 3 ? root.stack[3].y : 114px;
+            width: root.actions.length > 1 ? root.actions[1].width : 72px;
+            height: 22px;
+            text: "Delete";
+            primary: true;
+            clicked => { root.confirmed(); }
         }
     }
 }

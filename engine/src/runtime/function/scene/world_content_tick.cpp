@@ -82,7 +82,7 @@ void tickWorldContent(SceneInstance& scene, float delta_time, bool paused) {
 
 void drawLine3Ds(SceneInstance& scene) {
   bool any = false;
-  scene.forEachLine3D([&](EntityId, const Line3DComponent& line) {
+  scene.forEachLine3D([&](EntityId, int, const Line3DComponent& line) {
     if (!line.visible || line.points.size() < 2) {
       return;
     }

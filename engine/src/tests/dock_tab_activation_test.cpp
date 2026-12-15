@@ -5,6 +5,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -130,6 +131,37 @@ int main() {
       expect_true("profiler float is in-host, not native OS window",
                   !manager.isNativeFloating(manager.floatingNodes()[0]->id()));
     }
+  }
+
+  {
+    DockManager wide;
+    wide.setHostRect(makeDockRect(0.0f, 0.0f, 1920.0f, 1080.0f));
+    auto viewport = wide.createWidget("Viewport", DockPanelKind::viewport);
+    wide.dockToRoot(viewport, DockSlot::center);
+    auto side = wide.createWidget("Hierarchy", DockPanelKind::hierarchy);
+    wide.dockWidget(viewport->ownerContainer()->id(), DockSlot::right, side);
+    const DockLayoutModel model = wide.buildLayoutModel();
+    const DockTileView* viewport_tile = tileForPanel(model, DockPanelKind::viewport);
+    const DockTileView* hierarchy_tile = tileForPanel(model, DockPanelKind::hierarchy);
+    expect_true("wide split keeps the ratio",
+                viewport_tile && hierarchy_tile &&
+                    std::fabs(viewport_tile->content_rect.width - 1301.52f) < 1.0f &&
+                    std::fabs(hierarchy_tile->content_rect.width - 612.48f) < 1.0f);
+
+    DockManager narrow;
+    narrow.setHostRect(makeDockRect(0.0f, 0.0f, 240.0f, 180.0f));
+    auto narrow_viewport = narrow.createWidget("Viewport", DockPanelKind::viewport);
+    narrow.dockToRoot(narrow_viewport, DockSlot::center);
+    auto narrow_side = narrow.createWidget("Hierarchy", DockPanelKind::hierarchy);
+    narrow.dockWidget(narrow_viewport->ownerContainer()->id(), DockSlot::right, narrow_side);
+    const DockLayoutModel cramped = narrow.buildLayoutModel();
+    const DockTileView* left = tileForPanel(cramped, DockPanelKind::viewport);
+    const DockTileView* right = tileForPanel(cramped, DockPanelKind::hierarchy);
+    expect_true("a small window does not crush dock panes",
+                left && right && left->content_rect.width >= 120.0f - 0.5f &&
+                    right->content_rect.width >= 120.0f - 0.5f &&
+                    left->tab_bar_rect.height >= 32.0f - 0.5f &&
+                    right->tab_bar_rect.height >= 32.0f - 0.5f);
   }
 
   const fs::path slint_dir = fs::path(BLUNDER_REPO_ROOT) / "engine" / "src" /
