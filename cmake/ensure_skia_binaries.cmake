@@ -10,21 +10,51 @@ function(blunder_ensure_skia_binaries out_url)
         return()
     endif()
 
-    if(BLUNDER_SLINT_SKIA_BINARIES_URL)
-        if(BLUNDER_SLINT_SKIA_BINARIES_URL MATCHES "^file:///")
-            string(REGEX REPLACE "^file:///" "file://"
-                _blunder_skia_fixed_url "${BLUNDER_SLINT_SKIA_BINARIES_URL}")
-            set(BLUNDER_SLINT_SKIA_BINARIES_URL "${_blunder_skia_fixed_url}" CACHE STRING "" FORCE)
-        endif()
-        set(${out_url} "${BLUNDER_SLINT_SKIA_BINARIES_URL}" PARENT_SCOPE)
-        return()
-    endif()
-
     set(_blunder_skia_tag "0.157.0")
     set(_blunder_skia_key
         "30669978c3f39a73e8a7-x86_64-pc-windows-msvc-d3d-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-vulkan"
     )
     set(_blunder_skia_name "skia-binaries-${_blunder_skia_key}.tar.gz")
+
+    if(BLUNDER_SLINT_SKIA_BINARIES_URL)
+        set(_blunder_skia_cached_url "${BLUNDER_SLINT_SKIA_BINARIES_URL}")
+        if(_blunder_skia_cached_url MATCHES "^file:///")
+            string(REGEX REPLACE "^file:///" "file://"
+                _blunder_skia_cached_url "${_blunder_skia_cached_url}")
+        endif()
+
+        # Auto-generated URLs (from an older run of this function) are
+        # refreshed when they name a different archive; explicit user URLs
+        # are always kept.
+        set(_blunder_skia_auto_url OFF)
+        if(_blunder_skia_cached_url MATCHES
+               "^file://.*/skia-binaries-cache/skia-binaries-[^/]+\\.tar\\.gz$"
+           OR _blunder_skia_cached_url MATCHES
+               "^https://github\\.com/rust-skia/skia-binaries/releases/download/[^/]+/skia-binaries-[^/]+\\.tar\\.gz$")
+            set(_blunder_skia_auto_url ON)
+        endif()
+
+        set(_blunder_skia_stale_url OFF)
+        if(_blunder_skia_auto_url)
+            string(REPLACE "." "\\." _blunder_skia_name_regex "${_blunder_skia_name}")
+            if(NOT _blunder_skia_cached_url MATCHES "/${_blunder_skia_name_regex}$")
+                set(_blunder_skia_stale_url ON)
+            endif()
+        endif()
+
+        if(_blunder_skia_stale_url)
+            message(STATUS "[Slint] Dropping stale cached SKIA_BINARIES_URL: ${BLUNDER_SLINT_SKIA_BINARIES_URL}")
+            unset(BLUNDER_SLINT_SKIA_BINARIES_URL CACHE)
+            set(BLUNDER_SLINT_SKIA_BINARIES_URL "")
+        else()
+            if(NOT _blunder_skia_cached_url STREQUAL BLUNDER_SLINT_SKIA_BINARIES_URL)
+                set(BLUNDER_SLINT_SKIA_BINARIES_URL "${_blunder_skia_cached_url}" CACHE STRING "" FORCE)
+            endif()
+            set(${out_url} "${_blunder_skia_cached_url}" PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+
     set(_blunder_skia_dir "${FETCHCONTENT_BASE_DIR}/skia-binaries-cache")
     set(_blunder_skia_archive "${_blunder_skia_dir}/${_blunder_skia_name}")
     set(_blunder_skia_https_url
