@@ -1,6 +1,4 @@
-import { YogaPlace } from "yoga_place.slint";
-import { EditorFaces } from "yoga_faces.slint";
-import { EditorTheme, EditorSlider, EditorButton, EditorMenuRow, EditorInlineText, EditorSearchField } from "editor_controls.slint";
+import { EditorTheme, EditorSlider, EditorButton, EditorMenuRow, EditorInlineText, EditorSearchField, EditorAssetDrag } from "editor_controls.slint";
 import {
     EditorGlyphs,
     EditorIconFolder,
@@ -97,25 +95,6 @@ component BrowserContextMenu {
 }
 
 export component ContentBrowser {
-    in-out property <[YogaPlace]> yoga-places: [];
-    private property <int> yoga-epoch: EditorFaces.epoch;
-    function yoga-reflow() {
-        if (root.yoga-epoch == 0) { return; }
-        root.yoga-places = EditorFaces.panel(8, root.width, root.height, [root.details-view, root.drag-active], [(root.path-segments).length, ((root.tree-pane-width) / 1px), (root.tree-rows).length, ((root.details-type-w) / 1px), ((root.details-size-w) / 1px), ((root.details-date-w) / 1px)]);
-    }
-    changed width => { root.yoga-reflow(); }
-    changed height => { root.yoga-reflow(); }
-    changed yoga-epoch => { root.yoga-reflow(); }
-    changed details-date-w => { root.yoga-reflow(); }
-    changed details-size-w => { root.yoga-reflow(); }
-    changed details-type-w => { root.yoga-reflow(); }
-    changed details-view => { root.yoga-reflow(); }
-    changed drag-active => { root.yoga-reflow(); }
-    changed path-segments => { root.yoga-reflow(); }
-    changed tree-pane-width => { root.yoga-reflow(); }
-    changed tree-rows => { root.yoga-reflow(); }
-    init => { root.yoga-reflow(); }
-
     // --- Data from C++ ---
     in-out property <[BrowserTreeRow]> tree-rows: [];
     in-out property <[BrowserGridRow]> grid-rows: [];
@@ -212,24 +191,32 @@ export component ContentBrowser {
         horizontal-stretch: 1;
         vertical-stretch: 1;
 
-        Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
-
+        FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            alignment: stretch;
+            spacing: 0px;
+            width: 100%;
+            height: 100%;
 
             // ═══════════════ Toolbar ═══════════════
             Rectangle {
- x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
-
+                height: 34px;
                 background: EditorTheme.toolbar;
                 clip: true;
 
-                Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[6].width; height: root.yoga-places[6].height;
-
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
+                    padding: 5px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 6px;
 
                     EditorSearchField {
- x: root.yoga-places[7].x; y: root.yoga-places[7].y; width: root.yoga-places[7].width; height: root.yoga-places[7].height;
-
+                        horizontal-stretch: 1;
+                        vertical-stretch: 0;
                         placeholder: "";
                         accepted => { root.search-changed(self.text); }
                         edited => { root.search-changed(self.text); }
@@ -237,33 +224,23 @@ export component ContentBrowser {
                     }
 
                     EditorButton {
- x: root.yoga-places[8].x; y: root.yoga-places[8].y; width: root.yoga-places[8].width; height: root.yoga-places[8].height;
-
                         icon: EditorGlyphs.reload;
                         activate-on-press: true;
                         clicked => { root.refresh-requested(); }
                     }
                     EditorButton {
- x: root.yoga-places[9].x; y: root.yoga-places[9].y; width: root.yoga-places[9].width; height: root.yoga-places[9].height;
-
                         text: "+ Import";
                         clicked => { root.import-requested(); }
                     }
                     EditorButton {
- x: root.yoga-places[10].x; y: root.yoga-places[10].y; width: root.yoga-places[10].width; height: root.yoga-places[10].height;
-
                         text: "+ New Folder";
                         clicked => { root.new-folder-requested(root.selected-folder-path); }
                     }
                     EditorButton {
- x: root.yoga-places[11].x; y: root.yoga-places[11].y; width: root.yoga-places[11].width; height: root.yoga-places[11].height;
-
                         text: "+ New Scene";
                         clicked => { root.new-scene-requested(root.selected-folder-path); }
                     }
                     EditorButton {
- x: root.yoga-places[12].x; y: root.yoga-places[12].y; width: root.yoga-places[12].width; height: root.yoga-places[12].height;
-
                         text: "Delete";
                         enabled: root.selected-grid-path != "";
                         clicked => { root.delete-requested(""); }
@@ -272,52 +249,58 @@ export component ContentBrowser {
             }
 
             // Toolbar separator
-            Rectangle {
- x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
- background: EditorTheme.hairline; }
+            Rectangle { height: 1px; background: EditorTheme.hairline; }
 
             // ═══════════════ Breadcrumb Path Bar ═══════════════
             Rectangle {
- x: root.yoga-places[3].x; y: root.yoga-places[3].y; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
-
+                height: 24px;
                 background: EditorTheme.toolbar;
 
-                Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[13].width; height: root.yoga-places[13].height;
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 0px;
 
+                    for seg[seg-index] in root.path-segments: FlexboxLayout {
+                        flex-direction: FlexboxLayoutDirection.row;
+                        flex-wrap: no-wrap;
+                        alignment: stretch;
+                        spacing: 0px;
 
-                    for seg[seg-index] in root.path-segments: Rectangle {
- x: root.yoga-places[14].x; y: root.yoga-places[14].y + seg-index * 22.000px; width: root.yoga-places[14].width; height: 22.000px;
-
-
-                        if seg-index > 0: Rectangle {
- x: root.yoga-places[16].x; y: root.yoga-places[16].y; width: root.yoga-places[16].width; height: root.yoga-places[16].height;
-
+                        if seg-index > 0: FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            alignment: center;
                             EditorIconTreeArrowRight {
- x: root.yoga-places[17].x; y: root.yoga-places[17].y; width: root.yoga-places[17].width; height: root.yoga-places[17].height;
-
                                 icon-size: 10px;
                                 icon-color: EditorTheme.icon;
                             }
                         }
 
                         path-seg-touch := TouchArea {
- x: root.yoga-places[18].x; y: root.yoga-places[18].y; width: root.yoga-places[18].width; height: root.yoga-places[18].height;
-
 
                             Rectangle {
                                 background: path-seg-touch.has-hover ? EditorTheme.tab-hover : #00000000;
                                 border-radius: 2px;
 
-                                Text {
-                                    x: 4px;
-                                    y: 0px;
-                                    width: parent.width - 8px;
-                                    height: 100%;
-                                    text: seg.name;
-                                    color: path-seg-touch.has-hover ? EditorTheme.default-text : EditorTheme.muted;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
+                                FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: no-wrap;
+                                    alignment: stretch;
+                                    padding-left: 4px;
+                                    padding-right: 4px;
+
+                                    Text {
+                                        text: seg.name;
+                                        color: path-seg-touch.has-hover ? EditorTheme.default-text : EditorTheme.muted;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
 
@@ -333,19 +316,19 @@ export component ContentBrowser {
             }
 
             // Path bar separator
-            Rectangle {
- x: root.yoga-places[4].x; y: root.yoga-places[4].y; width: root.yoga-places[4].width; height: root.yoga-places[4].height;
- background: EditorTheme.hairline; }
+            Rectangle { height: 1px; background: EditorTheme.hairline; }
 
             // ═══════════════ Main Body: Tree (left) + Grid (right) ═══════════════
-            body := Rectangle {
- x: root.yoga-places[19].x; y: root.yoga-places[19].y; width: root.yoga-places[19].width; height: root.yoga-places[19].height;
-
+            body := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
+                alignment: stretch;
+                vertical-stretch: 1;
+                spacing: 0px;
 
                 // ─── Left: Folder Tree ───
                 tree-panel := Rectangle {
- x: root.yoga-places[20].x; y: root.yoga-places[20].y; width: root.yoga-places[20].width; height: root.yoga-places[20].height;
-
+                    width: root.tree-pane-width;
                     background: EditorTheme.field;
                     clip: true;
 
@@ -354,11 +337,11 @@ export component ContentBrowser {
                         height: parent.height;
                         interactive: true;
                         viewport-width: parent.width;
-                        viewport-height: tree-list.height;
+                        viewport-height: tree-list.preferred-height;
 
                         BrowserContextMenu {
                             width: parent.width;
-                            height: Math.max(parent.height, tree-list.height);
+                            height: Math.max(parent.height, tree-list.preferred-height);
                             target-path: root.selected-folder-path;
                             show-new: true;
                             enabled: root.context-menus-enabled;
@@ -366,13 +349,17 @@ export component ContentBrowser {
                             new-scene(path) => { root.new-scene-requested(path); }
                         }
 
-                        tree-list := Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[23].width; height: root.yoga-places[23].height;
-
+                        tree-list := FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
+                            horizontal-stretch: 1;
+                            spacing: 0px;
+                            padding-top: 2px;
 
                             for row[index] in root.tree-rows: Rectangle {
- x: root.yoga-places[24].x; y: root.yoga-places[24].y + index * 22.000px; width: root.yoga-places[24].width; height: 22.000px;
-
+                                horizontal-stretch: 1;
+                                height: 22px;
                                 background:
                                     row.path == root.selected-folder-path
                                         ? EditorTheme.accent-sel-fill
@@ -380,14 +367,19 @@ export component ContentBrowser {
                                         ? EditorTheme.tab-hover
                                     : #00000000;
 
-                                Rectangle {
- x: root.yoga-places[26].x; y: root.yoga-places[26].y; width: root.yoga-places[26].width; height: root.yoga-places[26].height;
-
+                                FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: no-wrap;
+                                    alignment: stretch;
+                                    horizontal-stretch: 1;
+                                    padding-left: 4px + row.depth * 16px;
+                                    spacing: 0px;
+                                    height: 22px;
 
                                     // Expand/collapse arrow
                                     tree-arrow-touch := TouchArea {
- x: root.yoga-places[27].x; y: root.yoga-places[27].y; width: root.yoga-places[27].width; height: root.yoga-places[27].height;
-
+                                        width: 18px;
+                                        height: 22px;
 
                                         if row.has-children && row.expanded: EditorIconTreeArrowDown {
                                             icon-size: 10px;
@@ -412,12 +404,12 @@ export component ContentBrowser {
                                     }
 
                                     // Folder icon
-                                    Rectangle {
- x: root.yoga-places[28].x; y: root.yoga-places[28].y; width: root.yoga-places[28].width; height: root.yoga-places[28].height;
-
+                                    FlexboxLayout {
+                                        flex-direction: column;
+                                        flex-wrap: no-wrap;
+                                        width: 18px;
+                                        alignment: center;
                                         EditorIconFolder {
- x: root.yoga-places[29].x; y: root.yoga-places[29].y; width: root.yoga-places[29].width; height: root.yoga-places[29].height;
-
                                             icon-size: 12px;
                                             icon-color: EditorTheme.icon;
                                         }
@@ -425,8 +417,8 @@ export component ContentBrowser {
 
                                     // Folder name
                                     tree-name-touch := TouchArea {
- x: root.yoga-places[30].x; y: root.yoga-places[30].y; width: root.yoga-places[30].width; height: root.yoga-places[30].height;
-
+                                        horizontal-stretch: 1;
+                                        height: 22px;
 
                                         Text {
                                             text: row.name;
@@ -469,38 +461,42 @@ export component ContentBrowser {
 
                 // Vertical divider (tree ↔ grid)
                 Rectangle {
- x: root.yoga-places[21].x; y: root.yoga-places[21].y; width: root.yoga-places[21].width; height: root.yoga-places[21].height;
-
+                    width: 3px;
                     background: EditorTheme.hairline;
                 }
 
                 // ─── Right: Asset Grid ───
                 grid-area := Rectangle {
- x: root.yoga-places[22].x; y: root.yoga-places[22].y; width: root.yoga-places[22].width; height: root.yoga-places[22].height;
-
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
                     background: EditorTheme.toolbar;
                     clip: true;
 
-                    Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[31].width; height: root.yoga-places[31].height;
-
+                    FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        alignment: stretch;
+                        spacing: 0px;
+                        width: 100%;
+                        height: 100%;
 
                         if root.details-view: Rectangle {
- x: root.yoga-places[32].x; y: root.yoga-places[32].y; width: root.yoga-places[32].width; height: root.yoga-places[32].height;
-
+                            height: root.details-row-h;
                             background: EditorTheme.toolbar;
 
-                            Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[34].width; height: root.yoga-places[34].height;
-
+                            FlexboxLayout {
+                                flex-direction: FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
+                                alignment: stretch;
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
 
                                 Rectangle {
- x: root.yoga-places[35].x; y: root.yoga-places[35].y; width: root.yoga-places[35].width; height: root.yoga-places[35].height;
-
+                                    width: 16px;
                                 }
                                 details-name-hdr := TouchArea {
- x: root.yoga-places[36].x; y: root.yoga-places[36].y; width: root.yoga-places[36].width; height: root.yoga-places[36].height;
-
+                                    horizontal-stretch: 1;
                                     clicked => { root.sort-clicked(0); }
                                     Text {
                                         text: root.sort-column == 0
@@ -513,8 +509,7 @@ export component ContentBrowser {
                                     }
                                 }
                                 details-type-hdr := TouchArea {
- x: root.yoga-places[37].x; y: root.yoga-places[37].y; width: root.yoga-places[37].width; height: root.yoga-places[37].height;
-
+                                    width: root.details-type-w;
                                     clicked => { root.sort-clicked(1); }
                                     Text {
                                         text: root.sort-column == 1
@@ -526,8 +521,7 @@ export component ContentBrowser {
                                     }
                                 }
                                 details-size-hdr := TouchArea {
- x: root.yoga-places[38].x; y: root.yoga-places[38].y; width: root.yoga-places[38].width; height: root.yoga-places[38].height;
-
+                                    width: root.details-size-w;
                                     clicked => { root.sort-clicked(2); }
                                     Text {
                                         text: root.sort-column == 2
@@ -540,8 +534,7 @@ export component ContentBrowser {
                                     }
                                 }
                                 details-date-hdr := TouchArea {
- x: root.yoga-places[39].x; y: root.yoga-places[39].y; width: root.yoga-places[39].width; height: root.yoga-places[39].height;
-
+                                    width: root.details-date-w;
                                     clicked => { root.sort-clicked(3); }
                                     Text {
                                         text: root.sort-column == 3
@@ -557,8 +550,7 @@ export component ContentBrowser {
                         }
 
                         Rectangle {
- x: root.yoga-places[33].x; y: root.yoga-places[33].y; width: root.yoga-places[33].width; height: root.yoga-places[33].height;
-
+                            vertical-stretch: 1;
                             clip: true;
 
                             if root.drag-active: Rectangle {
@@ -624,13 +616,16 @@ export component ContentBrowser {
                                             ? EditorTheme.tab-hover
                                         : (root.details-view ? #00000000 : EditorTheme.toolbar);
 
-                                    if !root.details-view: Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[40].width; height: root.yoga-places[40].height;
-
+                                    if !root.details-view: FlexboxLayout {
+                                        flex-direction: column;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
+                                        spacing: 2px;
+                                        padding: 3px;
 
                                         Rectangle {
- x: root.yoga-places[41].x; y: root.yoga-places[41].y; width: root.yoga-places[41].width; height: root.yoga-places[41].height;
-
+                                            horizontal-stretch: 1;
+                                            vertical-stretch: 1;
                                             background: tile.is-dir ? #00000000 : EditorTheme.field;
                                             border-radius: EditorTheme.radius-ctl;
 
@@ -650,8 +645,7 @@ export component ContentBrowser {
                                         }
 
                                         Rectangle {
- x: root.yoga-places[42].x; y: root.yoga-places[42].y; width: root.yoga-places[42].width; height: root.yoga-places[42].height;
-
+                                            height: 16px;
                                             background: renaming ? EditorTheme.field : #00000000;
                                             border-radius: 3px;
                                             border-width: renaming ? 1px : 0px;
@@ -698,54 +692,47 @@ export component ContentBrowser {
                                         }
                                     }
 
-                                    if root.details-view: Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[43].width; height: root.yoga-places[43].height;
+                                    if root.details-view: FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
+                                        padding-left: 6px;
+                                        padding-right: 6px;
+                                        spacing: 6px;
 
-
-                                        Rectangle {
- x: root.yoga-places[48].x; y: root.yoga-places[48].y; width: root.yoga-places[48].width; height: root.yoga-places[48].height;
-
+                                        FlexboxLayout {
+                                            flex-direction: column;
+                                            flex-wrap: no-wrap;
+                                            width: 16px;
+                                            alignment: center;
                                             if tile.type-kind == 0: EditorIconFolder {
- x: root.yoga-places[49].x; y: root.yoga-places[49].y; width: root.yoga-places[49].width; height: root.yoga-places[49].height;
-
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
                                             if tile.type-kind == 1: EditorIconMesh {
- x: root.yoga-places[50].x; y: root.yoga-places[50].y; width: root.yoga-places[50].width; height: root.yoga-places[50].height;
-
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
                                             if tile.type-kind == 2: EditorIconScene {
- x: root.yoga-places[51].x; y: root.yoga-places[51].y; width: root.yoga-places[51].width; height: root.yoga-places[51].height;
-
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
                                             if tile.type-kind == 3: EditorIconTexture {
- x: root.yoga-places[52].x; y: root.yoga-places[52].y; width: root.yoga-places[52].width; height: root.yoga-places[52].height;
-
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
                                             if tile.type-kind == 4: EditorIconAnimation {
- x: root.yoga-places[53].x; y: root.yoga-places[53].y; width: root.yoga-places[53].width; height: root.yoga-places[53].height;
-
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
                                             if tile.type-kind == 5: EditorIconFile {
- x: root.yoga-places[54].x; y: root.yoga-places[54].y; width: root.yoga-places[54].width; height: root.yoga-places[54].height;
-
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
                                         }
 
                                         Rectangle {
- x: root.yoga-places[44].x; y: root.yoga-places[44].y; width: root.yoga-places[44].width; height: root.yoga-places[44].height;
-
+                                            vertical-stretch: 1;
                                             background: renaming ? EditorTheme.field : #00000000;
                                             border-radius: 3px;
                                             border-width: renaming ? 1px : 0px;
@@ -791,79 +778,87 @@ export component ContentBrowser {
                                             }
                                         }
                                         Text {
- x: root.yoga-places[45].x; y: root.yoga-places[45].y; width: root.yoga-places[45].width; height: root.yoga-places[45].height;
-
                                             text: tile.type-label;
                                             color: EditorTheme.muted;
                                             font-size: 11px;
                                             vertical-alignment: center;
+                                            width: root.details-type-w;
                                             overflow: elide;
                                         }
                                         Text {
- x: root.yoga-places[46].x; y: root.yoga-places[46].y; width: root.yoga-places[46].width; height: root.yoga-places[46].height;
-
                                             text: tile.size-text;
                                             color: EditorTheme.muted;
                                             font-size: 11px;
                                             vertical-alignment: center;
                                             horizontal-alignment: right;
+                                            width: root.details-size-w;
                                             overflow: elide;
                                         }
                                         Text {
- x: root.yoga-places[47].x; y: root.yoga-places[47].y; width: root.yoga-places[47].width; height: root.yoga-places[47].height;
-
                                             text: tile.date-text;
                                             color: EditorTheme.muted;
                                             font-size: 11px;
                                             vertical-alignment: center;
                                             horizontal-alignment: right;
+                                            width: root.details-date-w;
                                             overflow: elide;
                                         }
                                     }
 
-                                    grid-tile-touch := TouchArea {
+                                    content-browser__drag-area := DragArea {
                                         x: 0px;
                                         y: 0px;
                                         width: parent.width;
                                         height: parent.height;
-                                        visible: !renaming;
-                                        enabled: !renaming;
-                                        property <bool> name-press: false;
-                                        property <length> press-x: 0px;
-                                        property <length> press-y: 0px;
-                                        moved => {
-                                            root.item-move(tile.path,
-                                                self.mouse-x / 1px, self.mouse-y / 1px);
-                                        }
-                                        clicked => {
-                                            root.item-release(tile.path,
-                                                self.mouse-x / 1px, self.mouse-y / 1px);
-                                        }
-                                        pointer-event(event) => {
-                                            if (event.button == PointerEventButton.left
-                                                && event.kind == PointerEventKind.down) {
-                                                press-x = self.mouse-x;
-                                                press-y = self.mouse-y;
-                                                name-press = tile.selected && (root.details-view
-                                                    ? (self.mouse-x >= 28px && self.mouse-x <= self.width - 304px)
-                                                    : (self.mouse-y >= self.height - 22px));
-                                                root.grid-select(
-                                                    tile.path,
-                                                    event.modifiers.control,
-                                                    event.modifiers.shift);
-                                                root.item-press(tile.path,
+                                        allow-copy: true;
+                                        data: (!tile.is-dir && !renaming)
+                                            ? EditorAssetDrag.path-to-transfer(tile.path)
+                                            : EditorAssetDrag.path-to-transfer("");
+
+                                        grid-tile-touch := TouchArea {
+                                            x: 0px;
+                                            y: 0px;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            visible: !renaming;
+                                            enabled: !renaming;
+                                            property <bool> name-press: false;
+                                            property <length> press-x: 0px;
+                                            property <length> press-y: 0px;
+                                            moved => {
+                                                root.item-move(tile.path,
                                                     self.mouse-x / 1px, self.mouse-y / 1px);
                                             }
-                                            if (event.button == PointerEventButton.left
-                                                && event.kind == PointerEventKind.up) {
+                                            clicked => {
                                                 root.item-release(tile.path,
                                                     self.mouse-x / 1px, self.mouse-y / 1px);
-                                                if (name-press &&
-                                                    Math.abs((self.mouse-x - press-x) / 1px) < 4 &&
-                                                    Math.abs((self.mouse-y - press-y) / 1px) < 4) {
-                                                    root.rename-requested(tile.path);
+                                            }
+                                            pointer-event(event) => {
+                                                if (event.button == PointerEventButton.left
+                                                    && event.kind == PointerEventKind.down) {
+                                                    press-x = self.mouse-x;
+                                                    press-y = self.mouse-y;
+                                                    name-press = tile.selected && (root.details-view
+                                                        ? (self.mouse-x >= 28px && self.mouse-x <= self.width - 304px)
+                                                        : (self.mouse-y >= self.height - 22px));
+                                                    root.grid-select(
+                                                        tile.path,
+                                                        event.modifiers.control,
+                                                        event.modifiers.shift);
+                                                    root.item-press(tile.path,
+                                                        self.mouse-x / 1px, self.mouse-y / 1px);
                                                 }
-                                                name-press = false;
+                                                if (event.button == PointerEventButton.left
+                                                    && event.kind == PointerEventKind.up) {
+                                                    root.item-release(tile.path,
+                                                        self.mouse-x / 1px, self.mouse-y / 1px);
+                                                    if (name-press &&
+                                                        Math.abs((self.mouse-x - press-x) / 1px) < 4 &&
+                                                        Math.abs((self.mouse-y - press-y) / 1px) < 4) {
+                                                        root.rename-requested(tile.path);
+                                                    }
+                                                    name-press = false;
+                                                }
                                             }
                                         }
                                     }
@@ -899,30 +894,30 @@ export component ContentBrowser {
 
             // ═══════════════ Status Bar ═══════════════
             Rectangle {
- x: root.yoga-places[5].x; y: root.yoga-places[5].y; width: root.yoga-places[5].width; height: root.yoga-places[5].height;
-
+                height: 22px;
                 background: EditorTheme.toolbar;
                 border-color: EditorTheme.hairline;
                 border-width: 0px;
 
-                Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[55].width; height: root.yoga-places[55].height;
-
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
 
                     // Item count
                     Text {
- x: root.yoga-places[56].x; y: root.yoga-places[56].y; width: root.yoga-places[56].width; height: root.yoga-places[56].height;
-
                         text: root.status-text;
                         color: EditorTheme.muted;
                         font-size: 10px;
                         vertical-alignment: center;
+                        horizontal-stretch: 1;
                     }
 
                     // Drag status during drag
                     if root.drag-active: Text {
- x: root.yoga-places[57].x; y: root.yoga-places[57].y; width: root.yoga-places[57].width; height: root.yoga-places[57].height;
-
                         text: root.viewport-drop-active
                             ? "Drop on viewport to place"
                             : "Dragging...";
@@ -932,17 +927,16 @@ export component ContentBrowser {
                     }
 
                     view-layout-btn := TouchArea {
- x: root.yoga-places[58].x; y: root.yoga-places[58].y; width: root.yoga-places[58].width; height: root.yoga-places[58].height;
-
+                        width: 18px;
+                        height: 18px;
                         clicked => {
                             root.view-menu-visible = !root.view-menu-visible;
                         }
-                        Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[60].width; height: root.yoga-places[60].height;
-
+                        FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            alignment: center;
                             EditorIconViewLayout {
- x: root.yoga-places[61].x; y: root.yoga-places[61].y; width: root.yoga-places[61].width; height: root.yoga-places[61].height;
-
                                 icon-size: 12px;
                                 icon-color: view-layout-btn.has-hover ? EditorTheme.default-text : EditorTheme.icon;
                             }
@@ -950,8 +944,7 @@ export component ContentBrowser {
                     }
 
                     EditorSlider {
- x: root.yoga-places[59].x; y: root.yoga-places[59].y; width: root.yoga-places[59].width; height: root.yoga-places[59].height;
-
+                        width: 100px;
                         minimum: 0;
                         maximum: 128;
                         value: root.details-view ? 0 : (root.thumb-size / 1px);
@@ -988,13 +981,14 @@ export component ContentBrowser {
             border-width: 1px;
             border-radius: EditorTheme.radius-ctl;
 
-            Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[62].width; height: root.yoga-places[62].height;
-
+            FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                alignment: stretch;
+                padding: 4px;
+                spacing: 0px;
 
                 EditorMenuRow {
- x: root.yoga-places[63].x; y: root.yoga-places[63].y; width: root.yoga-places[63].width; height: root.yoga-places[63].height;
-
                     text: (!root.details-view && root.nearest-icon-px == 128 ? "✓  " : "    ") + "Extra Large Icons";
                     clicked => {
                         root.details-view = false;
@@ -1003,8 +997,6 @@ export component ContentBrowser {
                     }
                 }
                 EditorMenuRow {
- x: root.yoga-places[64].x; y: root.yoga-places[64].y; width: root.yoga-places[64].width; height: root.yoga-places[64].height;
-
                     text: (!root.details-view && root.nearest-icon-px == 104 ? "✓  " : "    ") + "Large Icons";
                     clicked => {
                         root.details-view = false;
@@ -1013,8 +1005,6 @@ export component ContentBrowser {
                     }
                 }
                 EditorMenuRow {
- x: root.yoga-places[65].x; y: root.yoga-places[65].y; width: root.yoga-places[65].width; height: root.yoga-places[65].height;
-
                     text: (!root.details-view && root.nearest-icon-px == 80 ? "✓  " : "    ") + "Medium Icons";
                     clicked => {
                         root.details-view = false;
@@ -1023,8 +1013,6 @@ export component ContentBrowser {
                     }
                 }
                 EditorMenuRow {
- x: root.yoga-places[66].x; y: root.yoga-places[66].y; width: root.yoga-places[66].width; height: root.yoga-places[66].height;
-
                     text: (!root.details-view && root.nearest-icon-px == 48 ? "✓  " : "    ") + "Small Icons";
                     clicked => {
                         root.details-view = false;
@@ -1033,8 +1021,6 @@ export component ContentBrowser {
                     }
                 }
                 EditorMenuRow {
- x: root.yoga-places[67].x; y: root.yoga-places[67].y; width: root.yoga-places[67].width; height: root.yoga-places[67].height;
-
                     text: (root.details-view ? "✓  " : "    ") + "Details";
                     clicked => {
                         root.details-view = true;

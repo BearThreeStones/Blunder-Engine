@@ -309,15 +309,15 @@ export component Demo inherits Window {
                   empty_text.applied && empty_text.document.nodes.size() == 2 &&
                       empty_text.source.find("text: \"Text\";") != std::string::npos);
       const DesignEdit empty_layout = Blunder::insertDesignElement(
-          Blunder::designEmptyPageSource(), "page.slint", 0, "YogaRow");
+          Blunder::designEmptyPageSource(), "page.slint", 0, "FlexRow");
       const DesignNode* fresh_layout = nullptr;
       if (empty_layout.selected >= 0 &&
           empty_layout.selected < static_cast<int>(empty_layout.document.nodes.size())) {
         fresh_layout = &empty_layout.document.nodes[empty_layout.selected];
       }
       expect_true("empty page layout is 200 by 80",
-                  fresh_layout && fresh_layout->kind == "YogaRow" &&
-                      fresh_layout->parent == 0 &&
+                  fresh_layout && fresh_layout->kind == "FlexboxLayout" &&
+                      fresh_layout->flex_row && fresh_layout->parent == 0 &&
                       empty_layout.source.find("width: 200px;") != std::string::npos &&
                       empty_layout.source.find("height: 80px;") != std::string::npos);
       int layout_width = -1;
@@ -366,9 +366,8 @@ export component Demo inherits Window {
       expect_true("designer page compile copy has no Slint layout",
                   placed.find("VerticalLayout") == std::string::npos &&
                       placed.find("HorizontalLayout") == std::string::npos &&
-                      placed.find("YogaRow") == std::string::npos &&
-                      placed.find("YogaColumn") == std::string::npos);
-      expect_true("yoga places the layout child",
+                      placed.find("FlexboxLayout") == std::string::npos);
+      expect_true("flexbox places the layout child",
                   placed.find("x: 0px;") != std::string::npos && placed.find("y: 0px;") != std::string::npos);
       std::string crowded = empty_layout.source;
       const DesignEdit first_text =
@@ -393,14 +392,15 @@ export component Demo inherits Window {
                       crowded_placed.find("width: 120px;") != std::string::npos);
       const DesignEdit window_layout =
           Blunder::insertDesignElement(original, "page.slint",
-                                       rectangle ? rectangle->id : 0, "YogaRow");
+                                       rectangle ? rectangle->id : 0, "FlexRow");
       const DesignNode* new_layout = nullptr;
       if (window_layout.selected >= 0 &&
           window_layout.selected < static_cast<int>(window_layout.document.nodes.size())) {
         new_layout = &window_layout.document.nodes[window_layout.selected];
       }
       expect_true("drop outside a layout lands on the window",
-                  new_layout && new_layout->kind == "YogaRow" && new_layout->parent == 0);
+                  new_layout && new_layout->kind == "FlexboxLayout" && new_layout->flex_row &&
+                      new_layout->parent == 0);
       expect_true("new layout is 200 by 80",
                   window_layout.source.find("width: 200px;") != std::string::npos &&
                       window_layout.source.find("height: 80px;") != std::string::npos);
@@ -814,8 +814,8 @@ export component Demo inherits Window {
     expect_true("the designer offers only the runtime components",
                 designer.find("\"Rectangle\"") != std::string::npos &&
                     designer.find("\"Text\"") != std::string::npos &&
-                    designer.find("\"YogaColumn\"") != std::string::npos &&
-                    designer.find("\"YogaRow\"") != std::string::npos &&
+                    designer.find("\"FlexColumn\"") != std::string::npos &&
+                    designer.find("\"FlexRow\"") != std::string::npos &&
                     designer.find("\"EditorButton\"") == std::string::npos &&
                     designer.find("\"EditorTextField\"") == std::string::npos &&
                     designer.find("\"EditorToggle\"") == std::string::npos);

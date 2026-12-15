@@ -46,12 +46,6 @@ add_library(engine_runtime STATIC
     "function/ui/viewport/ui_viewport_bridge.h"
     "function/ui/viewport/viewport_input_layer.cpp"
     "function/ui/viewport/viewport_input_layer.h"
-    "function/ui/layout/yoga_layout.h"
-    "function/ui/layout/yoga_layout.cpp"
-    "function/ui/layout/yoga_surfaces.h"
-    "function/ui/layout/yoga_surfaces.cpp"
-    "function/ui/layout/yoga_recipe.cpp"
-    "function/ui/layout/editor_faces_bind.cpp"
     "function/ui/docking/dock_types.h"
     "function/ui/docking/dock_widget.h"
     "function/ui/docking/dock_widget.cpp"
@@ -189,6 +183,7 @@ add_library(engine_runtime STATIC
     "core/object/object_db.cpp"
     "platform/window/window_system.h"
     "platform/window/window_system.cpp"
+    "platform/window/window_raise.h"
     "platform/file_system/file_system.h"
     "platform/file_system/file_system.cpp"
     "project/project_file.h"
@@ -342,6 +337,7 @@ add_library(engine_runtime STATIC
     "function/scene/game_shell.cpp"
     "function/physics/physics_manager.h"
     "function/physics/physics_manager.cpp"
+    "function/physics/physics_shapecast_trace.h"
     "function/scene/light_eval.h"
     "function/scene/light_eval.cpp"
     "function/scene/scene_starter.h"
@@ -548,7 +544,6 @@ target_link_libraries(engine_runtime
         SDL3::SDL3
     PRIVATE
         cgltf
-        yogacore
         assimp
         stb
         vma
@@ -571,6 +566,11 @@ option(BLUNDER_PACKAGED_BUILD
 if(NOT DEFINED BLUNDER_DEFAULT_PROJECT_ROOT OR BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     set(BLUNDER_DEFAULT_PROJECT_ROOT "E:/Blunder Projects/Test")
 endif()
+target_compile_definitions(engine_runtime
+    PRIVATE
+        "BLUNDER_SLINT_UI_DIR=R\"(${CMAKE_CURRENT_SOURCE_DIR}/function/slint)\""
+)
+
 if(NOT BLUNDER_PACKAGED_BUILD AND NOT BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     target_compile_definitions(engine_runtime
         PUBLIC

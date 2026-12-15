@@ -1,5 +1,4 @@
 import { EditorTheme } from "editor_theme.slint";
-import { AxisFace, EditorFaces } from "yoga_faces.slint";
 
 /// One Transform axis cell: colored letter, editable value, unit, scrub, optional under-slider.
 /// Godot-style: compact value row; rotation under-slider is a thin bottom track.
@@ -39,50 +38,52 @@ export component AxisNumberField inherits Rectangle {
     horizontal-stretch: 1;
     vertical-stretch: 0;
     height: root.show-slider ? 32px : EditorTheme.line;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <AxisFace> face;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.face = EditorFaces.axis-face(root.width, root.height, root.show-axis-label, root.unit != "", root.show-slider);
-    }
-    changed width => { root.reface(); }
-    changed height => { root.reface(); }
-    changed show-slider => { root.reface(); }
-    changed show-axis-label => { root.reface(); }
-    changed unit => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
-    if root.show-axis-label: Text {
-        x: root.face.axis.x;
-        y: root.face.axis.y;
-        width: root.face.axis.width;
-        height: root.face.axis.height;
-        text: root.axis-label;
-        color: root.axis-color;
-        font-size: 11px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
+    axis-field__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
+        alignment: stretch;
+        padding-left: 4px;
+        padding-right: 4px;
 
-    Rectangle {
-        x: root.face.value.x;
-        y: root.face.value.y;
-        width: root.face.value.width;
-        height: root.face.value.height;
-        background: transparent;
+        axis-field__value-row := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            spacing: 2px;
+            vertical-stretch: 1;
 
-        if !root.editing: Text {
-            x: 0px;
-            y: 0px;
-            width: 100%;
-            height: 100%;
-            text: root.mixed ? "—" : (Math.round(root.value * 1000) / 1000);
-            color: #e0e0e0;
-            font-size: 11px;
-            vertical-alignment: center;
-            overflow: elide;
-        }
+            if root.show-axis-label: Text {
+                width: 12px;
+                horizontal-stretch: 0;
+                height: 100%;
+                text: root.axis-label;
+                color: root.axis-color;
+                font-size: 11px;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                height: 100%;
+                background: transparent;
+
+                Text {
+                    visible: !root.editing;
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    text: root.mixed ? "—" : (Math.round(root.value * 1000) / 1000);
+                    color: #e0e0e0;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
 
                 if root.editing: TextInput {
                     width: 100%;
@@ -157,25 +158,22 @@ export component AxisNumberField inherits Rectangle {
                             root.focus-changed(false);
                         }
                     }
+                }
+            }
+
+            if root.unit != "": Text {
+                horizontal-stretch: 0;
+                height: 100%;
+                text: root.unit;
+                color: #808080;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
         }
-    }
 
-    if root.unit != "": Text {
-        x: root.face.unit.x;
-        y: root.face.unit.y;
-        width: root.face.unit.width;
-        height: root.face.unit.height;
-        text: root.unit;
-        color: #808080;
-        font-size: 10px;
-        vertical-alignment: center;
-    }
-
-    if root.show-slider && root.face.slider.width > 4px: slider-row := Rectangle {
-        x: root.face.slider.x;
-        y: root.face.slider.y;
-        width: root.face.slider.width;
-        height: root.face.slider.height;
+        if root.show-slider: slider-row := Rectangle {
+            height: 10px;
+            vertical-stretch: 0;
             background: transparent;
 
             private property <length> thumb-sz: 4px;
@@ -289,6 +287,7 @@ export component AxisNumberField inherits Rectangle {
                 }
             }
         }
+    }
 
     // Captures Shift press/release mid-scrub without requiring another mouse move.
     scrub-keys := FocusScope {

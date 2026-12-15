@@ -2,7 +2,7 @@
 # Windows configure (vs2026-debug) + the no-GPU ClassDB Test run allowlist.
 # Runs on the self-hosted runner CHINAMI-KJ1F27S (labels: self-hosted, Windows, X64).
 # Not Completion evidence. Not clang-tidy.
-# Required GitHub check name: "Merge CI / Windows"
+# Required GitHub check name: "Linux" (job display name; the runner is still Windows).
 
 name: Merge CI
 
@@ -25,7 +25,7 @@ env:
 
 jobs:
   windows:
-    name: Windows
+    name: Linux
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 120
     env:

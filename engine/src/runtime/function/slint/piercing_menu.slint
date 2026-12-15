@@ -1,6 +1,3 @@
-import { EditorFaces } from "yoga_faces.slint";
-import { YogaPlace } from "yoga_place.slint";
-
 export struct PiercingMenuRow {
     entity-id: int,
     name: string,
@@ -15,20 +12,6 @@ export component PiercingMenu inherits Rectangle {
     callback entity-selected(int);
     callback dismissed();
 
-    private property <[YogaPlace]> places: [];
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <bool> placed: root.places.length >= 1;
-
-    function reflow() {
-        if (root.face-epoch == 0) {
-            return;
-        }
-        root.places = EditorFaces.menu(200px, root.rows.length);
-    }
-    changed face-epoch => { root.reflow(); }
-    changed rows => { root.reflow(); }
-    init => { root.reflow(); }
-
     visible: root.show-menu;
     background: transparent;
 
@@ -42,45 +25,51 @@ export component PiercingMenu inherits Rectangle {
         x: root.anchor-x;
         y: root.anchor-y;
         width: 200px;
-        height: root.placed ? root.places[0].height : 8px;
+        height: 8px + root.rows.length * 26px;
         background: #252525;
         border-color: #444444;
         border-width: 1px;
         border-radius: 4px;
 
         panel-touch := TouchArea {
-            width: 100%;
-            height: 100%;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             clicked => { /* absorb; do not bubble to dismiss-layer */ }
         }
 
-        for row[index] in root.rows: Rectangle {
-            x: index + 1 < root.places.length ? root.places[index + 1].x : 4px;
-            y: index + 1 < root.places.length ? root.places[index + 1].y : 4px + index * 26px;
-            width: index + 1 < root.places.length ? root.places[index + 1].width : 192px;
-            height: index + 1 < root.places.length ? root.places[index + 1].height : 26px;
-            background: row-touch.has-hover ? #3a3a3a : transparent;
-            border-radius: 2px;
+        piercing-menu__list := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            padding: 4px;
+            spacing: 0px;
 
-            row-touch := TouchArea {
-                width: 100%;
-                height: 100%;
+            for row in root.rows: Rectangle {
+                height: 26px;
+                background: row-touch.has-hover ? #3a3a3a : transparent;
+                border-radius: 2px;
 
-                Text {
-                    x: 8px;
-                    width: parent.width - 16px;
-                    height: parent.height;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    text: row.name;
-                    color: #e8e8e8;
-                    font-size: 12px;
-                }
+                row-touch := TouchArea {
+                    width: 100%;
+                    height: 100%;
 
-                pointer-event(event) => {
-                    if (event.button == PointerEventButton.left
-                        && event.kind == PointerEventKind.down) {
-                        root.entity-selected(row.entity-id);
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        text: row.name;
+                        color: #e8e8e8;
+                        font-size: 12px;
+                    }
+
+                    pointer-event(event) => {
+                        if (event.button == PointerEventButton.left
+                            && event.kind == PointerEventKind.down) {
+                            root.entity-selected(row.entity-id);
+                        }
                     }
                 }
             }

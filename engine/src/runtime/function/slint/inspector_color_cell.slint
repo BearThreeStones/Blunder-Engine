@@ -1,5 +1,4 @@
 import { EditorTheme } from "editor_theme.slint";
-import { EditorFaces, FieldRow } from "yoga_faces.slint";
 import { EditorIconReloadSmall } from "editor_icons.slint";
 import { ColorPicker } from "color_picker.slint";
 
@@ -32,18 +31,9 @@ export component InspectorColorCell inherits Rectangle {
     height: EditorTheme.line;
     vertical-stretch: 0;
     background: transparent;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <FieldRow> label-row;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.label-row = EditorFaces.field-row(root.width, root.height, root.label-width, 16px, 6px, 0px);
-    }
-    changed width => { root.reface(); }
-    changed label-width => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
     cell-fs := FocusScope {
+        width: 100%;
         height: EditorTheme.line;
 
         changed has-focus => {
@@ -53,23 +43,28 @@ export component InspectorColorCell inherits Rectangle {
             }
         }
 
-        Text {
-            x: root.label-row.label.x;
-            y: 0px;
-            width: root.label-row.label.width;
-            height: 100%;
-            text: root.label;
-            color: EditorTheme.muted;
-            font-size: 11px;
-            vertical-alignment: center;
-        }
+        color-cell__row := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
+            spacing: 6px;
+            alignment: stretch;
+            cross-axis-alignment: center;
 
-        reset-slot := Rectangle {
-            x: root.label-row.extra.x;
-            y: 0px;
-            width: root.label-row.extra.width;
-            height: EditorTheme.line;
-            background: transparent;
+            Text {
+                width: root.label-width;
+                horizontal-stretch: 0;
+                height: 100%;
+                text: root.label;
+                color: EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+
+            reset-slot := Rectangle {
+                width: 16px;
+                horizontal-stretch: 0;
+                height: EditorTheme.line;
+                background: transparent;
 
                 if root.show-reset: TouchArea {
                     width: 100%;
@@ -92,9 +87,7 @@ export component InspectorColorCell inherits Rectangle {
             }
 
             swatch := Rectangle {
-                x: root.label-row.field.x;
-                y: 0px;
-                width: root.label-row.field.width;
+                horizontal-stretch: 1;
                 height: EditorTheme.line;
                 border-radius: 3px;
                 border-width: 1px;
@@ -143,6 +136,7 @@ export component InspectorColorCell inherits Rectangle {
                     }
                 }
             }
+        }
 
         picker := PopupWindow {
             x: -236px;

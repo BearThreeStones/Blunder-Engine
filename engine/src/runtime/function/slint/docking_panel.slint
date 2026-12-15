@@ -399,16 +399,30 @@ export component DockGuideDashedHLine inherits Rectangle {
     height: 1px;
     background: transparent;
 
-    property <length> step: dash-len + gap;
-    property <length> total: count * dash-len + (count - 1) * gap;
-    property <length> offset-x: (line-width - total) * 0.5;
+    private property <length> span-w: max(1px, root.line-width);
 
-    for seg[i] in count: Rectangle {
-        x: offset-x + i * step;
-        y: 0;
-        width: dash-len;
+    dock-guide__dashed-h := Path {
+        x: 0px;
+        y: 0px;
+        width: root.span-w;
         height: 1px;
-        background: dash-color;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: root.span-w / 1px;
+        viewbox-height: 1;
+        fill: transparent;
+        stroke: root.dash-color;
+        stroke-width: 1px;
+        stroke-dash-array: [3px, 2px];
+
+        MoveTo {
+            x: 0;
+            y: 0.5;
+        }
+        LineTo {
+            x: root.span-w / 1px;
+            y: 0.5;
+        }
     }
 }
 
@@ -422,16 +436,30 @@ export component DockGuideDashedVLine inherits Rectangle {
     width: 1px;
     background: transparent;
 
-    property <length> step: dash-len + gap;
-    property <length> total: count * dash-len + (count - 1) * gap;
-    property <length> offset-y: (line-height - total) * 0.5;
+    private property <length> span-h: max(1px, root.line-height);
 
-    for seg[i] in count: Rectangle {
-        x: 0;
-        y: offset-y + i * step;
+    dock-guide__dashed-v := Path {
+        x: 0px;
+        y: 0px;
         width: 1px;
-        height: dash-len;
-        background: dash-color;
+        height: root.span-h;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1;
+        viewbox-height: root.span-h / 1px;
+        fill: transparent;
+        stroke: root.dash-color;
+        stroke-width: 1px;
+        stroke-dash-array: [3px, 2px];
+
+        MoveTo {
+            x: 0.5;
+            y: 0;
+        }
+        LineTo {
+            x: 0.5;
+            y: root.span-h / 1px;
+        }
     }
 }
 

@@ -313,7 +313,8 @@ class SlintSystem final : public IEditorUiPresentation {
   void commitMeshMaterialReset();
   void commitMeshSlotPick(int slot);
   void commitMeshSlotClear(int slot);
-  void commitMeshSlotDrop(int slot);
+  void commitMeshSlotDrop(int slot, const eastl::string& dropped_path = {});
+  void commitAnimationClipDrop(int drop_target, const eastl::string& dropped_path);
   void pushMeshMaterialInspectorFields();
   void commitMeshMaterialPatch(MeshAssetDescriptor after, const char* label);
   eastl::string guidFromBrowserTexture(bool from_drop) const;
@@ -729,8 +730,6 @@ class SlintSystem final : public IEditorUiPresentation {
       m_player_hud_component;
   mutable UiGenerated::PlayerHudWindowViewModel m_player_hud_vm{};
   mutable UiGenerated::PlayerHudWindowBinding m_player_hud_binding{};
-  float m_player_hud_layout_w{0.0f};
-  float m_player_hud_layout_h{0.0f};
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>
       m_project_manager_component;
   mutable UiGenerated::ProjectManagerWindowViewModel m_project_manager_vm{};

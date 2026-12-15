@@ -365,7 +365,8 @@ class DockFloatingWindowHost final {
     std::function<void()> on_mesh_material_reset_requested;
     std::function<void(int)> on_mesh_slot_pick_requested;
     std::function<void(int)> on_mesh_slot_clear_requested;
-    std::function<void(int)> on_mesh_slot_drop_requested;
+    std::function<void(int, const slint::SharedString&)> on_mesh_slot_drop_requested;
+    std::function<void(int, const slint::SharedString&)> on_inspector_animation_clip_drop_requested;
     std::function<void()> on_inspector_transform_edited;
     std::function<void(int, const slint::SharedString&)> on_inspector_field_text_committed;
     std::function<void(int, bool)> on_inspector_field_focus_changed;

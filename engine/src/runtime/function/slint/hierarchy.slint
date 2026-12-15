@@ -1,5 +1,4 @@
 import { EditorTheme, ObjectActiveCheckbox } from "editor_controls.slint";
-import { YogaPlace } from "yoga_place.slint";
 import {
     EditorIconTreeArrowRight,
     EditorIconTreeArrowDown,
@@ -53,6 +52,7 @@ component HierarchyLineGutterCell {
 
     width: 18px;
     height: 22px;
+    horizontal-stretch: 0;
 
     property <bool> parent-col: column == row-depth - 1;
     property <bool> through-stem:
@@ -110,9 +110,6 @@ export component HierarchyPanel {
     in property <int> selected-entity-id: 0;
     in property <bool> show-title: false;
     in property <string> scene-display-name: "(No Scene)";
-    // HierarchyChromeSlots: header, tree, header icon, header label.
-    in property <[YogaPlace]> chrome;
-    property <bool> chrome-ready: root.chrome.length >= 4;
 
     callback entity-selected(int);
     callback entity-context-selected(int);
@@ -149,295 +146,314 @@ export component HierarchyPanel {
                 }
             }
 
-        hierarchy-keys := FocusScope {
-            width: 100%;
-            height: 100%;
-            key-pressed(event) => {
-                if (hover-wrap.has-hover
-                    && (event.text == "a" || event.text == "A")) {
-                    root.active-toggle-requested();
-                    return accept;
-                }
-                return reject;
-            }
-
-        scene-header := Rectangle {
-            x: root.chrome-ready ? root.chrome[0].x : 8px;
-            y: root.chrome-ready ? root.chrome[0].y : 8px;
-            width: root.chrome-ready ? root.chrome[0].width : parent.width - 16px;
-            height: root.chrome-ready ? root.chrome[0].height : 22px;
-            background: transparent;
-
-            EditorIconScene {
-                x: root.chrome-ready ? root.chrome[2].x : 0px;
-                y: root.chrome-ready ? root.chrome[2].y : (parent.height - self.height) / 2;
-                width: root.chrome-ready ? root.chrome[2].width : 14px;
-                height: root.chrome-ready ? root.chrome[2].height : 14px;
-                icon-size: 14px;
-                icon-color: EditorTheme.icon;
-            }
-
-            Text {
-                x: root.chrome-ready ? root.chrome[3].x : 18px;
-                y: 0px;
-                width: root.chrome-ready ? root.chrome[3].width : parent.width - 18px;
-                height: parent.height;
-                text: root.scene-display-name;
-                color: EditorTheme.default-text;
-                font-size: 11px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            ContextMenuArea {
+            hierarchy-keys := FocusScope {
                 width: 100%;
                 height: 100%;
-                Menu {
-                    MenuItem {
-                        title: "Empty";
-                        activated => { root.create-requested(0, "empty"); }
+                key-pressed(event) => {
+                    if (hover-wrap.has-hover
+                        && (event.text == "a" || event.text == "A")) {
+                        root.active-toggle-requested();
+                        return accept;
                     }
-                    MenuItem {
-                        title: "Camera";
-                        activated => { root.create-requested(0, "camera"); }
-                    }
-                    MenuItem {
-                        title: "Light";
-                        activated => { root.create-requested(0, "light"); }
-                    }
-                }
-            }
-        }
-
-        tree-panel := Rectangle {
-            x: root.chrome-ready ? root.chrome[1].x : 8px;
-            y: root.chrome-ready ? root.chrome[1].y : 36px;
-            width: root.chrome-ready ? root.chrome[1].width : parent.width - 16px;
-            height: root.chrome-ready ? root.chrome[1].height : parent.height - 44px;
-            clip: true;
-
-            tree-scroll := Flickable {
-                width: parent.width;
-                height: parent.height;
-                interactive: true;
-                viewport-width: parent.width;
-                viewport-height: root.tree-rows.length * 22px;
-
-                ContextMenuArea {
-                    width: parent.width;
-                    height: Math.max(parent.height, root.tree-rows.length * 22px);
-                    Menu {
-                        MenuItem {
-                            title: "Empty";
-                            activated => { root.create-requested(0, "empty"); }
-                        }
-                        MenuItem {
-                            title: "Camera";
-                            activated => { root.create-requested(0, "camera"); }
-                        }
-                        MenuItem {
-                            title: "Light";
-                            activated => { root.create-requested(0, "light"); }
-                        }
-                    }
+                    return reject;
                 }
 
-                tree-list := Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: root.tree-rows.length * 22px;
+                hierarchy__col := FlexboxLayout {
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    padding: 8px;
+                    spacing: 6px;
+                    alignment: stretch;
 
-                        for row[index] in root.tree-rows: Rectangle {
+                    scene-header := Rectangle {
+                        height: 22px;
+                        vertical-stretch: 0;
+                        background: transparent;
+
+                        hierarchy__header-row := FlexboxLayout {
+                            flex-direction: FlexboxLayoutDirection.row;
+                            flex-wrap: no-wrap;
+                            spacing: 4px;
+                            alignment: stretch;
+                            cross-axis-alignment: center;
+
+                            EditorIconScene {
+                                width: 14px;
+                                height: 14px;
+                                horizontal-stretch: 0;
+                                vertical-stretch: 0;
+                                icon-size: 14px;
+                                icon-color: EditorTheme.icon;
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.scene-display-name;
+                                color: EditorTheme.default-text;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        ContextMenuArea {
                             x: 0px;
-                            y: row.row-height > 0px ? row.row-y : index * 22px;
+                            y: 0px;
+                            width: 100%;
+                            height: 100%;
+                            Menu {
+                                MenuItem {
+                                    title: "Empty";
+                                    activated => { root.create-requested(0, "empty"); }
+                                }
+                                MenuItem {
+                                    title: "Camera";
+                                    activated => { root.create-requested(0, "camera"); }
+                                }
+                                MenuItem {
+                                    title: "Light";
+                                    activated => { root.create-requested(0, "light"); }
+                                }
+                            }
+                        }
+                    }
+
+                    tree-panel := Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+
+                        tree-scroll := Flickable {
                             width: parent.width;
-                            height: row.row-height > 0px ? row.row-height : 22px;
-                            background: row.selected ? EditorTheme.accent-sel-fill : #00000000;
-
-                            row-touch := TouchArea {
-                                width: 100%;
-                                height: 100%;
-
-                                property <length> chevron-x: row.row-height > 0px ? row.chevron-x : row.depth * 18px;
-                                property <length> checkbox-x: row.row-height > 0px ? row.checkbox-x : self.chevron-x + 22px;
-
-                                pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down
-                                        && event.button == PointerEventButton.left) {
-                                        if (self.mouse-x >= self.checkbox-x
-                                            && self.mouse-x < self.checkbox-x + 16px) {
-                                            root.active-checkbox-clicked(row.entity-id);
-                                        } else if (row.has-children
-                                            && self.mouse-x >= self.chevron-x
-                                            && self.mouse-x < self.chevron-x + 18px) {
-                                            root.entity-toggle(row.entity-id);
-                                        } else {
-                                            root.entity-selected(row.entity-id);
-                                            if (row.icons.length > 0 && self.mouse-x >= row.icon-x) {
-                                                root.icon-pressed(
-                                                    row.entity-id,
-                                                    self.mouse-x / 1px,
-                                                    self.width / 1px);
-                                            }
-                                        }
-                                    }
-                                }
-
-                                for column in row.depth: HierarchyLineGutterCell {
-                                    x: column * (row.gutter-stride > 0px ? row.gutter-stride : 18px);
-                                    y: 0px;
-                                    column: column;
-                                    row-depth: row.depth;
-                                    is-last-sibling: row.is-last-sibling;
-                                    ancestor-cont-mask: row.ancestor-cont-mask;
-                                }
-
-                                    if row.has-children: Rectangle {
-                                        x: row.row-height > 0px ? row.chevron-x : row.depth * 18px;
-                                        y: 0px;
-                                        width: 18px;
-                                        height: parent.height;
-
-                                        if row.expanded: EditorIconTreeArrowDown {
-                                            icon-size: 10px;
-                                            icon-color: EditorTheme.icon;
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                        }
-                                        if !row.expanded: EditorIconTreeArrowRight {
-                                            icon-size: 10px;
-                                            icon-color: EditorTheme.icon;
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                        }
-                                    }
-
-                                    if !row.has-children: Rectangle {
-                                        x: row.row-height > 0px ? row.chevron-x : row.depth * 18px;
-                                        y: 0px;
-                                        width: 18px;
-                                        height: parent.height;
-                                    }
-
-                                    ObjectActiveCheckbox {
-                                        x: row.row-height > 0px ? row.checkbox-x : row.depth * 18px + 22px;
-                                        y: 0px;
-                                        checked: row.object-active;
-                                        capture-clicks: false;
-                                    }
-
-                                    Text {
-                                        x: row.row-height > 0px ? row.label-x : row.depth * 18px + 42px;
-                                        y: 0px;
-                                        width: row.label-width > 0px ? row.label-width : 24px;
-                                        height: parent.height;
-                                        text: row.name;
-                                        color: !row.active-in-hierarchy ? EditorTheme.muted
-                                            : (row.selected ? EditorTheme.accent-sel-text : EditorTheme.default-text);
-                                        font-size: 11px;
-                                        vertical-alignment: center;
-                                        horizontal-alignment: left;
-                                        overflow: elide;
-                                    }
-
-                                        for icon[icon-index] in row.icons: Rectangle {
-                                            x: row.icon-x + icon-index * (row.icon-stride > 0px ? row.icon-stride : 18px);
-                                            y: 0px;
-                                            width: 16px;
-                                            height: parent.height;
-
-                                            if icon.kind == 0: EditorIconToolMove {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 1: EditorIconMesh {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 2: EditorIconCamera3D {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 3: EditorIconLight {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 8: EditorIconFogVolume {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 9: EditorIconCollisionShape3D {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 10: EditorIconCharacterBody3D {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 4: EditorIconSkeleton3D {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 5: EditorIconAnimationTree {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 6: EditorIconScript {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                            if icon.kind == 7: EditorIconSkeletonModifier3D {
-                                                icon-size: 14px;
-                                                icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                            }
-                                        }
-                                    }
+                            height: parent.height;
+                            interactive: true;
+                            viewport-width: parent.width;
+                            viewport-height: root.tree-rows.length * 22px;
 
                             ContextMenuArea {
-                                x: 0px;
-                                y: 0px;
-                                width: 100%;
-                                height: 100%;
+                                width: parent.width;
+                                height: Math.max(parent.height, root.tree-rows.length * 22px);
                                 Menu {
                                     MenuItem {
                                         title: "Empty";
-                                        activated => { root.create-requested(row.entity-id, "empty"); }
+                                        activated => { root.create-requested(0, "empty"); }
                                     }
                                     MenuItem {
                                         title: "Camera";
-                                        activated => { root.create-requested(row.entity-id, "camera"); }
+                                        activated => { root.create-requested(0, "camera"); }
                                     }
                                     MenuItem {
                                         title: "Light";
-                                        activated => { root.create-requested(row.entity-id, "light"); }
+                                        activated => { root.create-requested(0, "light"); }
                                     }
-                                    MenuSeparator {}
-                                    MenuItem {
-                                        title: "Delete";
-                                        activated => { root.delete-requested(row.entity-id); }
+                                }
+                            }
+
+                            tree-list := FlexboxLayout {
+                                flex-direction: column;
+                                flex-wrap: no-wrap;
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: root.tree-rows.length * 22px;
+                                spacing: 0px;
+
+                                for row in root.tree-rows: Rectangle {
+                                    height: 22px;
+                                    vertical-stretch: 0;
+                                    background: row.selected ? EditorTheme.accent-sel-fill : #00000000;
+
+                                    row-touch := TouchArea {
+                                        width: 100%;
+                                        height: 100%;
+
+                                        property <length> chevron-x: row.depth * 18px;
+                                        property <length> checkbox-x: self.chevron-x + 22px;
+                                        property <length> icon-start-x: self.width - row.icons.length * 18px;
+
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down
+                                                && event.button == PointerEventButton.left) {
+                                                if (self.mouse-x >= self.checkbox-x
+                                                    && self.mouse-x < self.checkbox-x + 16px) {
+                                                    root.active-checkbox-clicked(row.entity-id);
+                                                } else if (row.has-children
+                                                    && self.mouse-x >= self.chevron-x
+                                                    && self.mouse-x < self.chevron-x + 18px) {
+                                                    root.entity-toggle(row.entity-id);
+                                                } else {
+                                                    root.entity-selected(row.entity-id);
+                                                    if (row.icons.length > 0 && self.mouse-x >= self.icon-start-x) {
+                                                        root.icon-pressed(
+                                                            row.entity-id,
+                                                            self.mouse-x / 1px,
+                                                            self.width / 1px);
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        hierarchy__row := FlexboxLayout {
+                                            flex-direction: FlexboxLayoutDirection.row;
+                                            flex-wrap: no-wrap;
+                                            spacing: 0px;
+                                            alignment: stretch;
+                                            cross-axis-alignment: center;
+
+                                            for column in row.depth: HierarchyLineGutterCell {
+                                                column: column;
+                                                row-depth: row.depth;
+                                                is-last-sibling: row.is-last-sibling;
+                                                ancestor-cont-mask: row.ancestor-cont-mask;
+                                            }
+
+                                            Rectangle {
+                                                width: 18px;
+                                                height: 22px;
+                                                horizontal-stretch: 0;
+
+                                                if row.has-children && row.expanded: EditorIconTreeArrowDown {
+                                                    icon-size: 10px;
+                                                    icon-color: EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if row.has-children && !row.expanded: EditorIconTreeArrowRight {
+                                                    icon-size: 10px;
+                                                    icon-color: EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: 4px;
+                                                height: 1px;
+                                                horizontal-stretch: 0;
+                                            }
+
+                                            ObjectActiveCheckbox {
+                                                horizontal-stretch: 0;
+                                                checked: row.object-active;
+                                                capture-clicks: false;
+                                            }
+
+                                            Rectangle {
+                                                width: 4px;
+                                                height: 1px;
+                                                horizontal-stretch: 0;
+                                            }
+
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                min-width: 24px;
+                                                text: row.name;
+                                                color: !row.active-in-hierarchy ? EditorTheme.muted
+                                                    : (row.selected ? EditorTheme.accent-sel-text : EditorTheme.default-text);
+                                                font-size: 11px;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: left;
+                                                overflow: elide;
+                                            }
+
+                                            for icon in row.icons: Rectangle {
+                                                width: 18px;
+                                                height: 22px;
+                                                horizontal-stretch: 0;
+
+                                                if icon.kind == 0: EditorIconToolMove {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 1: EditorIconMesh {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 2: EditorIconCamera3D {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 3: EditorIconLight {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 8: EditorIconFogVolume {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 9: EditorIconCollisionShape3D {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 10: EditorIconCharacterBody3D {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 4: EditorIconSkeleton3D {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 5: EditorIconAnimationTree {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 6: EditorIconScript {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                if icon.kind == 7: EditorIconSkeletonModifier3D {
+                                                    icon-size: 14px;
+                                                    icon-color: row.selected ? EditorTheme.accent-sel-text : EditorTheme.icon;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ContextMenuArea {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        Menu {
+                                            MenuItem {
+                                                title: "Empty";
+                                                activated => { root.create-requested(row.entity-id, "empty"); }
+                                            }
+                                            MenuItem {
+                                                title: "Camera";
+                                                activated => { root.create-requested(row.entity-id, "camera"); }
+                                            }
+                                            MenuItem {
+                                                title: "Light";
+                                                activated => { root.create-requested(row.entity-id, "light"); }
+                                            }
+                                            MenuSeparator {}
+                                            MenuItem {
+                                                title: "Delete";
+                                                activated => { root.delete-requested(row.entity-id); }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -447,5 +463,4 @@ export component HierarchyPanel {
             }
         }
     }
-}
 }

@@ -1,7 +1,5 @@
 #include "runtime/function/slint/slint_designer.h"
 
-#include "runtime/function/ui/layout/yoga_layout.h"
-
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -11,7 +9,7 @@
 namespace Blunder {
 namespace {
 
-constexpr const char* k_runtime_library[] = {"Rectangle", "Text", "YogaColumn", "YogaRow"};
+constexpr const char* k_runtime_library[] = {"Rectangle", "Text", "FlexColumn", "FlexRow"};
 constexpr const char* k_editor_ui[] = {
     "animation_tree_canvas_panel.slint",
     "animation_window_panel.slint",
@@ -68,12 +66,20 @@ bool isLengthName(std::string_view name) {
 }
 
 bool isLayoutKind(std::string_view kind) {
-  return kind == "VerticalLayout" || kind == "HorizontalLayout" || kind == "YogaColumn" ||
-         kind == "YogaRow";
+  return kind == "FlexboxLayout" || kind == "VerticalLayout" || kind == "HorizontalLayout" ||
+         kind == "FlexColumn" || kind == "FlexRow";
 }
 
-bool isRowKind(std::string_view kind) {
-  return kind == "HorizontalLayout" || kind == "YogaRow";
+bool isRowKindDefault(std::string_view kind) {
+  return kind == "FlexboxLayout" || kind == "HorizontalLayout" || kind == "FlexRow";
+}
+
+bool isLayoutOnlyProperty(std::string_view name) {
+  return name == "flex-direction" || name == "flex-wrap" || name == "spacing" ||
+         name == "spacing-horizontal" || name == "spacing-vertical" || name == "padding" ||
+         name == "padding-left" || name == "padding-right" || name == "padding-top" ||
+         name == "padding-bottom" || name == "alignment" || name == "cross-axis-alignment" ||
+         name == "cross-axis-line-alignment";
 }
 
 bool isKnownKind(std::string_view kind) {
@@ -82,7 +88,7 @@ bool isKnownKind(std::string_view kind) {
       return true;
     }
   }
-  return false;
+  return kind == "FlexboxLayout";
 }
 
 std::string trimCopy(std::string_view text) {
@@ -734,6 +740,7 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
         node.name = name;
         node.label = labelFor(name, kind_tok->text);
         node.layout = isLayoutKind(kind_tok->text);
+        node.flex_row = isRowKindDefault(kind_tok->text);
         node.name_begin = name_begin;
         node.name_end = name_end;
         node.name_assign_end = name_assign_end;
@@ -764,6 +771,19 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
         }
         const std::size_t val_begin = raw_begin + local;
         const std::size_t val_end = val_begin + raw.size();
+        if (parent >= 0 && parent < static_cast<int>(document.nodes.size()) &&
+            document.nodes[parent].layout) {
+          if (tokens[0].text == "flex-direction") {
+            if (raw == "column" || raw == "column-reverse") {
+              document.nodes[parent].flex_row = false;
+            } else if (raw == "row" || raw == "row-reverse") {
+              document.nodes[parent].flex_row = true;
+            }
+          }
+          if (isLayoutOnlyProperty(tokens[0].text)) {
+            document.nodes[parent].layout_prop_ranges.emplace_back(first_begin, semi + 1);
+          }
+        }
         if (isLengthName(tokens[0].text)) {
           DesignLength length;
           length.name = tokens[0].text;
@@ -1607,13 +1627,28 @@ DesignEdit insertDesignElement(std::string source, std::string_view filename, in
   const std::string indent = parent_indent + "    ";
   int width = 120;
   int height = 32;
+  std::string emitted_kind(kind);
+  std::string flex_direction;
   if (isLayoutKind(kind)) {
     width = 200;
     height = 80;
+    if (kind == "FlexColumn") {
+      emitted_kind = "FlexboxLayout";
+      flex_direction = "column";
+    } else if (kind == "FlexRow") {
+      emitted_kind = "FlexboxLayout";
+      flex_direction = "row";
+    } else if (kind == "FlexboxLayout") {
+      flex_direction = "row";
+    }
   }
-  std::string snippet = nl + indent + std::string(kind) + " {" + nl + indent + "    width: " +
-                        std::to_string(width) + "px;" + nl + indent + "    height: " +
-                        std::to_string(height) + "px;" + nl;
+  std::string snippet = nl + indent + emitted_kind + " {" + nl;
+  if (!flex_direction.empty()) {
+    snippet += indent + "    flex-direction: " + flex_direction + ";" + nl;
+    snippet += indent + "    flex-wrap: no-wrap;" + nl;
+  }
+  snippet += indent + "    width: " + std::to_string(width) + "px;" + nl + indent + "    height: " +
+             std::to_string(height) + "px;" + nl;
   if (kind == "Text") {
     snippet += indent + "    text: \"Text\";" + nl;
     snippet += indent + "    color: #1a1d21;" + nl;
@@ -1900,30 +1935,21 @@ std::vector<DesignRect> computeDesignHitRects(const DesignDocument& document, fl
     if (children.empty()) {
       continue;
     }
-    const float box_w = local[static_cast<std::size_t>(layout.id)].w;
-    const float box_h = local[static_cast<std::size_t>(layout.id)].h;
-    std::vector<YogaSpec> specs(children.size() + 1);
-    specs[0].width = box_w;
-    specs[0].height = box_h;
-    specs[0].direction = isRowKind(layout.kind) ? YogaDirection::row : YogaDirection::column;
-    specs[0].flex_shrink = 0.0f;
+    const float pad = designLengthPx(layout, "padding", 0.0f);
+    const float spacing = designLengthPx(layout, "spacing", 0.0f);
+    float cursor_x = pad;
+    float cursor_y = pad;
     for (std::size_t i = 0; i < children.size(); ++i) {
-      const LocalBox& child_box = local[static_cast<std::size_t>(children[i])];
-      YogaSpec& spec = specs[i + 1];
-      spec.parent = 0;
-      spec.width = child_box.w;
-      spec.height = child_box.h;
-      spec.min_width = child_box.w;
-      spec.min_height = child_box.h;
-      spec.flex_shrink = 0.0f;
-    }
-    const std::vector<YogaFrame> frames = layoutYoga(specs);
-    for (std::size_t i = 0; i < children.size() && i + 1 < frames.size(); ++i) {
       LocalBox& child_box = local[static_cast<std::size_t>(children[i])];
       if (!child_box.has_xy) {
-        child_box.x = frames[i + 1].x;
-        child_box.y = frames[i + 1].y;
+        child_box.x = cursor_x;
+        child_box.y = cursor_y;
         child_box.has_xy = true;
+      }
+      if (layout.flex_row) {
+        cursor_x += child_box.w + spacing;
+      } else {
+        cursor_y += child_box.h + spacing;
       }
     }
   }
@@ -1991,33 +2017,27 @@ std::string placeDesignSource(std::string_view source, float page_width, float p
         children.push_back(item.id);
       }
     }
-    const float box_w = designLengthPx(layout, "width", page_w);
-    const float box_h = designLengthPx(layout, "height", page_h);
-    std::vector<YogaSpec> specs(children.size() + 1);
-    specs[0].width = box_w;
-    specs[0].height = box_h;
-    specs[0].direction = isRowKind(layout.kind) ? YogaDirection::row : YogaDirection::column;
-    specs[0].flex_shrink = 0.0f;
+    (void)page_w;
+    (void)page_h;
+    const float pad = designLengthPx(layout, "padding", 0.0f);
+    const float spacing = designLengthPx(layout, "spacing", 0.0f);
+    float cursor_x = pad;
+    float cursor_y = pad;
     for (std::size_t i = 0; i < children.size(); ++i) {
       const DesignNode& child = document.nodes[static_cast<std::size_t>(children[i])];
       const float fallback_w = child.layout ? 200.0f : 120.0f;
       const float fallback_h = child.layout ? 80.0f : 32.0f;
       const float child_w = designLengthPx(child, "width", fallback_w);
       const float child_h = designLengthPx(child, "height", fallback_h);
-      YogaSpec& spec = specs[i + 1];
-      spec.parent = 0;
-      spec.width = child_w;
-      spec.height = child_h;
-      spec.min_width = child_w;
-      spec.min_height = child_h;
-      spec.flex_shrink = 0.0f;
-    }
-    const std::vector<YogaFrame> frames = layoutYoga(specs);
-    for (std::size_t i = 0; i < children.size() && i + 1 < frames.size(); ++i) {
       Placed& item = placed[static_cast<std::size_t>(children[i])];
-      item.x = frames[i + 1].x;
-      item.y = frames[i + 1].y;
+      item.x = cursor_x;
+      item.y = cursor_y;
       item.set = true;
+      if (layout.flex_row) {
+        cursor_x += child_w + spacing;
+      } else {
+        cursor_y += child_h + spacing;
+      }
     }
   }
   if (!any_layout) {
@@ -2038,6 +2058,11 @@ std::string placeDesignSource(std::string_view source, float page_width, float p
           text.compare(kind_at, item.kind.size(), item.kind) == 0) {
         edits.push_back(Edit{kind_at, item.kind.size(), "Rectangle"});
       }
+      for (const auto& range : item.layout_prop_ranges) {
+        if (range.first < range.second && range.second <= text.size()) {
+          edits.push_back(Edit{range.first, range.second - range.first, ""});
+        }
+      }
     }
     if (item.id >= 0 && static_cast<std::size_t>(item.id) < placed.size() &&
         placed[static_cast<std::size_t>(item.id)].set && !designHasLength(item, "x") &&
@@ -2048,8 +2073,10 @@ std::string placeDesignSource(std::string_view source, float page_width, float p
                                ";"});
     }
   }
-  std::sort(edits.begin(), edits.end(),
-            [](const Edit& a, const Edit& b) { return a.pos > b.pos; });
+  std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) {
+    if (a.pos != b.pos) return a.pos > b.pos;
+    return a.remove > b.remove;
+  });
   std::string out = text;
   for (const Edit& edit : edits) {
     if (edit.pos > out.size()) {
