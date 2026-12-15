@@ -726,11 +726,11 @@ static unsafe class Program
         Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
         Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
         Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
-        Expect(SpringBoneChains.CloudRig.Length >= 8, "CloudRig chain count");
+        Expect(SpringBoneChains.CloudRig.Length == 21, "CloudRig chain count");
         SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
         Expect(logo.Length == 4, "ApplyLogo");
         SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
-        Expect(cloud.Length == SpringBoneChains.CloudRig.Length, "ApplyCloudRig");
+        Expect(cloud.Length == 21, "ApplyCloudRig");
         GameplayAutoloads.ResetForTests();
     }
 
