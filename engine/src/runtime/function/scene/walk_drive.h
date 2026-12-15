@@ -36,6 +36,11 @@ struct WalkDrive final {
   float stick_x{0.0f};
   float stick_y{0.0f};
   int use_stick{0};
+  /// When use_stamina is set, game vitals supply stamina and fallen state so
+  /// pull/drag uses the same stamina as DogWalkVitals.
+  float stamina{10.0f};
+  int fallen{0};
+  int use_stamina{0};
 };
 
 WalkDrive currentWalkDrive();

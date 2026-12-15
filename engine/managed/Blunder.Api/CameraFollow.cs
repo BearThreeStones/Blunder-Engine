@@ -56,4 +56,6 @@ public sealed class CameraFollow
         CameraRig.ZoomOutThreshold = zoomOut;
         CameraRig.MaxLeashLength = maxLeash;
     }
+
+    public void SetDofEnabled(bool enabled) => CameraRig.DofEnabled = enabled;
 }

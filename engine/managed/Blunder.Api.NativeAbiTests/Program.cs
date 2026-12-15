@@ -102,6 +102,7 @@ static unsafe class Program
 
     static int Main()
     {
+        Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(
             sizeof(BlunderNativeAbi) == 157 * sizeof(nint),
             "BlunderNativeAbi layout size is 157 pointers");

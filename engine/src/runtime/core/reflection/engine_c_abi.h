@@ -507,6 +507,9 @@ typedef struct BlunderWalkDrive {
   float stick_x;
   float stick_y;
   int use_stick;
+  float stamina;
+  int fallen;
+  int use_stamina;
 } BlunderWalkDrive;
 
 BLUNDER_ENGINE_C_API int blunder_walk_submit(const BlunderWalkDrive* drive);

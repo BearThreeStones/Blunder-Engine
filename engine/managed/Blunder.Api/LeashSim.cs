@@ -195,6 +195,7 @@ public static class LeashSim
             return;
         }
 
+        PreserveWrapPoints(pivots);
         int last = Points.Count - 2;
         int[] ends = last == 0 ? new[] { 0 } : new[] { 0, last };
         List<(Vec3 Position, int Segment, ulong Pivot)> pending = new();
@@ -265,9 +266,45 @@ public static class LeashSim
                 continue;
             }
 
-            Points.Insert(at, position);
+            Vec3 placed = new(
+                position.X, position.Y, 0.5f * (Points[segment].Z + Points[segment + 1].Z));
+            Points.Insert(at, placed);
             Relations.Insert(at, new List<Relation>(Relations[segment]));
             Snapped.Insert(at, pivot);
+        }
+    }
+
+    static void PreserveWrapPoints(List<(ulong Id, Vec3 Position)> pivots)
+    {
+        if (Points.Count < 2)
+        {
+            return;
+        }
+
+        float endZ = 0.5f * (Points[0].Z + Points[^1].Z);
+        for (int i = 1; i + 1 < Points.Count && i < Snapped.Count; ++i)
+        {
+            ulong id = Snapped[i];
+            if (id == 0)
+            {
+                continue;
+            }
+
+            float x = Points[i].X;
+            float y = Points[i].Y;
+            foreach ((ulong pivotId, Vec3 position) in pivots)
+            {
+                if (pivotId != id)
+                {
+                    continue;
+                }
+
+                x = position.X;
+                y = position.Y;
+                break;
+            }
+
+            Points[i] = new Vec3(x, y, endZ);
         }
     }
 
@@ -279,10 +316,13 @@ public static class LeashSim
             return false;
         }
 
-        float previous = SimMath.Len3(SimMath.Sub(Points[segment], Points[segment + 1]));
+        Vec2 start = SimMath.Ground(Points[segment]);
+        Vec2 end = SimMath.Ground(Points[segment + 1]);
+        Vec2 groundPivot = SimMath.Ground(pivot);
+        float previous = SimMath.Len2(SimMath.Sub2(start, end));
         float wrapped = 0.5f * (
-            SimMath.Len3(SimMath.Sub(Points[segment], pivot)) +
-            SimMath.Len3(SimMath.Sub(Points[segment + 1], pivot)));
+            SimMath.Len2(SimMath.Sub2(start, groundPivot)) +
+            SimMath.Len2(SimMath.Sub2(end, groundPivot)));
         return wrapped <= previous;
     }
 
@@ -387,24 +427,40 @@ public static class LeashSim
             ? (PathLength / dragging - PullThreshold) / (1f - PullThreshold)
             : 0f;
         PullFactor = SimMath.Clamp(factor, 0f, 1f);
+        bool externalStamina = hasSubmission && drive.UseStamina != 0;
+        if (externalStamina)
+        {
+            s_stamina = Math.Clamp(drive.Stamina, 0f, StaminaMax);
+            s_fallen = drive.Fallen != 0;
+        }
+
         if (just && along >= yankFall)
         {
             s_fallen = true;
         }
-        else if (PullFactor >= 1f)
+
+        if (!externalStamina)
         {
-            s_stamina = MathF.Max(s_stamina - (StaminaDrain * dt), 0f);
-        }
-        else if (PullFactor <= 0f)
-        {
-            float recover = SimMath.Len2(SimMath.Ground(SimMath.Sub(s_prevHandler, Points[0]))) > 0.05f
-                ? StaminaRecoverMove
-                : StaminaRecoverStill;
-            s_stamina = MathF.Min(s_stamina + (recover * dt), StaminaMax);
+            if (PullFactor >= 1f)
+            {
+                s_stamina = MathF.Max(s_stamina - (StaminaDrain * dt), 0f);
+            }
+            else if (PullFactor <= 0f)
+            {
+                float recover = SimMath.Len2(SimMath.Ground(SimMath.Sub(s_prevHandler, Points[0]))) > 0.05f
+                    ? StaminaRecoverMove
+                    : StaminaRecoverStill;
+                s_stamina = MathF.Min(s_stamina + (recover * dt), StaminaMax);
+                if (s_stamina > 0f)
+                {
+                    s_fallen = false;
+                }
+            }
         }
 
-        Dragging = s_fallen && PathLength > maxLength;
-        if (dirLen > 1e-5f)
+        Dragging = (s_fallen || s_stamina <= 0f) && PathLength > maxLength;
+        bool hasStamina = !s_fallen && s_stamina > 0f;
+        if (hasStamina && dirLen > 1e-5f)
         {
             float slow = catchRamp > 1e-5f
                 ? SimMath.Clamp((dirLen - catchUp) / catchRamp, 0f, 1f)
@@ -417,12 +473,12 @@ public static class LeashSim
                 float pull = MathF.Min(MathF.Max(along, 0f) * PullFactor, kidPullCap);
                 handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, pull * dt));
             }
+        }
 
-            float overshoot = PathLength - maxLength;
-            if (Dragging && overshoot > 0f)
-            {
-                handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, overshoot));
-            }
+        float overshoot = PathLength - maxLength;
+        if (Dragging && overshoot > 0f && dirLen > 1e-5f)
+        {
+            handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, overshoot));
         }
 
         if (Points.Count >= 2)
@@ -495,4 +551,24 @@ public static class LeashSim
                 s_lineId, 0, 1, RibbonWidth, ColorR, ColorG, ColorB, 1f, visual.Count, ptr);
         }
     }
+
+    public static bool StaminaBridgeHolds()
+    {
+        if (!Pulls(false, 1f) || Pulls(true, 5f) || Pulls(false, 0f))
+        {
+            return false;
+        }
+
+        if (!Drags(true, 1f, 7f, 6f) || !Drags(false, 0f, 7f, 6f) || Drags(false, 5f, 7f, 6f))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    static bool Pulls(bool fallen, float stamina) => !fallen && stamina > 0f;
+
+    static bool Drags(bool fallen, float stamina, float path, float max) =>
+        (fallen || stamina <= 0f) && path > max;
 }
