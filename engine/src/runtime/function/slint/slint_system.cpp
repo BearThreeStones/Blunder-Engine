@@ -2099,7 +2099,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         auto& ui = *m_player_hud_component->operator->();
         m_player_hud_binding.pull(ui, m_player_hud_vm);
         GameShellSettings& settings = GameShell::instance().settings();
-        settings.window_mode = m_player_hud_vm.settings_window_mode;
+        settings.window_mode = m_player_hud_vm.settings_window_mode.c_str();
         settings.resolution_x = m_player_hud_vm.settings_resolution_x;
         settings.resolution_y = m_player_hud_vm.settings_resolution_y;
         settings.master_volume = m_player_hud_vm.settings_master_volume;
@@ -3126,14 +3126,14 @@ void SlintSystem::syncGameShell() {
     m_player_hud_vm.shell_pause_visible = shell.pauseVisible();
     m_player_hud_vm.shell_settings_visible = shell.settingsVisible();
     m_player_hud_vm.shell_continue_enabled = shell.continueEnabled();
-    m_player_hud_vm.shell_subtitle = shell.subtitle();
+    m_player_hud_vm.shell_subtitle = shell.subtitle().c_str();
     m_player_hud_vm.shell_subtitle_visible = shell.subtitleVisible();
     m_player_hud_vm.shell_cursor_x = shell.cursorX();
     m_player_hud_vm.shell_cursor_y = shell.cursorY();
     m_player_hud_vm.shell_cursor_frame = shell.cursorFrame();
     if (!shell.settingsVisible()) {
       const GameShellSettings& settings = shell.settings();
-      m_player_hud_vm.settings_window_mode = settings.window_mode;
+      m_player_hud_vm.settings_window_mode = settings.window_mode.c_str();
       m_player_hud_vm.settings_resolution_x = settings.resolution_x;
       m_player_hud_vm.settings_resolution_y = settings.resolution_y;
       m_player_hud_vm.settings_master_volume = settings.master_volume;
