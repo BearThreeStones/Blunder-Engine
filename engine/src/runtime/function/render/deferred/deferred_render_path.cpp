@@ -23,6 +23,7 @@
 #include "runtime/function/render/rhi/rhi_desc.h"
 
 #include "EASTL/vector.h"
+#include "runtime/function/render/sdfgi/sdfgi_cascade_pass.h"
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
 #include "runtime/function/render/shadow/shadow_map_target.h"
 #include "runtime/function/render/slang/shader_resource_layout.h"
@@ -274,6 +275,7 @@ void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {
   m_shadow_map = init.shadow_map;
   m_fallback_texture = init.fallback_texture;
   m_mesh_shadows = init.mesh_shadows;
+  m_sdfgi_cascade = init.sdfgi_cascade;
   m_receiver_format = pickDeferredReceiverFormat(m_vk_context->getPhysicalDevice());
   m_vrs_device = m_vk_context->fragmentShadingRateEnabled();
   m_fsr_texel = m_vk_context->fragmentShadingRateTexelSize();
@@ -287,6 +289,7 @@ void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {
   createRenderPasses();
   createPipelines();
   createWorldLutResources();
+  createSdfgiFallbackResources();
   createDescriptorResources();
 
   const VkExtent2D extent = m_offscreen->getExtent();
@@ -308,6 +311,7 @@ void DeferredRenderPath::shutdown() {
 
   destroySlots();
   destroyDescriptorResources();
+  destroySdfgiFallbackResources();
   destroyWorldLutResources();
   destroyPipelines();
   destroyRenderPasses();
@@ -315,6 +319,7 @@ void DeferredRenderPath::shutdown() {
   m_fallback_texture = nullptr;
   m_shadow_map = nullptr;
   m_mesh_shadows = nullptr;
+  m_sdfgi_cascade = nullptr;
   m_forward_path = nullptr;
   m_offscreen = nullptr;
   m_slang_compiler = nullptr;
@@ -322,6 +327,14 @@ void DeferredRenderPath::shutdown() {
   m_vk_context = nullptr;
   m_width = 0;
   m_height = 0;
+  m_last_sdfgi_look_flag = 0.0f;
+}
+
+void DeferredRenderPath::setSdfgiCascadePass(SdfgiCascadePass* sdfgi_cascade) {
+  m_sdfgi_cascade = sdfgi_cascade;
+  for (auto& views : m_bound_sdfgi_probe_views) {
+    views.fill(VK_NULL_HANDLE);
+  }
 }
 
 void DeferredRenderPath::createRenderPasses() {
@@ -979,7 +992,7 @@ void DeferredRenderPath::createDescriptorResources() {
       total_slot_sets * 2u + kDeferredDescriptorFrames * 2u +
       (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 9u +
+  pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 13u +
                                   (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
   pool_sizes[2].descriptorCount = kDeferredDescriptorFrames * 2u;
@@ -1186,6 +1199,87 @@ void DeferredRenderPath::destroyWorldLutResources() {
   }
 }
 
+void DeferredRenderPath::createSdfgiFallbackResources() {
+  destroySdfgiFallbackResources();
+  if (m_vk_context == nullptr || m_vk_allocator == nullptr) {
+    return;
+  }
+  VkDevice device = m_vk_context->getDevice();
+
+  VkImageCreateInfo image_info{};
+  image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  image_info.imageType = VK_IMAGE_TYPE_3D;
+  image_info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+  image_info.extent = {1u, 1u, 1u};
+  image_info.mipLevels = 1u;
+  image_info.arrayLayers = 1u;
+  image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+  image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image_info.usage =
+      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+  VmaAllocationCreateInfo alloc_info{};
+  alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+  VkResult result = vmaCreateImage(
+      m_vk_allocator->getAllocator(), &image_info, &alloc_info,
+      &m_sdfgi_fallback_image, &m_sdfgi_fallback_allocation, nullptr);
+  if (result != VK_SUCCESS) {
+    LOG_FATAL("[DeferredRenderPath] SDFGI fallback 3D vmaCreateImage failed: {}",
+              static_cast<int>(result));
+  }
+
+  VkImageViewCreateInfo view_info{};
+  view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view_info.image = m_sdfgi_fallback_image;
+  view_info.viewType = VK_IMAGE_VIEW_TYPE_3D;
+  view_info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+  view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  view_info.subresourceRange.levelCount = 1u;
+  view_info.subresourceRange.layerCount = 1u;
+  result = vkCreateImageView(device, &view_info, nullptr, &m_sdfgi_fallback_view);
+  if (result != VK_SUCCESS) {
+    LOG_FATAL("[DeferredRenderPath] SDFGI fallback 3D vkCreateImageView failed: {}",
+              static_cast<int>(result));
+  }
+
+  VkCommandBuffer cmd = m_vk_context->beginImmediateCommands();
+  VkClearColorValue zero_clear{};
+  VkImageSubresourceRange range{};
+  range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  range.levelCount = 1u;
+  range.layerCount = 1u;
+  cmdImageBarrier(cmd, m_sdfgi_fallback_image, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                  VK_ACCESS_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT);
+  vkCmdClearColorImage(cmd, m_sdfgi_fallback_image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero_clear, 1,
+                       &range);
+  cmdImageBarrier(cmd, m_sdfgi_fallback_image,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  m_vk_context->endImmediateCommands(cmd);
+}
+
+void DeferredRenderPath::destroySdfgiFallbackResources() {
+  if (m_sdfgi_fallback_view != VK_NULL_HANDLE && m_vk_context != nullptr) {
+    vkDestroyImageView(m_vk_context->getDevice(), m_sdfgi_fallback_view, nullptr);
+    m_sdfgi_fallback_view = VK_NULL_HANDLE;
+  }
+  if (m_sdfgi_fallback_image != VK_NULL_HANDLE && m_vk_allocator != nullptr) {
+    vmaDestroyImage(m_vk_allocator->getAllocator(), m_sdfgi_fallback_image,
+                    m_sdfgi_fallback_allocation);
+    m_sdfgi_fallback_image = VK_NULL_HANDLE;
+    m_sdfgi_fallback_allocation = VK_NULL_HANDLE;
+  }
+}
+
 void DeferredRenderPath::destroyDescriptorResources() {
   if (m_vk_context == nullptr) {
     return;
@@ -1236,6 +1330,9 @@ void DeferredRenderPath::destroyDescriptorResources() {
   destroy_buffers(m_vrs_mask_ubos);
   m_lighting_desc_slot.fill(~0u);
   m_froxel_desc_written.fill(0);
+  for (auto& views : m_bound_sdfgi_probe_views) {
+    views.fill(VK_NULL_HANDLE);
+  }
 }
 
 void DeferredRenderPath::resize(uint32_t width, uint32_t height) {
@@ -1770,6 +1867,7 @@ void DeferredRenderPath::uploadLightingUniforms(
       frame_state.dof_enabled ? frame_state.dof_amount : 0.0f,
       frame_state.dof_near_distance);
   ubo.view_projection = frame_state.projection * frame_state.view;
+  m_last_sdfgi_look_flag = 0.0f;
   if (frame_state.world_look_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
     const PaperLookGlobals& paper = frame_state.paper_look;
@@ -1777,10 +1875,15 @@ void DeferredRenderPath::uploadLightingUniforms(
     ubo.paper_pinda = glm::vec4(paper.pinda_position, 1.0f);
     ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
     ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
+    const bool sdfgi_volumes_ready =
+        m_sdfgi_cascade != nullptr && m_sdfgi_cascade->allProbesReady();
+    const float sdfgi_mode =
+        !env.sdfgi_enabled ? 0.0f : (sdfgi_volumes_ready ? 2.0f : 1.0f);
     ubo.look_flags = glm::vec4(env.sky_enabled ? 1.0f : 0.0f,
                                env.ssr_enabled ? 1.0f : 0.0f,
-                               env.sdfgi_enabled ? 1.0f : 0.0f,
+                               sdfgi_mode,
                                env.glow_enabled ? 1.0f : 0.0f);
+    m_last_sdfgi_look_flag = sdfgi_mode;
     ubo.ssr_params =
         glm::vec4(static_cast<float>(env.ssr_max_steps), env.ssr_fade_in,
                   env.ssr_fade_out, env.ssr_depth_tolerance);
@@ -1788,6 +1891,11 @@ void DeferredRenderPath::uploadLightingUniforms(
                              env.lut_enabled ? 1.0f : 0.0f);
     ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
                             env.background_energy, env.sdfgi_bounce_feedback);
+    if (sdfgi_volumes_ready) {
+      for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+        ubo.sdfgi_cascade_origin_cell[c] = m_sdfgi_cascade->probeOriginCell(c);
+      }
+    }
     if (env.sky_enabled) {
       ubo.background_color = glm::vec4(env.background_color, 1.0f);
     }
@@ -1997,6 +2105,39 @@ void DeferredRenderPath::barrierLightingHostWrites(VkCommandBuffer cmd,
   }
 }
 
+void DeferredRenderPath::writeSdfgiProbeDescriptors(uint32_t frame_index) {
+  if (m_vk_context == nullptr || frame_index >= m_lighting_descriptor_sets.size() ||
+      m_lighting_descriptor_sets[frame_index] == VK_NULL_HANDLE) {
+    return;
+  }
+  const bool probes_ready =
+      m_sdfgi_cascade != nullptr && m_sdfgi_cascade->allProbesReady();
+  eastl::array<VkImageView, k_sdfgi_cascade_count> desired{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    desired[c] =
+        probes_ready ? m_sdfgi_cascade->probeImageView(c) : m_sdfgi_fallback_view;
+  }
+  if (desired == m_bound_sdfgi_probe_views[frame_index]) {
+    return;
+  }
+  VkDescriptorImageInfo probe_infos[k_sdfgi_cascade_count]{};
+  VkWriteDescriptorSet writes[k_sdfgi_cascade_count]{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    ASSERT(desired[c] != VK_NULL_HANDLE);
+    probe_infos[c].imageView = desired[c];
+    probe_infos[c].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    writes[c].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[c].dstSet = m_lighting_descriptor_sets[frame_index];
+    writes[c].dstBinding = 18u + c;
+    writes[c].descriptorCount = 1u;
+    writes[c].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    writes[c].pImageInfo = &probe_infos[c];
+  }
+  vkUpdateDescriptorSets(m_vk_context->getDevice(), k_sdfgi_cascade_count, writes,
+                         0, nullptr);
+  m_bound_sdfgi_probe_views[frame_index] = desired;
+}
+
 void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
                                                   uint32_t slot_index) {
   // G-buffer images stay on this slot, but the VSM page table is a different
@@ -2009,6 +2150,7 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
         m_vk_context->getDevice(), m_lighting_descriptor_sets[frame_index], 12,
         frame_index);
   }
+  writeSdfgiProbeDescriptors(frame_index);
   if (frame_index < m_lighting_desc_slot.size() &&
       m_lighting_desc_slot[frame_index] == slot_index) {
     return;

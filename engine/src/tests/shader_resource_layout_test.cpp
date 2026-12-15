@@ -480,6 +480,14 @@ int main() {
                 kinds[14] == ShaderDescriptorKind::SampledImage);
     expect_true("deferred lighting spot maps",
                 kinds[15] == ShaderDescriptorKind::SampledImage);
+    expect_true("deferred lighting world lut + sampler",
+                kinds[16] == ShaderDescriptorKind::SampledImage &&
+                    kinds[17] == ShaderDescriptorKind::Sampler);
+    expect_true("deferred lighting sdfgi probe cascades",
+                kinds[18] == ShaderDescriptorKind::SampledImage &&
+                    kinds[19] == ShaderDescriptorKind::SampledImage &&
+                    kinds[20] == ShaderDescriptorKind::SampledImage &&
+                    kinds[21] == ShaderDescriptorKind::SampledImage);
 
     fillFroxelFillExpectedBindings(bindings, sets, &count, kinds);
     expect_true("froxel fill expected count",
@@ -618,7 +626,7 @@ int main() {
     if (!layoutMatchesDeferredLighting(lighting.layout)) {
       dumpBindings("deferred_lighting.slang", lighting.layout);
     }
-    expect_true("deferred_lighting.slang bindings 0-17 set 0",
+    expect_true("deferred_lighting.slang bindings 0-21 set 0",
                 layoutMatchesDeferredLighting(lighting.layout));
     expect_true("deferred_lighting.slang does not bind the Bindless set 1",
                 !layoutUsesSet(lighting.layout, 1));

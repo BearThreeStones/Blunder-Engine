@@ -1,14 +1,24 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/render/deferred/deferred_render_path.h"
+#include "runtime/function/render/forward/forward_frame_state.h"
+#include "runtime/function/render/forward/forward_opaque_draw.h"
+#include "runtime/function/render/forward/forward_render_path.h"
 #include "runtime/function/render/offscreen_render_target.h"
 #include "runtime/function/render/sdfgi/sdfgi_cascade_math.h"
 #include "runtime/function/render/sdfgi/sdfgi_cascade_pass.h"
+#include "runtime/function/render/shadow/mesh_shadow_system.h"
 #include "runtime/function/render/slang/shader_resource_layout.h"
 #include "runtime/function/render/slang/slang_compiler.h"
 #include "runtime/function/render/vulkan/vulkan_allocator.h"
 #include "runtime/function/render/vulkan/vulkan_buffer.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
+#include "runtime/function/render/vulkan/vulkan_pipeline.h"
 #include "runtime/function/render/vulkan/vulkan_sync.h"
+#include "runtime/function/render/vulkan/vulkan_texture.h"
+#include "runtime/function/render/vulkan_backend/vulkan_command_list.h"
+#include "runtime/function/render/vulkan_backend/vulkan_graphics_pipeline.h"
+#include "runtime/function/render/vulkan_backend/vulkan_offscreen_target.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/environment_component.h"
 #include "runtime/function/scene/light_component.h"
@@ -476,12 +486,12 @@ void testShaderLayouts(Blunder::SlangCompiler& compiler) {
   }
   {
     auto res = compiler.compileGraphicsProgram("engine/shaders/deferred_lighting.slang");
-    expect_true("deferred lighting VS non-empty after procedural_sky split",
+    expect_true("deferred lighting VS non-empty after Step 4 probe hook",
                 !res.vertex.spirv_code.empty());
-    expect_true("deferred lighting FS non-empty after procedural_sky split",
+    expect_true("deferred lighting FS non-empty after Step 4 probe hook",
                 !res.fragment.spirv_code.empty());
     fillDeferredLightingExpectedBindings(expected, sets, &count, kinds);
-    expect_true("deferred lighting layout unchanged",
+    expect_true("deferred lighting layout matches (bindings 0-21)",
                 shaderResourceBindingsMatch(res.layout, expected, count, sets, kinds));
   }
 }
@@ -1707,6 +1717,421 @@ void testGpuStaticMeshMoveAndTriangleRingSync(Blunder::SlangCompiler& compiler) 
   ctx.shutdown();
 }
 
+void testProbeTrilinearSamplingCpu() {
+  using namespace Blunder;
+  const SdfgiCascadeSet set = computeSdfgiCascades(glm::vec3(0.0f), 0.25f);
+  eastl::array<eastl::vector<glm::vec4>, k_sdfgi_cascade_count> vols;
+  const glm::vec4* ptrs[k_sdfgi_cascade_count]{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    vols[c].assign(k_sdfgi_probe_count, glm::vec4(0.0f));
+    ptrs[c] = vols[c].data();
+  }
+  auto pidx = [](uint32_t x, uint32_t y, uint32_t z) -> size_t {
+    return static_cast<size_t>(x) +
+           static_cast<size_t>(y) * k_sdfgi_probe_resolution +
+           static_cast<size_t>(z) * k_sdfgi_probe_resolution *
+               k_sdfgi_probe_resolution;
+  };
+
+  // Fill cascade 0 around (8,8,8)..(9,9,9) with known values and valid weights.
+  vols[0][pidx(8, 8, 8)] = glm::vec4(1.0f, 0.0f, 0.0f, 0.5f);
+  vols[0][pidx(9, 8, 8)] = glm::vec4(3.0f, 0.0f, 0.0f, 0.5f);
+  vols[0][pidx(8, 9, 8)] = glm::vec4(1.0f, 2.0f, 0.0f, 0.5f);
+  vols[0][pidx(9, 9, 8)] = glm::vec4(3.0f, 2.0f, 0.0f, 0.5f);
+  vols[0][pidx(8, 8, 9)] = glm::vec4(1.0f, 0.0f, 4.0f, 0.5f);
+  vols[0][pidx(9, 8, 9)] = glm::vec4(3.0f, 0.0f, 4.0f, 0.5f);
+  vols[0][pidx(8, 9, 9)] = glm::vec4(1.0f, 2.0f, 4.0f, 0.5f);
+  vols[0][pidx(9, 9, 9)] = glm::vec4(3.0f, 2.0f, 4.0f, 0.5f);
+
+  // Exact probe center (8,8,8) at world (+0.5, +0.5, +0.5).
+  const glm::vec3 p_exact =
+      sdfgiSampleProbesTrilinearCpu(set, ptrs, glm::vec3(0.5f, 0.5f, 0.5f));
+  expect_near("trilinear exact probe r", p_exact.r, 1.0f, 1e-4f);
+  expect_near("trilinear exact probe g", p_exact.g, 0.0f, 1e-4f);
+  expect_near("trilinear exact probe b", p_exact.b, 0.0f, 1e-4f);
+
+  // Fractional point (f = (0.25, 0.5, 0.75)) -> world (0.75, 1.0, 1.25):
+  // linear in each channel -> (1 + 2*0.25, 2*0.5, 4*0.75) = (1.5, 1.0, 3.0).
+  const glm::vec3 p_frac =
+      sdfgiSampleProbesTrilinearCpu(set, ptrs, glm::vec3(0.75f, 1.0f, 1.25f));
+  expect_near("trilinear fractional r", p_frac.r, 1.5f, 1e-4f);
+  expect_near("trilinear fractional g", p_frac.g, 1.0f, 1e-4f);
+  expect_near("trilinear fractional b", p_frac.b, 3.0f, 1e-4f);
+
+  // History weight near 0 ignored and remaining valid weights renormalized:
+  // set 4 corners with x=9 to invalid (w=0) and 4 corners with x=8 to uniform (2, 1, 0.5).
+  for (uint32_t dz = 0; dz < 2; ++dz) {
+    for (uint32_t dy = 0; dy < 2; ++dy) {
+      vols[0][pidx(8, 8 + dy, 8 + dz)] = glm::vec4(2.0f, 1.0f, 0.5f, 0.1f);
+      vols[0][pidx(9, 8 + dy, 8 + dz)] = glm::vec4(99.0f, 99.0f, 99.0f, 0.0f);
+    }
+  }
+  const glm::vec3 p_renorm =
+      sdfgiSampleProbesTrilinearCpu(set, ptrs, glm::vec3(1.0f, 1.0f, 1.0f));
+  expect_near("trilinear renormalizes ignoring w==0 r", p_renorm.r, 2.0f, 1e-4f);
+  expect_near("trilinear renormalizes ignoring w==0 g", p_renorm.g, 1.0f, 1e-4f);
+  expect_near("trilinear renormalizes ignoring w==0 b", p_renorm.b, 0.5f, 1e-4f);
+
+  // All 8 corners weight==0 returns (0,0,0).
+  const glm::vec3 p_empty =
+      sdfgiSampleProbesTrilinearCpu(set, ptrs, glm::vec3(-4.0f, -4.0f, -4.0f));
+  expect_near("trilinear all-zero-weight returns 0",
+              p_empty.r + p_empty.g + p_empty.b, 0.0f, 1e-5f);
+
+  // Cascade selection picks cascade 1 at x=+11m (outside cascade 0 [-8,8]).
+  vols[1].assign(k_sdfgi_probe_count, glm::vec4(0.25f, 0.75f, 0.5f, 0.4f));
+  const glm::vec3 p_c1 =
+      sdfgiSampleProbesTrilinearCpu(set, ptrs, glm::vec3(11.0f, 0.0f, 0.0f));
+  expect_near("trilinear selects cascade 1 r", p_c1.r, 0.25f, 1e-4f);
+  expect_near("trilinear selects cascade 1 g", p_c1.g, 0.75f, 1e-4f);
+
+  // Outside all cascades clamps to coarsest cascade 3 edge.
+  vols[3].assign(k_sdfgi_probe_count, glm::vec4(0.1f, 0.2f, 0.9f, 0.8f));
+  const glm::vec3 p_far =
+      sdfgiSampleProbesTrilinearCpu(set, ptrs, glm::vec3(500.0f, 0.0f, 0.0f));
+  expect_near("trilinear outside all cascades clamps to cascade 3 b", p_far.b,
+              0.9f, 1e-4f);
+}
+
+void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
+  using namespace Blunder;
+
+  VulkanContext ctx;
+  VulkanContextCreateInfo ctx_info{};
+  ctx_info.window_system = nullptr;
+  ctx_info.enable_validation = false;
+  ctx_info.slang_build_tag = compiler.buildTag();
+  ctx.initialize(ctx_info);
+
+  VulkanSync sync;
+  sync.initialize(&ctx, VulkanSync::k_max_frames_in_flight);
+  ctx.bindSync(&sync);
+
+  VulkanAllocator allocator;
+  allocator.initialize(&ctx);
+
+  constexpr uint32_t kWidth = 64u;
+  constexpr uint32_t kHeight = 64u;
+  vulkan_backend::VulkanOffscreenTarget offscreen;
+  rhi::OffscreenTargetDesc rt_desc{};
+  rt_desc.width = kWidth;
+  rt_desc.height = kHeight;
+  offscreen.initialize(&ctx, &allocator, rt_desc);
+
+  // 1x1 white fallback texture for Bindless + Forward/Deferred init.
+  VulkanTexture fallback_tex;
+  {
+    Asset::Meta meta{};
+    meta.virtual_path = "generated://sdfgi_test_fallback";
+    eastl::vector<uint8_t> white = {255u, 255u, 255u, 255u};
+    Texture2DAsset asset(eastl::move(meta), 1u, 1u, 4u, eastl::move(white));
+    fallback_tex.createFromTexture2DAsset(&ctx, &allocator, asset);
+  }
+  ctx.bindlessTextureTable().setFallback(&fallback_tex);
+
+  MeshShadowSystem mesh_shadows;
+  mesh_shadows.initialize(&ctx, &allocator, nullptr, false);
+
+  // Minimal Forward opaque pipeline required by ForwardRenderPath::initialize.
+  rhi::GraphicsPipelineDesc pbr_desc{};
+  pbr_desc.shader_path = "engine/shaders/pbr.slang";
+  pbr_desc.enable_vertex_input = true;
+  pbr_desc.cull_mode = rhi::CullMode::None;
+  pbr_desc.enable_depth_test = true;
+  pbr_desc.enable_depth_write = true;
+  fillPbrMeshExpectedBindings(
+      pbr_desc.expected_descriptor_bindings, pbr_desc.expected_descriptor_sets,
+      &pbr_desc.expected_descriptor_binding_count, false,
+      pbr_desc.expected_descriptor_kinds);
+  vulkan_backend::VulkanGraphicsPipeline pbr_pipeline;
+  pbr_pipeline.bind(&ctx, &compiler);
+  pbr_pipeline.initialize(offscreen, pbr_desc);
+
+  ForwardRenderPath forward_path;
+  ForwardRenderPathInit forward_init{};
+  forward_init.vk_context = &ctx;
+  forward_init.vk_allocator = &allocator;
+  forward_init.offscreen = &offscreen;
+  forward_init.opaque_pipeline = &pbr_pipeline;
+  forward_init.fallback_texture = &fallback_tex;
+  forward_init.mesh_shadows = &mesh_shadows;
+  forward_path.initialize(forward_init);
+
+  SdfgiCascadePass sdfgi_pass;
+  sdfgi_pass.initialize(&ctx, &allocator, &compiler);
+
+  DeferredRenderPath deferred_path;
+  DeferredRenderPathInit deferred_init{};
+  deferred_init.vk_context = &ctx;
+  deferred_init.vk_allocator = &allocator;
+  deferred_init.slang_compiler = &compiler;
+  deferred_init.offscreen = offscreen.nativeTarget();
+  deferred_init.forward_path = &forward_path;
+  deferred_init.fallback_texture = &fallback_tex;
+  deferred_init.mesh_shadows = &mesh_shadows;
+  deferred_init.sdfgi_cascade = &sdfgi_pass;
+  deferred_path.initialize(deferred_init);
+
+  // Unit horizontal receiver quad (2x2m, normal +Z, matte white albedo 0.9).
+  auto receiver_mat = makeMaterial("assets/Materials/sdfgi_receiver.mat",
+                                   glm::vec4(0.9f, 0.9f, 0.9f, 1.0f));
+  eastl::vector<MeshVertex> quad_verts(4);
+  const glm::vec3 corners[4] = {
+      {-1.5f, -1.5f, 0.0f},
+      {1.5f, -1.5f, 0.0f},
+      {1.5f, 1.5f, 0.0f},
+      {-1.5f, 1.5f, 0.0f},
+  };
+  for (int i = 0; i < 4; ++i) {
+    quad_verts[i].position = corners[i];
+    quad_verts[i].normal = glm::vec3(0.0f, 0.0f, 1.0f);
+    quad_verts[i].uv = glm::vec2((i == 1 || i == 2) ? 1.0f : 0.0f,
+                                 (i >= 2) ? 1.0f : 0.0f);
+    quad_verts[i].tangent = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+    quad_verts[i].color = glm::vec4(1.0f);
+  }
+  const uint32_t quad_indices[6] = {0u, 1u, 2u, 0u, 2u, 3u};
+
+  VulkanBuffer quad_vb;
+  quad_vb.create(&allocator, sizeof(MeshVertex) * quad_verts.size(),
+                 VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                 VMA_MEMORY_USAGE_CPU_TO_GPU);
+  quad_vb.upload(quad_verts.data(), sizeof(MeshVertex) * quad_verts.size());
+
+  VulkanBuffer quad_ib;
+  quad_ib.create(&allocator, sizeof(quad_indices),
+                 VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+  quad_ib.upload(quad_indices, sizeof(quad_indices));
+
+  VulkanBuffer readback;
+  const VkDeviceSize rgba_bytes = static_cast<VkDeviceSize>(kWidth) * kHeight * 4u;
+  readback.create(&allocator, rgba_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                  VMA_MEMORY_USAGE_GPU_TO_CPU);
+
+  // Build Step 3 probe scene (static floor at x in [1,6], wall at x in [-0.5,0.5]).
+  const glm::vec3 floor_albedo(0.8f, 0.4f, 0.2f);
+  SceneInstance static_scene;
+  buildProbeTestScene(static_scene, floor_albedo, false);
+  sdfgi_pass.syncSceneGeometry(&static_scene);
+  const uint32_t static_tri_count = sdfgi_pass.uploadedTriangleCount();
+  expect_true("step4 static scene has triangles", static_tri_count > 0u);
+
+  const glm::vec3 sdfgi_cam_pos(0.0f, 0.0f, 0.0f);
+  constexpr float kPi = 3.14159265f;
+  SdfgiLightInjectInputs warm_sun{};
+  warm_sun.sun_enabled = true;
+  warm_sun.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+  warm_sun.sun_color = glm::vec3(kPi, kPi, kPi);
+  warm_sun.sky_enabled = false;
+
+  auto run_sdfgi_volumes = [&](const SdfgiLightInjectInputs& inputs,
+                               bool force_inject) {
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    sdfgi_pass.recordCascadeUpdate(cmd, sdfgi_cam_pos, 0.25f);
+    sdfgi_pass.recordLightInjection(cmd, inputs, force_inject);
+    sdfgi_pass.recordProbeUpdate(cmd, inputs);
+    ctx.endImmediateCommands(cmd);
+  };
+
+  run_sdfgi_volumes(warm_sun, true);
+  expect_true("step4 probes ready after recordProbeUpdate",
+              sdfgi_pass.allProbesReady());
+
+  uint32_t rt_slot = 0u;
+  auto render_center_rgb = [&](const glm::vec3& target_pos, bool sdfgi_enabled,
+                               SdfgiCascadePass* bound_pass) -> glm::vec3 {
+    deferred_path.setSdfgiCascadePass(bound_pass);
+    offscreen.setActiveBufferIndex(rt_slot);
+    rt_slot = (rt_slot + 1u) % OffscreenRenderTarget::k_buffer_count;
+
+    ForwardFrameState state{};
+    const glm::vec3 eye = target_pos + glm::vec3(0.0f, 0.0f, 2.0f);
+    state.view = glm::lookAt(eye, target_pos, glm::vec3(0.0f, 1.0f, 0.0f));
+    state.projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1.0f, 0.1f, 50.0f);
+    state.projection[1][1] *= -1.0f;
+    state.camera_position = eye;
+    state.camera_forward = glm::vec3(0.0f, 0.0f, -1.0f);
+    state.camera_distance = 2.0f;
+    state.near_clip = 0.1f;
+    state.far_clip = 50.0f;
+    state.viewport_width = kWidth;
+    state.viewport_height = kHeight;
+    state.shadows_enabled = false;
+    state.live_scene_lighting = false;
+    state.lighting_scene = nullptr;
+    state.mesh_shadows = &mesh_shadows;
+    // Zero direct + ambient light so any rendered luminance comes strictly from SDFGI!
+    state.shading.light_color = glm::vec3(0.0f);
+    state.shading.ambient_color = glm::vec3(0.0f);
+    state.world_look_enabled = true;
+    state.paper_look.chocomel_position = glm::vec3(1000.0f, 1000.0f, 0.0f);
+    state.paper_look.pinda_position = glm::vec3(1000.0f, 1000.0f, 0.0f);
+    state.world_environment = dogWalkWorldEnvironment();
+    state.world_environment.sky_enabled = false;
+    state.world_environment.ssr_enabled = false;
+    state.world_environment.glow_enabled = false;
+    state.world_environment.lut_enabled = false;
+    state.world_environment.sdfgi_enabled = sdfgi_enabled;
+
+    ForwardOpaqueDraw draw{};
+    draw.slot_index = 0u;
+    draw.vertex_buffer = &quad_vb;
+    draw.index_buffer = &quad_ib;
+    draw.index_count = 6u;
+    draw.model = glm::translate(glm::mat4(1.0f), target_pos);
+    draw.normal_matrix = glm::mat4(1.0f);
+    draw.material = receiver_mat.get();
+    draw.base_color_texture = &fallback_tex;
+
+    VkCommandBuffer cmd = ctx.beginImmediateCommands();
+    deferred_path.recordGBufferPass(cmd, state, &draw, 1u, 0u, nullptr, nullptr,
+                                    0u, SecondaryStream::immediate);
+    deferred_path.recordLightingPass(cmd, state, &draw, 1u, nullptr, 0u, 0u,
+                                     nullptr, SecondaryStream::immediate, false);
+    offscreen.nativeTarget()->cmdBarrierToTransferSrc(cmd);
+    VkBufferImageCopy copy{};
+    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy.imageSubresource.layerCount = 1u;
+    copy.imageExtent = {kWidth, kHeight, 1u};
+    vkCmdCopyImageToBuffer(cmd, offscreen.nativeTarget()->getImage(),
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           readback.getBuffer(), 1u, &copy);
+    offscreen.nativeTarget()->cmdBarrierToShaderRead(cmd);
+    ctx.endImmediateCommands(cmd);
+    ctx.secondaryCommandBuffers().resetFrame(SecondaryStream::immediate, 0u);
+
+    eastl::vector<uint8_t> pixels(rgba_bytes, 0u);
+    expect_true("deferred readback download ok",
+                readback.download(pixels.data(), rgba_bytes));
+    const size_t center = (static_cast<size_t>(kHeight / 2u) * kWidth +
+                           static_cast<size_t>(kWidth / 2u)) *
+                          4u;
+    return glm::vec3(static_cast<float>(pixels[center + 0u]) / 255.0f,
+                     static_cast<float>(pixels[center + 1u]) / 255.0f,
+                     static_cast<float>(pixels[center + 2u]) / 255.0f);
+  };
+
+  // Lit probe neighborhood: (+3.25, +0.25, +0.75) -> fractional probe coords
+  // (10.75, 7.75, 8.25) exercising full 8-corner trilinear interpolation above
+  // the sunlit floor.
+  // Occluded probe neighborhood: (-1.75, +0.25, +0.75) -> fractional probe
+  // coords (5.75, 7.75, 8.25) behind the static vertical wall.
+  const glm::vec3 lit_pos(3.25f, 0.25f, 0.75f);
+  const glm::vec3 occ_pos(-1.75f, 0.25f, 0.75f);
+
+  // --- 1. lookFlags.z = 0: no volume term and no screen-space term ---
+  const glm::vec3 z0_rgb = render_center_rgb(lit_pos, false, &sdfgi_pass);
+  expect_near("lookFlags.z = 0 recorded by DeferredRenderPath",
+              deferred_path.lastSdfgiLookFlag(), 0.0f, 1e-4f);
+  expect_near("lookFlags.z = 0 produces black with zero direct/ambient",
+              z0_rgb.r + z0_rgb.g + z0_rgb.b, 0.0f, 1e-3f);
+
+  // --- 2. lookFlags.z = 1: uses computeSdfgiIndirect (volume images not sampled) ---
+  const glm::vec3 z1_null_rgb = render_center_rgb(lit_pos, true, nullptr);
+  expect_near("lookFlags.z = 1 when sdfgi_cascade is null",
+              deferred_path.lastSdfgiLookFlag(), 1.0f, 1e-4f);
+  expect_true("lookFlags.z = 1 computeSdfgiIndirect produces non-zero cool bounce",
+              z1_null_rgb.b > 0.1f && z1_null_rgb.b > z1_null_rgb.r);
+
+  // Invalidate pass so probe volumes are NOT ready while GPU memory still holds
+  // bright warm probes -> DeferredRenderPath must keep lookFlags.z = 1 and NOT
+  // sample the volume images!
+  sdfgi_pass.invalidateScene();
+  expect_true("invalidated pass probes not ready", !sdfgi_pass.allProbesReady());
+  const glm::vec3 z1_not_ready_rgb = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  expect_near("lookFlags.z = 1 when volumes not ready",
+              deferred_path.lastSdfgiLookFlag(), 1.0f, 1e-4f);
+  expect_near("lookFlags.z = 1 not-ready matches null-pass r",
+              z1_not_ready_rgb.r, z1_null_rgb.r, 1.0f / 255.0f + 1e-4f);
+  expect_near("lookFlags.z = 1 not-ready matches null-pass g",
+              z1_not_ready_rgb.g, z1_null_rgb.g, 1.0f / 255.0f + 1e-4f);
+  expect_near("lookFlags.z = 1 not-ready matches null-pass b",
+              z1_not_ready_rgb.b, z1_null_rgb.b, 1.0f / 255.0f + 1e-4f);
+
+  // --- 3. lookFlags.z = 2: trilinear-samples probe volumes ---
+  sdfgi_pass.syncSceneGeometry(&static_scene);
+  run_sdfgi_volumes(warm_sun, true);
+  expect_true("step4 warm probes ready", sdfgi_pass.allProbesReady());
+
+  const glm::vec3 z2_lit_warm = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  expect_near("lookFlags.z = 2 when sdfgi_enabled and probes ready",
+              deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  expect_true("lookFlags.z = 2 lit probe neighborhood has warm non-zero irradiance (R > G > B)",
+              z2_lit_warm.r > 0.45f && z2_lit_warm.r > z2_lit_warm.g + 0.08f &&
+                  z2_lit_warm.g > z2_lit_warm.b + 0.05f);
+
+  // Occluded neighborhood behind static wall MUST be darker than lit neighborhood.
+  const glm::vec3 z2_occ_warm = render_center_rgb(occ_pos, true, &sdfgi_pass);
+  expect_near("lookFlags.z = 2 occluded pass used volume mode",
+              deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  expect_true("lookFlags.z = 2 occluded neighborhood is darker than lit",
+              (z2_occ_warm.r + z2_occ_warm.g + z2_occ_warm.b) <
+                  (z2_lit_warm.r + z2_lit_warm.g + z2_lit_warm.b) * 0.2f);
+
+  // Changing the probe volume (green-dominant sun) MUST change the z = 2 result!
+  SdfgiLightInjectInputs green_sun = warm_sun;
+  green_sun.sun_color = glm::vec3(0.0f, 3.0f * kPi, 0.0f);
+  sdfgi_pass.invalidateScene();
+  sdfgi_pass.syncSceneGeometry(&static_scene);
+  run_sdfgi_volumes(green_sun, true);
+
+  const glm::vec3 z2_lit_green = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  expect_near("lookFlags.z = 2 green pass used volume mode",
+              deferred_path.lastSdfgiLookFlag(), 2.0f, 1e-4f);
+  expect_true("lookFlags.z = 2 changes when probe volume changes (shifts to G > R)",
+              z2_lit_green.g > z2_lit_green.r + 0.3f &&
+                  z2_lit_green.r < z2_lit_warm.r - 0.3f);
+
+  // --- 4. Dynamic character still excluded from SDF and does not alter z = 2 ---
+  SceneInstance dyn_scene;
+  buildProbeTestScene(dyn_scene, floor_albedo, true);
+  sdfgi_pass.invalidateScene();
+  sdfgi_pass.syncSceneGeometry(&dyn_scene);
+  expect_true("step4 dynamic character excluded: triangle count unchanged",
+              sdfgi_pass.uploadedTriangleCount() == static_tri_count);
+  run_sdfgi_volumes(warm_sun, true);
+
+  const glm::vec3 z2_lit_dyn = render_center_rgb(lit_pos, true, &sdfgi_pass);
+  expect_near("step4 dynamic character leaves z=2 lit r unchanged",
+              z2_lit_dyn.r, z2_lit_warm.r, 1.0f / 255.0f + 1e-4f);
+  expect_near("step4 dynamic character leaves z=2 lit g unchanged",
+              z2_lit_dyn.g, z2_lit_warm.g, 1.0f / 255.0f + 1e-4f);
+  expect_near("step4 dynamic character leaves z=2 lit b unchanged",
+              z2_lit_dyn.b, z2_lit_warm.b, 1.0f / 255.0f + 1e-4f);
+
+  std::fprintf(
+      stdout,
+      "GPU SDFGI Step 4 deferred sampling verified: z0=(%.3f,%.3f,%.3f) "
+      "z1=(%.3f,%.3f,%.3f) z2_lit=(%.3f,%.3f,%.3f) z2_occ=(%.3f,%.3f,%.3f) "
+      "z2_green=(%.3f,%.3f,%.3f) z2_dyn=(%.3f,%.3f,%.3f)\n",
+      static_cast<double>(z0_rgb.r), static_cast<double>(z0_rgb.g),
+      static_cast<double>(z0_rgb.b), static_cast<double>(z1_null_rgb.r),
+      static_cast<double>(z1_null_rgb.g), static_cast<double>(z1_null_rgb.b),
+      static_cast<double>(z2_lit_warm.r), static_cast<double>(z2_lit_warm.g),
+      static_cast<double>(z2_lit_warm.b), static_cast<double>(z2_occ_warm.r),
+      static_cast<double>(z2_occ_warm.g), static_cast<double>(z2_occ_warm.b),
+      static_cast<double>(z2_lit_green.r), static_cast<double>(z2_lit_green.g),
+      static_cast<double>(z2_lit_green.b), static_cast<double>(z2_lit_dyn.r),
+      static_cast<double>(z2_lit_dyn.g), static_cast<double>(z2_lit_dyn.b));
+
+  vkDeviceWaitIdle(ctx.getDevice());
+  deferred_path.shutdown();
+  sdfgi_pass.shutdown();
+  forward_path.shutdown();
+  pbr_pipeline.shutdown();
+  mesh_shadows.shutdown();
+  readback.destroy();
+  quad_ib.destroy();
+  quad_vb.destroy();
+  fallback_tex.destroy();
+  offscreen.shutdown();
+  ctx.flushRetiredSampledImages(true);
+  allocator.shutdown();
+  ctx.bindSync(nullptr);
+  sync.shutdown();
+  ctx.shutdown();
+}
+
 }  // namespace
 
 int main() {
@@ -1716,6 +2141,7 @@ int main() {
   testCascadeGeometry();
   testClassificationAndCpuSdf();
   testLightInjectInputsBuilder();
+  testProbeTrilinearSamplingCpu();
 
   SlangCompiler compiler;
   compiler.initialize();
@@ -1724,6 +2150,7 @@ int main() {
   testGpuLightInjectionAndOcclusion(compiler);
   testGpuProbesBounceAndTemporal(compiler);
   testGpuStaticMeshMoveAndTriangleRingSync(compiler);
+  testGpuDeferredSdfgiSampling(compiler);
   compiler.shutdown();
   g_runtime_global_context.m_logger_system.reset();
 

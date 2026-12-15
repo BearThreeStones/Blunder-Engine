@@ -42,8 +42,9 @@ constexpr uint32_t k_gbuffer_descriptor_binding_count = 3;
 constexpr uint32_t k_skinned_gbuffer_descriptor_binding_count = 4;
 /// Deferred lighting: UBO, 3 G-buffer planes, depth, shadow map, shadow sampler,
 /// receiver light-mask SSBO, clustered lights, froxel indices/counts, clustered
-/// receiver-mask SSBO, VSM pages/table, point cubes, spot maps, world LUT + sampler.
-constexpr uint32_t k_deferred_lighting_descriptor_binding_count = 18;
+/// receiver-mask SSBO, VSM pages/table, point cubes, spot maps, world LUT +
+/// sampler, and 4 SDFGI 16^3 probe volumes.
+constexpr uint32_t k_deferred_lighting_descriptor_binding_count = 22;
 constexpr uint32_t k_froxel_fill_descriptor_binding_count = 5;
 constexpr uint32_t k_vrs_sobel_descriptor_binding_count = 3;
 constexpr uint32_t k_vrs_rate_mask_descriptor_binding_count = 2;
