@@ -46,12 +46,6 @@ add_library(engine_runtime STATIC
     "function/ui/viewport/ui_viewport_bridge.h"
     "function/ui/viewport/viewport_input_layer.cpp"
     "function/ui/viewport/viewport_input_layer.h"
-    "function/ui/layout/yoga_layout.h"
-    "function/ui/layout/yoga_layout.cpp"
-    "function/ui/layout/yoga_surfaces.h"
-    "function/ui/layout/yoga_surfaces.cpp"
-    "function/ui/layout/yoga_recipe.cpp"
-    "function/ui/layout/editor_faces_bind.cpp"
     "function/ui/docking/dock_types.h"
     "function/ui/docking/dock_widget.h"
     "function/ui/docking/dock_widget.cpp"
@@ -550,7 +544,6 @@ target_link_libraries(engine_runtime
         SDL3::SDL3
     PRIVATE
         cgltf
-        yogacore
         assimp
         stb
         vma

@@ -1,5 +1,3 @@
-import { YogaPlace } from "yoga_place.slint";
-import { EditorFaces } from "yoga_faces.slint";
 import { EditorTheme, EditorToggle, EditorTab } from "editor_controls.slint";
 import {
     ContentBrowser,
@@ -18,18 +16,6 @@ export struct HistoryRow {
 }
 
 export component HistoryPanel {
-    in-out property <[YogaPlace]> yoga-places: [];
-    private property <int> yoga-epoch: EditorFaces.epoch;
-    function yoga-reflow() {
-        if (root.yoga-epoch == 0) { return; }
-        root.yoga-places = EditorFaces.panel(2, root.width, root.height, [true], [(root.rows).length]);
-    }
-    changed width => { root.yoga-reflow(); }
-    changed height => { root.yoga-reflow(); }
-    changed yoga-epoch => { root.yoga-reflow(); }
-    changed rows => { root.yoga-reflow(); }
-    init => { root.yoga-reflow(); }
-
     in-out property <[HistoryRow]> rows: [];
     in-out property <bool> filter-scene: true;
     in-out property <bool> filter-global: true;
@@ -46,29 +32,32 @@ export component HistoryPanel {
         border-color: EditorTheme.hairline;
         border-width: 1px;
 
-        Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
-
+        history-panel__col := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            alignment: stretch;
+            spacing: 0px;
 
             Rectangle {
- x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
-
+                height: 30px;
+                vertical-stretch: 0;
                 background: EditorTheme.toolbar;
 
-                Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[3].width; height: root.yoga-places[3].height;
-
+                history-panel__filters := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 12px;
+                    alignment: start;
+                    cross-axis-alignment: center;
 
                     EditorToggle {
- x: root.yoga-places[4].x; y: root.yoga-places[4].y; width: root.yoga-places[4].width; height: root.yoga-places[4].height;
-
                         text: "Scene";
                         checked <=> root.filter-scene;
                         toggled => { root.filter-changed(); }
                     }
                     EditorToggle {
- x: root.yoga-places[5].x; y: root.yoga-places[5].y; width: root.yoga-places[5].width; height: root.yoga-places[5].height;
-
                         text: "Global";
                         checked <=> root.filter-global;
                         toggled => { root.filter-changed(); }
@@ -77,8 +66,7 @@ export component HistoryPanel {
             }
 
             Rectangle {
- x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
-
+                vertical-stretch: 1;
                 background: EditorTheme.field;
                 clip: true;
 
@@ -86,36 +74,44 @@ export component HistoryPanel {
                     width: 100%;
                     height: 100%;
                     viewport-width: self.width;
-                    viewport-height: history-list.height;
+                    viewport-height: history-list.preferred-height;
 
-                    history-list := Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[6].width; height: root.yoga-places[6].height;
+                    history-list := FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        width: parent.width;
+                        spacing: 0px;
 
-
-                        for row[i] in root.rows: Rectangle {
- x: root.yoga-places[7].x; y: root.yoga-places[7].y + i * 26.000px; width: root.yoga-places[7].width; height: 26.000px;
-
+                        for row in root.rows: Rectangle {
+                            height: 26px;
+                            vertical-stretch: 0;
                             background: row.is-group ? EditorTheme.toolbar
                                 : (row.is-current ? EditorTheme.accent-sel-fill : transparent);
 
-                            Rectangle {
- x: root.yoga-places[9].x; y: root.yoga-places[9].y; width: root.yoga-places[9].width; height: root.yoga-places[9].height;
-
+                            history-panel__row := FlexboxLayout {
+                                flex-direction: FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                alignment: stretch;
+                                cross-axis-alignment: center;
 
                                 Text {
- x: root.yoga-places[10].x; y: root.yoga-places[10].y; width: root.yoga-places[10].width; height: root.yoga-places[10].height;
-
+                                    horizontal-stretch: 1;
                                     text: row.label;
                                     color: row.is-group ? EditorTheme.muted
                                         : (row.is-applied ? EditorTheme.default-text : EditorTheme.muted);
                                     font-size: row.is-group ? 11px : 12px;
+                                    vertical-alignment: center;
                                     overflow: elide;
                                 }
                             }
 
                             TouchArea {
-                                width: 100%;
-                                height: 100%;
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
                                 clicked => {
                                     if (!row.is-group) {
                                         root.entry-clicked(row.stack, row.index);
@@ -132,17 +128,6 @@ export component HistoryPanel {
 
 /// Sibling File System / History tabs wrapping ContentBrowser + HistoryPanel.
 export component FilesystemHistoryHost {
-    in-out property <[YogaPlace]> yoga-places: [];
-    private property <int> yoga-epoch: EditorFaces.epoch;
-    function yoga-reflow() {
-        if (root.yoga-epoch == 0) { return; }
-        root.yoga-places = EditorFaces.panel(3, root.width, root.height, [true], [0]);
-    }
-    changed width => { root.yoga-reflow(); }
-    changed height => { root.yoga-reflow(); }
-    changed yoga-epoch => { root.yoga-reflow(); }
-    init => { root.yoga-reflow(); }
-
     in-out property <[BrowserTreeRow]> tree-rows: [];
     in-out property <[BrowserGridRow]> grid-rows: [];
     in-out property <[BrowserPathSegment]> path-segments: [];
@@ -207,108 +192,100 @@ export component FilesystemHistoryHost {
     horizontal-stretch: 1;
     vertical-stretch: 1;
 
-    // Fill the dock tile and position the active page directly below the
-    // subtab bar. A VerticalLayout placed the custom page at the host's
-    // bottom edge, outside the tile's clip — looks like an empty browser.
     host-root := Rectangle {
         width: 100%;
         height: 100%;
         background: EditorTheme.window;
 
-        Rectangle {
+        subtab-bar := Rectangle {
+            x: 0px;
+            y: 0px;
             width: 100%;
-            height: 100%;
-            background: transparent;
+            height: 28px;
+            background: EditorTheme.app-bar;
 
-            subtab-bar := Rectangle {
-                x: 0px;
-                y: 0px;
-                width: 100%;
-                height: 28px;
-                background: EditorTheme.app-bar;
+            subtab-bar__tabs := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+                alignment: start;
+                cross-axis-alignment: center;
 
-                Rectangle {
- x: 0px; y: 0px; width: root.yoga-places[0].width; height: root.yoga-places[0].height;
-
-
-                    EditorTab {
- x: root.yoga-places[1].x; y: root.yoga-places[1].y; width: root.yoga-places[1].width; height: root.yoga-places[1].height;
-
-                        text: "File System";
-                        active: root.active-subtab == 0;
-                        clicked => { root.active-subtab = 0; }
-                    }
-                    EditorTab {
- x: root.yoga-places[2].x; y: root.yoga-places[2].y; width: root.yoga-places[2].width; height: root.yoga-places[2].height;
-
-                        text: "History";
-                        active: root.active-subtab == 1;
-                        clicked => { root.active-subtab = 1; }
-                    }
+                EditorTab {
+                    text: "File System";
+                    active: root.active-subtab == 0;
+                    clicked => { root.active-subtab = 0; }
+                }
+                EditorTab {
+                    text: "History";
+                    active: root.active-subtab == 1;
+                    clicked => { root.active-subtab = 1; }
                 }
             }
+        }
 
-            browser := ContentBrowser {
-                x: 0px;
-                y: 28px;
-                width: 100%;
-                height: parent.height > 28px ? parent.height - 28px : 0px;
-                visible: root.active-subtab == 0;
-                layout-drag-active: root.layout-drag-active;
-                tree-rows <=> root.tree-rows;
-                grid-rows <=> root.grid-rows;
-                path-segments <=> root.path-segments;
-                drag-active: root.drag-active;
-                drag-source-path: root.drag-source-path;
-                drop-highlight-path: root.drop-highlight-path;
-                viewport-drop-active: root.viewport-drop-active;
-                status-text: root.status-text;
-                selected-folder-path: root.selected-folder-path;
-                selected-grid-path <=> root.selected-grid-path;
-                tree-pane-width <=> root.tree-pane-width;
-                thumb-size <=> root.thumb-size;
-                details-view <=> root.details-view;
-                sort-column: root.sort-column;
-                sort-ascending: root.sort-ascending;
-                inline-rename-path: root.inline-rename-path;
-                inline-rename-buffer: root.inline-rename-buffer;
-                folder-selected(path) => { root.folder-selected(path); }
-                folder-toggle(path) => { root.folder-toggle(path); }
-                refresh-requested => { root.refresh-requested(); }
-                import-requested => { root.import-requested(); }
-                new-scene-requested(path) => { root.new-scene-requested(path); }
-                new-folder-requested(path) => { root.new-folder-requested(path); }
-                rename-requested(path) => { root.rename-requested(path); }
-                delete-requested(path) => { root.delete-requested(path); }
-                duplicate-scene-requested(path) => { root.duplicate-scene-requested(path); }
-                open-scene-requested(path) => { root.open-scene-requested(path); }
-                grid-select(path, ctrl, shift) => { root.grid-select(path, ctrl, shift); }
-                item-press(path, x, y) => { root.item-press(path, x, y); }
-                item-move(path, x, y) => { root.item-move(path, x, y); }
-                item-release(path, x, y) => { root.item-release(path, x, y); }
-                layout-drag-active-changed(active) => {
-                    root.layout-drag-active-changed(active);
-                }
-                search-changed(text) => { root.search-changed(text); }
-                search-focus-changed(focused) => { root.search-focus-changed(focused); }
-                path-segment-clicked(path) => { root.path-segment-clicked(path); }
-                sort-clicked(column) => { root.sort-clicked(column); }
-                inline-rename-commit(name) => { root.inline-rename-commit(name); }
-                inline-rename-cancel => { root.inline-rename-cancel(); }
+        browser := ContentBrowser {
+            x: 0px;
+            y: 28px;
+            width: 100%;
+            height: parent.height > 28px ? parent.height - 28px : 0px;
+            visible: root.active-subtab == 0;
+            layout-drag-active: root.layout-drag-active;
+            tree-rows <=> root.tree-rows;
+            grid-rows <=> root.grid-rows;
+            path-segments <=> root.path-segments;
+            drag-active: root.drag-active;
+            drag-source-path: root.drag-source-path;
+            drop-highlight-path: root.drop-highlight-path;
+            viewport-drop-active: root.viewport-drop-active;
+            status-text: root.status-text;
+            selected-folder-path: root.selected-folder-path;
+            selected-grid-path <=> root.selected-grid-path;
+            tree-pane-width <=> root.tree-pane-width;
+            thumb-size <=> root.thumb-size;
+            details-view <=> root.details-view;
+            sort-column: root.sort-column;
+            sort-ascending: root.sort-ascending;
+            inline-rename-path: root.inline-rename-path;
+            inline-rename-buffer: root.inline-rename-buffer;
+            folder-selected(path) => { root.folder-selected(path); }
+            folder-toggle(path) => { root.folder-toggle(path); }
+            refresh-requested => { root.refresh-requested(); }
+            import-requested => { root.import-requested(); }
+            new-scene-requested(path) => { root.new-scene-requested(path); }
+            new-folder-requested(path) => { root.new-folder-requested(path); }
+            rename-requested(path) => { root.rename-requested(path); }
+            delete-requested(path) => { root.delete-requested(path); }
+            duplicate-scene-requested(path) => { root.duplicate-scene-requested(path); }
+            open-scene-requested(path) => { root.open-scene-requested(path); }
+            grid-select(path, ctrl, shift) => { root.grid-select(path, ctrl, shift); }
+            item-press(path, x, y) => { root.item-press(path, x, y); }
+            item-move(path, x, y) => { root.item-move(path, x, y); }
+            item-release(path, x, y) => { root.item-release(path, x, y); }
+            layout-drag-active-changed(active) => {
+                root.layout-drag-active-changed(active);
             }
+            search-changed(text) => { root.search-changed(text); }
+            search-focus-changed(focused) => { root.search-focus-changed(focused); }
+            path-segment-clicked(path) => { root.path-segment-clicked(path); }
+            sort-clicked(column) => { root.sort-clicked(column); }
+            inline-rename-commit(name) => { root.inline-rename-commit(name); }
+            inline-rename-cancel => { root.inline-rename-cancel(); }
+        }
 
-            HistoryPanel {
-                x: 0px;
-                y: 28px;
-                width: 100%;
-                height: parent.height > 28px ? parent.height - 28px : 0px;
-                visible: root.active-subtab == 1;
-                rows <=> root.history-rows;
-                filter-scene <=> root.history-filter-scene;
-                filter-global <=> root.history-filter-global;
-                filter-changed => { root.history-filter-changed(); }
-                entry-clicked(stack, index) => { root.history-entry-clicked(stack, index); }
-            }
+        HistoryPanel {
+            x: 0px;
+            y: 28px;
+            width: 100%;
+            height: parent.height > 28px ? parent.height - 28px : 0px;
+            visible: root.active-subtab == 1;
+            rows <=> root.history-rows;
+            filter-scene <=> root.history-filter-scene;
+            filter-global <=> root.history-filter-global;
+            filter-changed => { root.history-filter-changed(); }
+            entry-clicked(stack, index) => { root.history-entry-clicked(stack, index); }
         }
     }
 }

@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Blunder {
@@ -63,6 +64,7 @@ struct DesignNode {
   std::string name;
   std::string label;
   bool layout{false};
+  bool flex_row{false};
   std::size_t name_begin{0};
   std::size_t name_end{0};
   std::size_t name_assign_end{0};
@@ -72,6 +74,7 @@ struct DesignNode {
   std::size_t body_close{0};
   std::vector<DesignProperty> properties;
   std::vector<DesignLength> lengths;
+  std::vector<std::pair<std::size_t, std::size_t>> layout_prop_ranges;
   DesignText text;
 };
 
@@ -119,12 +122,12 @@ bool designFileIsEditorUi(std::string_view filename);
 // An empty Window with no children.
 std::string designEmptyPageSource();
 
-// Rectangle, Text, YogaColumn, and YogaRow. Older pages may still contain
-// VerticalLayout and HorizontalLayout; those are placed by Yoga too.
+// Rectangle, Text, FlexColumn, and FlexRow (emitting FlexboxLayout). Older pages
+// may still contain VerticalLayout and HorizontalLayout; those are placed too.
 std::vector<std::string> designLibrary(std::string_view filename);
 
 // Compile-only copy. Layout nodes become Rectangles and children receive
-// x/y from Yoga. The stored file is unchanged.
+// x/y from flexbox placement. The stored file is unchanged.
 std::string placeDesignSource(std::string_view source, float page_width, float page_height);
 
 // Computes logical hit-test rectangles for every node in `document`.

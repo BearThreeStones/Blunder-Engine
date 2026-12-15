@@ -1,7 +1,5 @@
-import { EditorTheme, EditorButton, EditorMenuRow } from "editor_controls.slint";
-import { EditorFaces } from "yoga_faces.slint";
-export { EditorFaces }
-import { YogaPlace } from "yoga_place.slint";
+import { EditorTheme, EditorButton, EditorMenuRow, EditorAssetDrag } from "editor_controls.slint";
+export { EditorAssetDrag }
 import { EditorGlyphs } from "editor_icons.slint";
 import { BrowserTreeRow, BrowserGridRow, BrowserPathSegment } from "content_browser.slint";
 import { FilesystemHistoryHost, HistoryRow } from "history_panel.slint";
@@ -342,7 +340,8 @@ export component MainEditorWindow inherits Window {
     callback mesh-material-reset-requested();
     callback mesh-slot-pick-requested(int);
     callback mesh-slot-clear-requested(int);
-    callback mesh-slot-drop-requested(int);
+    callback mesh-slot-drop-requested(int, string);
+    callback inspector-animation-clip-drop-requested(int, string);
 
     callback inspector-transform-edited();
     callback inspector-field-text-committed(int, string);
@@ -468,15 +467,7 @@ export component MainEditorWindow inherits Window {
     in property <int> hud-draw-count: 0;
     in property <bool> hud-gpu-unreliable: false;
     in property <[FrameTimingPassRow]> hud-passes: [];
-    in property <[YogaPlace]> hud-lines;
     in property <length> hud-box-height: 110px;
-    // EditorShellSlots in yoga_surfaces.h.
-    in property <[YogaPlace]> shell-places;
-    property <bool> shell-ready: root.shell-places.length >= 26;
-    in property <[YogaPlace]> hierarchy-chrome;
-    in property <[YogaPlace]> slint-preview-places;
-    in property <[YogaPlace]> slint-preview-file-places;
-    in property <[YogaPlace]> slint-preview-library-places;
     in property <length> slint-preview-panel-width: 0px;
     in property <length> slint-preview-panel-height: 0px;
     in property <[ProfilerFrameBar]> profiler-frames: [];
@@ -636,117 +627,147 @@ export component MainEditorWindow inherits Window {
         width: 100%;
         height: 100%;
 
-            Rectangle {
-                x: root.shell-ready ? root.shell-places[1].x : 0px;
-                y: root.shell-ready ? root.shell-places[1].y : 0px;
-                width: root.shell-ready ? root.shell-places[1].width : parent.width;
-                height: root.shell-ready ? root.shell-places[1].height : 48px;
+        editor-shell__layout := FlexboxLayout {
+            width: 100%;
+            height: 100%;
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            alignment: stretch;
+            spacing: 0px;
+
+            editor-shell__app-bar := Rectangle {
+                height: 48px;
+                vertical-stretch: 0;
                 background: EditorTheme.app-bar;
                 clip: true;
 
+                editor-shell__app-bar-row := FlexboxLayout {
+                    width: 100%;
+                    height: 100%;
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 4px;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
+
                     Text {
-                        x: root.shell-ready ? root.shell-places[3].x : 12px;
-                        y: root.shell-ready ? root.shell-places[3].y : 11px;
-                        width: root.shell-ready ? root.shell-places[3].width : 160px;
-                        height: root.shell-ready ? root.shell-places[3].height : 22px;
+                        width: 160px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: root.app-bar-wordmark;
                         color: EditorTheme.default-text;
                         font-size: 16px;
                         vertical-alignment: center;
                     }
 
+                    Rectangle {
+                        width: 12px;
+                        horizontal-stretch: 0;
+                    }
+
                     EditorButton {
-                        x: root.shell-ready ? root.shell-places[5].x : 188px;
-                        y: root.shell-ready ? root.shell-places[5].y : 11px;
-                        width: root.shell-ready ? root.shell-places[5].width : 64px;
-                        height: root.shell-ready ? root.shell-places[5].height : 22px;
+                        width: 64px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Save";
                         ghost: true;
                         clicked => { root.save-scene-requested(); }
                     }
                     EditorButton {
-                        x: root.shell-ready ? root.shell-places[6].x : 256px;
-                        y: root.shell-ready ? root.shell-places[6].y : 11px;
-                        width: root.shell-ready ? root.shell-places[6].width : 64px;
-                        height: root.shell-ready ? root.shell-places[6].height : 22px;
+                        width: 64px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Undo";
                         ghost: true;
                         enabled: root.edit-can-undo;
                         clicked => { root.edit-undo-requested(); }
                     }
                     EditorButton {
-                        x: root.shell-ready ? root.shell-places[7].x : 324px;
-                        y: root.shell-ready ? root.shell-places[7].y : 11px;
-                        width: root.shell-ready ? root.shell-places[7].width : 64px;
-                        height: root.shell-ready ? root.shell-places[7].height : 22px;
+                        width: 64px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Redo";
                         ghost: true;
                         enabled: root.edit-can-redo;
                         clicked => { root.edit-redo-requested(); }
                     }
                     EditorButton {
-                        x: root.shell-ready ? root.shell-places[8].x : 392px;
-                        y: root.shell-ready ? root.shell-places[8].y : 11px;
-                        width: root.shell-ready ? root.shell-places[8].width : 96px;
-                        height: root.shell-ready ? root.shell-places[8].height : 22px;
+                        width: 96px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Save As…";
                         ghost: true;
                         clicked => { root.save-scene-as-requested(); }
                     }
 
                     Rectangle {
-                        x: root.shell-ready ? root.shell-places[10].x : 500px;
-                        y: root.shell-ready ? root.shell-places[10].y : 11px;
-                        width: root.shell-ready ? root.shell-places[10].width : 98px;
-                        height: root.shell-ready ? root.shell-places[10].height : 26px;
+                        horizontal-stretch: 1;
+                    }
+
+                    editor-shell__transport := Rectangle {
+                        width: 98px;
+                        height: 26px;
+                        horizontal-stretch: 0;
                         border-radius: EditorTheme.radius-ctl;
                         border-width: 1px;
                         border-color: EditorTheme.hairline;
                         background: EditorTheme.toolbar;
 
-                        EditorButton {
-                            x: root.shell-ready ? root.shell-places[13].x : 2px;
-                            y: root.shell-ready ? root.shell-places[13].y : 2px;
-                            width: root.shell-ready ? root.shell-places[13].width : 22px;
-                            height: root.shell-ready ? root.shell-places[13].height : 22px;
-                            icon: EditorGlyphs.play;
-                            primary: true;
-                            clicked => { root.play-requested(); }
-                        }
-                        EditorButton {
-                            x: root.shell-ready ? root.shell-places[14].x : 26px;
-                            y: root.shell-ready ? root.shell-places[14].y : 2px;
-                            width: root.shell-ready ? root.shell-places[14].width : 22px;
-                            height: root.shell-ready ? root.shell-places[14].height : 22px;
-                            icon: root.play-session-paused ? EditorGlyphs.play : EditorGlyphs.pause;
-                            enabled: root.play-pause-enabled;
-                            clicked => { root.play-pause-requested(); }
-                        }
-                        EditorButton {
-                            x: root.shell-ready ? root.shell-places[15].x : 50px;
-                            y: root.shell-ready ? root.shell-places[15].y : 2px;
-                            width: root.shell-ready ? root.shell-places[15].width : 22px;
-                            height: root.shell-ready ? root.shell-places[15].height : 22px;
-                            icon: EditorGlyphs.reload;
-                            enabled: root.play-reload-enabled;
-                            clicked => { root.play-reload-requested(); }
-                        }
-                        EditorButton {
-                            x: root.shell-ready ? root.shell-places[16].x : 74px;
-                            y: root.shell-ready ? root.shell-places[16].y : 2px;
-                            width: root.shell-ready ? root.shell-places[16].width : 22px;
-                            height: root.shell-ready ? root.shell-places[16].height : 22px;
-                            icon: EditorGlyphs.stop;
-                            enabled: root.play-stop-enabled;
-                            clicked => { root.play-stop-requested(); }
+                        editor-shell__transport-row := FlexboxLayout {
+                            width: 100%;
+                            height: 100%;
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            padding: 2px;
+                            spacing: 2px;
+                            alignment: start;
+                            cross-axis-alignment: center;
+
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: EditorGlyphs.play;
+                                primary: true;
+                                clicked => { root.play-requested(); }
+                            }
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: root.play-session-paused ? EditorGlyphs.play : EditorGlyphs.pause;
+                                enabled: root.play-pause-enabled;
+                                clicked => { root.play-pause-requested(); }
+                            }
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: EditorGlyphs.reload;
+                                enabled: root.play-reload-enabled;
+                                clicked => { root.play-reload-requested(); }
+                            }
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: EditorGlyphs.stop;
+                                enabled: root.play-stop-enabled;
+                                clicked => { root.play-stop-requested(); }
+                            }
                         }
                     }
 
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
                     view-menu-button := EditorButton {
-                        x: root.shell-ready ? root.shell-places[12].x : parent.width - 84px;
-                        y: root.shell-ready ? root.shell-places[12].y : 11px;
-                        width: root.shell-ready ? root.shell-places[12].width : 72px;
-                        height: root.shell-ready ? root.shell-places[12].height : 22px;
+                        width: 72px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "View";
                         ghost: true;
                         checked: root.view-menu-visible;
@@ -762,13 +783,11 @@ export component MainEditorWindow inherits Window {
                             }
                         }
                     }
+                }
             }
 
             docking_host := Rectangle {
-                x: root.shell-ready ? root.shell-places[2].x : 0px;
-                y: root.shell-ready ? root.shell-places[2].y : 48px;
-                width: root.shell-ready ? root.shell-places[2].width : parent.width;
-                height: root.shell-ready ? root.shell-places[2].height : parent.height - 48px;
+                vertical-stretch: 1;
                 background: EditorTheme.app-bar;
 
                 TouchArea {
@@ -865,7 +884,6 @@ export component MainEditorWindow inherits Window {
                         FrameTimingHud {
                             x: parent.width - self.width - 8px;
                             y: 8px;
-                            lines: root.hud-lines;
                             box-height: root.hud-box-height;
                             hud-visible: root.frame-timing-hud-visible;
                             fps: root.hud-fps;
@@ -883,7 +901,6 @@ export component MainEditorWindow inherits Window {
                     if tile.active-panel-kind == 2: HierarchyPanel {
                         width: 100%;
                         height: 100%;
-                        chrome: root.hierarchy-chrome;
                         tree-rows <=> root.hierarchy-tree-rows;
                         selected-entity-id: root.hierarchy-selected-entity-id;
                         scene-display-name: root.hierarchy-scene-display-name;
@@ -1060,7 +1077,8 @@ export component MainEditorWindow inherits Window {
                         mesh-material-reset-requested => { root.mesh-material-reset-requested(); }
                         mesh-slot-pick-requested(slot) => { root.mesh-slot-pick-requested(slot); }
                         mesh-slot-clear-requested(slot) => { root.mesh-slot-clear-requested(slot); }
-                        mesh-slot-drop-requested(slot) => { root.mesh-slot-drop-requested(slot); }
+                        mesh-slot-drop-requested(slot, path) => { root.mesh-slot-drop-requested(slot, path); }
+                        animation-clip-drop-requested(target, path) => { root.inspector-animation-clip-drop-requested(target, path); }
                         layout-drag-active: root.docking-drag-active;
                         transform-edited => { root.inspector-transform-edited(); }
                         field-text-committed(id, text) => { root.inspector-field-text-committed(id, text); }
@@ -1238,9 +1256,6 @@ export component MainEditorWindow inherits Window {
                     if tile.active-panel-kind == 8: SlintPreviewPanel {
                         width: 100%;
                         height: 100%;
-                        places: root.slint-preview-places;
-                        file-places: root.slint-preview-file-places;
-                        library-places: root.slint-preview-library-places;
                         files: root.slint-preview-files;
                         selected-index: root.slint-preview-selected-index;
                         preview-image: root.slint-preview-image;
@@ -1505,9 +1520,6 @@ export component MainEditorWindow inherits Window {
                     if overlay.panel-kind == 8: SlintPreviewPanel {
                         width: 100%;
                         height: 100%;
-                        places: root.slint-preview-places;
-                        file-places: root.slint-preview-file-places;
-                        library-places: root.slint-preview-library-places;
                         files: root.slint-preview-files;
                         selected-index: root.slint-preview-selected-index;
                         preview-image: root.slint-preview-image;
@@ -1617,7 +1629,6 @@ export component MainEditorWindow inherits Window {
                     if overlay.panel-kind == 2: HierarchyPanel {
                         width: 100%;
                         height: 100%;
-                        chrome: root.hierarchy-chrome;
                         tree-rows <=> root.hierarchy-tree-rows;
                         selected-entity-id: root.hierarchy-selected-entity-id;
                         scene-display-name: root.hierarchy-scene-display-name;
@@ -1794,7 +1805,8 @@ export component MainEditorWindow inherits Window {
                         mesh-material-reset-requested => { root.mesh-material-reset-requested(); }
                         mesh-slot-pick-requested(slot) => { root.mesh-slot-pick-requested(slot); }
                         mesh-slot-clear-requested(slot) => { root.mesh-slot-clear-requested(slot); }
-                        mesh-slot-drop-requested(slot) => { root.mesh-slot-drop-requested(slot); }
+                        mesh-slot-drop-requested(slot, path) => { root.mesh-slot-drop-requested(slot, path); }
+                        animation-clip-drop-requested(target, path) => { root.inspector-animation-clip-drop-requested(target, path); }
                         layout-drag-active: root.docking-drag-active;
                         transform-edited => { root.inspector-transform-edited(); }
                         field-text-committed(id, text) => { root.inspector-field-text-committed(id, text); }
@@ -1920,22 +1932,10 @@ export component MainEditorWindow inherits Window {
                             root.anim-tree-canvas-open-from-selection-requested();
                         }
                     }
-
-                    if overlay.panel-kind == 8: SlintPreviewPanel {
-                        width: 100%;
-                        height: 100%;
-                        preview-image: root.slint-preview-image;
-                        has-image: root.slint-preview-has-image;
-                        file-name: root.slint-preview-file-name;
-                        can-prev: root.slint-preview-can-prev;
-                        can-next: root.slint-preview-can-next;
-                        error-text: root.slint-preview-error;
-                        prev-requested => { root.slint-preview-prev(); }
-                        next-requested => { root.slint-preview-next(); }
-                    }
                 }
             }
         }
+    }
 
         for card in root.attachment-preview-cards: AttachmentPreviewCard {
             z: 2500;
@@ -2127,8 +2127,8 @@ export component MainEditorWindow inherits Window {
             z: 3601;
             x: root.view-menu-anchor-x;
             y: root.view-menu-anchor-y;
-            width: root.shell-ready ? root.shell-places[17].width : 240px;
-            height: root.shell-ready ? root.shell-places[17].height : 216px;
+            width: 240px;
+            height: 216px;
             background: EditorTheme.window;
             border-color: EditorTheme.hairline;
             border-width: 1px;
@@ -2140,11 +2140,18 @@ export component MainEditorWindow inherits Window {
                 clicked => { /* absorb */ }
             }
 
+            view-menu__list := FlexboxLayout {
+                width: 100%;
+                height: 100%;
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                padding: 4px;
+                spacing: 0px;
+                alignment: start;
+
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[18].x : 4px;
-                    y: root.shell-ready ? root.shell-places[18].y : 4px;
-                    width: root.shell-ready ? root.shell-places[18].width : 232px;
-                    height: root.shell-ready ? root.shell-places[18].height : 26px;
+                    height: 26px;
+                    vertical-stretch: 0;
                     text: root.froxel-occupancy-heatmap ? "Froxel Occupancy Heatmap ✓" : "Froxel Occupancy Heatmap";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2153,10 +2160,8 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[19].x : 4px;
-                    y: root.shell-ready ? root.shell-places[19].y : 30px;
-                    width: root.shell-ready ? root.shell-places[19].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: root.vrs-rate-mask ? "VRS Rate Mask ✓" : "VRS Rate Mask";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2165,10 +2170,8 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[20].x : 4px;
-                    y: root.shell-ready ? root.shell-places[20].y : 56px;
-                    width: root.shell-ready ? root.shell-places[20].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: root.frame-timing-hud-visible ? "Frame Timing HUD ✓" : "Frame Timing HUD (F3)";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2177,10 +2180,8 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[21].x : 4px;
-                    y: root.shell-ready ? root.shell-places[21].y : 82px;
-                    width: root.shell-ready ? root.shell-places[21].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: root.profiler-dock-open ? "Profiler Dock ✓" : "Profiler Dock (F4)";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2189,10 +2190,8 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[22].x : 4px;
-                    y: root.shell-ready ? root.shell-places[22].y : 108px;
-                    width: root.shell-ready ? root.shell-places[22].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: "Slint Preview";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2201,10 +2200,8 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[23].x : 4px;
-                    y: root.shell-ready ? root.shell-places[23].y : 134px;
-                    width: root.shell-ready ? root.shell-places[23].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: root.collision-gizmos-visible ? "Collision Debug ✓" : "Collision Debug";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2213,10 +2210,8 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[24].x : 4px;
-                    y: root.shell-ready ? root.shell-places[24].y : 160px;
-                    width: root.shell-ready ? root.shell-places[24].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: "Align View to Camera";
                     clicked => {
                         root.view-menu-visible = false;
@@ -2225,16 +2220,15 @@ export component MainEditorWindow inherits Window {
                 }
 
                 EditorMenuRow {
-                    x: root.shell-ready ? root.shell-places[25].x : 4px;
-                    y: root.shell-ready ? root.shell-places[25].y : 186px;
-                    width: root.shell-ready ? root.shell-places[25].width : 232px;
                     height: 26px;
+                    vertical-stretch: 0;
                     text: "Align Camera to View";
                     clicked => {
                         root.view-menu-visible = false;
                         root.view-align-camera-to-view-requested();
                     }
                 }
+            }
         }
 
     if root.window-hot-has-image: Image {

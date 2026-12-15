@@ -1,5 +1,4 @@
 import { EditorTheme } from "editor_theme.slint";
-import { YogaPlace } from "yoga_place.slint";
 
 export struct SlintLengthRow {
     slot: int,
@@ -65,562 +64,361 @@ export component SlintDesignerInspectorPanel inherits Rectangle {
     background: EditorTheme.app-bar;
     clip: true;
 
-    Text {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: root.header-height;
-        text: "  " + (root.designer-node-label == "" ? "Designer Inspector" : root.designer-node-label);
-        color: EditorTheme.default-text;
-        font-size: 12px;
-        font-weight: 600;
-        vertical-alignment: center;
-        overflow: elide;
-    }
+    designer-inspector__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
+        alignment: stretch;
+        spacing: 0px;
 
-    Rectangle {
-        x: 0px;
-        y: root.header-height;
-        width: parent.width;
-        height: 1px;
-        background: EditorTheme.hairline;
-    }
-
-    Flickable {
-        x: 0px;
-        y: root.header-height + 1px;
-        width: parent.width;
-        height: parent.height - root.header-height - 1px;
-        interactive: true;
-        viewport-width: parent.width;
-        viewport-height: 540px + root.lengths.length * 44px;
+        Text {
+            height: root.header-height;
+            vertical-stretch: 0;
+            text: "  " + (root.designer-node-label == "" ? "Designer Inspector" : root.designer-node-label);
+            color: EditorTheme.default-text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
 
         Rectangle {
-            width: parent.width;
-            height: 540px + root.lengths.length * 44px;
+            height: 1px;
+            vertical-stretch: 0;
+            background: EditorTheme.hairline;
+        }
 
-            // 1. Name
-            Text {
-                x: 8px;
-                y: 8px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: "Name";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 8px;
-                y: 26px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
+        designer-inspector__flick := Flickable {
+            vertical-stretch: 1;
+            interactive: true;
+            viewport-width: self.width;
+            viewport-height: 680px + root.lengths.length * 44px;
 
-                name-input := TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-control-name;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.control-name-committed(self.text); }
-                }
-            }
+            designer-inspector__form := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                width: designer-inspector__flick.width;
+                padding: 8px;
+                spacing: 4px;
 
-            // 2. Type
-            Text {
-                x: 8px;
-                y: 54px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: "Type";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 8px;
-                y: 72px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                type-input := TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-control-type;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.control-type-committed(self.text); }
-                }
-            }
-
-            // 3. in or in-out
-            Text {
-                x: 8px;
-                y: 100px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: root.designer-has-property
-                    ? ("in / in-out (" + root.designer-property-name + ": " + root.designer-property-type + ")")
-                    : "in / in-out";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Rectangle {
-                x: 8px;
-                y: 118px;
-                width: (parent.width - 20px) / 2;
-                height: 22px;
-                border-radius: 2px;
-                background: !root.designer-prop-in-out ? EditorTheme.accent : EditorTheme.button;
-
+                // 1. Name
                 Text {
-                    width: 100%;
-                    height: 100%;
-                    text: "in";
-                    color: !root.designer-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
-                    font-size: 11px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => {
-                        root.designer-prop-in-out = false;
-                        root.property-direction-toggled(false);
-                    }
-                }
-            }
-            Rectangle {
-                x: 12px + (parent.width - 20px) / 2;
-                y: 118px;
-                width: (parent.width - 20px) / 2;
-                height: 22px;
-                border-radius: 2px;
-                background: root.designer-prop-in-out ? EditorTheme.accent : EditorTheme.button;
-
-                Text {
-                    width: 100%;
-                    height: 100%;
-                    text: "in-out";
-                    color: root.designer-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
-                    font-size: 11px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => {
-                        root.designer-prop-in-out = true;
-                        root.property-direction-toggled(true);
-                    }
-                }
-            }
-
-            // 4. Default
-            Text {
-                x: 8px;
-                y: 146px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: "Default";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 8px;
-                y: 164px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                default-input := TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-prop-default;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.property-default-committed(self.text); }
-                }
-            }
-
-            // 5. Layout
-            Text {
-                x: 8px;
-                y: 194px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: "Layout";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-
-            // Width / Height row
-            Text {
-                x: 8px;
-                y: 212px;
-                width: 16px;
-                height: 22px;
-                text: "W";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 24px;
-                y: 212px;
-                width: (parent.width - 56px) / 2;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-layout-width;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.layout-field-committed("width", self.text); }
-                }
-            }
-            Text {
-                x: 32px + (parent.width - 56px) / 2;
-                y: 212px;
-                width: 16px;
-                height: 22px;
-                text: "H";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 48px + (parent.width - 56px) / 2;
-                y: 212px;
-                width: (parent.width - 56px) / 2;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-layout-height;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.layout-field-committed("height", self.text); }
-                }
-            }
-
-            // X / Y row
-            Text {
-                x: 8px;
-                y: 238px;
-                width: 16px;
-                height: 22px;
-                text: "X";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 24px;
-                y: 238px;
-                width: (parent.width - 56px) / 2;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-layout-x;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.layout-field-committed("x", self.text); }
-                }
-            }
-            Text {
-                x: 32px + (parent.width - 56px) / 2;
-                y: 238px;
-                width: 16px;
-                height: 22px;
-                text: "Y";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 48px + (parent.width - 56px) / 2;
-                y: 238px;
-                width: (parent.width - 56px) / 2;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-layout-y;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.layout-field-committed("y", self.text); }
-                }
-            }
-
-            // 6. Text
-            Text {
-                x: 8px;
-                y: 270px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: "Text";
-                color: EditorTheme.muted;
-                font-size: 11px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 8px;
-                y: 288px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                text-input := TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-control-text;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                    accepted => { root.control-text-committed(self.text); }
-                }
-            }
-
-            // 7. Add property
-            Rectangle {
-                x: 8px;
-                y: 320px;
-                width: parent.width - 16px;
-                height: 1px;
-                background: EditorTheme.hairline;
-            }
-            Text {
-                x: 8px;
-                y: 328px;
-                width: parent.width - 16px;
-                height: 16px;
-                text: "Add property";
-                color: EditorTheme.default-text;
-                font-size: 11px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 8px;
-                y: 348px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-new-prop-name;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                }
-            }
-            Rectangle {
-                x: 8px;
-                y: 374px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-new-prop-type;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                }
-            }
-            Rectangle {
-                x: 8px;
-                y: 400px;
-                width: (parent.width - 20px) / 2;
-                height: 22px;
-                border-radius: 2px;
-                background: !root.designer-new-prop-in-out ? EditorTheme.accent : EditorTheme.button;
-
-                Text {
-                    width: 100%;
-                    height: 100%;
-                    text: "in";
-                    color: !root.designer-new-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
-                    font-size: 11px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => { root.designer-new-prop-in-out = false; }
-                }
-            }
-            Rectangle {
-                x: 12px + (parent.width - 20px) / 2;
-                y: 400px;
-                width: (parent.width - 20px) / 2;
-                height: 22px;
-                border-radius: 2px;
-                background: root.designer-new-prop-in-out ? EditorTheme.accent : EditorTheme.button;
-
-                Text {
-                    width: 100%;
-                    height: 100%;
-                    text: "in-out";
-                    color: root.designer-new-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
-                    font-size: 11px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => { root.designer-new-prop-in-out = true; }
-                }
-            }
-            Rectangle {
-                x: 8px;
-                y: 426px;
-                width: parent.width - 16px;
-                height: 22px;
-                background: EditorTheme.field;
-                border-radius: 2px;
-
-                TextInput {
-                    x: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height;
-                    text <=> root.designer-new-prop-default;
-                    single-line: true;
-                    font-size: 11px;
-                    color: EditorTheme.default-text;
-                    vertical-alignment: center;
-                }
-            }
-            Rectangle {
-                x: 8px;
-                y: 454px;
-                width: parent.width - 16px;
-                height: 24px;
-                border-radius: 3px;
-                background: EditorTheme.accent;
-
-                Text {
-                    width: 100%;
-                    height: 100%;
-                    text: "Add property";
-                    color: EditorTheme.accent-text;
-                    font-size: 11px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => {
-                        root.add-property-requested(
-                            root.designer-new-prop-name,
-                            root.designer-new-prop-type,
-                            root.designer-new-prop-in-out,
-                            root.designer-new-prop-default);
-                    }
-                }
-            }
-
-            if root.designer-status-text != "": Text {
-                x: 8px;
-                y: 484px;
-                width: parent.width - 16px;
-                height: 28px;
-                text: root.designer-status-text;
-                color: EditorTheme.muted;
-                font-size: 10px;
-                wrap: word-wrap;
-                overflow: elide;
-            }
-
-            // Existing plain-px scrub rows for the selected control.
-            for row in root.lengths: Rectangle {
-                x: 0px;
-                y: 516px + (row.row-height > 0px ? row.row-y : row.slot * 44px);
-                width: parent.width;
-                height: row.row-height > 0px ? row.row-height : (row.plain ? 44px : 34px);
-
-                Text {
-                    x: 8px;
-                    y: 0px;
-                    width: parent.width - 16px;
                     height: 16px;
-                    text: row.name;
+                    text: "Name";
                     color: EditorTheme.muted;
                     font-size: 11px;
                     vertical-alignment: center;
                 }
+                Rectangle {
+                    height: 22px;
+                    background: EditorTheme.field;
+                    border-radius: 2px;
 
-                if !row.plain: Text {
-                    x: 8px;
-                    y: 16px;
-                    width: parent.width - 16px;
-                    height: 16px;
-                    text: row.text;
-                    color: EditorTheme.default-text;
-                    font-size: 11px;
-                    wrap: no-wrap;
-                    overflow: elide;
+                    name-input := TextInput {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.designer-control-name;
+                        single-line: true;
+                        font-size: 11px;
+                        color: EditorTheme.default-text;
+                        vertical-alignment: center;
+                        accepted => { root.control-name-committed(self.text); }
+                    }
                 }
 
-                if row.plain: Rectangle {
-                    x: 8px;
-                    y: 18px;
-                    width: parent.width - 34px;
+                // 2. Type
+                Text {
+                    height: 16px;
+                    text: "Type";
+                    color: EditorTheme.muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 22px;
+                    background: EditorTheme.field;
+                    border-radius: 2px;
+
+                    type-input := TextInput {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.designer-control-type;
+                        single-line: true;
+                        font-size: 11px;
+                        color: EditorTheme.default-text;
+                        vertical-alignment: center;
+                        accepted => { root.control-type-committed(self.text); }
+                    }
+                }
+
+                // 3. in or in-out
+                Text {
+                    height: 16px;
+                    text: root.designer-has-property
+                        ? ("in / in-out (" + root.designer-property-name + ": " + root.designer-property-type + ")")
+                        : "in / in-out";
+                    color: EditorTheme.muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                designer-inspector__dir-row := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    spacing: 4px;
+                    alignment: stretch;
+                    height: 22px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        border-radius: 2px;
+                        background: !root.designer-prop-in-out ? EditorTheme.accent : EditorTheme.button;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "in";
+                            color: !root.designer-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.designer-prop-in-out = false;
+                                root.property-direction-toggled(false);
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        border-radius: 2px;
+                        background: root.designer-prop-in-out ? EditorTheme.accent : EditorTheme.button;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "in-out";
+                            color: root.designer-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.designer-prop-in-out = true;
+                                root.property-direction-toggled(true);
+                            }
+                        }
+                    }
+                }
+
+                // 4. Default
+                Text {
+                    height: 16px;
+                    text: "Default";
+                    color: EditorTheme.muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 22px;
+                    background: EditorTheme.field;
+                    border-radius: 2px;
+
+                    default-input := TextInput {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.designer-prop-default;
+                        single-line: true;
+                        font-size: 11px;
+                        color: EditorTheme.default-text;
+                        vertical-alignment: center;
+                        accepted => { root.property-default-committed(self.text); }
+                    }
+                }
+
+                // 5. Layout
+                Text {
+                    height: 16px;
+                    text: "Layout";
+                    color: EditorTheme.muted;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                // Width / Height row
+                designer-inspector__wh-row := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    spacing: 4px;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
+                    height: 22px;
+
+                    Text {
+                        width: 14px;
+                        horizontal-stretch: 0;
+                        text: "W";
+                        color: EditorTheme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        background: EditorTheme.field;
+                        border-radius: 2px;
+
+                        TextInput {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height;
+                            text <=> root.designer-layout-width;
+                            single-line: true;
+                            font-size: 11px;
+                            color: EditorTheme.default-text;
+                            vertical-alignment: center;
+                            accepted => { root.layout-field-committed("width", self.text); }
+                        }
+                    }
+                    Text {
+                        width: 14px;
+                        horizontal-stretch: 0;
+                        text: "H";
+                        color: EditorTheme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        background: EditorTheme.field;
+                        border-radius: 2px;
+
+                        TextInput {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height;
+                            text <=> root.designer-layout-height;
+                            single-line: true;
+                            font-size: 11px;
+                            color: EditorTheme.default-text;
+                            vertical-alignment: center;
+                            accepted => { root.layout-field-committed("height", self.text); }
+                        }
+                    }
+                }
+
+                // X / Y row
+                designer-inspector__xy-row := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    spacing: 4px;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
+                    height: 22px;
+
+                    Text {
+                        width: 14px;
+                        horizontal-stretch: 0;
+                        text: "X";
+                        color: EditorTheme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        background: EditorTheme.field;
+                        border-radius: 2px;
+
+                        TextInput {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height;
+                            text <=> root.designer-layout-x;
+                            single-line: true;
+                            font-size: 11px;
+                            color: EditorTheme.default-text;
+                            vertical-alignment: center;
+                            accepted => { root.layout-field-committed("x", self.text); }
+                        }
+                    }
+                    Text {
+                        width: 14px;
+                        horizontal-stretch: 0;
+                        text: "Y";
+                        color: EditorTheme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        background: EditorTheme.field;
+                        border-radius: 2px;
+
+                        TextInput {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height;
+                            text <=> root.designer-layout-y;
+                            single-line: true;
+                            font-size: 11px;
+                            color: EditorTheme.default-text;
+                            vertical-alignment: center;
+                            accepted => { root.layout-field-committed("y", self.text); }
+                        }
+                    }
+                }
+
+                // 6. Text
+                Text {
+                    height: 16px;
+                    text: "Text";
+                    color: EditorTheme.muted;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 22px;
+                    background: EditorTheme.field;
+                    border-radius: 2px;
+
+                    text-input := TextInput {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.designer-control-text;
+                        single-line: true;
+                        font-size: 11px;
+                        color: EditorTheme.default-text;
+                        vertical-alignment: center;
+                        accepted => { root.control-text-committed(self.text); }
+                    }
+                }
+
+                // 7. Add property
+                Rectangle {
+                    height: 1px;
+                    background: EditorTheme.hairline;
+                }
+                Text {
+                    height: 16px;
+                    text: "Add property";
+                    color: EditorTheme.default-text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle {
                     height: 22px;
                     background: EditorTheme.field;
                     border-radius: 2px;
@@ -629,48 +427,221 @@ export component SlintDesignerInspectorPanel inherits Rectangle {
                         x: 4px;
                         width: parent.width - 8px;
                         height: parent.height;
-                        text: row.text;
+                        text <=> root.designer-new-prop-name;
                         single-line: true;
                         font-size: 11px;
                         color: EditorTheme.default-text;
                         vertical-alignment: center;
-                        property <bool> armed: false;
-                        accepted => { root.length-changed(row.slot, self.text); }
-                        changed has-focus => {
-                            if self.has-focus {
-                                armed = true;
-                            }
-                            if !self.has-focus && armed {
-                                root.length-changed(row.slot, self.text);
-                            }
+                    }
+                }
+                Rectangle {
+                    height: 22px;
+                    background: EditorTheme.field;
+                    border-radius: 2px;
+
+                    TextInput {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.designer-new-prop-type;
+                        single-line: true;
+                        font-size: 11px;
+                        color: EditorTheme.default-text;
+                        vertical-alignment: center;
+                    }
+                }
+                designer-inspector__new-dir-row := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    spacing: 4px;
+                    alignment: stretch;
+                    height: 22px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        border-radius: 2px;
+                        background: !root.designer-new-prop-in-out ? EditorTheme.accent : EditorTheme.button;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "in";
+                            color: !root.designer-new-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.designer-new-prop-in-out = false; }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 22px;
+                        border-radius: 2px;
+                        background: root.designer-new-prop-in-out ? EditorTheme.accent : EditorTheme.button;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "in-out";
+                            color: root.designer-new-prop-in-out ? EditorTheme.accent-text : EditorTheme.default-text;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.designer-new-prop-in-out = true; }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 22px;
+                    background: EditorTheme.field;
+                    border-radius: 2px;
+
+                    TextInput {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.designer-new-prop-default;
+                        single-line: true;
+                        font-size: 11px;
+                        color: EditorTheme.default-text;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    height: 24px;
+                    border-radius: 3px;
+                    background: EditorTheme.accent;
+
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "Add property";
+                        color: EditorTheme.accent-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.add-property-requested(
+                                root.designer-new-prop-name,
+                                root.designer-new-prop-type,
+                                root.designer-new-prop-in-out,
+                                root.designer-new-prop-default);
                         }
                     }
                 }
 
-                if row.plain: TouchArea {
-                    x: parent.width - 22px;
-                    y: 18px;
-                    width: 16px;
-                    height: 22px;
-                    mouse-cursor: MouseCursor.ew-resize;
+                if root.designer-status-text != "": Text {
+                    height: 28px;
+                    text: root.designer-status-text;
+                    color: EditorTheme.muted;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
 
-                    Rectangle {
-                        width: 10px;
-                        height: 16px;
-                        x: 3px;
-                        y: 3px;
-                        border-radius: 2px;
-                        background: EditorTheme.accent;
-                    }
+                // Existing plain-px scrub rows for the selected control.
+                for row in root.lengths: Rectangle {
+                    height: row.plain ? 40px : 34px;
 
-                    pointer-event(event) => {
-                        if (event.button == PointerEventButton.left &&
-                            event.kind == PointerEventKind.down) {
-                            root.length-changed(row.slot, "@drag");
+                    FlexboxLayout {
+                        width: 100%;
+                        height: 100%;
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        spacing: 2px;
+
+                        Text {
+                            height: 16px;
+                            text: row.name;
+                            color: EditorTheme.muted;
+                            font-size: 11px;
+                            vertical-alignment: center;
                         }
-                        if (event.kind == PointerEventKind.up ||
-                            event.kind == PointerEventKind.cancel) {
-                            root.length-changed(row.slot, "@end");
+
+                        if !row.plain: Text {
+                            height: 16px;
+                            text: row.text;
+                            color: EditorTheme.default-text;
+                            font-size: 11px;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+
+                        if row.plain: Rectangle {
+                            height: 22px;
+
+                            FlexboxLayout {
+                                width: 100%;
+                                height: 100%;
+                                flex-direction: FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
+                                spacing: 4px;
+                                alignment: stretch;
+                                cross-axis-alignment: center;
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 22px;
+                                    background: EditorTheme.field;
+                                    border-radius: 2px;
+
+                                    TextInput {
+                                        x: 4px;
+                                        width: parent.width - 8px;
+                                        height: parent.height;
+                                        text: row.text;
+                                        single-line: true;
+                                        font-size: 11px;
+                                        color: EditorTheme.default-text;
+                                        vertical-alignment: center;
+                                        property <bool> armed: false;
+                                        accepted => { root.length-changed(row.slot, self.text); }
+                                        changed has-focus => {
+                                            if self.has-focus {
+                                                armed = true;
+                                            }
+                                            if !self.has-focus && armed {
+                                                root.length-changed(row.slot, self.text);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                TouchArea {
+                                    width: 16px;
+                                    height: 22px;
+                                    horizontal-stretch: 0;
+                                    mouse-cursor: MouseCursor.ew-resize;
+
+                                    Rectangle {
+                                        width: 10px;
+                                        height: 16px;
+                                        x: 3px;
+                                        y: 3px;
+                                        border-radius: 2px;
+                                        background: EditorTheme.accent;
+                                    }
+
+                                    pointer-event(event) => {
+                                        if (event.button == PointerEventButton.left &&
+                                            event.kind == PointerEventKind.down) {
+                                            root.length-changed(row.slot, "@drag");
+                                        }
+                                        if (event.kind == PointerEventKind.up ||
+                                            event.kind == PointerEventKind.cancel) {
+                                            root.length-changed(row.slot, "@end");
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

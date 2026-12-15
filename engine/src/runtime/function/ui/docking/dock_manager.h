@@ -38,7 +38,7 @@ struct DockLayoutMetrics {
   float floating_grip{14.0f};
   float floating_min_width{160.0f};
   float floating_min_height{120.0f};
-  // Yoga floors. Panes and tabs keep these sizes when the window is small.
+  // Min-size floors. Panes and tabs keep these sizes when the window is small.
   float pane_min_width{120.0f};
   float pane_min_height{80.0f};
   float tab_min_width{72.0f};

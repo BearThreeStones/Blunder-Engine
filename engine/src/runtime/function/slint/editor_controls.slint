@@ -1,10 +1,15 @@
 import { EditorTheme } from "editor_theme.slint";
 import { EditorGlyphs } from "editor_icons.slint";
 import { DockChromeCloseIcon } from "dock_chrome_icons.slint";
-import { YogaPlace } from "yoga_place.slint";
-import { EditorFaces, ButtonFace, FieldRow, AxisFace } from "yoga_faces.slint";
 
 export { EditorTheme }
+
+export global EditorAssetDrag {
+    pure callback path-to-transfer(string) -> data-transfer;
+    pure callback transfer-to-path(data-transfer) -> string;
+    pure callback can-drop-texture(data-transfer) -> bool;
+    pure callback can-drop-clip(data-transfer) -> bool;
+}
 
 export component EditorButton inherits Rectangle {
     in property <string> text: "";
@@ -21,32 +26,6 @@ export component EditorButton inherits Rectangle {
     callback clicked();
 
     private property <bool> icon-only: root.text == "" && root.icon.width > 0;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <length> hug-width: 0px;
-    private property <bool> facing: false;
-    private property <YogaPlace> icon-place;
-    private property <YogaPlace> label-place;
-    private property <ButtonFace> scratch;
-
-    function reface() {
-        if (root.face-epoch == 0 || root.facing) {
-            return;
-        }
-        root.facing = true;
-        root.scratch = EditorFaces.button-face(root.text, root.icon.width > 0, 0px, root.height, root.icon-only ? 0px : 10px);
-        if (!root.icon-only && root.width > root.scratch.width + 0.5px) {
-            root.scratch = EditorFaces.button-face(root.text, root.icon.width > 0, root.width, root.height, 10px);
-        }
-        root.hug-width = root.scratch.width;
-        root.icon-place = root.scratch.icon;
-        root.label-place = root.scratch.label;
-        root.facing = false;
-    }
-    changed text => { root.reface(); }
-    changed width => { root.reface(); }
-    changed height => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
     accessible-role: button;
     accessible-label: root.tooltip != "" ? root.tooltip : root.text;
@@ -55,7 +34,7 @@ export component EditorButton inherits Rectangle {
     height: EditorTheme.line;
     vertical-stretch: 0;
     horizontal-stretch: 0;
-    min-width: root.icon-only ? EditorTheme.line : max(28px, root.hug-width);
+    min-width: root.icon-only ? EditorTheme.line : 28px;
     max-width: root.icon-only ? EditorTheme.line : 9999px;
     border-radius: EditorTheme.radius-ctl;
     border-width: 1px;
@@ -70,41 +49,47 @@ export component EditorButton inherits Rectangle {
             : (ta.pressed ? EditorTheme.button-pressed : (ta.has-hover ? EditorTheme.button-hover : EditorTheme.button));
     opacity: root.enabled ? 1.0 : 0.45;
 
-    if root.icon.width > 0: Rectangle {
-        x: root.icon-place.x;
-        y: root.icon-place.y;
-        width: root.icon-place.width;
-        height: root.icon-place.height;
+    editor-button__content := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: (root.icon.width > 0 && root.text != "") ? 4px : 0px;
+        padding-left: root.icon-only ? 0px : 10px;
+        padding-right: root.icon-only ? 0px : 10px;
 
-        if root.colorize-icon: Image {
-            width: 100%;
-            height: 100%;
-            source: root.icon;
-            colorize: !root.enabled ? EditorTheme.muted
+        if root.icon.width > 0: Rectangle {
+            width: 14px;
+            height: 14px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+
+            if root.colorize-icon: Image {
+                width: 100%;
+                height: 100%;
+                source: root.icon;
+                colorize: !root.enabled ? EditorTheme.muted
+                    : (root.primary || root.checked) ? EditorTheme.accent-text
+                    : EditorTheme.icon;
+                image-fit: contain;
+            }
+            if !root.colorize-icon: Image {
+                width: 100%;
+                height: 100%;
+                source: root.icon;
+                image-fit: contain;
+            }
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: !root.enabled ? EditorTheme.muted
                 : (root.primary || root.checked) ? EditorTheme.accent-text
-                : EditorTheme.icon;
-            image-fit: contain;
+                : EditorTheme.button-text;
+            font-size: EditorTheme.font;
+            vertical-alignment: center;
+            horizontal-alignment: center;
         }
-        if !root.colorize-icon: Image {
-            width: 100%;
-            height: 100%;
-            source: root.icon;
-            image-fit: contain;
-        }
-    }
-
-    if root.text != "": Text {
-        x: root.label-place.x;
-        y: root.label-place.y;
-        width: root.label-place.width;
-        height: root.label-place.height;
-        text: root.text;
-        color: !root.enabled ? EditorTheme.muted
-            : (root.primary || root.checked) ? EditorTheme.accent-text
-            : EditorTheme.button-text;
-        font-size: EditorTheme.font;
-        vertical-alignment: center;
-        horizontal-alignment: center;
     }
 
     ta := TouchArea {
@@ -126,27 +111,8 @@ export component EditorButton inherits Rectangle {
                 root.clicked();
             }
         }
-    }
-
-    if root.tooltip != "" && ta.has-hover: Rectangle {
-        x: 0px;
-        y: parent.height + 4px;
-        z: 50;
-        height: 18px;
-        width: tip.preferred-width + 12px;
-        background: EditorTheme.app-bar;
-        border-width: 1px;
-        border-color: EditorTheme.hairline;
-        border-radius: EditorTheme.radius-ctl;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: #00000066;
-        tip := Text {
-            x: 6px;
-            y: 2px;
-            text: root.tooltip;
-            color: EditorTheme.default-text;
-            font-size: EditorTheme.font-sm;
-            vertical-alignment: center;
+        if root.tooltip != "": Tooltip {
+            text: @markdown("\{root.tooltip}");
         }
     }
 }
@@ -171,37 +137,32 @@ export component EditorSegmented inherits Rectangle {
     border-width: 1px;
     border-color: EditorTheme.hairline;
     background: EditorTheme.toolbar;
-    in-out property <[YogaPlace]> segment-places: [];
-    private property <int> face-epoch: EditorFaces.epoch;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.segment-places = EditorFaces.segments(root.width, root.height, root.segments.length);
-    }
-    changed width => { root.reface(); }
-    changed segments => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
-    for seg[index] in root.segments: Rectangle {
-        x: index < root.segment-places.length ? root.segment-places[index].x : 0px;
-        y: index < root.segment-places.length ? root.segment-places[index].y : 0px;
-        width: index < root.segment-places.length ? root.segment-places[index].width : 0px;
-        height: index < root.segment-places.length ? root.segment-places[index].height : 0px;
-        border-radius: 4px;
-        background: index == root.selected ? EditorTheme.button-pressed : transparent;
-        Text {
-            width: 100%;
-            height: 100%;
-            text: seg;
-            color: EditorTheme.default-text;
-            font-size: EditorTheme.font;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            width: 100%;
-            height: 100%;
-            clicked => { root.clicked(index); }
+    segmented__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        alignment: stretch;
+        padding: 2px;
+        spacing: 2px;
+
+        for seg[index] in root.segments: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: index == root.selected ? EditorTheme.button-pressed : transparent;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: seg;
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.clicked(index); }
+            }
         }
     }
 }
@@ -212,35 +173,33 @@ export component EditorTab inherits Rectangle {
     callback clicked();
 
     height: EditorTheme.line;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <ButtonFace> face;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.face = EditorFaces.button-face(root.text, false, 0px, root.height, 12px);
-    }
-    changed text => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
-    width: max(root.face.width, 28px);
+    min-width: 28px;
     border-radius: EditorTheme.radius-ctl;
     background: root.active ? EditorTheme.tab-active
         : (ta.has-hover ? EditorTheme.tab-hover : EditorTheme.tab-idle);
 
-    Text {
-        x: root.face.label.x;
-        y: root.face.label.y;
-        width: root.face.label.width;
-        height: root.face.label.height;
-        text: root.text;
-        color: root.active ? EditorTheme.default-text : EditorTheme.tab-text;
-        font-size: EditorTheme.font;
-        vertical-alignment: center;
-        horizontal-alignment: center;
+    editor-tab__content := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.text;
+            color: root.active ? EditorTheme.default-text : EditorTheme.tab-text;
+            font-size: EditorTheme.font;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
     }
 
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -257,19 +216,8 @@ export component EditorFoldout inherits Rectangle {
     horizontal-stretch: 1;
     border-radius: EditorTheme.radius-ctl;
     background: ta.has-hover ? EditorTheme.toolbar : transparent;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <FieldRow> face;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.face = EditorFaces.field-row(root.width, root.height, 12px, root.icon.width > 0 ? 14px : 0px, 6px, 8px);
-    }
-    changed width => { root.reface(); }
-    changed height => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
     // TouchArea behind the row so header children (Remove) keep their own hits.
-    // x/y take it out of preferred-size so width/height 100% cannot stretch the row.
     ta := TouchArea {
         x: 0px;
         y: 0px;
@@ -282,36 +230,44 @@ export component EditorFoldout inherits Rectangle {
         }
     }
 
-    Image {
-        x: root.face.label.x;
-        y: (parent.height - self.height) / 2;
-        width: 12px;
-        height: 12px;
-        source: root.expanded ? EditorGlyphs.arrow-down : EditorGlyphs.arrow-right;
-        colorize: EditorTheme.icon;
-        image-fit: contain;
+    foldout__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: stretch;
+        cross-axis-alignment: center;
+
+        Image {
+            width: 12px;
+            height: 12px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            source: root.expanded ? EditorGlyphs.arrow-down : EditorGlyphs.arrow-right;
+            colorize: EditorTheme.icon;
+            image-fit: contain;
+        }
+        if root.icon.width > 0: Image {
+            width: 14px;
+            height: 14px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            source: root.icon;
+            colorize: EditorTheme.icon;
+            image-fit: contain;
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 24px;
+            text: root.title;
+            color: EditorTheme.default-text;
+            font-size: EditorTheme.font-lg;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        @children
     }
-    if root.icon.width > 0: Image {
-        x: root.face.extra.x;
-        y: (parent.height - self.height) / 2;
-        width: 14px;
-        height: 14px;
-        source: root.icon;
-        colorize: EditorTheme.icon;
-        image-fit: contain;
-    }
-    Text {
-        x: root.face.field.x;
-        y: 0px;
-        width: max(root.face.field.width - root.trailing-width, 24px);
-        height: 100%;
-        text: root.title;
-        color: EditorTheme.default-text;
-        font-size: EditorTheme.font-lg;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    @children
 }
 
 export component EditorTextField inherits Rectangle {
@@ -367,48 +323,45 @@ export component EditorSearchField inherits Rectangle {
     border-color: input.has-focus ? EditorTheme.accent : EditorTheme.hairline;
     background: EditorTheme.field;
     clip: true;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <FieldRow> face;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.face = EditorFaces.field-row(root.width, root.height, 0px, 12px, 6px, 8px);
-    }
-    changed width => { root.reface(); }
-    changed height => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
-    Image {
-        x: root.face.extra.x;
-        y: root.face.extra.y;
-        width: root.face.extra.width;
-        height: root.face.extra.height;
-        source: EditorGlyphs.search;
-        colorize: EditorTheme.icon;
-        image-fit: contain;
-    }
+    search-field__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: stretch;
+        cross-axis-alignment: center;
 
-    input := TextInput {
-        x: root.face.field.x;
-        y: 0px;
-        width: root.face.field.width;
-        height: 100%;
-        text <=> root.text;
-        color: EditorTheme.default-text;
-        font-size: EditorTheme.font;
-        vertical-alignment: center;
-        single-line: true;
-        accepted => { root.accepted(); }
-        edited => { root.edited(); }
-        changed has-focus => { root.focus-changed(self.has-focus); }
+        Image {
+            width: 12px;
+            height: 12px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            source: EditorGlyphs.search;
+            colorize: EditorTheme.icon;
+            image-fit: contain;
+        }
+
+        input := TextInput {
+            horizontal-stretch: 1;
+            height: 100%;
+            text <=> root.text;
+            color: EditorTheme.default-text;
+            font-size: EditorTheme.font;
+            vertical-alignment: center;
+            single-line: true;
+            accepted => { root.accepted(); }
+            edited => { root.edited(); }
+            changed has-focus => { root.focus-changed(self.has-focus); }
+        }
     }
 
     // On top of the icon and the padding, which are not the TextInput.
-    // The input still takes keys after this focuses it, and the border follows has-focus.
     TouchArea {
         x: 0px;
         y: 0px;
-        width: max(root.face.field.x, 24px);
+        width: 26px;
         height: 100%;
         mouse-cursor: pointer;
         clicked => { input.focus(); }
@@ -423,53 +376,47 @@ export component EditorToggle inherits Rectangle {
 
     height: EditorTheme.line;
     opacity: root.enabled ? 1.0 : 0.45;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <length> hug-width: 28px;
-    private property <FieldRow> face;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.hug-width = EditorFaces.button-face(root.text, false, 0px, root.height, 0px).width + 24px;
-        root.face = EditorFaces.field-row(root.hug-width, root.height, 16px, 0px, 8px, 0px);
-    }
-    changed text => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
-    width: root.hug-width;
 
-    Rectangle {
-        x: root.face.label.x;
-        y: (parent.height - 16px) / 2;
-        width: 16px;
-        height: 16px;
-        border-radius: 4px;
-        border-width: 1px;
-        border-color: root.checked ? EditorTheme.accent : EditorTheme.hairline;
-        background: root.checked ? EditorTheme.accent : EditorTheme.field;
-        if root.checked: Image {
-            width: 12px;
-            height: 12px;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            source: EditorGlyphs.check;
-            colorize: EditorTheme.accent-text;
-            image-fit: contain;
+    toggle__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        spacing: 8px;
+        alignment: start;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: root.checked ? EditorTheme.accent : EditorTheme.hairline;
+            background: root.checked ? EditorTheme.accent : EditorTheme.field;
+            if root.checked: Image {
+                width: 12px;
+                height: 12px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: EditorGlyphs.check;
+                colorize: EditorTheme.accent-text;
+                image-fit: contain;
+            }
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: EditorTheme.default-text;
+            font-size: EditorTheme.font;
+            vertical-alignment: center;
         }
     }
 
-    Text {
-        x: root.face.field.x;
-        y: 0px;
-        width: root.face.field.width;
-        height: 100%;
-        text: root.text;
-        color: EditorTheme.default-text;
-        font-size: EditorTheme.font;
-        vertical-alignment: center;
-    }
-
     TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
@@ -629,42 +576,42 @@ export component EditorColorField inherits Rectangle {
     border-width: root.drop-target ? 2px : 1px;
     border-color: root.drop-target ? EditorTheme.accent : EditorTheme.hairline;
     background: EditorTheme.field;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <FieldRow> face;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.face = EditorFaces.field-row(root.width, root.height, 16px, 0px, 8px, 6px);
-    }
-    changed width => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
-    Rectangle {
-        x: root.face.label.x;
-        y: (parent.height - 16px) / 2;
-        width: 16px;
-        height: 16px;
-        border-radius: 4px;
-        border-width: 1px;
-        border-color: EditorTheme.hairline;
-        background: root.empty ? EditorTheme.toolbar : rgb(root.r * 255, root.g * 255, root.b * 255);
-    }
+    color-field__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 8px;
+        alignment: stretch;
+        cross-axis-alignment: center;
 
-    Text {
-        x: root.face.field.x;
-        y: 0px;
-        width: root.face.field.width;
-        height: 100%;
-        text: root.empty ? "None" : "";
-        color: EditorTheme.muted;
-        font-size: EditorTheme.font;
-        vertical-alignment: center;
-        visible: root.empty;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: EditorTheme.hairline;
+            background: root.empty ? EditorTheme.toolbar : rgb(root.r * 255, root.g * 255, root.b * 255);
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.empty ? "None" : "";
+            color: EditorTheme.muted;
+            font-size: EditorTheme.font;
+            vertical-alignment: center;
+            visible: root.empty;
+        }
     }
 
     TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -678,90 +625,90 @@ export component InspectorObjectCell inherits Rectangle {
     in property <bool> drop-target: false;
     callback pick-requested();
     callback clear-requested();
-    callback drop-requested();
+    callback drop-requested(string);
 
     height: 22px;
-    private property <int> face-epoch: EditorFaces.epoch;
-    private property <FieldRow> label-row;
-    function reface() {
-        if (root.face-epoch == 0) { return; }
-        root.label-row = EditorFaces.field-row(root.width, root.height, 96px, 0px, 6px, 0px);
-    }
-    changed width => { root.reface(); }
-    changed face-epoch => { root.reface(); }
-    init => { root.reface(); }
 
-    Text {
-        x: root.label-row.label.x;
-        y: 0px;
-        width: root.label-row.label.width;
-        height: 100%;
-        text: root.label;
-        color: EditorTheme.muted;
-        font-size: 11px;
-        vertical-alignment: center;
-    }
-    Rectangle {
-        x: root.label-row.field.x;
-        y: 0px;
-        width: root.label-row.field.width;
-        height: 22px;
-        border-radius: 3px;
-        border-width: root.drop-target ? 2px : 1px;
-        border-color: root.drop-target ? EditorTheme.accent : EditorTheme.hairline;
-        background: EditorTheme.field;
-        TouchArea {
-            width: 100%;
-            height: 100%;
-            pointer-event(event) => {
-                if event.kind == PointerEventKind.up && root.drop-target {
-                    root.drop-requested();
-                }
-            }
-        }
+    object-cell__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        spacing: 6px;
+        alignment: stretch;
+        cross-axis-alignment: center;
+
         Text {
-            x: 6px;
-            y: 0px;
-            width: parent.width - 48px;
-            height: 100%;
-            text: root.assigned ? root.display-name : "None";
-            color: root.assigned ? EditorTheme.default-text : EditorTheme.muted;
+            width: 96px;
+            horizontal-stretch: 0;
+            text: root.label;
+            color: EditorTheme.muted;
             font-size: 11px;
             vertical-alignment: center;
-            overflow: elide;
         }
-        if root.assigned: TouchArea {
-            x: parent.width - 42px;
-            y: 0px;
-            width: 18px;
-            height: 100%;
-            mouse-cursor: pointer;
-            clicked => { root.clear-requested(); }
-            Image {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 10px;
-                height: 10px;
-                source: EditorGlyphs.close;
-                colorize: EditorTheme.muted;
-                image-fit: contain;
+        object-cell__box := Rectangle {
+            horizontal-stretch: 1;
+            height: 22px;
+            border-radius: 3px;
+            border-width: (object-cell__drop.has-drag || root.drop-target) ? 2px : 1px;
+            border-color: (object-cell__drop.has-drag || root.drop-target) ? EditorTheme.accent : EditorTheme.hairline;
+            background: EditorTheme.field;
+
+            object-cell__drop := DropArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                can-drop(event) => {
+                    EditorAssetDrag.can-drop-texture(event.data) ? DragAction.copy : DragAction.none
+                }
+                dropped(event) => {
+                    root.drop-requested(EditorAssetDrag.transfer-to-path(event.data));
+                    return event.proposed-action;
+                }
             }
-        }
-        TouchArea {
-            x: parent.width - 20px;
-            y: 0px;
-            width: 18px;
-            height: 100%;
-            mouse-cursor: pointer;
-            clicked => { root.pick-requested(); }
-            Image {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 12px;
-                height: 12px;
-                source: EditorGlyphs.more;
-                colorize: EditorTheme.muted;
-                image-fit: contain;
+            Text {
+                x: 6px;
+                y: 0px;
+                width: parent.width - 48px;
+                height: 100%;
+                text: root.assigned ? root.display-name : "None";
+                color: root.assigned ? EditorTheme.default-text : EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.assigned: TouchArea {
+                x: parent.width - 42px;
+                y: 0px;
+                width: 18px;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => { root.clear-requested(); }
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 10px;
+                    source: EditorGlyphs.close;
+                    colorize: EditorTheme.muted;
+                    image-fit: contain;
+                }
+            }
+            TouchArea {
+                x: parent.width - 20px;
+                y: 0px;
+                width: 18px;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => { root.pick-requested(); }
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 12px;
+                    height: 12px;
+                    source: EditorGlyphs.more;
+                    colorize: EditorTheme.muted;
+                    image-fit: contain;
+                }
             }
         }
     }

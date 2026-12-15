@@ -3,7 +3,6 @@
 #include <slint.h>
 
 #include "editor_window.h"
-#include "runtime/function/ui/layout/editor_faces_bind.h"
 
 #include "project_manager.h"
 
@@ -50,8 +49,6 @@
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
 #include "runtime/function/ui/docking/dock_types.h"
-#include "runtime/function/ui/layout/yoga_slint_bind.h"
-#include "runtime/function/ui/layout/yoga_surfaces.h"
 #include "runtime/function/ui/docking/dock_layout_snapshot.h"
 #include "runtime/function/ui/startup_cover.h"
 #include "runtime/function/ui/engine_open_progress.h"
@@ -1332,7 +1329,44 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_mesh_material_reset_requested([this]() { commitMeshMaterialReset(); });
   component.on_mesh_slot_pick_requested([this](int slot) { commitMeshSlotPick(slot); });
   component.on_mesh_slot_clear_requested([this](int slot) { commitMeshSlotClear(slot); });
-  component.on_mesh_slot_drop_requested([this](int slot) { commitMeshSlotDrop(slot); });
+  component.on_mesh_slot_drop_requested([this](int slot, const slint::SharedString& path) {
+    commitMeshSlotDrop(slot, eastl::string(path.data()));
+  });
+  component.on_inspector_animation_clip_drop_requested(
+      [this](int drop_target, const slint::SharedString& path) {
+        commitAnimationClipDrop(drop_target, eastl::string(path.data()));
+      });
+  {
+    auto ends_with = [](std::string_view value, std::string_view suffix) {
+      return value.size() >= suffix.size() &&
+             value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    auto& drag = component.global<EditorAssetDrag>();
+    drag.on_path_to_transfer([ends_with](const slint::SharedString& path) {
+      const std::string_view view(path.data(), path.size());
+      if (ends_with(view, ".texture.yaml") || ends_with(view, ".animation.yaml")) {
+        return slint::DataTransfer(path);
+      }
+      return slint::DataTransfer();
+    });
+    drag.on_transfer_to_path([](const slint::DataTransfer& data) {
+      return data.plain_text().value_or(slint::SharedString());
+    });
+    drag.on_can_drop_texture([ends_with](const slint::DataTransfer& data) {
+      const auto text = data.plain_text();
+      if (!text.has_value()) {
+        return false;
+      }
+      return ends_with(std::string_view(text->data(), text->size()), ".texture.yaml");
+    });
+    drag.on_can_drop_clip([ends_with](const slint::DataTransfer& data) {
+      const auto text = data.plain_text();
+      if (!text.has_value()) {
+        return false;
+      }
+      return ends_with(std::string_view(text->data(), text->size()), ".animation.yaml");
+    });
+  }
 
   component.on_inspector_field_focus_changed([this](int field_id, bool focused) {
     if (focused) {
@@ -2062,7 +2096,6 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Project Manager window");
       m_project_manager_mode = true;
       auto component = ::BlunderPm::ProjectManagerWindow::create();
-      installEditorFaces(*component);
       component->show();
       m_project_manager_component = component;
       m_project_manager_vm = {};
@@ -2120,8 +2153,6 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       m_player_hud_component = component;
       m_player_hud_vm = {};
       m_player_hud_binding.reset();
-      m_player_hud_layout_w = 0.0f;
-      m_player_hud_layout_h = 0.0f;
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
       ASSERT(m_window_adapter);
       m_window_adapter->setOwner(this);
@@ -2139,7 +2170,6 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         "[SlintSystem::initialize] creating Slint editor window and Skia renderer");
 
     auto component = MainEditorWindow::create();
-    installEditorFaces(*component);
     if (std::optional<slint::SetRenderingNotifierError> notifier_error =
         component->window().set_rendering_notifier(
           [](slint::RenderingState state,
@@ -2993,20 +3023,19 @@ slint::SharedString formatHudMs(float ms) {
 }
 
 template <typename Row>
-std::shared_ptr<slint::VectorModel<Row>> makeHudPasses(const FrameTimingSlot& slot,
-                                                          const FrameTimingLayout& laid) {
+std::shared_ptr<slint::VectorModel<Row>> makeHudPasses(const FrameTimingSlot& slot) {
   auto model = std::make_shared<slint::VectorModel<Row>>();
   for (uint32_t i = 0; i < slot.pass_count; ++i) {
     Row row{};
     row.name = slint::SharedString(slot.passes[i].name);
     row.ms_text = formatHudMs(slot.passes[i].gpu_ms);
-    if (i < laid.passes.size()) {
-      row.y = laid.passes[i].y;
-      row.row_height = laid.passes[i].height;
-    }
     model->push_back(row);
   }
   return model;
+}
+
+float frameTimingHudBoxHeight(bool unreliable, uint32_t pass_count) {
+  return 102.0f + (unreliable ? 31.0f : 0.0f) + static_cast<float>(pass_count) * 17.0f;
 }
 
 }  // namespace
@@ -3143,27 +3172,7 @@ void SlintSystem::syncGameShell() {
       m_player_hud_vm.settings_ui_volume = settings.ui_volume;
     }
     const bool pushed = m_player_hud_binding.push(m_player_hud_vm, ui);
-    float hud_w = 1280.0f;
-    float hud_h = 720.0f;
-    if (m_window_system) {
-      const eastl::array<int, 2> logical = m_window_system->getLogicalWindowSize();
-      if (logical[0] >= 8 && logical[1] >= 8) {
-        hud_w = static_cast<float>(logical[0]);
-        hud_h = static_cast<float>(logical[1]);
-      }
-    }
-    const bool size_changed = hud_w != m_player_hud_layout_w || hud_h != m_player_hud_layout_h;
-    if (size_changed) {
-      m_player_hud_layout_w = hud_w;
-      m_player_hud_layout_h = hud_h;
-      ui.set_start_places(
-          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudStart(hud_w, hud_h)));
-      ui.set_pause_places(
-          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudPause(hud_w, hud_h)));
-      ui.set_settings_places(
-          yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(layoutHudSettings(hud_w, hud_h)));
-    }
-    if ((pushed || size_changed) &&
+    if (pushed &&
         (shell.startVisible() || shell.pauseVisible() || shell.settingsVisible() ||
          shell.subtitleVisible())) {
       markFullSkiaRefresh();
@@ -3191,15 +3200,12 @@ void SlintSystem::syncFrameTimingUi() {
       ui.set_hud_draw_count(static_cast<int>(latest.draw_count));
       ui.set_hud_gpu_unreliable(timing->gpuTimingsUnreliable());
     };
-    const FrameTimingLayout timing_layout =
-        layoutFrameTiming(timing->gpuTimingsUnreliable(), static_cast<int>(latest.pass_count));
+    const float hud_box_h =
+        frameTimingHudBoxHeight(timing->gpuTimingsUnreliable(), latest.pass_count);
     if (m_window_component) {
       apply_hud_scalars(*m_window_component->operator->());
-      m_window_component->operator->()->set_hud_lines(
-          yogaPlaceModel<YogaPlace>(timing_layout.lines));
-      m_window_component->operator->()->set_hud_box_height(timing_layout.box.height);
-      m_window_component->operator->()->set_hud_passes(
-          makeHudPasses<FrameTimingPassRow>(latest, timing_layout));
+      m_window_component->operator->()->set_hud_box_height(hud_box_h);
+      m_window_component->operator->()->set_hud_passes(makeHudPasses<FrameTimingPassRow>(latest));
       const bool dock_open =
           m_dock_manager.findWidgetByPanelKind(DockPanelKind::profiler) != nullptr;
       m_window_component->operator->()->set_profiler_dock_open(dock_open);
@@ -3266,11 +3272,9 @@ void SlintSystem::syncFrameTimingUi() {
       m_player_hud_vm.hud_batch_count = static_cast<int>(latest.batch_count);
       m_player_hud_vm.hud_draw_count = static_cast<int>(latest.draw_count);
       m_player_hud_vm.hud_gpu_unreliable = timing->gpuTimingsUnreliable();
-      m_player_hud_vm.hud_box_height = timing_layout.box.height;
+      m_player_hud_vm.hud_box_height = hud_box_h;
       m_player_hud_binding.sync(m_player_hud_vm, ui);
-      ui.set_hud_lines(yogaPlaceModel<::BlunderPlayerHud::YogaPlace>(timing_layout.lines));
-      ui.set_hud_passes(
-          makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest, timing_layout));
+      ui.set_hud_passes(makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest));
     }
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::syncFrameTimingUi] {}", e.what());
@@ -3479,32 +3483,6 @@ int32_t resolveContentBrowserTreeOriginY(const MainEditorWindow& ui) {
   // Fallback when grid layout reports a bogus tree Y (e.g. 394).
   constexpr int32_t k_tree_chrome_height_px = 66;
   return browser_origin_y + k_tree_chrome_height_px;
-}
-
-int resolveInspectorClipDropTarget(const MainEditorWindow& ui, float logical_x,
-                                   float logical_y) {
-  if (!ui.get_inspector_has_animation_player()) {
-    return k_animation_clip_drop_miss;
-  }
-  int clip_count = 0;
-  if (const auto clips = ui.get_inspector_animation_clips()) {
-    clip_count = static_cast<int>(clips->row_count());
-  }
-  return hitTestAnimationClipDropTarget(
-      logical_x, logical_y,
-      static_cast<float>(ui.get_inspector_clip_list_origin_x()),
-      static_cast<float>(ui.get_inspector_clip_list_origin_y()),
-      static_cast<float>(ui.get_inspector_clip_list_width()),
-      static_cast<float>(ui.get_inspector_clip_row_pitch()), clip_count,
-      static_cast<float>(ui.get_inspector_add_clip_origin_y()),
-      static_cast<float>(ui.get_inspector_add_clip_height()));
-}
-
-void setInspectorClipDropHighlight(MainEditorWindow& ui, int highlight_index) {
-  if (ui.get_inspector_clip_drop_highlight_index() == highlight_index) {
-    return;
-  }
-  ui.set_inspector_clip_drop_highlight_index(highlight_index);
 }
 
 bool loadInspectorBehaviourCatalog(eastl::vector<BehaviourCatalogType>& out) {
@@ -3746,13 +3724,6 @@ void SlintSystem::syncHierarchy() {
       LOG_WARN("[SlintSystem::syncHierarchy] truncated {} rows to {}",
                rows.size(), k_max_slint_hierarchy_rows);
     }
-    const float panel_w = std::max(m_window_component->operator->()->get_hierarchy_width(), 160.0f);
-    const float panel_h = std::max(m_window_component->operator->()->get_hierarchy_height(), 120.0f);
-    const float row_w = std::max(panel_w - 16.0f, 1.0f);
-    m_window_component->operator->()->set_hierarchy_chrome(
-        yogaPlaceModel<YogaPlace>(layoutHierarchyChrome(panel_w, panel_h)));
-    const std::vector<YogaFrame> stacked =
-        layoutStackedRows(static_cast<int>(row_count), k_yoga_row_height, row_w);
     for (size_t i = 0; i < row_count; ++i) {
       const EditorHierarchyTreeRow& row = rows[i];
       ::HierarchyTreeRow slint_row{};
@@ -3769,9 +3740,6 @@ void SlintSystem::syncHierarchy() {
           selection != nullptr &&
           selection->isSelected(static_cast<EntityId>(row.entity_id));
       slint_row.icons = makeHierarchyIconModel(row.icons);
-      const int icon_count = static_cast<int>(row.icons.size());
-      const float row_y = i < stacked.size() ? stacked[i].y : static_cast<float>(i) * k_yoga_row_height;
-      writeHierarchyPlaces(slint_row, row_w, row_y, row.depth, icon_count);
       tree_model->push_back(slint_row);
     }
     m_window_component->operator->()->set_hierarchy_tree_rows(tree_model);
@@ -4384,12 +4352,66 @@ void SlintSystem::commitMeshSlotClear(int slot) {
   commitMeshSlotGuid(slot, {}, true);
 }
 
-void SlintSystem::commitMeshSlotDrop(int slot) {
-  const eastl::string guid = guidFromBrowserTexture(true);
+void SlintSystem::commitMeshSlotDrop(int slot, const eastl::string& dropped_path) {
+  eastl::string guid;
+  if (!dropped_path.empty()) {
+    if (!endsWithPathSuffix(dropped_path, ".texture.yaml")) {
+      return;
+    }
+    const AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
+    if (registry != nullptr) {
+      guid = registry->findGuidForPath(dropped_path);
+    }
+  } else {
+    guid = guidFromBrowserTexture(true);
+  }
   if (guid.empty()) {
     return;
   }
   commitMeshSlotGuid(slot, guid, false);
+}
+
+void SlintSystem::commitAnimationClipDrop(int drop_target,
+                                          const eastl::string& dropped_path) {
+  if (drop_target == k_animation_clip_drop_miss ||
+      !endsWithPathSuffix(dropped_path, ".animation.yaml")) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
+  if (registry == nullptr) {
+    return;
+  }
+  const eastl::string guid = registry->findGuidForPath(dropped_path);
+  if (guid.empty()) {
+    return;
+  }
+  eastl::vector<AnimationPlayer::ClipBinding> before;
+  eastl::vector<AnimationPlayer::ClipBinding> after;
+  const eastl::string stem = animationClipStemFromDescriptorPath(dropped_path);
+  if (applyInspectorAnimationClipDrop(*scene, ids[0], drop_target, stem, guid,
+                                      before, after)) {
+    pushDocumentCommand(makeSetAnimationPlayerClipBindingsCommand(
+        scene, ids[0], before, after, currentSelectionSnapshot(),
+        currentSelectionSnapshot()));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    syncInspectorAnimationPlayerFromSelection();
+    syncInspectorBehavioursFromSelection();
+  }
 }
 
 void SlintSystem::syncInspectorFromSelection() {
@@ -8950,47 +8972,8 @@ void SlintSystem::finishContentBrowserDrag(float logical_x, float logical_y) {
   clearContentBrowserDragCursor();
 
   if (!source.empty()) {
-    const ContentBrowserDropKind drop_kind = classifyContentBrowserDrop(source);
-    if (drop_kind == ContentBrowserDropKind::animation_clip &&
-        services->selection && services->scene &&
-        !isPointerOverViewport(logical_x, logical_y) && m_window_component) {
-      EditorSelectionSystem* selection = services->selection.get();
-      SceneInstance* scene = services->scene->getActiveInstance();
-      auto& ui = *m_window_component->operator->();
-      const int drop_target =
-          resolveInspectorClipDropTarget(ui, logical_x, logical_y);
-      setInspectorClipDropHighlight(ui, k_animation_clip_drop_miss);
-      if (drop_target != k_animation_clip_drop_miss && selection != nullptr &&
-          scene != nullptr && selection->hasSelection()) {
-        const eastl::vector<EntityId> ids = selection->getSelectedIds();
-        if (ids.size() == 1) {
-          AssetRegistry* registry =
-              g_runtime_global_context.m_asset_registry.get();
-          eastl::string guid;
-          if (registry != nullptr) {
-            guid = registry->findGuidForPath(source);
-          }
-          if (!guid.empty()) {
-            eastl::vector<AnimationPlayer::ClipBinding> before;
-            eastl::vector<AnimationPlayer::ClipBinding> after;
-            const eastl::string stem =
-                animationClipStemFromDescriptorPath(source);
-            if (applyInspectorAnimationClipDrop(*scene, ids[0], drop_target,
-                                                stem, guid, before, after)) {
-              pushDocumentCommand(makeSetAnimationPlayerClipBindingsCommand(
-                  scene, ids[0], before, after, currentSelectionSnapshot(),
-                  currentSelectionSnapshot()));
-              if (services->editor_scene_edit) {
-                services->editor_scene_edit->markDirty();
-              }
-              syncInspectorAnimationPlayerFromSelection();
-              syncInspectorBehavioursFromSelection();
-            }
-          }
-        }
-      }
-    } else if (isPointerOverViewport(logical_x, logical_y) &&
-               services->editor_scene_edit) {
+    if (isPointerOverViewport(logical_x, logical_y) &&
+        services->editor_scene_edit) {
       const bool source_is_folder = !source.empty() && source.back() == '/';
       if (!source_is_folder) {
         const SpawnAssetResult spawn_result =
@@ -9139,16 +9122,6 @@ void SlintSystem::updateContentBrowserDragSession(float logical_x,
   applyContentBrowserDragCursor(static_cast<int>(
       resolveContentBrowserDragCursor(true, over_viewport, legal_folder_drop,
                                       kind)));
-
-  if (m_window_component && kind == ContentBrowserDropKind::animation_clip &&
-      !over_viewport) {
-    auto& ui = *m_window_component->operator->();
-    setInspectorClipDropHighlight(
-        ui, resolveInspectorClipDropTarget(ui, logical_x, logical_y));
-  } else if (m_window_component) {
-    setInspectorClipDropHighlight(*m_window_component->operator->(),
-                                  k_animation_clip_drop_miss);
-  }
 }
 
 void SlintSystem::cancelContentBrowserDrag() {
@@ -9167,10 +9140,6 @@ void SlintSystem::cancelContentBrowserDrag() {
   m_drop_highlight_path.clear();
   m_viewport_drop_active = false;
   clearContentBrowserDragCursor();
-  if (m_window_component) {
-    setInspectorClipDropHighlight(*m_window_component->operator->(),
-                                  k_animation_clip_drop_miss);
-  }
   if (was_dragging) {
     syncContentBrowser();
     if (services->render_system) {
@@ -9891,13 +9860,12 @@ void SlintSystem::syncDockingWorkspace() {
       window_h = static_cast<float>(logical[1]);
     }
   }
-  const std::vector<YogaFrame> shell = layoutEditorShell(window_w, window_h);
-  const float host_w = shell.size() > static_cast<std::size_t>(EditorShellSlots::dock_host)
-                           ? shell[EditorShellSlots::dock_host].width
-                           : component->get_docking_width();
-  const float host_h = shell.size() > static_cast<std::size_t>(EditorShellSlots::dock_host)
-                           ? shell[EditorShellSlots::dock_host].height
-                           : component->get_docking_height();
+  constexpr float k_app_bar_height = 48.0f;
+  const float slint_host_w = component->get_docking_width();
+  const float slint_host_h = component->get_docking_height();
+  const float host_w = slint_host_w > 1.0f ? slint_host_w : std::max(1.0f, window_w);
+  const float host_h =
+      slint_host_h > 1.0f ? slint_host_h : std::max(1.0f, window_h - k_app_bar_height);
   // Slint layout can report sub-pixel jitter; avoid forcing a full-window Skia
   // composite every frame when only float noise changes.
   const bool size_changed =
@@ -9915,9 +9883,6 @@ void SlintSystem::syncDockingWorkspace() {
     m_pending_dock_layout_present = true;
   }
 
-  if (shell.size() > static_cast<std::size_t>(EditorShellSlots::dock_host)) {
-    component->set_shell_places(yogaPlaceModel<YogaPlace>(shell));
-  }
   m_dock_manager.setHostRect(makeDockRect(0.0f, 0.0f, host_w, host_h));
   const DockLayoutModel model = m_dock_manager.buildLayoutModel();
 
@@ -9984,25 +9949,6 @@ void SlintSystem::syncDockingWorkspace() {
     component->set_hierarchy_origin_y(vp_origin_y + hierarchy_rect.y);
     component->set_hierarchy_width(hierarchy_rect.width);
     component->set_hierarchy_height(hierarchy_rect.height);
-    component->set_hierarchy_chrome(yogaPlaceModel<YogaPlace>(
-        layoutHierarchyChrome(hierarchy_rect.width, hierarchy_rect.height)));
-    if (auto hierarchy_rows = std::dynamic_pointer_cast<slint::VectorModel<HierarchyTreeRow>>(
-            component->get_hierarchy_tree_rows())) {
-      const float row_w = std::max(hierarchy_rect.width - 16.0f, 1.0f);
-      const auto stacked = layoutStackedRows(static_cast<int>(hierarchy_rows->row_count()),
-                                             k_yoga_row_height, row_w);
-      for (std::size_t i = 0; i < hierarchy_rows->row_count(); ++i) {
-        const auto row = hierarchy_rows->row_data(i);
-        if (!row.has_value()) {
-          continue;
-        }
-        HierarchyTreeRow updated = *row;
-        const int icons = updated.icons ? static_cast<int>(updated.icons->row_count()) : 0;
-        const float y = i < stacked.size() ? stacked[i].y : static_cast<float>(i) * k_yoga_row_height;
-        writeHierarchyPlaces(updated, row_w, y, updated.depth, icons);
-        hierarchy_rows->set_row_data(i, updated);
-      }
-    }
   } else {
     m_cached_hierarchy_logical_rect = {};
     component->set_hierarchy_width(0.0f);
@@ -10044,65 +9990,11 @@ void SlintSystem::syncDockingWorkspace() {
   if (preview_w > 1.0f && preview_h > 1.0f) {
     component->set_slint_preview_panel_width(preview_w);
     component->set_slint_preview_panel_height(preview_h);
-    int library_count = 0;
-    if (const auto library = component->get_slint_preview_library()) {
-      library_count = static_cast<int>(library->row_count());
-    }
-    int file_count = 0;
-    if (const auto files = component->get_slint_preview_files()) {
-      file_count = static_cast<int>(files->row_count());
-    }
-    const std::vector<YogaFrame> places = layoutPreviewPanel(preview_w, preview_h, library_count);
-    component->set_slint_preview_places(yogaPlaceModel<YogaPlace>(places));
-    const float list_w = places.size() > static_cast<std::size_t>(PreviewSlots::file_list)
-                             ? places[PreviewSlots::file_list].width
-                             : k_yoga_preview_list_width;
-    const float library_w = places.size() > static_cast<std::size_t>(PreviewSlots::library)
-                                ? places[PreviewSlots::library].width
-                                : k_yoga_preview_list_width;
-    component->set_slint_preview_file_places(
-        yogaPlaceModel<YogaPlace>(layoutStackedRows(file_count, k_yoga_row_height, list_w)));
-    component->set_slint_preview_library_places(
-        yogaPlaceModel<YogaPlace>(layoutLibraryRows(library_count, library_w)));
-    if (places.size() > static_cast<std::size_t>(PreviewSlots::canvas)) {
-      m_preview_canvas_w = places[PreviewSlots::canvas].width;
-      m_preview_canvas_h = places[PreviewSlots::canvas].height;
-    }
-    if (auto length_rows = std::dynamic_pointer_cast<slint::VectorModel<SlintLengthRow>>(
-            component->get_slint_preview_lengths())) {
-      std::vector<bool> plain;
-      plain.reserve(length_rows->row_count());
-      for (std::size_t i = 0; i < length_rows->row_count(); ++i) {
-        const auto row = length_rows->row_data(i);
-        plain.push_back(row.has_value() && row->plain);
-      }
-      const std::vector<LengthRowPlaces> laid =
-          layoutLengthRows(k_yoga_preview_inspector_width, plain);
-      for (std::size_t i = 0; i < length_rows->row_count() && i < laid.size(); ++i) {
-        auto row = length_rows->row_data(i);
-        if (!row.has_value()) {
-          continue;
-        }
-        SlintLengthRow updated = *row;
-        writeLengthPlace(updated, laid[i]);
-        length_rows->set_row_data(i, updated);
-      }
-    }
-    if (auto design_rows = std::dynamic_pointer_cast<slint::VectorModel<SlintDesignRow>>(
-            component->get_slint_preview_hierarchy())) {
-      const auto stacked = layoutStackedRows(static_cast<int>(design_rows->row_count()),
-                                             k_yoga_row_height, list_w);
-      for (std::size_t i = 0; i < design_rows->row_count(); ++i) {
-        auto row = design_rows->row_data(i);
-        if (!row.has_value()) {
-          continue;
-        }
-        SlintDesignRow updated = *row;
-        const float y = i < stacked.size() ? stacked[i].y : static_cast<float>(i) * k_yoga_row_height;
-        writeDesignRowPlace(updated, y, k_yoga_row_height);
-        design_rows->set_row_data(i, updated);
-      }
-    }
+    constexpr float k_preview_list_width = 200.0f;
+    constexpr float k_preview_inspector_width = 220.0f;
+    m_preview_canvas_w =
+        std::max(1.0f, preview_w - k_preview_list_width - k_preview_inspector_width);
+    m_preview_canvas_h = std::max(1.0f, preview_h);
   }
 
   auto tile_existing = component->get_docking_tiles();
@@ -10934,7 +10826,13 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_mesh_material_reset_requested = [this]() { commitMeshMaterialReset(); };
   callbacks.on_mesh_slot_pick_requested = [this](int slot) { commitMeshSlotPick(slot); };
   callbacks.on_mesh_slot_clear_requested = [this](int slot) { commitMeshSlotClear(slot); };
-  callbacks.on_mesh_slot_drop_requested = [this](int slot) { commitMeshSlotDrop(slot); };
+  callbacks.on_mesh_slot_drop_requested = [this](int slot, const slint::SharedString& path) {
+    commitMeshSlotDrop(slot, eastl::string(path.data()));
+  };
+  callbacks.on_inspector_animation_clip_drop_requested =
+      [this](int drop_target, const slint::SharedString& path) {
+        commitAnimationClipDrop(drop_target, eastl::string(path.data()));
+      };
   callbacks.on_inspector_transform_edited = [this]() {
     if (const auto host = m_ui_host.lock()) {
       host->enqueue(UiEvent::simple(UiEventKind::inspectorTransformEdited));
