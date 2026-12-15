@@ -1676,7 +1676,7 @@ void DeferredRenderPath::uploadLightingUniforms(
     ubo.glow_lut = glm::vec4(env.glow_strength, env.glow_bloom, env.glow_level3,
                              env.lut_enabled ? 1.0f : 0.0f);
     ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
-                            env.background_energy, 0.0f);
+                            env.background_energy, env.sdfgi_bounce_feedback);
     if (env.sky_enabled) {
       ubo.background_color = glm::vec4(env.background_color, 1.0f);
     }
@@ -1697,7 +1697,48 @@ void DeferredRenderPath::uploadLightingUniforms(
   fill.light_count = glm::vec4(static_cast<float>(clustered_count), 0.0f, 0.0f,
                                0.0f);
 
-  bool rebuild_masks = m_receiver_mask_cpu.size() != k_gpu_driven_receiver_slot_count;
+  // Always fingerprint active light membership and clustered light parameters
+  // even when `scene_static` is true: runtime LightArea zoning fades spot
+  // energies and toggles spot enabled flags while static forest geometry stays
+  // untouched.
+  uint64_t light_membership_fp = 14695981039346656037ull;
+  light_membership_fp = hashMixU64(light_membership_fp, clustered_count);
+  for (size_t i = 0; i < clustered_count; ++i) {
+    light_membership_fp =
+        hashMixU64(light_membership_fp, static_cast<uint32_t>(clustered[i].entity_id));
+  }
+  light_membership_fp = hashMixU64(light_membership_fp, list_count);
+  for (size_t i = 0; i < list_count; ++i) {
+    light_membership_fp =
+        hashMixU64(light_membership_fp, static_cast<uint32_t>(list[i].entity_id));
+  }
+
+  uint64_t clustered_data_fp = light_membership_fp;
+  for (size_t i = 0; i < clustered_count; ++i) {
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.x);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.y);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.z);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.x);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.y);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.z);
+    clustered_data_fp = hashFloatBitsU64(clustered_data_fp, clustered[i].range);
+  }
+  if (clustered_data_fp != m_clustered_light_data_fingerprint) {
+    std::memcpy(m_cached_clustered_gpu, clustered_gpu, sizeof(clustered_gpu));
+    m_clustered_light_data_fingerprint = clustered_data_fp;
+  }
+
+  const bool light_membership_changed =
+      light_membership_fp != m_light_membership_fingerprint;
+  bool rebuild_masks =
+      m_receiver_mask_cpu.size() != k_gpu_driven_receiver_slot_count ||
+      light_membership_changed;
   uint64_t mask_fp = m_lighting_mask_fingerprint;
   if (!frame_state.scene_static || mask_fp == 0 || rebuild_masks) {
     mask_fp = 14695981039346656037ull;
@@ -1716,18 +1757,7 @@ void DeferredRenderPath::uploadLightingUniforms(
         mask_fp = hashMixU64(mask_fp, draw.receiver_id);
       }
     }
-    mask_fp = hashMixU64(mask_fp, clustered_count);
-    for (size_t i = 0; i < clustered_count; ++i) {
-      mask_fp = hashMixU64(mask_fp, static_cast<uint32_t>(clustered[i].entity_id));
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].color_times_intensity.x);
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].color_times_intensity.y);
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].color_times_intensity.z);
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].range);
-    }
-    mask_fp = hashMixU64(mask_fp, list_count);
-    for (size_t i = 0; i < list_count; ++i) {
-      mask_fp = hashMixU64(mask_fp, static_cast<uint32_t>(list[i].entity_id));
-    }
+    mask_fp = hashMixU64(mask_fp, light_membership_fp);
     rebuild_masks = mask_fp != m_lighting_mask_fingerprint || rebuild_masks;
   } else {
     rebuild_masks = false;
@@ -1803,16 +1833,21 @@ void DeferredRenderPath::uploadLightingUniforms(
       }
       m_receiver_mask_cpu.assign(k_gpu_driven_receiver_slot_count, studio_mask);
     }
-    std::memcpy(m_cached_clustered_gpu, clustered_gpu, sizeof(clustered_gpu));
+    m_light_membership_fingerprint = light_membership_fp;
     m_lighting_mask_fingerprint = mask_fp;
   }
 
   m_lighting_uniform_buffers[frame_index]->upload(&ubo, sizeof(ubo));
+  if (m_uploaded_clustered_light_data_fingerprint[frame_index] !=
+      m_clustered_light_data_fingerprint) {
+    m_clustered_light_buffers[frame_index]->upload(
+        m_cached_clustered_gpu, sizeof(GpuSceneLight) * k_max_clustered_lights);
+    m_uploaded_clustered_light_data_fingerprint[frame_index] =
+        m_clustered_light_data_fingerprint;
+  }
   if (m_uploaded_lighting_mask_fingerprint[frame_index] != m_lighting_mask_fingerprint) {
     m_receiver_mask_buffers[frame_index]->upload(
         m_receiver_mask_cpu.data(), sizeof(uint32_t) * k_gpu_driven_receiver_slot_count);
-    m_clustered_light_buffers[frame_index]->upload(
-        m_cached_clustered_gpu, sizeof(GpuSceneLight) * k_max_clustered_lights);
     m_clustered_mask_buffers[frame_index]->upload(
         m_clustered_mask_cpu.data(),
         sizeof(uint32_t) * k_gpu_driven_receiver_slot_count *

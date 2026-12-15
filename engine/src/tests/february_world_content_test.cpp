@@ -211,6 +211,68 @@ int main() {
                     0.2f);
     expect_true("ending subtitle", GameShell::instance().subtitleVisible());
 
+    // Script bridge round-trip for collectibles, gate, and Label3D.
+    expect_true("bridge reads branch placed",
+                getFebruaryCollectibleState(scene, 11) == 2);
+    expect_true("bridge sets shovel placed",
+                setFebruaryCollectibleState(scene, 13, 2));
+    expect_true("bridge reads shovel placed",
+                getFebruaryCollectibleState(scene, 13) == 2);
+    expect_true("snowman cane synced by bridge",
+                scene.getSnowman(scene.findEntityByName("PR-snowman"))->has_cane);
+    expect_true("bridge reads gate opened", getFebruaryGateOpened(scene));
+    expect_true("bridge shows Label3D",
+                showFebruaryLabel3D(scene, "PR-snowman", "HEART", 2.0f));
+    expect_true("snowman label visible",
+                scene.getLabel3D(scene.findEntityByName("PR-snowman"))->visible);
+
+    scene.clear();
+    ObjectDB::clear();
+  }
+
+  {
+    // se-world fidelity test: decoy "Pinda" skeleton empty + pre-existing
+    // PR-snowman and PR-fence_gate (with child COL- blocker) must be reused
+    // rather than shadowed by duplicates.
+    SceneInstance scene;
+    const EntityId choc = scene.createEntity(
+        "Chocomel", Vec3(-2.0f, -2.5f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    scene.addGroup(choc, "Chocomel");
+    (void)scene.createEntity("Pinda", Vec3(999.0f, 999.0f, 0.0f),
+                             glm::identity<Quat>(), Vec3(1));
+    const EntityId pinda_kid = scene.createEntity(
+        "PindaKid", Vec3(4.5383f, -4.83713f, 0.06f), glm::identity<Quat>(),
+        Vec3(1));
+    scene.addGroup(pinda_kid, "Pinda");
+    const EntityId existing_snowman = scene.createEntity(
+        "PR-snowman", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    const EntityId existing_gate = scene.createEntity(
+        "PR-fence_gate", Vec3(40.4614f, -29.3439f, 0.0f), glm::identity<Quat>(),
+        Vec3(1));
+    const EntityId gate_col = scene.createEntity(
+        "COL-collision_primitive-OPEN", Vec3(0.0f, 0.0f, 0.6f),
+        glm::identity<Quat>(), Vec3(1), existing_gate);
+    scene.tick(0.0f);
+
+    ensureFebruaryWorldContent(scene);
+    expect_true("reused existing PR-snowman",
+                scene.findEntityByName("PR-snowman") == existing_snowman &&
+                    scene.getSnowman(existing_snowman) != nullptr);
+    expect_true("reused existing PR-fence_gate",
+                scene.findEntityByName("PR-fence_gate") == existing_gate &&
+                    scene.getGate(existing_gate) != nullptr);
+
+    tickFebruaryWorldContent(scene, 0.016f, false);
+    expect_true("PindaKid picks up branch despite decoy Pinda",
+                getFebruaryCollectibleState(scene, 11) == 1);
+
+    expect_true("gate blocker active before open",
+                scene.isActiveInHierarchy(gate_col));
+    expect_true("bridge opens reused gate",
+                setFebruaryGateOpened(scene, true));
+    expect_true("gate blocker deactivated after open",
+                !scene.isActiveInHierarchy(gate_col));
+
     scene.clear();
     ObjectDB::clear();
   }

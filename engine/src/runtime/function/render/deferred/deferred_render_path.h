@@ -319,6 +319,9 @@ class DeferredRenderPath final {
   GpuSceneLight m_cached_clustered_gpu[k_max_clustered_lights]{};
   uint64_t m_lighting_mask_fingerprint{0};
   uint64_t m_uploaded_lighting_mask_fingerprint[VulkanSync::k_max_frames_in_flight]{};
+  uint64_t m_light_membership_fingerprint{0};
+  uint64_t m_clustered_light_data_fingerprint{0};
+  uint64_t m_uploaded_clustered_light_data_fingerprint[VulkanSync::k_max_frames_in_flight]{};
   eastl::array<uint32_t, VulkanSync::k_max_frames_in_flight> m_lighting_desc_slot{
       ~0u, ~0u};
   eastl::array<uint8_t, VulkanSync::k_max_frames_in_flight> m_froxel_desc_written{};

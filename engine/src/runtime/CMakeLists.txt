@@ -346,6 +346,8 @@ add_library(engine_runtime STATIC
     "function/audio/dogwalk_audio.cpp"
     "function/scene/game_shell.h"
     "function/scene/game_shell.cpp"
+    "function/scene/localization.h"
+    "function/scene/localization.cpp"
     "function/scene/leash_debug.h"
     "function/physics/physics_manager.h"
     "function/physics/physics_manager.cpp"
