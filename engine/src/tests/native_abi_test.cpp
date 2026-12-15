@@ -327,6 +327,18 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.walk_submit != nullptr);
   expect_true((std::string(label) + ": line3d_path_length").c_str(),
               abi.line3d_path_length != nullptr);
+  expect_true((std::string(label) + ": flow_set_hook").c_str(),
+              abi.flow_set_hook != nullptr);
+  expect_true((std::string(label) + ": audio_play").c_str(),
+              abi.audio_play != nullptr);
+  expect_true((std::string(label) + ": play_set_paused").c_str(),
+              abi.play_set_paused != nullptr);
+  expect_true((std::string(label) + ": shell_set_flag").c_str(),
+              abi.shell_set_flag != nullptr);
+  expect_true((std::string(label) + ": shell_query").c_str(),
+              abi.shell_query != nullptr);
+  expect_true((std::string(label) + ": gameplay_input_get_mouse_delta").c_str(),
+              abi.gameplay_input_get_mouse_delta != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {

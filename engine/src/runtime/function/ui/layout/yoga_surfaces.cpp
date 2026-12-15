@@ -1,6 +1,7 @@
 #include "runtime/function/ui/layout/yoga_surfaces.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -536,68 +537,115 @@ std::vector<YogaFrame> centeredColumn(float window_w, float window_h, float gap,
 }  // namespace
 
 std::vector<YogaFrame> layoutHudStart(float window_w, float window_h) {
-  return centeredColumn(window_w, window_h, 12.0f,
-                        {{240.0f, 40.0f},
+  return centeredColumn(window_w, window_h, 10.0f,
+                        {{240.0f, 36.0f},
                          {240.0f, 36.0f},
+                         {240.0f, 36.0f},
+                         {240.0f, 36.0f},
+                         {240.0f, 36.0f},
+                         {240.0f, 36.0f},
+                         {240.0f, 28.0f}});
+}
+
+std::vector<YogaFrame> layoutHudPause(float window_w, float window_h) {
+  return centeredColumn(window_w, window_h, 10.0f,
+                        {{240.0f, 36.0f},
                          {240.0f, 36.0f},
                          {240.0f, 36.0f},
                          {240.0f, 36.0f}});
 }
 
-std::vector<YogaFrame> layoutHudPause(float window_w, float window_h) {
-  return layoutHudStart(window_w, window_h);
-}
-
-std::vector<YogaFrame> layoutHudSettings(float window_w, float window_h) {
+std::vector<YogaFrame> layoutHudSettingsTab(float window_w, float window_h, int tab) {
+  if (tab < 0 || tab > 3) {
+    tab = 0;
+  }
   const float width = std::max(window_w, 1.0f);
   const float height = std::max(window_h, 1.0f);
-  std::vector<YogaSpec> specs(40);
-  specs[0] = node(-1, YogaDirection::column);
+  std::vector<YogaSpec> specs;
+  specs.push_back(node(-1, YogaDirection::column));
   box(specs[0], width, height);
   specs[0].justify = YogaJustify::center;
   specs[0].align = YogaItemAlign::center;
   specs[0].gap = 10.0f;
   specs[0].padding_top = 24.0f;
   specs[0].padding_bottom = 24.0f;
+  specs[0].padding_left = 24.0f;
+  specs[0].padding_right = 24.0f;
 
-  auto add_box = [&](int index, int parent, float w, float h) {
-    specs[static_cast<std::size_t>(index)] = node(parent, YogaDirection::row);
-    box(specs[static_cast<std::size_t>(index)], w, h);
-    specs[static_cast<std::size_t>(index)].min_width = w;
-    specs[static_cast<std::size_t>(index)].min_height = h;
+  auto add = [&](int parent, float w, float h) {
+    const int index = static_cast<int>(specs.size());
+    specs.push_back(node(parent, YogaDirection::row));
+    box(specs.back(), w, h);
+    specs.back().min_width = w;
+    specs.back().min_height = h;
+    return index;
   };
-  add_box(1, 0, 258.0f, 40.0f);
-  const int window_row = 2;
-  specs[static_cast<std::size_t>(window_row)] = node(0, YogaDirection::row);
-  box(specs[static_cast<std::size_t>(window_row)], 258.0f, 36.0f);
-  specs[static_cast<std::size_t>(window_row)].gap = 8.0f;
-  specs[static_cast<std::size_t>(window_row)].align = YogaItemAlign::center;
-  add_box(3, window_row, 90.0f, 28.0f);
-  add_box(4, window_row, 160.0f, 36.0f);
+  auto add_row = [&](int parent, float w, float h) {
+    const int index = add(parent, w, h);
+    specs[static_cast<std::size_t>(index)].gap = 8.0f;
+    specs[static_cast<std::size_t>(index)].align = YogaItemAlign::center;
+    return index;
+  };
 
-  int cursor = 5;
-  for (int volume = 0; volume < 5; ++volume) {
-    const int row = cursor;
-    specs[static_cast<std::size_t>(row)] = node(0, YogaDirection::row);
-    box(specs[static_cast<std::size_t>(row)], 234.0f, 36.0f);
-    specs[static_cast<std::size_t>(row)].gap = 8.0f;
-    specs[static_cast<std::size_t>(row)].align = YogaItemAlign::center;
-    add_box(row + 1, row, 90.0f, 28.0f);
-    add_box(row + 2, row, 36.0f, 28.0f);
-    add_box(row + 3, row, 48.0f, 28.0f);
-    add_box(row + 4, row, 36.0f, 28.0f);
-    cursor = row + 5;
+  std::array<int, HudSettingsSlots::count> slot_of{};
+  slot_of.fill(-1);
+  slot_of[HudSettingsSlots::title] = add(0, 258.0f, 40.0f);
+  const int tabs = add_row(0, 464.0f, 36.0f);
+  slot_of[HudSettingsSlots::tab_general] = add(tabs, 110.0f, 36.0f);
+  slot_of[HudSettingsSlots::tab_graphics] = add(tabs, 110.0f, 36.0f);
+  slot_of[HudSettingsSlots::tab_sounds] = add(tabs, 110.0f, 36.0f);
+  slot_of[HudSettingsSlots::tab_controls] = add(tabs, 110.0f, 36.0f);
+
+  if (tab == 0) {
+    slot_of[HudSettingsSlots::auto_save] = add(0, 220.0f, 36.0f);
+  } else if (tab == 1) {
+    const int window_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::window_label] = add(window_row, 168.0f, 28.0f);
+    slot_of[HudSettingsSlots::window_button] = add(window_row, 184.0f, 36.0f);
+    const int resolution_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::resolution_label] = add(resolution_row, 168.0f, 28.0f);
+    slot_of[HudSettingsSlots::resolution_button] = add(resolution_row, 184.0f, 36.0f);
+    const int shadow_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::shadow_label] = add(shadow_row, 168.0f, 28.0f);
+    slot_of[HudSettingsSlots::shadow_button] = add(shadow_row, 184.0f, 36.0f);
+    slot_of[HudSettingsSlots::dof] = add(0, 220.0f, 36.0f);
+    slot_of[HudSettingsSlots::aa] = add(0, 220.0f, 36.0f);
+  } else if (tab == 2) {
+    for (int volume = 0; volume < 5; ++volume) {
+      const int row = add_row(0, 234.0f, 36.0f);
+      const int base = HudSettingsSlots::volume0 + volume * 4;
+      slot_of[static_cast<std::size_t>(base)] = add(row, 90.0f, 28.0f);
+      slot_of[static_cast<std::size_t>(base + 1)] = add(row, 36.0f, 28.0f);
+      slot_of[static_cast<std::size_t>(base + 2)] = add(row, 48.0f, 28.0f);
+      slot_of[static_cast<std::size_t>(base + 3)] = add(row, 36.0f, 28.0f);
+    }
+    slot_of[HudSettingsSlots::bass_cut] = add(0, 220.0f, 36.0f);
+    const int freq_row = add_row(0, 234.0f, 36.0f);
+    slot_of[HudSettingsSlots::freq_label] = add(freq_row, 90.0f, 28.0f);
+    slot_of[HudSettingsSlots::freq_minus] = add(freq_row, 36.0f, 28.0f);
+    slot_of[HudSettingsSlots::freq_value] = add(freq_row, 48.0f, 28.0f);
+    slot_of[HudSettingsSlots::freq_plus] = add(freq_row, 36.0f, 28.0f);
+    slot_of[HudSettingsSlots::mono] = add(0, 220.0f, 36.0f);
+  } else {
+    slot_of[HudSettingsSlots::move_label] = add(0, 240.0f, 28.0f);
+    slot_of[HudSettingsSlots::pause_label] = add(0, 240.0f, 28.0f);
+    slot_of[HudSettingsSlots::bark_label] = add(0, 240.0f, 28.0f);
+    const int mouse_row = add_row(0, 360.0f, 36.0f);
+    slot_of[HudSettingsSlots::mouse_label] = add(mouse_row, 176.0f, 28.0f);
+    slot_of[HudSettingsSlots::mouse_minus] = add(mouse_row, 36.0f, 28.0f);
+    slot_of[HudSettingsSlots::mouse_value] = add(mouse_row, 48.0f, 28.0f);
+    slot_of[HudSettingsSlots::mouse_plus] = add(mouse_row, 36.0f, 28.0f);
   }
-  add_box(cursor, 0, 240.0f, 36.0f);
-  add_box(cursor + 1, 0, 240.0f, 36.0f);
-  specs.resize(static_cast<std::size_t>(cursor + 2));
+  slot_of[HudSettingsSlots::apply] = add(0, 240.0f, 36.0f);
+  slot_of[HudSettingsSlots::back] = add(0, 240.0f, 36.0f);
+
   const std::vector<YogaFrame> frames = layoutYoga(specs);
   std::vector<YogaFrame> out(static_cast<std::size_t>(HudSettingsSlots::count));
-  if (frames.size() < 2) {
-    return out;
-  }
-  out[HudSettingsSlots::title] = frames[1];
-  auto abs = [&](int index) {
+  for (int slot = 0; slot < HudSettingsSlots::count; ++slot) {
+    const int index = slot_of[static_cast<std::size_t>(slot)];
+    if (index <= 0 || index >= static_cast<int>(frames.size())) {
+      continue;
+    }
     YogaFrame frame = frames[static_cast<std::size_t>(index)];
     int parent = specs[static_cast<std::size_t>(index)].parent;
     while (parent > 0) {
@@ -605,30 +653,13 @@ std::vector<YogaFrame> layoutHudSettings(float window_w, float window_h) {
       frame.y += frames[static_cast<std::size_t>(parent)].y;
       parent = specs[static_cast<std::size_t>(parent)].parent;
     }
-    return frame;
-  };
-  if (frames.size() > 4) {
-    out[HudSettingsSlots::window_label] = abs(3);
-    out[HudSettingsSlots::window_button] = abs(4);
-  }
-  int row = 5;
-  int slot = HudSettingsSlots::volume0;
-  for (int volume = 0; volume < 5; ++volume) {
-    for (int part = 1; part <= 4; ++part) {
-      if (slot < HudSettingsSlots::count && row + part < static_cast<int>(frames.size())) {
-        out[static_cast<std::size_t>(slot)] = abs(row + part);
-      }
-      ++slot;
-    }
-    row += 5;
-  }
-  if (cursor < static_cast<int>(frames.size())) {
-    out[HudSettingsSlots::apply] = frames[static_cast<std::size_t>(cursor)];
-  }
-  if (cursor + 1 < static_cast<int>(frames.size())) {
-    out[HudSettingsSlots::back] = frames[static_cast<std::size_t>(cursor + 1)];
+    out[static_cast<std::size_t>(slot)] = frame;
   }
   return out;
+}
+
+std::vector<YogaFrame> layoutHudSettings(float window_w, float window_h) {
+  return layoutHudSettingsTab(window_w, window_h, 0);
 }
 
 }  // namespace Blunder

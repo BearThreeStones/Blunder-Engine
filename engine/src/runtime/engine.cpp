@@ -11,10 +11,13 @@
 #include "runtime/core/layer/layer.h"
 #include "runtime/core/layer/layer_stack.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/function/ui/ui_host.h"
 #include "runtime/platform/input/input_system.h"
 #include "runtime/platform/input/gameplay_input.h"
+
+#include <SDL3/SDL_mouse.h>
 #include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
@@ -538,6 +541,7 @@ float BlunderEngine::calculateDeltaTime() { return m_frame_timer.tick(); }
 
 bool BlunderEngine::tickOneFrame(float delta_time) {
   ZoneScoped;
+  setCharacterControllerFrameDt(delta_time);
   FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get();
   if (timing != nullptr) {
     timing->beginTick(delta_time);
@@ -697,6 +701,14 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       }
 #endif
       const GameplayInputSnapshot snap = gameplayInputState().sample(keys);
+      if (keys.player_host) {
+        float mouse_dx = 0.0f;
+        float mouse_dy = 0.0f;
+        SDL_GetRelativeMouseState(&mouse_dx, &mouse_dy);
+        gameplayInputState().setMouseDelta(mouse_dx, mouse_dy);
+      } else {
+        gameplayInputState().setMouseDelta(0.0f, 0.0f);
+      }
       if (keys.player_host) {
         float cursor_x = 0.0f;
         float cursor_y = 0.0f;

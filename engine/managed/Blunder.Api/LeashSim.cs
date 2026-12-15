@@ -98,9 +98,18 @@ public static class LeashSim
         }
 
         WalkTerrain terrain = WalkDrive.HasSubmission ? WalkTerrain.None : WalkMotion.Probe(kidPos);
+        Vec3 commandMotion = dogMotion;
+        if (dog.CharacterController != null)
+        {
+            Vec3 velocity = dog.CharacterController.Velocity;
+            commandMotion = new Vec3(velocity.X * deltaTime, velocity.Y * deltaTime, 0f);
+        }
+
         Vec3 handlerDelta = default;
         Vec3 dogDelta = default;
-        Forces(kidPos, dogPos, dogMotion, deltaTime, terrain, ref handlerDelta, ref dogDelta);
+        Forces(
+            kidPos, dogPos, dogMotion, commandMotion, deltaTime, terrain,
+            ref handlerDelta, ref dogDelta);
         Apply(kid, handlerDelta);
         Apply(dog, dogDelta);
         if (SimMath.Len3(handlerDelta) > 1e-6f || SimMath.Len3(dogDelta) > 1e-6f)
@@ -108,6 +117,34 @@ public static class LeashSim
             Wrap(kid.WorldPosition, dog.WorldPosition, pivots);
             WriteLine(BuildVisual());
         }
+
+        float maxLength = ActiveMaxLength;
+        for (int hold = 0; hold < 4 && PathLength > maxLength + 1e-3f; ++hold)
+        {
+            HoldDog(dog, maxLength);
+            Wrap(kid.WorldPosition, dog.WorldPosition, pivots);
+            WriteLine(BuildVisual());
+        }
+    }
+
+    static void HoldDog(ObjectHandle dog, float maxLength)
+    {
+        if (Points.Count < 2 || PathLength <= maxLength + 1e-3f)
+        {
+            return;
+        }
+
+        float excess = PathLength - maxLength;
+        Vec3 anchor = Points[^2];
+        Vec3 dogPos = dog.WorldPosition;
+        Vec3 toAnchor = new(anchor.X - dogPos.X, anchor.Y - dogPos.Y, 0f);
+        float reach = SimMath.Len3(toAnchor);
+        if (reach < 1e-5f)
+        {
+            return;
+        }
+
+        Apply(dog, SimMath.Scale(toAnchor, MathF.Min(excess, reach) / reach));
     }
 
     static void Apply(ObjectHandle actor, Vec3 delta)
@@ -346,26 +383,27 @@ public static class LeashSim
     }
 
     static void Forces(
-        Vec3 handler, Vec3 dog, Vec3 dogMotion, float dt, WalkTerrain terrain,
+        Vec3 handler, Vec3 dog, Vec3 dogMotion, Vec3 commandMotion, float dt, WalkTerrain terrain,
         ref Vec3 handlerDelta, ref Vec3 dogDelta)
     {
-        if (Points.Count < 2)
+        if (Points.Count < 2 || dt <= 0f)
         {
             return;
         }
 
         Vec3 nearest = Points.Count <= 2 ? new Vec3(dog.X, dog.Y, 0f) : new Vec3(Points[1].X, Points[1].Y, 0f);
-        Vec3 dir = new(nearest.X - handler.X, nearest.Y - handler.Y, 0f);
-        float dirLen = SimMath.Len3(dir);
-        if (dirLen > 1e-5f)
+        Vec3 aim = new(nearest.X - handler.X, nearest.Y - handler.Y, 0f);
+        float dirLen = SimMath.Len3(aim);
+        Vec3 toDog = new(dog.X - handler.X, dog.Y - handler.Y, 0f);
+        float toDogLen = SimMath.Len3(toDog);
+        // A pivot on the kid makes the first segment ~0 while the rest of the rope is long.
+        if (dirLen < 0.05f && toDogLen > 0.05f)
         {
-            dir = SimMath.Scale(dir, 1f / dirLen);
-        }
-        else
-        {
-            dir = default;
+            aim = toDog;
+            dirLen = toDogLen;
         }
 
+        Vec3 dir = dirLen > 1e-5f ? SimMath.Scale(aim, 1f / dirLen) : default;
         bool hasSubmission = WalkDrive.HasSubmission;
         WalkDriveValues drive = WalkDrive.Current;
         float maxLength = hasSubmission ? drive.LeashMax : MaxLength;
@@ -375,10 +413,13 @@ public static class LeashSim
         float catchRamp = hasSubmission ? drive.CatchUpRamp : CatchRamp;
         float kidWalk = hasSubmission ? drive.KidWalk : WalkMotion.KidWalkSpeed(terrain);
         float kidPullCap = hasSubmission ? drive.KidPullCap : WalkMotion.KidPullCap(terrain);
+        float slideCap = hasSubmission ? drive.SlideCap : 0f;
+        float pullBackPast = hasSubmission ? drive.PullBackPast : 0f;
 
-        float along = dirLen > 1e-5f
-            ? SimMath.Dot3(new Vec3(dogMotion.X, dogMotion.Y, 0f), dir) / dt
-            : 0f;
+        Vec3 flatMotion = new(dogMotion.X, dogMotion.Y, 0f);
+        Vec3 flatCommand = new(commandMotion.X, commandMotion.Y, 0f);
+        float along = dirLen > 1e-5f ? SimMath.Dot3(flatMotion, dir) / dt : 0f;
+        float commandAlong = dirLen > 1e-5f ? SimMath.Dot3(flatCommand, dir) / dt : 0f;
         float dragging = MathF.Max(maxLength - LockingThreshold, 0.05f);
         bool was = s_limit;
         s_limit = PathLength >= dragging - LimitSlack;
@@ -404,25 +445,47 @@ public static class LeashSim
         }
 
         Dragging = s_fallen && PathLength > maxLength;
-        if (dirLen > 1e-5f)
+        // A wrap is longer than the first segment. A straight rope uses the live gap.
+        float ropeSpan = Points.Count > 2 ? MathF.Max(dirLen, PathLength) : dirLen;
+        float kidSpeed = 0f;
+        if (dirLen > 1e-5f && catchRamp > 1e-4f)
         {
-            float slow = catchRamp > 1e-5f
-                ? SimMath.Clamp((dirLen - catchUp) / catchRamp, 0f, 1f)
-                : (dirLen > catchUp ? 1f : 0f);
-            float extra = MathF.Max(dirLen - catchUp, 0f);
-            float walk = MathF.Min(kidWalk * slow * dt, extra);
-            handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, walk));
-            if (PullFactor > 0f)
-            {
-                float pull = MathF.Min(MathF.Max(along, 0f) * PullFactor, kidPullCap);
-                handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, pull * dt));
-            }
+            float slow = SimMath.Clamp((ropeSpan - catchUp) / catchRamp, 0f, 1f);
+            kidSpeed = kidWalk * slow;
+        }
 
-            float overshoot = PathLength - maxLength;
-            if (Dragging && overshoot > 0f)
+        if (PullFactor > 0f && dirLen > 1e-5f)
+        {
+            float pullSpeed = MathF.Min(MathF.Max(commandAlong, 0f) * PullFactor, MathF.Max(kidPullCap, 0f));
+            kidSpeed = MathF.Max(kidSpeed, pullSpeed);
+        }
+
+        if (kidSpeed > 0f && dirLen > 1e-5f)
+        {
+            handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, MathF.Min(kidSpeed * dt, ropeSpan)));
+        }
+
+        float overshoot = PathLength - maxLength;
+        if (Dragging && overshoot > 0f && dirLen > 1e-5f)
+        {
+            // The whole overshoot in one frame sent the kid to 20 m/s.
+            float step = MathF.Min(overshoot, MathF.Max(kidPullCap, 1f) * dt);
+            handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, step));
+        }
+
+        if (slideCap > 0f)
+        {
+            float len = SimMath.Len2(new Vec2(handlerDelta.X, handlerDelta.Y));
+            float cap = slideCap * dt;
+            if (len > cap && len > 1e-6f)
             {
-                handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, overshoot));
+                handlerDelta = SimMath.Scale(handlerDelta, cap / len);
             }
+        }
+
+        if (pullBackPast > 0f && PathLength > pullBackPast && dirLen > 1e-5f)
+        {
+            handlerDelta = SimMath.Add(handlerDelta, SimMath.Scale(dir, PathLength - pullBackPast));
         }
 
         if (Points.Count >= 2)
@@ -430,17 +493,59 @@ public static class LeashSim
             Vec3 anchor = Points[^2];
             Vec3 toAnchor = new(anchor.X - dog.X, anchor.Y - dog.Y, 0f);
             float anchorLen = SimMath.Len3(toAnchor);
-            Vec3 motion = new(dogMotion.X, dogMotion.Y, 0f);
-            if (anchorLen > 1e-5f && SimMath.Dot3(motion, toAnchor) < 0f)
+            if (anchorLen > 1e-5f)
             {
                 float band = maxLength - LockingThreshold;
                 float span = MathF.Max(LockingThreshold, 1e-4f);
                 float slowdown = SimMath.Clamp((PathLength - band) / span, 0f, 1f);
                 float excess = MathF.Max(PathLength - band, 0f);
-                dogDelta = SimMath.Add(
-                    dogDelta, SimMath.Scale(toAnchor, slowdown * excess * springPower / anchorLen));
+                if (SpringDog(SimMath.Dot3(flatMotion, toAnchor), dt, PathLength, maxLength, excess))
+                {
+                    float springScale = Math.Clamp(dt * 60f, 0f, 4f);
+                    dogDelta = SimMath.Add(
+                        dogDelta,
+                        SimMath.Scale(toAnchor, slowdown * excess * springPower * springScale / anchorLen));
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// A straight run inside the max must not be braked. spring_power is tuned at 60 Hz.
+    /// </summary>
+    internal static bool SpringDog(float closing, float dt, float pathLength, float maxLength, float excess)
+    {
+        float gate = 0.15f * MathF.Max(dt, 1e-3f);
+        bool away = closing < -gate;
+        bool towardAnchor = closing > gate;
+        if (away && pathLength > maxLength + 0.35f)
+        {
+            return true;
+        }
+
+        return towardAnchor && excess > 0f;
+    }
+
+    public static bool FrameStepHoldsStraightRun()
+    {
+        float dt = 1f / 30f;
+        if (SpringDog(-0.001f, dt, 4f, 6f, 0f))
+        {
+            return false;
+        }
+
+        if (!SpringDog(-1f, dt, 7f, 6f, 1.5f))
+        {
+            return false;
+        }
+
+        if (!SpringDog(1f, dt, 5.8f, 6f, 0.3f))
+        {
+            return false;
+        }
+
+        float scale = Math.Clamp(dt * 60f, 0f, 4f);
+        return scale > 1.9f && scale < 2.1f;
     }
 
     static float Polyline(List<Vec3> points)
