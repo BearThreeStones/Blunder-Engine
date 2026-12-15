@@ -926,10 +926,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
               g_runtime_global_context.m_scene_system->getActiveInstance()) {
         const bool player_host =
             g_runtime_global_context.hostMode() == EngineHostMode::Player;
-        ensureFollowCamera(*follow_scene);
-        // Re-apply after ensureFollowCamera so a newly created follow Unique
-        // picks up persisted dof=0 from settings.cfg (Codex P2 on #149).
-        if (player_host) {
+        const bool created_follow = ensureFollowCamera(*follow_scene);
+        // Apply persisted DoF once when ensureFollowCamera creates the follow
+        // Unique (onPlayerBoot runs before it exists), without clobbering
+        // later runtime CameraFollow.DofEnabled updates each frame.
+        if (created_follow && player_host) {
           GameShell::instance().applyCameraSettings();
         }
         if (player_host) {

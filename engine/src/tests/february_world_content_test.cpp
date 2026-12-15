@@ -1,4 +1,5 @@
 #include "runtime/core/log/log_system.h"
+#include "runtime/core/object/animation_player.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
@@ -11,7 +12,12 @@
 #include "runtime/function/scene/path3d_math.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/world_content_component.h"
+#include "runtime/platform/file_system/file_system.h"
 #include "runtime/project/player_launch.h"
+#include "runtime/resource/asset/asset_descriptor.h"
+#include "runtime/resource/asset/asset_yaml.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/resource/asset_registry/asset_registry.h"
 
 #include "EASTL/shared_ptr.h"
 
@@ -275,6 +281,94 @@ int main() {
 
     scene.clear();
     ObjectDB::clear();
+  }
+
+  {
+    // Real clip GUID bound via AssetRegistry: bird AnimationPlayer must have the
+    // asset clip resolver wired so AnimationPlayer::resolveClip loads the clip.
+    const auto tmp = std::filesystem::temp_directory_path() /
+                     "blunder-february-bird-resolver";
+    std::filesystem::remove_all(tmp);
+    std::filesystem::create_directories(tmp / "Assets" / "Animations");
+
+    const eastl::string clip_guid = "bird-eat-real-guid-0001";
+    const eastl::string desc_vp = "assets/Animations/LOOP-bird-eat.animation.yaml";
+    const eastl::string data_vp = "assets/Animations/LOOP-bird-eat.clip.yaml";
+
+    AnimationClipAssetDescriptor desc{};
+    desc.guid = clip_guid;
+    desc.source = data_vp;
+    {
+      std::ofstream out(
+          (tmp / "Assets" / "Animations" / "LOOP-bird-eat.animation.yaml")
+              .string());
+      out << AssetYaml::serializeAnimationClipDescriptor(desc).c_str();
+    }
+
+    AnimationClipData clip_data{};
+    clip_data.name = "LOOP-bird-eat";
+    clip_data.duration = 1.75f;
+    {
+      std::ofstream out(
+          (tmp / "Assets" / "Animations" / "LOOP-bird-eat.clip.yaml").string());
+      out << AssetYaml::serializeAnimationClipData(clip_data).c_str();
+    }
+
+    auto fs = eastl::make_shared<FileSystem>();
+    FileSystemInitInfo fs_info{};
+    fs_info.project_root = tmp;
+    fs->initialize(fs_info);
+
+    auto registry = eastl::make_shared<AssetRegistry>();
+    registry->initialize(fs.get());
+    expect_true("register real bird clip guid",
+                registry->registerAsset(clip_guid, desc_vp));
+
+    auto asset_manager = eastl::make_shared<AssetManager>();
+    AssetManagerInitInfo am_info{};
+    am_info.file_system = fs.get();
+    asset_manager->initialize(am_info);
+
+    g_runtime_global_context.m_file_system = fs;
+    g_runtime_global_context.m_asset_registry = registry;
+    g_runtime_global_context.m_asset_manager = asset_manager;
+
+    SceneInstance scene;
+    const EntityId choc = scene.createEntity(
+        "Chocomel", Vec3(-2.0f, -2.5f, 0.0f), glm::identity<Quat>(), Vec3(1));
+    scene.addGroup(choc, "Chocomel");
+    scene.tick(0.0f);
+
+    ensureFebruaryWorldContent(scene);
+
+    const EntityId bird_id = scene.findEntityByName("bird_01");
+    Object* bird_obj = isValid(bird_id) ? scene.findBoundObject(bird_id) : nullptr;
+    AnimationPlayer* bird_player =
+        bird_obj != nullptr ? bird_obj->getAnimationPlayer() : nullptr;
+    expect_true("bird player exists for real asset test", bird_player != nullptr);
+    if (bird_player != nullptr) {
+      eastl::string bound_guid;
+      expect_true("bird bound real registry guid",
+                  bird_player->getClipGuid("LOOP-bird-eat", bound_guid) &&
+                      bound_guid == clip_guid);
+      const AnimationClipData* resolved =
+          bird_player->resolveClipForName("LOOP-bird-eat");
+      expect_true("bird player resolves real clip via wired resolver",
+                  resolved != nullptr &&
+                      resolved->duration > 1.74f && resolved->duration < 1.76f);
+      expect_true("bird player can play resolved real clip",
+                  bird_player->play("LOOP-bird-eat"));
+    }
+
+    scene.clear();
+    ObjectDB::clear();
+    asset_manager->shutdown();
+    registry->shutdown();
+    fs->shutdown();
+    g_runtime_global_context.m_asset_manager.reset();
+    g_runtime_global_context.m_asset_registry.reset();
+    g_runtime_global_context.m_file_system.reset();
+    std::filesystem::remove_all(tmp);
   }
 
   {
