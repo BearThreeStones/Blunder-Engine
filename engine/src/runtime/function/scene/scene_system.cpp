@@ -5,6 +5,7 @@
 #include "EASTL/unordered_set.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/object/object_db.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/mesh_loader.h"
@@ -46,19 +47,19 @@ void coverMeshRendererAncestors(const SceneInstance& instance,
 }  // namespace
 
 bool SceneSystem::needsMeshAttach(const SceneInstance& instance,
-                                  const Scene& scene) const {
+                                  const Scene& /*scene*/) const {
   eastl::unordered_set<EntityId> covered;
   coverMeshRendererAncestors(instance, covered);
-  for (const SceneEntityDefinition& definition : scene.getEntities()) {
-    if (definition.mesh_virtual_path.empty()) {
-      continue;
+  bool needed = false;
+  instance.forEachEntity([&](EntityId id, const Entity& entity) {
+    if (needed || entity.isTombstoned() || entity.getMeshVirtualPath().empty()) {
+      return;
     }
-    const EntityId entity_id = instance.findEntityByName(definition.name);
-    if (!isValid(entity_id) || covered.find(entity_id) == covered.end()) {
-      return true;
+    if (covered.find(id) == covered.end()) {
+      needed = true;
     }
-  }
-  return false;
+  });
+  return needed;
 }
 
 bool SceneSystem::needsMeshAttach(const SceneInstance& instance) const {
@@ -359,8 +360,12 @@ void SceneSystem::setActiveInstance(SceneInstance* instance) {
 
 void SceneSystem::tick(float delta_time) {
   if (m_mesh_loader != nullptr) {
-    m_mesh_loader->tick();
+    {
+      PhysicsFrameTimer loader_timer(&PhysicsFrameTrace::mesh_loader_ms);
+      m_mesh_loader->tick();
+    }
     if (m_active_instance != nullptr) {
+      PhysicsFrameTimer bind_timer(&PhysicsFrameTrace::bind_streamed_ms);
       m_active_instance->bindStreamedMeshes(*m_mesh_loader);
     }
   }

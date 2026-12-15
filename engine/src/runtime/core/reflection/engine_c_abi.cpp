@@ -1304,11 +1304,12 @@ int blunder_animation_player_get_method_key_count(BlunderObjectId id,
   if (player == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  AnimationClipData clip;
-  if (!player->resolveClipForName(eastl::string(clip_name), clip)) {
+  const AnimationClipData* clip =
+      player->resolveClipForName(eastl::string(clip_name));
+  if (clip == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  *out_count = static_cast<int>(clip.method_keys.size());
+  *out_count = static_cast<int>(clip->method_keys.size());
   return BLUNDER_ENGINE_OK;
 }
 
@@ -1324,14 +1325,15 @@ int blunder_animation_player_get_method_key(BlunderObjectId id,
   if (player == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  AnimationClipData clip;
-  if (!player->resolveClipForName(eastl::string(clip_name), clip)) {
+  const AnimationClipData* clip =
+      player->resolveClipForName(eastl::string(clip_name));
+  if (clip == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  if (static_cast<size_t>(index) >= clip.method_keys.size()) {
+  if (static_cast<size_t>(index) >= clip->method_keys.size()) {
     return BLUNDER_ENGINE_ERROR;
   }
-  const AnimationMethodKey& key = clip.method_keys[static_cast<size_t>(index)];
+  const AnimationMethodKey& key = clip->method_keys[static_cast<size_t>(index)];
   *out_time = key.time;
   out_name[0] = '\0';
   const size_t copy_len =

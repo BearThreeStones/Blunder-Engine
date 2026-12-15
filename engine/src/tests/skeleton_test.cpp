@@ -65,6 +65,23 @@ void test_skeleton_hierarchy_rest_pose_reset() {
                         arm_rest.translation));
 }
 
+void test_find_bone_index_duplicate_keeps_first() {
+  using namespace Blunder;
+
+  Skeleton skeleton;
+  expect_true("missing before add", skeleton.findBoneIndex("root") == -1);
+  expect_true("first root", skeleton.addBone("root", -1) == 0);
+  expect_true("arm", skeleton.addBone("arm", 0) == 1);
+  expect_true("duplicate root index", skeleton.addBone("root", -1) == 2);
+  expect_true("find root is first", skeleton.findBoneIndex("root") == 0);
+  expect_true("find arm", skeleton.findBoneIndex("arm") == 1);
+  expect_true("missing", skeleton.findBoneIndex("nope") == -1);
+  expect_true("later unique", skeleton.addBone("tail", 0) == 3);
+  expect_true("find tail after invalidate", skeleton.findBoneIndex("tail") == 3);
+  expect_true("root still first after more bones",
+              skeleton.findBoneIndex("root") == 0);
+}
+
 void test_parent_index_after_child_rebuilds_global() {
   using namespace Blunder;
 
@@ -188,6 +205,7 @@ void test_classdb_skeleton_registration() {
 
 int main() {
   test_skeleton_hierarchy_rest_pose_reset();
+  test_find_bone_index_duplicate_keeps_first();
   test_parent_index_after_child_rebuilds_global();
   test_inverse_bind_matrix();
   test_rebuild_inverse_binds_makes_rest_palette_identity();

@@ -30,10 +30,16 @@ struct GpuSceneLight {
   glm::vec4 axis_x{1.0f, 0.0f, 0.0f, 0.0f};
 };
 
-/// GPU bone palette UBO (std140) shared with skinned shaders; see k_max_gpu_skin_joints.
+/// GPU bone palette SSBO shared with skinned shaders; see k_max_gpu_skin_joints.
+/// Memory is 512 column-major mat4 = 32 KiB. Shaders bind this as
+/// ByteAddressBuffer and Load4 at joint*64 + col*16, then blend GLM columns
+/// (see gpu_skin_palette.slang). Do not rebuild a float4x4 from the columns.
 struct GpuSkinPaletteData {
   glm::mat4 joint_matrices[k_max_gpu_skin_joints];
 };
+static_assert(sizeof(GpuSkinPaletteData) ==
+                  sizeof(glm::mat4) * k_max_gpu_skin_joints,
+              "GpuSkinPaletteData must be a tight mat4 array");
 
 /// Mesh UBO layout shared with engine/shaders/basic.slang / pbr.slang (std140).
 struct ForwardMeshUniformData {

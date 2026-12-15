@@ -59,11 +59,28 @@ A CLI or MCP session SHALL have a Live document only when launched with `--scene
 - **THEN** Diagnose runs against that saved Scene Asset
 
 ### Requirement: MCP is stdio
-The MCP adapter SHALL speak MCP JSON-RPC on stdin/stdout of that Editor Session. It SHALL NOT listen on a port.
+The `--mcp` adapter SHALL speak MCP JSON-RPC on stdin/stdout of that Headless Editor Session. It SHALL NOT listen on a TCP or HTTP port. A windowed Editor Session hosts MCP on a local named pipe (Windows) or Unix socket, not a port. Cursor attaches with `--mcp-attach` stdio; that attach process SHALL NOT use OAuth or a browser login.
 
 #### Scenario: No listen port
 - **WHEN** MCP is running
 - **THEN** the process does not bind a TCP or HTTP listen port for the adapter
+
+### Requirement: Windowed editor hosts MCP listen
+A windowed `engine_editor` launched by double-click, Project Manager, or `--project-root` without `--mcp` or a CLI verb SHALL start the local named-pipe / Unix-socket MCP server after the Editor Session initializes. Headless Editor, Player, Project Manager, and `--mcp` stdio sessions SHALL NOT start that listen server. `--mcp-attach` SHALL speak MCP JSON-RPC on stdio and forward tools to that listen server. `--mcp-attach` SHALL NOT require `--project-root` and SHALL NOT boot an Editor Session.
+
+#### Scenario: Windowed --project-root listens
+- **WHEN** `engine_editor` starts with `--project-root` and without `--mcp`, `--headless`, or a CLI verb
+- **THEN** a local named-pipe / Unix-socket MCP server starts
+- **AND** no TCP or HTTP listen port is bound
+
+#### Scenario: Headless does not listen
+- **WHEN** `engine_editor` starts with `--headless` and without `--mcp`
+- **THEN** the named-pipe / Unix-socket MCP server does not start
+
+#### Scenario: --mcp-attach needs no project root
+- **WHEN** `engine_editor` is launched with `--mcp-attach` and without `--project-root`
+- **THEN** the process speaks MCP on stdio
+- **AND** no Editor Session is opened
 
 ### Requirement: CLI is one verb then exit
 The CLI adapter SHALL accept exactly one verb per process, run it, print one JSON object to stdout, and exit. It SHALL NOT offer a long-lived CLI REPL. stderr SHALL carry Host logs, not the machine result.

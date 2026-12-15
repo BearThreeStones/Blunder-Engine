@@ -825,6 +825,10 @@ PlayIpcHostCommand parsePlayIpcHostCommandLine(const std::string& line) {
     out.command = PlayIpcCommand::Reload;
     return out;
   }
+  if (cmd == "raise") {
+    out.command = PlayIpcCommand::Raise;
+    return out;
+  }
   if (cmd.size() >= 6 && cmd.compare(0, 5, "step ") == 0) {
     char* end = nullptr;
     const unsigned long ticks = std::strtoul(cmd.c_str() + 5, &end, 10);
@@ -868,6 +872,8 @@ const char* playIpcCommandName(PlayIpcCommand command) {
       return "reload";
     case PlayIpcCommand::Patch:
       return "patch";
+    case PlayIpcCommand::Raise:
+      return "raise";
     case PlayIpcCommand::Unknown:
     default:
       return "unknown";

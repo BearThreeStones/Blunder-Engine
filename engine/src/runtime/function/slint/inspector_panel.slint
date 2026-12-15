@@ -774,14 +774,19 @@ export component InspectorPanel inherits Rectangle {
                             horizontal-stretch: 1;
                         }
                         TouchArea {
+                            width: 28px;
+                            height: 22px;
+                            horizontal-stretch: 0;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.scale-link-enabled = !root.scale-link-enabled;
                                 root.scale-link-toggled(root.scale-link-enabled);
                             }
                             Rectangle {
-                                width: 28px;
-                                height: 22px;
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
                                 background: root.scale-link-enabled ? EditorTheme.accent-soft : EditorTheme.button;
                                 border-radius: 3px;
                                 border-width: 1px;
@@ -849,9 +854,11 @@ export component InspectorPanel inherits Rectangle {
                             horizontal-stretch: 0;
 
                             TouchArea {
+                                x: 0px;
+                                y: 0px;
                                 mouse-cursor: pointer;
-                                width: 100%;
-                                height: 100%;
+                                width: parent.width;
+                                height: parent.height;
                                 clicked => { rotation-mode-popup.show(); }
 
                                 HorizontalLayout {
@@ -944,17 +951,24 @@ export component InspectorPanel inherits Rectangle {
                     border-width: 1px;
                     border-color: EditorTheme.hairline;
                     height: EditorTheme.line;
+                    horizontal-stretch: 1;
 
                     TouchArea {
+                        x: 0px;
+                        y: 0px;
                         mouse-cursor: root.add-menu-enabled ? pointer : default;
-                        width: 100%;
-                        height: 100%;
+                        width: parent.width;
+                        height: parent.height;
                         clicked => {
                             if root.add-menu-enabled {
                                 add-menu-popup.show();
                             }
                         }
                         Text {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
                             text: "Add…";
                             color: root.add-menu-enabled ? EditorTheme.accent-sel-text : EditorTheme.muted;
                             font-size: EditorTheme.font;

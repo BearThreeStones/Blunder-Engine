@@ -79,51 +79,58 @@ namespace {
 
 void decodeJob(void* job_data) {
   RequestRecord* record = static_cast<RequestRecord*>(job_data);
-  std::ifstream stream(record->absolute_path,
-                       std::ios::binary | std::ios::ate);
-  if (!stream.is_open()) {
-    record->cpu_state.store(k_cpu_failed, std::memory_order_release);
-    return;
-  }
-  const std::streamsize size = stream.tellg();
-  if (size <= 0) {
-    record->cpu_state.store(k_cpu_failed, std::memory_order_release);
-    return;
-  }
-  stream.seekg(0, std::ios::beg);
-  std::vector<uint8_t> file_bytes(static_cast<size_t>(size));
-  if (!stream.read(reinterpret_cast<char*>(file_bytes.data()), size)) {
-    record->cpu_state.store(k_cpu_failed, std::memory_order_release);
-    return;
-  }
-  if (file_bytes.size() >
-      static_cast<size_t>(std::numeric_limits<int>::max())) {
-    record->cpu_state.store(k_cpu_failed, std::memory_order_release);
-    return;
-  }
-
-  int width = 0;
-  int height = 0;
-  int channels = 0;
-  stbi_uc* decoded = stbi_load_from_memory(
-      file_bytes.data(), static_cast<int>(file_bytes.size()), &width, &height,
-      &channels, STBI_rgb_alpha);
-  if (decoded == nullptr || width <= 0 || height <= 0) {
-    if (decoded != nullptr) {
-      stbi_image_free(decoded);
+  try {
+    std::ifstream stream(record->absolute_path,
+                         std::ios::binary | std::ios::ate);
+    if (!stream.is_open()) {
+      record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+      return;
     }
-    record->cpu_state.store(k_cpu_failed, std::memory_order_release);
-    return;
-  }
+    const std::streamsize size = stream.tellg();
+    if (size <= 0) {
+      record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+      return;
+    }
+    stream.seekg(0, std::ios::beg);
+    std::vector<uint8_t> file_bytes(static_cast<size_t>(size));
+    if (!stream.read(reinterpret_cast<char*>(file_bytes.data()), size)) {
+      record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+      return;
+    }
+    if (file_bytes.size() >
+        static_cast<size_t>(std::numeric_limits<int>::max())) {
+      record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+      return;
+    }
 
-  const size_t pixel_bytes =
-      static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
-  record->pixels.resize(pixel_bytes);
-  std::memcpy(record->pixels.data(), decoded, pixel_bytes);
-  stbi_image_free(decoded);
-  record->width = static_cast<uint32_t>(width);
-  record->height = static_cast<uint32_t>(height);
-  record->cpu_state.store(k_cpu_done, std::memory_order_release);
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc* decoded = stbi_load_from_memory(
+        file_bytes.data(), static_cast<int>(file_bytes.size()), &width, &height,
+        &channels, STBI_rgb_alpha);
+    if (decoded == nullptr || width <= 0 || height <= 0) {
+      if (decoded != nullptr) {
+        stbi_image_free(decoded);
+      }
+      record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+      return;
+    }
+
+    const size_t pixel_bytes =
+        static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
+    record->pixels.resize(pixel_bytes);
+    std::memcpy(record->pixels.data(), decoded, pixel_bytes);
+    stbi_image_free(decoded);
+    record->width = static_cast<uint32_t>(width);
+    record->height = static_cast<uint32_t>(height);
+    record->cpu_state.store(k_cpu_done, std::memory_order_release);
+  } catch (...) {
+    record->pixels.clear();
+    record->width = 0;
+    record->height = 0;
+    record->cpu_state.store(k_cpu_failed, std::memory_order_release);
+  }
 }
 
 int32_t rentStaging(TextureLoaderImpl& impl, VkDeviceSize byte_size) {

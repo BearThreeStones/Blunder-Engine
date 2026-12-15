@@ -1,6 +1,7 @@
 #include "function/physics/physics_world.h"
 
 #include <cassert>
+#include <vector>
 
 namespace {
 
@@ -60,6 +61,40 @@ void dynamic_trimesh_attach_rejected() {
   world->destroy();
 }
 
+void capsule_rests_on_many_triangle_mesh() {
+  PhysicsWorld* world = PhysicsWorld::create();
+  std::vector<PhysicsTriangle> tris;
+  tris.push_back(unitFloor());
+  for (int i = 0; i < 128; ++i) {
+    const Fixed x = Fixed::from_int(60 + i);
+    PhysicsTriangle tri{};
+    tri.v0 = FixedVec3(x, Fixed::from_int(-2), Fixed::from_int(20));
+    tri.v1 = FixedVec3(x + Fixed::from_int(1), Fixed::from_int(-2), Fixed::from_int(20));
+    tri.v2 = FixedVec3(x, Fixed::from_int(2), Fixed::from_int(20));
+    tris.push_back(tri);
+  }
+  const RigidBodyHandle mesh_body =
+      world->createRigidBody(MotionType::Static, {}, Fixed::zero());
+  const ColliderHandle mesh = world->attachTriangleMeshCollider(
+      mesh_body, tris.data(), static_cast<uint32_t>(tris.size()));
+  assert(mesh.isValid());
+
+  Blunder::PhysicsTransform capsule_pose{};
+  capsule_pose.position.z = Fixed::from_int(4);
+  const RigidBodyHandle capsule =
+      world->createRigidBody(MotionType::Dynamic, capsule_pose, Fixed::from_int(1));
+  world->attachCapsuleCollider(capsule, Fixed::from_int(1), Fixed::from_int(1));
+
+  for (int i = 0; i < 180; ++i) {
+    world->step(testDt());
+  }
+
+  const Fixed z = world->getPose(capsule).position.z;
+  assert(z.raw() > Fixed::from_int(1).raw());
+  assert(z.raw() < Fixed::from_int(4).raw());
+  world->destroy();
+}
+
 void empty_triangle_list_skips() {
   PhysicsWorld* world = PhysicsWorld::create();
   const RigidBodyHandle body =
@@ -73,6 +108,7 @@ void empty_triangle_list_skips() {
 
 int main() {
   capsule_rests_on_static_trimesh();
+  capsule_rests_on_many_triangle_mesh();
   dynamic_trimesh_attach_rejected();
   empty_triangle_list_skips();
   return 0;

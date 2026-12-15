@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <glm/ext/vector_uint4.hpp>
@@ -51,7 +52,7 @@ class MeshShadowSystem final {
 
   void recordFill(VkCommandBuffer cmd, const ForwardFrameState& frame_state,
                   const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
-                  uint32_t frame_index);
+                  uint32_t frame_index, GpuDrivenRenderer* gpu_driven);
 
   void writeSamplingDescriptors(VkDevice device, VkDescriptorSet set,
                                 uint32_t first_binding) const;
@@ -123,7 +124,8 @@ class MeshShadowSystem final {
   void logVsmFrame();
   void recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb, VkExtent2D extent,
                         const ShadowMeshUniformCpu& ubo, uint32_t layer_override,
-                        bool layered_pipeline, uint32_t dispatch_mul);
+                        GpuDrivenRenderer* gpu_driven);
+  void writeCulledMeshSets(GpuDrivenRenderer* gpu_driven);
   void recordVsTarget(VkCommandBuffer cmd, VkFramebuffer fb, VkExtent2D extent,
                       const glm::mat4& view_proj,
                       const ForwardOpaqueDraw* opaque_draws,
@@ -190,6 +192,14 @@ class MeshShadowSystem final {
   eastl::vector<uint32_t> m_stamp_virt;
   eastl::vector<uint32_t> m_page_table_cpu;
   eastl::vector<uint32_t> m_physical_to_virtual;
+  eastl::vector<VsmCacheSlot> m_vsm_cache_slots;
+  eastl::vector<uint32_t> m_redraw_pages;
+  glm::vec2 m_vsm_snap_xy{0.0f};
+  glm::vec3 m_cached_light_dir{0.0f};
+  uint64_t m_shadow_content_hash{0};
+  bool m_shadow_content_valid{false};
+  bool m_vsm_drop_cache{false};
+  bool m_vsm_invalidate_content{false};
   uint32_t m_instance_count{0};
   uint32_t m_meshlet_count{0};
   uint32_t m_marked_count{0};

@@ -28,6 +28,13 @@ static_assert(sizeof(MeshVertex) == 64,
               "MeshVertex stride must match mesh shaders (64)");
 static_assert(offsetof(MeshVertex, color) == 48,
               "MeshVertex COLOR_0 packed at byte 48");
+static_assert(sizeof(SkinnedMeshVertex) == 96,
+              "SkinnedMeshVertex stride must match skinned shaders (96)");
+static_assert(offsetof(SkinnedMeshVertex, joint_indices) ==
+                  offsetof(SkinnedVertex, joint_indices),
+              "SkinnedMeshVertex/SkinnedVertex joint offset mismatch");
+static_assert(offsetof(SkinnedMeshVertex, weights) == offsetof(SkinnedVertex, weights),
+              "SkinnedMeshVertex/SkinnedVertex weight offset mismatch");
 static_assert(offsetof(SkinnedMeshVertex, color) == offsetof(SkinnedVertex, color),
               "SkinnedMeshVertex/SkinnedVertex color offset mismatch");
 

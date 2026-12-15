@@ -27,6 +27,7 @@ Tests that only pull ClassDB/Object (not SceneInstance/Vulkan) stay small and do
 ```powershell
 .\build\vs2026-debug\bin\Debug\engine_editor.exe --project-root "<project>" --scene "assets/Scenes/root.scene.asset" diagnose --subject live
 .\build\vs2026-debug\bin\Debug\engine_editor.exe --mcp --project-root "<project>" --scene "assets/Scenes/root.scene.asset"
+.\build\vs2026-debug\bin\Debug\engine_editor.exe --mcp-attach
 ```
 
 ## .NET scripting host
@@ -68,7 +69,7 @@ Prerequisite: **.NET 10 SDK + runtime** installed (set `DOTNET_ROOT` if CMake ca
 |--------|--------|
 | `play_pause_tick_gate_test` | Pause skips Behaviour Tick; Resume clears gate |
 | `play_ipc_test` | localhost TCP pause / resume / stop / reload / patch / issue / poses; one socket |
-| `play_session_controller_test` | Stopped / Starting / Playing / Paused; spawn lifecycle; `--headless` argv; wait-on-poll Play frame; Play Reload capture / no-spawn / Scripts-dirty-warn / no Console-clear; patch send; pose overlay ingest |
+| `play_session_controller_test` | Stopped / Starting / Playing / Paused; spawn lifecycle; `--headless` argv; windowed Play raises `engine_player`; wait-on-poll Play frame; Play Reload capture / no-spawn / Scripts-dirty-warn / no Console-clear; patch send; pose overlay ingest |
 | `play_preflight_test` | Dirty-scene decisions + Scripts dirty build gate; Play entry Live GUID vs other open scene |
 | `play_reload_scene_test` | Player Reload instantiate-then-swap; keep world on failure |
 | `play_authorship_patch_test` | v1 snapshot TRS; unknown address; Transform undo/redo observer; Spawn/delete not v1 |
@@ -111,7 +112,7 @@ Expect log: `[DotNetHost] ScriptHost running` (and game assembly load when `.blu
 
 Use a Project with `Scripts/` scaffold; leave `BLUNDER_DOTNET_SCRIPTS` **unset**. Build `engine_editor` + `engine_player`.
 
-1. **Play → Pause → Resume → Stop** — toolbar Play spawns Player; Pause enabled after IPC `ready`; Pause skips Tick (orbit/render ok); Resume clears; Stop ends session → Stopped.
+1. **Play → Pause → Resume → Stop** — toolbar Play spawns Player and raises that game view; editor fly camera stays; Pause enabled after IPC `ready`; Pause skips Tick (orbit/render ok); Resume clears; Stop ends session → Stopped.
 2. **Close Player window** — process exits; editor returns to Stopped (no hung Starting/Playing).
 3. **Dirty scene prompt** — dirty active scene → Play shows Save and Play / Play Last Saved / Cancel; Cancel stays Stopped; Save and Play / Last Saved proceeds to spawn.
 4. **Scripts dirty build** — touch a `.cs` under `Scripts/` → Play runs `dotnet build` into `.blunder/scripts_bin`; build fail → stay Stopped with error; success → spawn Player with updated DLL.
@@ -144,23 +145,23 @@ Kernel handoff: Object Behaviour lists and the .NET host MVP are covered by ADR 
 
 ## Merge CI
 
-Merge CI is the GitHub Actions gate at pull request and `main` push. It is not Completion evidence and not Failure promotion. The job is **`Merge CI / Linux`**.
+Merge CI is the GitHub Actions gate at pull request and `main` push. It is not Completion evidence and not Failure promotion. GitHub reports the job under the check name **`Linux`**. It runs on the self-hosted runner labeled `self-hosted`, `Windows`, and `X64`.
 
-It reuses the Linux configure + full tree build from [cursor-cloud.md](cursor-cloud.md), then these Test runs only (exact CTest names):
+It configures with the `vs2026-debug` preset from [build.md](build.md) (`-DBLUNDER_CL_MP_COUNT=1`), builds only the ClassDB allowlist targets, then these Test runs (exact CTest names):
 
 - `classdb_test`
 - `variant_test`
 - `object_db_test`
 - `ptrcall_lifecycle_test`
 
-```bash
-ctest --test-dir build --output-on-failure --no-tests=error \
+```powershell
+ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error `
   -R "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
 ```
 
 Do not use the long local `-R` list above in Merge CI. Do not add `dotnet_host`. Workflow: `.github/workflows/merge-ci.yml`. Expanding the allowlist means changing that regex and this section together.
 
-Mark **`Merge CI / Linux`** as a required status check on `main` in GitHub branch protection. The workflow cannot enable that by itself.
+Branch protection on `main` requires the status check **`Linux`**. The workflow cannot set that by itself.
 
 ## See also
 

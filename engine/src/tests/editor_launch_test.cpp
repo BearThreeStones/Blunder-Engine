@@ -174,6 +174,57 @@ int main() {
   }
 
   {
+    std::vector<std::string> args = {"engine_editor", "--mcp-attach"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), true,
+        fs::path("E:/Dev/Blunder-Engine"));
+    expect_true("mcp-attach no root ok", opts.ok);
+    expect_true("mcp-attach kind",
+                opts.adapter == MachineAdapterKind::mcp_attach);
+    expect_true("mcp-attach does not listen", !mcpShouldListenOnLaunch(opts));
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_editor", "--mcp-attach", "--mcp", "--project-root",
+        "C:/Games/Demo"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), false, fs::path{});
+    expect_true("mcp-attach plus mcp fails", !opts.ok);
+    expect_true("mcp-attach plus mcp code",
+                opts.failure_code == k_request_launch_adapter_conflict);
+  }
+
+  {
+    std::vector<std::string> args = {"engine_editor", "--project-root",
+                                     "C:/Games/Demo"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), false, fs::path{});
+    expect_true("windowed root listens", mcpShouldListenOnLaunch(opts));
+  }
+
+  {
+    std::vector<std::string> args = {"engine_editor", "--project-root",
+                                     "C:/Games/Demo", "--headless"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), false, fs::path{});
+    expect_true("headless does not listen", !mcpShouldListenOnLaunch(opts));
+  }
+
+  {
+    std::vector<std::string> args = {"engine_editor", "--mcp", "--project-root",
+                                     "C:/Games/Demo"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), false, fs::path{});
+    expect_true("stdio mcp does not listen", !mcpShouldListenOnLaunch(opts));
+  }
+
+  {
     const fs::path tmp =
         fs::temp_directory_path() / "blunder_editor_launch_spaced";
     fs::remove_all(tmp);

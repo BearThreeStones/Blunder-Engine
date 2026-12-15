@@ -1,6 +1,9 @@
 # Docs site — GitHub Pages (Jekyll, same-shape tree).
 # Not Merge CI. Spec: openspec/specs/docs-site (via change docs-github-pages).
 # ADR 0051.
+# Build and deploy run on CHINAMI-KJ1F27S (self-hosted, Windows, X64).
+# The site is assembled in PowerShell and built with Jekyll on that machine.
+# actions/jekyll-build-pages is a Linux container action and cannot run here.
 
 name: Docs site
 
@@ -30,36 +33,47 @@ concurrency:
 jobs:
   build:
     name: Build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Windows, X64]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Assemble publish tree
+        shell: powershell
         run: |
-          set -euo pipefail
-          mkdir -p publish
-          cp README.md AGENTS.md CONTEXT.md CONTENT_LAYOUT.md publish/
-          cp -a docs publish/docs
-          cp .github/pages/_config.yml publish/_config.yml
-          cp docs/index.md publish/index.md
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path publish\docs | Out-Null
+          Copy-Item -Path README.md, AGENTS.md, CONTEXT.md, CONTENT_LAYOUT.md -Destination publish
+          Copy-Item -Path docs\* -Destination publish\docs -Recurse
+          Copy-Item -Path .github\pages\_config.yml -Destination (Join-Path (Get-Location) "publish\_config.yml")
+          Copy-Item -Path docs\index.md -Destination (Join-Path (Get-Location) "publish\index.md")
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Build with Jekyll
-        uses: actions/jekyll-build-pages@v1
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
         with:
-          source: ./publish
-          destination: ./_site
+          ruby-version: "3.3"
+
+      - name: Build with Jekyll
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          gem install jekyll:3.10.0 jekyll-theme-primer jekyll-relative-links jekyll-optional-front-matter --no-document
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          jekyll build --source publish --destination _site
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
 
   deploy:
     name: Deploy
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Windows, X64]
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

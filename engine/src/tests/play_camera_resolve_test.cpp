@@ -138,6 +138,27 @@ int main() {
   }
 
   {
+    SceneInstance scene;
+    EntityId ids[5]{};
+    for (int i = 0; i < 5; ++i) {
+      char name[16];
+      std::snprintf(name, sizeof(name), "Cam%d", i);
+      ids[i] = scene.createEntity(name, {}, {}, {});
+    }
+    CameraComponent cam{};
+    scene.setCamera(ids[4], cam);
+    scene.setCamera(ids[1], cam);
+    scene.setCamera(ids[3], cam);
+    scene.setCamera(ids[0], cam);
+    scene.setCamera(ids[2], cam);
+    const ResolvedPlayCamera result =
+        resolvePlayCameraFromScene(scene, 16.0f / 9.0f);
+    expect_true("scrambled insert -> ok", result.ok);
+    expect_eq_entity("scrambled insert picks lowest entity index", result.entity_id,
+                     ids[0]);
+  }
+
+  {
     PlayCameraResolveInput input{};
     input.entity_id = 9;
     input.world = Mat4(1.0f);

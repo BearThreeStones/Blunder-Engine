@@ -7,19 +7,22 @@ description: |
   review", "claude challenge", "ask claude", "second opinion from claude", or
   "outside voice". (gstack)
 ---
-<!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
-<!-- Regenerate: bun run gen:skill-docs -->
+<!-- Generated from gstack claude/SKILL.md.tmpl. Blunder notes in this file override repo-mutation and auth-probe steps. Do not regenerate this file over those notes. -->
 
 ## Preamble (run first)
 
 ```bash
 _ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
 GSTACK_ROOT="$HOME/.cursor/skills/gstack"
-[ -n "$_ROOT" ] && [ -d "$_ROOT/.cursor/skills/gstack" ] && GSTACK_ROOT="$_ROOT/.cursor/skills/gstack"
+if [ -n "$_ROOT" ] && [ -d "$_ROOT/.cursor/vendor/gstack/bin" ]; then
+  GSTACK_ROOT="$_ROOT/.cursor/vendor/gstack"
+elif [ -n "$_ROOT" ] && [ -d "$_ROOT/.cursor/skills/gstack/bin" ]; then
+  GSTACK_ROOT="$_ROOT/.cursor/skills/gstack"
+fi
 GSTACK_BIN="$GSTACK_ROOT/bin"
 GSTACK_BROWSE="$GSTACK_ROOT/browse/dist"
 GSTACK_DESIGN="$GSTACK_ROOT/design/dist"
-_UPD=$($GSTACK_BIN/gstack-update-check 2>/dev/null || .cursor/skills/gstack/bin/gstack-update-check 2>/dev/null || true)
+_UPD=$($GSTACK_BIN/gstack-update-check 2>/dev/null || "$_ROOT/.cursor/vendor/gstack/bin/gstack-update-check" 2>/dev/null || true)
 [ -n "$_UPD" ] && echo "$_UPD" || true
 mkdir -p ~/.gstack/sessions
 touch ~/.gstack/sessions/"$PPID"
@@ -209,65 +212,12 @@ touch ~/.gstack/.proactive-prompted
 Skip if `PROACTIVE_PROMPTED` is `yes`.
 
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false` AND `PROACTIVE_PROMPTED` is `yes`:
-Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
+Do not create, edit, or commit `CLAUDE.md` from this skill. Blunder routing lives in `AGENTS.md` and `docs/agents/workflow.md`: Grill is `grill-with-docs`, and `/office-hours`, `/plan-ceo-review`, and `/autoplan` are not change-path phases. Continue.
 
-Use AskUserQuestion:
+If `VENDORED_GSTACK` is `yes`, unless `~/.gstack/.vendoring-warned-$SLUG` exists:
+Do not delete `.cursor/skills/gstack/`, do not gitignore it, and do not commit a team-mode migration. In this repo that directory is the discovery stub for `.cursor/vendor/gstack`. Continue.
 
-> gstack works best when your project's CLAUDE.md includes skill routing rules.
-
-Options:
-- A) Add routing rules to CLAUDE.md (recommended)
-- B) No thanks, I'll invoke skills manually
-
-If A: Append this section to the end of CLAUDE.md:
-
-```markdown
-
-## Skill routing
-
-When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
-
-Key routing rules:
-- Product ideas/brainstorming → invoke /office-hours
-- Strategy/scope → invoke /plan-ceo-review
-- Architecture → invoke /plan-eng-review
-- Design system/plan review → invoke /design-consultation or /plan-design-review
-- Full review pipeline → invoke /autoplan
-- Bugs/errors → invoke /investigate
-- QA/testing site behavior → invoke /qa or /qa-only
-- Code review/diff check → invoke /review
-- Visual polish → invoke /design-review
-- Ship/deploy/PR → invoke /ship or /land-and-deploy
-- Save progress → invoke /context-save
-- Resume context → invoke /context-restore
-- Author a backlog-ready spec/issue → invoke /spec
-```
-
-Then commit the change: `git add CLAUDE.md && git commit -m "chore: add gstack skill routing rules to CLAUDE.md"`
-
-If B: run `$GSTACK_BIN/gstack-config set routing_declined true` and say they can re-enable with `gstack-config set routing_declined false`.
-
-This only happens once per project. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
-
-If `VENDORED_GSTACK` is `yes`, warn once via AskUserQuestion unless `~/.gstack/.vendoring-warned-$SLUG` exists:
-
-> This project has gstack vendored in `.cursor/skills/gstack/`. Vendoring is deprecated.
-> Migrate to team mode?
-
-Options:
-- A) Yes, migrate to team mode now
-- B) No, I'll handle it myself
-
-If A:
-1. Run `git rm -r .cursor/skills/gstack/`
-2. Run `echo '.cursor/skills/gstack/' >> .gitignore`
-3. Run `$GSTACK_BIN/gstack-team-init required` (or `optional`)
-4. Run `git add .claude/ .gitignore CLAUDE.md && git commit -m "chore: migrate gstack from vendored to team mode"`
-5. Tell the user: "Done. Each developer now runs: `cd ~/.cursor/skills/gstack && ./setup --team`"
-
-If B: say "OK, you're on your own to keep the vendored copy up to date."
-
-Always run (regardless of choice):
+Then run:
 ```bash
 eval "$($GSTACK_BIN/gstack-slug 2>/dev/null)" 2>/dev/null || true
 touch ~/.gstack/.vendoring-warned-${SLUG:-unknown}
@@ -796,18 +746,13 @@ CLAUDE_BIN=$(command -v claude 2>/dev/null || echo "")
 If `NOT_FOUND`, stop and tell the user:
 "Claude CLI not found. Install Claude Code, then re-run this skill."
 
-Check auth:
-
-```bash
-if [ -f "$HOME/.claude/.credentials.json" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; then
-  echo "AUTH_FOUND"
-else
-  echo "AUTH_MISSING"
-fi
-```
-
-If `AUTH_MISSING`, stop and tell the user:
-"No Claude authentication found. Run `claude` interactively to log in, or export `ANTHROPIC_API_KEY`, then re-run this skill."
+Do not infer authentication state from credential files or environment variables.
+Do not read or print `$HOME/.claude/.credentials.json` or `ANTHROPIC_API_KEY`.
+Claude Code may use an OS keychain that is unavailable inside the host agent's
+sandbox. On hosts that sandbox shell execution, run the actual `claude -p`
+invocation outside that sandbox using the host's normal approval mechanism. Only
+report an authentication blocker when that actual invocation returns an auth,
+login, or unauthorized error.
 
 ---
 

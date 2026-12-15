@@ -61,6 +61,7 @@ class FakeEntityStore final : public Blunder::IEntityStore {
     entry.position = position;
     entry.rotation = rotation;
     entry.scale = scale;
+    ++dirty_count;
     return true;
   }
 

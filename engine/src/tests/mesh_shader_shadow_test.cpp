@@ -12,9 +12,12 @@
 #include "runtime/resource/asset/meshlet.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+
+#include <glm/gtc/matrix_inverse.hpp>
 
 #include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
@@ -185,6 +188,77 @@ int main() {
                 table[first] == k_vsm_unmarked_page);
     expect_true("kept virt stays assigned",
                 table[second] != k_vsm_unmarked_page && reverse[0] == second);
+  }
+
+  {
+    const glm::vec3 dir = glm::normalize(glm::vec3(0.2f, 0.9f, 0.3f));
+    const glm::vec3 cam(10.0f, 2.0f, 4.0f);
+    glm::vec2 snap_a(0.0f);
+    glm::vec2 snap_b(0.0f);
+    const glm::mat4 abs_view = makeVsmLightView(dir, glm::vec3(0.0f));
+    const glm::vec3 cam_light = vsmWorldToLight(abs_view, cam);
+    makeVsmLightViewSnapped(dir, cam, &snap_a);
+    const glm::vec3 snapped = glm::vec3(
+        glm::inverse(abs_view) * glm::vec4(snap_a, cam_light.z, 1.0f));
+    const glm::vec3 axis_x(abs_view[0][0], abs_view[1][0], abs_view[2][0]);
+    const float page = vsmFinestPageSize();
+    const glm::mat4 near_view =
+        makeVsmLightViewSnapped(dir, snapped + axis_x * (page * 0.2f), &snap_b);
+    const glm::mat4 snapped_view = makeVsmLightViewSnapped(dir, snapped, &snap_a);
+    expect_true("sub-page move keeps snap",
+                std::abs(snap_a.x - snap_b.x) < 1.0e-3f &&
+                    std::abs(snap_a.y - snap_b.y) < 1.0e-3f);
+    const glm::vec3 view_a(snapped_view[3]);
+    const glm::vec3 view_b(near_view[3]);
+    expect_true("sub-page move keeps light view",
+                glm::length(view_a - view_b) < 1.0e-3f);
+    glm::vec2 snap_far(0.0f);
+    makeVsmLightViewSnapped(dir, snapped + axis_x * (page * 1.5f), &snap_far);
+    expect_true("page jump moves snap",
+                std::abs(snap_a.x - snap_far.x) > page * 0.5f ||
+                    std::abs(snap_a.y - snap_far.y) > page * 0.5f);
+    const VsmPageKey before =
+        vsmAbsolutePageKey(snap_a, k_vsm_first_level, 64u, 64u);
+    const VsmPageKey after = vsmAbsolutePageKey(
+        glm::vec2(snap_a.x + page, snap_a.y), k_vsm_first_level, 63u, 64u);
+    expect_true("overlapping page keeps its absolute key",
+                before.abs_x == after.abs_x && before.abs_y == after.abs_y &&
+                    before.level == after.level);
+  }
+
+  {
+    const uint32_t first = vsmVirtualPageIndex(k_vsm_first_level, 64, 64);
+    const uint32_t second = vsmVirtualPageIndex(k_vsm_first_level, 65, 64);
+    VsmMarkedPageKey keys[2]{};
+    keys[0].virt = first;
+    keys[0].abs_x = 10;
+    keys[0].abs_y = 20;
+    keys[0].level = k_vsm_first_level;
+    keys[1].virt = second;
+    keys[1].abs_x = 11;
+    keys[1].abs_y = 20;
+    keys[1].level = k_vsm_first_level;
+    std::vector<uint32_t> table(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    VsmCacheSlot slots[4]{};
+    uint32_t reverse[4];
+    std::fill(reverse, reverse + 4, k_vsm_unmarked_page);
+    uint32_t redraw[4]{};
+    VsmCacheResult cache = vsmRetainCachedPages(
+        keys, 2, table.data(), slots, 4, reverse, redraw, 4, true, false);
+    expect_true("cache assigns both pages", cache.assigned == 2u);
+    expect_true("first fill redraws both", cache.redraw_count == 2u);
+    const uint32_t phys_second = table[second];
+    cache = vsmRetainCachedPages(keys + 1, 1, table.data(), slots, 4, reverse,
+                                 redraw, 4, false, false);
+    expect_true("cached page is not redrawn", cache.redraw_count == 0u);
+    expect_true("kept page stays on its physical slot",
+                table[second] == phys_second && reverse[phys_second] == second);
+    expect_true("dropped page is unmarked", table[first] == k_vsm_unmarked_page);
+    cache = vsmRetainCachedPages(keys + 1, 1, table.data(), slots, 4, reverse,
+                                 redraw, 4, false, true);
+    expect_true("content change redraws the kept page",
+                cache.redraw_count == 1u && redraw[0] == phys_second &&
+                    table[second] == phys_second);
   }
 
   expect_true("meshlet max verts 64", k_meshlet_max_vertices == 64u);

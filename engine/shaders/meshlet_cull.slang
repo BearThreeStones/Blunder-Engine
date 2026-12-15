@@ -75,6 +75,29 @@ bool coneCulled(float3 worldCenter, float3 worldAxis, float cutoff, float radius
     return dot(fromCamera, axis) >= cutoff * dist + radius;
 }
 
+bool instanceLinked(uint entityId)
+{
+    if (ubo.linkCount == 0u)
+    {
+        return true;
+    }
+    [unroll]
+    for (uint i = 0; i < 16u; ++i)
+    {
+        if (i >= ubo.linkCount)
+        {
+            break;
+        }
+        uint4 word = ubo.linkIds[i >> 2];
+        uint id = word[i & 3u];
+        if (id == entityId)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool hizOccluded(float4 clip, float radiusWorld, float3 worldCenter)
 {
     if (ubo.hizEnabled == 0u || clip.w <= 1e-6)
@@ -87,14 +110,8 @@ bool hizOccluded(float4 clip, float radiusWorld, float3 worldCenter)
     {
         return false;
     }
-    // Zoomed-out centimetre Sponza: previous-frame courtyard Hi-Z is many
-    // radii in front of far meshlets and false-occludes the building. Overlay
-    // gizmos skip Hi-Z, so Unique icons stay on the courtyard while one wing
-    // survives in a corner. Close meshlets still use the pyramid.
-    if (dist > 8.0 * max(radiusWorld, 1e-4))
-    {
-        return false;
-    }
+    // Far meshlets stay in the test. An 8× radius skip drew the whole frustum.
+    // Rejects land in the late list and are retested against early depth.
     float3 ndc = clip.xyz / clip.w;
     float ndcRadius = (2.0 * radiusWorld) / clip.w;
     float2 aabbMin = ndc.xy - ndcRadius;
@@ -150,6 +167,15 @@ void main(uint3 id : SV_DispatchThreadID)
 
     GpuDrivenMeshletGpu meshlet = meshlets[index];
     GpuDrivenInstanceGpu inst = instances[meshlet.instanceIndex];
+    if (ubo.castersOnly != 0u &&
+        (meshlet.flags & kGpuDrivenFlagNotShadowCaster) != 0u)
+    {
+        return;
+    }
+    if (!instanceLinked(inst.pad0))
+    {
+        return;
+    }
     float3 localCenter = meshlet.sphere.xyz;
     float3 scaleX = mul((float3x3)inst.world, float3(1.0, 0.0, 0.0));
     float3 scaleY = mul((float3x3)inst.world, float3(0.0, 1.0, 0.0));

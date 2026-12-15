@@ -48,7 +48,7 @@ Implement tasks from an OpenSpec change.
    - Dynamic instruction based on current state
 
    **Handle states:**
-   - If `state: "blocked"` (missing artifacts): show message, suggest using openspec-continue-change
+   - If `state: "blocked"` (missing artifacts): show message, suggest finishing the missing artifacts with openspec-propose
    - If `state: "all_done"`: remind Human acceptance, then gstack `/review`, then archive. Do not declare Human acceptance.
    - Otherwise: proceed to implementation
 

@@ -37,6 +37,8 @@ DockEdge defaultAutoHideEdgeForPanel(DockPanelKind panel_kind) {
     case DockPanelKind::console:
     case DockPanelKind::profiler:
       return DockEdge::bottom;
+    case DockPanelKind::slint_preview:
+      return DockEdge::right;
     default:
       return DockEdge::right;
   }

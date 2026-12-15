@@ -1,4 +1,5 @@
 #include "runtime/function/slint/slint_system.h"
+#include "runtime/function/slint/slint_readonly_preview.h"
 
 #include <slint.h>
 
@@ -748,6 +749,9 @@ SlintSystem::SlintPlatform::SlintPlatform(
 
 std::unique_ptr<slint::platform::WindowAdapter>
 SlintSystem::SlintPlatform::create_window_adapter() {
+  if (auto preview = acquireSlintPreviewWindowAdapter()) {
+    return preview;
+  }
   if (m_pending_child_window != nullptr) {
     SDL_Window* child = m_pending_child_window;
     m_pending_child_window = nullptr;
@@ -1723,6 +1727,17 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
           host.enqueue(UiEvent::simple(UiEventKind::alignCameraToView));
         }));
     component->on_profiler_dock_toggled([this]() { toggleProfilerDock(); });
+    component->on_slint_preview_dock_toggled([this]() { toggleSlintPreviewDock(); });
+    component->on_slint_preview_prev([this]() {
+      if (m_slint_preview) {
+        m_slint_preview->selectRelative(-1);
+      }
+    });
+    component->on_slint_preview_next([this]() {
+      if (m_slint_preview) {
+        m_slint_preview->selectRelative(1);
+      }
+    });
     component->on_profiler_frame_clicked([this](int index) {
       m_profiler_selected_index = index;
       syncFrameTimingUi();
@@ -2087,6 +2102,8 @@ void SlintSystem::shutdown() {
     }
   }
 
+  delete m_slint_preview;
+  m_slint_preview = nullptr;
   m_floating_host.shutdown();
 
   if (m_project_manager_component) {
@@ -2843,6 +2860,76 @@ void SlintSystem::toggleProfilerDock() {
     LOG_INFO("[FrameTiming] profiler dock {}", dock_open ? "on" : "off");
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::toggleProfilerDock] {}", e.what());
+  }
+}
+
+void SlintSystem::toggleSlintPreviewDock() {
+  if (m_player_hud_mode || m_project_manager_mode) {
+    return;
+  }
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    if (const auto existing =
+            m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+      m_dock_manager.closeWidget(existing->id());
+    } else {
+      auto widget = m_dock_manager.createWidget(
+          defaultDockPanelTitle(DockPanelKind::slint_preview),
+          DockPanelKind::slint_preview);
+      m_dock_manager.dockToRoot(widget, DockSlot::right);
+    }
+    m_docking_model_dirty = true;
+    const bool dock_open =
+        m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview) != nullptr;
+    if (m_window_component) {
+      m_window_component->operator->()->set_slint_preview_dock_open(dock_open);
+    }
+    markFullSkiaRefresh();
+    if (m_window_adapter) {
+      m_window_adapter->request_redraw();
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::toggleSlintPreviewDock] {}", e.what());
+  }
+}
+
+void SlintSystem::syncSlintReadonlyPreview() {
+  if (!m_window_component || m_project_manager_mode || m_player_hud_mode) {
+    return;
+  }
+  const bool open =
+      m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview) != nullptr;
+  auto& ui = *m_window_component->operator->();
+  if (ui.get_slint_preview_dock_open() != open) {
+    ui.set_slint_preview_dock_open(open);
+  }
+  if (!open) {
+    return;
+  }
+  if (m_slint_preview == nullptr) {
+#ifdef BLUNDER_SLINT_UI_DIR
+    m_slint_preview = new SlintReadonlyPreview(BLUNDER_SLINT_UI_DIR);
+#else
+    m_slint_preview = new SlintReadonlyPreview({});
+#endif
+  }
+  constexpr float k_toolbar_h = 28.0f;
+  constexpr float k_error_h = 72.0f;
+  const float error_h = m_slint_preview->errorText().empty() ? 0.0f : k_error_h;
+  const int width = static_cast<int>(std::lround(m_slint_preview_content_w));
+  const int height = static_cast<int>(
+      std::lround(m_slint_preview_content_h - k_toolbar_h - error_h));
+  m_slint_preview->setViewport(width, height);
+  if (!m_slint_preview->tick()) {
+    return;
+  }
+  ui.set_slint_preview_file_name(slint::SharedString(m_slint_preview->fileName().c_str()));
+  ui.set_slint_preview_can_prev(m_slint_preview->canSelectRelative(-1));
+  ui.set_slint_preview_can_next(m_slint_preview->canSelectRelative(1));
+  ui.set_slint_preview_error(slint::SharedString(m_slint_preview->errorText().c_str()));
+  ui.set_slint_preview_has_image(m_slint_preview->hasImage());
+  if (m_slint_preview->hasImage()) {
+    ui.set_slint_preview_image(m_slint_preview->image());
   }
 }
 
@@ -9378,6 +9465,8 @@ void SlintSystem::syncDockingWorkspace() {
   const DockLayoutModel model = m_dock_manager.buildLayoutModel();
 
   m_docking_has_viewport = false;
+  m_slint_preview_content_w = 0.0f;
+  m_slint_preview_content_h = 0.0f;
   bool has_hierarchy = false;
   bool has_browser = false;
   DockRect hierarchy_rect{};
@@ -9393,6 +9482,9 @@ void SlintSystem::syncDockingWorkspace() {
     } else if (scan.active_panel_kind == DockPanelKind::content_browser) {
       has_browser = true;
       browser_rect = scan.content_rect;
+    } else if (scan.active_panel_kind == DockPanelKind::slint_preview) {
+      m_slint_preview_content_w = scan.content_rect.width;
+      m_slint_preview_content_h = scan.content_rect.height;
     }
   }
   for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
@@ -9405,6 +9497,9 @@ void SlintSystem::syncDockingWorkspace() {
     } else if (overlay.panel_kind == DockPanelKind::content_browser) {
       has_browser = true;
       browser_rect = overlay.content_rect;
+    } else if (overlay.panel_kind == DockPanelKind::slint_preview) {
+      m_slint_preview_content_w = overlay.content_rect.width;
+      m_slint_preview_content_h = overlay.content_rect.height;
     }
   }
 
@@ -11100,6 +11195,7 @@ void SlintSystem::beginFrame() {
     }
     phases.mark("layoutMs");
     syncDockingWorkspace();
+    syncSlintReadonlyPreview();
     tickProjectionTogglePointerPoll();
     phases.mark("dockMs");
     if (!defer_heavy) {

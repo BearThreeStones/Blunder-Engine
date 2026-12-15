@@ -654,9 +654,13 @@ eastl::shared_ptr<MeshAsset> AssetManager::loadMeshPrimitive(
   meta.source_timestamp = querySourceTimestamp(absolute);
   MeshSkinData skin_data =
       buildMeshSkinData(primitive, skin, vertices.size());
+  // MeshLoader publishCpuMesh stamps from_cooked_final when skin is valid so
+  // shouldUseGpuSkinning can stay hasCookedFinalSkin(). Unskinned Intermediate
+  // Fast Path still constructs with the default false.
+  const bool from_cooked_final = skin_data.isValid();
   auto asset = eastl::make_shared<MeshAsset>(
       eastl::move(meta), eastl::move(vertices), eastl::move(indices), material_handle,
-      material_asset, eastl::move(skin_data));
+      material_asset, eastl::move(skin_data), from_cooked_final);
   m_mesh_cache[cache_key] = asset;
   return asset;
 }

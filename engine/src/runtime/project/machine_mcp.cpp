@@ -1,11 +1,16 @@
 #include "runtime/project/machine_mcp.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <sstream>
+#include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -15,7 +20,10 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <errno.h>
 #include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 
@@ -552,6 +560,91 @@ bool mcpReadExact(HANDLE handle, void* buf, DWORD n) {
   return true;
 }
 
+bool lineStartsWith(const std::string& line, const char* prefix);
+
+bool mcpReadExactOverlapped(HANDLE handle, void* buf, DWORD n) {
+  auto* bytes = static_cast<char*>(buf);
+  DWORD got_total = 0;
+  while (got_total < n) {
+    DWORD got = 0;
+    OVERLAPPED ov{};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (ov.hEvent == nullptr) {
+      return false;
+    }
+    const BOOL ok =
+        ReadFile(handle, bytes + got_total, n - got_total, &got, &ov);
+    if (!ok) {
+      const DWORD err = GetLastError();
+      if (err != ERROR_IO_PENDING) {
+        (void)CloseHandle(ov.hEvent);
+        return false;
+      }
+      if (!GetOverlappedResult(handle, &ov, &got, TRUE) || got == 0) {
+        (void)CloseHandle(ov.hEvent);
+        return false;
+      }
+    }
+    (void)CloseHandle(ov.hEvent);
+    if (got == 0) {
+      return false;
+    }
+    got_total += got;
+  }
+  return true;
+}
+
+bool mcpReadLineOverlapped(HANDLE handle, std::string& line) {
+  line.clear();
+  char c = 0;
+  while (mcpReadExactOverlapped(handle, &c, 1)) {
+    if (c == '\n') {
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      return true;
+    }
+    line.push_back(c);
+  }
+  return !line.empty();
+}
+
+bool mcpReadMessageFromHandleOverlapped(HANDLE hin, std::string& json) {
+  json.clear();
+  if (hin == nullptr || hin == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  std::string line;
+  if (!mcpReadLineOverlapped(hin, line)) {
+    return false;
+  }
+  const char* k_content_length = "Content-Length:";
+  if (!lineStartsWith(line, k_content_length)) {
+    json = std::move(line);
+    return !json.empty();
+  }
+  int content_length = std::atoi(line.c_str() + std::strlen(k_content_length));
+  while (true) {
+    std::string header;
+    if (!mcpReadLineOverlapped(hin, header)) {
+      return false;
+    }
+    if (header.empty()) {
+      break;
+    }
+    if (lineStartsWith(header, k_content_length)) {
+      content_length =
+          std::atoi(header.c_str() + std::strlen(k_content_length));
+    }
+  }
+  if (content_length < 0) {
+    return false;
+  }
+  json.resize(static_cast<size_t>(content_length));
+  return mcpReadExactOverlapped(hin, json.data(),
+                                static_cast<DWORD>(content_length));
+}
+
 bool mcpReadLine(HANDLE handle, std::string& line) {
   line.clear();
   char c = 0;
@@ -582,18 +675,57 @@ bool mcpWriteAll(HANDLE handle, const char* data, size_t n) {
   return true;
 }
 
+bool mcpWriteAllOverlapped(HANDLE handle, const char* data, size_t n) {
+  size_t off = 0;
+  while (off < n) {
+    DWORD written = 0;
+    OVERLAPPED ov{};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (ov.hEvent == nullptr) {
+      return false;
+    }
+    const DWORD chunk = static_cast<DWORD>(n - off);
+    const BOOL ok = WriteFile(handle, data + off, chunk, &written, &ov);
+    if (!ok) {
+      const DWORD err = GetLastError();
+      if (err != ERROR_IO_PENDING) {
+        (void)CloseHandle(ov.hEvent);
+        return false;
+      }
+      if (!GetOverlappedResult(handle, &ov, &written, TRUE) || written == 0) {
+        (void)CloseHandle(ov.hEvent);
+        return false;
+      }
+    }
+    (void)CloseHandle(ov.hEvent);
+    if (written == 0) {
+      return false;
+    }
+    off += written;
+  }
+  return true;
+}
+
+void mcpWriteMessageToHandleOverlapped(HANDLE hout, const std::string& json) {
+  if (hout == nullptr || hout == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  char header[64];
+  const int header_n = std::snprintf(
+      header, sizeof(header), "Content-Length: %zu\r\n\r\n", json.size());
+  if (header_n > 0) {
+    (void)mcpWriteAllOverlapped(hout, header, static_cast<size_t>(header_n));
+  }
+  (void)mcpWriteAllOverlapped(hout, json.data(), json.size());
+}
+
 bool lineStartsWith(const std::string& line, const char* prefix) {
   const size_t n = std::strlen(prefix);
   return line.size() >= n && std::strncmp(line.c_str(), prefix, n) == 0;
 }
-#endif
 
-}  // namespace
-
-bool mcpReadMessage(std::string& json) {
+bool mcpReadMessageFromHandle(HANDLE hin, std::string& json) {
   json.clear();
-#ifdef _WIN32
-  HANDLE hin = mcpStdinHandle();
   if (hin == nullptr || hin == INVALID_HANDLE_VALUE) {
     return false;
   }
@@ -625,6 +757,121 @@ bool mcpReadMessage(std::string& json) {
   }
   json.resize(static_cast<size_t>(content_length));
   return mcpReadExact(hin, json.data(), static_cast<DWORD>(content_length));
+}
+
+void mcpWriteMessageToHandle(HANDLE hout, const std::string& json) {
+  if (hout == nullptr || hout == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  char header[64];
+  const int header_n = std::snprintf(
+      header, sizeof(header), "Content-Length: %zu\r\n\r\n", json.size());
+  if (header_n > 0) {
+    (void)mcpWriteAll(hout, header, static_cast<size_t>(header_n));
+  }
+  (void)mcpWriteAll(hout, json.data(), json.size());
+  (void)FlushFileBuffers(hout);
+}
+#endif
+
+#ifndef _WIN32
+bool mcpReadExactFd(int fd, void* buf, size_t n) {
+  auto* bytes = static_cast<char*>(buf);
+  size_t got_total = 0;
+  while (got_total < n) {
+    const ssize_t got = ::read(fd, bytes + got_total, n - got_total);
+    if (got <= 0) {
+      return false;
+    }
+    got_total += static_cast<size_t>(got);
+  }
+  return true;
+}
+
+bool mcpReadLineFd(int fd, std::string& line) {
+  line.clear();
+  char c = 0;
+  while (mcpReadExactFd(fd, &c, 1)) {
+    if (c == '\n') {
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      return true;
+    }
+    line.push_back(c);
+  }
+  return !line.empty();
+}
+
+bool mcpWriteAllFd(int fd, const char* data, size_t n) {
+  size_t off = 0;
+  while (off < n) {
+    const ssize_t written = ::write(fd, data + off, n - off);
+    if (written <= 0) {
+      return false;
+    }
+    off += static_cast<size_t>(written);
+  }
+  return true;
+}
+
+bool mcpReadMessageFromFd(int fd, std::string& json) {
+  json.clear();
+  if (fd < 0) {
+    return false;
+  }
+  std::string line;
+  if (!mcpReadLineFd(fd, line)) {
+    return false;
+  }
+  const char* k_content_length = "Content-Length:";
+  const size_t key_n = std::strlen(k_content_length);
+  if (line.size() < key_n ||
+      std::strncmp(line.c_str(), k_content_length, key_n) != 0) {
+    json = std::move(line);
+    return !json.empty();
+  }
+  int content_length = std::atoi(line.c_str() + key_n);
+  while (true) {
+    std::string header;
+    if (!mcpReadLineFd(fd, header)) {
+      return false;
+    }
+    if (header.empty()) {
+      break;
+    }
+    if (header.size() >= key_n &&
+        std::strncmp(header.c_str(), k_content_length, key_n) == 0) {
+      content_length = std::atoi(header.c_str() + key_n);
+    }
+  }
+  if (content_length < 0) {
+    return false;
+  }
+  json.resize(static_cast<size_t>(content_length));
+  return mcpReadExactFd(fd, json.data(), json.size());
+}
+
+void mcpWriteMessageToFd(int fd, const std::string& json) {
+  if (fd < 0) {
+    return;
+  }
+  char header[64];
+  const int header_n = std::snprintf(
+      header, sizeof(header), "Content-Length: %zu\r\n\r\n", json.size());
+  if (header_n > 0) {
+    (void)mcpWriteAllFd(fd, header, static_cast<size_t>(header_n));
+  }
+  (void)mcpWriteAllFd(fd, json.data(), json.size());
+}
+#endif
+
+}  // namespace
+
+bool mcpReadMessage(std::string& json) {
+  json.clear();
+#ifdef _WIN32
+  return mcpReadMessageFromHandle(mcpStdinHandle(), json);
 #else
   std::string header;
   char line[1024];
@@ -653,18 +900,7 @@ bool mcpReadMessage(std::string& json) {
 
 void mcpWriteMessage(const std::string& json) {
 #ifdef _WIN32
-  HANDLE hout = mcpStdoutHandle();
-  if (hout == nullptr || hout == INVALID_HANDLE_VALUE) {
-    return;
-  }
-  char header[64];
-  const int header_n = std::snprintf(
-      header, sizeof(header), "Content-Length: %zu\r\n\r\n", json.size());
-  if (header_n > 0) {
-    (void)mcpWriteAll(hout, header, static_cast<size_t>(header_n));
-  }
-  (void)mcpWriteAll(hout, json.data(), json.size());
-  (void)FlushFileBuffers(hout);
+  mcpWriteMessageToHandle(mcpStdoutHandle(), json);
 #else
   std::cout << "Content-Length: " << json.size() << "\r\n\r\n" << json
             << std::flush;
@@ -687,7 +923,7 @@ std::string mcpHandleMessage(const std::string& request,
         "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},"
         "\"serverInfo\":{\"name\":\"blunder-editor\",\"version\":\"0.1\"},"
         "\"instructions\":\"CLI/MCP adapt Authorship, Host observation, and "
-        "Play Session on this Headless Editor Session.\"}");
+        "Play Session on this Editor Session.\"}");
   }
   if (method == "notifications/initialized" || method == "initialized") {
     return {};
@@ -744,5 +980,401 @@ std::string mcpHandleMessage(const std::string& request,
   }
   return jsonRpcError(id, -32601, "Method not found");
 }
+
+namespace {
+
+std::mutex g_listen_inbox_mutex;
+std::vector<std::string> g_listen_inbox;
+std::mutex g_listen_io_mutex;
+std::atomic<bool> g_listen_running{false};
+std::atomic<bool> g_listen_client{false};
+std::thread g_listen_thread;
+std::string g_listen_name;
+#ifdef _WIN32
+HANDLE g_listen_pipe = INVALID_HANDLE_VALUE;
+#else
+int g_listen_fd = -1;
+int g_listen_client_fd = -1;
+#endif
+
+bool mcpMessageIsLocalHandshake(const std::string& request) {
+  std::string method;
+  if (!jsonExtractString(request, "method", method)) {
+    return false;
+  }
+  return method == "initialize" || method == "initialized" ||
+         method == "notifications/initialized" || method == "tools/list" ||
+         method == "ping";
+}
+
+#ifdef _WIN32
+HANDLE mcpConnectPipe(const char* name, DWORD timeout_ms) {
+  const DWORD start = GetTickCount();
+  while (true) {
+    HANDLE handle = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                OPEN_EXISTING, 0, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) {
+      DWORD mode = PIPE_READMODE_BYTE;
+      (void)SetNamedPipeHandleState(handle, &mode, nullptr, nullptr);
+      return handle;
+    }
+    const DWORD elapsed = GetTickCount() - start;
+    if (timeout_ms == 0 || elapsed >= timeout_ms) {
+      return INVALID_HANDLE_VALUE;
+    }
+    if (GetLastError() == ERROR_PIPE_BUSY) {
+      (void)WaitNamedPipeA(name, 50);
+    } else {
+      Sleep(50);
+    }
+  }
+}
+
+void mcpListenWorker() {
+  HANDLE pipe = INVALID_HANDLE_VALUE;
+  {
+    std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+    pipe = g_listen_pipe;
+  }
+  HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (event == nullptr) {
+    g_listen_running.store(false);
+    return;
+  }
+  while (g_listen_running.load()) {
+    OVERLAPPED ov{};
+    ov.hEvent = event;
+    (void)ResetEvent(event);
+    BOOL connected = ConnectNamedPipe(pipe, &ov);
+    DWORD err = connected ? ERROR_SUCCESS : GetLastError();
+    if (err == ERROR_IO_PENDING) {
+      while (g_listen_running.load()) {
+        const DWORD wait = WaitForSingleObject(event, 50);
+        if (wait == WAIT_OBJECT_0) {
+          DWORD transferred = 0;
+          connected = GetOverlappedResult(pipe, &ov, &transferred, FALSE)
+                          ? TRUE
+                          : FALSE;
+          err = connected ? ERROR_SUCCESS : GetLastError();
+          break;
+        }
+      }
+      if (!g_listen_running.load()) {
+        (void)CancelIoEx(pipe, &ov);
+        break;
+      }
+    }
+    if (!g_listen_running.load()) {
+      break;
+    }
+    if (!connected && err != ERROR_PIPE_CONNECTED) {
+      continue;
+    }
+    g_listen_client.store(true);
+    while (g_listen_running.load()) {
+      DWORD avail = 0;
+      if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) {
+        break;
+      }
+      if (avail == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        continue;
+      }
+      std::string json;
+      if (!mcpReadMessageFromHandleOverlapped(pipe, json)) {
+        break;
+      }
+      std::lock_guard<std::mutex> lock(g_listen_inbox_mutex);
+      g_listen_inbox.push_back(std::move(json));
+    }
+    g_listen_client.store(false);
+    (void)DisconnectNamedPipe(pipe);
+  }
+  (void)CloseHandle(event);
+}
+#else
+int mcpConnectUnix(const char* name, int timeout_ms) {
+  const auto start = std::chrono::steady_clock::now();
+  while (true) {
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) {
+      return -1;
+    }
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::strncpy(addr.sun_path, name, sizeof(addr.sun_path) - 1);
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+      return fd;
+    }
+    (void)::close(fd);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+    if (timeout_ms == 0 || elapsed >= timeout_ms) {
+      return -1;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+}
+
+void mcpListenWorker() {
+  int listen_fd = -1;
+  {
+    std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+    listen_fd = g_listen_fd;
+  }
+  while (g_listen_running.load()) {
+    const int client = ::accept(listen_fd, nullptr, nullptr);
+    if (!g_listen_running.load()) {
+      if (client >= 0) {
+        (void)::close(client);
+      }
+      break;
+    }
+    if (client < 0) {
+      continue;
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+      g_listen_client_fd = client;
+    }
+    g_listen_client.store(true);
+    while (g_listen_running.load()) {
+      std::string json;
+      if (!mcpReadMessageFromFd(client, json)) {
+        break;
+      }
+      std::lock_guard<std::mutex> lock(g_listen_inbox_mutex);
+      g_listen_inbox.push_back(std::move(json));
+    }
+    g_listen_client.store(false);
+    {
+      std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+      if (g_listen_client_fd == client) {
+        g_listen_client_fd = -1;
+      }
+    }
+    (void)::close(client);
+  }
+}
+#endif
+
+}  // namespace
+
+const char* mcpListenPipeName() {
+#ifdef _WIN32
+  return "\\\\.\\pipe\\blunder-editor-mcp";
+#else
+  return "/tmp/blunder-editor-mcp.sock";
+#endif
+}
+
+bool mcpListenStart() { return mcpListenStartOn(mcpListenPipeName()); }
+
+bool mcpListenStartOn(const char* pipe_name) {
+  if (pipe_name == nullptr || pipe_name[0] == '\0') {
+    return false;
+  }
+  if (g_listen_running.load()) {
+    return true;
+  }
+#ifdef _WIN32
+  HANDLE pipe = CreateNamedPipeA(
+      pipe_name,
+      PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
+      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 65536, 65536, 0,
+      nullptr);
+  if (pipe == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  g_listen_name = pipe_name;
+  g_listen_pipe = pipe;
+#else
+  const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd < 0) {
+    return false;
+  }
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::strncpy(addr.sun_path, pipe_name, sizeof(addr.sun_path) - 1);
+  (void)::unlink(pipe_name);
+  if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+      ::listen(fd, 1) != 0) {
+    (void)::close(fd);
+    return false;
+  }
+  g_listen_name = pipe_name;
+  g_listen_fd = fd;
+#endif
+  g_listen_running.store(true);
+  g_listen_thread = std::thread(mcpListenWorker);
+  return true;
+}
+
+void mcpListenStop() {
+  if (!g_listen_running.exchange(false) && !g_listen_thread.joinable()) {
+    return;
+  }
+#ifdef _WIN32
+  HANDLE pipe = INVALID_HANDLE_VALUE;
+  {
+    std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+    pipe = g_listen_pipe;
+    g_listen_pipe = INVALID_HANDLE_VALUE;
+  }
+  if (pipe != nullptr && pipe != INVALID_HANDLE_VALUE) {
+    (void)CancelIoEx(pipe, nullptr);
+    (void)DisconnectNamedPipe(pipe);
+    (void)CloseHandle(pipe);
+  }
+#else
+  int listen_fd = -1;
+  int client_fd = -1;
+  {
+    std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+    listen_fd = g_listen_fd;
+    client_fd = g_listen_client_fd;
+    g_listen_fd = -1;
+    g_listen_client_fd = -1;
+  }
+  if (client_fd >= 0) {
+    (void)::shutdown(client_fd, SHUT_RDWR);
+    (void)::close(client_fd);
+  }
+  if (listen_fd >= 0) {
+    (void)::shutdown(listen_fd, SHUT_RDWR);
+    (void)::close(listen_fd);
+  }
+  if (!g_listen_name.empty()) {
+    (void)::unlink(g_listen_name.c_str());
+  }
+#endif
+  g_listen_client.store(false);
+  if (g_listen_thread.joinable()) {
+    g_listen_thread.join();
+  }
+  std::lock_guard<std::mutex> lock(g_listen_inbox_mutex);
+  g_listen_inbox.clear();
+}
+
+bool mcpListenTakeMessage(std::string& json) {
+  std::lock_guard<std::mutex> lock(g_listen_inbox_mutex);
+  if (g_listen_inbox.empty()) {
+    return false;
+  }
+  json = std::move(g_listen_inbox.front());
+  g_listen_inbox.erase(g_listen_inbox.begin());
+  return true;
+}
+
+void mcpListenWriteMessage(const std::string& json) {
+  std::lock_guard<std::mutex> lock(g_listen_io_mutex);
+  if (!g_listen_client.load()) {
+    return;
+  }
+#ifdef _WIN32
+  mcpWriteMessageToHandleOverlapped(g_listen_pipe, json);
+#else
+  mcpWriteMessageToFd(g_listen_client_fd, json);
+#endif
+}
+
+int mcpRunAttachStdioTo(const char* pipe_name) {
+  if (pipe_name == nullptr || pipe_name[0] == '\0') {
+    return 1;
+  }
+  mcpCaptureStdioHandles();
+#ifdef _WIN32
+  HANDLE pipe = mcpConnectPipe(pipe_name, 0);
+#else
+  int pipe = mcpConnectUnix(pipe_name, 0);
+#endif
+  EditorSessionLaunch session;
+  session.ok = true;
+  session.adapter = MachineAdapterKind::mcp_attach;
+  MachineAdapterHost host;
+  while (!mcpStdinClosed()) {
+    if (!mcpStdinHasBytes()) {
+#ifdef _WIN32
+      if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE) {
+        pipe = mcpConnectPipe(pipe_name, 0);
+      }
+#else
+      if (pipe < 0) {
+        pipe = mcpConnectUnix(pipe_name, 0);
+      }
+#endif
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      continue;
+    }
+    std::string message;
+    if (!mcpReadMessage(message)) {
+      break;
+    }
+#ifdef _WIN32
+    const bool connected = pipe != nullptr && pipe != INVALID_HANDLE_VALUE;
+#else
+    const bool connected = pipe >= 0;
+#endif
+    if (!connected) {
+      if (mcpMessageIsLocalHandshake(message)) {
+        const std::string reply = mcpHandleMessage(message, session, host);
+        if (!reply.empty()) {
+          mcpWriteMessage(reply);
+        }
+        continue;
+      }
+#ifdef _WIN32
+      pipe = mcpConnectPipe(pipe_name, 10000);
+      if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE) {
+#else
+      pipe = mcpConnectUnix(pipe_name, 10000);
+      if (pipe < 0) {
+#endif
+        std::string id;
+        jsonExtractRawId(message, id);
+        mcpWriteMessage(jsonRpcError(
+            id, -32000, "Windowed engine_editor is not listening"));
+        continue;
+      }
+    }
+#ifdef _WIN32
+    mcpWriteMessageToHandle(pipe, message);
+    std::string reply;
+    if (!mcpReadMessageFromHandle(pipe, reply)) {
+      (void)CloseHandle(pipe);
+      pipe = INVALID_HANDLE_VALUE;
+      std::string id;
+      jsonExtractRawId(message, id);
+      mcpWriteMessage(jsonRpcError(id, -32000, "MCP listen pipe closed"));
+      continue;
+    }
+#else
+    mcpWriteMessageToFd(pipe, message);
+    std::string reply;
+    if (!mcpReadMessageFromFd(pipe, reply)) {
+      (void)::close(pipe);
+      pipe = -1;
+      std::string id;
+      jsonExtractRawId(message, id);
+      mcpWriteMessage(jsonRpcError(id, -32000, "MCP listen pipe closed"));
+      continue;
+    }
+#endif
+    mcpWriteMessage(reply);
+  }
+#ifdef _WIN32
+  if (pipe != nullptr && pipe != INVALID_HANDLE_VALUE) {
+    (void)CloseHandle(pipe);
+  }
+#else
+  if (pipe >= 0) {
+    (void)::close(pipe);
+  }
+#endif
+  return 0;
+}
+
+int mcpRunAttachStdio() { return mcpRunAttachStdioTo(mcpListenPipeName()); }
 
 }  // namespace Blunder

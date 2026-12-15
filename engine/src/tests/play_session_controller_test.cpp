@@ -1,5 +1,6 @@
 #include "runtime/project/play_session_controller.h"
 #include "runtime/core/log/console_ring.h"
+#include "runtime/platform/window/window_raise.h"
 #include "runtime/project/authorship_issue.h"
 #include "runtime/project/play_step.h"
 
@@ -162,6 +163,27 @@ Blunder::PlaySessionHooks makeFakeHooks(FakeSession& fake) {
 int main() {
   using namespace Blunder;
 
+  expect_true("raise does not keep topmost", !k_window_raise_keeps_topmost);
+  {
+    NativeWindowCandidate c[3]{};
+    c[0].hwnd = 1;
+    c[0].width = 18;
+    c[0].height = 18;
+    c[0].visible = true;
+    c[1].hwnd = 2;
+    c[1].width = 1280;
+    c[1].height = 720;
+    c[1].visible = true;
+    c[1].owned = true;
+    c[2].hwnd = 3;
+    c[2].width = 800;
+    c[2].height = 600;
+    c[2].visible = true;
+    const NativeWindowCandidate picked = pickRaiseWindow(c, 3);
+    expect_true("raise picks largest unowned visible window",
+                picked.hwnd == 3 && picked.width == 800);
+  }
+
   {
     PlaySpawnArgs args;
     args.exe = "engine_player";
@@ -215,6 +237,27 @@ int main() {
     expect_true("ready after poll", ctrl.isReady());
     expect_true("state playing", ctrl.state() == PlaySessionState::Playing);
     expect_true("pause enabled after ready", ctrl.pauseEnabled());
+    expect_true("windowed play raises player",
+                !fake.sent.empty() && fake.sent.back() == PlayIpcCommand::Raise);
+  }
+
+  {
+    FakeSession fake;
+    int native_raises = 0;
+    auto hooks = makeFakeHooks(fake);
+    hooks.raise_player_window = [&]() { ++native_raises; };
+    PlaySessionController ctrl(std::move(hooks));
+    PlaySessionRequest req;
+    req.project_root = "C:/proj";
+    req.scene = "scene";
+    expect_true("play for native raise", ctrl.play(req));
+    expect_true("no native raise while starting", native_raises == 0);
+    ctrl.poll();
+    expect_true("native raise once when playing", native_raises == 1);
+    expect_true("pause after raise", ctrl.pause());
+    expect_true("pause does not re-raise", native_raises == 1);
+    expect_true("resume after raise", ctrl.resume());
+    expect_true("resume does not re-raise", native_raises == 1);
   }
 
   {
@@ -438,6 +481,10 @@ int main() {
     req.headless = true;
     expect_true("headless play", ctrl.play(req));
     expect_true("spawn headless", fake.last_spawn.headless);
+    ctrl.poll();
+    expect_true("headless becomes playing",
+                ctrl.state() == PlaySessionState::Playing);
+    expect_true("headless play does not raise", fake.sent.empty());
   }
 
   {

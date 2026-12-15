@@ -7,6 +7,7 @@
 
 #include <glm/mat4x4.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -80,6 +81,13 @@ inline glm::mat4 makeVsmLightView(const glm::vec3& light_dir,
   return glm::lookAt(camera_pos, camera_pos + z, up);
 }
 
+/// Finest clipmap page, in light-space units. Snapping the eye to this grid
+/// keeps a static page's world rectangle fixed while the camera stays inside it.
+inline float vsmFinestPageSize() {
+  return (2.0f * vsmClipmapRadius(k_vsm_first_level)) /
+         static_cast<float>(k_vsm_pages_per_axis);
+}
+
 /// Stored VSM page depth for a lookAt / orthoZO light-space point.
 inline float vsmLightSpaceClipDepth(float light_view_z) {
   const float z = (-light_view_z - k_vsm_near_plane) /
@@ -91,6 +99,26 @@ inline glm::vec3 vsmWorldToLight(const glm::mat4& light_view,
                                  const glm::vec3& world) {
   const glm::vec4 p = light_view * glm::vec4(world, 1.0f);
   return glm::vec3(p);
+}
+
+/// `makeVsmLightView`, with the eye snapped to the finest page grid in the
+/// absolute light frame (world origin, same axes). `out_snap_xy` is that
+/// snapped light-space XY. A camera move smaller than half a page does not
+/// change the view, so a cached page stays valid.
+inline glm::mat4 makeVsmLightViewSnapped(const glm::vec3& light_dir,
+                                         const glm::vec3& camera_pos,
+                                         glm::vec2* out_snap_xy) {
+  const glm::mat4 abs_view = makeVsmLightView(light_dir, glm::vec3(0.0f));
+  const glm::vec3 cam_light = vsmWorldToLight(abs_view, camera_pos);
+  const float page = vsmFinestPageSize();
+  const float sx = std::nearbyint(cam_light.x / page) * page;
+  const float sy = std::nearbyint(cam_light.y / page) * page;
+  if (out_snap_xy != nullptr) {
+    *out_snap_xy = glm::vec2(sx, sy);
+  }
+  const glm::vec3 snapped = glm::vec3(
+      glm::inverse(abs_view) * glm::vec4(sx, sy, cam_light.z, 1.0f));
+  return makeVsmLightView(light_dir, snapped);
 }
 
 /// Returns false when the light-space point is outside the clipmap level.
@@ -301,6 +329,185 @@ inline glm::mat4 vsmPageViewProjection(const glm::mat4& light_view,
                                 k_vsm_far_plane);
   proj[1][1] *= -1.0f;
   return proj * light_view;
+}
+
+/// Absolute light-space page. Stable across a snap jump when the world
+/// rectangle does not move, so a cached physical page can be reused.
+struct VsmPageKey {
+  int32_t abs_x{0};
+  int32_t abs_y{0};
+  uint32_t level{0};
+};
+
+inline VsmPageKey vsmAbsolutePageKey(const glm::vec2& snap_xy, uint32_t level,
+                                    uint32_t page_x, uint32_t page_y) {
+  const double page = (2.0 * static_cast<double>(vsmClipmapRadius(level))) /
+                      static_cast<double>(k_vsm_pages_per_axis);
+  const double radius = static_cast<double>(vsmClipmapRadius(level));
+  const double left = -radius + static_cast<double>(page_x) * page;
+  const double bottom = -radius + static_cast<double>(page_y) * page;
+  VsmPageKey key{};
+  key.abs_x = static_cast<int32_t>(
+      std::floor((static_cast<double>(snap_xy.x) + left) / page));
+  key.abs_y = static_cast<int32_t>(
+      std::floor((static_cast<double>(snap_xy.y) + bottom) / page));
+  key.level = level;
+  return key;
+}
+
+struct VsmMarkedPageKey {
+  uint32_t virt{0};
+  int32_t abs_x{0};
+  int32_t abs_y{0};
+  uint32_t level{0};
+};
+
+struct VsmCacheSlot {
+  uint32_t virt{k_vsm_unmarked_page};
+  int32_t abs_x{0};
+  int32_t abs_y{0};
+  uint32_t level{0};
+  uint32_t occupied{0};
+};
+
+struct VsmCacheResult {
+  uint32_t assigned{0};
+  uint32_t overflow{0};
+  uint32_t redraw_count{0};
+};
+
+inline bool vsmPageKeyEqual(const VsmCacheSlot& slot, const VsmMarkedPageKey& key) {
+  return slot.occupied != 0u && slot.abs_x == key.abs_x && slot.abs_y == key.abs_y &&
+         slot.level == key.level;
+}
+
+/// Keep physical pages whose absolute key is still marked. Newly assigned
+/// pages, and every kept page when `invalidate_content` is set, are listed in
+/// `redraw_phys`. `drop_cache` forgets keys (light axes changed).
+inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
+                                           uint32_t marked_count,
+                                           uint32_t* page_table,
+                                           VsmCacheSlot* slots,
+                                           uint32_t physical_capacity,
+                                           uint32_t* physical_to_virtual,
+                                           uint32_t* redraw_phys,
+                                           uint32_t redraw_capacity,
+                                           bool drop_cache,
+                                           bool invalidate_content) {
+  VsmCacheResult result{};
+  if (page_table == nullptr || slots == nullptr || physical_capacity == 0u) {
+    return result;
+  }
+  for (uint32_t i = 0; i < physical_capacity; ++i) {
+    if (slots[i].occupied != 0u && slots[i].virt < k_vsm_virtual_pages) {
+      page_table[slots[i].virt] = k_vsm_unmarked_page;
+    }
+    if (physical_to_virtual != nullptr) {
+      physical_to_virtual[i] = k_vsm_unmarked_page;
+    }
+    if (drop_cache) {
+      slots[i].occupied = 0u;
+      slots[i].virt = k_vsm_unmarked_page;
+    }
+  }
+  struct Item {
+    VsmMarkedPageKey key;
+    uint32_t level_local;
+    uint32_t dist2;
+  };
+  std::vector<Item> items;
+  if (marked != nullptr && marked_count > 0u) {
+    items.reserve(marked_count);
+  }
+  const int32_t center = static_cast<int32_t>(k_vsm_pages_per_axis / 2u);
+  for (uint32_t n = 0; n < marked_count; ++n) {
+    if (marked == nullptr) {
+      break;
+    }
+    const VsmMarkedPageKey& key = marked[n];
+    if (key.virt >= k_vsm_virtual_pages) {
+      continue;
+    }
+    const uint32_t local = key.virt % k_vsm_pages_per_level;
+    const int32_t page_x = static_cast<int32_t>(local % k_vsm_pages_per_axis);
+    const int32_t page_y = static_cast<int32_t>(local / k_vsm_pages_per_axis);
+    const int32_t dx = page_x - center;
+    const int32_t dy = page_y - center;
+    items.push_back(Item{key, key.virt / k_vsm_pages_per_level,
+                         static_cast<uint32_t>(dx * dx + dy * dy)});
+  }
+  std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    if (a.level_local != b.level_local) {
+      return a.level_local < b.level_local;
+    }
+    if (a.dist2 != b.dist2) {
+      return a.dist2 < b.dist2;
+    }
+    return a.key.virt < b.key.virt;
+  });
+  const uint32_t resident = std::min(static_cast<uint32_t>(items.size()),
+                                     physical_capacity);
+  result.assigned = resident;
+  result.overflow = static_cast<uint32_t>(items.size()) - resident;
+  std::vector<uint8_t> reserved(physical_capacity, 0u);
+  std::vector<int32_t> hit(resident, -1);
+  for (uint32_t r = 0; r < resident; ++r) {
+    for (uint32_t s = 0; s < physical_capacity; ++s) {
+      if (reserved[s] != 0u || !vsmPageKeyEqual(slots[s], items[r].key)) {
+        continue;
+      }
+      hit[r] = static_cast<int32_t>(s);
+      reserved[s] = 1u;
+      break;
+    }
+  }
+  for (uint32_t r = 0; r < resident; ++r) {
+    uint32_t phys = 0;
+    bool redraw = false;
+    if (hit[r] >= 0) {
+      phys = static_cast<uint32_t>(hit[r]);
+      redraw = invalidate_content;
+    } else {
+      bool found = false;
+      for (uint32_t s = 0; s < physical_capacity; ++s) {
+        if (reserved[s] != 0u) {
+          continue;
+        }
+        phys = s;
+        reserved[s] = 1u;
+        found = true;
+        break;
+      }
+      if (!found) {
+        continue;
+      }
+      redraw = true;
+    }
+    VsmCacheSlot& slot = slots[phys];
+    slot.virt = items[r].key.virt;
+    slot.abs_x = items[r].key.abs_x;
+    slot.abs_y = items[r].key.abs_y;
+    slot.level = items[r].key.level;
+    slot.occupied = 1u;
+    page_table[slot.virt] = phys;
+    if (physical_to_virtual != nullptr) {
+      physical_to_virtual[phys] = slot.virt;
+    }
+    if (redraw && redraw_phys != nullptr && result.redraw_count < redraw_capacity) {
+      redraw_phys[result.redraw_count++] = phys;
+    }
+  }
+  for (uint32_t s = 0; s < physical_capacity; ++s) {
+    if (reserved[s] != 0u) {
+      continue;
+    }
+    slots[s].occupied = 0u;
+    slots[s].virt = k_vsm_unmarked_page;
+    if (physical_to_virtual != nullptr) {
+      physical_to_virtual[s] = k_vsm_unmarked_page;
+    }
+  }
+  return result;
 }
 
 }  // namespace Blunder

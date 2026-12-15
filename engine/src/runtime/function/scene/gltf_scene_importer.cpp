@@ -359,7 +359,16 @@ GltfSceneImporter::ImportResult importGltfDocument(
       Object* skin_object = scene_instance.ensureBoundObject(skeleton_host_id);
       if (skin_object != nullptr) {
         Skeleton* skeleton = skin_object->ensureSkeleton();
-        if (skeleton->getBoneCount() == 0) {
+        const size_t joint_count =
+            static_cast<size_t>(node->skin->joints_count);
+        if (skeleton->getBoneCount() != joint_count) {
+          if (skeleton->getBoneCount() > 0 && joint_count >= 200) {
+            LOG_WARN(
+                "[GltfSceneImporter] replace skeleton bones={} with joints={} "
+                "on host {}",
+                skeleton->getBoneCount(), joint_count,
+                static_cast<unsigned>(skeleton_host_id));
+          }
           populateSkeletonFromSkin(node->skin, *skeleton);
         }
       }
@@ -784,22 +793,26 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
   const auto attach_begin = std::chrono::steady_clock::now();
   const Vec3 stream_focus = resolveStreamFocus(instance);
 
-  for (const SceneEntityDefinition& definition : scene.getEntities()) {
-    if (definition.mesh_virtual_path.empty()) {
+  // Walk live entities, not findEntityByName. Duplicate names (Chocomel Unique
+  // vs SubRoot bone) last-win the name map and would bind the glTF under the
+  // wrong host. Snapshot count: import push_back must not visit new children.
+  const size_t authored_count = instance.getEntityCount();
+  for (size_t entity_index = 0; entity_index < authored_count; ++entity_index) {
+    const EntityId entity_id = instance.getEntityIdAtIndex(entity_index);
+    const Entity* entity = instance.getEntity(entity_id);
+    if (entity == nullptr || entity->isTombstoned() ||
+        entity->getMeshVirtualPath().empty()) {
       continue;
     }
 
-    const EntityId entity_id = instance.findEntityByName(definition.name);
-    if (!isValid(entity_id)) {
-      LOG_WARN("[GltfSceneImporter] mesh entity '{}' not found in scene '{}'",
-               definition.name.c_str(), instance.getSourcePath().c_str());
-      continue;
-    }
+    const eastl::string name = entity->getName();
+    const Vec3 position = entity->getPosition();
+    const eastl::string mesh_virtual_path = entity->getMeshVirtualPath();
 
-    const uint32_t stream_priority = streamPriorityForEntity(
-        definition.name, definition.position, stream_focus);
+    const uint32_t stream_priority =
+        streamPriorityForEntity(name, position, stream_focus);
 
-    if (auto streamed = stream_key_by_ref.find(definition.mesh_virtual_path);
+    if (auto streamed = stream_key_by_ref.find(mesh_virtual_path);
         streamed != stream_key_by_ref.end()) {
       if (mesh_loader != nullptr) {
         mesh_loader->boostPriority(streamed->second, stream_priority);
@@ -809,14 +822,14 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       continue;
     }
 
-    if (auto cached = mesh_by_ref.find(definition.mesh_virtual_path);
+    if (auto cached = mesh_by_ref.find(mesh_virtual_path);
         cached != mesh_by_ref.end()) {
       bindMeshAssetRenderer(instance, entity_id, cached->second);
       ++mesh_asset_binds;
       continue;
     }
 
-    eastl::string mesh_ref = definition.mesh_virtual_path;
+    eastl::string mesh_ref = mesh_virtual_path;
     AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
     if (isValidGuidFormat(mesh_ref) && registry != nullptr) {
       const eastl::string path = asset_manager->resolveGuidPath(mesh_ref, *registry);
@@ -828,14 +841,13 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
     // Flattened Scene Assets stamp a Mesh Asset GUID on each instance entity.
     // Re-importing the source glTF graph under every copy walks/ticks the
     // whole document ~N times (SE-world: ~10k) and never leaves AppInit.
-    if (meshRefLooksLikeAsset(definition.mesh_virtual_path) ||
+    if (meshRefLooksLikeAsset(mesh_virtual_path) ||
         meshRefLooksLikeAsset(mesh_ref)) {
       if (mesh_loader != nullptr) {
         eastl::string stream_key;
-        if (enqueueUniqueMesh(asset_manager, mesh_loader,
-                              definition.mesh_virtual_path, mesh_ref,
-                              stream_priority, stream_key)) {
-          stream_key_by_ref[definition.mesh_virtual_path] = stream_key;
+        if (enqueueUniqueMesh(asset_manager, mesh_loader, mesh_virtual_path,
+                              mesh_ref, stream_priority, stream_key)) {
+          stream_key_by_ref[mesh_virtual_path] = stream_key;
           bindPendingMeshRenderer(instance, entity_id, stream_key);
           ++mesh_asset_binds;
           ++stream_enqueues;
@@ -843,15 +855,14 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
         }
       }
       eastl::shared_ptr<MeshAsset> mesh;
-      if (isValidGuidFormat(definition.mesh_virtual_path) &&
-          registry != nullptr) {
-        mesh = asset_manager->loadMeshByGuid(definition.mesh_virtual_path, *registry);
+      if (isValidGuidFormat(mesh_virtual_path) && registry != nullptr) {
+        mesh = asset_manager->loadMeshByGuid(mesh_virtual_path, *registry);
       }
       if (!mesh) {
         mesh = asset_manager->loadMesh(mesh_ref);
       }
       if (mesh) {
-        mesh_by_ref[definition.mesh_virtual_path] = mesh;
+        mesh_by_ref[mesh_virtual_path] = mesh;
         bindMeshAssetRenderer(instance, entity_id, mesh);
         ++mesh_asset_binds;
         if (mesh_asset_binds % 1000 == 0) {
@@ -863,7 +874,7 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       LOG_WARN(
           "[GltfSceneImporter] Mesh Asset bind failed for '{}' ({}); "
           "falling back to glTF import",
-          definition.name.c_str(), mesh_ref.c_str());
+          name.c_str(), mesh_ref.c_str());
     }
 
     eastl::string gltf_virtual_path;
@@ -878,7 +889,7 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       GltfImportDocument document{};
       if (!asset_manager->openGltfImportDocument(gltf_virtual_path, document)) {
         LOG_ERROR("[GltfSceneImporter] failed to open glTF '{}' for entity '{}'",
-                  gltf_virtual_path.c_str(), definition.name.c_str());
+                  gltf_virtual_path.c_str(), name.c_str());
         continue;
       }
       cached = open_documents.emplace(gltf_virtual_path, document).first;
@@ -888,7 +899,7 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
         asset_manager, cached->second, instance, entity_id);
     if (!import_result.success) {
       LOG_ERROR("[GltfSceneImporter] failed to import mesh '{}' for entity '{}': {}",
-                mesh_ref.c_str(), definition.name.c_str(),
+                mesh_ref.c_str(), name.c_str(),
                 import_result.error_message.c_str());
       continue;
     }

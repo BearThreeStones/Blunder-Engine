@@ -124,6 +124,18 @@ int main() {
   }
 
   {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--mcp-attach"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("player mcp-attach fails", !opts.ok);
+    expect_true("player mcp-attach mentions engine_editor",
+                opts.error.find("engine_editor") != std::string::npos);
+  }
+
+  {
     const fs::path tmp =
         fs::temp_directory_path() / "blunder_player_launch_spaced";
     fs::remove_all(tmp);

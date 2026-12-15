@@ -20,4 +20,17 @@ std::string mcpHandleMessage(const std::string& request,
                              const EditorSessionLaunch& session,
                              MachineAdapterHost& host);
 
+/// Well-known local pipe / socket. Not a TCP or HTTP port.
+const char* mcpListenPipeName();
+
+bool mcpListenStart();
+bool mcpListenStartOn(const char* pipe_name);
+void mcpListenStop();
+bool mcpListenTakeMessage(std::string& json);
+void mcpListenWriteMessage(const std::string& json);
+
+/// Cursor stdio bridge onto `mcpListenPipeName()`. No Session, no OAuth.
+int mcpRunAttachStdio();
+int mcpRunAttachStdioTo(const char* pipe_name);
+
 }  // namespace Blunder

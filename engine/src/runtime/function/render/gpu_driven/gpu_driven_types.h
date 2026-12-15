@@ -32,6 +32,8 @@ inline constexpr uint32_t k_gpu_driven_receiver_two_sided_bit = 0x8000u;
 inline constexpr uint32_t k_gpu_driven_flag_two_sided = 1u;
 inline constexpr uint32_t k_gpu_driven_flag_skip_cone = 2u;
 inline constexpr uint32_t k_gpu_driven_flag_early = 4u;
+/// Alpha-mask draws stay on the GPU-driven list and must not cast.
+inline constexpr uint32_t k_gpu_driven_flag_not_shadow_caster = 8u;
 inline constexpr uint32_t k_gpu_driven_meshlet_batch_shift = 16u;
 
 struct GpuDrivenEmitUniforms {
@@ -43,6 +45,16 @@ struct GpuDrivenEmitUniforms {
 
 struct GpuDrivenMeshTaskPackUniforms {
   uint32_t batch_count{0};
+  uint32_t pack_shadow{0};
+  uint32_t pad1{0};
+  uint32_t pad2{0};
+};
+
+struct GpuDrivenHizRetestUniforms {
+  glm::mat4 view_projection{1.0f};
+  glm::vec4 camera_position{0.0f};
+  glm::vec4 hiz_size{0.0f};  // xy pixels, z mip count, w enabled
+  uint32_t unique_count{0};
   uint32_t pad0{0};
   uint32_t pad1{0};
   uint32_t pad2{0};
@@ -108,6 +120,11 @@ struct GpuDrivenCullUniforms {
   uint32_t pad1{0};
   uint32_t pad2{0};
   glm::vec4 hiz_size{0.0f};
+  uint32_t casters_only{0};
+  uint32_t link_count{0};
+  uint32_t pad3{0};
+  uint32_t pad4{0};
+  glm::uvec4 link_ids[4]{};
 };
 
 /// std430 / SSBO stride 32. First 20 bytes match VkDrawIndexedIndirectCommand.

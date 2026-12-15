@@ -4,6 +4,7 @@
 #include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/editor_camera.h"
+#include "runtime/platform/window/window_raise.h"
 #include "runtime/project/play_preflight.h"
 #include "runtime/project/play_step.h"
 
@@ -251,6 +252,100 @@ bool spawnPlayerProcess(const PlaySpawnArgs& args,
 #endif
 }
 
+#ifdef _WIN32
+BOOL CALLBACK dropTopmostForPidProc(HWND hwnd, LPARAM lparam) {
+  DWORD wnd_pid = 0;
+  GetWindowThreadProcessId(hwnd, &wnd_pid);
+  if (wnd_pid != static_cast<DWORD>(lparam)) {
+    return TRUE;
+  }
+  SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  return TRUE;
+}
+
+struct RaiseWindowSearch {
+  DWORD pid{0};
+  NativeWindowCandidate found[16]{};
+  uint32_t count{0};
+};
+
+BOOL CALLBACK collectPlayWindowProc(HWND hwnd, LPARAM lparam) {
+  auto* search = reinterpret_cast<RaiseWindowSearch*>(lparam);
+  DWORD wnd_pid = 0;
+  GetWindowThreadProcessId(hwnd, &wnd_pid);
+  if (wnd_pid != search->pid || search->count >= 16) {
+    return TRUE;
+  }
+  RECT rc{};
+  GetWindowRect(hwnd, &rc);
+  NativeWindowCandidate c{};
+  c.hwnd = reinterpret_cast<std::uintptr_t>(hwnd);
+  c.width = rc.right - rc.left;
+  c.height = rc.bottom - rc.top;
+  c.visible = IsWindowVisible(hwnd) != 0;
+  c.owned = GetWindow(hwnd, GW_OWNER) != nullptr;
+  search->found[search->count++] = c;
+  return TRUE;
+}
+#endif
+
+void raiseNativePlayWindow(NativePlayProcess& process) {
+#ifdef _WIN32
+  if (process.process == nullptr) {
+    return;
+  }
+  const DWORD pid = GetProcessId(process.process);
+  if (pid == 0) {
+    return;
+  }
+  // Editor startup can leave WS_EX_TOPMOST set when the first FG steal fails.
+  // Drop it here so engine_player can actually appear in front of the editor.
+  EnumWindows(dropTopmostForPidProc,
+              static_cast<LPARAM>(GetCurrentProcessId()));
+  // Handshake is later than spawn; re-allow so the child can steal FG after
+  // scene load, and raise from the editor (still the foreground process).
+  AllowSetForegroundWindow(pid);
+  RaiseWindowSearch search;
+  search.pid = pid;
+  EnumWindows(collectPlayWindowProc, reinterpret_cast<LPARAM>(&search));
+  const NativeWindowCandidate best =
+      pickRaiseWindow(search.found, search.count);
+  HWND hwnd = reinterpret_cast<HWND>(best.hwnd);
+  if (hwnd == nullptr) {
+    return;
+  }
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(placement);
+  if (GetWindowPlacement(hwnd, &placement) &&
+      (placement.showCmd == SW_SHOWMINIMIZED ||
+       placement.showCmd == SW_MINIMIZE)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  } else {
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+  }
+  HWND foreground = GetForegroundWindow();
+  DWORD fg_thread = 0;
+  GetWindowThreadProcessId(foreground, &fg_thread);
+  const DWORD this_thread = GetCurrentThreadId();
+  const bool attached = fg_thread != 0 && fg_thread != this_thread &&
+                        AttachThreadInput(this_thread, fg_thread, TRUE);
+  AllowSetForegroundWindow(ASFW_ANY);
+  SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+  BringWindowToTop(hwnd);
+  (void)SetForegroundWindow(hwnd);
+  (void)SetFocus(hwnd);
+  if (attached) {
+    AttachThreadInput(this_thread, fg_thread, FALSE);
+  }
+  SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+#else
+  (void)process;
+#endif
+}
+
 }  // namespace
 
 std::vector<std::string> buildPlayerSpawnArgv(const PlaySpawnArgs& args) {
@@ -349,6 +444,9 @@ PlaySessionHooks PlaySessionController::makeDefaultHooks() {
     return runtime->host->sendPatch(json);
   };
   hooks.ipc_close = [runtime]() { runtime->host->close(); };
+  hooks.raise_player_window = [runtime]() {
+    raiseNativePlayWindow(*runtime->process);
+  };
   // Project-aware Scripts dirty/build hooks are installed by UiHost before Play.
   return hooks;
 }
@@ -449,6 +547,7 @@ void PlaySessionController::resetToStopped() {
   m_play_entry_guid.clear();
   m_pose_overlay.clear();
   syncHostEditorCameraLock(m_state);
+  m_headless_play = false;
 }
 
 void PlaySessionController::onProcessGone() {
@@ -542,6 +641,7 @@ bool PlaySessionController::play(const PlaySessionRequest& request) {
   m_play_entry_scene = request.scene;
   m_play_entry_guid = request.scene_guid;
   m_pose_overlay.clear();
+  m_headless_play = request.headless;
   return true;
 }
 
@@ -826,6 +926,14 @@ void PlaySessionController::poll() {
     m_has_starting_deadline = false;
     m_state = PlaySessionState::Playing;
     syncHostEditorCameraLock(m_state);
+    if (!m_headless_play) {
+      if (m_hooks.raise_player_window) {
+        m_hooks.raise_player_window();
+      }
+      if (m_hooks.ipc_send) {
+        (void)m_hooks.ipc_send(PlayIpcCommand::Raise);
+      }
+    }
   }
 
   ingestPlayLogs();

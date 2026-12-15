@@ -1,10 +1,11 @@
 // Deferred Render Path G-buffer geometry (GPU-skinned meshes).
 //
 // Same planes and material rules as gbuffer.slang; the vertex stage consumes
-// the same Matrix Palette UBO as pbr_skinned.slang (binding 1 here because the
+// the same Matrix Palette SSBO as pbr_skinned.slang (binding 1 here because the
 // G-buffer set 0 has no shadow map).
 
 #include "vertex_color.slang"
+#include "gpu_skin_palette.slang"
 
 struct GBufferUniformData
 {
@@ -23,15 +24,8 @@ struct GBufferUniformData
 [[vk::binding(0, 0)]]
 ConstantBuffer<GBufferUniformData> ubo;
 
-static const uint kMaxSkinJoints = 128;
-
-struct BonePaletteData
-{
-    float4x4 jointMatrices[kMaxSkinJoints];
-};
-
 [[vk::binding(1, 0)]]
-ConstantBuffer<BonePaletteData> bonePalette;
+ByteAddressBuffer bonePalette;
 
 [[vk::binding(0, 1)]]
 Texture2D<float4> bindlessTextures[];
@@ -54,7 +48,7 @@ struct VertexInput
     [[vk::location(3)]]
     float4 inTangent;
     [[vk::location(4)]]
-    int4 inJointIndices;
+    float4 inJointIndices;
     [[vk::location(5)]]
     float4 inWeights;
     [[vk::location(6)]]
@@ -89,50 +83,15 @@ float4 sampleBindless(uint index, float2 uv)
     return bindlessTextures[i].Sample(bindlessSamplers[i], uv);
 }
 
-float4x4 blendSkinMatrix(float4 weights, int4 joints)
-{
-    float4x4 result = (float4x4)0;
-    float weight_sum = weights.x + weights.y + weights.z + weights.w;
-    if (weight_sum <= 1e-6)
-    {
-        return float4x4(
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, 0, 0, 1);
-    }
-
-    if (weights.x > 0.0 && joints.x >= 0 && joints.x < (int)kMaxSkinJoints)
-    {
-        result += bonePalette.jointMatrices[joints.x] * weights.x;
-    }
-    if (weights.y > 0.0 && joints.y >= 0 && joints.y < (int)kMaxSkinJoints)
-    {
-        result += bonePalette.jointMatrices[joints.y] * weights.y;
-    }
-    if (weights.z > 0.0 && joints.z >= 0 && joints.z < (int)kMaxSkinJoints)
-    {
-        result += bonePalette.jointMatrices[joints.z] * weights.z;
-    }
-    if (weights.w > 0.0 && joints.w >= 0 && joints.w < (int)kMaxSkinJoints)
-    {
-        result += bonePalette.jointMatrices[joints.w] * weights.w;
-    }
-
-    if (weight_sum < 0.999 || weight_sum > 1.001)
-    {
-        result /= weight_sum;
-    }
-    return result;
-}
-
 [shader("vertex")]
 VertexOutput vertexMain(VertexInput input)
 {
     VertexOutput output;
-    float4x4 skinMatrix = blendSkinMatrix(input.inWeights, input.inJointIndices);
-    float4 skinnedPos = mul(skinMatrix, float4(input.inPosition, 1.0));
-    float3 skinnedNormal = mul((float3x3)skinMatrix, input.inNormal);
+    int4 joints = skinJointIndicesFromFloat(input.inJointIndices);
+    float4 skinnedPos = skinPoint(
+        bonePalette, input.inWeights, joints, float4(input.inPosition, 1.0));
+    float3 skinnedNormal =
+        skinNormal(bonePalette, input.inWeights, joints, input.inNormal);
 
     float4 worldPos = mul(ubo.model, skinnedPos);
     float4 viewPos = mul(ubo.view, worldPos);

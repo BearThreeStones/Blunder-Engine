@@ -54,7 +54,7 @@ struct DeferredRenderPathInit {
 };
 
 /// G-buffer mesh UBO shared with engine/shaders/gbuffer.slang /
-/// gbuffer_skinned.slang (std140).
+/// gbuffer_skinned.slang (std140). Bone palettes are a separate SSBO.
 struct GBufferMeshUniformData {
   glm::mat4 model{1.0f};
   glm::mat4 view{1.0f};
@@ -258,6 +258,7 @@ class DeferredRenderPath final {
   VkFormat m_receiver_format{k_receiver_format};
 
   VkRenderPass m_gbuffer_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_gbuffer_load_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_vrs_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_rate_mask_render_pass{VK_NULL_HANDLE};

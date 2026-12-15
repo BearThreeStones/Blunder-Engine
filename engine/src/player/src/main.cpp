@@ -34,6 +34,12 @@ bool g_pending_play_frame = false;
 bool g_pending_reload = false;
 std::string g_pending_patch_json;
 
+void raisePlayerWindow() {
+  if (Blunder::g_runtime_global_context.m_window_system) {
+    Blunder::g_runtime_global_context.m_window_system->requestStartupForeground();
+  }
+}
+
 void handlePlayIpcCommand(Blunder::PlayIpcHostCommand command) {
   using Blunder::PlayIpcCommand;
   switch (command.command) {
@@ -66,6 +72,9 @@ void handlePlayIpcCommand(Blunder::PlayIpcHostCommand command) {
       break;
     case PlayIpcCommand::Patch:
       g_pending_patch_json = command.patch_json;
+      break;
+    case PlayIpcCommand::Raise:
+      raisePlayerWindow();
       break;
     case PlayIpcCommand::Unknown:
     default:
@@ -140,6 +149,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                           eastl::string(g_launch.scene.c_str()),
                           g_launch.headless);
     g_engine->initialize(eastl::string(g_launch.scene.c_str()));
+    raisePlayerWindow();
 
     if (ipc_endpoint.ok) {
       if (!connectPlayIpc(ipc_endpoint)) {

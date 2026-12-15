@@ -154,8 +154,9 @@ void AnimationPreviewController::refreshClipAnatomy() {
     return;
   }
 
-  AnimationClipData clip;
-  if (clip_name.empty() || !tree->resolveClipForName(clip_name, clip)) {
+  const AnimationClipData* clip =
+      clip_name.empty() ? nullptr : tree->resolveClipForName(clip_name);
+  if (clip == nullptr) {
     if (!m_anatomy.groups.empty() || !m_anatomy_clip_guid.empty()) {
       ++m_anatomy_revision;
     }
@@ -166,7 +167,7 @@ void AnimationPreviewController::refreshClipAnatomy() {
   }
   m_anatomy_clip_guid = clip_guid;
   ++m_anatomy_revision;
-  m_anatomy = buildClipAnatomy(clip);
+  m_anatomy = buildClipAnatomy(*clip);
 }
 
 eastl::vector<AnimationAnatomyRow> AnimationPreviewController::anatomyRows()

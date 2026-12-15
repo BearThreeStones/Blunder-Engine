@@ -66,6 +66,8 @@ int main() {
               parsePlayIpcCommandLine("step") == PlayIpcCommand::Unknown);
   expect_true("cmd reload",
               parsePlayIpcCommandLine("reload") == PlayIpcCommand::Reload);
+  expect_true("cmd raise",
+              parsePlayIpcCommandLine("raise") == PlayIpcCommand::Raise);
   expect_true("cmd patch without json unknown",
               parsePlayIpcCommandLine("patch") == PlayIpcCommand::Unknown);
   expect_true("cmd patch empty object unknown? brace required",
@@ -217,6 +219,7 @@ int main() {
   expect_true("send frame request", host.sendFrameRequest());
   expect_true("send reload", host.sendReload());
   expect_true("send patch", host.sendPatch("{\"address\":\"Hero\"}"));
+  expect_true("send raise", host.sendCommand(PlayIpcCommand::Raise));
   expect_true("sendCommand rejects patch",
               !host.sendCommand(PlayIpcCommand::Patch));
   expect_true("unknown line ignored by send? host still ready",
@@ -224,14 +227,14 @@ int main() {
 
   const auto cmd_deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (received.size() < 7 &&
+  while (received.size() < 8 &&
          std::chrono::steady_clock::now() < cmd_deadline) {
     agent.poll();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
-  expect_true("received 7 commands", received.size() == 7);
-  if (received.size() >= 7) {
+  expect_true("received 8 commands", received.size() == 8);
+  if (received.size() >= 8) {
     expect_true("got pause", received[0].command == PlayIpcCommand::Pause);
     expect_true("got resume", received[1].command == PlayIpcCommand::Resume);
     expect_true("got stop", received[2].command == PlayIpcCommand::Stop);
@@ -242,11 +245,12 @@ int main() {
     expect_true("got patch", received[6].command == PlayIpcCommand::Patch);
     expect_true("got patch json",
                 received[6].patch_json == "{\"address\":\"Hero\"}");
+    expect_true("got raise", received[7].command == PlayIpcCommand::Raise);
   }
 
   expect_true("send unknown line ignored", host.sendLine("bogus-verb"));
   agent.poll();
-  expect_true("unknown not dispatched", received.size() == 7);
+  expect_true("unknown not dispatched", received.size() == 8);
 
   agent.close();
   host.close();

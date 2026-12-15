@@ -35,8 +35,8 @@ VulkanTexture* resolveBaseColorTexture(RenderSystem& render_system,
 }
 
 // Conservative world AABB from the 8 corners of the cached local bounds. The
-// broad phase only needs an enclosing box; walking every vertex here ran per
-// frame (syncSceneToRender marks pick instances dirty) and cost ~230 ms on
+// broad phase only needs an enclosing box; walking every vertex here used to
+// run per frame when sync marked pick dirty every tick and cost ~230 ms on
 // Sponza in Debug — the editor loop, not the GPU, was the orbit stall.
 AABB computeWorldBounds(const MeshAsset& mesh, const glm::mat4& world_matrix) {
   const AABB& local = mesh.getLocalBounds();

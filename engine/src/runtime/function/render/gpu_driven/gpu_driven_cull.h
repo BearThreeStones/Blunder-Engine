@@ -20,11 +20,13 @@ bool meshletConeCulled(const glm::vec3& world_center, const glm::vec3& world_axi
 bool meshletHiZOccluded(const glm::vec4& clip_center, float radius_ndc,
                         float sampled_min_depth);
 
-/// Match meshlet_cull.slang: skip previous-frame Hi-Z once the camera is
-/// tens of meshlet radii away (zoomed-out centimetre Sponza).
+/// Far meshlets stay in the Hi-Z test. Skipping past 8× radius drew the whole
+/// frustum. Stale previous-frame rejects go to the late list and are retested
+/// against the early-pass pyramid.
 inline bool meshletSkipHiZWhenFar(float dist, float radius) {
-  const float r = radius > 1e-4f ? radius : 1e-4f;
-  return dist > 8.0f * r;
+  (void)dist;
+  (void)radius;
+  return false;
 }
 
 inline uint32_t uniqueMeshletLocal(uint32_t expanded_local, uint32_t unique_count) {

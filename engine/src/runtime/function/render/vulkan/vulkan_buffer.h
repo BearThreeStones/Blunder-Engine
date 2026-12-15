@@ -31,7 +31,9 @@ struct SkinnedVertex {
   glm::vec3 normal;
   glm::vec2 uv;
   glm::vec4 tangent{1.0f, 0.0f, 0.0f, 1.0f};
-  glm::ivec4 joint_indices{0, 0, 0, 0};
+  /// Packed as float so the vertex fetch matches SFLOAT. Shader rounds back
+  /// to int; integer vertex slots can read as 0 (identity / T-pose).
+  glm::vec4 joint_indices{0.0f, 0.0f, 0.0f, 0.0f};
   glm::vec4 weights{1.0f, 0.0f, 0.0f, 0.0f};
   glm::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
 

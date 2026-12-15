@@ -14,8 +14,8 @@ struct GameplayInputKeys {
   bool right{false};
   bool space{false};
   /// Window keyboard focus (Player: SDL input focus, not Focus Mode / Left Alt).
-  /// Informational / host diagnostics only — sample() no longer gates on it for
-  /// engine_player (Editor-spawned Player often lacks foreground).
+  /// Logged only. sample() does not require it: editor Play / project manager
+  /// leave engine_player unfocused, and OS-wide WASD must still reach GetMove.
   bool focused{true};
   bool paused{false};
   bool player_host{false};

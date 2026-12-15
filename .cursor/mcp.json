@@ -23,13 +23,9 @@
     },
     "blunder-editor": {
       "type": "stdio",
-      "command": "${workspaceFolder}/build/vs2026-debug/bin/Debug/engine_editor.exe",
+      "command": "${workspaceFolder}/scripts/blunder-editor-mcp.cmd",
       "args": [
-        "--mcp",
-        "--project-root",
-        "E:\\Blunder Projects\\Test",
-        "--scene",
-        "assets/Scenes/sponza.scene.asset"
+        "--mcp-attach"
       ]
     }
   }
