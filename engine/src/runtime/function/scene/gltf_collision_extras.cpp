@@ -227,10 +227,14 @@ bool parsePrimitiveCollisionInfo(const char* info_start, const char* info_end,
                std::fabs(size.z) * 0.5f);
       break;
     case 2:  // CapsuleShape3D
-    case 3:  // CylinderShape3D -> vertical Capsule approximation (no Cylinder shape in kernel)
       collider.shape = ColliderShapeKind::Capsule;
       collider.capsule_radius = std::fabs(radius);
       collider.capsule_height = std::fabs(height);
+      break;
+    case 3:  // CylinderShape3D -> native vertical Cylinder collider
+      collider.shape = ColliderShapeKind::Cylinder;
+      collider.cylinder_radius = std::fabs(radius);
+      collider.cylinder_height = std::fabs(height);
       break;
     default:
       return false;
