@@ -315,14 +315,6 @@ void applyArgString(EditorSessionLaunch& launch, const std::string& key,
     launch.cli.asset = value.c_str();
   } else if (key == "scene") {
     launch.scene = value.c_str();
-  } else if (key == "primary_group") {
-    launch.cli.primary_group = value.c_str();
-  } else if (key == "dog_group") {
-    launch.cli.dog_group = value.c_str();
-  } else if (key == "handler_group") {
-    launch.cli.handler_group = value.c_str();
-  } else if (key == "pivot_group") {
-    launch.cli.pivot_group = value.c_str();
   }
 }
 
@@ -399,24 +391,6 @@ void applyArgNumber(EditorSessionLaunch& launch, const std::string& key,
     launch.cli.capsule_radius = std::strtof(value.c_str(), &end);
   } else if (key == "capsule_half_height") {
     launch.cli.capsule_half_height = std::strtof(value.c_str(), &end);
-  } else if (key == "leash_length") {
-    launch.cli.leash_length = std::strtof(value.c_str(), &end);
-    launch.cli.has_leash_length = true;
-  } else if (key == "magnet_x") {
-    launch.cli.magnet_x = std::strtof(value.c_str(), &end);
-    launch.cli.has_magnet = true;
-  } else if (key == "magnet_y") {
-    launch.cli.magnet_y = std::strtof(value.c_str(), &end);
-    launch.cli.has_magnet = true;
-  } else if (key == "magnet_z") {
-    launch.cli.magnet_z = std::strtof(value.c_str(), &end);
-    launch.cli.has_magnet = true;
-  } else if (key == "magnet_radius") {
-    launch.cli.magnet_radius = std::strtof(value.c_str(), &end);
-    launch.cli.has_magnet = true;
-  } else if (key == "max_length") {
-    launch.cli.max_length = std::strtof(value.c_str(), &end);
-    launch.cli.has_max_length = true;
   }
 }
 
@@ -428,10 +402,7 @@ void scrapeArguments(const std::string& src, EditorSessionLaunch& launch) {
                         "target_x", "target_y", "target_z", "ox", "oy", "oz",
                         "max_distance", "mask", "shape", "hx", "hy", "hz",
                         "sphere_radius", "capsule_radius",
-                        "capsule_half_height", "primary_group", "leash_length",
-                        "magnet_x", "magnet_y", "magnet_z", "magnet_radius",
-                        "dog_group", "handler_group", "pivot_group",
-                        "max_length"};
+                        "capsule_half_height"};
   for (const char* key : keys) {
     std::string value;
     if (jsonExtractString(src, key, value)) {
@@ -477,15 +448,6 @@ void scrapeArguments(const std::string& src, EditorSessionLaunch& launch) {
   if (src.find("\"collide_with_areas\":true") != std::string::npos ||
       src.find("\"collide_with_areas\": true") != std::string::npos) {
     launch.cli.collide_with_areas = true;
-  }
-  if (src.find("\"magnet_enabled\":true") != std::string::npos ||
-      src.find("\"magnet_enabled\": true") != std::string::npos) {
-    launch.cli.magnet_enabled = true;
-    launch.cli.has_magnet = true;
-  } else if (src.find("\"magnet_enabled\":false") != std::string::npos ||
-             src.find("\"magnet_enabled\": false") != std::string::npos) {
-    launch.cli.magnet_enabled = false;
-    launch.cli.has_magnet = true;
   }
 }
 
@@ -588,22 +550,7 @@ const char* k_tools_list =
     "{\"name\":\"collider\",\"description\":\"Read Collider Unique shape/body for "
     "an entity name.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":"
-    "\"string\"}}}},"
-    "{\"name\":\"camera-follow\",\"description\":\"Add or update CameraFollow "
-    "Unique on a live entity. Does not save. Does not run follow math.\","
-    "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":"
-    "\"string\"},\"enabled\":{\"type\":\"boolean\"},\"primary_group\":{\"type\":"
-    "\"string\"},\"leash_length\":{\"type\":\"number\"},\"magnet_enabled\":{"
-    "\"type\":\"boolean\"},\"magnet_x\":{\"type\":\"number\"},\"magnet_y\":{"
-    "\"type\":\"number\"},\"magnet_z\":{\"type\":\"number\"},"
-    "\"magnet_radius\":{\"type\":\"number\"}}}},"
-    "{\"name\":\"leash\",\"description\":\"Add or update gameplay Leash Unique "
-    "on a live entity (max length, pull/drag, stamina, Line3D wrap). Does not "
-    "save. Does not change camera zoom or Input.GetMove.\","
-    "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":"
-    "\"string\"},\"enabled\":{\"type\":\"boolean\"},\"dog_group\":{\"type\":"
-    "\"string\"},\"handler_group\":{\"type\":\"string\"},\"pivot_group\":{"
-    "\"type\":\"string\"},\"max_length\":{\"type\":\"number\"}}}}"
+    "\"string\"}}}}"
     "]}";
 
 }  // namespace

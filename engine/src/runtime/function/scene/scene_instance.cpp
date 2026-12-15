@@ -414,9 +414,9 @@ bool SceneInstance::instantiate(const Scene& scene) {
     }
   }
 
-  // Duplicate names (two SubRoot, two Chocomel) exist across Uniques.
-  // Global last-wins parented Chocomel GEO under Pinda. Nearest previous
-  // definition with that name keeps each Unique's own subtree.
+  // Duplicate names exist across Uniques. Global last-wins would parent one
+  // mesh under the wrong skeleton. Nearest previous definition with that
+  // name keeps each Unique's own subtree.
   eastl::unordered_map<eastl::string, eastl::vector<size_t>> parent_name_indices;
   parent_name_indices.reserve(scene.getEntities().size());
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
@@ -508,21 +508,19 @@ bool SceneInstance::instantiate(const Scene& scene) {
       sanitizeCharacterControllerComponent(cct);
       setCharacterController(ids[i], eastl::move(cct));
     }
-    if (definition.has_camera_follow) {
-      CameraFollowComponent follow = definition.camera_follow;
-      sanitizeCameraFollowComponent(follow);
-      setCameraFollow(ids[i], eastl::move(follow));
-    }
-    if (definition.has_leash) {
-      LeashComponent leash = definition.leash;
-      sanitizeLeashComponent(leash);
-      setLeash(ids[i], eastl::move(leash));
-    }
   }
 
   markPhysicsDirty();
   m_instantiate_completed = true;
   return true;
+}
+
+void SceneInstance::setSceneDocument(eastl::shared_ptr<SceneDocument> document) {
+  m_scene_document = eastl::move(document);
+}
+
+const SceneDocument* SceneInstance::sceneDocument() const {
+  return m_scene_document.get();
 }
 
 void SceneInstance::clear() {
@@ -535,6 +533,7 @@ void SceneInstance::clear() {
   m_bound_object_ids_by_entity.clear();
   m_default_animation_clip_names.clear();
 
+  m_scene_document.reset();
   m_entities.clear();
   m_world_matrices.clear();
   m_name_to_id.clear();
@@ -544,22 +543,15 @@ void SceneInstance::clear() {
   m_fogs.clear();
   m_colliders.clear();
   m_character_controllers.clear();
-  m_camera_follows.clear();
-  m_leashes.clear();
   m_environments.clear();
   m_light_areas.clear();
   m_gpu_particles.clear();
   m_particle_collision_boxes.clear();
   m_multimeshes.clear();
-  m_birds.clear();
-  m_collectibles.clear();
+  m_lines.clear();
   m_paths.clear();
   m_path_follows.clear();
   m_labels.clear();
-  m_camera_shots.clear();
-  m_snowmen.clear();
-  m_gates.clear();
-  m_lines.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -784,37 +776,6 @@ CharacterControllerComponent* SceneInstance::getCharacterController(EntityId id)
   return &it->second;
 }
 
-void SceneInstance::setCameraFollow(EntityId id, CameraFollowComponent follow) {
-  if (!isValid(id)) {
-    return;
-  }
-  sanitizeCameraFollowComponent(follow);
-  m_camera_follows[id] = eastl::move(follow);
-}
-
-const CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) const {
-  const auto it = m_camera_follows.find(id);
-  if (it == m_camera_follows.end()) {
-    return nullptr;
-  }
-  return &it->second;
-}
-
-CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) {
-  const auto it = m_camera_follows.find(id);
-  if (it == m_camera_follows.end()) {
-    return nullptr;
-  }
-  return &it->second;
-}
-
-void SceneInstance::clearCameraFollow(EntityId id) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_camera_follows.erase(id);
-}
-
 void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
   if (!isValid(id)) {
     return;
@@ -923,33 +884,39 @@ const MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) const {
   return &it->second;
 }
 
-void SceneInstance::setBird(EntityId id, BirdComponent bird) {
-  if (!isValid(id)) {
+void SceneInstance::setLine3D(EntityId id, int slot, Line3DComponent line) {
+  if (!isValid(id) || slot < 0 || slot > 7) {
     return;
   }
-  m_birds[id] = eastl::move(bird);
-}
-
-BirdComponent* SceneInstance::getBird(EntityId id) {
-  const auto it = m_birds.find(id);
-  return it == m_birds.end() ? nullptr : &it->second;
-}
-
-const BirdComponent* SceneInstance::getBird(EntityId id) const {
-  const auto it = m_birds.find(id);
-  return it == m_birds.end() ? nullptr : &it->second;
-}
-
-void SceneInstance::setCollectible(EntityId id, CollectibleComponent item) {
-  if (!isValid(id)) {
-    return;
+  if (line.width < 1e-3f) {
+    line.width = 1e-3f;
   }
-  m_collectibles[id] = eastl::move(item);
+  eastl::vector<Line3DSlot>& slots = m_lines[id];
+  if (slots.size() <= static_cast<size_t>(slot)) {
+    slots.resize(static_cast<size_t>(slot) + 1);
+  }
+  slots[static_cast<size_t>(slot)].used = true;
+  slots[static_cast<size_t>(slot)].line = eastl::move(line);
 }
 
-CollectibleComponent* SceneInstance::getCollectible(EntityId id) {
-  const auto it = m_collectibles.find(id);
-  return it == m_collectibles.end() ? nullptr : &it->second;
+Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) {
+  const auto it = m_lines.find(id);
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
+}
+
+const Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) const {
+  const auto it = m_lines.find(id);
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
 }
 
 void SceneInstance::setPath3D(EntityId id, Path3DComponent path) {
@@ -986,95 +953,6 @@ void SceneInstance::setLabel3D(EntityId id, Label3DComponent label) {
 Label3DComponent* SceneInstance::getLabel3D(EntityId id) {
   const auto it = m_labels.find(id);
   return it == m_labels.end() ? nullptr : &it->second;
-}
-
-void SceneInstance::setCameraShot(EntityId id, CameraShotComponent shot) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_camera_shots[id] = shot;
-}
-
-const CameraShotComponent* SceneInstance::getCameraShot(EntityId id) const {
-  const auto it = m_camera_shots.find(id);
-  return it == m_camera_shots.end() ? nullptr : &it->second;
-}
-
-void SceneInstance::setSnowman(EntityId id, SnowmanComponent snowman) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_snowmen[id] = snowman;
-}
-
-SnowmanComponent* SceneInstance::getSnowman(EntityId id) {
-  const auto it = m_snowmen.find(id);
-  return it == m_snowmen.end() ? nullptr : &it->second;
-}
-
-void SceneInstance::setGate(EntityId id, GateComponent gate) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_gates[id] = gate;
-}
-
-GateComponent* SceneInstance::getGate(EntityId id) {
-  const auto it = m_gates.find(id);
-  return it == m_gates.end() ? nullptr : &it->second;
-}
-
-void SceneInstance::setLine3D(EntityId id, int slot, Line3DComponent line) {
-  if (!isValid(id) || slot < 0 || slot > 7) {
-    return;
-  }
-  eastl::vector<Line3DSlot>& slots = m_lines[id];
-  if (slots.size() <= static_cast<size_t>(slot)) {
-    slots.resize(static_cast<size_t>(slot) + 1);
-  }
-  slots[static_cast<size_t>(slot)].used = true;
-  slots[static_cast<size_t>(slot)].line = eastl::move(line);
-}
-
-Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) {
-  const auto it = m_lines.find(id);
-  if (it == m_lines.end() || slot < 0 ||
-      static_cast<size_t>(slot) >= it->second.size() ||
-      !it->second[static_cast<size_t>(slot)].used) {
-    return nullptr;
-  }
-  return &it->second[static_cast<size_t>(slot)].line;
-}
-
-void SceneInstance::setLeash(EntityId id, LeashComponent leash) {
-  if (!isValid(id)) {
-    return;
-  }
-  sanitizeLeashComponent(leash);
-  m_leashes[id] = eastl::move(leash);
-}
-
-const LeashComponent* SceneInstance::getLeash(EntityId id) const {
-  const auto it = m_leashes.find(id);
-  if (it == m_leashes.end()) {
-    return nullptr;
-  }
-  return &it->second;
-}
-
-LeashComponent* SceneInstance::getLeash(EntityId id) {
-  const auto it = m_leashes.find(id);
-  if (it == m_leashes.end()) {
-    return nullptr;
-  }
-  return &it->second;
-}
-
-void SceneInstance::clearLeash(EntityId id) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_leashes.erase(id);
 }
 
 void SceneInstance::clearCharacterController(EntityId id) {
@@ -1476,16 +1354,6 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
     if (const CharacterControllerComponent* cct = getCharacterController(entity_id)) {
       definition.has_character_controller = true;
       definition.character_controller = *cct;
-    }
-
-    if (const CameraFollowComponent* follow = getCameraFollow(entity_id)) {
-      definition.has_camera_follow = true;
-      definition.camera_follow = *follow;
-    }
-
-    if (const LeashComponent* leash = getLeash(entity_id)) {
-      definition.has_leash = true;
-      definition.leash = *leash;
     }
 
     if (const Entity* entity = getEntity(entity_id)) {
