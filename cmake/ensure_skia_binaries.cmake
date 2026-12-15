@@ -23,14 +23,13 @@ function(blunder_ensure_skia_binaries out_url)
                 _blunder_skia_cached_url "${_blunder_skia_cached_url}")
         endif()
 
-        # Auto-generated URLs (from an older run of this function) are
-        # refreshed when they name a different archive; explicit user URLs
-        # are always kept.
+        # This helper only auto-generates file:// URLs under skia-binaries-cache.
+        # Such a URL (from an older run) is refreshed when it names a different
+        # archive. Every other URL, including a GitHub release URL, is an
+        # explicit override and is always kept.
         set(_blunder_skia_auto_url OFF)
         if(_blunder_skia_cached_url MATCHES
-               "^file://.*/skia-binaries-cache/skia-binaries-[^/]+\\.tar\\.gz$"
-           OR _blunder_skia_cached_url MATCHES
-               "^https://github\\.com/rust-skia/skia-binaries/releases/download/[^/]+/skia-binaries-[^/]+\\.tar\\.gz$")
+               "^file://.*/skia-binaries-cache/skia-binaries-[^/]+\\.tar\\.gz$")
             set(_blunder_skia_auto_url ON)
         endif()
 
