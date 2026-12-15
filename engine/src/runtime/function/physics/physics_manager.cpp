@@ -1,5 +1,6 @@
 #include "runtime/function/physics/physics_manager.h"
 
+#include "runtime/function/physics/physics_shapecast_trace.h"
 #include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
@@ -159,6 +160,7 @@ void PhysicsManager::attachCollider(WorldBinding& binding, SceneInstance& scene,
 }
 
 void PhysicsManager::rebuild(SceneInstance& scene) {
+  ShapecastTrace::recordRebuild();
   scene.ensureWorldMatrices();
   WorldBinding& binding = m_worlds[&scene];
   destroyBinding(binding);

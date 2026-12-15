@@ -12,7 +12,7 @@
 3. **The 3D viewport is offscreen Vulkan + readback into Slint.** The engine does not present the 3D scene to the HWND; `SlintSystem` + `SkiaRenderer` own window composition and Present. Do not assume Slint renders the scene directly.  
    → [docs/agents/render-pipeline.md](agents/render-pipeline.md)
 
-4. **Slint comes from the fork submodule.** Branch `blunder/v1.16.1` on `BearThreeStones/slint`. Rebuild `slint_cpp` after submodule changes; follow fork maintenance steps.  
+4. **Slint comes from the fork submodule.** Branch `blunder/v1.19.1` on `BearThreeStones/slint`. Rebuild `slint_cpp` after submodule changes; follow fork maintenance steps.  
    → [docs/agents/slint-fork.md](agents/slint-fork.md)
 
 5. **Build truth lives in CMake presets.** Use preset names and binary dirs from `CMakePresets.json` (`vs2026-debug`, `vs2026-release`). Documented commands in `build.md` must stay aligned.  

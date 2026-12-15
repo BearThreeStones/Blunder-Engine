@@ -56,13 +56,13 @@ export component AxisNumberField inherits Rectangle {
     if root.show-axis-label: Text {
         x: root.face.axis.x;
         y: root.face.axis.y;
-        width: root.face.axis.width;
+        width: 12px;
         height: root.face.axis.height;
         text: root.axis-label;
         color: root.axis-color;
         font-size: 11px;
-        font-weight: 700;
         vertical-alignment: center;
+        horizontal-alignment: center;
     }
 
     Rectangle {

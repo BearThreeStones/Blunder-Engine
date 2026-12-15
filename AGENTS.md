@@ -57,6 +57,7 @@ Do not add `docs/exec-plans/` or `docs/superpowers/plans/` files. Do not run `/o
 | Topic | Document |
 |-------|----------|
 | Design docs index | [docs/design-docs/index.md](docs/design-docs/index.md) |
+| Architecture decision records | [docs/adr/index.md](docs/adr/index.md) |
 | Layers ↔ repository | [docs/design-docs/architecture.md](docs/design-docs/architecture.md) |
 | Golden principles | [docs/golden-principles.md](docs/golden-principles.md) |
 

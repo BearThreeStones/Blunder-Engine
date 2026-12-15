@@ -1920,6 +1920,19 @@ export component MainEditorWindow inherits Window {
                             root.anim-tree-canvas-open-from-selection-requested();
                         }
                     }
+
+                    if overlay.panel-kind == 8: SlintPreviewPanel {
+                        width: 100%;
+                        height: 100%;
+                        preview-image: root.slint-preview-image;
+                        has-image: root.slint-preview-has-image;
+                        file-name: root.slint-preview-file-name;
+                        can-prev: root.slint-preview-can-prev;
+                        can-next: root.slint-preview-can-next;
+                        error-text: root.slint-preview-error;
+                        prev-requested => { root.slint-preview-prev(); }
+                        next-requested => { root.slint-preview-next(); }
+                    }
                 }
             }
         }

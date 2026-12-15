@@ -1,6 +1,7 @@
-# Prefetch rust-skia prebuilt binaries for Slint (Windows / skia-bindings 0.90.0).
-# The feature key Slint requests (d3d-gl-pdf-textlayout-vulkan) is not published on
-# GitHub; the superset archive d3d-gl-pdf-svg-textlayout-vulkan is used instead.
+# Prefetch rust-skia prebuilt binaries for Slint (Windows / skia-bindings 0.157.0).
+# The requested 0.157 feature key (d3d-ganesh-gl-jpegd-jpege-pdf-vulkan) is
+# unpublished on GitHub; this superset archive adds svg and textlayout
+# (d3d-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-vulkan).
 
 function(blunder_ensure_skia_binaries out_url)
     set(${out_url} "" PARENT_SCOPE)
@@ -19,9 +20,9 @@ function(blunder_ensure_skia_binaries out_url)
         return()
     endif()
 
-    set(_blunder_skia_tag "0.90.0")
+    set(_blunder_skia_tag "0.157.0")
     set(_blunder_skia_key
-        "da4579b39b75fa2187c5-x86_64-pc-windows-msvc-d3d-gl-pdf-svg-textlayout-vulkan"
+        "30669978c3f39a73e8a7-x86_64-pc-windows-msvc-d3d-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-vulkan"
     )
     set(_blunder_skia_name "skia-binaries-${_blunder_skia_key}.tar.gz")
     set(_blunder_skia_dir "${FETCHCONTENT_BASE_DIR}/skia-binaries-cache")

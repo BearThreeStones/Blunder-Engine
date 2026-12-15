@@ -19,6 +19,7 @@
 | New recurring agent rule | [docs/golden-principles.md](golden-principles.md) (one line + link) |
 | Default change path, Grill, or archive stops | [docs/agents/workflow.md](agents/workflow.md), [AGENTS.md](../AGENTS.md), [ADR 0050](adr/0050-default-change-path.md), [.cursor/commands/opsx-propose.md](../.cursor/commands/opsx-propose.md), [.cursor/commands/opsx-archive.md](../.cursor/commands/opsx-archive.md) |
 | Docs site (GitHub Pages) | [index.md](index.md), [.github/workflows/docs-pages.yml](../.github/workflows/docs-pages.yml), [ADR 0051](adr/0051-docs-github-pages.md) |
+| New ADR file under `docs/adr/` | [docs/adr/index.md](adr/index.md) — one row, filename number and heading title |
 | Agent map / skills / glossary only (no engine behavior) | Agent-doc maintenance: edit those files. Do **not** open an OpenSpec change. |
 
 ## AGENTS.md
@@ -35,10 +36,10 @@
 
 ## Future mechanical enforcement
 
-Phase 1 of the Agent environment is path protection (fail-closed) and the Completion gate (fail-open). Phase 2 is Failure promotion (`/promote`, RED then GREEN). Phase 3 is Merge CI (GitHub Actions Linux job; required check `Merge CI / Linux`). Still later:
+Phase 1 of the Agent environment is path protection (fail-closed) and the Completion gate (fail-open). Phase 2 is Failure promotion (`/promote`, RED then GREEN). Phase 3 is Merge CI (GitHub Actions job on the self-hosted Windows runner; required check `Linux`). Still later:
 
 - `scripts/check-agent-docs.ps1` — broken links, `AGENTS.md` line count, preset names vs `CMakePresets.json`
-- Expand the Merge CI Test run allowlist in `.github/workflows/merge-ci.yml` when more tests are Linux-safe
+- Expand the Merge CI Test run allowlist in `.github/workflows/merge-ci.yml` when more tests are safe on the Windows runner
 - Promote stable [golden-principles.md](golden-principles.md) items into clang-tidy / CTest gates
 - GitHub Pages Docs site (same Markdown source; Jekyll primer; `.github/workflows/docs-pages.yml`; not OINK; not Merge CI)
 

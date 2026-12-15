@@ -108,8 +108,10 @@ export component EditorButton inherits Rectangle {
     }
 
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
@@ -252,6 +254,7 @@ export component EditorFoldout inherits Rectangle {
     callback toggled();
 
     height: EditorTheme.line-lg;
+    horizontal-stretch: 1;
     border-radius: EditorTheme.radius-ctl;
     background: ta.has-hover ? EditorTheme.toolbar : transparent;
     private property <int> face-epoch: EditorFaces.epoch;
@@ -266,9 +269,12 @@ export component EditorFoldout inherits Rectangle {
     init => { root.reface(); }
 
     // TouchArea behind the row so header children (Remove) keep their own hits.
+    // x/y take it out of preferred-size so width/height 100% cannot stretch the row.
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => {
             root.expanded = !root.expanded;
