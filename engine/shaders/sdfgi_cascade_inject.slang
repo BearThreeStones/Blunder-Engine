@@ -163,6 +163,17 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
+    // Step 5 cascade scroll: keep preserved overlap radiance untouched and only
+    // inject light into the newly exposed slab.
+    if (push.preserveMin.w != 0)
+    {
+        int3 ic = int3(id);
+        if (all(ic >= push.preserveMin.xyz) && all(ic < push.preserveMax.xyz))
+        {
+            return;
+        }
+    }
+
     uint level = min(push.gridParams.w, kSdfgiCascadeCount - 1u);
     float3 origin = push.originCell.xyz;
     float cellSize = push.originCell.w;

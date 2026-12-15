@@ -17,7 +17,11 @@ RWStructuredBuffer<uint> jfaDst;
 void main(uint3 id : SV_DispatchThreadID)
 {
     uint res = push.gridParams.x;
-    if (id.x >= res || id.y >= res || id.z >= res)
+    int iRes = int(res);
+    int3 rMin = clamp(push.regionMin.xyz, int3(0, 0, 0), int3(iRes, iRes, iRes));
+    int3 rMax = clamp(push.regionMax.xyz, int3(0, 0, 0), int3(iRes, iRes, iRes));
+    int3 coord = rMin + int3(id);
+    if (any(coord >= rMax))
     {
         return;
     }
@@ -26,7 +30,7 @@ void main(uint3 id : SV_DispatchThreadID)
     int step = max(int(push.gridParams.z), 1);
     float3 origin = push.originCell.xyz;
     float cellSize = push.originCell.w;
-    float3 p = sdfgiVoxelWorldCenter(id, origin, cellSize);
+    float3 p = sdfgiVoxelWorldCenter(uint3(coord), origin, cellSize);
     float tieEps = cellSize * 1e-3;
 
     uint bestTri = kSdfgiEmptyVoxel;
@@ -34,25 +38,24 @@ void main(uint3 id : SV_DispatchThreadID)
     float bestAlign = -1.0;
     uint prevCand = kSdfgiEmptyVoxel;
 
-    int maxCoord = int(res) - 1;
     for (int dz = -1; dz <= 1; ++dz)
     {
-        int nz = int(id.z) + dz * step;
-        if (nz < 0 || nz > maxCoord)
+        int nz = coord.z + dz * step;
+        if (nz < rMin.z || nz >= rMax.z)
         {
             continue;
         }
         for (int dy = -1; dy <= 1; ++dy)
         {
-            int ny = int(id.y) + dy * step;
-            if (ny < 0 || ny > maxCoord)
+            int ny = coord.y + dy * step;
+            if (ny < rMin.y || ny >= rMax.y)
             {
                 continue;
             }
             for (int dx = -1; dx <= 1; ++dx)
             {
-                int nx = int(id.x) + dx * step;
-                if (nx < 0 || nx > maxCoord)
+                int nx = coord.x + dx * step;
+                if (nx < rMin.x || nx >= rMax.x)
                 {
                     continue;
                 }
@@ -89,5 +92,5 @@ void main(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    jfaDst[sdfgiVoxelIndex(id, res)] = bestTri;
+    jfaDst[sdfgiVoxelIndex(uint3(coord), res)] = bestTri;
 }

@@ -64,6 +64,16 @@ static const float kSdfgiGoldenAngle = 2.39996323;
 static const uint kSdfgiProbeRayCount = 32u;
 static const float kSdfgiProbeMaxIrradiance = 65000.0;
 
+// Symmetric finite clamp: keeps negative-light contributions signed while
+// bounding magnitude to what RGBA16F can store.
+float3 sdfgiClampSignedIrradiance(float3 v)
+{
+    return clamp(v, float3(-kSdfgiProbeMaxIrradiance, -kSdfgiProbeMaxIrradiance,
+                           -kSdfgiProbeMaxIrradiance),
+                 float3(kSdfgiProbeMaxIrradiance, kSdfgiProbeMaxIrradiance,
+                        kSdfgiProbeMaxIrradiance));
+}
+
 bool sdfgiCascadeHistoryValid(uint level)
 {
     if (level == 0u) return probe.historyValid.x > 0.5;
@@ -203,7 +213,9 @@ float3 sdfgiTraceProbeRay(float3 start, float3 dir, uint startLevel)
             float3 directRad = float3(0.0, 0.0, 0.0);
             if (radSample.a > 0.01)
             {
-                directRad = max(radSample.rgb / radSample.a, float3(0.0, 0.0, 0.0));
+                // Keep the sign: negative lights inject negative radiance in
+                // Step 2 and must subtract from probe irradiance here too.
+                directRad = sdfgiClampSignedIrradiance(radSample.rgb / radSample.a);
             }
 
             // One extra bounce from the previous frame's probe irradiance
@@ -232,7 +244,7 @@ float3 sdfgiTraceProbeRay(float3 start, float3 dir, uint startLevel)
                     if (prevProbe.a > 0.0)
                     {
                         float3 hitAlbedo = saturate(sdfAlbedo.rgb);
-                        float3 prevIrr = max(prevProbe.rgb, float3(0.0, 0.0, 0.0));
+                        float3 prevIrr = sdfgiClampSignedIrradiance(prevProbe.rgb);
                         bounceRad = hitAlbedo * (prevIrr / kSdfgiPi) * bounceAtten;
                     }
                 }
@@ -290,10 +302,7 @@ void main(uint3 id : SV_DispatchThreadID)
         currentIrradiance = (radSum / float(kSdfgiProbeRayCount)) * kSdfgiPi;
     }
 
-    currentIrradiance = clamp(currentIrradiance, float3(0.0, 0.0, 0.0),
-                              float3(kSdfgiProbeMaxIrradiance,
-                                     kSdfgiProbeMaxIrradiance,
-                                     kSdfgiProbeMaxIrradiance));
+    currentIrradiance = sdfgiClampSignedIrradiance(currentIrradiance);
 
     float histBlend = saturate(probe.blendParams.x);
     float currBlend = saturate(probe.blendParams.y);
@@ -306,18 +315,12 @@ void main(uint3 id : SV_DispatchThreadID)
         float4 prev = sdfgiLoadProbeHistory(level, int3(id));
         if (prev.a > 0.0)
         {
-            float3 prevIrr = clamp(prev.rgb, float3(0.0, 0.0, 0.0),
-                                   float3(kSdfgiProbeMaxIrradiance,
-                                          kSdfgiProbeMaxIrradiance,
-                                          kSdfgiProbeMaxIrradiance));
+            float3 prevIrr = sdfgiClampSignedIrradiance(prev.rgb);
             outIrradiance = prevIrr * histBlend + currentIrradiance * currBlend;
             outWeight = saturate(prev.a * histBlend + currBlend);
         }
     }
 
-    outIrradiance = clamp(outIrradiance, float3(0.0, 0.0, 0.0),
-                          float3(kSdfgiProbeMaxIrradiance,
-                                 kSdfgiProbeMaxIrradiance,
-                                 kSdfgiProbeMaxIrradiance));
+    outIrradiance = sdfgiClampSignedIrradiance(outIrradiance);
     probeVolume[id] = float4(outIrradiance, outWeight);
 }

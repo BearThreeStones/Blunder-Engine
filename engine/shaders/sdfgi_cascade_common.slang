@@ -23,8 +23,12 @@ struct SdfgiTriangleGpu
 
 struct SdfgiCascadePushData
 {
-    float4 originCell; // xyz = cascade world min origin, w = cellSize
-    uint4 gridParams;  // x = resolution (64), y = triangleCount, z = jfaStep, w = cascadeIndex
+    float4 originCell;  // xyz = cascade world min origin, w = cellSize
+    uint4 gridParams;   // x = resolution (64), y = triangleCount, z = jfaStep / historyFlag, w = cascadeIndex
+    int4 preserveMin;   // xyz = valid scrolled overlap min (inclusive), w = 1 when preserving overlap
+    int4 preserveMax;   // xyz = valid scrolled overlap max (exclusive), w = 0
+    int4 regionMin;     // xyz = active clear/voxelize/JFA/finalize region min (inclusive), w = 0
+    int4 regionMax;     // xyz = active clear/voxelize/JFA/finalize region max (exclusive), w = 0
 };
 
 // Step 2 surface-voxel light injection inputs (mirrors SdfgiInjectUniformData

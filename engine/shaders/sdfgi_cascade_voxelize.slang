@@ -21,9 +21,16 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     uint res = push.gridParams.x;
+    int iRes = int(res);
+    int3 rMin = clamp(push.regionMin.xyz, int3(0, 0, 0), int3(iRes, iRes, iRes));
+    int3 rMax = clamp(push.regionMax.xyz, int3(0, 0, 0), int3(iRes, iRes, iRes));
+    if (any(rMin >= rMax))
+    {
+        return;
+    }
+
     float3 origin = push.originCell.xyz;
     float cellSize = push.originCell.w;
-    float extent = cellSize * float(res);
     float band = cellSize * 1.5;
 
     SdfgiTriangleGpu tri = triangles[triIdx];
@@ -34,16 +41,17 @@ void main(uint3 id : SV_DispatchThreadID)
 
     float3 triMin = min(v0, min(v1, v2)) - float3(band, band, band);
     float3 triMax = max(v0, max(v1, v2)) + float3(band, band, band);
-    float3 cascadeMax = origin + float3(extent, extent, extent);
+    float3 regionWorldMin = origin + float3(rMin) * cellSize;
+    float3 regionWorldMax = origin + float3(rMax) * cellSize;
 
-    if (any(triMax < origin) || any(triMin > cascadeMax))
+    if (any(triMax < regionWorldMin) || any(triMin > regionWorldMax))
     {
         return;
     }
 
-    int maxCoord = int(res) - 1;
-    int3 bMin = clamp(int3(floor((triMin - origin) / cellSize)), int3(0, 0, 0), int3(maxCoord, maxCoord, maxCoord));
-    int3 bMax = clamp(int3(floor((triMax - origin) / cellSize)), int3(0, 0, 0), int3(maxCoord, maxCoord, maxCoord));
+    int3 maxCoord = rMax - int3(1, 1, 1);
+    int3 bMin = clamp(int3(floor((triMin - origin) / cellSize)), rMin, maxCoord);
+    int3 bMax = clamp(int3(floor((triMax - origin) / cellSize)), rMin, maxCoord);
 
     float invBand = 1.0 / max(band, 1e-6);
 

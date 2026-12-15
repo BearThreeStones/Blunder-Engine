@@ -156,9 +156,62 @@ float halfToFloat(uint16_t h) {
   return f;
 }
 
-bool vec3NearlyEqual(const glm::vec3& a, const glm::vec3& b) {
-  return std::fabs(a.x - b.x) <= 1e-4f && std::fabs(a.y - b.y) <= 1e-4f &&
-         std::fabs(a.z - b.z) <= 1e-4f;
+/// Builds an even-length JFA+2 step schedule for a voxel region with maximum
+/// axis extent `max_extent` so the final nearest-triangle index always lands
+/// in `jfaBufA`.
+uint32_t buildJfaSchedule(int32_t max_extent, uint32_t out_steps[12]) {
+  uint32_t count = 0u;
+  if (max_extent <= 1) {
+    out_steps[count++] = 1u;
+    out_steps[count++] = 1u;
+    return count;
+  }
+  uint32_t step = 1u;
+  while ((step << 1u) < static_cast<uint32_t>(max_extent)) {
+    step <<= 1u;
+  }
+  for (uint32_t s = step; s >= 1u; s >>= 1u) {
+    out_steps[count++] = s;
+  }
+  if (step >= 2u) {
+    out_steps[count++] = 2u;
+    out_steps[count++] = 1u;
+  }
+  if ((count & 1u) != 0u) {
+    out_steps[count++] = 1u;
+  }
+  return count;
+}
+
+/// Counts uploaded triangles whose voxelization-band-padded world AABB
+/// intersects `region` inside `level`. Mirrors `sdfgi_cascade_voxelize.slang`.
+uint32_t countIntersectingTriangles(
+    const eastl::vector<SdfgiTriangleGpu>& triangles, uint32_t triangle_count,
+    const SdfgiCascadeLevel& level, const SdfgiVoxelBox& region) {
+  if (region.empty() || triangle_count == 0u || triangles.empty()) {
+    return 0u;
+  }
+  const size_t n = std::min<size_t>(triangles.size(), triangle_count);
+  const float band = level.cell_size * 1.5f;
+  const glm::vec3 r_min =
+      level.origin + glm::vec3(region.min_coord) * level.cell_size;
+  const glm::vec3 r_max =
+      level.origin + glm::vec3(region.max_coord) * level.cell_size;
+  uint32_t hits = 0u;
+  for (size_t i = 0; i < n; ++i) {
+    const SdfgiTriangleGpu& tri = triangles[i];
+    const glm::vec3 v0(tri.v0_albedo_r.x, tri.v0_albedo_r.y, tri.v0_albedo_r.z);
+    const glm::vec3 v1(tri.v1_albedo_g.x, tri.v1_albedo_g.y, tri.v1_albedo_g.z);
+    const glm::vec3 v2(tri.v2_albedo_b.x, tri.v2_albedo_b.y, tri.v2_albedo_b.z);
+    const glm::vec3 t_min = glm::min(v0, glm::min(v1, v2)) - glm::vec3(band);
+    const glm::vec3 t_max = glm::max(v0, glm::max(v1, v2)) + glm::vec3(band);
+    if (t_max.x < r_min.x || t_min.x > r_max.x || t_max.y < r_min.y ||
+        t_min.y > r_max.y || t_max.z < r_min.z || t_min.z > r_max.z) {
+      continue;
+    }
+    ++hits;
+  }
+  return hits;
 }
 
 }  // namespace
@@ -201,6 +254,7 @@ void SdfgiCascadePass::initialize(VulkanContext* context,
   eastl::vector<SdfgiTriangleGpu> empty_tris;
   uploadTriangleBuffer(empty_tris);
   m_triangle_upload_count = 0;
+  m_scene_gather_count = 0;
   invalidateScene();
 }
 
@@ -232,6 +286,7 @@ void SdfgiCascadePass::shutdown() {
   m_triangle_count = 0;
   m_triangle_capacity = 0;
   m_triangle_upload_count = 0;
+  m_scene_gather_count = 0;
 }
 
 void SdfgiCascadePass::invalidateScene() {
@@ -243,6 +298,10 @@ void SdfgiCascadePass::invalidateScene() {
   for (uint32_t i = 0; i < k_sdfgi_cascade_count; ++i) {
     m_cascade_dirty[i] = true;
     m_probe_initialized[i] = false;
+    m_radiance_needs_update[i] = true;
+    m_radiance_preserve_valid[i] = false;
+    m_radiance_valid_min[i] = glm::ivec3(0);
+    m_radiance_valid_max[i] = glm::ivec3(0);
   }
   m_radiance_dirty = true;
 }
@@ -324,6 +383,8 @@ void SdfgiCascadePass::destroyVolume3D(Volume3D& volume) {
 }
 
 void SdfgiCascadePass::createVolumes() {
+  createVolume3D(m_scroll_scratch, k_sdfgi_cascade_resolution,
+                 "scroll_scratch");
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     createVolume3D(m_cascades[c], k_sdfgi_cascade_resolution, "sdf_cascade");
     createVolume3D(m_radiance_cascades[c], k_sdfgi_cascade_resolution,
@@ -338,6 +399,19 @@ void SdfgiCascadePass::createVolumes() {
     m_probe_origin[c] = glm::vec3(0.0f);
     m_probe_cell_size[c] = 0.0f;
     m_cascade_dirty[c] = true;
+    m_radiance_needs_update[c] = true;
+    m_radiance_preserve_valid[c] = false;
+    m_radiance_valid_min[c] = glm::ivec3(0);
+    m_radiance_valid_max[c] = glm::ivec3(0);
+    m_cascade_scroll_count[c] = 0u;
+    m_cascade_full_rebuild_count[c] = 0u;
+    m_last_scroll_jfa_voxels[c] = 0u;
+    m_last_scroll_jfa_workgroups[c] = 0u;
+    m_last_scroll_intersecting_tris[c] = 0u;
+    m_radiance_scroll_inject_count[c] = 0u;
+    m_radiance_full_inject_count[c] = 0u;
+    m_probe_scroll_count[c] = 0u;
+    m_probe_full_reset_count[c] = 0u;
   }
   m_radiance_dirty = true;
 }
@@ -346,6 +420,7 @@ void SdfgiCascadePass::destroyVolumes() {
   if (m_context == nullptr) {
     return;
   }
+  destroyVolume3D(m_scroll_scratch);
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     destroyVolume3D(m_cascades[c]);
     destroyVolume3D(m_radiance_cascades[c]);
@@ -356,6 +431,10 @@ void SdfgiCascadePass::destroyVolumes() {
     m_probe_initialized[c] = false;
     m_probe_origin[c] = glm::vec3(0.0f);
     m_probe_cell_size[c] = 0.0f;
+    m_radiance_needs_update[c] = true;
+    m_radiance_preserve_valid[c] = false;
+    m_radiance_valid_min[c] = glm::ivec3(0);
+    m_radiance_valid_max[c] = glm::ivec3(0);
   }
   m_radiance_dirty = true;
 }
@@ -1141,6 +1220,10 @@ void SdfgiCascadePass::syncSceneGeometry(const SceneInstance* scene) {
     for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
       m_cascade_dirty[c] = true;
       m_probe_initialized[c] = false;
+      m_radiance_needs_update[c] = true;
+      m_radiance_preserve_valid[c] = false;
+      m_radiance_valid_min[c] = glm::ivec3(0);
+      m_radiance_valid_max[c] = glm::ivec3(0);
     }
     m_radiance_dirty = true;
     return;
@@ -1154,8 +1237,38 @@ void SdfgiCascadePass::syncSceneGeometry(const SceneInstance* scene) {
     return;
   }
 
+  // When scene topology/bindings did not change and only mesh world matrices
+  // updated, check the non-consuming change log before gathering so moving
+  // dynamic/skinned/excluded meshes never trigger a full static gather.
+  if (m_geometry_synced && m_synced_scene == scene &&
+      m_synced_scene_generation == generation &&
+      m_synced_mesh_world_generation != mesh_world_generation) {
+    eastl::vector<EntityId> changed_ids;
+    if (scene->collectMeshWorldChangesSince(m_synced_mesh_world_generation,
+                                            changed_ids)) {
+      std::sort(changed_ids.begin(), changed_ids.end());
+      changed_ids.erase(std::unique(changed_ids.begin(), changed_ids.end()),
+                        changed_ids.end());
+      bool any_included = false;
+      for (EntityId id : changed_ids) {
+        const MeshRendererComponent* renderer = scene->getMeshRenderer(id);
+        if (renderer != nullptr &&
+            classifyMeshForSdfgi(*scene, id, *renderer) ==
+                SdfgiMeshExclusionReason::Included) {
+          any_included = true;
+          break;
+        }
+      }
+      if (!any_included) {
+        m_synced_mesh_world_generation = mesh_world_generation;
+        return;
+      }
+    }
+  }
+
   eastl::vector<SdfgiTriangleGpu> triangles;
   SdfgiGatherStats stats{};
+  ++m_scene_gather_count;
   gatherSdfgiStaticOpaqueTriangles(*scene, triangles, &stats);
 
   const bool same_as_cached =
@@ -1181,6 +1294,10 @@ void SdfgiCascadePass::syncSceneGeometry(const SceneInstance* scene) {
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     m_cascade_dirty[c] = true;
     m_probe_initialized[c] = false;
+    m_radiance_needs_update[c] = true;
+    m_radiance_preserve_valid[c] = false;
+    m_radiance_valid_min[c] = glm::ivec3(0);
+    m_radiance_valid_max[c] = glm::ivec3(0);
   }
   m_radiance_dirty = true;
 
@@ -1212,6 +1329,10 @@ void SdfgiCascadePass::setTrianglesForTesting(
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     m_cascade_dirty[c] = true;
     m_probe_initialized[c] = false;
+    m_radiance_needs_update[c] = true;
+    m_radiance_preserve_valid[c] = false;
+    m_radiance_valid_min[c] = glm::ivec3(0);
+    m_radiance_valid_max[c] = glm::ivec3(0);
   }
   m_radiance_dirty = true;
 }
@@ -1250,6 +1371,90 @@ void SdfgiCascadePass::barrierVolume(VkCommandBuffer cmd, Volume3D& volume,
   volume.layout = new_layout;
 }
 
+void SdfgiCascadePass::shiftVolume3D(VkCommandBuffer cmd, Volume3D& volume,
+                                     const glm::ivec3& src_offset,
+                                     const glm::ivec3& dst_offset,
+                                     const glm::ivec3& copy_extent,
+                                     const glm::vec4& clear_color) {
+  ASSERT(volume.image != VK_NULL_HANDLE);
+  ASSERT(m_scroll_scratch.image != VK_NULL_HANDLE);
+  ASSERT(volume.resolution == m_scroll_scratch.resolution);
+
+  // 1. Copy overlapping sub-box from `volume` into `m_scroll_scratch` @ (0,0,0).
+  barrierVolume(cmd, volume, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                volume.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                    ? 0u
+                    : (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT),
+                VK_ACCESS_TRANSFER_READ_BIT,
+                volume.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                    ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                    : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
+                VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+  barrierVolume(cmd, m_scroll_scratch, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                m_scroll_scratch.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                    ? 0u
+                    : VK_ACCESS_TRANSFER_READ_BIT,
+                VK_ACCESS_TRANSFER_WRITE_BIT,
+                m_scroll_scratch.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                    ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                    : VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+  VkImageCopy to_scratch{};
+  to_scratch.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  to_scratch.srcSubresource.layerCount = 1;
+  to_scratch.srcOffset = {src_offset.x, src_offset.y, src_offset.z};
+  to_scratch.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  to_scratch.dstSubresource.layerCount = 1;
+  to_scratch.dstOffset = {0, 0, 0};
+  to_scratch.extent = {static_cast<uint32_t>(copy_extent.x),
+                       static_cast<uint32_t>(copy_extent.y),
+                       static_cast<uint32_t>(copy_extent.z)};
+  vkCmdCopyImage(cmd, volume.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 m_scroll_scratch.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 1, &to_scratch);
+
+  // 2. Wipe entire destination volume so the newly exposed slab cannot retain
+  //    any stale texels from the scrolled-away location.
+  barrierVolume(cmd, volume, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+  VkClearColorValue clear_val{};
+  clear_val.float32[0] = clear_color.r;
+  clear_val.float32[1] = clear_color.g;
+  clear_val.float32[2] = clear_color.b;
+  clear_val.float32[3] = clear_color.a;
+  VkImageSubresourceRange range{};
+  range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  range.levelCount = 1;
+  range.layerCount = 1;
+  vkCmdClearColorImage(cmd, volume.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       &clear_val, 1, &range);
+
+  // 3. Copy preserved overlap back from `m_scroll_scratch` to `volume` @ dst.
+  barrierVolume(cmd, volume, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  barrierVolume(cmd, m_scroll_scratch, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+  VkImageCopy from_scratch{};
+  from_scratch.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  from_scratch.srcSubresource.layerCount = 1;
+  from_scratch.srcOffset = {0, 0, 0};
+  from_scratch.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  from_scratch.dstSubresource.layerCount = 1;
+  from_scratch.dstOffset = {dst_offset.x, dst_offset.y, dst_offset.z};
+  from_scratch.extent = to_scratch.extent;
+  vkCmdCopyImage(cmd, m_scroll_scratch.image,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, volume.image,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &from_scratch);
+}
+
 void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
                                            const glm::vec3& camera_position,
                                            float min_cell_size,
@@ -1260,23 +1465,20 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
 
   const SdfgiCascadeSet desired =
       computeSdfgiCascades(camera_position, min_cell_size);
-  const uint32_t groups_grid = (k_sdfgi_cascade_resolution + 3u) / 4u;
   const uint32_t groups_tris = (m_triangle_count + 63u) / 64u;
   const uint32_t tri_slot = m_active_triangle_slot;
   bool dispatched_any = false;
 
-  // JFA+2 schedule for 64^3: 8 passes (even -> final nearest triangle index
-  // always lands in jfaBufA).
-  static constexpr uint32_t k_jfa_steps[] = {32u, 16u, 8u, 4u, 2u, 1u, 2u, 1u};
+  const SdfgiVoxelBox full_box{
+      glm::ivec3(0), glm::ivec3(static_cast<int32_t>(k_sdfgi_cascade_resolution))};
 
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     const SdfgiCascadeLevel& next = desired.levels[c];
     const SdfgiCascadeLevel& prev = m_cascade_set.levels[c];
-    const bool origin_moved =
-        !m_cascade_initialized[c] || !vec3NearlyEqual(next.origin, prev.origin) ||
-        std::fabs(next.cell_size - prev.cell_size) > 1e-5f;
+    const SdfgiCascadeScrollPlan plan = computeSdfgiCascadeScrollPlan(
+        prev, next, m_cascade_initialized[c], m_cascade_dirty[c]);
 
-    if (!origin_moved && !m_cascade_dirty[c]) {
+    if (!plan.full_rebuild && !plan.can_scroll) {
       continue;
     }
 
@@ -1284,80 +1486,239 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
     m_cascade_set.levels[c] = next;
     m_cascade_set.min_cell_size = desired.min_cell_size;
 
-    PushData push{};
-    push.origin_cell = glm::vec4(next.origin, next.cell_size);
-    push.grid_params =
-        glm::uvec4(k_sdfgi_cascade_resolution, m_triangle_count, 1u, c);
+    auto dispatch_region = [&](const SdfgiVoxelBox& jfa_box,
+                               const SdfgiVoxelBox& finalize_box,
+                               bool preserve_overlap, bool run_jfa,
+                               uint32_t& out_jfa_workgroups) {
+      const glm::ivec3 jfa_ext = jfa_box.extent();
+      const glm::ivec3 fin_ext = finalize_box.extent();
+      const uint32_t jfa_gx = static_cast<uint32_t>((jfa_ext.x + 3) / 4);
+      const uint32_t jfa_gy = static_cast<uint32_t>((jfa_ext.y + 3) / 4);
+      const uint32_t jfa_gz = static_cast<uint32_t>((jfa_ext.z + 3) / 4);
 
-    // 1. Clear jfaBufA to kSdfgiEmptyVoxel.
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_clear_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            m_clear_pipeline_layout, 0, 1, &m_clear_set, 0,
-                            nullptr);
-    vkCmdPushConstants(cmd, m_clear_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
-                       0, sizeof(PushData), &push);
-    vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
-    barrierComputeToCompute(cmd);
+      PushData push{};
+      push.origin_cell = glm::vec4(next.origin, next.cell_size);
+      push.grid_params =
+          glm::uvec4(k_sdfgi_cascade_resolution, m_triangle_count, 1u, c);
+      push.region_min = glm::ivec4(jfa_box.min_coord, 0);
+      push.region_max = glm::ivec4(jfa_box.max_coord, 0);
 
-    // 2. Voxelize static opaque triangles into narrow band + run 3D JFA+2.
-    if (m_triangle_count > 0) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                        m_voxelize_pipeline);
+      // 1. Clear jfaBufA over jfa_box to kSdfgiEmptyVoxel.
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_clear_pipeline);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              m_voxelize_pipeline_layout, 0, 1,
-                              &m_voxelize_set[tri_slot], 0, nullptr);
-      vkCmdPushConstants(cmd, m_voxelize_pipeline_layout,
+                              m_clear_pipeline_layout, 0, 1, &m_clear_set, 0,
+                              nullptr);
+      vkCmdPushConstants(cmd, m_clear_pipeline_layout,
                          VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
                          &push);
-      vkCmdDispatch(cmd, groups_tris, 1, 1);
+      vkCmdDispatch(cmd, jfa_gx, jfa_gy, jfa_gz);
       barrierComputeToCompute(cmd);
 
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_jfa_pipeline);
-      for (size_t s = 0; s < sizeof(k_jfa_steps) / sizeof(k_jfa_steps[0]);
-           ++s) {
-        push.grid_params.z = k_jfa_steps[s];
-        VkDescriptorSet set =
-            (s % 2u == 0u) ? m_jfa_set_ab[tri_slot] : m_jfa_set_ba[tri_slot];
+      // 2. Voxelize triangles intersecting jfa_box + run 3D JFA+2 over jfa_box.
+      if (run_jfa && m_triangle_count > 0u) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          m_voxelize_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                m_jfa_pipeline_layout, 0, 1, &set, 0, nullptr);
-        vkCmdPushConstants(cmd, m_jfa_pipeline_layout,
+                                m_voxelize_pipeline_layout, 0, 1,
+                                &m_voxelize_set[tri_slot], 0, nullptr);
+        vkCmdPushConstants(cmd, m_voxelize_pipeline_layout,
                            VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
                            &push);
-        vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
+        vkCmdDispatch(cmd, groups_tris, 1, 1);
         barrierComputeToCompute(cmd);
+
+        uint32_t jfa_steps[12]{};
+        const int32_t max_dim =
+            std::max(jfa_ext.x, std::max(jfa_ext.y, jfa_ext.z));
+        const uint32_t step_count = buildJfaSchedule(max_dim, jfa_steps);
+
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_jfa_pipeline);
+        for (uint32_t s = 0; s < step_count; ++s) {
+          push.grid_params.z = jfa_steps[s];
+          VkDescriptorSet set =
+              (s % 2u == 0u) ? m_jfa_set_ab[tri_slot] : m_jfa_set_ba[tri_slot];
+          vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                  m_jfa_pipeline_layout, 0, 1, &set, 0,
+                                  nullptr);
+          vkCmdPushConstants(cmd, m_jfa_pipeline_layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
+                             &push);
+          vkCmdDispatch(cmd, jfa_gx, jfa_gy, jfa_gz);
+          barrierComputeToCompute(cmd);
+          out_jfa_workgroups += jfa_gx * jfa_gy * jfa_gz;
+        }
       }
+
+      // 3. Finalize over finalize_box: exact signed distance + linear albedo ->
+      //    3D R16G16B16A16F. On a scroll, preserved overlap voxels stay untouched.
+      if (m_cascades[c].layout != VK_IMAGE_LAYOUT_GENERAL) {
+        barrierVolume(
+            cmd, m_cascades[c], VK_IMAGE_LAYOUT_GENERAL,
+            m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
+                ? 0u
+                : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                       ? VK_ACCESS_TRANSFER_WRITE_BIT
+                       : VK_ACCESS_SHADER_READ_BIT),
+            VK_ACCESS_SHADER_WRITE_BIT,
+            m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
+                ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                       ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                       : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT)),
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      }
+
+      push.grid_params.z = 1u;
+      if (preserve_overlap) {
+        push.preserve_min = glm::ivec4(plan.voxel_valid_min, 1);
+        push.preserve_max = glm::ivec4(plan.voxel_valid_max, 0);
+      } else {
+        push.preserve_min = glm::ivec4(0);
+        push.preserve_max = glm::ivec4(0);
+      }
+      push.region_min = glm::ivec4(finalize_box.min_coord, 0);
+      push.region_max = glm::ivec4(finalize_box.max_coord, 0);
+
+      const uint32_t fin_gx = static_cast<uint32_t>((fin_ext.x + 3) / 4);
+      const uint32_t fin_gy = static_cast<uint32_t>((fin_ext.y + 3) / 4);
+      const uint32_t fin_gz = static_cast<uint32_t>((fin_ext.z + 3) / 4);
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                        m_finalize_pipeline);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              m_finalize_pipeline_layout, 0, 1,
+                              &m_finalize_set[tri_slot][c], 0, nullptr);
+      vkCmdPushConstants(cmd, m_finalize_pipeline_layout,
+                         VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData),
+                         &push);
+      vkCmdDispatch(cmd, fin_gx, fin_gy, fin_gz);
+    };
+
+    if (plan.can_scroll) {
+      // Shift SDF volume in-place (preserving overlap, wiping newly exposed slab
+      // to max_dist).
+      const float max_dist = next.extent * 1.7320508f;
+      shiftVolume3D(cmd, m_cascades[c], plan.voxel_src_offset,
+                    plan.voxel_dst_offset, plan.voxel_copy_extent,
+                    glm::vec4(0.0f, 0.0f, 0.0f, max_dist));
+
+      // Shift radiance volume together by the exact same voxel delta so overlap
+      // keeps its injected radiance and the newly exposed slab is wiped clean.
+      if (m_radiance_initialized[c]) {
+        shiftVolume3D(cmd, m_radiance_cascades[c], plan.voxel_src_offset,
+                      plan.voxel_dst_offset, plan.voxel_copy_extent,
+                      glm::vec4(0.0f));
+        barrierVolume(cmd, m_radiance_cascades[c],
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+        if (!m_radiance_needs_update[c]) {
+          m_radiance_valid_min[c] = plan.voxel_valid_min;
+          m_radiance_valid_max[c] = plan.voxel_valid_max;
+          m_radiance_preserve_valid[c] = true;
+        } else if (m_radiance_preserve_valid[c]) {
+          const glm::ivec3 shifted_min =
+              m_radiance_valid_min[c] - plan.voxel_delta;
+          const glm::ivec3 shifted_max =
+              m_radiance_valid_max[c] - plan.voxel_delta;
+          m_radiance_valid_min[c] = glm::max(shifted_min, plan.voxel_valid_min);
+          m_radiance_valid_max[c] = glm::min(shifted_max, plan.voxel_valid_max);
+          if (m_radiance_valid_min[c].x >= m_radiance_valid_max[c].x ||
+              m_radiance_valid_min[c].y >= m_radiance_valid_max[c].y ||
+              m_radiance_valid_min[c].z >= m_radiance_valid_max[c].z) {
+            m_radiance_preserve_valid[c] = false;
+            m_radiance_valid_min[c] = glm::ivec3(0);
+            m_radiance_valid_max[c] = glm::ivec3(0);
+          }
+        }
+      }
+      m_radiance_needs_update[c] = true;
+      ++m_cascade_scroll_count[c];
+
+      // Scope seeding, voxelization, and JFA to each newly exposed slab plus
+      // k_sdfgi_scroll_slab_margin_cells (falling back to a single full-grid
+      // JFA only if an extreme 3-axis scroll's padded slabs exceed 64^3).
+      uint32_t total_slab_jfa_voxels = 0u;
+      for (uint32_t s = 0; s < plan.slab_count; ++s) {
+        total_slab_jfa_voxels += plan.slabs[s].jfa.voxelCount();
+      }
+
+      uint32_t scroll_jfa_voxels = 0u;
+      uint32_t scroll_jfa_workgroups = 0u;
+      uint32_t scroll_tris = 0u;
+      if (total_slab_jfa_voxels < k_sdfgi_cascade_voxel_count) {
+        bool ran_any_slab = false;
+        for (uint32_t s = 0; s < plan.slab_count; ++s) {
+          const SdfgiScrollSlab& slab = plan.slabs[s];
+          const uint32_t tri_hits = countIntersectingTriangles(
+              m_cached_triangles, m_triangle_count, next, slab.jfa);
+          scroll_tris += tri_hits;
+          if (tri_hits == 0u) {
+            continue;
+          }
+          if (ran_any_slab) {
+            barrierComputeToCompute(cmd);
+          }
+          scroll_jfa_voxels += slab.jfa.voxelCount();
+          dispatch_region(slab.jfa, slab.exposed, true, true,
+                          scroll_jfa_workgroups);
+          ran_any_slab = true;
+        }
+      } else {
+        const uint32_t tri_hits = countIntersectingTriangles(
+            m_cached_triangles, m_triangle_count, next, full_box);
+        scroll_tris = tri_hits;
+        if (tri_hits > 0u) {
+          scroll_jfa_voxels = k_sdfgi_cascade_voxel_count;
+          dispatch_region(full_box, full_box, true, true,
+                          scroll_jfa_workgroups);
+        }
+      }
+      m_last_scroll_jfa_voxels[c] = scroll_jfa_voxels;
+      m_last_scroll_jfa_workgroups[c] = scroll_jfa_workgroups;
+      m_last_scroll_intersecting_tris[c] = scroll_tris;
+
+      if (m_cascades[c].layout == VK_IMAGE_LAYOUT_GENERAL) {
+        barrierVolume(cmd, m_cascades[c],
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+      } else {
+        barrierVolume(cmd, m_cascades[c],
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+      }
+    } else {
+      // Full rebuild (first frame, geometry/cell_size change, or jump >= extent):
+      // invalidate radiance and probe history for this cascade.
+      m_probe_initialized[c] = false;
+      m_radiance_needs_update[c] = true;
+      m_radiance_preserve_valid[c] = false;
+      m_radiance_valid_min[c] = glm::ivec3(0);
+      m_radiance_valid_max[c] = glm::ivec3(0);
+      ++m_cascade_full_rebuild_count[c];
+
+      uint32_t full_jfa_workgroups = 0u;
+      dispatch_region(full_box, full_box, false, m_triangle_count > 0u,
+                      full_jfa_workgroups);
+      barrierVolume(cmd, m_cascades[c],
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
-
-    // 3. Finalize: exact signed distance + linear albedo -> 3D R16G16B16A16F.
-    barrierVolume(cmd, m_cascades[c], VK_IMAGE_LAYOUT_GENERAL,
-                  m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
-                      ? 0u
-                      : VK_ACCESS_SHADER_READ_BIT,
-                  VK_ACCESS_SHADER_WRITE_BIT,
-                  m_cascades[c].layout == VK_IMAGE_LAYOUT_UNDEFINED
-                      ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                      : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
-    push.grid_params.z = 1u;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_finalize_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            m_finalize_pipeline_layout, 0, 1,
-                            &m_finalize_set[tri_slot][c], 0, nullptr);
-    vkCmdPushConstants(cmd, m_finalize_pipeline_layout,
-                       VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushData), &push);
-    vkCmdDispatch(cmd, groups_grid, groups_grid, groups_grid);
-
-    barrierVolume(cmd, m_cascades[c], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                  VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
     m_cascade_initialized[c] = true;
     m_cascade_dirty[c] = false;
-    m_radiance_dirty = true;
   }
 
   if (dispatched_any) {
@@ -1385,12 +1746,16 @@ void SdfgiCascadePass::recordLightInjection(
     }
   }
 
-  bool all_rad_initialized = true;
+  const bool inputs_changed = (inputs != m_last_inject_inputs);
+  const bool global_full = force || inputs_changed || m_radiance_dirty;
+  eastl::array<bool, k_sdfgi_cascade_count> need_cascade{};
+  bool any_needed = false;
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
-    all_rad_initialized = all_rad_initialized && m_radiance_initialized[c];
+    need_cascade[c] =
+        global_full || !m_radiance_initialized[c] || m_radiance_needs_update[c];
+    any_needed = any_needed || need_cascade[c];
   }
-  if (!force && all_rad_initialized && !m_radiance_dirty &&
-      inputs == m_last_inject_inputs) {
+  if (!any_needed) {
     return;
   }
 
@@ -1459,6 +1824,10 @@ void SdfgiCascadePass::recordLightInjection(
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_inject_pipeline);
 
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    if (!need_cascade[c]) {
+      continue;
+    }
+
     Volume3D& rad = m_radiance_cascades[c];
     barrierVolume(cmd, rad, VK_IMAGE_LAYOUT_GENERAL,
                   rad.layout == VK_IMAGE_LAYOUT_UNDEFINED
@@ -1471,11 +1840,22 @@ void SdfgiCascadePass::recordLightInjection(
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
+    const bool preserve_overlap =
+        !global_full && m_radiance_initialized[c] && m_radiance_preserve_valid[c];
     const SdfgiCascadeLevel& level = m_cascade_set.levels[c];
     PushData push{};
     push.origin_cell = glm::vec4(level.origin, level.cell_size);
     push.grid_params =
         glm::uvec4(k_sdfgi_cascade_resolution, m_triangle_count, 1u, c);
+    if (preserve_overlap) {
+      push.preserve_min = glm::ivec4(m_radiance_valid_min[c], 1);
+      push.preserve_max = glm::ivec4(m_radiance_valid_max[c], 0);
+      ++m_radiance_scroll_inject_count[c];
+    } else {
+      push.preserve_min = glm::ivec4(0);
+      push.preserve_max = glm::ivec4(0);
+      ++m_radiance_full_inject_count[c];
+    }
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                             m_inject_pipeline_layout, 0, 1, &m_inject_set[c], 0,
@@ -1490,6 +1870,10 @@ void SdfgiCascadePass::recordLightInjection(
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     m_radiance_initialized[c] = true;
+    m_radiance_needs_update[c] = false;
+    m_radiance_preserve_valid[c] = false;
+    m_radiance_valid_min[c] = glm::ivec3(0);
+    m_radiance_valid_max[c] = glm::ivec3(0);
   }
 
   m_radiance_dirty = false;
@@ -1508,17 +1892,28 @@ void SdfgiCascadePass::recordProbeUpdate(
   }
 
   eastl::array<bool, k_sdfgi_cascade_count> history_valid{};
+  eastl::array<SdfgiCascadeScrollPlan, k_sdfgi_cascade_count> probe_plans{};
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     const SdfgiCascadeLevel& level = m_cascade_set.levels[c];
-    history_valid[c] =
-        m_probe_initialized[c] &&
-        vec3NearlyEqual(level.origin, m_probe_origin[c]) &&
-        std::fabs(level.cell_size - m_probe_cell_size[c]) <= 1e-5f;
+    SdfgiCascadeLevel prev_probe_level = level;
+    prev_probe_level.origin = m_probe_origin[c];
+    prev_probe_level.cell_size = m_probe_cell_size[c];
+    probe_plans[c] = computeSdfgiCascadeScrollPlan(
+        prev_probe_level, level, m_probe_initialized[c], false);
+    const bool stationary =
+        !probe_plans[c].full_rebuild && !probe_plans[c].can_scroll;
+    const bool scrolled_probes =
+        probe_plans[c].can_scroll && probe_plans[c].probes_can_scroll;
+    history_valid[c] = stationary || scrolled_probes;
   }
 
-  // Prepare per-cascade probe history snapshots (copy previous frame when that
-  // cascade's origin and cell size are unchanged; clear to zero on Frame 0 or
-  // recenter so temporal blend and cross-cascade bounce both reset cleanly).
+  // Prepare per-cascade probe history snapshots:
+  //  - Stationary: full 16^3 copy from previous frame.
+  //  - Scrolled by a multiple of 4 voxels: wipe history to zero (invalidating
+  //    the newly exposed slab) and copy only the overlapping probe box shifted
+  //    by floor(voxel_delta / 4), preserving irradiance + history weight.
+  //  - Non-multiple-of-4 voxel delta, jump >= cascade extent, or Frame 0: clear
+  //    history to zero so unmapped / reset probes rebuild cleanly.
   VkImageSubresourceRange color_range{};
   color_range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   color_range.levelCount = 1;
@@ -1526,19 +1921,22 @@ void SdfgiCascadePass::recordProbeUpdate(
 
   VkClearColorValue zero_clear{};
 
-  VkImageCopy copy_region{};
-  copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  copy_region.srcSubresource.layerCount = 1;
-  copy_region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  copy_region.dstSubresource.layerCount = 1;
-  copy_region.extent = {k_sdfgi_probe_resolution, k_sdfgi_probe_resolution,
-                        k_sdfgi_probe_resolution};
+  VkImageCopy full_copy_region{};
+  full_copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  full_copy_region.srcSubresource.layerCount = 1;
+  full_copy_region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  full_copy_region.dstSubresource.layerCount = 1;
+  full_copy_region.extent = {k_sdfgi_probe_resolution, k_sdfgi_probe_resolution,
+                             k_sdfgi_probe_resolution};
 
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     Volume3D& curr = m_probe_cascades[c];
     Volume3D& hist = m_probe_history[c];
+    const SdfgiCascadeScrollPlan& plan = probe_plans[c];
+    const bool stationary = !plan.full_rebuild && !plan.can_scroll;
+    const bool scrolled_probes = plan.can_scroll && plan.probes_can_scroll;
 
-    if (history_valid[c]) {
+    if (stationary) {
       barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
@@ -1556,7 +1954,7 @@ void SdfgiCascadePass::recordProbeUpdate(
 
       vkCmdCopyImage(cmd, curr.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                      hist.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                     &copy_region);
+                     &full_copy_region);
 
       barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
@@ -1566,6 +1964,58 @@ void SdfgiCascadePass::recordProbeUpdate(
                     VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    } else if (scrolled_probes) {
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? 0u
+                        : VK_ACCESS_SHADER_READ_BIT,
+                    VK_ACCESS_TRANSFER_WRITE_BIT,
+                    hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                        ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                        : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+      vkCmdClearColorImage(cmd, hist.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero_clear, 1,
+                           &color_range);
+
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+      barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+      VkImageCopy overlap_copy{};
+      overlap_copy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+      overlap_copy.srcSubresource.layerCount = 1;
+      overlap_copy.srcOffset = {plan.probe_src_offset.x,
+                                plan.probe_src_offset.y,
+                                plan.probe_src_offset.z};
+      overlap_copy.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+      overlap_copy.dstSubresource.layerCount = 1;
+      overlap_copy.dstOffset = {plan.probe_dst_offset.x,
+                                plan.probe_dst_offset.y,
+                                plan.probe_dst_offset.z};
+      overlap_copy.extent = {static_cast<uint32_t>(plan.probe_copy_extent.x),
+                             static_cast<uint32_t>(plan.probe_copy_extent.y),
+                             static_cast<uint32_t>(plan.probe_copy_extent.z)};
+      vkCmdCopyImage(cmd, curr.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     hist.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                     &overlap_copy);
+
+      barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      ++m_probe_scroll_count[c];
     } else {
       barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
@@ -1595,6 +2045,7 @@ void SdfgiCascadePass::recordProbeUpdate(
                         : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
                            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+      ++m_probe_full_reset_count[c];
     }
   }
 
