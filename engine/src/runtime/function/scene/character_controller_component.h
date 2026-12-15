@@ -19,7 +19,6 @@ struct CharacterControllerComponent final {
   float radius{0.4f};
   float height{1.8f};
   /// Local-space offset of the sweep shape from the entity origin (metres).
-  /// Godot Chocomel CollisionShape (0, 0.75, -0.24) Y-up → engine (0, 0.24, 0.75).
   Vec3 shape_offset{0.0f};
   float slope_limit_degrees{45.0f};
   float step_height{0.3f};
