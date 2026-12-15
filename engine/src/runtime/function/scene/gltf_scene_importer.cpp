@@ -285,17 +285,17 @@ GltfSceneImporter::ImportResult importGltfDocument(
     }
 
     const eastl::string node_name = gltfNodeDisplayName(node);
-    // COL-* → static trimesh Unique (no MeshRenderer). Detection Areas skip.
-    if (gltfNodeNameStartsWith(node, "COL-")) {
+    // COL-* or collision_info extras → Collider Unique (no MeshRenderer). Detection Areas skip.
+    if (gltfNodeNameStartsWith(node, "COL-") || gltfNodeHasCollisionExtras(node)) {
       eastl::string lower = node_name;
       for (size_t i = 0; i < lower.size(); ++i) {
         if (lower[i] >= 'A' && lower[i] <= 'Z') {
           lower[i] = static_cast<char>(lower[i] - 'A' + 'a');
         }
       }
-      if (lower.find("detection") == eastl::string::npos && node->mesh != nullptr) {
+      if (lower.find("detection") == eastl::string::npos) {
         ColliderComponent collider{};
-        if (buildStaticTrimeshColliderFromMesh(node->mesh, collider)) {
+        if (buildColliderFromGltfNode(node, collider)) {
           Vec3 local_position{};
           Quat local_rotation = glm::identity<Quat>();
           Vec3 local_scale(1.0f);

@@ -127,6 +127,12 @@ int main(int argc, char** argv) {
   std::printf("grouping_entities=%d\n", stats.grouping_entities);
   std::printf("set_geo_mesh_refs=%d\n", stats.set_geo_mesh_refs);
   std::printf("col_collider_entities=%d\n", stats.col_collider_entities);
+  std::printf("col_box_entities=%d\n", stats.col_box_entities);
+  std::printf("col_sphere_entities=%d\n", stats.col_sphere_entities);
+  std::printf("col_capsule_entities=%d\n", stats.col_capsule_entities);
+  std::printf("col_trimesh_entities=%d\n", stats.col_trimesh_entities);
+  std::printf("col_static_entities=%d\n", stats.col_static_entities);
+  std::printf("col_area_entities=%d\n", stats.col_area_entities);
   std::printf("skipped_missing_id=%d\n", stats.skipped_missing_id);
   std::printf("skipped_missing_file=%d\n", stats.skipped_missing_file);
   std::printf("imported_mesh_assets=%d\n", stats.imported_mesh_assets);

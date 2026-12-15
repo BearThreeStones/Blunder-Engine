@@ -5,6 +5,7 @@
 #include "EASTL/vector.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -17,6 +18,69 @@ const char* skipWs(const char* p, const char* end) {
     ++p;
   }
   return p;
+}
+
+const char* findBounded(const char* begin, const char* end, const char* needle) {
+  if (begin == nullptr || end == nullptr || needle == nullptr || begin >= end) {
+    return nullptr;
+  }
+  const size_t n = std::strlen(needle);
+  if (n == 0 || static_cast<size_t>(end - begin) < n) {
+    return nullptr;
+  }
+  for (const char* p = begin; p + n <= end; ++p) {
+    if (std::memcmp(p, needle, n) == 0) {
+      return p;
+    }
+  }
+  return nullptr;
+}
+
+const char* findCharBounded(const char* begin, const char* end, char ch) {
+  if (begin == nullptr || end == nullptr || begin >= end) {
+    return nullptr;
+  }
+  for (const char* p = begin; p < end; ++p) {
+    if (*p == ch) {
+      return p;
+    }
+  }
+  return nullptr;
+}
+
+bool findJsonObjectBounds(const char* open_brace, const char* end,
+                          const char** out_end) {
+  if (open_brace == nullptr || open_brace >= end || *open_brace != '{') {
+    return false;
+  }
+  int depth = 0;
+  bool in_string = false;
+  bool escaped = false;
+  for (const char* p = open_brace; p < end; ++p) {
+    const char c = *p;
+    if (in_string) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (c == '"') {
+      in_string = true;
+    } else if (c == '{') {
+      ++depth;
+    } else if (c == '}') {
+      --depth;
+      if (depth == 0) {
+        *out_end = p + 1;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 bool parseFloat(const char* p, const char* end, float& out, const char** after) {
@@ -33,14 +97,75 @@ bool parseFloat(const char* p, const char* end, float& out, const char** after) 
   return true;
 }
 
-bool parseVec3Array(const char* object_start, const char* object_end, const char* key,
-                    Vec3& out) {
-  const char* key_pos = std::strstr(object_start, key);
-  if (key_pos == nullptr || key_pos >= object_end) {
+bool parseFloatKey(const char* object_start, const char* object_end, const char* key,
+                   float& out) {
+  const char* key_pos = findBounded(object_start, object_end, key);
+  if (key_pos == nullptr) {
     return false;
   }
-  const char* p = std::strchr(key_pos, '[');
-  if (p == nullptr || p >= object_end) {
+  const char* colon = findCharBounded(key_pos + std::strlen(key), object_end, ':');
+  if (colon == nullptr) {
+    return false;
+  }
+  const char* p = skipWs(colon + 1, object_end);
+  const char* after = nullptr;
+  return parseFloat(p, object_end, out, &after);
+}
+
+bool parseIntKey(const char* object_start, const char* object_end, const char* key,
+                 int& out) {
+  const char* key_pos = findBounded(object_start, object_end, key);
+  if (key_pos == nullptr) {
+    return false;
+  }
+  const char* colon = findCharBounded(key_pos + std::strlen(key), object_end, ':');
+  if (colon == nullptr) {
+    return false;
+  }
+  const char* p = skipWs(colon + 1, object_end);
+  if (p >= object_end) {
+    return false;
+  }
+  char* num_end = nullptr;
+  const long value = std::strtol(p, &num_end, 10);
+  if (num_end == p || num_end > object_end) {
+    return false;
+  }
+  out = static_cast<int>(value);
+  return true;
+}
+
+bool parseStringKeyEquals(const char* object_start, const char* object_end,
+                          const char* key, const char* expected) {
+  const char* key_pos = findBounded(object_start, object_end, key);
+  if (key_pos == nullptr) {
+    return false;
+  }
+  const char* colon = findCharBounded(key_pos + std::strlen(key), object_end, ':');
+  if (colon == nullptr) {
+    return false;
+  }
+  const char* q1 = findCharBounded(colon + 1, object_end, '"');
+  if (q1 == nullptr) {
+    return false;
+  }
+  const char* q2 = findCharBounded(q1 + 1, object_end, '"');
+  if (q2 == nullptr) {
+    return false;
+  }
+  const size_t expected_len = std::strlen(expected);
+  return static_cast<size_t>(q2 - (q1 + 1)) == expected_len &&
+         std::memcmp(q1 + 1, expected, expected_len) == 0;
+}
+
+bool parseVec3Array(const char* object_start, const char* object_end, const char* key,
+                    Vec3& out) {
+  const char* key_pos = findBounded(object_start, object_end, key);
+  if (key_pos == nullptr) {
+    return false;
+  }
+  const char* p = findCharBounded(key_pos, object_end, '[');
+  if (p == nullptr) {
     return false;
   }
   ++p;
@@ -68,23 +193,91 @@ bool parseVec3Array(const char* object_start, const char* object_end, const char
   return true;
 }
 
+bool parsePrimitiveCollisionInfo(const char* info_start, const char* info_end,
+                                 ColliderComponent& out) {
+  if (!parseStringKeyEquals(info_start, info_end, "\"type\"", "PRIMITIVE")) {
+    return false;
+  }
+  int shape_code = -1;
+  if (!parseIntKey(info_start, info_end, "\"shape\"", shape_code)) {
+    return false;
+  }
+
+  ColliderComponent collider{};
+  collider.body_kind = ColliderBodyKind::Static;
+  collider.layer = 1u;
+  collider.mask = 0xFFFFFFFFu;
+
+  float radius = 0.5f;
+  float height = 2.0f;
+  Vec3 size(1.0f, 1.0f, 1.0f);
+  (void)parseFloatKey(info_start, info_end, "\"radius\"", radius);
+  (void)parseFloatKey(info_start, info_end, "\"height\"", height);
+  (void)parseVec3Array(info_start, info_end, "\"size\"", size);
+
+  switch (shape_code) {
+    case 0:  // SphereShape3D
+      collider.shape = ColliderShapeKind::Sphere;
+      collider.sphere_radius = std::fabs(radius);
+      break;
+    case 1:  // BoxShape3D (Blender collision_info.size is Z-up [sx, sy, sz])
+      collider.shape = ColliderShapeKind::Box;
+      collider.box_half_extents =
+          Vec3(std::fabs(size.x) * 0.5f, std::fabs(size.y) * 0.5f,
+               std::fabs(size.z) * 0.5f);
+      break;
+    case 2:  // CapsuleShape3D
+    case 3:  // CylinderShape3D -> vertical Capsule approximation (no Cylinder shape in kernel)
+      collider.shape = ColliderShapeKind::Capsule;
+      collider.capsule_radius = std::fabs(radius);
+      collider.capsule_height = std::fabs(height);
+      break;
+    default:
+      return false;
+  }
+
+  sanitizeColliderComponent(collider);
+  out = eastl::move(collider);
+  return true;
+}
+
 }  // namespace
+
+bool gltfNodeHasCollisionExtras(const cgltf_node* node) {
+  if (node == nullptr || node->extras.data == nullptr || node->extras.data[0] == '\0') {
+    return false;
+  }
+  return std::strstr(node->extras.data, "\"collision_info\"") != nullptr;
+}
 
 bool parseCollisionExtrasJson(const char* json, size_t length, ColliderComponent& out) {
   if (json == nullptr || length == 0) {
     return false;
   }
   const char* end = json + length;
-  const char* info = std::strstr(json, "\"collision_info\"");
-  if (info == nullptr || info >= end) {
+  const char* info = findBounded(json, end, "\"collision_info\"");
+  if (info == nullptr) {
     return false;
   }
-  const char* tris_key = std::strstr(info, "\"triangles\"");
-  if (tris_key == nullptr || tris_key >= end) {
+  const char* info_open = findCharBounded(info + 16, end, '{');
+  if (info_open == nullptr) {
     return false;
   }
-  const char* array_start = std::strchr(tris_key, '[');
-  if (array_start == nullptr || array_start >= end) {
+  const char* info_end = nullptr;
+  if (!findJsonObjectBounds(info_open, end, &info_end)) {
+    return false;
+  }
+
+  if (parsePrimitiveCollisionInfo(info_open, info_end, out)) {
+    return true;
+  }
+
+  const char* tris_key = findBounded(info_open, info_end, "\"triangles\"");
+  if (tris_key == nullptr) {
+    return false;
+  }
+  const char* array_start = findCharBounded(tris_key, info_end, '[');
+  if (array_start == nullptr) {
     return false;
   }
   int depth = 0;
@@ -96,7 +289,7 @@ bool parseCollisionExtrasJson(const char* json, size_t length, ColliderComponent
       --depth;
     }
     ++array_end;
-  } while (array_end < end && depth > 0);
+  } while (array_end < info_end && depth > 0);
   if (depth != 0) {
     return false;
   }
@@ -104,6 +297,8 @@ bool parseCollisionExtrasJson(const char* json, size_t length, ColliderComponent
   ColliderComponent collider{};
   collider.shape = ColliderShapeKind::TriangleMesh;
   collider.body_kind = ColliderBodyKind::Static;
+  collider.layer = 1u;
+  collider.mask = 0xFFFFFFFFu;
 
   const char* p = array_start + 1;
   while (p < array_end - 1) {
@@ -138,7 +333,7 @@ bool parseCollisionExtrasJson(const char* json, size_t length, ColliderComponent
     return false;
   }
   sanitizeColliderComponent(collider);
-  out = collider;
+  out = eastl::move(collider);
   return true;
 }
 
@@ -220,6 +415,22 @@ bool buildStaticTrimeshColliderFromMesh(const cgltf_mesh* mesh, ColliderComponen
   sanitizeColliderComponent(collider);
   out = eastl::move(collider);
   return true;
+}
+
+bool buildColliderFromGltfNode(const cgltf_node* node, ColliderComponent& out) {
+  if (node == nullptr) {
+    return false;
+  }
+  if (node->extras.data != nullptr && node->extras.data[0] != '\0') {
+    if (parseCollisionExtrasJson(node->extras.data, std::strlen(node->extras.data),
+                                 out)) {
+      return true;
+    }
+  }
+  if (node->mesh != nullptr) {
+    return buildStaticTrimeshColliderFromMesh(node->mesh, out);
+  }
+  return false;
 }
 
 }  // namespace Blunder
