@@ -18,11 +18,10 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/fog_component.h"
-#include "runtime/function/scene/leash_apply.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/particle_draw.h"
 #include "runtime/function/scene/scene_instance.h"
-#include "runtime/function/scene/terrain_speed.h"
+#include "runtime/function/scene/terrain_query.h"
 
 namespace Blunder {
 namespace {
