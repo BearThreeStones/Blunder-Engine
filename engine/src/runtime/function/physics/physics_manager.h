@@ -34,6 +34,7 @@ class PhysicsManager final {
   void unbind(const SceneInstance* scene);
   void rebuild(SceneInstance& scene);
   void syncEntityPose(SceneInstance& scene, EntityId entity_id);
+  void syncChangedColliders(SceneInstance& scene);
   void tick(float dt, bool play_host, bool paused);
 
   [[nodiscard]] PhysicsWorld* worldFor(const SceneInstance* scene) const;
@@ -50,10 +51,16 @@ class PhysicsManager final {
   bool moveAndSlide(SceneInstance& scene, EntityId entity_id, const Vec3& displacement);
 
  private:
+  struct ColliderScaleState {
+    Vec3 scale{1.0f, 1.0f, 1.0f};
+    bool flipped{false};
+  };
+
   struct WorldBinding {
     PhysicsWorld* world{nullptr};
     eastl::unordered_map<EntityId, RigidBodyHandle> bodies;
     eastl::unordered_map<EntityId, ColliderHandle> colliders;
+    eastl::unordered_map<EntityId, ColliderScaleState> collider_scales;
     float accumulator{0.0f};
   };
 

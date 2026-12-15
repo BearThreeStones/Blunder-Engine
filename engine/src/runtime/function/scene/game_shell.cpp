@@ -337,19 +337,29 @@ void GameShell::loadSettingsFile() {
   if (body.empty()) {
     return;
   }
-  auto take = [&](const char* key, auto fn) {
-    const eastl::string needle = eastl::string(key) + "=";
-    const size_t at = body.find(needle);
-    if (at == eastl::string::npos) {
-      return;
-    }
+  eastl::unordered_map<eastl::string, eastl::string> entries;
+  size_t at = 0;
+  while (at < body.size()) {
     size_t end = body.find('\n', at);
     if (end == eastl::string::npos) {
       end = body.size();
     }
-    const eastl::string value =
-        body.substr(at + needle.size(), end - at - needle.size());
-    fn(value);
+    eastl::string line = body.substr(at, end - at);
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    const size_t eq = line.find('=');
+    if (eq != eastl::string::npos && eq > 0) {
+      entries[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    at = end + 1;
+  }
+  auto take = [&](const char* key, auto fn) {
+    const auto it = entries.find(eastl::string(key));
+    if (it == entries.end()) {
+      return;
+    }
+    fn(it->second);
   };
   take("auto_save", [&](const eastl::string& v) {
     m_settings.auto_save = !(v == "0" || v == "false" || v == "False");

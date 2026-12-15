@@ -87,6 +87,7 @@ public static class Persist
 
     public static void Tick(float deltaTime)
     {
+        GameSettings.SyncPendingReload();
         if (deltaTime <= 0f || !GameSettings.AutoSave || !CanSave)
         {
             return;
@@ -104,6 +105,7 @@ public static class Persist
 
     public static void RequestAutoSave()
     {
+        GameSettings.SyncPendingReload();
         if (GameSettings.AutoSave)
         {
             SaveGame();
@@ -130,9 +132,9 @@ public static class Persist
     /// </summary>
     public static void ProcessShellMarkers(string key = DefaultKey)
     {
-        if (TryDeleteMarker(PendingSettingsReloadPath))
+        // Propagate shell Auto-Save / DoF / volumes into managed GameSettings (Codex P2).
+        if (!GameSettings.SyncPendingReload() && TryDeleteMarker(PendingSettingsReloadPath))
         {
-            // Propagate shell Auto-Save / volumes into managed GameSettings (Codex P2).
             GameSettings.Load();
         }
 
