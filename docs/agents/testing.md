@@ -145,23 +145,23 @@ Kernel handoff: Object Behaviour lists and the .NET host MVP are covered by ADR 
 
 ## Merge CI
 
-Merge CI is the GitHub Actions gate at pull request and `main` push. It is not Completion evidence and not Failure promotion. The job is **`Merge CI / Linux`**.
+Merge CI is the GitHub Actions gate at pull request and `main` push. It is not Completion evidence and not Failure promotion. GitHub reports the job under the check name **`Linux`**. It runs on the self-hosted runner labeled `self-hosted`, `Windows`, and `X64`.
 
-It reuses the Linux configure + full tree build from [cursor-cloud.md](cursor-cloud.md), then these Test runs only (exact CTest names):
+It configures with the `vs2026-debug` preset from [build.md](build.md) (`-DBLUNDER_CL_MP_COUNT=1`), builds only the ClassDB allowlist targets, then these Test runs (exact CTest names):
 
 - `classdb_test`
 - `variant_test`
 - `object_db_test`
 - `ptrcall_lifecycle_test`
 
-```bash
-ctest --test-dir build --output-on-failure --no-tests=error \
+```powershell
+ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error `
   -R "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
 ```
 
 Do not use the long local `-R` list above in Merge CI. Do not add `dotnet_host`. Workflow: `.github/workflows/merge-ci.yml`. Expanding the allowlist means changing that regex and this section together.
 
-Mark **`Merge CI / Linux`** as a required status check on `main` in GitHub branch protection. The workflow cannot enable that by itself.
+Branch protection on `main` requires the status check **`Linux`**. The workflow cannot set that by itself.
 
 ## See also
 
