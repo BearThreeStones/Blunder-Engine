@@ -1,7 +1,7 @@
 # Slint fork (`engine/3rdparty/slint`)
 
-Submodule URL: `https://github.com/BearThreeStones/slint.git`, branch **`blunder/v1.16.1`**
-(pinned by commit in the parent repo).
+Submodule URL: `https://github.com/BearThreeStones/slint.git`, branch **`blunder/v1.19.1`**
+(upstream `v1.19.1`, pinned by commit in the parent repo).
 
 | Remote | URL |
 |--------|-----|
@@ -13,7 +13,7 @@ Submodule URL: `https://github.com/BearThreeStones/slint.git`, branch **`blunder
 ```bash
 # On GitHub: fork slint-ui/slint -> BearThreeStones/slint (if not done yet)
 cd engine/3rdparty/slint
-git push -u origin blunder/v1.16.1
+git push -u origin blunder/v1.19.1
 cd ../../..
 git submodule update --init engine/3rdparty/slint
 ```
