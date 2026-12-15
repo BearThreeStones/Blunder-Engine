@@ -201,7 +201,11 @@ internal static unsafe class Native
         abi.line3d_set != null &&
         abi.line3d_path_length != null &&
         abi.camera_follow_set_framing != null &&
-        abi.camera_follow_set_dof_enabled != null;
+        abi.camera_follow_set_dof_enabled != null &&
+        abi.audio_set_bus_volumes != null &&
+        abi.audio_get_bus_volumes != null &&
+        abi.audio_get_dogwalk_stats != null &&
+        abi.particles_get_stats != null;
 
     static void EnsureRegistered()
     {
@@ -1989,6 +1993,57 @@ internal static unsafe class Native
         float value = 0f;
         int rc = s_abi.line3d_path_length(id, slot, &value);
         length = value;
+        return rc;
+    }
+
+    public static int blunder_audio_set_bus_volumes(
+        float master, float music, float ambience, float sfx, float ui)
+    {
+        EnsureRegistered();
+        return s_abi.audio_set_bus_volumes(master, music, ambience, sfx, ui);
+    }
+
+    public static int blunder_audio_get_bus_volumes(
+        out float master, out float music, out float ambience, out float sfx, out float ui)
+    {
+        EnsureRegistered();
+        float m = 1f, mu = 1f, am = 1f, sf = 1f, u = 1f;
+        int rc = s_abi.audio_get_bus_volumes(&m, &mu, &am, &sf, &u);
+        master = m;
+        music = mu;
+        ambience = am;
+        sfx = sf;
+        ui = u;
+        return rc;
+    }
+
+    public static int blunder_audio_get_dogwalk_stats(
+        out int placedSources,
+        out int musicLayers,
+        out int musicZones,
+        out int activeZone,
+        out int playingCount)
+    {
+        EnsureRegistered();
+        int placed = 0, layers = 0, zones = 0, active = 0, playing = 0;
+        int rc = s_abi.audio_get_dogwalk_stats(&placed, &layers, &zones, &active, &playing);
+        placedSources = placed;
+        musicLayers = layers;
+        musicZones = zones;
+        activeZone = active;
+        playingCount = playing;
+        return rc;
+    }
+
+    public static int blunder_particles_get_stats(
+        out int snowAlive, out int footprintsActive, out int collisionBoxes)
+    {
+        EnsureRegistered();
+        int snow = 0, feet = 0, boxes = 0;
+        int rc = s_abi.particles_get_stats(&snow, &feet, &boxes);
+        snowAlive = snow;
+        footprintsActive = feet;
+        collisionBoxes = boxes;
         return rc;
     }
 

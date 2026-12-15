@@ -1,11 +1,15 @@
 namespace Blunder;
 
-/// <summary>Godot WiggleManager: ticks registered wiggle anims.</summary>
+/// <summary>Godot WiggleManager: ticks registered wiggle animations every frame.</summary>
 public static class Wiggle
 {
     static readonly List<Action<float>> s_ticks = [];
 
     public static int Count => s_ticks.Count;
+    public static int TotalTicks { get; private set; }
+
+    public static bool IsRegistered(Action<float> tick) =>
+        tick != null && s_ticks.Contains(tick);
 
     public static void Register(Action<float> tick)
     {
@@ -17,13 +21,27 @@ public static class Wiggle
 
     public static void Unregister(Action<float> tick) => s_ticks.Remove(tick);
 
-    public static void Clear() => s_ticks.Clear();
+    public static void Clear()
+    {
+        s_ticks.Clear();
+        TotalTicks = 0;
+    }
 
     public static void Tick(float deltaTime)
     {
-        for (int i = s_ticks.Count - 1; i >= 0; --i)
+        if (s_ticks.Count == 0)
         {
-            s_ticks[i](deltaTime);
+            return;
+        }
+
+        Action<float>[] snapshot = s_ticks.ToArray();
+        for (int i = 0; i < snapshot.Length; ++i)
+        {
+            if (s_ticks.Contains(snapshot[i]))
+            {
+                snapshot[i](deltaTime);
+                ++TotalTicks;
+            }
         }
     }
 }

@@ -36,6 +36,15 @@ struct FootprintTracker {
   bool init{false};
 };
 
+struct MotionTracker {
+  EntityId id{k_invalid_entity_id};
+  Vec3 pos{0.0f};
+  bool init{false};
+};
+
+const SceneInstance* g_look_scene = nullptr;
+MotionTracker g_choc_snow;
+MotionTracker g_pinda_snow;
 FootprintTracker g_choc_feet;
 FootprintTracker g_pinda_feet;
 
@@ -57,6 +66,48 @@ bool findNamedOrGroup(const SceneInstance& scene, const char* name,
     found = true;
   });
   return found;
+}
+
+bool findPindaKid(const SceneInstance& scene, EntityId& out_id, Vec3& out_pos) {
+  // Never findEntityByName("Pinda") — in se-world that hits the dog skeleton empty.
+  const EntityId by_name = scene.findEntityByName("PindaKid");
+  if (isValid(by_name) && scene.isActiveInHierarchy(by_name)) {
+    out_id = by_name;
+    out_pos = Vec3(scene.getWorldMatrix(by_name)[3]);
+    return true;
+  }
+  bool found = false;
+  scene.forEachEntity([&](EntityId id, const Entity&) {
+    if (found || !scene.isActiveInHierarchy(id) || !scene.isInGroup(id, "Pinda")) {
+      return;
+    }
+    out_id = id;
+    out_pos = Vec3(scene.getWorldMatrix(id)[3]);
+    found = true;
+  });
+  return found;
+}
+
+bool footprintOverlapsRecent(const MultiMeshComponent& mesh, const Vec3& pos,
+                             float min_dist) {
+  const int n = static_cast<int>(mesh.instances.size());
+  if (n <= 0) {
+    return false;
+  }
+  const int check = n < 20 ? n : 20;
+  for (int i = 0; i < check; ++i) {
+    const int idx = (mesh.next - i - 1 + n) % n;
+    const MultiMeshInstance& inst = mesh.instances[static_cast<size_t>(idx)];
+    if (inst.lifetime <= 1e-4f || inst.age >= inst.lifetime) {
+      continue;
+    }
+    const float d =
+        glm::length(Vec2(inst.position.x - pos.x, inst.position.y - pos.y));
+    if (d < min_dist) {
+      return true;
+    }
+  }
+  return false;
 }
 
 Quat rotationFromEmit(const Vec3& emit_in) {
@@ -275,6 +326,24 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
   box.half_extents = Vec3(50.0f, 50.0f, 1.0f);
   scene.setGpuParticleCollisionBox(box_id, box);
 
+  EntityId pinda_id = k_invalid_entity_id;
+  Vec3 pinda_pos = choc_pos;
+  if (findPindaKid(scene, pinda_id, pinda_pos)) {
+    const EntityId pinda_snow_id = scene.createEntity(
+        "JanuarySnowPinda", pinda_pos, glm::identity<Quat>(), Vec3(1.0f));
+    GpuParticleComponent pinda_snow{};
+    pinda_snow.amount = 40;
+    pinda_snow.lifetime = 0.32f;
+    pinda_snow.collision_base_size = 0.1f;
+    pinda_snow.emitting = true;
+    pinda_snow.amount_ratio = 0.55f;
+    pinda_snow.gravity = Vec3(0.0f, 0.0f, -9.8f);
+    pinda_snow.min_speed = 0.8f;
+    pinda_snow.max_speed = 3.5f;
+    ensureGpuParticleCapacity(pinda_snow);
+    scene.setGpuParticle(pinda_snow_id, eastl::move(pinda_snow));
+  }
+
   const EntityId feet_id = scene.createEntity(
       "JanuaryFootprints", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
   MultiMeshComponent feet{};
@@ -295,10 +364,53 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
   });
 }
 
+void resetJanuaryWorldLook() {
+  g_look_scene = nullptr;
+  g_choc_snow = MotionTracker{};
+  g_pinda_snow = MotionTracker{};
+  g_choc_feet = FootprintTracker{};
+  g_pinda_feet = FootprintTracker{};
+  ParticleDraw::reset();
+}
+
+void queryJanuaryParticleStats(SceneInstance& scene, int& out_snow_alive,
+                               int& out_footprints_active,
+                               int& out_collision_boxes) {
+  out_snow_alive = 0;
+  out_footprints_active = 0;
+  out_collision_boxes = 0;
+  scene.forEachGpuParticle([&](EntityId, const GpuParticleComponent& snow) {
+    for (const GpuParticle& particle : snow.particles) {
+      if (particle.alive) {
+        ++out_snow_alive;
+      }
+    }
+  });
+  scene.forEachMultiMesh([&](EntityId, const MultiMeshComponent& mesh) {
+    for (const MultiMeshInstance& inst : mesh.instances) {
+      if (inst.lifetime > 1e-4f && inst.age < inst.lifetime) {
+        ++out_footprints_active;
+      }
+    }
+  });
+  scene.forEachGpuParticleCollisionBox(
+      [&](EntityId, const GpuParticleCollisionBoxComponent&) {
+        ++out_collision_boxes;
+      });
+}
+
 void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
   ensureJanuaryWorldLook(scene);
   if (!isValid(scene.findEntityByName("JanuaryWorldLook"))) {
     return;
+  }
+
+  if (g_look_scene != &scene) {
+    g_look_scene = &scene;
+    g_choc_snow = MotionTracker{};
+    g_pinda_snow = MotionTracker{};
+    g_choc_feet = FootprintTracker{};
+    g_pinda_feet = FootprintTracker{};
   }
 
   EntityId choc_id = k_invalid_entity_id;
@@ -306,7 +418,7 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
   Vec3 choc{0.0f};
   Vec3 pinda{0.0f};
   const bool has_choc = findNamedOrGroup(scene, "Chocomel", choc_id, choc);
-  const bool has_pinda = findNamedOrGroup(scene, "Pinda", pinda_id, pinda);
+  const bool has_pinda = findPindaKid(scene, pinda_id, pinda);
   if (has_choc) {
     g_paper_globals.chocomel_position = choc;
   }
@@ -325,31 +437,50 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
       applyAreaEnergies(scene, area);
     });
 
-    const EntityId snow_id = scene.findEntityByName("JanuarySnow");
-    if (isValid(snow_id) && has_choc) {
+    auto tick_snow_emitter = [&](const char* emitter_name,
+                                 MotionTracker& tracker, EntityId actor_id,
+                                 const Vec3& actor_pos, bool has_actor) {
+      const EntityId snow_id = scene.findEntityByName(emitter_name);
+      if (!isValid(snow_id) || !has_actor) {
+        return;
+      }
       Vec3 pos;
       Quat rot;
       Vec3 scale;
       if (scene.getTransform(snow_id, pos, rot, scale)) {
-        scene.setTransform(snow_id, choc, rot, scale);
+        scene.setTransform(snow_id, actor_pos, rot, scale);
       }
       scene.ensureWorldMatrices();
       GpuParticleComponent* snow = scene.getGpuParticle(snow_id);
-      if (snow != nullptr) {
-        static Vec3 last_choc = choc;
-        const float step = glm::length(Vec2(choc.x - last_choc.x, choc.y - last_choc.y));
-        const bool emit = step > 0.02f;
-        last_choc = choc;
-        tickGpuParticles(*snow, delta_time, choc, emit, g_particle_rng);
-        scene.forEachGpuParticleCollisionBox(
-            [&](EntityId box_id, const GpuParticleCollisionBoxComponent& box) {
-              const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]);
-              for (GpuParticle& particle : snow->particles) {
-                resolveParticleBoxCollision(particle, center, box.half_extents);
-              }
-            });
+      if (snow == nullptr) {
+        return;
       }
-    }
+      float step = 0.0f;
+      if (tracker.init && tracker.id == actor_id) {
+        step = glm::length(
+            Vec2(actor_pos.x - tracker.pos.x, actor_pos.y - tracker.pos.y));
+      }
+      tracker.id = actor_id;
+      tracker.pos = actor_pos;
+      tracker.init = true;
+
+      const TerrainKind terrain = probeTerrain(scene, actor_pos);
+      const bool on_ice = terrain == TerrainKind::Ice;
+      snow->amount_ratio = terrain == TerrainKind::Snow ? 0.85f : 0.55f;
+      const bool emit = !on_ice && step > 0.02f;
+      tickGpuParticles(*snow, delta_time, actor_pos, emit, g_particle_rng);
+      scene.forEachGpuParticleCollisionBox(
+          [&](EntityId box_id, const GpuParticleCollisionBoxComponent& box) {
+            const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]);
+            for (GpuParticle& particle : snow->particles) {
+              resolveParticleBoxCollision(particle, center, box.half_extents);
+            }
+          });
+    };
+
+    tick_snow_emitter("JanuarySnow", g_choc_snow, choc_id, choc, has_choc);
+    tick_snow_emitter("JanuarySnowPinda", g_pinda_snow, pinda_id, pinda,
+                      has_pinda);
 
     scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
       tickMultiMeshAges(mesh, delta_time);
@@ -358,7 +489,8 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
         if (!isValid(id)) {
           return;
         }
-        if (probeTerrain(scene, pos) != TerrainKind::Snow) {
+        // Footprints stamp on snow and ground paths, not on pond ice.
+        if (probeTerrain(scene, pos) == TerrainKind::Ice) {
           tracker.id = id;
           tracker.pos = pos;
           tracker.init = true;
@@ -368,7 +500,9 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
           const float d =
               glm::length(Vec2(pos.x - tracker.pos.x, pos.y - tracker.pos.y));
           if (d >= 0.35f) {
-            stampMultiMesh(mesh, pos, size);
+            if (!footprintOverlapsRecent(mesh, pos, size * 0.5f)) {
+              stampMultiMesh(mesh, pos, size);
+            }
             tracker.pos = pos;
           }
         } else {
