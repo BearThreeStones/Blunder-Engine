@@ -25,6 +25,22 @@ inline constexpr uint32_t k_sdfgi_cascade_resolution = 64u;
 inline constexpr uint32_t k_sdfgi_cascade_voxel_count =
     k_sdfgi_cascade_resolution * k_sdfgi_cascade_resolution *
     k_sdfgi_cascade_resolution;
+
+/// Step 3 SDFGI sparse probe grid: 1 probe per 4x4x4 voxel block -> 16^3 probes
+/// per cascade, world-aligned to that cascade's origin and cell size.
+inline constexpr uint32_t k_sdfgi_probe_voxels_per_probe = 4u;
+inline constexpr uint32_t k_sdfgi_probe_resolution =
+    k_sdfgi_cascade_resolution / k_sdfgi_probe_voxels_per_probe;
+inline constexpr uint32_t k_sdfgi_probe_count =
+    k_sdfgi_probe_resolution * k_sdfgi_probe_resolution *
+    k_sdfgi_probe_resolution;
+inline constexpr float k_sdfgi_probe_bounce_attenuation = 0.5f;
+inline constexpr float k_sdfgi_probe_history_blend = 0.9f;
+inline constexpr float k_sdfgi_probe_current_blend = 0.1f;
+inline constexpr uint32_t k_sdfgi_probe_march_max_steps = 64u;
+inline constexpr float k_sdfgi_probe_march_start_bias_cells = 0.25f;
+inline constexpr float k_sdfgi_probe_march_hit_epsilon_cells = 0.25f;
+inline constexpr float k_sdfgi_probe_march_min_step_cells = 0.25f;
 inline constexpr float k_sdfgi_default_min_cell_size = 0.25f;
 inline constexpr float k_sdfgi_min_allowed_cell_size = 0.05f;
 inline constexpr float k_sdfgi_max_allowed_cell_size = 4.0f;
@@ -240,6 +256,19 @@ inline glm::vec3 sdfgiVoxelWorldCenter(const SdfgiCascadeLevel& level,
                     static_cast<float>(z)) +
           glm::vec3(0.5f)) *
              level.cell_size;
+}
+
+inline float sdfgiProbeCellSize(const SdfgiCascadeLevel& level) {
+  return level.cell_size * static_cast<float>(k_sdfgi_probe_voxels_per_probe);
+}
+
+inline glm::vec3 sdfgiProbeWorldCenter(const SdfgiCascadeLevel& level,
+                                       uint32_t x, uint32_t y, uint32_t z) {
+  return level.origin +
+         (glm::vec3(static_cast<float>(x), static_cast<float>(y),
+                    static_cast<float>(z)) +
+          glm::vec3(0.5f)) *
+             sdfgiProbeCellSize(level);
 }
 
 inline glm::vec3 sdfgiWorldToUvw(const SdfgiCascadeLevel& level,

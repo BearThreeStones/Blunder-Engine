@@ -2503,7 +2503,8 @@ void RenderSystem::recordViewportGraph(
             ? frame_state.world_environment.sdfgi_min_cell_size
             : k_sdfgi_default_min_cell_size;
     m_sdfgi_cascade_pass->recordCascadeUpdate(
-        command_buffer, frame_state.camera_position, sdfgi_cell_size);
+        command_buffer, frame_state.camera_position, sdfgi_cell_size,
+        frame_index);
     const SceneInstance* light_scene =
         frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
     const SdfgiLightInjectInputs inject_inputs = buildSdfgiLightInjectInputs(
@@ -2511,6 +2512,7 @@ void RenderSystem::recordViewportGraph(
         frame_state.world_look_enabled, &frame_state.shading.light_direction,
         &frame_state.shading.light_color);
     m_sdfgi_cascade_pass->recordLightInjection(command_buffer, inject_inputs);
+    m_sdfgi_cascade_pass->recordProbeUpdate(command_buffer, inject_inputs);
   }
   if (m_sdfgi_cascade_pass && m_sdfgi_slice_debug.enabled) {
     const FrameGraphPassHandle sdfgi_slice =

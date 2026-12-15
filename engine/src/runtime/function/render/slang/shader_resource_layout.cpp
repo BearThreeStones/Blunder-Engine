@@ -625,6 +625,39 @@ void fillSdfgiCascadeInjectExpectedBindings(uint32_t* bindings, uint32_t* sets,
   ASSERT(n == k_sdfgi_cascade_inject_descriptor_binding_count);
 }
 
+void fillSdfgiCascadeProbesExpectedBindings(uint32_t* bindings, uint32_t* sets,
+                                            uint32_t* count,
+                                            ShaderDescriptorKind* kinds) {
+  if (bindings == nullptr || sets == nullptr || count == nullptr ||
+      kinds == nullptr) {
+    return;
+  }
+  uint32_t n = 0;
+  auto push = [&](uint32_t binding, ShaderDescriptorKind kind) {
+    bindings[n] = binding;
+    sets[n] = 0;
+    kinds[n] = kind;
+    ++n;
+  };
+  push(0, ShaderDescriptorKind::UniformBuffer);  // SdfgiProbeUniforms
+  push(1, ShaderDescriptorKind::SampledImage);   // sdfCascade0
+  push(2, ShaderDescriptorKind::SampledImage);   // sdfCascade1
+  push(3, ShaderDescriptorKind::SampledImage);   // sdfCascade2
+  push(4, ShaderDescriptorKind::SampledImage);   // sdfCascade3
+  push(5, ShaderDescriptorKind::SampledImage);   // radianceCascade0
+  push(6, ShaderDescriptorKind::SampledImage);   // radianceCascade1
+  push(7, ShaderDescriptorKind::SampledImage);   // radianceCascade2
+  push(8, ShaderDescriptorKind::SampledImage);   // radianceCascade3
+  push(9, ShaderDescriptorKind::SampledImage);   // probeHistory0
+  push(10, ShaderDescriptorKind::SampledImage);  // probeHistory1
+  push(11, ShaderDescriptorKind::SampledImage);  // probeHistory2
+  push(12, ShaderDescriptorKind::SampledImage);  // probeHistory3
+  push(13, ShaderDescriptorKind::Sampler);       // linearSampler
+  push(14, ShaderDescriptorKind::StorageImage);  // probeVolume
+  *count = n;
+  ASSERT(n == k_sdfgi_cascade_probes_descriptor_binding_count);
+}
+
 void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
                                                 uint32_t* sets, uint32_t* count,
                                                 ShaderDescriptorKind* kinds) {

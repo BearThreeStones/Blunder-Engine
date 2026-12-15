@@ -1743,6 +1743,7 @@ void SceneInstance::noteChangedWorld(size_t index, const Mat4& previous,
   }
   if (m_mesh_renderers.find(id) != m_mesh_renderers.end()) {
     m_changed_mesh_world_ids.push_back(id);
+    ++m_mesh_world_generation;
   }
   if (!m_physics_dirty && m_colliders.find(id) != m_colliders.end()) {
     m_changed_collider_world_ids.push_back(id);

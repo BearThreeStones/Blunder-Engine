@@ -28,6 +28,7 @@ set(SHADER_CANDIDATES
     sdfgi_cascade_jfa.slang
     sdfgi_cascade_finalize.slang
     sdfgi_cascade_inject.slang
+    sdfgi_cascade_probes.slang
     sdfgi_cascade_slice_debug.slang
     pick_broad_phase.slang
     pick_prepass.slang
