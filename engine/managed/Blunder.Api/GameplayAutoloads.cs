@@ -24,10 +24,17 @@ public static class GameplayAutoloads
         // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
     }
 
-    public static void Tick(float deltaTime)
+    public static void Tick(float deltaTime, bool paused = false)
     {
         Ready();
         InputController.SampleFrame();
+        if (!paused)
+        {
+            WalkMotion.Tick(deltaTime);
+            LeashSim.Tick(deltaTime);
+        }
+        CameraRig.Tick(deltaTime, paused);
+        WorldParade.Tick(deltaTime, paused);
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
         Persist.ProcessShellMarkers();
@@ -46,6 +53,7 @@ public static class GameplayAutoloads
             "fsm " + PindaGameplay.LatestState +
             " loco " + PindaGameplay.LatestLoco.ToString(System.Globalization.CultureInfo.InvariantCulture) +
             " msg " + PindaGameplay.LatestMessage +
+            " L" + LeashSim.PathLength.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) +
             " game " + GameStatus.Current +
             " save " + (GameSettings.AutoSave ? "1" : "0") +
             " next " + Persist.SecondsUntilAutoSave.ToString(

@@ -44,11 +44,21 @@ public struct WalkDriveValues
 
 public static class WalkDrive
 {
+    public static bool HasSubmission { get; private set; }
+    public static WalkDriveValues Current { get; private set; }
+
     public static bool Submit(in WalkDriveValues values)
     {
+        Current = values;
+        HasSubmission = true;
+        CameraRig.CloseShare = values.CameraClose;
+        CameraRig.FarShare = values.CameraFar;
+        CameraRig.ZoomOutThreshold = values.CameraZoomNear;
+        CameraRig.MaxLeashLength = values.CameraLeashMax;
+
         if (!Native.IsRegistered)
         {
-            return false;
+            return true;
         }
 
         return Native.blunder_walk_submit(values) == Native.Ok;

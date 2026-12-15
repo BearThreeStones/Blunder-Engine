@@ -3,7 +3,6 @@
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
@@ -32,6 +31,20 @@ SceneInstance* sceneForObject(Object* object) {
 }
 
 }  // namespace
+
+namespace Blunder {
+
+namespace {
+WalkDrive g_walk_drive{};
+}  // namespace
+
+WalkDrive currentWalkDrive() { return g_walk_drive; }
+
+void setWalkDrive(const WalkDrive& drive) { g_walk_drive = drive; }
+
+void clearWalkDrive() { g_walk_drive = WalkDrive{}; }
+
+}  // namespace Blunder
 
 extern "C" {
 

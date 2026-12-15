@@ -1,0 +1,196 @@
+namespace Blunder;
+
+public enum CameraFollowMode
+{
+    Follow = 0,
+    Action = 1,
+    Pan = 2,
+}
+
+/// <summary>
+/// Play follow rig. Writes the generic camera pose. Not an engine component.
+/// </summary>
+public static class CameraRig
+{
+    public static bool Enabled { get; set; } = true;
+    public static float HybridBlend { get; set; } = 1f;
+    public static float Smoothing { get; set; } = 3f;
+    public static float NearArm { get; set; } = 8.625f;
+    public static float FarArm { get; set; } = 12.9375f;
+    public static float NearPitch { get; set; } = 40f;
+    public static float FarPitch { get; set; } = 52f;
+    public static float NearFov { get; set; } = 42f;
+    public static float FarFov { get; set; } = 38f;
+    public static float LookHeight { get; set; } = 0.55f;
+    public static float ZoomOutThreshold { get; set; } = 2f;
+    public static float MaxLeashLength { get; set; } = 6f;
+    public static float CloseShare { get; set; } = 0.4f;
+    public static float FarShare { get; set; } = 1.2f;
+    public static float PanLimit { get; set; } = 0.5f;
+    public static bool DofEnabled { get; set; } = true;
+    public static float DofTransition { get; set; } = 2f;
+    public static float DofAmount { get; set; } = 0.55f;
+    public static CameraFollowMode Mode { get; set; } = CameraFollowMode.Follow;
+    public static ulong CameraId { get; private set; }
+    public static ulong PrimaryId { get; set; }
+    public static ulong SecondaryId { get; set; }
+    public static bool LeashOverride { get; set; }
+    public static float LeashLength { get; set; }
+    public static float PanX { get; set; }
+    public static float PanY { get; set; }
+    public static bool Magnet { get; set; }
+    public static Vec3 MagnetCenter { get; set; }
+    public static float MagnetRadius { get; set; } = 4f;
+    public static Vec3 MagnetInterest { get; set; }
+    public static float MagnetPosition { get; set; } = 0.8f;
+    public static float MagnetZoom { get; set; } = 0.5f;
+
+    static Vec3 s_lagLook;
+    static float s_lagZoom;
+    static bool s_lagReady;
+
+    public static void BindCamera(ulong id) => CameraId = id;
+
+    public static void Tick(float deltaTime, bool paused)
+    {
+        if (!Native.IsRegistered || !Enabled || paused)
+        {
+            return;
+        }
+
+        if (ShellScreen() == 0)
+        {
+            return;
+        }
+
+        ObjectHandle? camera = ResolveCamera();
+        ObjectHandle? primary = Resolve(PrimaryId, "Chocomel");
+        if (camera == null || primary == null)
+        {
+            return;
+        }
+
+        ObjectHandle? secondary = Resolve(SecondaryId, "Pinda");
+        Vec3 primaryPos = primary.WorldPosition;
+        Vec3 secondaryPos = secondary?.WorldPosition ?? default;
+        float leash = LeashOverride
+            ? LeashLength
+            : secondary == null
+                ? 0f
+                : SimMath.Len3(SimMath.Sub(primaryPos, secondaryPos));
+        float zoom = SimMath.Remap(leash, ZoomOutThreshold, MaxLeashLength, 0f, 1f);
+        Vec3 look = secondary == null
+            ? primaryPos
+            : SimMath.Lerp(secondaryPos, primaryPos, CloseShare + ((FarShare - CloseShare) * zoom));
+        if (Magnet)
+        {
+            Vec3 center = new(MagnetCenter.X, MagnetCenter.Y, 0f);
+            Vec3 flat = new(primaryPos.X, primaryPos.Y, 0f);
+            float factor = MagnetPull(SimMath.Len3(SimMath.Sub(center, flat)), MagnetRadius);
+            look = SimMath.Lerp(look, MagnetInterest, factor * MagnetPosition);
+            zoom += (factor - zoom) * SimMath.Clamp(MagnetZoom, 0f, 1f);
+        }
+
+        bool action = Mode == CameraFollowMode.Action;
+        float hybrid = action ? 0f : SimMath.Clamp(HybridBlend, 0f, 1f);
+        if (!s_lagReady || action)
+        {
+            s_lagLook = look;
+            s_lagZoom = zoom;
+            s_lagReady = true;
+        }
+        else
+        {
+            float alpha = SimMath.Clamp(Smoothing * MathF.Max(deltaTime, 0f), 0f, 1f);
+            s_lagLook = SimMath.Lerp(s_lagLook, look, alpha);
+            s_lagZoom += (zoom - s_lagZoom) * alpha;
+        }
+
+        Vec3 framed = SimMath.Lerp(look, s_lagLook, hybrid);
+        float framedZoom = s_lagZoom + ((zoom - s_lagZoom) * (1f - hybrid));
+        float arm = NearArm + ((FarArm - NearArm) * framedZoom);
+        float pitch = (NearPitch + ((FarPitch - NearPitch) * framedZoom)) * (MathF.PI / 180f);
+        float fov = NearFov + ((FarFov - NearFov) * framedZoom);
+        Vec3 aim = new(framed.X, framed.Y, framed.Z + LookHeight);
+        float horizontal = arm * MathF.Cos(pitch);
+        float height = arm * MathF.Sin(pitch);
+        Vec3 eye = new(aim.X, aim.Y - horizontal, aim.Z + height);
+        if (!action)
+        {
+            Quat basis = SimMath.LookNegZ(eye, aim);
+            Vec3 pan = PanOffset(basis, PanX, PanY, PanLimit);
+            eye = SimMath.Add(eye, pan);
+            aim = SimMath.Add(aim, pan);
+        }
+
+        camera.Position = eye;
+        camera.Rotation = SimMath.LookNegZ(eye, aim);
+        float dofNear = 5.25f + ((8.5f - 5.25f) * SimMath.Remap(
+            SimMath.Len3(SimMath.Sub(eye, aim)), 6f, 12f, 0f, 1f));
+        Native.blunder_camera_set_view(
+            camera.Id, fov, -1f, 0f, DofEnabled ? 1 : 0, dofNear, DofTransition, DofAmount);
+    }
+
+    static float MagnetPull(float distance, float radius)
+    {
+        if (radius <= 1e-6f)
+        {
+            return 0f;
+        }
+
+        return SimMath.Remap(distance / radius, 1f, 0.75f, 0f, 0.8f);
+    }
+
+    static Vec3 PanOffset(Quat basis, float x, float y, float limit)
+    {
+        Vec3 right = Rotate(basis, new Vec3(1f, 0f, 0f));
+        Vec3 up = Rotate(basis, new Vec3(0f, 1f, 0f));
+        return SimMath.Scale(SimMath.Add(SimMath.Scale(right, x), SimMath.Scale(up, y)), limit);
+    }
+
+    static Vec3 Rotate(Quat q, Vec3 v)
+    {
+        Vec3 u = new(q.X, q.Y, q.Z);
+        float s = q.W;
+        return SimMath.Add(
+            SimMath.Add(SimMath.Scale(u, 2f * SimMath.Dot3(u, v)), SimMath.Scale(v, (s * s) - SimMath.Dot3(u, u))),
+            SimMath.Scale(SimMath.Cross(u, v), 2f * s));
+    }
+
+    static int ShellScreen()
+    {
+        if (Native.blunder_game_shell_get_state(out int screen, out _, out _) != Native.Ok)
+        {
+            return 1;
+        }
+
+        return screen;
+    }
+
+    static ObjectHandle? ResolveCamera()
+    {
+        if (CameraId != 0 && Native.blunder_object_is_valid(CameraId) != 0)
+        {
+            return ObjectHandle.GetOrCreate(CameraId);
+        }
+
+        ObjectHandle? named = ObjectHandle.Find("Main Camera");
+        if (named != null)
+        {
+            CameraId = named.Id;
+            return named;
+        }
+
+        return null;
+    }
+
+    static ObjectHandle? Resolve(ulong id, string group)
+    {
+        if (id != 0 && Native.blunder_object_is_valid(id) != 0)
+        {
+            return ObjectHandle.GetOrCreate(id);
+        }
+
+        return WalkMotion.FirstInGroup(group);
+    }
+}
