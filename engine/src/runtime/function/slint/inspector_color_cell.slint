@@ -39,7 +39,9 @@ export component InspectorColorCell inherits Rectangle {
         root.label-row = EditorFaces.field-row(root.width, root.height, root.label-width, 16px, 6px, 0px);
     }
     changed width => { root.reface(); }
+    changed label-width => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     cell-fs := FocusScope {
         height: EditorTheme.line;

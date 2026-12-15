@@ -35,6 +35,7 @@ export component AxisNumberField inherits Rectangle {
 
     background: EditorTheme.field;
     border-radius: 3px;
+    clip: true;
     horizontal-stretch: 1;
     vertical-stretch: 0;
     height: root.show-slider ? 32px : EditorTheme.line;
@@ -47,7 +48,10 @@ export component AxisNumberField inherits Rectangle {
     changed width => { root.reface(); }
     changed height => { root.reface(); }
     changed show-slider => { root.reface(); }
+    changed show-axis-label => { root.reface(); }
+    changed unit => { root.reface(); }
     changed face-epoch => { root.reface(); }
+    init => { root.reface(); }
 
     if root.show-axis-label: Text {
         x: root.face.axis.x;
@@ -167,7 +171,7 @@ export component AxisNumberField inherits Rectangle {
         vertical-alignment: center;
     }
 
-    if root.show-slider: slider-row := Rectangle {
+    if root.show-slider && root.face.slider.width > 4px: slider-row := Rectangle {
         x: root.face.slider.x;
         y: root.face.slider.y;
         width: root.face.slider.width;

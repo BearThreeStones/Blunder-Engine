@@ -406,32 +406,33 @@ export component Demo inherits Window {
                       window_layout.source.find("height: 80px;") != std::string::npos);
       const DesignEdit editor_drop =
           Blunder::insertDesignElement(original, "project_manager.slint", 0, "Text");
-      expect_true("project manager is not written",
-                  !editor_drop.applied && editor_drop.source == original);
+      expect_true("project manager is editable by the designer",
+                  editor_drop.applied && editor_drop.source != original);
       const DesignEdit editor_window_drop =
           Blunder::insertDesignElement(original, "editor_window.slint", 0, "Rectangle");
-      expect_true("editor window is not written",
-                  !editor_window_drop.applied && editor_window_drop.source == original);
+      expect_true("editor window is editable by the designer",
+                  editor_window_drop.applied && editor_window_drop.source != original);
       const DesignEdit floating_drop =
           Blunder::insertDesignElement(original, "floating_panel_window.slint", 0, "Text");
-      expect_true("floating panel is not written",
-                  !floating_drop.applied && floating_drop.source == original);
+      expect_true("floating panel is editable by the designer",
+                  floating_drop.applied && floating_drop.source != original);
       const std::string player(sample);
       const DesignEdit player_drop =
           Blunder::insertDesignElement(player, "player_hud_window.slint", 0, "Rectangle");
-      expect_true("player hud is not written",
-                  !player_drop.applied && player_drop.source == player);
+      expect_true("player hud is editable by the designer",
+                  player_drop.applied && player_drop.source != player);
       const DesignEdit controls =
           Blunder::insertDesignElement(original, "editor_controls.slint", 0, "Rectangle");
-      expect_true("library file is not edited", !controls.applied && controls.source == original);
+      expect_true("library file is editable by the designer",
+                  controls.applied && controls.source != original);
       const DesignEdit content_browser =
           Blunder::insertDesignElement(original, "content_browser.slint", 0, "Text");
-      expect_true("content browser is not written",
-                  !content_browser.applied && content_browser.source == original);
+      expect_true("content browser is editable by the designer",
+                  content_browser.applied && content_browser.source != original);
       expect_true("pages keep the runtime library only",
                   Blunder::designLibrary("page.slint").size() == 4 &&
                       !Blunder::designFileIsEditorUi("page.slint"));
-      expect_true("editor ui is hidden from the designer and still hot-refreshed",
+      expect_true("editor ui classification and hot-refresh flags stay intact",
                   Blunder::designLibrary("editor_window.slint").size() == 4 &&
                       Blunder::designFileIsEditorUi("editor_window.slint") &&
                       Blunder::designFileIsEditorUi("floating_panel_window.slint") &&

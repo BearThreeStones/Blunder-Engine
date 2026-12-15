@@ -89,6 +89,7 @@ void DockFloatingWindowHost::destroyEntry(FloatEntry& entry) {
     component->reset();
     g_float_components.erase(entry.node_id);
   }
+  m_float_inspector_bindings.erase(entry.node_id);
   if (window != nullptr && m_child_windows != nullptr) {
     m_child_windows->destroy(window);
     entry.sdl_window = nullptr;
@@ -746,6 +747,54 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_slint_preview_discard_requested();
       }
     });
+    component->on_slint_preview_canvas_clicked([this](float x, float y) {
+      if (m_callbacks.on_slint_preview_canvas_clicked) {
+        m_callbacks.on_slint_preview_canvas_clicked(x, y);
+      }
+    });
+    component->on_designer_control_name_committed([this](const slint::SharedString& name) {
+      if (m_callbacks.on_designer_control_name_committed) {
+        m_callbacks.on_designer_control_name_committed(name);
+      }
+    });
+    component->on_designer_control_type_committed([this](const slint::SharedString& type) {
+      if (m_callbacks.on_designer_control_type_committed) {
+        m_callbacks.on_designer_control_type_committed(type);
+      }
+    });
+    component->on_designer_property_index_selected([this](int idx) {
+      if (m_callbacks.on_designer_property_index_selected) {
+        m_callbacks.on_designer_property_index_selected(idx);
+      }
+    });
+    component->on_designer_property_direction_toggled([this](bool in_out) {
+      if (m_callbacks.on_designer_property_direction_toggled) {
+        m_callbacks.on_designer_property_direction_toggled(in_out);
+      }
+    });
+    component->on_designer_property_default_committed([this](const slint::SharedString& val) {
+      if (m_callbacks.on_designer_property_default_committed) {
+        m_callbacks.on_designer_property_default_committed(val);
+      }
+    });
+    component->on_designer_layout_field_committed(
+        [this](const slint::SharedString& field, const slint::SharedString& val) {
+          if (m_callbacks.on_designer_layout_field_committed) {
+            m_callbacks.on_designer_layout_field_committed(field, val);
+          }
+        });
+    component->on_designer_control_text_committed([this](const slint::SharedString& text) {
+      if (m_callbacks.on_designer_control_text_committed) {
+        m_callbacks.on_designer_control_text_committed(text);
+      }
+    });
+    component->on_designer_add_property_requested(
+        [this](const slint::SharedString& name, const slint::SharedString& type, bool in_out,
+               const slint::SharedString& def) {
+          if (m_callbacks.on_designer_add_property_requested) {
+            m_callbacks.on_designer_add_property_requested(name, type, in_out, def);
+          }
+        });
     component->on_title_move_pressed([this, node_id, window](float x, float y) {
       if (m_callbacks.on_floating_pressed) {
         const glm::vec2 dock = toDockLocal(window, x, y);
@@ -1520,6 +1569,7 @@ void DockFloatingWindowHost::applySlintPreview(
     const slint::SharedString& node_label,
     const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
     const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty, bool switch_ask,
+    const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
     std::uint64_t generation) {
   eastl::vector<DockId> nodes;
   for (const auto& pair : m_entries) {
@@ -1560,6 +1610,7 @@ void DockFloatingWindowHost::applySlintPreview(
     }
     ui.set_slint_preview_dirty(dirty);
     ui.set_slint_preview_switch_ask(switch_ask);
+    m_float_inspector_bindings[node_id].push(inspector_vm, ui);
     if (push_image || !same_nodes) {
       ui.set_slint_preview_image(image);
     }

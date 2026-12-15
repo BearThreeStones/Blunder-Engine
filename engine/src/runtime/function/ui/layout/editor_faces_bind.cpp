@@ -107,6 +107,10 @@ void bindFaceCallbacks(Faces& faces) {
                         float pad) {
     return makeField<Place, FieldRowT>(layoutFieldRow(width, height, label_w, extra_w, gap, pad));
   });
+  faces.on_chip_face([](const slint::SharedString& label, int count, float box_w, float box_h) {
+    return makeButton<Place, ButtonFaceT>(
+        layoutChipFace(std::string(label), count, box_w, box_h));
+  });
   faces.on_name_cell([](float width, float height, float indent) {
     return makeField<Place, FieldRowT>(layoutFieldRow(width, height, 0.0f, 12.0f, 5.0f, indent));
   });

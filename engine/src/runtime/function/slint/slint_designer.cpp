@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <fstream>
 #include <sstream>
 
 namespace Blunder {
@@ -44,6 +45,7 @@ constexpr const char* k_editor_ui[] = {
     "player_hud_window.slint",
     "profiler_panel.slint",
     "project_manager.slint",
+    "slint_designer_inspector_panel.slint",
     "slint_preview_panel.slint",
     "transform_toolbar.slint",
     "viewport_projection_toggle.slint",
@@ -60,8 +62,9 @@ bool isUpperKind(std::string_view kind) {
 }
 
 bool isLengthName(std::string_view name) {
-  return name == "width" || name == "height" || name == "preferred-width" ||
-         name == "preferred-height";
+  return name == "width" || name == "height" || name == "x" || name == "y" ||
+         name == "preferred-width" || name == "preferred-height" || name == "spacing" ||
+         name == "padding";
 }
 
 bool isLayoutKind(std::string_view kind) {
@@ -80,6 +83,122 @@ bool isKnownKind(std::string_view kind) {
     }
   }
   return false;
+}
+
+std::string trimCopy(std::string_view text) {
+  std::size_t begin = 0;
+  while (begin < text.size() &&
+         (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r' ||
+          text[begin] == '\n')) {
+    ++begin;
+  }
+  std::size_t end = text.size();
+  while (end > begin &&
+         (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r' ||
+          text[end - 1] == '\n')) {
+    --end;
+  }
+  return std::string(text.substr(begin, end - begin));
+}
+
+bool isValidSlintIdent(std::string_view text) {
+  if (text.empty() || !isIdentStart(text[0])) {
+    return false;
+  }
+  for (std::size_t i = 1; i < text.size(); ++i) {
+    if (!isIdentChar(text[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool isValidSlintTypeName(std::string_view text) {
+  const std::string t = trimCopy(text);
+  if (t.empty()) {
+    return false;
+  }
+  if (t.front() == '[' && t.back() == ']') {
+    return isValidSlintTypeName(std::string_view(t).substr(1, t.size() - 2));
+  }
+  return isValidSlintIdent(t);
+}
+
+bool isValidControlType(std::string_view text) {
+  if (text.empty() || text[0] < 'A' || text[0] > 'Z') {
+    return false;
+  }
+  for (std::size_t i = 1; i < text.size(); ++i) {
+    const char ch = text[i];
+    if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+          ch == '_')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string escapeSlintString(std::string_view text) {
+  std::string out;
+  out.reserve(text.size() + 2);
+  out.push_back('"');
+  for (const char ch : text) {
+    switch (ch) {
+      case '\\':
+        out += "\\\\";
+        break;
+      case '"':
+        out += "\\\"";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        out.push_back(ch);
+        break;
+    }
+  }
+  out.push_back('"');
+  return out;
+}
+
+bool decodePlainSlintString(std::string_view raw, std::string& decoded) {
+  const std::string t = trimCopy(raw);
+  if (t.size() < 2 || t.front() != '"' || t.back() != '"') {
+    return false;
+  }
+  std::string out;
+  for (std::size_t i = 1; i + 1 < t.size(); ++i) {
+    if (t[i] == '\\' && i + 2 < t.size()) {
+      const char next = t[i + 1];
+      if (next == '{') {
+        return false;
+      }
+      if (next == 'n') {
+        out.push_back('\n');
+      } else if (next == 'r') {
+        out.push_back('\r');
+      } else if (next == 't') {
+        out.push_back('\t');
+      } else {
+        out.push_back(next);
+      }
+      ++i;
+      continue;
+    }
+    if (t[i] == '"') {
+      return false;
+    }
+    out.push_back(t[i]);
+  }
+  decoded = std::move(out);
+  return true;
 }
 
 struct Token {
@@ -147,7 +266,8 @@ class Cursor {
     }
   }
 
-  bool readIdent(std::string& out) {
+  bool readIdent(std::string& out, std::size_t* out_begin = nullptr,
+                 std::size_t* out_end = nullptr) {
     skip();
     if (eof() || !isIdentStart(text_[i_])) {
       return false;
@@ -158,6 +278,8 @@ class Cursor {
       ++i_;
     }
     out.assign(text_.data() + begin, i_ - begin);
+    if (out_begin) *out_begin = begin;
+    if (out_end) *out_end = i_;
     return true;
   }
 
@@ -178,6 +300,23 @@ class Cursor {
     ++i_;
     while (i_ < text_.size()) {
       if (text_[i_] == '\\' && i_ + 1 < text_.size()) {
+        if (text_[i_ + 1] == '{') {
+          i_ += 2;
+          int brace = 1;
+          while (i_ < text_.size() && brace > 0) {
+            if (text_[i_] == '"') {
+              skipString();
+              continue;
+            }
+            if (text_[i_] == '{') {
+              ++brace;
+            } else if (text_[i_] == '}') {
+              --brace;
+            }
+            ++i_;
+          }
+          continue;
+        }
         i_ += 2;
         continue;
       }
@@ -267,21 +406,6 @@ void skipKeyword(Cursor& cursor, std::string_view word) {
   }
 }
 
-std::string trimCopy(std::string_view text) {
-  std::size_t begin = 0;
-  while (begin < text.size() &&
-         (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r' || text[begin] == '\n')) {
-    ++begin;
-  }
-  std::size_t end = text.size();
-  while (end > begin &&
-         (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r' ||
-          text[end - 1] == '\n')) {
-    --end;
-  }
-  return std::string(text.substr(begin, end - begin));
-}
-
 bool plainPx(std::string_view text, double& px) {
   const std::string trimmed = trimCopy(text);
   if (trimmed.size() < 3 || trimmed.compare(trimmed.size() - 2, 2, "px") != 0) {
@@ -358,16 +482,32 @@ void rememberLength(DesignDocument& document, int parent, DesignLength length) {
   node.lengths.push_back(std::move(length));
 }
 
-void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const std::string& first) {
-  bool saw_property = first == "property";
+void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const std::string& first,
+                    std::size_t first_begin, std::size_t first_end) {
+  const bool has_dir = (first == "in" || first == "in-out" || first == "out" ||
+                        first == "private" || first == "public");
+  bool saw_property = (first == "property");
   bool expect_name = saw_property;
   int angle = 0;
   int paren = 0;
   int bracket = 0;
-  std::string name;
+  DesignProperty prop;
+  prop.stmt_begin = first_begin;
+  if (has_dir) {
+    prop.direction = first;
+    prop.in_out = (first == "in-out");
+    prop.dir_begin = first_begin;
+    prop.dir_end = first_end;
+  } else {
+    prop.dir_begin = first_begin;
+    prop.dir_end = first_begin;
+  }
+  std::size_t type_open = 0;
+  bool have_type = false;
   std::size_t value_begin = 0;
   bool have_value = false;
   bool plain_operator = false;
+
   while (!cursor.eof()) {
     cursor.skip();
     if (cursor.eof()) {
@@ -382,20 +522,27 @@ void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const 
       cursor.skipBraceBlock();
       cursor.skip();
       cursor.consume(';');
-      if (saw_property && !name.empty() && !have_value) {
-        DesignLength length;
-        length.name = name;
-        length.text = "{...}";
-        rememberLength(document, parent, length);
+      prop.stmt_end = cursor.pos();
+      if (saw_property && !prop.name.empty()) {
+        if (!have_value) {
+          DesignLength length;
+          length.name = prop.name;
+          length.text = "{...}";
+          rememberLength(document, parent, length);
+        }
+        if (parent >= 0 && parent < static_cast<int>(document.nodes.size())) {
+          document.nodes[parent].properties.push_back(std::move(prop));
+        }
       }
       return;
     }
     if (ch == ';' && angle == 0 && paren == 0 && bracket == 0) {
       const std::size_t semi = cursor.pos();
       cursor.consume(';');
-      if (saw_property && !name.empty()) {
+      prop.stmt_end = cursor.pos();
+      if (saw_property && !prop.name.empty()) {
         DesignLength length;
-        length.name = name;
+        length.name = prop.name;
         if (have_value && value_begin <= semi) {
           std::size_t begin = value_begin;
           while (begin < semi && (cursor.text()[begin] == ' ' || cursor.text()[begin] == '\t' ||
@@ -405,17 +552,27 @@ void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const 
           length.text = trimCopy(cursor.text().substr(begin, semi - begin));
           length.value_begin = begin;
           length.value_end = begin + length.text.size();
-          if (plain_operator && plainPx(length.text, length.px) && isLengthName(name)) {
+          prop.has_default = true;
+          prop.default_value = length.text;
+          prop.default_begin = begin;
+          prop.default_end = begin + length.text.size();
+          if (plain_operator && plainPx(length.text, length.px) && isLengthName(prop.name)) {
             length.plain_px = true;
           }
+        } else {
+          prop.default_begin = semi;
+          prop.default_end = semi;
         }
         rememberLength(document, parent, std::move(length));
+        if (parent >= 0 && parent < static_cast<int>(document.nodes.size())) {
+          document.nodes[parent].properties.push_back(std::move(prop));
+        }
       }
       return;
     }
-    if (!have_value && !name.empty() && angle == 0 && paren == 0 && bracket == 0 && ch == '<' &&
-        cursor.pos() + 2 < cursor.text().size() && cursor.text()[cursor.pos() + 1] == '=' &&
-        cursor.text()[cursor.pos() + 2] == '>') {
+    if (!have_value && !prop.name.empty() && angle == 0 && paren == 0 && bracket == 0 &&
+        ch == '<' && cursor.pos() + 2 < cursor.text().size() &&
+        cursor.text()[cursor.pos() + 1] == '=' && cursor.text()[cursor.pos() + 2] == '>') {
       cursor.seek(cursor.pos() + 3);
       have_value = true;
       plain_operator = false;
@@ -423,6 +580,9 @@ void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const 
       continue;
     }
     if (!have_value && ch == '<') {
+      if (angle == 0 && saw_property && !have_type) {
+        type_open = cursor.pos() + 1;
+      }
       ++angle;
       expect_name = false;
       cursor.advance();
@@ -431,6 +591,12 @@ void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const 
     if (!have_value && ch == '>' && angle > 0) {
       --angle;
       if (angle == 0 && saw_property) {
+        if (!have_type && type_open <= cursor.pos()) {
+          prop.type_begin = type_open;
+          prop.type_end = cursor.pos();
+          prop.type = trimCopy(cursor.text().substr(type_open, cursor.pos() - type_open));
+          have_type = true;
+        }
         expect_name = true;
       }
       cursor.advance();
@@ -457,17 +623,22 @@ void recordProperty(Cursor& cursor, DesignDocument& document, int parent, const 
       continue;
     }
     std::string ident;
-    if (cursor.readIdent(ident)) {
+    std::size_t ident_begin = 0;
+    std::size_t ident_end = 0;
+    if (cursor.readIdent(ident, &ident_begin, &ident_end)) {
       if (!saw_property && ident == "property") {
         saw_property = true;
         expect_name = true;
       } else if (expect_name && angle == 0 && paren == 0 && bracket == 0) {
-        name = std::move(ident);
+        prop.name = std::move(ident);
+        prop.name_begin = ident_begin;
+        prop.name_end = ident_end;
         expect_name = false;
       }
       continue;
     }
-    if (!have_value && !name.empty() && angle == 0 && paren == 0 && bracket == 0 && ch == ':') {
+    if (!have_value && !prop.name.empty() && angle == 0 && paren == 0 && bracket == 0 &&
+        ch == ':') {
       cursor.advance();
       have_value = true;
       plain_operator = true;
@@ -501,14 +672,16 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
     return true;
   }
   std::string first;
-  if (!cursor.readIdent(first)) {
+  std::size_t first_begin = 0;
+  std::size_t first_end = 0;
+  if (!cursor.readIdent(first, &first_begin, &first_end)) {
     cursor.advance();
     return true;
   }
   if (keywordSkips(first)) {
     if (first == "property" || first == "in" || first == "out" || first == "in-out" ||
         first == "private" || first == "public") {
-      recordProperty(cursor, document, parent, first);
+      recordProperty(cursor, document, parent, first, first_begin, first_end);
     } else {
       skipKeyword(cursor, first);
     }
@@ -516,7 +689,7 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
   }
 
   std::vector<Token> tokens;
-  tokens.push_back(Token{first, true, before, cursor.pos()});
+  tokens.push_back(Token{first, true, first_begin, first_end});
   int paren = 0;
   int bracket = 0;
   while (!cursor.eof()) {
@@ -525,24 +698,30 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
       return true;
     }
     const char ch = cursor.peek();
-    if (ch == '"' ) {
+    if (ch == '"') {
       cursor.skipString();
       continue;
     }
     if (ch == '{' && paren == 0 && bracket == 0) {
-      std::string kind;
+      const Token* kind_tok = nullptr;
       for (auto it = tokens.rbegin(); it != tokens.rend(); ++it) {
         if (it->ident) {
-          kind = it->text;
+          kind_tok = &(*it);
           break;
         }
       }
-      if (isUpperKind(kind)) {
+      if (kind_tok && isUpperKind(kind_tok->text)) {
         std::string name;
+        std::size_t name_begin = 0;
+        std::size_t name_end = 0;
+        std::size_t name_assign_end = 0;
         for (std::size_t t = 0; t + 2 < tokens.size(); ++t) {
           if (tokens[t].ident && tokens[t + 1].text == ":=" && tokens[t + 2].ident &&
-              tokens[t + 2].text == kind) {
+              tokens[t + 2].text == kind_tok->text) {
             name = tokens[t].text;
+            name_begin = tokens[t].begin;
+            name_end = tokens[t].end;
+            name_assign_end = tokens[t + 2].begin;
           }
         }
         const std::size_t open = cursor.pos();
@@ -551,10 +730,15 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
         node.id = static_cast<int>(document.nodes.size());
         node.parent = parent;
         node.depth = document.nodes[parent].depth + 1;
-        node.kind = kind;
+        node.kind = kind_tok->text;
         node.name = name;
-        node.label = labelFor(name, kind);
-        node.layout = isLayoutKind(kind);
+        node.label = labelFor(name, kind_tok->text);
+        node.layout = isLayoutKind(kind_tok->text);
+        node.name_begin = name_begin;
+        node.name_end = name_end;
+        node.name_assign_end = name_assign_end;
+        node.kind_begin = kind_tok->begin;
+        node.kind_end = kind_tok->end;
         node.body_open = open;
         document.nodes.push_back(node);
         parseBody(cursor, document, node.id);
@@ -566,26 +750,45 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
     if (ch == ';' && paren == 0 && bracket == 0) {
       const std::size_t semi = cursor.pos();
       cursor.consume(';');
-      if (tokens.size() >= 2 && tokens[0].ident && isLengthName(tokens[0].text) &&
+      if (tokens.size() >= 2 && tokens[0].ident &&
           (tokens[1].text == ":" || tokens[1].text == "<=>")) {
-        DesignLength length;
-        length.name = tokens[0].text;
         const std::size_t raw_begin = tokens[1].end;
         const std::string raw = trimCopy(cursor.text().substr(raw_begin, semi - raw_begin));
         std::size_t local = 0;
         while (raw_begin + local < semi &&
-               (cursor.text()[raw_begin + local] == ' ' || cursor.text()[raw_begin + local] == '\t' ||
+               (cursor.text()[raw_begin + local] == ' ' ||
+                cursor.text()[raw_begin + local] == '\t' ||
                 cursor.text()[raw_begin + local] == '\r' ||
                 cursor.text()[raw_begin + local] == '\n')) {
           ++local;
         }
-        length.value_begin = raw_begin + local;
-        length.value_end = length.value_begin + raw.size();
-        length.text = raw;
-        if (tokens[1].text == ":" && plainPx(raw, length.px)) {
-          length.plain_px = true;
+        const std::size_t val_begin = raw_begin + local;
+        const std::size_t val_end = val_begin + raw.size();
+        if (isLengthName(tokens[0].text)) {
+          DesignLength length;
+          length.name = tokens[0].text;
+          length.value_begin = val_begin;
+          length.value_end = val_end;
+          length.text = raw;
+          if (tokens[1].text == ":" && plainPx(raw, length.px)) {
+            length.plain_px = true;
+          }
+          rememberLength(document, parent, std::move(length));
+        } else if (tokens[0].text == "text" && parent >= 0 &&
+                   parent < static_cast<int>(document.nodes.size()) &&
+                   !document.nodes[parent].text.present) {
+          DesignText dt;
+          dt.present = true;
+          dt.raw = raw;
+          dt.value_begin = val_begin;
+          dt.value_end = val_end;
+          if (tokens[1].text == ":" && decodePlainSlintString(raw, dt.value)) {
+            dt.plain_string = true;
+          } else {
+            dt.value = raw;
+          }
+          document.nodes[parent].text = std::move(dt);
         }
-        rememberLength(document, parent, std::move(length));
       }
       return true;
     }
@@ -625,20 +828,22 @@ bool parseStatement(Cursor& cursor, DesignDocument& document, int parent) {
       continue;
     }
     std::string ident;
-    const std::size_t ident_at = cursor.pos();
-    if (cursor.readIdent(ident)) {
-      tokens.push_back(Token{ident, true, ident_at, cursor.pos()});
+    std::size_t ident_begin = 0;
+    std::size_t ident_end = 0;
+    if (cursor.readIdent(ident, &ident_begin, &ident_end)) {
+      tokens.push_back(Token{ident, true, ident_begin, ident_end});
       continue;
     }
-    if (ch == ':' && cursor.pos() + 1 < cursor.text().size() && cursor.text()[cursor.pos() + 1] == '=') {
+    if (ch == ':' && cursor.pos() + 1 < cursor.text().size() &&
+        cursor.text()[cursor.pos() + 1] == '=') {
       const std::size_t begin = cursor.pos();
       cursor.advance();
       cursor.advance();
       tokens.push_back(Token{":=", false, begin, cursor.pos()});
       continue;
     }
-    if (ch == '<' && cursor.pos() + 2 < cursor.text().size() && cursor.text()[cursor.pos() + 1] == '=' &&
-        cursor.text()[cursor.pos() + 2] == '>') {
+    if (ch == '<' && cursor.pos() + 2 < cursor.text().size() &&
+        cursor.text()[cursor.pos() + 1] == '=' && cursor.text()[cursor.pos() + 2] == '>') {
       const std::size_t begin = cursor.pos();
       cursor.seek(begin + 3);
       tokens.push_back(Token{"<=>", false, begin, cursor.pos()});
@@ -670,14 +875,33 @@ void parseBody(Cursor& cursor, DesignDocument& document, int self) {
   }
 }
 
-bool findWindow(Cursor& cursor, std::string& name, std::size_t& open) {
+struct RootCandidate {
+  std::string name;
+  std::string base;
+  std::size_t name_begin{0};
+  std::size_t name_end{0};
+  std::size_t base_begin{0};
+  std::size_t base_end{0};
+  std::size_t open{0};
+  bool exported{false};
+  bool is_window{false};
+};
+
+bool findRootComponent(std::string_view source, RootCandidate& out) {
+  Cursor cursor(source);
+  std::vector<RootCandidate> candidates;
   while (!cursor.eof()) {
     cursor.skip();
     if (cursor.eof()) {
-      return false;
+      break;
     }
-    if (cursor.peek() == '"') {
+    const char ch = cursor.peek();
+    if (ch == '"') {
       cursor.skipString();
+      continue;
+    }
+    if (ch == '{') {
+      cursor.skipBraceBlock();
       continue;
     }
     std::string word;
@@ -685,18 +909,60 @@ bool findWindow(Cursor& cursor, std::string& name, std::size_t& open) {
       cursor.advance();
       continue;
     }
-    if (word != "export" || !cursor.consumeWord("component")) {
+    bool exported = false;
+    if (word == "export") {
+      if (cursor.consumeWord("component")) {
+        exported = true;
+      } else if (cursor.consumeWord("struct") || cursor.consumeWord("global") ||
+                 cursor.consumeWord("enum")) {
+        std::string ignored;
+        cursor.readIdent(ignored);
+        cursor.skipBraceBlock();
+        continue;
+      } else {
+        if (cursor.peek() == '{') {
+          cursor.skipBraceBlock();
+        }
+        continue;
+      }
+    } else if (word != "component") {
       continue;
     }
-    if (!cursor.readIdent(name) || !cursor.consumeWord("inherits") || !cursor.consumeWord("Window")) {
+
+    RootCandidate cand;
+    cand.exported = exported;
+    if (!cursor.readIdent(cand.name, &cand.name_begin, &cand.name_end)) {
       continue;
     }
-    if (cursor.consume('{')) {
-      open = cursor.pos() - 1;
+    if (cursor.consumeWord("inherits")) {
+      cursor.readIdent(cand.base, &cand.base_begin, &cand.base_end);
+      cand.is_window = (cand.base == "Window");
+    }
+    cursor.skip();
+    if (cursor.peek() == '{') {
+      cand.open = cursor.pos();
+      cursor.skipBraceBlock();
+      candidates.push_back(std::move(cand));
+    }
+  }
+  if (candidates.empty()) {
+    return false;
+  }
+  // Prefer the first exported Window, then the last exported component, then the last component.
+  for (const RootCandidate& c : candidates) {
+    if (c.exported && c.is_window) {
+      out = c;
       return true;
     }
   }
-  return false;
+  for (auto it = candidates.rbegin(); it != candidates.rend(); ++it) {
+    if (it->exported) {
+      out = *it;
+      return true;
+    }
+  }
+  out = candidates.back();
+  return true;
 }
 
 std::string formatPlainPx(double px) {
@@ -715,24 +981,103 @@ std::string formatPlainPx(double px) {
   return stream.str();
 }
 
+float designLengthPx(const DesignNode& node, std::string_view name, float fallback) {
+  for (const DesignLength& length : node.lengths) {
+    if (length.name == name && length.plain_px) {
+      return static_cast<float>(length.px);
+    }
+  }
+  return fallback;
+}
+
+bool designHasLength(const DesignNode& node, std::string_view name) {
+  for (const DesignLength& length : node.lengths) {
+    if (length.name == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string designPx(float value) {
+  if (!std::isfinite(value) || value <= 0.0f) {
+    return "0px";
+  }
+  const double tenths = std::round(static_cast<double>(value) * 10.0);
+  const double whole = std::round(tenths / 10.0);
+  if (std::abs(tenths - whole * 10.0) < 0.01) {
+    return std::to_string(static_cast<long long>(std::llround(whole))) + "px";
+  }
+  std::ostringstream stream;
+  stream.setf(std::ios::fixed);
+  stream.precision(1);
+  stream << (tenths / 10.0) << "px";
+  return stream.str();
+}
+
+bool defaultWriteAndVerify(const std::filesystem::path& path, std::string_view content,
+                           std::string& error) {
+  if (path.empty()) {
+    error = "No target .slint file path.";
+    return false;
+  }
+  std::error_code ec;
+  if (std::filesystem::is_directory(path, ec)) {
+    error = "Target path is a directory.";
+    return false;
+  }
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    error = "Failed to open file for writing: " + path.string();
+    return false;
+  }
+  out.write(content.data(), static_cast<std::streamsize>(content.size()));
+  out.flush();
+  if (!out) {
+    error = "Failed to write file: " + path.string();
+    return false;
+  }
+  out.close();
+
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    error = "Failed to read back written file: " + path.string();
+    return false;
+  }
+  std::ostringstream readback;
+  readback << in.rdbuf();
+  if (readback.str() != content) {
+    error = "Written file readback mismatch: " + path.string();
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 DesignDocument parseDesignDocument(std::string_view source) {
   DesignDocument document;
-  Cursor cursor(source);
-  std::string name;
-  std::size_t open = 0;
-  if (!findWindow(cursor, name, open)) {
+  RootCandidate cand;
+  if (!findRootComponent(source, cand)) {
     return document;
   }
   DesignNode root;
   root.id = 0;
   root.parent = -1;
   root.depth = 0;
-  root.kind = name;
-  root.label = name;
-  root.body_open = open;
+  root.is_root = true;
+  root.kind = cand.name;
+  root.base_kind = cand.base;
+  root.name = cand.name;
+  root.label = cand.name;
+  root.name_begin = cand.name_begin;
+  root.name_end = cand.name_end;
+  root.kind_begin = cand.base_begin;
+  root.kind_end = cand.base_end;
+  root.body_open = cand.open;
   document.nodes.push_back(root);
+  Cursor cursor(source);
+  cursor.seek(cand.open + 1);
   parseBody(cursor, document, 0);
   document.ok = true;
   return document;
@@ -813,7 +1158,8 @@ int designNodeAt(const DesignDocument& document, const std::vector<int>& path) {
 bool parseDesignNumber(std::string_view text, double& px) {
   std::size_t begin = 0;
   while (begin < text.size() &&
-         (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r' || text[begin] == '\n')) {
+         (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r' ||
+          text[begin] == '\n')) {
     ++begin;
   }
   std::size_t end = text.size();
@@ -897,12 +1243,348 @@ DesignEdit setDesignLength(std::string source, int node, int slot, double px) {
   return edit;
 }
 
-DesignEdit insertDesignElement(std::string source, std::string_view filename, int selected_node,
-                               std::string_view kind) {
+DesignEdit setDesignLayoutLength(std::string source, int node, std::string_view prop_name,
+                                 double px) {
   DesignEdit edit;
   edit.source = std::move(source);
-  const std::string file(filename);
-  if (designFileIsEditorUi(file) || !isKnownKind(kind)) {
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size()) ||
+      !isLengthName(prop_name)) {
+    return edit;
+  }
+  const DesignNode& item = edit.document.nodes[node];
+  for (int i = 0; i < static_cast<int>(item.lengths.size()); ++i) {
+    if (item.lengths[i].name == prop_name) {
+      return setDesignLength(std::move(edit.source), node, i, px);
+    }
+  }
+  if (item.body_open >= edit.source.size()) {
+    edit.selected = node;
+    return edit;
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  const std::string nl = newlineOf(edit.source);
+  const std::string indent = indentAt(edit.source, item.body_open) + "    ";
+  const std::string line = nl + indent + std::string(prop_name) + ": " + formatPlainPx(px) + ";";
+  edit.source.insert(item.body_open + 1, line);
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignControlName(std::string source, int node, std::string_view new_name) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const std::string trimmed = trimCopy(new_name);
+  const std::vector<int> path = designNodePath(edit.document, node);
+  const DesignNode& item = edit.document.nodes[node];
+  if (item.is_root) {
+    if (!isValidControlType(trimmed) || item.name_end <= item.name_begin ||
+        item.name_end > edit.source.size()) {
+      return edit;
+    }
+    if (trimmed == item.name) {
+      return edit;
+    }
+    edit.source.replace(item.name_begin, item.name_end - item.name_begin, trimmed);
+  } else {
+    if (!trimmed.empty() && !isValidSlintIdent(trimmed)) {
+      return edit;
+    }
+    if (trimmed == item.name) {
+      return edit;
+    }
+    if (!item.name.empty() && item.name_end > item.name_begin &&
+        item.name_assign_end <= edit.source.size()) {
+      if (trimmed.empty()) {
+        edit.source.erase(item.name_begin, item.name_assign_end - item.name_begin);
+      } else {
+        edit.source.replace(item.name_begin, item.name_end - item.name_begin, trimmed);
+      }
+    } else if (!trimmed.empty() && item.kind_begin <= edit.source.size()) {
+      edit.source.insert(item.kind_begin, trimmed + " := ");
+    } else {
+      return edit;
+    }
+  }
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignControlType(std::string source, int node, std::string_view new_type) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const std::string trimmed = trimCopy(new_type);
+  if (!isValidControlType(trimmed)) {
+    return edit;
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  const DesignNode& item = edit.document.nodes[node];
+  if (item.is_root) {
+    if (item.base_kind == trimmed) {
+      return edit;
+    }
+    if (item.kind_end > item.kind_begin && item.kind_end <= edit.source.size()) {
+      edit.source.replace(item.kind_begin, item.kind_end - item.kind_begin, trimmed);
+    } else if (item.name_end <= edit.source.size()) {
+      edit.source.insert(item.name_end, " inherits " + trimmed);
+    } else {
+      return edit;
+    }
+  } else {
+    if (item.kind == trimmed || item.kind_end <= item.kind_begin ||
+        item.kind_end > edit.source.size()) {
+      return edit;
+    }
+    edit.source.replace(item.kind_begin, item.kind_end - item.kind_begin, trimmed);
+  }
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignPropertyName(std::string source, int node, int prop_slot,
+                                 std::string_view new_name) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const std::string trimmed = trimCopy(new_name);
+  if (!isValidSlintIdent(trimmed)) {
+    return edit;
+  }
+  const DesignNode& item = edit.document.nodes[node];
+  if (prop_slot < 0 || prop_slot >= static_cast<int>(item.properties.size())) {
+    return edit;
+  }
+  const DesignProperty& prop = item.properties[prop_slot];
+  if (prop.name == trimmed || prop.name_end <= prop.name_begin ||
+      prop.name_end > edit.source.size()) {
+    return edit;
+  }
+  for (int i = 0; i < static_cast<int>(item.properties.size()); ++i) {
+    if (i != prop_slot && item.properties[i].name == trimmed) {
+      return edit;
+    }
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  edit.source.replace(prop.name_begin, prop.name_end - prop.name_begin, trimmed);
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignPropertyType(std::string source, int node, int prop_slot,
+                                 std::string_view new_type) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const std::string trimmed = trimCopy(new_type);
+  if (!isValidSlintTypeName(trimmed)) {
+    return edit;
+  }
+  const DesignNode& item = edit.document.nodes[node];
+  if (prop_slot < 0 || prop_slot >= static_cast<int>(item.properties.size())) {
+    return edit;
+  }
+  const DesignProperty& prop = item.properties[prop_slot];
+  if (prop.type == trimmed || prop.type_end <= prop.type_begin ||
+      prop.type_end > edit.source.size()) {
+    return edit;
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  edit.source.replace(prop.type_begin, prop.type_end - prop.type_begin, trimmed);
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignPropertyDirection(std::string source, int node, int prop_slot,
+                                      bool is_in_out) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const DesignNode& item = edit.document.nodes[node];
+  if (prop_slot < 0 || prop_slot >= static_cast<int>(item.properties.size())) {
+    return edit;
+  }
+  const DesignProperty& prop = item.properties[prop_slot];
+  const std::string target_dir = is_in_out ? "in-out" : "in";
+  if (prop.direction == target_dir) {
+    return edit;
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  if (prop.dir_end > prop.dir_begin && prop.dir_end <= edit.source.size()) {
+    edit.source.replace(prop.dir_begin, prop.dir_end - prop.dir_begin, target_dir);
+  } else if (prop.dir_begin <= edit.source.size()) {
+    edit.source.insert(prop.dir_begin, target_dir + " ");
+  } else {
+    return edit;
+  }
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignPropertyDefault(std::string source, int node, int prop_slot,
+                                    std::string_view new_default) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const DesignNode& item = edit.document.nodes[node];
+  if (prop_slot < 0 || prop_slot >= static_cast<int>(item.properties.size())) {
+    return edit;
+  }
+  const DesignProperty& prop = item.properties[prop_slot];
+  const std::string trimmed = trimCopy(new_default);
+  if (prop.has_default && prop.default_value == trimmed) {
+    return edit;
+  }
+  if (!prop.has_default && trimmed.empty()) {
+    return edit;
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  if (prop.has_default) {
+    if (prop.default_end < prop.default_begin || prop.default_end > edit.source.size()) {
+      return edit;
+    }
+    if (trimmed.empty()) {
+      // Remove `: <old_default>` back to `name_end`.
+      if (prop.name_end <= prop.default_end) {
+        edit.source.erase(prop.name_end, prop.default_end - prop.name_end);
+      } else {
+        return edit;
+      }
+    } else {
+      edit.source.replace(prop.default_begin, prop.default_end - prop.default_begin, trimmed);
+    }
+  } else {
+    if (prop.default_begin > edit.source.size()) {
+      return edit;
+    }
+    edit.source.insert(prop.default_begin, ": " + trimmed);
+  }
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit setDesignControlText(std::string source, int node, std::string_view new_text) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const std::vector<int> path = designNodePath(edit.document, node);
+  const DesignNode& item = edit.document.nodes[node];
+  const std::string literal = escapeSlintString(new_text);
+  if (item.text.present) {
+    if (item.text.raw == literal || item.text.value_end < item.text.value_begin ||
+        item.text.value_end > edit.source.size()) {
+      return edit;
+    }
+    edit.source.replace(item.text.value_begin, item.text.value_end - item.text.value_begin,
+                        literal);
+  } else {
+    if (item.body_open >= edit.source.size()) {
+      return edit;
+    }
+    const std::string nl = newlineOf(edit.source);
+    const std::string indent = indentAt(edit.source, item.body_open) + "    ";
+    edit.source.insert(item.body_open + 1, nl + indent + "text: " + literal + ";");
+  }
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit addDesignProperty(std::string source, int node, std::string_view name,
+                             std::string_view type, bool is_in_out,
+                             std::string_view default_value) {
+  DesignEdit edit;
+  edit.source = std::move(source);
+  edit.document = parseDesignDocument(edit.source);
+  if (!edit.document.ok || node < 0 || node >= static_cast<int>(edit.document.nodes.size())) {
+    return edit;
+  }
+  edit.selected = node;
+  const std::string clean_name = trimCopy(name);
+  const std::string clean_type = trimCopy(type);
+  const std::string clean_default = trimCopy(default_value);
+  if (!isValidSlintIdent(clean_name) || !isValidSlintTypeName(clean_type)) {
+    return edit;
+  }
+  const DesignNode& item = edit.document.nodes[node];
+  for (const DesignProperty& existing : item.properties) {
+    if (existing.name == clean_name) {
+      return edit;
+    }
+  }
+  if (item.body_open >= edit.source.size()) {
+    return edit;
+  }
+  const std::vector<int> path = designNodePath(edit.document, node);
+  const std::string nl = newlineOf(edit.source);
+  const std::string indent = indentAt(edit.source, item.body_open) + "    ";
+  std::string line = nl + indent + (is_in_out ? "in-out" : "in") + " property <" + clean_type +
+                     "> " + clean_name;
+  if (!clean_default.empty()) {
+    line += ": " + clean_default;
+  }
+  line += ";";
+  std::size_t insert_pos = item.body_open + 1;
+  if (!item.properties.empty() && item.properties.back().stmt_end <= edit.source.size()) {
+    insert_pos = item.properties.back().stmt_end;
+  }
+  edit.source.insert(insert_pos, line);
+  edit.document = parseDesignDocument(edit.source);
+  edit.selected = designNodeAt(edit.document, path);
+  edit.applied = true;
+  return edit;
+}
+
+DesignEdit insertDesignElement(std::string source, std::string_view filename, int selected_node,
+                               std::string_view kind) {
+  (void)filename;
+  DesignEdit edit;
+  edit.source = std::move(source);
+  if (!isKnownKind(kind)) {
     edit.document = parseDesignDocument(edit.source);
     edit.selected = selected_node;
     return edit;
@@ -956,45 +1638,333 @@ DesignEdit insertDesignElement(std::string source, std::string_view filename, in
   return edit;
 }
 
+DesignCommitResult commitDesignEditAndGenerate(const std::filesystem::path& slint_file,
+                                               DesignEdit edit,
+                                               const DesignFileWriterFn& writer,
+                                               const DesignGeneratorFn& generator) {
+  DesignCommitResult result;
+  result.edit = std::move(edit);
+  if (!result.edit.applied) {
+    result.error = "Edit was not applied.";
+    return result;
+  }
+  if (slint_file.empty()) {
+    result.error = "No target .slint file path.";
+    return result;
+  }
+  std::string write_error;
+  const bool wrote = writer ? writer(slint_file, result.edit.source, write_error)
+                            : defaultWriteAndVerify(slint_file, result.edit.source, write_error);
+  if (!wrote) {
+    result.wrote = false;
+    result.generated = false;
+    result.error = write_error.empty() ? "Failed to write .slint file." : write_error;
+    return result;
+  }
+  result.wrote = true;
+  if (generator) {
+    result.generation = generator(slint_file);
+  } else {
+    std::filesystem::path cpp_dir;
+    std::filesystem::path cs_dir;
+    resolveSlintBindingOutputDirs(slint_file, cpp_dir, cs_dir);
+    result.generation = generateSlintBindingsForFile(slint_file, cpp_dir, cs_dir);
+  }
+  result.generated = result.generation.ok;
+  if (!result.generated) {
+    result.error = result.generation.error.empty() ? "Generator failed." : result.generation.error;
+  }
+  return result;
+}
+
 bool designDiskChanged(std::string_view baseline, std::string_view disk) { return baseline != disk; }
 
-namespace {
+DesignInspectorField designInspectorLayoutField(std::string_view field) {
+  if (field == "width") {
+    return DesignInspectorField::layout_width;
+  }
+  if (field == "height") {
+    return DesignInspectorField::layout_height;
+  }
+  if (field == "x") {
+    return DesignInspectorField::layout_x;
+  }
+  if (field == "y") {
+    return DesignInspectorField::layout_y;
+  }
+  return DesignInspectorField::none;
+}
 
-float designLengthPx(const DesignNode& node, std::string_view name, float fallback) {
-  for (const DesignLength& length : node.lengths) {
-    if (length.name == name && length.plain_px) {
-      return static_cast<float>(length.px);
+void syncDesignerInspectorViewModel(DesignInspectorSyncState& state, const DesignDocument& document,
+                                    const DesignInspectorSelection& selection,
+                                    int& selected_property, std::string_view inspector_status,
+                                    UiGenerated::SlintDesignerInspectorPanelViewModel& vm) {
+  const bool has_selection = selection.valid && document.ok && selection.node >= 0 &&
+                             selection.node < static_cast<int>(document.nodes.size());
+  DesignInspectorSelection effective_selection = has_selection ? selection : DesignInspectorSelection{};
+
+  const bool selection_changed =
+      !state.initialized || state.loaded_selection != effective_selection;
+  DesignInspectorField refresh = state.pending_refresh;
+  if (selection_changed) {
+    refresh |= DesignInspectorField::all;
+  }
+
+  vm.designer_status_text = std::string(inspector_status);
+
+  if (has_selection) {
+    const DesignNode& node = document.nodes[static_cast<std::size_t>(effective_selection.node)];
+    vm.designer_node_label = node.label;
+    vm.designer_has_selection = true;
+    vm.designer_property_count = static_cast<int>(node.properties.size());
+
+    if (!selection_changed && state.initialized && state.loaded_property >= 0 &&
+        selected_property == state.loaded_property &&
+        vm.designer_property_index != state.loaded_property) {
+      selected_property = vm.designer_property_index;
+    }
+    if (selected_property < 0 || selected_property >= static_cast<int>(node.properties.size())) {
+      selected_property = 0;
+    }
+    const int effective_property = node.properties.empty() ? -1 : selected_property;
+    if (selection_changed || state.loaded_property != effective_property) {
+      refresh |= DesignInspectorField::property_all;
+    }
+    if (vm.designer_property_index != selected_property) {
+      refresh |= DesignInspectorField::property_index;
+    }
+    vm.designer_has_property = !node.properties.empty();
+
+    if (designInspectorHasField(refresh, DesignInspectorField::control_name)) {
+      vm.designer_control_name = node.name;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_type)) {
+      vm.designer_control_type = node.is_root ? node.base_kind : node.kind;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_index)) {
+      vm.designer_property_index = selected_property;
+    }
+    if (!node.properties.empty()) {
+      const DesignProperty& prop = node.properties[static_cast<std::size_t>(selected_property)];
+      if (designInspectorHasField(refresh, DesignInspectorField::property_name)) {
+        vm.designer_property_name = prop.name;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_type)) {
+        vm.designer_property_type = prop.type;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_direction)) {
+        vm.designer_prop_in_out = prop.in_out;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_default)) {
+        vm.designer_prop_default = prop.default_value;
+      }
+    } else {
+      if (designInspectorHasField(refresh, DesignInspectorField::property_name)) {
+        vm.designer_property_name.clear();
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_type)) {
+        vm.designer_property_type.clear();
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_direction)) {
+        vm.designer_prop_in_out = false;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::property_default)) {
+        vm.designer_prop_default.clear();
+      }
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_all)) {
+      std::string width;
+      std::string height;
+      std::string x;
+      std::string y;
+      for (const DesignLength& length : node.lengths) {
+        if (length.name == "width") width = length.text;
+        if (length.name == "height") height = length.text;
+        if (length.name == "x") x = length.text;
+        if (length.name == "y") y = length.text;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_width)) {
+        vm.designer_layout_width = width;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_height)) {
+        vm.designer_layout_height = height;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_x)) {
+        vm.designer_layout_x = x;
+      }
+      if (designInspectorHasField(refresh, DesignInspectorField::layout_y)) {
+        vm.designer_layout_y = y;
+      }
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_text)) {
+      vm.designer_control_text = node.text.present ? node.text.value : std::string{};
+    }
+    state.loaded_property = effective_property;
+  } else {
+    vm.designer_node_label.clear();
+    vm.designer_has_selection = false;
+    vm.designer_has_property = false;
+    vm.designer_property_count = 0;
+    if (designInspectorHasField(refresh, DesignInspectorField::control_name)) {
+      vm.designer_control_name.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_type)) {
+      vm.designer_control_type.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_index)) {
+      vm.designer_property_index = 0;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_name)) {
+      vm.designer_property_name.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_type)) {
+      vm.designer_property_type.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_direction)) {
+      vm.designer_prop_in_out = false;
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::property_default)) {
+      vm.designer_prop_default.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_width)) {
+      vm.designer_layout_width.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_height)) {
+      vm.designer_layout_height.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_x)) {
+      vm.designer_layout_x.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::layout_y)) {
+      vm.designer_layout_y.clear();
+    }
+    if (designInspectorHasField(refresh, DesignInspectorField::control_text)) {
+      vm.designer_control_text.clear();
+    }
+    state.loaded_property = -1;
+  }
+
+  if (designInspectorHasField(refresh, DesignInspectorField::new_prop_drafts)) {
+    vm.designer_new_prop_name.clear();
+    vm.designer_new_prop_default.clear();
+  }
+
+  state.initialized = true;
+  state.loaded_selection = std::move(effective_selection);
+  state.pending_refresh = DesignInspectorField::none;
+}
+
+std::vector<DesignRect> computeDesignHitRects(const DesignDocument& document, float page_width,
+                                              float page_height) {
+  std::vector<DesignRect> rects;
+  if (!document.ok || document.nodes.empty()) {
+    return rects;
+  }
+  const float page_w = page_width > 1.0f ? page_width : 800.0f;
+  const float page_h = page_height > 1.0f ? page_height : 600.0f;
+  const std::size_t n = document.nodes.size();
+  rects.resize(n);
+
+  struct LocalBox {
+    float x{0.0f};
+    float y{0.0f};
+    float w{0.0f};
+    float h{0.0f};
+    bool has_xy{false};
+  };
+  std::vector<LocalBox> local(n);
+  local[0] = LocalBox{0.0f, 0.0f, designLengthPx(document.nodes[0], "width", page_w),
+                      designLengthPx(document.nodes[0], "height", page_h), true};
+
+  for (std::size_t i = 1; i < n; ++i) {
+    const DesignNode& node = document.nodes[i];
+    const float fallback_w = node.layout ? 200.0f : 120.0f;
+    const float fallback_h = node.layout ? 80.0f : 32.0f;
+    local[i].x = designLengthPx(node, "x", 0.0f);
+    local[i].y = designLengthPx(node, "y", 0.0f);
+    local[i].w = designLengthPx(node, "width", fallback_w);
+    local[i].h = designLengthPx(node, "height", fallback_h);
+    local[i].has_xy = designHasLength(node, "x") || designHasLength(node, "y");
+  }
+
+  for (const DesignNode& layout : document.nodes) {
+    if (!layout.layout) {
+      continue;
+    }
+    std::vector<int> children;
+    for (const DesignNode& item : document.nodes) {
+      if (item.parent == layout.id) {
+        children.push_back(item.id);
+      }
+    }
+    if (children.empty()) {
+      continue;
+    }
+    const float box_w = local[static_cast<std::size_t>(layout.id)].w;
+    const float box_h = local[static_cast<std::size_t>(layout.id)].h;
+    std::vector<YogaSpec> specs(children.size() + 1);
+    specs[0].width = box_w;
+    specs[0].height = box_h;
+    specs[0].direction = isRowKind(layout.kind) ? YogaDirection::row : YogaDirection::column;
+    specs[0].flex_shrink = 0.0f;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+      const LocalBox& child_box = local[static_cast<std::size_t>(children[i])];
+      YogaSpec& spec = specs[i + 1];
+      spec.parent = 0;
+      spec.width = child_box.w;
+      spec.height = child_box.h;
+      spec.min_width = child_box.w;
+      spec.min_height = child_box.h;
+      spec.flex_shrink = 0.0f;
+    }
+    const std::vector<YogaFrame> frames = layoutYoga(specs);
+    for (std::size_t i = 0; i < children.size() && i + 1 < frames.size(); ++i) {
+      LocalBox& child_box = local[static_cast<std::size_t>(children[i])];
+      if (!child_box.has_xy) {
+        child_box.x = frames[i + 1].x;
+        child_box.y = frames[i + 1].y;
+        child_box.has_xy = true;
+      }
     }
   }
-  return fallback;
-}
 
-bool designHasLength(const DesignNode& node, std::string_view name) {
-  for (const DesignLength& length : node.lengths) {
-    if (length.name == name) {
-      return true;
+  for (std::size_t i = 0; i < n; ++i) {
+    const DesignNode& node = document.nodes[i];
+    DesignRect& r = rects[i];
+    r.node = node.id;
+    r.x = local[i].x;
+    r.y = local[i].y;
+    r.width = local[i].w;
+    r.height = local[i].h;
+    if (node.parent >= 0 && static_cast<std::size_t>(node.parent) < i) {
+      r.x += rects[static_cast<std::size_t>(node.parent)].x;
+      r.y += rects[static_cast<std::size_t>(node.parent)].y;
     }
   }
-  return false;
+  return rects;
 }
 
-std::string designPx(float value) {
-  if (!std::isfinite(value) || value <= 0.0f) {
-    return "0px";
+int hitTestDesignNode(const DesignDocument& document, float page_width, float page_height,
+                      float click_x, float click_y) {
+  const std::vector<DesignRect> rects = computeDesignHitRects(document, page_width, page_height);
+  if (rects.empty()) {
+    return -1;
   }
-  const double tenths = std::round(static_cast<double>(value) * 10.0);
-  const double whole = std::round(tenths / 10.0);
-  if (std::abs(tenths - whole * 10.0) < 0.01) {
-    return std::to_string(static_cast<long long>(std::llround(whole))) + "px";
+  int best = -1;
+  int best_depth = -1;
+  for (std::size_t i = 0; i < rects.size(); ++i) {
+    const DesignRect& r = rects[i];
+    if (click_x >= r.x && click_x <= r.x + r.width && click_y >= r.y &&
+        click_y <= r.y + r.height) {
+      const int depth = document.nodes[i].depth;
+      if (depth >= best_depth) {
+        best_depth = depth;
+        best = r.node;
+      }
+    }
   }
-  std::ostringstream stream;
-  stream.setf(std::ios::fixed);
-  stream.precision(1);
-  stream << (tenths / 10.0) << "px";
-  return stream.str();
+  return best;
 }
-
-}  // namespace
 
 std::string placeDesignSource(std::string_view source, float page_width, float page_height) {
   const DesignDocument document = parseDesignDocument(source);

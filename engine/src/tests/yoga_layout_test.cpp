@@ -5,6 +5,9 @@
 
 namespace {
 
+using Blunder::YogaRecipeNode;
+#include "runtime/function/ui/layout/yoga_recipes_gen.inc"
+
 int g_failures = 0;
 
 void expect_true(const char* label, bool ok) {
@@ -151,6 +154,63 @@ int main() {
     expect_true("profiler-style lanes keep a uniform stride",
                 lanes.size() == 4 && std::fabs(lanes[3].y - 54.0f) < 0.1f &&
                     lanes[1].height >= 18.0f - 0.1f);
+
+    const YogaAxisFace axis_rot = layoutAxisFace(60.0f, 32.0f, true, true, true);
+    expect_true("axis face offsets value row inside root padding and places slider below",
+                axis_rot.axis.x >= 4.0f - 0.1f && axis_rot.axis.y >= 2.0f - 0.1f &&
+                    axis_rot.value.x >= axis_rot.axis.x + axis_rot.axis.width + 2.5f &&
+                    axis_rot.unit.x >= axis_rot.value.x + axis_rot.value.width + 2.5f &&
+                    axis_rot.slider.y >= axis_rot.value.y + axis_rot.value.height + 1.5f &&
+                    axis_rot.slider.height >= 6.0f - 0.1f && axis_rot.slider.width >= 50.0f - 0.1f);
+
+    const YogaFieldRow search = layoutFieldRow(200.0f, 22.0f, 0.0f, 12.0f, 6.0f, 8.0f);
+    expect_true("search field separates icon and input",
+                search.extra.x >= 8.0f - 0.1f && search.extra.width >= 12.0f - 0.1f &&
+                    search.field.x >= search.extra.x + search.extra.width + 6.0f - 0.1f &&
+                    search.field.width >= 100.0f);
+
+    const YogaButtonFace chip = layoutChipFace("Warning", 12, 116.0f, 22.0f);
+    expect_true("console filter chip separates icon, label, and count badge",
+                chip.label.x >= chip.icon.x + chip.icon.width + 4.5f &&
+                    chip.extra.x >= chip.label.x + chip.label.width + 4.5f &&
+                    chip.extra.width >= 16.0f - 0.1f);
+
+    const std::vector<YogaFrame> console = layoutRecipe(
+        k_yoga_recipe_5, static_cast<int>(sizeof(k_yoga_recipe_5) / sizeof(k_yoga_recipe_5[0])),
+        900.0f, 300.0f, {1}, {0});
+    expect_true("console toolbar controls do not overlap each other or search",
+                console.size() > 13 && console[6].width >= 50.0f &&
+                    console[7].x >= console[6].x + console[6].width + 5.5f &&
+                    console[12].x >= console[11].x + console[11].width + 5.5f &&
+                    console[13].x >= console[12].x + console[12].width + 5.5f &&
+                    console[13].width >= 80.0f - 0.1f);
+
+    const std::vector<YogaFrame> browser = layoutRecipe(
+        k_yoga_recipe_8, static_cast<int>(sizeof(k_yoga_recipe_8) / sizeof(k_yoga_recipe_8[0])),
+        640.0f, 300.0f, {0, 0}, {1, 180, 0, 90, 72, 118});
+    expect_true("content browser toolbar separates search and action buttons",
+                browser.size() > 12 && browser[7].width >= 64.0f - 0.1f &&
+                    browser[8].x >= browser[7].x + browser[7].width + 5.5f &&
+                    browser[8].width >= 20.0f &&
+                    browser[12].x >= browser[11].x + browser[11].width + 5.5f &&
+                    browser[12].width >= 60.0f);
+
+    std::vector<int> insp_vis(30, 0);
+    insp_vis[10] = 1;  // transform-expanded
+    insp_vis[16] = 1;  // rotation euler
+    insp_vis[18] = 1;  // !multi-edit-visible (rotation mode)
+    const std::vector<YogaFrame> insp = layoutRecipe(
+        k_yoga_recipe_10, static_cast<int>(sizeof(k_yoga_recipe_10) / sizeof(k_yoga_recipe_10[0])),
+        260.0f, 600.0f, insp_vis, {2, 0, 0, 0, 0, 0, 0, 0, 0});
+    expect_true("inspector places transform body above Add and splits axis rows equally",
+                insp.size() > 100 && insp[65].y > insp[41].y && insp[43].y > insp[65].y &&
+                    insp[66].y > insp[68].y && insp[75].y > insp[66].y &&
+                    insp[67].y > insp[75].y && insp[79].y > insp[67].y &&
+                    insp[76].width >= 40.0f && insp[77].x >= insp[76].x + insp[76].width + 3.5f &&
+                    insp[78].x >= insp[77].x + insp[77].width + 3.5f &&
+                    insp[80].width >= 40.0f && insp[80].height >= 32.0f - 0.1f &&
+                    insp[81].x >= insp[80].x + insp[80].width + 3.5f &&
+                    insp[82].x >= insp[81].x + insp[81].width + 3.5f);
   }
 
   if (g_failures != 0) {

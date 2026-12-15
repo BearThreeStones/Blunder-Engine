@@ -508,6 +508,36 @@ export component MainEditorWindow inherits Window {
     callback slint-preview-new-page-requested();
     callback slint-preview-save-requested();
     callback slint-preview-discard-requested();
+    callback slint-preview-canvas-clicked(float, float);
+    in property <string> designer-node-label: "";
+    in property <bool> designer-has-selection: false;
+    in property <bool> designer-has-property: false;
+    in property <int> designer-property-count: 0;
+    in property <string> designer-property-name: "";
+    in property <string> designer-property-type: "";
+    in property <string> designer-status-text: "";
+    in-out property <string> designer-control-name: "";
+    in-out property <string> designer-control-type: "";
+    in-out property <int> designer-property-index: 0;
+    in-out property <bool> designer-prop-in-out: false;
+    in-out property <string> designer-prop-default: "";
+    in-out property <string> designer-layout-width: "";
+    in-out property <string> designer-layout-height: "";
+    in-out property <string> designer-layout-x: "";
+    in-out property <string> designer-layout-y: "";
+    in-out property <string> designer-control-text: "";
+    in-out property <string> designer-new-prop-name: "";
+    in-out property <string> designer-new-prop-type: "string";
+    in-out property <bool> designer-new-prop-in-out: false;
+    in-out property <string> designer-new-prop-default: "";
+    callback designer-control-name-committed(string);
+    callback designer-control-type-committed(string);
+    callback designer-property-index-selected(int);
+    callback designer-property-direction-toggled(bool);
+    callback designer-property-default-committed(string);
+    callback designer-layout-field-committed(string, string);
+    callback designer-control-text-committed(string);
+    callback designer-add-property-requested(string, string, bool, string);
     in property <int> froxel-dropped-lights: 0;
     in property <bool> viewport-image-ready: false;
     callback viewport-projection-toggled();
@@ -1231,6 +1261,38 @@ export component MainEditorWindow inherits Window {
                         new-page-requested => { root.slint-preview-new-page-requested(); }
                         save-requested => { root.slint-preview-save-requested(); }
                         discard-requested => { root.slint-preview-discard-requested(); }
+                        canvas-clicked(x, y) => { root.slint-preview-canvas-clicked(x, y); }
+                        designer-node-label: root.designer-node-label;
+                        designer-has-selection: root.designer-has-selection;
+                        designer-has-property: root.designer-has-property;
+                        designer-property-count: root.designer-property-count;
+                        designer-property-name: root.designer-property-name;
+                        designer-property-type: root.designer-property-type;
+                        designer-status-text: root.designer-status-text;
+                        designer-control-name <=> root.designer-control-name;
+                        designer-control-type <=> root.designer-control-type;
+                        designer-property-index <=> root.designer-property-index;
+                        designer-prop-in-out <=> root.designer-prop-in-out;
+                        designer-prop-default <=> root.designer-prop-default;
+                        designer-layout-width <=> root.designer-layout-width;
+                        designer-layout-height <=> root.designer-layout-height;
+                        designer-layout-x <=> root.designer-layout-x;
+                        designer-layout-y <=> root.designer-layout-y;
+                        designer-control-text <=> root.designer-control-text;
+                        designer-new-prop-name <=> root.designer-new-prop-name;
+                        designer-new-prop-type <=> root.designer-new-prop-type;
+                        designer-new-prop-in-out <=> root.designer-new-prop-in-out;
+                        designer-new-prop-default <=> root.designer-new-prop-default;
+                        control-name-committed(name) => { root.designer-control-name-committed(name); }
+                        control-type-committed(kind) => { root.designer-control-type-committed(kind); }
+                        property-index-selected(idx) => { root.designer-property-index-selected(idx); }
+                        property-direction-toggled(in-out) => { root.designer-property-direction-toggled(in-out); }
+                        property-default-committed(val) => { root.designer-property-default-committed(val); }
+                        layout-field-committed(prop, val) => { root.designer-layout-field-committed(prop, val); }
+                        control-text-committed(txt) => { root.designer-control-text-committed(txt); }
+                        add-property-requested(name, kind, in-out, def) => {
+                            root.designer-add-property-requested(name, kind, in-out, def);
+                        }
                     }
 
                     if tile.active-panel-kind == 9: Rectangle {
@@ -1466,6 +1528,38 @@ export component MainEditorWindow inherits Window {
                         new-page-requested => { root.slint-preview-new-page-requested(); }
                         save-requested => { root.slint-preview-save-requested(); }
                         discard-requested => { root.slint-preview-discard-requested(); }
+                        canvas-clicked(x, y) => { root.slint-preview-canvas-clicked(x, y); }
+                        designer-node-label: root.designer-node-label;
+                        designer-has-selection: root.designer-has-selection;
+                        designer-has-property: root.designer-has-property;
+                        designer-property-count: root.designer-property-count;
+                        designer-property-name: root.designer-property-name;
+                        designer-property-type: root.designer-property-type;
+                        designer-status-text: root.designer-status-text;
+                        designer-control-name <=> root.designer-control-name;
+                        designer-control-type <=> root.designer-control-type;
+                        designer-property-index <=> root.designer-property-index;
+                        designer-prop-in-out <=> root.designer-prop-in-out;
+                        designer-prop-default <=> root.designer-prop-default;
+                        designer-layout-width <=> root.designer-layout-width;
+                        designer-layout-height <=> root.designer-layout-height;
+                        designer-layout-x <=> root.designer-layout-x;
+                        designer-layout-y <=> root.designer-layout-y;
+                        designer-control-text <=> root.designer-control-text;
+                        designer-new-prop-name <=> root.designer-new-prop-name;
+                        designer-new-prop-type <=> root.designer-new-prop-type;
+                        designer-new-prop-in-out <=> root.designer-new-prop-in-out;
+                        designer-new-prop-default <=> root.designer-new-prop-default;
+                        control-name-committed(name) => { root.designer-control-name-committed(name); }
+                        control-type-committed(kind) => { root.designer-control-type-committed(kind); }
+                        property-index-selected(idx) => { root.designer-property-index-selected(idx); }
+                        property-direction-toggled(in-out) => { root.designer-property-direction-toggled(in-out); }
+                        property-default-committed(val) => { root.designer-property-default-committed(val); }
+                        layout-field-committed(prop, val) => { root.designer-layout-field-committed(prop, val); }
+                        control-text-committed(txt) => { root.designer-control-text-committed(txt); }
+                        add-property-requested(name, kind, in-out, def) => {
+                            root.designer-add-property-requested(name, kind, in-out, def);
+                        }
                     }
 
                     if overlay.panel-kind == 9: Rectangle {
@@ -1826,19 +1920,6 @@ export component MainEditorWindow inherits Window {
                             root.anim-tree-canvas-open-from-selection-requested();
                         }
                     }
-                }
-            }
-
-            Rectangle {
-                background: EditorTheme.app-bar;
-                height: 24px;
-
-                Text {
-                    x: 10px;
-                    vertical-alignment: center;
-                    text: "Hierarchy — Content Browser — Inspector";
-                    color: EditorTheme.muted;
-                    font-size: EditorTheme.font;
                 }
             }
         }

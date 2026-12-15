@@ -13,6 +13,7 @@
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
+#include "runtime/function/slint/generated/slint_designer_inspector_panel_viewmodel.gen.h"
 #include "runtime/function/ui/docking/dock_layout_model.h"
 #include "runtime/function/ui/docking/dock_manager.h"
 #include "runtime/function/ui/docking/dock_types.h"
@@ -449,6 +450,18 @@ class DockFloatingWindowHost final {
     std::function<void()> on_slint_preview_new_page_requested;
     std::function<void()> on_slint_preview_save_requested;
     std::function<void()> on_slint_preview_discard_requested;
+    std::function<void(float, float)> on_slint_preview_canvas_clicked;
+    std::function<void(const slint::SharedString&)> on_designer_control_name_committed;
+    std::function<void(const slint::SharedString&)> on_designer_control_type_committed;
+    std::function<void(int)> on_designer_property_index_selected;
+    std::function<void(bool)> on_designer_property_direction_toggled;
+    std::function<void(const slint::SharedString&)> on_designer_property_default_committed;
+    std::function<void(const slint::SharedString&, const slint::SharedString&)>
+        on_designer_layout_field_committed;
+    std::function<void(const slint::SharedString&)> on_designer_control_text_committed;
+    std::function<void(const slint::SharedString&, const slint::SharedString&, bool,
+                       const slint::SharedString&)>
+        on_designer_add_property_requested;
   };
 
   void setCallbacks(Callbacks callbacks) { m_callbacks = eastl::move(callbacks); }
@@ -464,7 +477,8 @@ class DockFloatingWindowHost final {
       const slint::SharedString& node_label,
       const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
       const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty,
-      bool switch_ask, std::uint64_t generation);
+      bool switch_ask, const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
+      std::uint64_t generation);
 
   void initialize(WindowSystem* window_system, SlintSystem* slint_system);
   void shutdown();
@@ -504,6 +518,7 @@ class DockFloatingWindowHost final {
   std::uint64_t m_slint_preview_generation{0};
   bool m_slint_preview_pushed_image{false};
   eastl::vector<DockId> m_slint_preview_nodes;
+  eastl::hash_map<DockId, UiGenerated::SlintDesignerInspectorPanelBinding> m_float_inspector_bindings;
   eastl::hash_map<DockId, FloatEntry> m_entries;
 };
 

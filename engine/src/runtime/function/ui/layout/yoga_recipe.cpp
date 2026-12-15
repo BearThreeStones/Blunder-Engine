@@ -300,6 +300,7 @@ YogaAxisFace layoutAxisFace(float width, float height, bool show_label, bool sho
                              bool show_slider) {
   const float box_w = std::max(width, 1.0f);
   const float box_h = height > 1.0f ? height : (show_slider ? 32.0f : k_yoga_row_height);
+  const float row_h = show_slider ? 16.0f : std::max(16.0f, box_h - 4.0f);
   std::vector<YogaSpec> specs;
   YogaSpec root = node(-1, YogaDirection::column);
   fixedBox(root, box_w, box_h);
@@ -307,24 +308,24 @@ YogaAxisFace layoutAxisFace(float width, float height, bool show_label, bool sho
   root.padding_right = 4.0f;
   root.padding_top = 2.0f;
   root.padding_bottom = 2.0f;
-  root.gap = 2.0f;
+  root.gap = show_slider ? 2.0f : 0.0f;
   specs.push_back(root);
   YogaSpec row = node(0, YogaDirection::row);
-  row.height = 16.0f;
+  row.height = row_h;
   row.flex_shrink = 0.0f;
-  row.gap = 4.0f;
+  row.gap = 3.0f;
   row.align = YogaItemAlign::center;
   specs.push_back(row);
   int axis_index = -1;
   if (show_label) {
     axis_index = static_cast<int>(specs.size());
     YogaSpec axis = node(1, YogaDirection::row);
-    fixedBox(axis, 10.0f, 16.0f);
+    fixedBox(axis, 9.0f, row_h);
     specs.push_back(axis);
   }
   const int value_index = static_cast<int>(specs.size());
   YogaSpec value = node(1, YogaDirection::row);
-  value.height = 16.0f;
+  value.height = row_h;
   value.flex_grow = 1.0f;
   value.flex_shrink = 1.0f;
   value.min_width = 8.0f;
@@ -333,7 +334,7 @@ YogaAxisFace layoutAxisFace(float width, float height, bool show_label, bool sho
   if (show_unit) {
     unit_index = static_cast<int>(specs.size());
     YogaSpec unit = node(1, YogaDirection::row);
-    fixedBox(unit, 16.0f, 16.0f);
+    fixedBox(unit, 10.0f, row_h);
     specs.push_back(unit);
   }
   int slider_index = -1;
@@ -341,22 +342,27 @@ YogaAxisFace layoutAxisFace(float width, float height, bool show_label, bool sho
     slider_index = static_cast<int>(specs.size());
     YogaSpec slider = node(0, YogaDirection::row);
     slider.height = 6.0f;
+    slider.min_height = 6.0f;
     slider.flex_grow = 1.0f;
-    slider.flex_shrink = 1.0f;
-    slider.min_width = 8.0f;
+    slider.flex_shrink = 0.0f;
     specs.push_back(slider);
   }
   const std::vector<YogaFrame> frames = layoutYoga(specs);
   YogaAxisFace face;
   face.value_row = frames.size() > 1 ? frames[1] : YogaFrame{};
+  auto in_root = [&](YogaFrame frame) {
+    frame.x += face.value_row.x;
+    frame.y += face.value_row.y;
+    return frame;
+  };
   if (axis_index >= 0) {
-    face.axis = frames[static_cast<std::size_t>(axis_index)];
+    face.axis = in_root(frames[static_cast<std::size_t>(axis_index)]);
   }
   if (value_index < static_cast<int>(frames.size())) {
-    face.value = frames[static_cast<std::size_t>(value_index)];
+    face.value = in_root(frames[static_cast<std::size_t>(value_index)]);
   }
   if (unit_index >= 0) {
-    face.unit = frames[static_cast<std::size_t>(unit_index)];
+    face.unit = in_root(frames[static_cast<std::size_t>(unit_index)]);
   }
   if (slider_index >= 0) {
     face.slider = frames[static_cast<std::size_t>(slider_index)];
