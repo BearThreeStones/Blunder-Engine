@@ -13,6 +13,8 @@
 #include "runtime/core/base/macro.h"
 #include "runtime/core/object/object.h"
 #include "runtime/function/scene/entity.h"
+#include "runtime/function/scene/environment_component.h"
+#include "runtime/function/scene/light_eval.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/resource/asset/gltf_material_extras.h"
@@ -286,12 +288,60 @@ SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv() {
       settings.mode = SdfgiSliceVisualMode::split;
     } else if (lower == "albedo" || lower == "2") {
       settings.mode = SdfgiSliceVisualMode::albedo;
+    } else if (lower == "radiance" || lower == "3") {
+      settings.mode = SdfgiSliceVisualMode::radiance;
     } else {
       settings.mode = SdfgiSliceVisualMode::sdf;
     }
   }
 
   return settings;
+}
+
+SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
+    const SceneInstance* scene, const EnvironmentComponent* world_env,
+    bool world_look_enabled, const glm::vec3* fallback_sun_dir,
+    const glm::vec3* fallback_sun_color) {
+  SdfgiLightInjectInputs out{};
+  out.sun_direction = glm::normalize(glm::vec3(-0.502215f, -0.479927f, 0.71934f));
+
+  if (scene != nullptr) {
+    EvaluatedLight list[k_max_deferred_light_list]{};
+    const size_t list_count =
+        buildDeferredFullscreenLightList(*scene, list, k_max_deferred_light_list);
+    for (size_t i = 0; i < list_count; ++i) {
+      if (list[i].type == LightType::directional &&
+          lightContributionIncludesIlluminate(list[i].contribution)) {
+        const float emit_len = glm::length(list[i].world_emit);
+        if (emit_len > 1e-4f) {
+          out.sun_direction = -list[i].world_emit / emit_len;
+        }
+        out.sun_color = glm::max(list[i].color_times_intensity, glm::vec3(0.0f));
+        out.sun_enabled = true;
+        break;
+      }
+    }
+  } else if (fallback_sun_dir != nullptr && fallback_sun_color != nullptr) {
+    const float dir_len = glm::length(*fallback_sun_dir);
+    out.sun_direction =
+        dir_len > 1e-4f ? (*fallback_sun_dir / dir_len)
+                        : glm::normalize(glm::vec3(0.45f, 0.7f, 0.55f));
+    out.sun_color = glm::max(*fallback_sun_color, glm::vec3(0.0f));
+    out.sun_enabled = true;
+  }
+
+  if (world_look_enabled && world_env != nullptr && world_env->sky_enabled) {
+    out.sky_enabled = true;
+    out.sky_top = glm::max(world_env->sky_top, glm::vec3(0.0f));
+    out.sky_horizon = glm::max(world_env->sky_horizon, glm::vec3(0.0f));
+    out.sky_curve = world_env->sky_curve;
+    out.sky_energy = std::max(world_env->sky_energy, 0.0f);
+    out.sun_angle_max = world_env->sun_angle_max;
+    out.sun_curve = world_env->sun_curve;
+    out.background_energy = std::max(world_env->background_energy, 0.0f);
+  }
+
+  return out;
 }
 
 bool pathLooksLikeSdfgiVegetation(const char* path_or_name) {
@@ -659,6 +709,8 @@ const char* sdfgiSliceModeName(SdfgiSliceVisualMode mode) {
       return "split";
     case SdfgiSliceVisualMode::albedo:
       return "albedo";
+    case SdfgiSliceVisualMode::radiance:
+      return "radiance";
     default:
       return "sdf";
   }
