@@ -1139,8 +1139,8 @@ std::string emitSlintCSharpFace(const SlintComponentSpec& component) {
   out << "        _ => false,\n";
   out << "    };\n\n";
 
-  out << "    private readonly bool[] _dirty = new bool[FieldCount];\n";
-  out << "    private bool _anyDirty;\n\n";
+  out << "    private readonly bool[] _blunderDirtyFlags = new bool[FieldCount];\n";
+  out << "    private bool _blunderAnyDirty;\n\n";
 
   for (const SlintBoundProperty* prop : bound) {
     out << "    private " << csFieldType(prop->kind) << " " << csBackingFieldName(prop->cs_name)
@@ -1150,7 +1150,7 @@ std::string emitSlintCSharpFace(const SlintComponentSpec& component) {
     out << "\n";
   }
 
-  out << "    public bool HasChanges => _anyDirty;\n\n";
+  out << "    public bool HasChanges => _blunderAnyDirty;\n\n";
 
   for (std::size_t i = 0; i < bound.size(); ++i) {
     const SlintBoundProperty* prop = bound[i];
@@ -1170,8 +1170,8 @@ std::string emitSlintCSharpFace(const SlintComponentSpec& component) {
       out << "            if (" << backing << " == value) return;\n";
     }
     out << "            " << backing << " = value;\n";
-    out << "            _dirty[" << i << "] = true;\n";
-    out << "            _anyDirty = true;\n";
+    out << "            _blunderDirtyFlags[" << i << "] = true;\n";
+    out << "            _blunderAnyDirty = true;\n";
     out << "        }\n";
     out << "    }\n\n";
   }
@@ -1180,23 +1180,23 @@ std::string emitSlintCSharpFace(const SlintComponentSpec& component) {
   out << "    {\n";
   out << "        for (int i = 0; i < FieldCount; ++i)\n";
   out << "        {\n";
-  out << "            _dirty[i] = true;\n";
+  out << "            _blunderDirtyFlags[i] = true;\n";
   out << "        }\n";
-  out << "        _anyDirty = FieldCount > 0;\n";
+  out << "        _blunderAnyDirty = FieldCount > 0;\n";
   out << "    }\n\n";
 
   out << "    public void ClearDirty()\n";
   out << "    {\n";
   out << "        for (int i = 0; i < FieldCount; ++i)\n";
   out << "        {\n";
-  out << "            _dirty[i] = false;\n";
+  out << "            _blunderDirtyFlags[i] = false;\n";
   out << "        }\n";
-  out << "        _anyDirty = false;\n";
+  out << "        _blunderAnyDirty = false;\n";
   out << "    }\n\n";
 
   out << "    public bool PushChanges(ITransport transport)\n";
   out << "    {\n";
-  out << "        if (!_anyDirty)\n";
+  out << "        if (!_blunderAnyDirty)\n";
   out << "        {\n";
   out << "            return false;\n";
   out << "        }\n";
@@ -1204,7 +1204,7 @@ std::string emitSlintCSharpFace(const SlintComponentSpec& component) {
   for (std::size_t i = 0; i < bound.size(); ++i) {
     const SlintBoundProperty* prop = bound[i];
     const std::string backing = csBackingFieldName(prop->cs_name);
-    out << "        if (_dirty[" << i << "])\n";
+    out << "        if (_blunderDirtyFlags[" << i << "])\n";
     out << "        {\n";
     switch (prop->kind) {
       case SlintValueKind::boolean:
@@ -1226,11 +1226,11 @@ std::string emitSlintCSharpFace(const SlintComponentSpec& component) {
       default:
         break;
     }
-    out << "            _dirty[" << i << "] = false;\n";
+    out << "            _blunderDirtyFlags[" << i << "] = false;\n";
     out << "            pushed = true;\n";
     out << "        }\n";
   }
-  out << "        _anyDirty = false;\n";
+  out << "        _blunderAnyDirty = false;\n";
   out << "        return pushed;\n";
   out << "    }\n\n";
 
@@ -1369,6 +1369,52 @@ SlintGenerationResult generateSlintBindingsForFiles(
 
   result.ok = true;
   return result;
+}
+
+std::vector<std::filesystem::path> defaultSlintBindingFiles(
+    const std::filesystem::path& slint_dir) {
+  static constexpr const char* k_targets[] = {
+      // Game window (HUD, title, pause, settings)
+      "player_hud_window.slint",
+      // Editor windows (docked panels, floating panels, project manager)
+      "editor_window.slint",
+      "floating_panel_window.slint",
+      "project_manager.slint",
+      // Editor panels and dialogs
+      "animation_tree_canvas_panel.slint",
+      "animation_window_panel.slint",
+      "attachment_preview_card.slint",
+      "browser_delete_dialog.slint",
+      "camera_preview_panel.slint",
+      "color_picker.slint",
+      "console_panel.slint",
+      "content_browser.slint",
+      "detection_reimport_dialog.slint",
+      "engine_open_progress_dialog.slint",
+      "extension_panel.slint",
+      "frame_timing_hud.slint",
+      "hierarchy.slint",
+      "history_panel.slint",
+      "import_mesh_dialog.slint",
+      "inspector_panel.slint",
+      "open_dirty_scene_dialog.slint",
+      "piercing_menu.slint",
+      "play_dirty_scene_dialog.slint",
+      "profiler_panel.slint",
+      "slint_designer_inspector_panel.slint",
+      "slint_preview_panel.slint",
+      "transform_toolbar.slint",
+      "viewport_projection_toggle.slint",
+  };
+  std::vector<std::filesystem::path> out;
+  std::error_code ec;
+  for (const char* name : k_targets) {
+    const std::filesystem::path path = slint_dir / name;
+    if (std::filesystem::is_regular_file(path, ec) && !ec) {
+      out.push_back(path);
+    }
+  }
+  return out;
 }
 
 bool resolveSlintBindingOutputDirs(const std::filesystem::path& slint_file,

@@ -8,6 +8,7 @@
 int main(int argc, char** argv) {
   std::filesystem::path cpp_dir;
   std::filesystem::path cs_dir;
+  std::filesystem::path all_dir;
   bool umbrella = false;
   std::vector<std::filesystem::path> files;
 
@@ -17,6 +18,9 @@ int main(int argc, char** argv) {
       cpp_dir = argv[++i];
     } else if (arg == "--cs-out" && i + 1 < argc) {
       cs_dir = argv[++i];
+    } else if (arg == "--all" && i + 1 < argc) {
+      all_dir = argv[++i];
+      umbrella = true;
     } else if (arg == "--umbrella") {
       umbrella = true;
     } else {
@@ -24,10 +28,16 @@ int main(int argc, char** argv) {
     }
   }
 
+  if (!all_dir.empty()) {
+    const std::vector<std::filesystem::path> defaults =
+        Blunder::defaultSlintBindingFiles(all_dir);
+    files.insert(files.end(), defaults.begin(), defaults.end());
+  }
+
   if (files.empty()) {
     std::fprintf(stderr,
                  "Usage: slint_binding_gen [--cpp-out <dir>] [--cs-out <dir>] [--umbrella] "
-                 "<file1.slint> [file2.slint ...]\n");
+                 "[--all <slint_dir>] [file1.slint ...]\n");
     return 2;
   }
 

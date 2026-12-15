@@ -72,8 +72,8 @@ public sealed class SlintDesignerInspectorPanelFace
         _ => false,
     };
 
-    private readonly bool[] _dirty = new bool[FieldCount];
-    private bool _anyDirty;
+    private readonly bool[] _blunderDirtyFlags = new bool[FieldCount];
+    private bool _blunderAnyDirty;
 
     private string _designerNodeLabel = "";
     private bool _designerHasSelection = false;
@@ -97,7 +97,7 @@ public sealed class SlintDesignerInspectorPanelFace
     private bool _designerNewPropInOut = false;
     private string _designerNewPropDefault = "";
 
-    public bool HasChanges => _anyDirty;
+    public bool HasChanges => _blunderAnyDirty;
 
     public string DesignerNodeLabel
     {
@@ -107,8 +107,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerNodeLabel, value, System.StringComparison.Ordinal)) return;
             _designerNodeLabel = value;
-            _dirty[0] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[0] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -119,8 +119,8 @@ public sealed class SlintDesignerInspectorPanelFace
         {
             if (_designerHasSelection == value) return;
             _designerHasSelection = value;
-            _dirty[1] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[1] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -131,8 +131,8 @@ public sealed class SlintDesignerInspectorPanelFace
         {
             if (_designerHasProperty == value) return;
             _designerHasProperty = value;
-            _dirty[2] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[2] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -143,8 +143,8 @@ public sealed class SlintDesignerInspectorPanelFace
         {
             if (_designerPropertyCount == value) return;
             _designerPropertyCount = value;
-            _dirty[3] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[3] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -156,8 +156,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerPropertyName, value, System.StringComparison.Ordinal)) return;
             _designerPropertyName = value;
-            _dirty[4] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[4] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -169,8 +169,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerPropertyType, value, System.StringComparison.Ordinal)) return;
             _designerPropertyType = value;
-            _dirty[5] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[5] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -182,8 +182,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerStatusText, value, System.StringComparison.Ordinal)) return;
             _designerStatusText = value;
-            _dirty[6] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[6] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -195,8 +195,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerControlName, value, System.StringComparison.Ordinal)) return;
             _designerControlName = value;
-            _dirty[7] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[7] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -208,8 +208,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerControlType, value, System.StringComparison.Ordinal)) return;
             _designerControlType = value;
-            _dirty[8] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[8] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -220,8 +220,8 @@ public sealed class SlintDesignerInspectorPanelFace
         {
             if (_designerPropertyIndex == value) return;
             _designerPropertyIndex = value;
-            _dirty[9] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[9] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -232,8 +232,8 @@ public sealed class SlintDesignerInspectorPanelFace
         {
             if (_designerPropInOut == value) return;
             _designerPropInOut = value;
-            _dirty[10] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[10] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -245,8 +245,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerPropDefault, value, System.StringComparison.Ordinal)) return;
             _designerPropDefault = value;
-            _dirty[11] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[11] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -258,8 +258,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutWidth, value, System.StringComparison.Ordinal)) return;
             _designerLayoutWidth = value;
-            _dirty[12] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[12] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -271,8 +271,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutHeight, value, System.StringComparison.Ordinal)) return;
             _designerLayoutHeight = value;
-            _dirty[13] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[13] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -284,8 +284,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutX, value, System.StringComparison.Ordinal)) return;
             _designerLayoutX = value;
-            _dirty[14] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[14] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -297,8 +297,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutY, value, System.StringComparison.Ordinal)) return;
             _designerLayoutY = value;
-            _dirty[15] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[15] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -310,8 +310,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerControlText, value, System.StringComparison.Ordinal)) return;
             _designerControlText = value;
-            _dirty[16] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[16] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -323,8 +323,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerNewPropName, value, System.StringComparison.Ordinal)) return;
             _designerNewPropName = value;
-            _dirty[17] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[17] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -336,8 +336,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerNewPropType, value, System.StringComparison.Ordinal)) return;
             _designerNewPropType = value;
-            _dirty[18] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[18] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -348,8 +348,8 @@ public sealed class SlintDesignerInspectorPanelFace
         {
             if (_designerNewPropInOut == value) return;
             _designerNewPropInOut = value;
-            _dirty[19] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[19] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -361,8 +361,8 @@ public sealed class SlintDesignerInspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_designerNewPropDefault, value, System.StringComparison.Ordinal)) return;
             _designerNewPropDefault = value;
-            _dirty[20] = true;
-            _anyDirty = true;
+            _blunderDirtyFlags[20] = true;
+            _blunderAnyDirty = true;
         }
     }
 
@@ -370,154 +370,154 @@ public sealed class SlintDesignerInspectorPanelFace
     {
         for (int i = 0; i < FieldCount; ++i)
         {
-            _dirty[i] = true;
+            _blunderDirtyFlags[i] = true;
         }
-        _anyDirty = FieldCount > 0;
+        _blunderAnyDirty = FieldCount > 0;
     }
 
     public void ClearDirty()
     {
         for (int i = 0; i < FieldCount; ++i)
         {
-            _dirty[i] = false;
+            _blunderDirtyFlags[i] = false;
         }
-        _anyDirty = false;
+        _blunderAnyDirty = false;
     }
 
     public bool PushChanges(ITransport transport)
     {
-        if (!_anyDirty)
+        if (!_blunderAnyDirty)
         {
             return false;
         }
         bool pushed = false;
-        if (_dirty[0])
+        if (_blunderDirtyFlags[0])
         {
             transport.SetString(0, _designerNodeLabel);
-            _dirty[0] = false;
+            _blunderDirtyFlags[0] = false;
             pushed = true;
         }
-        if (_dirty[1])
+        if (_blunderDirtyFlags[1])
         {
             transport.SetBool(1, _designerHasSelection);
-            _dirty[1] = false;
+            _blunderDirtyFlags[1] = false;
             pushed = true;
         }
-        if (_dirty[2])
+        if (_blunderDirtyFlags[2])
         {
             transport.SetBool(2, _designerHasProperty);
-            _dirty[2] = false;
+            _blunderDirtyFlags[2] = false;
             pushed = true;
         }
-        if (_dirty[3])
+        if (_blunderDirtyFlags[3])
         {
             transport.SetInt(3, _designerPropertyCount);
-            _dirty[3] = false;
+            _blunderDirtyFlags[3] = false;
             pushed = true;
         }
-        if (_dirty[4])
+        if (_blunderDirtyFlags[4])
         {
             transport.SetString(4, _designerPropertyName);
-            _dirty[4] = false;
+            _blunderDirtyFlags[4] = false;
             pushed = true;
         }
-        if (_dirty[5])
+        if (_blunderDirtyFlags[5])
         {
             transport.SetString(5, _designerPropertyType);
-            _dirty[5] = false;
+            _blunderDirtyFlags[5] = false;
             pushed = true;
         }
-        if (_dirty[6])
+        if (_blunderDirtyFlags[6])
         {
             transport.SetString(6, _designerStatusText);
-            _dirty[6] = false;
+            _blunderDirtyFlags[6] = false;
             pushed = true;
         }
-        if (_dirty[7])
+        if (_blunderDirtyFlags[7])
         {
             transport.SetString(7, _designerControlName);
-            _dirty[7] = false;
+            _blunderDirtyFlags[7] = false;
             pushed = true;
         }
-        if (_dirty[8])
+        if (_blunderDirtyFlags[8])
         {
             transport.SetString(8, _designerControlType);
-            _dirty[8] = false;
+            _blunderDirtyFlags[8] = false;
             pushed = true;
         }
-        if (_dirty[9])
+        if (_blunderDirtyFlags[9])
         {
             transport.SetInt(9, _designerPropertyIndex);
-            _dirty[9] = false;
+            _blunderDirtyFlags[9] = false;
             pushed = true;
         }
-        if (_dirty[10])
+        if (_blunderDirtyFlags[10])
         {
             transport.SetBool(10, _designerPropInOut);
-            _dirty[10] = false;
+            _blunderDirtyFlags[10] = false;
             pushed = true;
         }
-        if (_dirty[11])
+        if (_blunderDirtyFlags[11])
         {
             transport.SetString(11, _designerPropDefault);
-            _dirty[11] = false;
+            _blunderDirtyFlags[11] = false;
             pushed = true;
         }
-        if (_dirty[12])
+        if (_blunderDirtyFlags[12])
         {
             transport.SetString(12, _designerLayoutWidth);
-            _dirty[12] = false;
+            _blunderDirtyFlags[12] = false;
             pushed = true;
         }
-        if (_dirty[13])
+        if (_blunderDirtyFlags[13])
         {
             transport.SetString(13, _designerLayoutHeight);
-            _dirty[13] = false;
+            _blunderDirtyFlags[13] = false;
             pushed = true;
         }
-        if (_dirty[14])
+        if (_blunderDirtyFlags[14])
         {
             transport.SetString(14, _designerLayoutX);
-            _dirty[14] = false;
+            _blunderDirtyFlags[14] = false;
             pushed = true;
         }
-        if (_dirty[15])
+        if (_blunderDirtyFlags[15])
         {
             transport.SetString(15, _designerLayoutY);
-            _dirty[15] = false;
+            _blunderDirtyFlags[15] = false;
             pushed = true;
         }
-        if (_dirty[16])
+        if (_blunderDirtyFlags[16])
         {
             transport.SetString(16, _designerControlText);
-            _dirty[16] = false;
+            _blunderDirtyFlags[16] = false;
             pushed = true;
         }
-        if (_dirty[17])
+        if (_blunderDirtyFlags[17])
         {
             transport.SetString(17, _designerNewPropName);
-            _dirty[17] = false;
+            _blunderDirtyFlags[17] = false;
             pushed = true;
         }
-        if (_dirty[18])
+        if (_blunderDirtyFlags[18])
         {
             transport.SetString(18, _designerNewPropType);
-            _dirty[18] = false;
+            _blunderDirtyFlags[18] = false;
             pushed = true;
         }
-        if (_dirty[19])
+        if (_blunderDirtyFlags[19])
         {
             transport.SetBool(19, _designerNewPropInOut);
-            _dirty[19] = false;
+            _blunderDirtyFlags[19] = false;
             pushed = true;
         }
-        if (_dirty[20])
+        if (_blunderDirtyFlags[20])
         {
             transport.SetString(20, _designerNewPropDefault);
-            _dirty[20] = false;
+            _blunderDirtyFlags[20] = false;
             pushed = true;
         }
-        _anyDirty = false;
+        _blunderAnyDirty = false;
         return pushed;
     }
 
