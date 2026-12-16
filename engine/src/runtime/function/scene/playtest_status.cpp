@@ -1,0 +1,62 @@
+#include "runtime/function/scene/playtest_status.h"
+
+#include "runtime/function/render/overlay/debug_draw.h"
+
+#include <cstdio>
+#include <cstring>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
+
+namespace Blunder {
+
+namespace {
+
+constexpr int kNoteCap = 180;
+
+char g_note[kNoteCap] = {};
+
+#if defined(_WIN32)
+bool asyncDown(int vk) {
+  return (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+#endif
+
+}  // namespace
+
+void setPlaytestNote(const char* text) {
+  if (text == nullptr) {
+    g_note[0] = '\0';
+    return;
+  }
+  std::snprintf(g_note, sizeof(g_note), "%s", text);
+}
+
+const char* playtestNote() { return g_note; }
+
+eastl::string collectPlaytestStatus(SceneInstance&, float) { return {}; }
+
+void pollPlaytestHotkeys(SceneInstance&, bool focused) {
+#if defined(_WIN32)
+  static bool debug_draw_ready = false;
+  if (!debug_draw_ready) {
+    debug_draw_ready = true;
+    DebugDraw::setInGameEnabled(true);
+  }
+
+  static bool was_f8 = false;
+  const bool f8 = asyncDown(VK_F8);
+  if (focused && f8 && !was_f8) {
+    DebugDraw::setInGameEnabled(!DebugDraw::inGameEnabled());
+  }
+  was_f8 = f8;
+#else
+  (void)focused;
+#endif
+}
+
+}  // namespace Blunder

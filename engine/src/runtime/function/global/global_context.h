@@ -77,6 +77,11 @@ class RuntimeGlobalContext {
   bool isPlayPaused() const { return m_play_paused; }
   void setPlayPaused(bool paused) { m_play_paused = paused; }
 
+  /// Editor Play (`engine_player --play-ipc`): skip the start overlay and walk.
+  /// Standalone Player keeps New Game / Continue / Settings / Quit.
+  bool skipGameShell() const { return m_skip_game_shell; }
+  void setSkipGameShell(bool skip) { m_skip_game_shell = skip; }
+
   bool contentBrowserHasInputFocus() const {
     return m_content_browser_input_focus;
   }
@@ -168,6 +173,7 @@ class RuntimeGlobalContext {
   bool m_headless_sdl_owned{false};
   bool m_quit_requested{false};
   bool m_play_paused{false};
+  bool m_skip_game_shell{false};
   bool m_content_browser_input_focus{false};
   bool m_inline_rename_active{false};
   bool m_inspector_input_focus{false};

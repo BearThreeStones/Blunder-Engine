@@ -5,7 +5,9 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/resource/asset/mesh_asset.h"
 
+#include <cstring>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace Blunder {
@@ -32,6 +34,62 @@ Mat4 localMatrixForOverlay(const Entity& entity,
   return entity.getLocalMatrix();
 }
 
+PlayPoseLocalTrs poseFromEntity(const Entity& entity) {
+  PlayPoseLocalTrs pose;
+  const Vec3& t = entity.getPosition();
+  pose.t[0] = t.x;
+  pose.t[1] = t.y;
+  pose.t[2] = t.z;
+  const Quat& r = entity.getRotation();
+  pose.r[0] = r.x;
+  pose.r[1] = r.y;
+  pose.r[2] = r.z;
+  pose.r[3] = r.w;
+  const Vec3& s = entity.getScale();
+  pose.s[0] = s.x;
+  pose.s[1] = s.y;
+  pose.s[2] = s.z;
+  return pose;
+}
+
+bool poseTrsEqual(const PlayPoseLocalTrs& a, const PlayPoseLocalTrs& b) {
+  return std::memcmp(&a, &b, sizeof(PlayPoseLocalTrs)) == 0;
+}
+
+bool playPoseIpcInteresting(const SceneInstance& scene, EntityId id) {
+  if (scene.getCamera(id) != nullptr ||
+      scene.getCharacterController(id) != nullptr) {
+    return true;
+  }
+  const MeshRendererComponent* renderer = scene.getMeshRenderer(id);
+  return renderer != nullptr && renderer->mesh && renderer->mesh->isSkinned();
+}
+
+void fillPlayIpcPoseEntity(PlayIpcPoseEntity& out, const Entity& entity,
+                           const PlayPoseLocalTrs& pose) {
+  out.name = entity.getName().c_str();
+  out.t[0] = pose.t[0];
+  out.t[1] = pose.t[1];
+  out.t[2] = pose.t[2];
+  out.r[0] = pose.r[0];
+  out.r[1] = pose.r[1];
+  out.r[2] = pose.r[2];
+  out.r[3] = pose.r[3];
+  out.s[0] = pose.s[0];
+  out.s[1] = pose.s[1];
+  out.s[2] = pose.s[2];
+}
+
+struct ChangedPlayPoseCache {
+  const SceneInstance* scene{nullptr};
+  eastl::unordered_map<eastl::string, PlayPoseLocalTrs> last;
+};
+
+ChangedPlayPoseCache& changedPlayPoseCache() {
+  static ChangedPlayPoseCache cache;
+  return cache;
+}
+
 }  // namespace
 
 void collectPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out) {
@@ -41,22 +99,37 @@ void collectPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out) {
     if (entity.getName().empty() || entity.isTombstoned()) {
       return;
     }
-    PlayIpcPoseEntity pose;
-    pose.name = entity.getName().c_str();
-    const Vec3& t = entity.getPosition();
-    pose.t[0] = t.x;
-    pose.t[1] = t.y;
-    pose.t[2] = t.z;
-    const Quat& r = entity.getRotation();
-    pose.r[0] = r.x;
-    pose.r[1] = r.y;
-    pose.r[2] = r.z;
-    pose.r[3] = r.w;
-    const Vec3& s = entity.getScale();
-    pose.s[0] = s.x;
-    pose.s[1] = s.y;
-    pose.s[2] = s.z;
-    out.entities.push_back(pose);
+    PlayIpcPoseEntity rec;
+    fillPlayIpcPoseEntity(rec, entity, poseFromEntity(entity));
+    out.entities.push_back(rec);
+  });
+}
+
+void collectChangedPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out) {
+  out.entities.clear();
+  ChangedPlayPoseCache& cache = changedPlayPoseCache();
+  if (cache.scene != &scene) {
+    cache.last.clear();
+    cache.scene = &scene;
+  }
+  scene.forEachEntity([&](EntityId id, const Entity& entity) {
+    if (entity.getName().empty() || entity.isTombstoned()) {
+      return;
+    }
+    const PlayPoseLocalTrs pose = poseFromEntity(entity);
+    const eastl::string name(entity.getName());
+    const auto it = cache.last.find(name);
+    const bool seen = it != cache.last.end();
+    if (seen && poseTrsEqual(it->second, pose)) {
+      return;
+    }
+    cache.last[name] = pose;
+    if (!seen && !playPoseIpcInteresting(scene, id)) {
+      return;
+    }
+    PlayIpcPoseEntity rec;
+    fillPlayIpcPoseEntity(rec, entity, pose);
+    out.entities.push_back(rec);
   });
 }
 
@@ -70,7 +143,7 @@ void collectPlayPosesFromActiveScene(const SceneSystem* scenes,
   if (instance == nullptr) {
     return;
   }
-  collectPlayPoses(*instance, out);
+  collectChangedPlayPoses(*instance, out);
 }
 
 Mat4 worldMatrixWithPlayPoseOverlay(const SceneInstance& scene, EntityId id,

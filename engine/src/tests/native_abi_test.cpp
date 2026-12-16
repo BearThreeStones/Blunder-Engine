@@ -300,6 +300,33 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
   expect_true((std::string(label) + ": skeleton_modifier_get_spring_bone_end_length")
                   .c_str(),
               abi.skeleton_modifier_get_spring_bone_end_length != nullptr);
+  expect_true((std::string(label) + ": object_set_world_position").c_str(),
+              abi.object_set_world_position != nullptr);
+  expect_true((std::string(label) + ": camera_set_view").c_str(),
+              abi.camera_set_view != nullptr);
+  expect_true((std::string(label) + ": line3d_set").c_str(), abi.line3d_set != nullptr);
+  expect_true((std::string(label) + ": scene_create_object").c_str(),
+              abi.scene_create_object != nullptr);
+  expect_true((std::string(label) + ": label3d_show").c_str(),
+              abi.label3d_show != nullptr);
+  expect_true((std::string(label) + ": character_controller_move_displacement").c_str(),
+              abi.character_controller_move_displacement != nullptr);
+  expect_true((std::string(label) + ": game_shell_get_state").c_str(),
+              abi.game_shell_get_state != nullptr);
+  expect_true((std::string(label) + ": game_shell_command").c_str(),
+              abi.game_shell_command != nullptr);
+  expect_true((std::string(label) + ": animation_tree_set_time_seek_request").c_str(),
+              abi.animation_tree_set_time_seek_request != nullptr);
+  expect_true((std::string(label) + ": animation_tree_set_blend2_clips").c_str(),
+              abi.animation_tree_set_blend2_clips != nullptr);
+  expect_true((std::string(label) + ": animation_tree_get_current_state").c_str(),
+              abi.animation_tree_get_current_state != nullptr);
+  expect_true((std::string(label) + ": skeleton_modifier_add").c_str(),
+              abi.skeleton_modifier_add != nullptr);
+  expect_true((std::string(label) + ": walk_submit").c_str(),
+              abi.walk_submit != nullptr);
+  expect_true((std::string(label) + ": line3d_path_length").c_str(),
+              abi.line3d_path_length != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -319,7 +346,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 16", BLUNDER_ENGINE_C_ABI_VERSION >= 16);
+  expect_true("abi version >= 19", BLUNDER_ENGINE_C_ABI_VERSION >= 19);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;

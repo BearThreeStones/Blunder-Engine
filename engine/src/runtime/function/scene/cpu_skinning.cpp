@@ -1,6 +1,6 @@
 #include "runtime/function/scene/cpu_skinning.h"
 
-#include <glm/gtc/matrix_inverse.hpp>
+#include "runtime/core/math/math_types.h"
 
 namespace Blunder {
 
@@ -18,7 +18,8 @@ void applyCpuSkinning(const Skeleton& skeleton, const MeshSkinData& skin_data,
     return;
   }
 
-  eastl::vector<Mat4> joint_matrices(skin_data.joint_to_bone.size(), Mat4(1.0f));
+  thread_local eastl::vector<Mat4> joint_matrices;
+  joint_matrices.assign(skin_data.joint_to_bone.size(), Mat4(1.0f));
   const bool use_pipeline_palette = skeleton.hasValidPoseBuffers();
   for (size_t joint_index = 0; joint_index < skin_data.joint_to_bone.size();
        ++joint_index) {
@@ -76,9 +77,9 @@ void applyCpuSkinning(const Skeleton& skeleton, const MeshSkinData& skin_data,
         blended_matrix * Vec4(bind_vertex.position, 1.0f);
     out_vertex.position = Vec3(skinned_position);
 
-    const Mat3 normal_matrix =
-        glm::transpose(glm::inverse(Mat3(blended_matrix)));
-    const Vec3 skinned_normal = normal_matrix * bind_vertex.normal;
+    // Bone palettes are rigid. Inverse-transpose per vertex was ~13 ms for
+    // Chocomel+Pinda in Debug (28 meshes). Rotate the bind normal instead.
+    const Vec3 skinned_normal = Mat3(blended_matrix) * bind_vertex.normal;
     const float normal_length = glm::length(skinned_normal);
     if (normal_length > 1e-6f) {
       out_vertex.normal = skinned_normal / normal_length;

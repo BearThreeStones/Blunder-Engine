@@ -173,6 +173,69 @@ int main() {
 
   ObjectDB::clear();
 
+  {
+    const int seed_count = 32;
+    const int grow_count = 256;
+    for (int i = 0; i < seed_count; ++i) {
+      ObjectDB::create();
+    }
+    struct GrowWalk {
+      int visited{0};
+      int created{0};
+    } grow;
+    ObjectDB::forEach(
+        [](Object* object, void* user) {
+          auto* state = static_cast<GrowWalk*>(user);
+          if (object == nullptr) {
+            return;
+          }
+          ++state->visited;
+          (void)object->hasEntity();
+          (void)object->getId();
+          if (state->visited != 1) {
+            return;
+          }
+          for (int i = 0; i < grow_count; ++i) {
+            ObjectDB::create();
+            ++state->created;
+          }
+        },
+        &grow);
+    expect_true("forEach visits seed after create-during-walk",
+                grow.visited == seed_count);
+    expect_true("forEach grew db during walk", grow.created == grow_count);
+  }
+
+  ObjectDB::clear();
+
+  {
+    ObjectId keep = ObjectDB::create();
+    ObjectId drop = ObjectDB::create();
+    struct DestroyWalk {
+      int visited{0};
+      ObjectId drop{k_invalid_object_id};
+    } walk;
+    walk.drop = drop;
+    ObjectDB::forEach(
+        [](Object* object, void* user) {
+          auto* state = static_cast<DestroyWalk*>(user);
+          if (object == nullptr) {
+            return;
+          }
+          ++state->visited;
+          (void)object->hasEntity();
+          if (state->visited == 1) {
+            ObjectDB::destroy(state->drop);
+          }
+        },
+        &walk);
+    expect_true("forEach skips object destroyed during walk", walk.visited == 1);
+    expect_true("destroyed id gone after walk", ObjectDB::get(drop) == nullptr);
+    expect_true("kept id survives walk destroy", ObjectDB::get(keep) != nullptr);
+  }
+
+  ObjectDB::clear();
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

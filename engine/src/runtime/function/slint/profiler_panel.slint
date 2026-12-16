@@ -23,7 +23,9 @@ export component ProfilerPanel inherits Rectangle {
     background: EditorTheme.window;
     min-height: 240px;
 
-    VerticalLayout {
+    profiler-panel__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
         padding: 8px;
         spacing: 6px;
 
@@ -52,25 +54,36 @@ export component ProfilerPanel inherits Rectangle {
         for lane in root.lanes: Rectangle {
             height: 18px;
             vertical-stretch: 0;
-            HorizontalLayout {
+
+            profiler-panel__lane-row := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
                 spacing: 8px;
+                alignment: stretch;
+                cross-axis-alignment: center;
+
                 Text {
+                    width: 28px;
+                    horizontal-stretch: 0;
                     text: lane.is-gpu ? "GPU" : "CPU";
                     color: EditorTheme.muted;
                     font-size: 10px;
-                    width: 28px;
+                    vertical-alignment: center;
                 }
                 Text {
+                    horizontal-stretch: 1;
                     text: lane.name;
                     color: EditorTheme.default-text;
                     font-size: 11px;
-                    horizontal-stretch: 1;
+                    vertical-alignment: center;
                     overflow: elide;
                 }
                 Text {
+                    horizontal-stretch: 0;
                     text: lane.ms-text + " ms";
                     color: EditorTheme.default-text;
                     font-size: 11px;
+                    vertical-alignment: center;
                 }
             }
         }
@@ -99,13 +112,16 @@ export component ProfilerPanel inherits Rectangle {
                     }
                 }
 
-                HorizontalLayout {
+                profiler-panel__bars := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
                     padding: 4px;
                     spacing: 1px;
                     alignment: end;
 
                     for bar[index] in root.frames: TouchArea {
                         width: 6px;
+                        horizontal-stretch: 0;
                         height: 100%;
                         mouse-cursor: pointer;
                         clicked => { root.frame-clicked(index); }

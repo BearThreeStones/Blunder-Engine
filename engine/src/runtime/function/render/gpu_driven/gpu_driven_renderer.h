@@ -50,6 +50,8 @@ class GpuDrivenRenderer final {
   void setDrawListGeneration(uint64_t generation) {
     m_source_draw_generation = generation;
   }
+  /// Pose-only update of one packed / sorted instance. Does not change identity.
+  void patchInstanceWorld(EntityId entity_id, const glm::mat4& model);
 
   void uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                      const GpuDrivenDraw* draws, uint32_t count,
@@ -67,10 +69,22 @@ class GpuDrivenRenderer final {
   void recordShadowIndirect(VkCommandBuffer cmd, uint32_t frame,
                             const ForwardFrameState& frame_state);
   /// Frustum-cull opaque casters for one shadow view into the shadow compact
-  /// buffers, then pack indirect mesh-task commands.
-  void cullShadowView(VkCommandBuffer cmd, uint32_t frame,
+  /// buffers, then pack indirect mesh-task commands. False when this frame's
+  /// per-page uniform ring is full; the caller must not draw that page.
+  bool cullShadowView(VkCommandBuffer cmd, uint32_t frame,
                       const glm::mat4& view_projection, const uint32_t* link_ids,
                       uint32_t link_count);
+  /// Next `cullShadowView` calls in `frame` start at ring slot 0.
+  void resetShadowPageCull(uint32_t frame);
+  /// Store this page's view-projection in the shadow uniform ring. Call after
+  /// `cullShadowView` and before the depth render pass.
+  bool prepareShadowIndexedPage(VkCommandBuffer cmd, uint32_t frame,
+                                const glm::mat4& view_projection);
+  /// Indexed meshlet draw of the page prepared above. Mesh-task shadow draws
+  /// on this GPU packed casters and then wrote no real triangles, so pages
+  /// stayed cleared (blank lit gaps) or picked up a few blocks that did not
+  /// sit on the trunks.
+  void recordShadowIndexedPage(VkCommandBuffer cmd, uint32_t frame);
   /// Retest the Hi-Z late list against the current-frame pyramid and rebuild
   /// late indirect commands. Call after the early draw and Hi-Z build.
   void resolveLateOcclusion(VkCommandBuffer cmd, uint32_t frame,
@@ -116,6 +130,7 @@ class GpuDrivenRenderer final {
 
  private:
   static constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
+  static constexpr uint32_t k_shadow_page_slots = 640u;
   static constexpr uint32_t k_max_hiz_mips = 12u;
   static constexpr uint32_t k_max_mesh_batches = 512u;
 
@@ -169,6 +184,7 @@ class GpuDrivenRenderer final {
     eastl::unique_ptr<VulkanBuffer> emit_ubo;
     eastl::unique_ptr<VulkanBuffer> shadow_emit_ubo;
     eastl::unique_ptr<VulkanBuffer> mesh_task_pack_ubo;
+    eastl::unique_ptr<VulkanBuffer> shadow_mesh_task_pack_ubo;
     eastl::unique_ptr<VulkanBuffer> view_ubo;
     eastl::unique_ptr<VulkanBuffer> gbuffer_ubo;
     eastl::unique_ptr<VulkanBuffer> shadow_ubo;
@@ -197,7 +213,7 @@ class GpuDrivenRenderer final {
                              const uint32_t* sets, uint32_t binding_count,
                              const ShaderDescriptorKind* kinds,
                              VkDescriptorSetLayout* layout, VkPipelineLayout* pipe_layout,
-                             VkPipeline* pipeline);
+                             VkPipeline* pipeline, bool dynamic_uniform = false);
   void createMeshPipeline(VkRenderPass render_pass);
   void createGBufferMeshPipeline(VkRenderPass render_pass);
   void destroyHiz();
@@ -212,7 +228,7 @@ class GpuDrivenRenderer final {
                     VulkanBuffer* ubo, const glm::mat4& view_projection,
                     const glm::vec3& camera, bool hiz_enabled, bool skip_cone,
                     bool shadow, bool casters_only, const uint32_t* link_ids,
-                    uint32_t link_count);
+                    uint32_t link_count, VkDeviceSize ubo_offset);
   void dispatchHizRetest(VkCommandBuffer cmd, uint32_t frame,
                          const glm::mat4& view_projection, const glm::vec3& camera);
   void dispatchShadowMeshTaskPack(VkCommandBuffer cmd, uint32_t frame);
@@ -227,7 +243,7 @@ class GpuDrivenRenderer final {
   void copyHudCounts(VkCommandBuffer cmd, uint32_t frame);
   void recordIndirectBatches(VkCommandBuffer cmd, uint32_t frame, bool late,
                              bool gbuffer, bool shadow, ShadowMapTarget* shadow_map,
-                             VulkanTexture* fallback);
+                             VulkanTexture* fallback, bool draw_all_unique = false);
   void recordGBufferMeshIndirect(VkCommandBuffer cmd, uint32_t frame, bool late);
   void writePbrDescriptors(uint32_t frame, ShadowMapTarget* shadow,
                            VulkanTexture* fallback, bool late);
@@ -272,11 +288,15 @@ class GpuDrivenRenderer final {
   VkDescriptorSet m_emit_sets[k_frames]{};
   VkDescriptorSet m_shadow_emit_sets[k_frames]{};
   VkDescriptorSet m_mesh_task_pack_sets[k_frames]{};
+  VkDescriptorSet m_shadow_mesh_task_pack_sets[k_frames]{};
   VkDescriptorSet m_hiz_sets[k_frames][k_max_hiz_mips]{};
   VkDescriptorSet m_retest_sets[k_frames]{};
   VkDescriptorSet m_pbr_sets[k_frames]{};
   VkDescriptorSet m_gbuffer_sets[k_frames]{};
   VkDescriptorSet m_shadow_sets[k_frames]{};
+  VkDescriptorSet m_shadow_page_sets[k_frames][k_shadow_page_slots]{};
+  uint32_t m_shadow_page_cursor[k_frames]{};
+  uint32_t m_shadow_page_bound[k_frames]{};
   VkDescriptorSet m_mesh_sets[k_frames][2][k_max_mesh_batches]{};
   VkDescriptorSet m_gbuffer_mesh_sets[k_frames][2][k_max_mesh_batches]{};
 
@@ -291,6 +311,7 @@ class GpuDrivenRenderer final {
   uint64_t m_source_draw_generation{0};
   uint64_t m_sorted_draw_generation{~0ull};
   eastl::vector<GpuDrivenDraw> m_packed_draws;
+  eastl::vector<uint32_t> m_packed_index_by_entity;
   eastl::vector<MeshBatch> m_batches;
   eastl::vector<GpuDrivenInstanceGpu> m_instance_cpu;
   eastl::vector<GpuDrivenMeshletGpu> m_meshlet_cpu;
@@ -306,6 +327,8 @@ class GpuDrivenRenderer final {
   uint32_t m_surviving_early{0};
   uint32_t m_surviving_late{0};
   uint32_t m_hud_copied_batches[k_frames]{};
+  uint32_t m_shadow_cull_cursor[k_frames]{};
+  bool m_logged_shadow_cull_overflow{false};
   uint32_t m_hiz_width{0};
   uint32_t m_hiz_height{0};
   bool m_late_pass_enabled{false};

@@ -1,7 +1,15 @@
 import { EditorTheme } from "editor_theme.slint";
 import { EditorGlyphs } from "editor_icons.slint";
+import { DockChromeCloseIcon } from "dock_chrome_icons.slint";
 
 export { EditorTheme }
+
+export global EditorAssetDrag {
+    pure callback path-to-transfer(string) -> data-transfer;
+    pure callback transfer-to-path(data-transfer) -> string;
+    pure callback can-drop-texture(data-transfer) -> bool;
+    pure callback can-drop-clip(data-transfer) -> bool;
+}
 
 export component EditorButton inherits Rectangle {
     in property <string> text: "";
@@ -13,10 +21,11 @@ export component EditorButton inherits Rectangle {
     in property <string> tooltip: "";
     /// When false, keep the image's baked colors (Console severity glyphs).
     in property <bool> colorize-icon: true;
+    /// Fire clicked on press. A finished click is not also reported.
+    in property <bool> activate-on-press: false;
     callback clicked();
 
-    // Empty text is an icon slot even when the image reports width 0.
-    private property <bool> icon-only: root.text == "";
+    private property <bool> icon-only: root.text == "" && root.icon.width > 0;
 
     accessible-role: button;
     accessible-label: root.tooltip != "" ? root.tooltip : root.text;
@@ -40,55 +49,46 @@ export component EditorButton inherits Rectangle {
             : (ta.pressed ? EditorTheme.button-pressed : (ta.has-hover ? EditorTheme.button-hover : EditorTheme.button));
     opacity: root.enabled ? 1.0 : 0.45;
 
-    // No x/y and no percent size: this layout is what gives the button its width.
-    // A width: 100% child here is what stretched the gizmo tools into empty bars.
-    VerticalLayout {
+    editor-button__content := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         alignment: center;
-        padding-top: 3px;
-        padding-bottom: 3px;
-        padding-left: root.icon-only ? 4px : 10px;
-        padding-right: root.icon-only ? 4px : 10px;
+        cross-axis-alignment: center;
+        spacing: (root.icon.width > 0 && root.text != "") ? 4px : 0px;
+        padding-left: root.icon-only ? 0px : 10px;
+        padding-right: root.icon-only ? 0px : 10px;
 
-        HorizontalLayout {
-            alignment: center;
-            spacing: 4px;
+        if root.icon.width > 0: Rectangle {
+            width: 14px;
+            height: 14px;
+            horizontal-stretch: 0;
             vertical-stretch: 0;
 
-            if root.icon-only || root.icon.width > 0: Rectangle {
-                width: 14px;
-                height: 14px;
-                vertical-stretch: 0;
-
-                if root.colorize-icon: Image {
-                    width: 14px;
-                    height: 14px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: root.icon;
-                    colorize: !root.enabled ? EditorTheme.muted
-                        : (root.primary || root.checked) ? EditorTheme.accent-text
-                        : EditorTheme.icon;
-                    image-fit: contain;
-                }
-                if !root.colorize-icon: Image {
-                    width: 14px;
-                    height: 14px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: root.icon;
-                    image-fit: contain;
-                }
-            }
-
-            if root.text != "": Text {
-                text: root.text;
-                color: !root.enabled ? EditorTheme.muted
+            if root.colorize-icon: Image {
+                width: 100%;
+                height: 100%;
+                source: root.icon;
+                colorize: !root.enabled ? EditorTheme.muted
                     : (root.primary || root.checked) ? EditorTheme.accent-text
-                    : EditorTheme.button-text;
-                font-size: EditorTheme.font;
-                vertical-alignment: center;
-                horizontal-alignment: center;
+                    : EditorTheme.icon;
+                image-fit: contain;
             }
+            if !root.colorize-icon: Image {
+                width: 100%;
+                height: 100%;
+                source: root.icon;
+                image-fit: contain;
+            }
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: !root.enabled ? EditorTheme.muted
+                : (root.primary || root.checked) ? EditorTheme.accent-text
+                : EditorTheme.button-text;
+            font-size: EditorTheme.font;
+            vertical-alignment: center;
+            horizontal-alignment: center;
         }
     }
 
@@ -99,28 +99,20 @@ export component EditorButton inherits Rectangle {
         height: parent.height;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-
-    if root.tooltip != "" && ta.has-hover: Rectangle {
-        x: 0px;
-        y: parent.height + 4px;
-        z: 50;
-        height: 18px;
-        width: tip.preferred-width + 12px;
-        background: EditorTheme.app-bar;
-        border-width: 1px;
-        border-color: EditorTheme.hairline;
-        border-radius: EditorTheme.radius-ctl;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: #00000066;
-        tip := Text {
-            x: 6px;
-            y: 2px;
-            text: root.tooltip;
-            color: EditorTheme.default-text;
-            font-size: EditorTheme.font-sm;
-            vertical-alignment: center;
+        clicked => {
+            if (!root.activate-on-press) {
+                root.clicked();
+            }
+        }
+        pointer-event(event) => {
+            if (root.activate-on-press && root.enabled &&
+                event.button == PointerEventButton.left &&
+                event.kind == PointerEventKind.down) {
+                root.clicked();
+            }
+        }
+        if root.tooltip != "": Tooltip {
+            text: @markdown("\{root.tooltip}");
         }
     }
 }
@@ -134,6 +126,10 @@ export component EditorToolbarButton inherits EditorButton {
 }
 
 export component EditorSegmented inherits Rectangle {
+    in property <[string]> segments: [];
+    in property <int> selected: 0;
+    callback clicked(int);
+
     height: EditorTheme.line-lg;
     vertical-stretch: 0;
     horizontal-stretch: 0;
@@ -142,11 +138,32 @@ export component EditorSegmented inherits Rectangle {
     border-color: EditorTheme.hairline;
     background: EditorTheme.toolbar;
 
-    HorizontalLayout {
+    segmented__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        alignment: stretch;
         padding: 2px;
         spacing: 2px;
-        alignment: center;
-        @children
+
+        for seg[index] in root.segments: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: index == root.selected ? EditorTheme.button-pressed : transparent;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: seg;
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.clicked(index); }
+            }
+        }
     }
 }
 
@@ -156,25 +173,33 @@ export component EditorTab inherits Rectangle {
     callback clicked();
 
     height: EditorTheme.line;
+    min-width: 28px;
     border-radius: EditorTheme.radius-ctl;
     background: root.active ? EditorTheme.tab-active
         : (ta.has-hover ? EditorTheme.tab-hover : EditorTheme.tab-idle);
 
-    HorizontalLayout {
+    editor-tab__content := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         padding-left: 12px;
         padding-right: 12px;
         alignment: center;
+        cross-axis-alignment: center;
+
         Text {
             text: root.text;
             color: root.active ? EditorTheme.default-text : EditorTheme.tab-text;
             font-size: EditorTheme.font;
             vertical-alignment: center;
+            horizontal-alignment: center;
         }
     }
 
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -184,6 +209,7 @@ export component EditorFoldout inherits Rectangle {
     in property <string> title: "";
     in property <image> icon;
     in-out property <bool> expanded: true;
+    in property <length> trailing-width: 0px;
     callback toggled();
 
     height: EditorTheme.line-lg;
@@ -192,7 +218,6 @@ export component EditorFoldout inherits Rectangle {
     background: ta.has-hover ? EditorTheme.toolbar : transparent;
 
     // TouchArea behind the row so header children (Remove) keep their own hits.
-    // x/y take it out of preferred-size so width/height 100% cannot stretch the row.
     ta := TouchArea {
         x: 0px;
         y: 0px;
@@ -205,44 +230,41 @@ export component EditorFoldout inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
+    foldout__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 6px;
-        alignment: start;
+        alignment: stretch;
+        cross-axis-alignment: center;
 
-        Rectangle {
+        Image {
             width: 12px;
-            Image {
-                y: (parent.height - self.height) / 2;
-                width: 12px;
-                height: 12px;
-                source: root.expanded ? EditorGlyphs.arrow-down : EditorGlyphs.arrow-right;
-                colorize: EditorTheme.icon;
-                image-fit: contain;
-            }
+            height: 12px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            source: root.expanded ? EditorGlyphs.arrow-down : EditorGlyphs.arrow-right;
+            colorize: EditorTheme.icon;
+            image-fit: contain;
         }
-        if root.icon.width > 0: Rectangle {
+        if root.icon.width > 0: Image {
             width: 14px;
-            Image {
-                y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                source: root.icon;
-                colorize: EditorTheme.icon;
-                image-fit: contain;
-            }
+            height: 14px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            source: root.icon;
+            colorize: EditorTheme.icon;
+            image-fit: contain;
         }
         Text {
+            horizontal-stretch: 1;
+            min-width: 24px;
             text: root.title;
             color: EditorTheme.default-text;
             font-size: EditorTheme.font-lg;
             vertical-alignment: center;
-            horizontal-stretch: 1;
+            overflow: elide;
         }
         @children
     }
@@ -293,22 +315,29 @@ export component EditorSearchField inherits Rectangle {
     in property <string> placeholder: "Search";
     callback accepted();
     callback edited();
+    callback focus-changed(bool);
 
     height: EditorTheme.line;
     border-radius: EditorTheme.radius-ctl;
     border-width: 1px;
     border-color: input.has-focus ? EditorTheme.accent : EditorTheme.hairline;
     background: EditorTheme.field;
+    clip: true;
 
-    HorizontalLayout {
+    search-field__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 6px;
-        alignment: center;
+        alignment: stretch;
+        cross-axis-alignment: center;
 
         Image {
             width: 12px;
             height: 12px;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
             source: EditorGlyphs.search;
             colorize: EditorTheme.icon;
             image-fit: contain;
@@ -316,6 +345,7 @@ export component EditorSearchField inherits Rectangle {
 
         input := TextInput {
             horizontal-stretch: 1;
+            height: 100%;
             text <=> root.text;
             color: EditorTheme.default-text;
             font-size: EditorTheme.font;
@@ -323,7 +353,18 @@ export component EditorSearchField inherits Rectangle {
             single-line: true;
             accepted => { root.accepted(); }
             edited => { root.edited(); }
+            changed has-focus => { root.focus-changed(self.has-focus); }
         }
+    }
+
+    // On top of the icon and the padding, which are not the TextInput.
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 26px;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { input.focus(); }
     }
 }
 
@@ -336,14 +377,18 @@ export component EditorToggle inherits Rectangle {
     height: EditorTheme.line;
     opacity: root.enabled ? 1.0 : 0.45;
 
-    HorizontalLayout {
+    toggle__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         spacing: 8px;
         alignment: start;
+        cross-axis-alignment: center;
 
         Rectangle {
             width: 16px;
             height: 16px;
-            y: (parent.height - self.height) / 2;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
             border-radius: 4px;
             border-width: 1px;
             border-color: root.checked ? EditorTheme.accent : EditorTheme.hairline;
@@ -359,7 +404,7 @@ export component EditorToggle inherits Rectangle {
             }
         }
 
-        Text {
+        if root.text != "": Text {
             text: root.text;
             color: EditorTheme.default-text;
             font-size: EditorTheme.font;
@@ -368,8 +413,10 @@ export component EditorToggle inherits Rectangle {
     }
 
     TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
@@ -530,17 +577,20 @@ export component EditorColorField inherits Rectangle {
     border-color: root.drop-target ? EditorTheme.accent : EditorTheme.hairline;
     background: EditorTheme.field;
 
-    HorizontalLayout {
-        padding: 3px;
+    color-field__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         padding-left: 6px;
-        padding-right: 8px;
+        padding-right: 6px;
         spacing: 8px;
-        alignment: start;
+        alignment: stretch;
+        cross-axis-alignment: center;
 
         Rectangle {
             width: 16px;
             height: 16px;
-            y: (parent.height - self.height) / 2;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
             border-radius: 4px;
             border-width: 1px;
             border-color: EditorTheme.hairline;
@@ -548,6 +598,7 @@ export component EditorColorField inherits Rectangle {
         }
 
         Text {
+            horizontal-stretch: 1;
             text: root.empty ? "None" : "";
             color: EditorTheme.muted;
             font-size: EditorTheme.font;
@@ -557,8 +608,10 @@ export component EditorColorField inherits Rectangle {
     }
 
     TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -572,74 +625,89 @@ export component InspectorObjectCell inherits Rectangle {
     in property <bool> drop-target: false;
     callback pick-requested();
     callback clear-requested();
-    callback drop-requested();
+    callback drop-requested(string);
 
     height: 22px;
 
-    HorizontalLayout {
+    object-cell__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         spacing: 6px;
-        alignment: center;
+        alignment: stretch;
+        cross-axis-alignment: center;
+
         Text {
+            width: 96px;
+            horizontal-stretch: 0;
             text: root.label;
             color: EditorTheme.muted;
             font-size: 11px;
-            width: 96px;
             vertical-alignment: center;
         }
-        Rectangle {
+        object-cell__box := Rectangle {
             horizontal-stretch: 1;
             height: 22px;
             border-radius: 3px;
-            border-width: root.drop-target ? 2px : 1px;
-            border-color: root.drop-target ? EditorTheme.accent : EditorTheme.hairline;
+            border-width: (object-cell__drop.has-drag || root.drop-target) ? 2px : 1px;
+            border-color: (object-cell__drop.has-drag || root.drop-target) ? EditorTheme.accent : EditorTheme.hairline;
             background: EditorTheme.field;
-            TouchArea {
-                pointer-event(event) => {
-                    if event.kind == PointerEventKind.up && root.drop-target {
-                        root.drop-requested();
-                    }
+
+            object-cell__drop := DropArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                can-drop(event) => {
+                    EditorAssetDrag.can-drop-texture(event.data) ? DragAction.copy : DragAction.none
+                }
+                dropped(event) => {
+                    root.drop-requested(EditorAssetDrag.transfer-to-path(event.data));
+                    return event.proposed-action;
                 }
             }
-            HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 2px;
-                spacing: 4px;
-                alignment: center;
-                Text {
-                    text: root.assigned ? root.display-name : "None";
-                    color: root.assigned ? EditorTheme.default-text : EditorTheme.muted;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
+            Text {
+                x: 6px;
+                y: 0px;
+                width: parent.width - 48px;
+                height: 100%;
+                text: root.assigned ? root.display-name : "None";
+                color: root.assigned ? EditorTheme.default-text : EditorTheme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.assigned: TouchArea {
+                x: parent.width - 42px;
+                y: 0px;
+                width: 18px;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => { root.clear-requested(); }
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 10px;
+                    source: EditorGlyphs.close;
+                    colorize: EditorTheme.muted;
+                    image-fit: contain;
                 }
-                if root.assigned: TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.clear-requested(); }
-                    width: 18px;
-                    Image {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 10px;
-                        height: 10px;
-                        source: EditorGlyphs.close;
-                        colorize: EditorTheme.muted;
-                        image-fit: contain;
-                    }
-                }
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.pick-requested(); }
-                    width: 18px;
-                    Image {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 12px;
-                        height: 12px;
-                        source: EditorGlyphs.more;
-                        colorize: EditorTheme.muted;
-                        image-fit: contain;
-                    }
+            }
+            TouchArea {
+                x: parent.width - 20px;
+                y: 0px;
+                width: 18px;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => { root.pick-requested(); }
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 12px;
+                    height: 12px;
+                    source: EditorGlyphs.more;
+                    colorize: EditorTheme.muted;
+                    image-fit: contain;
                 }
             }
         }
@@ -659,32 +727,30 @@ export component EditorObjectField inherits Rectangle {
     border-color: root.drop-target ? EditorTheme.accent : EditorTheme.hairline;
     background: EditorTheme.field;
 
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 4px;
-        spacing: 6px;
-        alignment: center;
-
-        Text {
-            text: root.assigned ? root.display-name : "None";
-            color: root.assigned ? EditorTheme.default-text : EditorTheme.muted;
-            font-size: EditorTheme.font;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-            overflow: elide;
-        }
-
-        if root.assigned: EditorButton {
-            text: "×";
-            ghost: true;
-            clicked => { root.clear-requested(); }
-        }
-
-        EditorButton {
-            text: "…";
-            ghost: true;
-            clicked => { root.pick-requested(); }
-        }
+    more-btn := EditorButton {
+        x: parent.width - self.width - 4px;
+        y: (parent.height - self.height) / 2;
+        text: "…";
+        ghost: true;
+        clicked => { root.pick-requested(); }
+    }
+    if root.assigned: EditorButton {
+        x: more-btn.x - self.width - 6px;
+        y: (parent.height - self.height) / 2;
+        text: "×";
+        ghost: true;
+        clicked => { root.clear-requested(); }
+    }
+    Text {
+        x: 8px;
+        y: 0px;
+        width: more-btn.x - 14px;
+        height: 100%;
+        text: root.assigned ? root.display-name : "None";
+        color: root.assigned ? EditorTheme.default-text : EditorTheme.muted;
+        font-size: EditorTheme.font;
+        vertical-alignment: center;
+        overflow: elide;
     }
 }
 
@@ -789,10 +855,10 @@ export component EditorVerticalScrollBar inherits Rectangle {
 
 export component EditorModalPanel inherits Rectangle {
     in property <length> panel-width: 420px;
+    in property <length> panel-height: 160px;
 
     width: panel-width;
-    // Not in a layout: unset height defaults to 100% of the dim overlay.
-    height: content.preferred-height;
+    height: panel-height;
     background: EditorTheme.window;
     border-radius: EditorTheme.radius-modal;
     border-width: 1px;
@@ -800,10 +866,131 @@ export component EditorModalPanel inherits Rectangle {
     drop-shadow-blur: 28px;
     drop-shadow-color: #00000088;
 
-    content := VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
-        alignment: start;
-        @children
+    @children
+}
+
+export component EditorMenuRow inherits Rectangle {
+    in property <string> text: "";
+    callback clicked();
+
+    height: 26px;
+    border-radius: 2px;
+    background: row-touch.has-hover ? EditorTheme.tab-hover : transparent;
+
+    row-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.clicked(); }
+
+        Text {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.text;
+            color: EditorTheme.default-text;
+            font-size: 12px;
+        }
+    }
+}
+
+export component EditorCloseButton inherits Rectangle {
+    in property <length> icon-size: 10px;
+    in property <bool> danger: false;
+    in property <bool> pointer: false;
+    in property <color> hover-fill: transparent;
+    in property <length> corner-radius: 2px;
+    in property <bool> use-glyph: false;
+    in property <image> glyph;
+    in property <color> glyph-color: EditorTheme.icon;
+    in property <bool> brighten-glyph: true;
+    callback clicked();
+
+    background: transparent;
+
+    close-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: root.pointer ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+
+        Rectangle {
+            width: 100%;
+            height: root.danger ? 18px : parent.height;
+            y: root.danger ? (parent.height - self.height) / 2 : 0px;
+            border-radius: root.corner-radius;
+            background: close-touch.has-hover
+                ? (root.danger ? #c44 : root.hover-fill)
+                : transparent;
+
+            if !root.use-glyph: DockChromeCloseIcon {
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon-color: root.brighten-glyph && close-touch.has-hover
+                    ? EditorTheme.default-text
+                    : root.glyph-color;
+            }
+
+            if root.use-glyph: Image {
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.glyph;
+                colorize: root.brighten-glyph && close-touch.has-hover
+                    ? EditorTheme.default-text
+                    : root.glyph-color;
+                image-fit: contain;
+            }
+        }
+    }
+}
+
+export component EditorInlineText inherits Rectangle {
+    in-out property <string> text: "";
+    in property <bool> enabled: true;
+    in property <length> text-size: 12px;
+    in property <bool> focus-when-shown: false;
+    callback accepted(string);
+    callback escape-pressed();
+
+    changed visible => {
+        if (root.visible && root.focus-when-shown) {
+            focus-timer.running = true;
+        }
+    }
+
+    input := TextInput {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        color: EditorTheme.default-text;
+        font-size: root.text-size;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.accepted(self.text); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.escape-pressed();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    focus-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            input.focus();
+            input.select-all();
+            self.running = false;
+        }
     }
 }

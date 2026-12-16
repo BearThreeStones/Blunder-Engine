@@ -1911,6 +1911,79 @@ target_precompile_headers(play_camera_resolve_test
 add_test(NAME play_camera_resolve_test
          COMMAND play_camera_resolve_test)
 
+add_executable(january_world_look_test
+    "january_world_look_test.cpp"
+)
+
+target_include_directories(january_world_look_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(january_world_look_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(january_world_look_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(january_world_look_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME january_world_look_test
+         COMMAND january_world_look_test)
+
+
+add_executable(audio_system_test
+    "audio_system_test.cpp"
+)
+
+target_include_directories(audio_system_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(audio_system_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(audio_system_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(audio_system_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME audio_system_test
+         COMMAND audio_system_test)
+
+add_executable(terrain_speed_test
+    "terrain_speed_test.cpp"
+)
+
+target_include_directories(terrain_speed_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_link_libraries(terrain_speed_test
+    PRIVATE blunder_engine_c_static
+)
+
+if(MSVC)
+    target_compile_options(terrain_speed_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(terrain_speed_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME terrain_speed_test
+         COMMAND terrain_speed_test)
+
 add_executable(align_camera_target_test
     "align_camera_target_test.cpp"
 )
@@ -2206,39 +2279,16 @@ target_precompile_headers(dock_tab_activation_test
 add_test(NAME dock_tab_activation_test
          COMMAND dock_tab_activation_test)
 
-add_executable(slint_readonly_preview_test
-    "slint_readonly_preview_test.cpp"
-)
-
-target_link_libraries(slint_readonly_preview_test
-    PRIVATE engine_runtime Slint::Slint
-)
-
-target_include_directories(slint_readonly_preview_test
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
-)
-
-target_compile_definitions(slint_readonly_preview_test
-    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
-)
-
-if(MSVC)
-    target_compile_options(slint_readonly_preview_test PRIVATE /Zc:preprocessor)
-endif()
-
-target_precompile_headers(slint_readonly_preview_test
-    REUSE_FROM engine_runtime
-)
-
-add_test(NAME slint_readonly_preview_test
-         COMMAND slint_readonly_preview_test)
-
 add_executable(editor_session_restore_test
     "editor_session_restore_test.cpp"
 )
 
 target_link_libraries(editor_session_restore_test
     PRIVATE engine_runtime
+)
+
+target_compile_definitions(editor_session_restore_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
 )
 
 target_include_directories(editor_session_restore_test
@@ -2361,6 +2411,29 @@ target_precompile_headers(scene_serializer_test
 
 add_test(NAME scene_serializer_test
          COMMAND scene_serializer_test)
+
+add_executable(scene_index_test
+    "scene_index_test.cpp"
+)
+
+target_link_libraries(scene_index_test
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(scene_index_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_index_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_index_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME scene_index_test
+         COMMAND scene_index_test)
 
 add_executable(scene_behaviour_instantiate_test
     "scene_behaviour_instantiate_test.cpp"
@@ -3376,6 +3449,30 @@ target_precompile_headers(animation_tree_c_abi_test
 add_test(NAME animation_tree_c_abi_test
          COMMAND animation_tree_c_abi_test)
 
+add_executable(dogwalk_december_gameplay_test
+    "dogwalk_december_gameplay_test.cpp"
+)
+
+target_link_libraries(dogwalk_december_gameplay_test
+    PRIVATE engine_runtime
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(dogwalk_december_gameplay_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(dogwalk_december_gameplay_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(dogwalk_december_gameplay_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME dogwalk_december_gameplay_test
+         COMMAND dogwalk_december_gameplay_test)
+
 add_executable(animation_sync_cine_c_abi_test
     "animation_sync_cine_c_abi_test.cpp"
 )
@@ -4121,6 +4218,73 @@ if(EXISTS "${PHYSICS_GOLDEN_REFERENCE_DUMP}")
     add_test(NAME physics_golden_suite_cross_platform
              COMMAND physics_golden_suite --compare "${PHYSICS_GOLDEN_REFERENCE_DUMP}")
 endif()
+
+add_executable(slint_designer_inspector_test
+    "slint_designer_inspector_test.cpp"
+    "../runtime/function/slint/slint_designer.cpp"
+    "../runtime/function/slint/slint_binding_generator.cpp"
+)
+
+target_include_directories(slint_designer_inspector_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_designer_inspector_test
+    PRIVATE BLUNDER_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+)
+
+if(MSVC)
+    target_compile_options(slint_designer_inspector_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME slint_designer_inspector_test
+         COMMAND slint_designer_inspector_test)
+
+add_executable(slint_binding_gen_test
+    "slint_binding_gen_test.cpp"
+    "../runtime/function/slint/slint_binding_generator.cpp"
+)
+
+target_include_directories(slint_binding_gen_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_binding_gen_test
+    PRIVATE BLUNDER_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+)
+
+if(MSVC)
+    target_compile_options(slint_binding_gen_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME slint_binding_gen_test
+         COMMAND slint_binding_gen_test)
+
+# Compiles slint_readonly_preview.cpp directly: engine_runtime already defines
+# slintSourceExportsWindow via slint_preview.cpp, so do not link engine_runtime.
+add_executable(slint_readonly_preview_test
+    "slint_readonly_preview_test.cpp"
+    "../runtime/function/slint/slint_readonly_preview.cpp"
+)
+
+target_link_libraries(slint_readonly_preview_test
+    PRIVATE Slint::Slint
+)
+
+target_include_directories(slint_readonly_preview_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_compile_definitions(slint_readonly_preview_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
+if(MSVC)
+    target_compile_options(slint_readonly_preview_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME slint_readonly_preview_test
+         COMMAND slint_readonly_preview_test)
 
 # GNU ld is left-to-right on static archives and includes whole TUs.
 # global_context.cpp calls blunder_native_abi_fill_from_process, so the

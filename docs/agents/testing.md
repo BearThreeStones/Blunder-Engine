@@ -13,7 +13,7 @@ cmake --build build/vs2026-debug --config Debug --target classdb_test
 .\build\vs2026-debug\engine\src\tests\Debug\classdb_test.exe
 
 # Or, from the build tree:
-ctest --test-dir build/vs2026-debug -C Debug -R "classdb|variant|object_db|ptrcall|engine_c_abi|dotnet_host|editor_history|scene_soft_delete|editor_commands|authorship_contract|host_observation|headless_host|machine_adapter|editor_launch|player_launch|scene_serializer|scene_behaviour|play_" --output-on-failure
+ctest --test-dir build/vs2026-debug -C Debug -R "classdb|variant|object_db|ptrcall|engine_c_abi|dotnet_host|editor_history|scene_soft_delete|editor_commands|authorship_contract|host_observation|headless_host|machine_adapter|editor_launch|player_launch|scene_serializer|scene_index|scene_behaviour|play_" --output-on-failure
 ```
 
 Tests that only pull ClassDB/Object (not SceneInstance/Vulkan) stay small and do not need `slang.dll`. Prefer `IEntityStore` fakes over linking `SceneInstance` in unit tests.

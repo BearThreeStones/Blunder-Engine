@@ -170,7 +170,35 @@ internal static unsafe class Native
         abi.skeleton_modifier_set_spring_bone_gravity != null &&
         abi.skeleton_modifier_get_spring_bone_gravity != null &&
         abi.skeleton_modifier_set_spring_bone_end_length != null &&
-        abi.skeleton_modifier_get_spring_bone_end_length != null;
+        abi.skeleton_modifier_get_spring_bone_end_length != null &&
+        abi.object_set_world_position != null &&
+        abi.camera_set_view != null &&
+        abi.line3d_set != null &&
+        abi.scene_create_object != null &&
+        abi.label3d_show != null &&
+        abi.character_controller_move_displacement != null &&
+        abi.game_shell_get_state != null &&
+        abi.game_shell_command != null &&
+        abi.animation_tree_set_time_seek_request != null &&
+        abi.animation_tree_get_time_seek_request != null &&
+        abi.animation_tree_set_time_seek_explicit_elapse != null &&
+        abi.animation_tree_get_time_seek_explicit_elapse != null &&
+        abi.animation_tree_set_blend2_clips != null &&
+        abi.animation_tree_set_blend2_amount != null &&
+        abi.animation_tree_get_blend2_amount != null &&
+        abi.animation_tree_set_blend2_bone_filter_enabled != null &&
+        abi.animation_tree_add_blend2_bone_filter_bone != null &&
+        abi.animation_tree_clear_blend2_bone_filter != null &&
+        abi.animation_tree_add_blend_space_point != null &&
+        abi.animation_tree_add_blend_space_2d_point != null &&
+        abi.animation_tree_set_state_clip != null &&
+        abi.animation_tree_set_state_blend_space != null &&
+        abi.animation_tree_set_state_blend_space_2d != null &&
+        abi.animation_tree_set_state_blend2 != null &&
+        abi.animation_tree_get_current_state != null &&
+        abi.skeleton_modifier_add != null &&
+        abi.walk_submit != null &&
+        abi.line3d_path_length != null;
 
     static void EnsureRegistered()
     {
@@ -1422,6 +1450,77 @@ internal static unsafe class Native
         return rc;
     }
 
+    public static int blunder_object_set_world_position(ulong id, float x, float y, float z)
+    {
+        EnsureRegistered();
+        return s_abi.object_set_world_position(id, x, y, z);
+    }
+
+    public static int blunder_camera_set_view(
+        ulong id, float fovDegrees, float nearClip, float farClip, int dofEnabled,
+        float dofNear, float dofTransition, float dofAmount)
+    {
+        EnsureRegistered();
+        return s_abi.camera_set_view(
+            id, fovDegrees, nearClip, farClip, dofEnabled, dofNear, dofTransition, dofAmount);
+    }
+
+    public static int blunder_scene_create_object(
+        string name, float x, float y, float z, float qx, float qy, float qz, float qw,
+        float sx, float sy, float sz, out ulong id)
+    {
+        EnsureRegistered();
+        id = 0;
+        byte[] utf8 = ToUtf8(name);
+        fixed (byte* namePtr = utf8)
+        {
+            ulong created = 0;
+            int rc = s_abi.scene_create_object(
+                namePtr, x, y, z, qx, qy, qz, qw, sx, sy, sz, &created);
+            id = created;
+            return rc;
+        }
+    }
+
+    public static int blunder_label3d_show(ulong id, string text, float height, float duration)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(text);
+        fixed (byte* textPtr = utf8)
+        {
+            return s_abi.label3d_show(id, textPtr, height, duration);
+        }
+    }
+
+    public static int blunder_character_controller_move_displacement(
+        ulong id, float x, float y, float z)
+    {
+        EnsureRegistered();
+        return s_abi.character_controller_move_displacement(id, x, y, z);
+    }
+
+    public static int blunder_game_shell_get_state(out int screen, out int ending, out float blend)
+    {
+        EnsureRegistered();
+        screen = 0;
+        ending = 0;
+        blend = 0f;
+        int screenValue = 0;
+        int endingValue = 0;
+        float blendValue = 0f;
+        int rc = s_abi.game_shell_get_state(&screenValue, &endingValue, &blendValue);
+        screen = screenValue;
+        ending = endingValue;
+        blend = blendValue;
+        return rc;
+    }
+
+    public static int blunder_game_shell_command(int op, float dt)
+    {
+        EnsureRegistered();
+        return s_abi.game_shell_command(op, dt);
+    }
+
     public static int blunder_animation_player_get_method_key_count(
         ulong id, string clipName, out int count)
     {
@@ -1640,6 +1739,255 @@ internal static unsafe class Native
         int value = 0;
         int rc = s_abi.debug_draw_get_ingame_enabled(&value);
         enabled = value;
+        return rc;
+    }
+
+    public static int blunder_animation_tree_set_time_seek_request(ulong id, float seconds)
+    {
+        EnsureRegistered();
+        return s_abi.animation_tree_set_time_seek_request(id, seconds);
+    }
+
+    public static int blunder_animation_tree_get_time_seek_request(ulong id, out float seconds)
+    {
+        EnsureRegistered();
+        seconds = -1f;
+        float value = -1f;
+        int rc = s_abi.animation_tree_get_time_seek_request(id, &value);
+        seconds = value;
+        return rc;
+    }
+
+    public static int blunder_animation_tree_set_time_seek_explicit_elapse(ulong id, int enabled)
+    {
+        EnsureRegistered();
+        return s_abi.animation_tree_set_time_seek_explicit_elapse(id, enabled);
+    }
+
+    public static int blunder_animation_tree_get_time_seek_explicit_elapse(
+        ulong id, out int enabled)
+    {
+        EnsureRegistered();
+        enabled = 0;
+        int value = 0;
+        int rc = s_abi.animation_tree_get_time_seek_explicit_elapse(id, &value);
+        enabled = value;
+        return rc;
+    }
+
+    public static int blunder_animation_tree_set_blend2_clips(
+        ulong id, string nodeName, string clipA, string clipB)
+    {
+        EnsureRegistered();
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        byte[] aUtf8 = ToUtf8(clipA);
+        byte[] bUtf8 = ToUtf8(clipB);
+        fixed (byte* nodePtr = nodeUtf8)
+        fixed (byte* aPtr = aUtf8)
+        fixed (byte* bPtr = bUtf8)
+        {
+            return s_abi.animation_tree_set_blend2_clips(id, nodePtr, aPtr, bPtr);
+        }
+    }
+
+    public static int blunder_animation_tree_set_blend2_amount(
+        ulong id, string nodeName, float amount)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(nodeName);
+        fixed (byte* namePtr = utf8)
+        {
+            return s_abi.animation_tree_set_blend2_amount(id, namePtr, amount);
+        }
+    }
+
+    public static int blunder_animation_tree_get_blend2_amount(
+        ulong id, string nodeName, out float amount)
+    {
+        EnsureRegistered();
+        amount = 0f;
+        byte[] utf8 = ToUtf8(nodeName);
+        fixed (byte* namePtr = utf8)
+        {
+            float value = 0f;
+            int rc = s_abi.animation_tree_get_blend2_amount(id, namePtr, &value);
+            amount = value;
+            return rc;
+        }
+    }
+
+    public static int blunder_animation_tree_set_blend2_bone_filter_enabled(
+        ulong id, string nodeName, int enabled)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(nodeName);
+        fixed (byte* namePtr = utf8)
+        {
+            return s_abi.animation_tree_set_blend2_bone_filter_enabled(id, namePtr, enabled);
+        }
+    }
+
+    public static int blunder_animation_tree_add_blend2_bone_filter_bone(
+        ulong id, string nodeName, string bone)
+    {
+        EnsureRegistered();
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        byte[] boneUtf8 = ToUtf8(bone);
+        fixed (byte* nodePtr = nodeUtf8)
+        fixed (byte* bonePtr = boneUtf8)
+        {
+            return s_abi.animation_tree_add_blend2_bone_filter_bone(id, nodePtr, bonePtr);
+        }
+    }
+
+    public static int blunder_animation_tree_clear_blend2_bone_filter(ulong id, string nodeName)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(nodeName);
+        fixed (byte* namePtr = utf8)
+        {
+            return s_abi.animation_tree_clear_blend2_bone_filter(id, namePtr);
+        }
+    }
+
+    public static int blunder_animation_tree_add_blend_space_point(
+        ulong id, string nodeName, string clipName, float scalar)
+    {
+        EnsureRegistered();
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        byte[] clipUtf8 = ToUtf8(clipName);
+        fixed (byte* nodePtr = nodeUtf8)
+        fixed (byte* clipPtr = clipUtf8)
+        {
+            return s_abi.animation_tree_add_blend_space_point(id, nodePtr, clipPtr, scalar);
+        }
+    }
+
+    public static int blunder_animation_tree_add_blend_space_2d_point(
+        ulong id, string nodeName, string clipName, float x, float y)
+    {
+        EnsureRegistered();
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        byte[] clipUtf8 = ToUtf8(clipName);
+        fixed (byte* nodePtr = nodeUtf8)
+        fixed (byte* clipPtr = clipUtf8)
+        {
+            return s_abi.animation_tree_add_blend_space_2d_point(id, nodePtr, clipPtr, x, y);
+        }
+    }
+
+    public static int blunder_animation_tree_set_state_clip(
+        ulong id, string stateName, string clipName)
+    {
+        EnsureRegistered();
+        byte[] stateUtf8 = ToUtf8(stateName);
+        byte[] clipUtf8 = ToUtf8(clipName);
+        fixed (byte* statePtr = stateUtf8)
+        fixed (byte* clipPtr = clipUtf8)
+        {
+            return s_abi.animation_tree_set_state_clip(id, statePtr, clipPtr);
+        }
+    }
+
+    public static int blunder_animation_tree_set_state_blend_space(
+        ulong id, string stateName, string nodeName)
+    {
+        EnsureRegistered();
+        byte[] stateUtf8 = ToUtf8(stateName);
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        fixed (byte* statePtr = stateUtf8)
+        fixed (byte* nodePtr = nodeUtf8)
+        {
+            return s_abi.animation_tree_set_state_blend_space(id, statePtr, nodePtr);
+        }
+    }
+
+    public static int blunder_animation_tree_set_state_blend_space_2d(
+        ulong id, string stateName, string nodeName)
+    {
+        EnsureRegistered();
+        byte[] stateUtf8 = ToUtf8(stateName);
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        fixed (byte* statePtr = stateUtf8)
+        fixed (byte* nodePtr = nodeUtf8)
+        {
+            return s_abi.animation_tree_set_state_blend_space_2d(id, statePtr, nodePtr);
+        }
+    }
+
+    public static int blunder_animation_tree_set_state_blend2(
+        ulong id, string stateName, string nodeName)
+    {
+        EnsureRegistered();
+        byte[] stateUtf8 = ToUtf8(stateName);
+        byte[] nodeUtf8 = ToUtf8(nodeName);
+        fixed (byte* statePtr = stateUtf8)
+        fixed (byte* nodePtr = nodeUtf8)
+        {
+            return s_abi.animation_tree_set_state_blend2(id, statePtr, nodePtr);
+        }
+    }
+
+    public static int blunder_animation_tree_get_current_state(ulong id, out string stateName)
+    {
+        EnsureRegistered();
+        stateName = "";
+        const int capacity = 256;
+        byte[] buffer = new byte[capacity];
+        fixed (byte* namePtr = buffer)
+        {
+            int rc = s_abi.animation_tree_get_current_state(id, namePtr, capacity);
+            if (rc == Ok)
+            {
+                int len = 0;
+                while (len < capacity && buffer[len] != 0)
+                {
+                    ++len;
+                }
+
+                stateName = Encoding.UTF8.GetString(buffer, 0, len);
+            }
+
+            return rc;
+        }
+    }
+
+    public static int blunder_skeleton_modifier_add(ulong id, string typeName, out int index)
+    {
+        EnsureRegistered();
+        index = -1;
+        byte[] utf8 = ToUtf8(typeName);
+        fixed (byte* typePtr = utf8)
+        {
+            int value = -1;
+            int rc = s_abi.skeleton_modifier_add(id, typePtr, &value);
+            index = value;
+            return rc;
+        }
+    }
+
+    public static int blunder_walk_submit(in WalkDriveValues values)
+    {
+        EnsureRegistered();
+        WalkDriveValues copy = values;
+        return s_abi.walk_submit(&copy);
+    }
+
+    public static unsafe int blunder_line3d_set(
+        ulong id, int slot, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
+    {
+        EnsureRegistered();
+        return s_abi.line3d_set(
+            id, slot, visible, width, r, g, b, a, pointCount, xyz);
+    }
+
+    public static int blunder_line3d_path_length(ulong id, int slot, out float length)
+    {
+        EnsureRegistered();
+        float value = 0f;
+        int rc = s_abi.line3d_path_length(id, slot, &value);
+        length = value;
         return rc;
     }
 

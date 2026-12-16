@@ -731,14 +731,24 @@ void ContentBrowserSystem::rebuildGrid() {
     }
 
     if (searching) {
-      // Global search: case-insensitive substring match on display name.
+      // Global search: case-insensitive substring on the file name or the
+      // type label, so "mesh" and "scene" match those assets.
       eastl::string name_lower = displayNameFromPath(entry.virtual_path);
       for (char& c : name_lower) {
         if (c >= 'A' && c <= 'Z') {
           c = static_cast<char>(c - 'A' + 'a');
         }
       }
-      if (name_lower.find(filter_lower.c_str()) == eastl::string::npos) {
+      eastl::string type_lower(
+          browserEntryTypeLabel(classifyBrowserEntry(entry.is_directory, entry.virtual_path)));
+      for (char& c : type_lower) {
+        if (c >= 'A' && c <= 'Z') {
+          c = static_cast<char>(c - 'A' + 'a');
+        }
+      }
+      const bool name_match = name_lower.find(filter_lower.c_str()) != eastl::string::npos;
+      const bool type_match = type_lower.find(filter_lower.c_str()) != eastl::string::npos;
+      if (!name_match && !type_match) {
         continue;
       }
     } else {

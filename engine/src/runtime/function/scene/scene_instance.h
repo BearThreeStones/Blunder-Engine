@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EASTL/shared_ptr.h"
 #include "EASTL/sort.h"
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
@@ -11,14 +12,20 @@
 #include "runtime/core/object/object_id.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
+#include "runtime/function/scene/environment_component.h"
 #include "runtime/function/scene/fog_component.h"
+#include "runtime/function/scene/gpu_particle_component.h"
+#include "runtime/function/scene/light_area_component.h"
+#include "runtime/function/scene/world_content_component.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/play_camera_resolve.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/scene/scene_document.h"
 
 namespace Blunder {
 
@@ -47,6 +54,11 @@ class SceneInstance final : public IEntityStore {
 
   const eastl::string& getSourcePath() const { return m_source_path; }
   void setSourcePath(eastl::string path) { m_source_path = eastl::move(path); }
+
+  /// Loaded scene text. Tick keeps using these entities; save projects them
+  /// back onto this text. Call after `instantiate` (`instantiate` clears it).
+  void setSceneDocument(eastl::shared_ptr<SceneDocument> document);
+  const SceneDocument* sceneDocument() const;
 
   EntityId createEntity(eastl::string name, const Vec3& position,
                         const Quat& rotation, const Vec3& scale,
@@ -139,6 +151,7 @@ class SceneInstance final : public IEntityStore {
 
   void setCamera(EntityId id, CameraComponent camera);
   const CameraComponent* getCamera(EntityId id) const;
+  CameraComponent* getCamera(EntityId id);
   void clearCamera(EntityId id);
   template <typename Fn>
   void forEachCamera(const Fn& fn) const {
@@ -152,6 +165,7 @@ class SceneInstance final : public IEntityStore {
 
   void setLight(EntityId id, LightComponent light);
   const LightComponent* getLight(EntityId id) const;
+  LightComponent* getLight(EntityId id);
   void clearLight(EntityId id);
   template <typename Fn>
   void forEachLight(const Fn& fn) const {
@@ -193,6 +207,141 @@ class SceneInstance final : public IEntityStore {
   const CharacterControllerComponent* getCharacterController(EntityId id) const;
   CharacterControllerComponent* getCharacterController(EntityId id);
   void clearCharacterController(EntityId id);
+
+  void setEnvironment(EntityId id, EnvironmentComponent environment);
+  const EnvironmentComponent* getEnvironment(EntityId id) const;
+  void clearEnvironment(EntityId id);
+  template <typename Fn>
+  void forEachEnvironment(const Fn& fn) const {
+    for (const auto& entry : m_environments) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setLightArea(EntityId id, LightAreaComponent area);
+  LightAreaComponent* getLightArea(EntityId id);
+  const LightAreaComponent* getLightArea(EntityId id) const;
+  template <typename Fn>
+  void forEachLightArea(const Fn& fn) {
+    for (auto& entry : m_light_areas) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+  template <typename Fn>
+  void forEachLightArea(const Fn& fn) const {
+    for (const auto& entry : m_light_areas) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setGpuParticle(EntityId id, GpuParticleComponent particles);
+  GpuParticleComponent* getGpuParticle(EntityId id);
+  const GpuParticleComponent* getGpuParticle(EntityId id) const;
+  template <typename Fn>
+  void forEachGpuParticle(const Fn& fn) {
+    for (auto& entry : m_gpu_particles) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setGpuParticleCollisionBox(EntityId id,
+                                  GpuParticleCollisionBoxComponent box);
+  const GpuParticleCollisionBoxComponent* getGpuParticleCollisionBox(
+      EntityId id) const;
+  template <typename Fn>
+  void forEachGpuParticleCollisionBox(const Fn& fn) const {
+    for (const auto& entry : m_particle_collision_boxes) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setMultiMesh(EntityId id, MultiMeshComponent mesh);
+  MultiMeshComponent* getMultiMesh(EntityId id);
+  const MultiMeshComponent* getMultiMesh(EntityId id) const;
+  template <typename Fn>
+  void forEachMultiMesh(const Fn& fn) {
+    for (auto& entry : m_multimeshes) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  /// Slot is an index on this entity (0..7). Path3D and PathFollow are separate.
+  void setLine3D(EntityId id, int slot, Line3DComponent line);
+  Line3DComponent* getLine3D(EntityId id, int slot);
+  const Line3DComponent* getLine3D(EntityId id, int slot) const;
+  template <typename Fn>
+  void forEachLine3D(const Fn& fn) {
+    for (auto& entry : m_lines) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
+        if (!entry.second[slot].used) {
+          continue;
+        }
+        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+      }
+    }
+  }
+  template <typename Fn>
+  void forEachLine3D(const Fn& fn) const {
+    for (const auto& entry : m_lines) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
+        if (!entry.second[slot].used) {
+          continue;
+        }
+        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+      }
+    }
+  }
+
+  void setPath3D(EntityId id, Path3DComponent path);
+  const Path3DComponent* getPath3D(EntityId id) const;
+  void setPathFollow(EntityId id, PathFollowComponent follow);
+  PathFollowComponent* getPathFollow(EntityId id);
+  template <typename Fn>
+  void forEachPathFollow(const Fn& fn) {
+    for (auto& entry : m_path_follows) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setLabel3D(EntityId id, Label3DComponent label);
+  Label3DComponent* getLabel3D(EntityId id);
+  template <typename Fn>
+  void forEachLabel3D(const Fn& fn) {
+    for (auto& entry : m_labels) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
     for (const auto& entry : m_character_controllers) {
@@ -228,7 +377,7 @@ class SceneInstance final : public IEntityStore {
   /// Walks entity parents for a bound Object with a Skeleton. Prefers a host
   /// that owns AnimationTree / AnimationPlayer over a nearer rest Skeleton.
   /// When `required_bones` > 0, skips hosts with fewer bones than the mesh
-  /// joint list (Chocomel 318-joint GEO must not bind Pinda's 215-bone tree).
+  /// joint list so a child mesh does not bind a shorter skeleton.
   Skeleton* findSkeletonForEntity(EntityId entity_id,
                                   size_t required_bones = 0) const;
 
@@ -243,6 +392,7 @@ class SceneInstance final : public IEntityStore {
   Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
+  eastl::shared_ptr<SceneDocument> m_scene_document;
   SceneInstance* m_parent_instance{nullptr};
   Vec3 m_root_position{0.0f};
   Quat m_root_rotation{glm::identity<Quat>()};
@@ -257,6 +407,20 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, FogComponent> m_fogs;
   eastl::unordered_map<EntityId, ColliderComponent> m_colliders;
   eastl::unordered_map<EntityId, CharacterControllerComponent> m_character_controllers;
+  eastl::unordered_map<EntityId, EnvironmentComponent> m_environments;
+  eastl::unordered_map<EntityId, LightAreaComponent> m_light_areas;
+  eastl::unordered_map<EntityId, GpuParticleComponent> m_gpu_particles;
+  eastl::unordered_map<EntityId, GpuParticleCollisionBoxComponent>
+      m_particle_collision_boxes;
+  eastl::unordered_map<EntityId, MultiMeshComponent> m_multimeshes;
+  struct Line3DSlot final {
+    bool used{false};
+    Line3DComponent line{};
+  };
+  eastl::unordered_map<EntityId, eastl::vector<Line3DSlot>> m_lines;
+  eastl::unordered_map<EntityId, Path3DComponent> m_paths;
+  eastl::unordered_map<EntityId, PathFollowComponent> m_path_follows;
+  eastl::unordered_map<EntityId, Label3DComponent> m_labels;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
   eastl::vector<ObjectId> m_bound_object_ids;
   eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;

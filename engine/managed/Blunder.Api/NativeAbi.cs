@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v16 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v19 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -194,6 +194,43 @@ public unsafe struct BlunderNativeAbi
         skeleton_modifier_set_spring_bone_end_length;
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int>
         skeleton_modifier_get_spring_bone_end_length;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, int> object_set_world_position;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, int, float, float, float, int>
+        camera_set_view;
+    public delegate* unmanaged[Cdecl]<ulong, int, int, float, float, float, float, float, int, float*, int>
+        line3d_set;
+    public delegate* unmanaged[Cdecl]<byte*, float, float, float, float, float, float, float, float, float, float, ulong*, int>
+        scene_create_object;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, float, float, int> label3d_show;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, int>
+        character_controller_move_displacement;
+    public delegate* unmanaged[Cdecl]<int*, int*, float*, int> game_shell_get_state;
+    public delegate* unmanaged[Cdecl]<int, float, int> game_shell_command;
+    public delegate* unmanaged[Cdecl]<ulong, float, int> animation_tree_set_time_seek_request;
+    public delegate* unmanaged[Cdecl]<ulong, float*, int> animation_tree_get_time_seek_request;
+    public delegate* unmanaged[Cdecl]<ulong, int, int> animation_tree_set_time_seek_explicit_elapse;
+    public delegate* unmanaged[Cdecl]<ulong, int*, int> animation_tree_get_time_seek_explicit_elapse;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, byte*, int> animation_tree_set_blend2_clips;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, float, int> animation_tree_set_blend2_amount;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, float*, int> animation_tree_get_blend2_amount;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int, int>
+        animation_tree_set_blend2_bone_filter_enabled;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>
+        animation_tree_add_blend2_bone_filter_bone;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int> animation_tree_clear_blend2_bone_filter;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, float, int>
+        animation_tree_add_blend_space_point;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, float, float, int>
+        animation_tree_add_blend_space_2d_point;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_clip;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend_space;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>
+        animation_tree_set_state_blend_space_2d;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend2;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int, int> animation_tree_get_current_state;
+    public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
+    public delegate* unmanaged[Cdecl]<WalkDriveValues*, int> walk_submit;
+    public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
 }
 
 /// <summary>

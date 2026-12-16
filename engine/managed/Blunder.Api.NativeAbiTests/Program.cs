@@ -64,6 +64,19 @@ static unsafe class Program
     static float s_springGravityY;
     static float s_springGravityZ;
     static float s_springEndLength = 0.1f;
+    static float s_timeSeek = -1f;
+    static int s_timeSeekExplicit;
+    static string s_blend2Node = "";
+    static string s_blend2ClipA = "";
+    static string s_blend2ClipB = "";
+    static float s_blend2Amount;
+    static int s_blend2FilterEnabled;
+    static string s_blend2FilterBone = "";
+    static string s_lastStateName = "";
+    static string s_lastStateClip = "";
+    static string s_currentTreeState = "";
+    static string s_lastAddedModifierType = "";
+    static int s_addedModifierIndex = 3;
 
     static int s_lastLogSeverity = -1;
     static string s_lastLogText = "";
@@ -89,9 +102,10 @@ static unsafe class Program
 
     static int Main()
     {
+        Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(
-            sizeof(BlunderNativeAbi) == 129 * sizeof(nint),
-            "BlunderNativeAbi layout size is 129 pointers");
+            sizeof(BlunderNativeAbi) == 157 * sizeof(nint),
+            "BlunderNativeAbi layout size is 157 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -260,6 +274,34 @@ static unsafe class Program
             &StubSkeletonModifierSetSpringBoneEndLength;
         abi.skeleton_modifier_get_spring_bone_end_length =
             &StubSkeletonModifierGetSpringBoneEndLength;
+        abi.object_set_world_position = &StubObjectSetWorldPosition;
+        abi.camera_set_view = &StubCameraSetView;
+        abi.line3d_set = &StubLine3DSet;
+        abi.scene_create_object = &StubSceneCreateObject;
+        abi.label3d_show = &StubLabel3DShow;
+        abi.character_controller_move_displacement = &StubMoveDisplacement;
+        abi.game_shell_get_state = &StubGameShellGetState;
+        abi.game_shell_command = &StubGameShellCommand;
+        abi.animation_tree_set_time_seek_request = &StubAnimationTreeSetTimeSeek;
+        abi.animation_tree_get_time_seek_request = &StubAnimationTreeGetTimeSeek;
+        abi.animation_tree_set_time_seek_explicit_elapse = &StubAnimationTreeSetTimeSeekExplicit;
+        abi.animation_tree_get_time_seek_explicit_elapse = &StubAnimationTreeGetTimeSeekExplicit;
+        abi.animation_tree_set_blend2_clips = &StubAnimationTreeSetBlend2Clips;
+        abi.animation_tree_set_blend2_amount = &StubAnimationTreeSetBlend2Amount;
+        abi.animation_tree_get_blend2_amount = &StubAnimationTreeGetBlend2Amount;
+        abi.animation_tree_set_blend2_bone_filter_enabled = &StubAnimationTreeSetBlend2Filter;
+        abi.animation_tree_add_blend2_bone_filter_bone = &StubAnimationTreeAddBlend2FilterBone;
+        abi.animation_tree_clear_blend2_bone_filter = &StubAnimationTreeClearBlend2Filter;
+        abi.animation_tree_add_blend_space_point = &StubAnimationTreeAddBlendSpacePoint;
+        abi.animation_tree_add_blend_space_2d_point = &StubAnimationTreeAddBlendSpace2DPoint;
+        abi.animation_tree_set_state_clip = &StubAnimationTreeSetStateClip;
+        abi.animation_tree_set_state_blend_space = &StubAnimationTreeSetStateBlendSpace;
+        abi.animation_tree_set_state_blend_space_2d = &StubAnimationTreeSetStateBlendSpace2D;
+        abi.animation_tree_set_state_blend2 = &StubAnimationTreeSetStateBlend2;
+        abi.animation_tree_get_current_state = &StubAnimationTreeGetCurrentState;
+        abi.skeleton_modifier_add = &StubSkeletonModifierAdd;
+        abi.walk_submit = &StubWalkSubmit;
+        abi.line3d_path_length = &StubLine3DPathLength;
 
         Native.Register(in abi);
 
@@ -299,6 +341,7 @@ static unsafe class Program
         RunPhysicsGroupsAndCctSmokeTests();
         RunSceneQuerySmokeTests();
         RunDebugDrawSmokeTests();
+        RunDecemberGameplaySmokeTests();
 
         if (s_failures == 0)
         {
@@ -477,6 +520,21 @@ static unsafe class Program
         Expect(handle.IsSkeletonModifierEnabled(0) == false, "Move preserves enabled flags");
         Expect(handle.IsSkeletonModifierEnabled(1), "Move swaps enabled flags");
 
+        tree.SetTimeSeekRequest(0.25f);
+        Expect(Math.Abs(s_timeSeek - 0.25f) < 0.0001f, "SetTimeSeekRequest forwarded");
+        Expect(Math.Abs(tree.GetTimeSeekRequest() - 0.25f) < 0.0001f, "GetTimeSeekRequest forwarded");
+        tree.TimeSeekExplicitElapse = true;
+        Expect(s_timeSeekExplicit == 1, "TimeSeekExplicitElapse set");
+        Expect(tree.TimeSeekExplicitElapse, "TimeSeekExplicitElapse get");
+        Expect(tree.SetBlend2Clips("is_right", "POSE-chocomel-turn_left", "POSE-chocomel-turn_right"),
+            "SetBlend2Clips");
+        tree.SetBlend2Amount("is_right", 0.4f);
+        Expect(Math.Abs(tree.GetBlend2Amount("is_right") - 0.4f) < 0.0001f, "Blend2 amount");
+        tree.SetBlend2BoneFilterEnabled("Bark Blending", true);
+        Expect(tree.AddBlend2BoneFilterBone("Bark Blending", "P-ear-1-L"), "Blend2 bone filter");
+        Expect(tree.SetStateClip("Idle", "LOOP-chocomel-idle"), "SetStateClip Idle");
+        Expect(tree.CurrentState == "Idle", "CurrentState Idle");
+
         s_paperMouthOpenAmount = 0.0f;
         Expect(
             Native.blunder_skeleton_modifier_set_paper_mouth_open_amount(7, 0, 0.8f) ==
@@ -591,6 +649,56 @@ static unsafe class Program
         spring.EndBoneLength = 0.25f;
         Expect(Math.Abs(s_springEndLength - 0.25f) < 0.0001f, "SpringBone.EndBoneLength set forwarded");
         Expect(Math.Abs(spring.EndBoneLength - 0.25f) < 0.0001f, "SpringBone.EndBoneLength get forwarded");
+
+        s_addedModifierIndex = 4;
+        SpringBone letterD = host.AddSpringBone();
+        Expect(s_lastAddedModifierType == "SpringBone", "AddSpringBone type forwarded");
+        letterD.RootBoneName = "letter_D";
+        letterD.EndBoneName = "GEO-logo-letter_W";
+        Expect(letterD.RootBoneName == "letter_D", "logo letter_D root");
+        Expect(letterD.EndBoneName == "GEO-logo-letter_W", "logo letter_D end");
+        SpringBone ear = host.AddSpringBone();
+        ear.RootBoneName = "P-ear-1-L";
+        Expect(ear.RootBoneName == "P-ear-1-L", "CloudRig ear root");
+    }
+
+    static void RunDecemberGameplaySmokeTests()
+    {
+        GameplayAutoloads.ResetForTests();
+        GameStatus.SetState(GameState.Gameplay);
+        Expect(GameStatus.AllowsGameplayInput, "GameStatus gameplay input");
+        GameSettings.Apply("auto_save", false);
+        Expect(!GameSettings.AutoSave, "GameSettings auto_save");
+        GameSettings.Apply("auto_save", true);
+        int toppleTicks = 0;
+        Topple.Register(_ => toppleTicks++);
+        Wiggle.Register(_ => { });
+        Topple.Tick(0.016f);
+        Expect(toppleTicks == 1, "Topple ticks");
+        Expect(Wiggle.Count == 1, "Wiggle registered");
+        Launch.ShowLogos();
+        Expect(Launch.Shown, "Launch shown");
+        Expect(GameMessages.PindaWalk == "PindaWalk", "PindaWalk contract");
+        Expect(GameMessages.PindaIdle == "PindaIdle", "PindaIdle contract");
+        ObjectHandle host = ObjectHandle.GetOrCreate(7);
+        AnimationTree tree = host.EnsureAnimationTree();
+        Expect(ChocomelAnimationTree.Apply(tree), "ChocomelAnimationTree.Apply");
+        PindaGameplay pinda = new();
+        Expect(pinda.ApplyTree(tree), "PindaGameplay.ApplyTree");
+        Expect(pinda.Travel(tree, PindaCharacterState.Sliding), "Pinda ice");
+        Expect(pinda.Travel(tree, PindaCharacterState.Stuck), "Pinda stuck");
+        Expect(pinda.BeginInteraction(tree, PindaInteraction.Pet), "Pinda pet");
+        Expect(pinda.BeginInteraction(tree, PindaInteraction.Hug), "Pinda hug");
+        Expect(pinda.BeginInteraction(tree, PindaInteraction.Snowman), "Pinda snowman");
+        Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
+        Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
+        Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
+        Expect(SpringBoneChains.CloudRig.Length == 8, "CloudRig chain count");
+        SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
+        Expect(logo.Length == 4, "ApplyLogo");
+        SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
+        Expect(cloud.Length == 8, "ApplyCloudRig");
+        GameplayAutoloads.ResetForTests();
     }
 
     static void RunSyncFireOneShotSmokeTests()
@@ -1195,6 +1303,7 @@ static unsafe class Program
         }
 
         s_lastTravelState = Utf8ToString(stateName);
+        s_currentTreeState = s_lastTravelState;
         return Native.Ok;
     }
 
@@ -1207,6 +1316,7 @@ static unsafe class Program
         }
 
         s_lastStartState = Utf8ToString(stateName);
+        s_currentTreeState = s_lastStartState;
         return Native.Ok;
     }
 
@@ -1741,6 +1851,296 @@ static unsafe class Program
         }
 
         *outLength = s_springEndLength;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubObjectSetWorldPosition(ulong id, float x, float y, float z) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraSetView(
+        ulong id, float fov, float nearClip, float farClip, int dof, float dofNear,
+        float dofTransition, float dofAmount) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubSceneCreateObject(
+        byte* name, float x, float y, float z, float qx, float qy, float qz, float qw,
+        float sx, float sy, float sz, ulong* outId)
+    {
+        if (outId != null)
+        {
+            *outId = 1;
+        }
+
+        return name == null ? Native.Error : Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLabel3DShow(ulong id, byte* text, float height, float duration) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMoveDisplacement(ulong id, float x, float y, float z) =>
+        id == 0 ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameShellGetState(int* screen, int* ending, float* blend)
+    {
+        if (screen == null || ending == null || blend == null)
+        {
+            return Native.Error;
+        }
+
+        *screen = 1;
+        *ending = 0;
+        *blend = 0f;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameShellCommand(int op, float dt) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetTimeSeek(ulong id, float seconds)
+    {
+        if (id == 0)
+        {
+            return Native.Error;
+        }
+
+        s_timeSeek = seconds;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeGetTimeSeek(ulong id, float* outSeconds)
+    {
+        if (id == 0 || outSeconds == null)
+        {
+            return Native.Error;
+        }
+
+        *outSeconds = s_timeSeek;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetTimeSeekExplicit(ulong id, int enabled)
+    {
+        if (id == 0)
+        {
+            return Native.Error;
+        }
+
+        s_timeSeekExplicit = enabled;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeGetTimeSeekExplicit(ulong id, int* outEnabled)
+    {
+        if (id == 0 || outEnabled == null)
+        {
+            return Native.Error;
+        }
+
+        *outEnabled = s_timeSeekExplicit;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetBlend2Clips(ulong id, byte* node, byte* clipA, byte* clipB)
+    {
+        if (id == 0 || node == null || clipA == null || clipB == null)
+        {
+            return Native.Error;
+        }
+
+        s_blend2Node = Utf8ToString(node);
+        s_blend2ClipA = Utf8ToString(clipA);
+        s_blend2ClipB = Utf8ToString(clipB);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetBlend2Amount(ulong id, byte* node, float amount)
+    {
+        if (id == 0 || node == null)
+        {
+            return Native.Error;
+        }
+
+        s_blend2Node = Utf8ToString(node);
+        s_blend2Amount = amount;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeGetBlend2Amount(ulong id, byte* node, float* outAmount)
+    {
+        if (id == 0 || node == null || outAmount == null)
+        {
+            return Native.Error;
+        }
+
+        *outAmount = s_blend2Amount;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetBlend2Filter(ulong id, byte* node, int enabled)
+    {
+        if (id == 0 || node == null)
+        {
+            return Native.Error;
+        }
+
+        s_blend2FilterEnabled = enabled;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeAddBlend2FilterBone(ulong id, byte* node, byte* bone)
+    {
+        if (id == 0 || node == null || bone == null)
+        {
+            return Native.Error;
+        }
+
+        s_blend2FilterBone = Utf8ToString(bone);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeClearBlend2Filter(ulong id, byte* node) =>
+        id == 0 || node == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeAddBlendSpacePoint(
+        ulong id, byte* node, byte* clip, float scalar) =>
+        id == 0 || node == null || clip == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeAddBlendSpace2DPoint(
+        ulong id, byte* node, byte* clip, float x, float y) =>
+        id == 0 || node == null || clip == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetStateClip(ulong id, byte* state, byte* clip)
+    {
+        if (id == 0 || state == null || clip == null)
+        {
+            return Native.Error;
+        }
+
+        s_lastStateName = Utf8ToString(state);
+        s_lastStateClip = Utf8ToString(clip);
+        s_currentTreeState = s_lastStateName;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetStateBlendSpace(ulong id, byte* state, byte* node)
+    {
+        if (id == 0 || state == null || node == null)
+        {
+            return Native.Error;
+        }
+
+        s_lastStateName = Utf8ToString(state);
+        s_currentTreeState = s_lastStateName;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetStateBlendSpace2D(ulong id, byte* state, byte* node)
+    {
+        if (id == 0 || state == null || node == null)
+        {
+            return Native.Error;
+        }
+
+        s_lastStateName = Utf8ToString(state);
+        s_currentTreeState = s_lastStateName;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeSetStateBlend2(ulong id, byte* state, byte* node)
+    {
+        if (id == 0 || state == null || node == null)
+        {
+            return Native.Error;
+        }
+
+        s_lastStateName = Utf8ToString(state);
+        s_currentTreeState = s_lastStateName;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAnimationTreeGetCurrentState(ulong id, byte* outName, int capacity)
+    {
+        if (id == 0 || outName == null || capacity <= 0)
+        {
+            return Native.Error;
+        }
+
+        WriteUtf8(s_currentTreeState, outName, capacity);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWalkSubmit(WalkDriveValues* drive) =>
+        drive == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DSet(
+        ulong id, int slot, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
+    {
+        if (id == 0 || slot < 0)
+        {
+            return Native.Error;
+        }
+
+        _ = visible;
+        _ = width;
+        _ = r;
+        _ = g;
+        _ = b;
+        _ = a;
+        _ = pointCount;
+        _ = xyz;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLine3DPathLength(ulong id, int slot, float* outLength)
+    {
+        if (id == 0 || slot < 0 || outLength == null)
+        {
+            return Native.Error;
+        }
+
+        *outLength = 0f;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubSkeletonModifierAdd(ulong id, byte* typeName, int* outIndex)
+    {
+        if (id == 0 || typeName == null || outIndex == null)
+        {
+            return Native.Error;
+        }
+
+        s_lastAddedModifierType = Utf8ToString(typeName);
+        *outIndex = s_addedModifierIndex;
+        s_addedModifierIndex++;
+        s_modifierCount = s_addedModifierIndex;
         return Native.Ok;
     }
 

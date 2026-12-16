@@ -120,6 +120,12 @@ std::shared_ptr<DockWidget> DockManager::detachWidget(DockId widget_id) {
 }
 
 void DockManager::closeWidget(DockId widget_id) {
+  if (const auto widget = findWidget(widget_id)) {
+    if (widget->panelKind() == DockPanelKind::extension ||
+        widget->panelKind() == DockPanelKind::external_panel) {
+      return;
+    }
+  }
   if (auto* entry = findAutoHideEntry(widget_id)) {
     if (testAutoHideFlag(m_auto_hide_config, DockAutoHideFlag::close_button_collapses)) {
       collapseAutoHide(widget_id);
@@ -438,21 +444,30 @@ void DockManager::splitChildRects(const std::shared_ptr<DockNode>& node, const D
                                   DockRect& out_second) const {
   const float handle = m_metrics.splitter_thickness;
   const float ratio = node->splitRatio();
-  if (node->splitDirection() == SplitDirection::horizontal) {
-    const float avail = std::max(0.0f, rect.width - handle);
-    const float first_w = avail * ratio;
-    const float second_w = avail - first_w;
-    out_first = makeDockRect(rect.x, rect.y, first_w, rect.height);
-    out_handle = makeDockRect(rect.x + first_w, rect.y, handle, rect.height);
-    out_second = makeDockRect(rect.x + first_w + handle, rect.y, second_w, rect.height);
-    return;
+  const bool horizontal = node->splitDirection() == SplitDirection::horizontal;
+  const float avail = std::max(0.0f, (horizontal ? rect.width : rect.height) - handle);
+  const float min_main = horizontal ? m_metrics.pane_min_width : m_metrics.pane_min_height;
+  float first_main = avail * ratio;
+  float second_main = avail - first_main;
+  if (avail <= 2.0f * min_main) {
+    first_main = min_main;
+    second_main = min_main;
+  } else if (first_main < min_main) {
+    first_main = min_main;
+    second_main = avail - min_main;
+  } else if (second_main < min_main) {
+    second_main = min_main;
+    first_main = avail - min_main;
   }
-  const float avail = std::max(0.0f, rect.height - handle);
-  const float first_h = avail * ratio;
-  const float second_h = avail - first_h;
-  out_first = makeDockRect(rect.x, rect.y, rect.width, first_h);
-  out_handle = makeDockRect(rect.x, rect.y + first_h, rect.width, handle);
-  out_second = makeDockRect(rect.x, rect.y + first_h + handle, rect.width, second_h);
+  if (horizontal) {
+    out_first = makeDockRect(rect.x, rect.y, first_main, rect.height);
+    out_handle = makeDockRect(rect.x + first_main, rect.y, handle, rect.height);
+    out_second = makeDockRect(rect.x + first_main + handle, rect.y, second_main, rect.height);
+  } else {
+    out_first = makeDockRect(rect.x, rect.y, rect.width, first_main);
+    out_handle = makeDockRect(rect.x, rect.y + first_main, rect.width, handle);
+    out_second = makeDockRect(rect.x, rect.y + first_main + handle, rect.width, second_main);
+  }
 }
 
 void DockManager::solveNode(const std::shared_ptr<DockNode>& node, const DockRect& rect,
@@ -510,12 +525,12 @@ void DockManager::appendFloatingFrame(const std::shared_ptr<DockNode>& node,
 void DockManager::appendContainerTile(const std::shared_ptr<DockNode>& node,
                                       const DockRect& rect, bool floating, int z_order,
                                       DockLayoutModel& model) const {
-  const float tab_h = std::min(m_metrics.chrome_bar_height, rect.height);
+  const float tab_h = m_metrics.chrome_bar_height;
+  const float content_h = std::max(m_metrics.content_min_height, rect.height - tab_h);
   DockTileView tile;
   tile.node_id = node->id();
   tile.tab_bar_rect = makeDockRect(rect.x, rect.y, rect.width, tab_h);
-  tile.content_rect =
-      makeDockRect(rect.x, rect.y + tab_h, rect.width, std::max(0.0f, rect.height - tab_h));
+  tile.content_rect = makeDockRect(rect.x, rect.y + tab_h, rect.width, content_h);
   tile.floating = floating;
   tile.z_order = z_order;
   if (auto active = node->activeWidget()) {
@@ -528,14 +543,14 @@ void DockManager::appendContainerTile(const std::shared_ptr<DockNode>& node,
   if (widgets.empty()) {
     return;
   }
-  float tab_w = m_metrics.tab_width;
-  const float max_w = rect.width / static_cast<float>(widgets.size());
-  if (tab_w > max_w) {
-    tab_w = max_w;
-  }
+  const float count = static_cast<float>(widgets.size());
+  const float tab_w = std::max(m_metrics.tab_min_width,
+                               std::min(m_metrics.tab_width, rect.width / count));
+  float tab_x = rect.x;
   for (size_t i = 0; i < widgets.size(); ++i) {
     const auto& widget = widgets[i];
     if (!widget) {
+      tab_x += tab_w;
       continue;
     }
     DockTabView tab;
@@ -546,7 +561,8 @@ void DockManager::appendContainerTile(const std::shared_ptr<DockNode>& node,
     tab.active = static_cast<int>(i) == node->activeIndex();
     tab.show_pin = testAutoHideFlag(m_auto_hide_config, DockAutoHideFlag::dock_area_has_pin_button) &&
                    hasDockWidgetFeature(widget->features(), DockWidgetFeature::pinnable);
-    tab.rect = makeDockRect(rect.x + static_cast<float>(i) * tab_w, rect.y, tab_w, tab_h);
+    tab.rect = makeDockRect(tab_x, rect.y, tab_w, tab_h);
+    tab_x += tab_w;
     model.tabs.push_back(tab);
   }
 }
@@ -1562,9 +1578,7 @@ bool DockManager::applyLayoutSnapshot(const DockLayoutSnapshot& snapshot) {
 
 void DockManager::injectMissingDefaultPanels() {
   if (!findWidgetByPanelKind(DockPanelKind::viewport)) {
-    dockToRoot(createWidget(defaultDockPanelTitle(DockPanelKind::viewport),
-                            DockPanelKind::viewport),
-               DockSlot::center);
+    dockToRoot(takeReapplyWidget(DockPanelKind::viewport), DockSlot::center);
   }
 
   auto viewport_container = [this]() -> std::shared_ptr<DockNode> {
@@ -1575,8 +1589,7 @@ void DockManager::injectMissingDefaultPanels() {
   };
 
   if (!findWidgetByPanelKind(DockPanelKind::hierarchy)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::hierarchy),
-                               DockPanelKind::hierarchy);
+    auto widget = takeReapplyWidget(DockPanelKind::hierarchy);
     if (const auto home = viewport_container()) {
       dockWidget(home->id(), DockSlot::left, widget);
     } else {
@@ -1585,8 +1598,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::inspector)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::inspector),
-                               DockPanelKind::inspector);
+    auto widget = takeReapplyWidget(DockPanelKind::inspector);
     if (const auto home = viewport_container()) {
       dockWidget(home->id(), DockSlot::right, widget);
     } else {
@@ -1595,8 +1607,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::content_browser)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::content_browser),
-                               DockPanelKind::content_browser);
+    auto widget = takeReapplyWidget(DockPanelKind::content_browser);
     if (const auto home = viewport_container()) {
       dockWidget(home->id(), DockSlot::bottom, widget);
     } else {
@@ -1605,8 +1616,7 @@ void DockManager::injectMissingDefaultPanels() {
   }
 
   if (!findWidgetByPanelKind(DockPanelKind::console)) {
-    auto widget = createWidget(defaultDockPanelTitle(DockPanelKind::console),
-                               DockPanelKind::console);
+    auto widget = takeReapplyWidget(DockPanelKind::console);
     if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
       if (const auto home = browser->ownerContainer()) {
         dockWidget(home->id(), DockSlot::center, widget);
@@ -1620,14 +1630,180 @@ void DockManager::injectMissingDefaultPanels() {
     }
   }
 
+  if (!findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+    auto widget = takeReapplyWidget(DockPanelKind::slint_preview);
+    if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+      if (const auto home = browser->ownerContainer()) {
+        const int previous = home->activeIndex();
+        dockWidget(home->id(), DockSlot::center, widget);
+        if (previous >= 0) {
+          home->setActiveIndex(previous);
+        }
+      } else {
+        dockToRoot(widget, DockSlot::bottom);
+      }
+    } else if (const auto home = viewport_container()) {
+      dockWidget(home->id(), DockSlot::bottom, widget);
+    } else {
+      dockToRoot(widget, DockSlot::bottom);
+    }
+  }
+
   if (!findWidgetByPanelKind(DockPanelKind::animation)) {
-    dockToRoot(createWidget(defaultDockPanelTitle(DockPanelKind::animation),
-                            DockPanelKind::animation),
-               DockSlot::bottom);
+    dockToRoot(takeReapplyWidget(DockPanelKind::animation), DockSlot::bottom);
     if (m_root && m_root->isSplit()) {
       m_root->setSplitRatio(0.86f);
     }
   }
+
+  if (!findWidgetByPanelKind(DockPanelKind::extension)) {
+    dockBesideContentBrowser(takeReapplyWidget(DockPanelKind::extension));
+  }
+}
+
+void DockManager::dockBesideContentBrowser(const std::shared_ptr<DockWidget>& widget) {
+  if (!widget) {
+    return;
+  }
+  if (const auto extension = findWidgetByPanelKind(DockPanelKind::extension)) {
+    if (extension->id() != widget->id()) {
+      if (const auto home = extension->ownerContainer()) {
+        dockWidget(home->id(), DockSlot::right, widget);
+        return;
+      }
+    }
+  }
+  if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+    if (browser->id() != widget->id()) {
+      if (const auto home = browser->ownerContainer()) {
+        dockWidget(home->id(), DockSlot::right, widget);
+        return;
+      }
+    }
+  }
+  if (const auto viewport = findWidgetByPanelKind(DockPanelKind::viewport)) {
+    if (viewport->id() != widget->id()) {
+      if (const auto home = viewport->ownerContainer()) {
+        dockWidget(home->id(), DockSlot::right, widget);
+        return;
+      }
+    }
+  }
+  dockToRoot(widget, DockSlot::right);
+}
+
+void DockManager::detachPanelKind(DockPanelKind kind) {
+  const auto widget = findWidgetByPanelKind(kind);
+  if (!widget) {
+    return;
+  }
+  detachWidget(widget->id());
+}
+
+std::shared_ptr<DockWidget> DockManager::takePooledWidget(DockPanelKind kind) {
+  for (auto it = m_reapply_pool.begin(); it != m_reapply_pool.end(); ++it) {
+    if (!*it || (*it)->panelKind() != kind) {
+      continue;
+    }
+    auto widget = *it;
+    m_reapply_pool.erase(it);
+    widget->clearOwnerContainer();
+    widget->setAutoHideState(false, DockEdge::left);
+    return widget;
+  }
+  return nullptr;
+}
+
+std::shared_ptr<DockWidget> DockManager::takeReapplyWidget(DockPanelKind kind) {
+  if (auto widget = takePooledWidget(kind)) {
+    return widget;
+  }
+  return createWidget(defaultDockPanelTitle(kind), kind);
+}
+
+void DockManager::reapplyPanelBesideContentBrowser(DockPanelKind kind) {
+  auto widget = findWidgetByPanelKind(kind);
+  if (!widget) {
+    widget = createWidget(defaultDockPanelTitle(kind), kind);
+  } else {
+    detachWidget(widget->id());
+    widget->clearOwnerContainer();
+    widget->setAutoHideState(false, DockEdge::left);
+  }
+  dockBesideContentBrowser(widget);
+}
+
+void DockManager::reapplyDefaultPlacement() {
+  eastl::vector<std::shared_ptr<DockWidget>> gathered;
+  auto add = [&gathered](const std::shared_ptr<DockWidget>& widget) {
+    if (!widget) {
+      return;
+    }
+    for (const auto& existing : gathered) {
+      if (existing && existing->id() == widget->id()) {
+        return;
+      }
+    }
+    gathered.push_back(widget);
+  };
+  eastl::vector<std::shared_ptr<DockNode>> stack;
+  stack.push_back(m_root);
+  for (const auto& floating : m_floating_nodes) {
+    stack.push_back(floating);
+  }
+  while (!stack.empty()) {
+    const auto node = stack.back();
+    stack.pop_back();
+    if (!node) {
+      continue;
+    }
+    if (node->isSplit()) {
+      stack.push_back(node->first());
+      stack.push_back(node->second());
+      continue;
+    }
+    if (node->isFloating()) {
+      stack.push_back(node->floatingContent());
+      continue;
+    }
+    for (const auto& widget : node->widgets()) {
+      add(widget);
+    }
+  }
+  for (const DockAutoHideEntry& entry : m_auto_hide_entries) {
+    add(entry.widget);
+  }
+
+  DockId next_id = 1;
+  for (const auto& widget : gathered) {
+    if (widget && widget->id() >= next_id) {
+      next_id = widget->id() + 1;
+    }
+  }
+  m_reapply_pool = std::move(gathered);
+  clearWorkspace();
+  if (m_next_id < next_id) {
+    m_next_id = next_id;
+  }
+  injectMissingDefaultPanels();
+  if (const auto external = takePooledWidget(DockPanelKind::external_panel)) {
+    dockBesideContentBrowser(external);
+  }
+  if (const auto browser = findWidgetByPanelKind(DockPanelKind::content_browser)) {
+    if (const auto home = browser->ownerContainer()) {
+      while (!m_reapply_pool.empty()) {
+        auto widget = m_reapply_pool.back();
+        m_reapply_pool.pop_back();
+        if (!widget) {
+          continue;
+        }
+        widget->clearOwnerContainer();
+        widget->setAutoHideState(false, DockEdge::left);
+        dockWidget(home->id(), DockSlot::center, widget);
+      }
+    }
+  }
+  m_reapply_pool.clear();
 }
 
 }

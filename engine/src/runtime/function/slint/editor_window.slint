@@ -1,4 +1,5 @@
-import { EditorTheme, EditorButton, EditorSegmented } from "editor_controls.slint";
+import { EditorTheme, EditorButton, EditorMenuRow, EditorAssetDrag } from "editor_controls.slint";
+export { EditorAssetDrag }
 import { EditorGlyphs } from "editor_icons.slint";
 import { BrowserTreeRow, BrowserGridRow, BrowserPathSegment } from "content_browser.slint";
 import { FilesystemHistoryHost, HistoryRow } from "history_panel.slint";
@@ -18,7 +19,8 @@ import { ConsolePanel, ConsoleRow } from "console_panel.slint";
 import { CameraPreviewPanel } from "camera_preview_panel.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 import { ProfilerPanel, ProfilerFrameBar, ProfilerLaneRow } from "profiler_panel.slint";
-import { SlintPreviewPanel } from "slint_preview_panel.slint";
+import { SlintPreviewPanel, SlintDesignRow, SlintLengthRow } from "slint_preview_panel.slint";
+import { ExtensionPanel } from "extension_panel.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
 import { AnimationTreeCanvasPanel, AnimationTreeCanvasNodeRow, AnimationTreeCanvasEdgeRow } from "animation_tree_canvas_panel.slint";
 import { FloatingPanelWindow } from "floating_panel_window.slint";
@@ -38,6 +40,19 @@ export component MainEditorWindow inherits Window {
     in-out property <length> viewport-origin-y: 0px;
     in-out property <length> viewport-width: 0px;
     in-out property <length> viewport-height: 0px;
+
+    // Interpreter redraw of extension_panel.slint. The compiled panel stays until a picture exists.
+    in property <image> extension-hot-image;
+    in property <bool> extension-hot-has-image: false;
+    in property <string> extension-hot-error: "";
+    // Interpreter redraw of editor_window.slint. A successful save also redocks and rebinds.
+    in property <image> window-hot-image;
+    in property <bool> window-hot-has-image: false;
+    in property <string> window-hot-error: "";
+    // Picture of extensions/panel.slint next to the executable. The panel is absent when that file is missing.
+    in property <image> external-panel-image;
+    in property <bool> external-panel-has-image: false;
+    in property <string> external-panel-error: "";
 
     in-out property <float> light-dir-x: 0.45;
     in-out property <float> light-dir-y: 0.7;
@@ -127,6 +142,7 @@ export component MainEditorWindow inherits Window {
     callback browser-item-move(string, float, float);
     callback browser-item-release(string, float, float);
     callback browser-search-changed(string);
+    callback browser-search-focus-changed(bool);
     callback browser-path-segment-clicked(string);
     callback browser-sort-clicked(int);
     callback history-filter-changed();
@@ -324,7 +340,8 @@ export component MainEditorWindow inherits Window {
     callback mesh-material-reset-requested();
     callback mesh-slot-pick-requested(int);
     callback mesh-slot-clear-requested(int);
-    callback mesh-slot-drop-requested(int);
+    callback mesh-slot-drop-requested(int, string);
+    callback inspector-animation-clip-drop-requested(int, string);
 
     callback inspector-transform-edited();
     callback inspector-field-text-committed(int, string);
@@ -450,6 +467,9 @@ export component MainEditorWindow inherits Window {
     in property <int> hud-draw-count: 0;
     in property <bool> hud-gpu-unreliable: false;
     in property <[FrameTimingPassRow]> hud-passes: [];
+    in property <length> hud-box-height: 110px;
+    in property <length> slint-preview-panel-width: 0px;
+    in property <length> slint-preview-panel-height: 0px;
     in property <[ProfilerFrameBar]> profiler-frames: [];
     in property <[ProfilerLaneRow]> profiler-lanes: [];
     in property <int> profiler-selected-index: -1;
@@ -457,16 +477,58 @@ export component MainEditorWindow inherits Window {
     in property <string> profiler-inspect-detail: "";
     callback profiler-dock-toggled();
     callback profiler-frame-clicked(int);
-    in-out property <bool> slint-preview-dock-open: false;
+
+    in property <[string]> slint-preview-files: [];
+    in property <int> slint-preview-selected-index: -1;
     in property <image> slint-preview-image;
     in property <bool> slint-preview-has-image: false;
-    in property <string> slint-preview-file-name: "";
-    in property <bool> slint-preview-can-prev: false;
-    in property <bool> slint-preview-can-next: false;
     in property <string> slint-preview-error: "";
-    callback slint-preview-dock-toggled();
-    callback slint-preview-prev();
-    callback slint-preview-next();
+    in property <string> slint-preview-status: "";
+    callback slint-preview-file-selected(int);
+    callback slint-preview-focus-requested();
+    in property <[SlintDesignRow]> slint-preview-hierarchy: [];
+    in property <int> slint-preview-node: -1;
+    in property <string> slint-preview-node-label: "";
+    in property <[SlintLengthRow]> slint-preview-lengths: [];
+    in property <[string]> slint-preview-library: [];
+    in property <bool> slint-preview-dirty: false;
+    in property <bool> slint-preview-switch-ask: false;
+    callback slint-preview-node-selected(int);
+    callback slint-preview-length-changed(int, string);
+    callback slint-preview-component-dropped(string);
+    callback slint-preview-new-page-requested();
+    callback slint-preview-save-requested();
+    callback slint-preview-discard-requested();
+    callback slint-preview-canvas-clicked(float, float);
+    in property <string> designer-node-label: "";
+    in property <bool> designer-has-selection: false;
+    in property <bool> designer-has-property: false;
+    in property <int> designer-property-count: 0;
+    in property <string> designer-property-name: "";
+    in property <string> designer-property-type: "";
+    in property <string> designer-status-text: "";
+    in-out property <string> designer-control-name: "";
+    in-out property <string> designer-control-type: "";
+    in-out property <int> designer-property-index: 0;
+    in-out property <bool> designer-prop-in-out: false;
+    in-out property <string> designer-prop-default: "";
+    in-out property <string> designer-layout-width: "";
+    in-out property <string> designer-layout-height: "";
+    in-out property <string> designer-layout-x: "";
+    in-out property <string> designer-layout-y: "";
+    in-out property <string> designer-control-text: "";
+    in-out property <string> designer-new-prop-name: "";
+    in-out property <string> designer-new-prop-type: "string";
+    in-out property <bool> designer-new-prop-in-out: false;
+    in-out property <string> designer-new-prop-default: "";
+    callback designer-control-name-committed(string);
+    callback designer-control-type-committed(string);
+    callback designer-property-index-selected(int);
+    callback designer-property-direction-toggled(bool);
+    callback designer-property-default-committed(string);
+    callback designer-layout-field-committed(string, string);
+    callback designer-control-text-committed(string);
+    callback designer-add-property-requested(string, string, bool, string);
     in property <int> froxel-dropped-lights: 0;
     in property <bool> viewport-image-ready: false;
     callback viewport-projection-toggled();
@@ -565,86 +627,147 @@ export component MainEditorWindow inherits Window {
         width: 100%;
         height: 100%;
 
-        VerticalLayout {
+        editor-shell__layout := FlexboxLayout {
             width: 100%;
             height: 100%;
-            spacing: 0;
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            alignment: stretch;
+            spacing: 0px;
 
-            Rectangle {
-                height: EditorTheme.app-bar-height;
+            editor-shell__app-bar := Rectangle {
+                height: 48px;
                 vertical-stretch: 0;
                 background: EditorTheme.app-bar;
+                clip: true;
 
-                HorizontalLayout {
+                editor-shell__app-bar-row := FlexboxLayout {
                     width: 100%;
                     height: 100%;
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
                     padding-left: 12px;
                     padding-right: 12px;
-                    padding-top: 11px;
-                    padding-bottom: 11px;
                     spacing: 4px;
-                    alignment: start;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
 
                     Text {
+                        width: 160px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: root.app-bar-wordmark;
                         color: EditorTheme.default-text;
                         font-size: 16px;
                         vertical-alignment: center;
                     }
 
-                    Rectangle { width: 12px; }
+                    Rectangle {
+                        width: 12px;
+                        horizontal-stretch: 0;
+                    }
 
                     EditorButton {
+                        width: 64px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Save";
                         ghost: true;
                         clicked => { root.save-scene-requested(); }
                     }
                     EditorButton {
+                        width: 64px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Undo";
                         ghost: true;
                         enabled: root.edit-can-undo;
                         clicked => { root.edit-undo-requested(); }
                     }
                     EditorButton {
+                        width: 64px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Redo";
                         ghost: true;
                         enabled: root.edit-can-redo;
                         clicked => { root.edit-redo-requested(); }
                     }
                     EditorButton {
+                        width: 96px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "Save As…";
                         ghost: true;
                         clicked => { root.save-scene-as-requested(); }
                     }
 
-                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
 
-                    EditorSegmented {
-                        EditorButton {
-                            icon: EditorGlyphs.play;
-                            primary: true;
-                            clicked => { root.play-requested(); }
-                        }
-                        EditorButton {
-                            icon: root.play-session-paused ? EditorGlyphs.play : EditorGlyphs.pause;
-                            enabled: root.play-pause-enabled;
-                            clicked => { root.play-pause-requested(); }
-                        }
-                        EditorButton {
-                            icon: EditorGlyphs.reload;
-                            enabled: root.play-reload-enabled;
-                            clicked => { root.play-reload-requested(); }
-                        }
-                        EditorButton {
-                            icon: EditorGlyphs.stop;
-                            enabled: root.play-stop-enabled;
-                            clicked => { root.play-stop-requested(); }
+                    editor-shell__transport := Rectangle {
+                        width: 98px;
+                        height: 26px;
+                        horizontal-stretch: 0;
+                        border-radius: EditorTheme.radius-ctl;
+                        border-width: 1px;
+                        border-color: EditorTheme.hairline;
+                        background: EditorTheme.toolbar;
+
+                        editor-shell__transport-row := FlexboxLayout {
+                            width: 100%;
+                            height: 100%;
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            padding: 2px;
+                            spacing: 2px;
+                            alignment: start;
+                            cross-axis-alignment: center;
+
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: EditorGlyphs.play;
+                                primary: true;
+                                clicked => { root.play-requested(); }
+                            }
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: root.play-session-paused ? EditorGlyphs.play : EditorGlyphs.pause;
+                                enabled: root.play-pause-enabled;
+                                clicked => { root.play-pause-requested(); }
+                            }
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: EditorGlyphs.reload;
+                                enabled: root.play-reload-enabled;
+                                clicked => { root.play-reload-requested(); }
+                            }
+                            EditorButton {
+                                width: 22px;
+                                height: 22px;
+                                horizontal-stretch: 0;
+                                icon: EditorGlyphs.stop;
+                                enabled: root.play-stop-enabled;
+                                clicked => { root.play-stop-requested(); }
+                            }
                         }
                     }
 
-                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
 
                     view-menu-button := EditorButton {
+                        width: 72px;
+                        height: 22px;
+                        horizontal-stretch: 0;
                         text: "View";
                         ghost: true;
                         checked: root.view-menu-visible;
@@ -761,6 +884,7 @@ export component MainEditorWindow inherits Window {
                         FrameTimingHud {
                             x: parent.width - self.width - 8px;
                             y: 8px;
+                            box-height: root.hud-box-height;
                             hud-visible: root.frame-timing-hud-visible;
                             fps: root.hud-fps;
                             cpu-text: root.hud-cpu-text;
@@ -838,6 +962,7 @@ export component MainEditorWindow inherits Window {
                         item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                         item-release(path, x, y) => { root.browser-item-release(path, x, y); }
                         search-changed(text) => { root.browser-search-changed(text); }
+                        search-focus-changed(focused) => { root.browser-search-focus-changed(focused); }
                         path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
                         sort-clicked(column) => { root.browser-sort-clicked(column); }
                         history-filter-changed => { root.history-filter-changed(); }
@@ -952,7 +1077,8 @@ export component MainEditorWindow inherits Window {
                         mesh-material-reset-requested => { root.mesh-material-reset-requested(); }
                         mesh-slot-pick-requested(slot) => { root.mesh-slot-pick-requested(slot); }
                         mesh-slot-clear-requested(slot) => { root.mesh-slot-clear-requested(slot); }
-                        mesh-slot-drop-requested(slot) => { root.mesh-slot-drop-requested(slot); }
+                        mesh-slot-drop-requested(slot, path) => { root.mesh-slot-drop-requested(slot, path); }
+                        animation-clip-drop-requested(target, path) => { root.inspector-animation-clip-drop-requested(target, path); }
                         layout-drag-active: root.docking-drag-active;
                         transform-edited => { root.inspector-transform-edited(); }
                         field-text-committed(id, text) => { root.inspector-field-text-committed(id, text); }
@@ -1127,18 +1253,113 @@ export component MainEditorWindow inherits Window {
                         frame-clicked(index) => { root.profiler-frame-clicked(index); }
                     }
 
-                    // DockPanelKind::slint_preview
                     if tile.active-panel-kind == 8: SlintPreviewPanel {
                         width: 100%;
                         height: 100%;
+                        files: root.slint-preview-files;
+                        selected-index: root.slint-preview-selected-index;
                         preview-image: root.slint-preview-image;
-                        has-image: root.slint-preview-has-image;
-                        file-name: root.slint-preview-file-name;
-                        can-prev: root.slint-preview-can-prev;
-                        can-next: root.slint-preview-can-next;
+                        has-preview: root.slint-preview-has-image;
                         error-text: root.slint-preview-error;
-                        prev-requested => { root.slint-preview-prev(); }
-                        next-requested => { root.slint-preview-next(); }
+                        status-text: root.slint-preview-status;
+                        file-selected(index) => { root.slint-preview-file-selected(index); }
+                        hierarchy: root.slint-preview-hierarchy;
+                        node: root.slint-preview-node;
+                        node-label: root.slint-preview-node-label;
+                        lengths: root.slint-preview-lengths;
+                        library: root.slint-preview-library;
+                        dirty: root.slint-preview-dirty;
+                        switch-ask: root.slint-preview-switch-ask;
+                        node-selected(node) => { root.slint-preview-node-selected(node); }
+                        length-changed(slot, text) => { root.slint-preview-length-changed(slot, text); }
+                        component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
+                        new-page-requested => { root.slint-preview-new-page-requested(); }
+                        save-requested => { root.slint-preview-save-requested(); }
+                        discard-requested => { root.slint-preview-discard-requested(); }
+                        canvas-clicked(x, y) => { root.slint-preview-canvas-clicked(x, y); }
+                        designer-node-label: root.designer-node-label;
+                        designer-has-selection: root.designer-has-selection;
+                        designer-has-property: root.designer-has-property;
+                        designer-property-count: root.designer-property-count;
+                        designer-property-name: root.designer-property-name;
+                        designer-property-type: root.designer-property-type;
+                        designer-status-text: root.designer-status-text;
+                        designer-control-name <=> root.designer-control-name;
+                        designer-control-type <=> root.designer-control-type;
+                        designer-property-index <=> root.designer-property-index;
+                        designer-prop-in-out <=> root.designer-prop-in-out;
+                        designer-prop-default <=> root.designer-prop-default;
+                        designer-layout-width <=> root.designer-layout-width;
+                        designer-layout-height <=> root.designer-layout-height;
+                        designer-layout-x <=> root.designer-layout-x;
+                        designer-layout-y <=> root.designer-layout-y;
+                        designer-control-text <=> root.designer-control-text;
+                        designer-new-prop-name <=> root.designer-new-prop-name;
+                        designer-new-prop-type <=> root.designer-new-prop-type;
+                        designer-new-prop-in-out <=> root.designer-new-prop-in-out;
+                        designer-new-prop-default <=> root.designer-new-prop-default;
+                        control-name-committed(name) => { root.designer-control-name-committed(name); }
+                        control-type-committed(kind) => { root.designer-control-type-committed(kind); }
+                        property-index-selected(idx) => { root.designer-property-index-selected(idx); }
+                        property-direction-toggled(in-out) => { root.designer-property-direction-toggled(in-out); }
+                        property-default-committed(val) => { root.designer-property-default-committed(val); }
+                        layout-field-committed(prop, val) => { root.designer-layout-field-committed(prop, val); }
+                        control-text-committed(txt) => { root.designer-control-text-committed(txt); }
+                        add-property-requested(name, kind, in-out, def) => {
+                            root.designer-add-property-requested(name, kind, in-out, def);
+                        }
+                    }
+
+                    if tile.active-panel-kind == 9: Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        clip: true;
+
+                        if !root.extension-hot-has-image: ExtensionPanel {
+                            width: 100%;
+                            height: 100%;
+                        }
+                        if root.extension-hot-has-image: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.extension-hot-image;
+                            image-fit: fill;
+                        }
+                        if root.extension-hot-error != "": Text {
+                            x: 8px;
+                            y: parent.height - 36px;
+                            width: parent.width - 16px;
+                            height: 28px;
+                            text: root.extension-hot-error;
+                            color: #ffb4b4;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                    }
+
+                    if tile.active-panel-kind == 10: Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        clip: true;
+
+                        if root.external-panel-has-image: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.external-panel-image;
+                            image-fit: fill;
+                        }
+                        if root.external-panel-error != "": Text {
+                            x: 8px;
+                            y: parent.height - 36px;
+                            width: parent.width - 16px;
+                            height: 28px;
+                            text: root.external-panel-error;
+                            color: #ffb4b4;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
                     }
 
                     if tile.active-panel-kind == 0: Text {
@@ -1296,6 +1517,115 @@ export component MainEditorWindow inherits Window {
                     clip: true;
                     background: transparent;
 
+                    if overlay.panel-kind == 8: SlintPreviewPanel {
+                        width: 100%;
+                        height: 100%;
+                        files: root.slint-preview-files;
+                        selected-index: root.slint-preview-selected-index;
+                        preview-image: root.slint-preview-image;
+                        has-preview: root.slint-preview-has-image;
+                        error-text: root.slint-preview-error;
+                        status-text: root.slint-preview-status;
+                        file-selected(index) => { root.slint-preview-file-selected(index); }
+                        hierarchy: root.slint-preview-hierarchy;
+                        node: root.slint-preview-node;
+                        node-label: root.slint-preview-node-label;
+                        lengths: root.slint-preview-lengths;
+                        library: root.slint-preview-library;
+                        dirty: root.slint-preview-dirty;
+                        switch-ask: root.slint-preview-switch-ask;
+                        node-selected(node) => { root.slint-preview-node-selected(node); }
+                        length-changed(slot, text) => { root.slint-preview-length-changed(slot, text); }
+                        component-dropped(kind) => { root.slint-preview-component-dropped(kind); }
+                        new-page-requested => { root.slint-preview-new-page-requested(); }
+                        save-requested => { root.slint-preview-save-requested(); }
+                        discard-requested => { root.slint-preview-discard-requested(); }
+                        canvas-clicked(x, y) => { root.slint-preview-canvas-clicked(x, y); }
+                        designer-node-label: root.designer-node-label;
+                        designer-has-selection: root.designer-has-selection;
+                        designer-has-property: root.designer-has-property;
+                        designer-property-count: root.designer-property-count;
+                        designer-property-name: root.designer-property-name;
+                        designer-property-type: root.designer-property-type;
+                        designer-status-text: root.designer-status-text;
+                        designer-control-name <=> root.designer-control-name;
+                        designer-control-type <=> root.designer-control-type;
+                        designer-property-index <=> root.designer-property-index;
+                        designer-prop-in-out <=> root.designer-prop-in-out;
+                        designer-prop-default <=> root.designer-prop-default;
+                        designer-layout-width <=> root.designer-layout-width;
+                        designer-layout-height <=> root.designer-layout-height;
+                        designer-layout-x <=> root.designer-layout-x;
+                        designer-layout-y <=> root.designer-layout-y;
+                        designer-control-text <=> root.designer-control-text;
+                        designer-new-prop-name <=> root.designer-new-prop-name;
+                        designer-new-prop-type <=> root.designer-new-prop-type;
+                        designer-new-prop-in-out <=> root.designer-new-prop-in-out;
+                        designer-new-prop-default <=> root.designer-new-prop-default;
+                        control-name-committed(name) => { root.designer-control-name-committed(name); }
+                        control-type-committed(kind) => { root.designer-control-type-committed(kind); }
+                        property-index-selected(idx) => { root.designer-property-index-selected(idx); }
+                        property-direction-toggled(in-out) => { root.designer-property-direction-toggled(in-out); }
+                        property-default-committed(val) => { root.designer-property-default-committed(val); }
+                        layout-field-committed(prop, val) => { root.designer-layout-field-committed(prop, val); }
+                        control-text-committed(txt) => { root.designer-control-text-committed(txt); }
+                        add-property-requested(name, kind, in-out, def) => {
+                            root.designer-add-property-requested(name, kind, in-out, def);
+                        }
+                    }
+
+                    if overlay.panel-kind == 9: Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        clip: true;
+
+                        if !root.extension-hot-has-image: ExtensionPanel {
+                            width: 100%;
+                            height: 100%;
+                        }
+                        if root.extension-hot-has-image: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.extension-hot-image;
+                            image-fit: fill;
+                        }
+                        if root.extension-hot-error != "": Text {
+                            x: 8px;
+                            y: parent.height - 36px;
+                            width: parent.width - 16px;
+                            height: 28px;
+                            text: root.extension-hot-error;
+                            color: #ffb4b4;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                    }
+
+                    if overlay.panel-kind == 10: Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        clip: true;
+
+                        if root.external-panel-has-image: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.external-panel-image;
+                            image-fit: fill;
+                        }
+                        if root.external-panel-error != "": Text {
+                            x: 8px;
+                            y: parent.height - 36px;
+                            width: parent.width - 16px;
+                            height: 28px;
+                            text: root.external-panel-error;
+                            color: #ffb4b4;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                    }
+
                     if overlay.panel-kind == 2: HierarchyPanel {
                         width: 100%;
                         height: 100%;
@@ -1360,6 +1690,7 @@ export component MainEditorWindow inherits Window {
                         item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                         item-release(path, x, y) => { root.browser-item-release(path, x, y); }
                         search-changed(text) => { root.browser-search-changed(text); }
+                        search-focus-changed(focused) => { root.browser-search-focus-changed(focused); }
                         path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
                         sort-clicked(column) => { root.browser-sort-clicked(column); }
                         history-filter-changed => { root.history-filter-changed(); }
@@ -1474,7 +1805,8 @@ export component MainEditorWindow inherits Window {
                         mesh-material-reset-requested => { root.mesh-material-reset-requested(); }
                         mesh-slot-pick-requested(slot) => { root.mesh-slot-pick-requested(slot); }
                         mesh-slot-clear-requested(slot) => { root.mesh-slot-clear-requested(slot); }
-                        mesh-slot-drop-requested(slot) => { root.mesh-slot-drop-requested(slot); }
+                        mesh-slot-drop-requested(slot, path) => { root.mesh-slot-drop-requested(slot, path); }
+                        animation-clip-drop-requested(target, path) => { root.inspector-animation-clip-drop-requested(target, path); }
                         layout-drag-active: root.docking-drag-active;
                         transform-edited => { root.inspector-transform-edited(); }
                         field-text-committed(id, text) => { root.inspector-field-text-committed(id, text); }
@@ -1600,35 +1932,10 @@ export component MainEditorWindow inherits Window {
                             root.anim-tree-canvas-open-from-selection-requested();
                         }
                     }
-
-                    if overlay.panel-kind == 8: SlintPreviewPanel {
-                        width: 100%;
-                        height: 100%;
-                        preview-image: root.slint-preview-image;
-                        has-image: root.slint-preview-has-image;
-                        file-name: root.slint-preview-file-name;
-                        can-prev: root.slint-preview-can-prev;
-                        can-next: root.slint-preview-can-next;
-                        error-text: root.slint-preview-error;
-                        prev-requested => { root.slint-preview-prev(); }
-                        next-requested => { root.slint-preview-next(); }
-                    }
-                }
-            }
-
-            Rectangle {
-                background: EditorTheme.app-bar;
-                height: 24px;
-
-                Text {
-                    x: 10px;
-                    vertical-alignment: center;
-                    text: "Hierarchy — Content Browser — Inspector";
-                    color: EditorTheme.muted;
-                    font-size: EditorTheme.font;
                 }
             }
         }
+    }
 
         for card in root.attachment-preview-cards: AttachmentPreviewCard {
             z: 2500;
@@ -1821,7 +2128,7 @@ export component MainEditorWindow inherits Window {
             x: root.view-menu-anchor-x;
             y: root.view-menu-anchor-y;
             width: 240px;
-            height: 242px;
+            height: 216px;
             background: EditorTheme.window;
             border-color: EditorTheme.hairline;
             border-width: 1px;
@@ -1833,218 +2140,123 @@ export component MainEditorWindow inherits Window {
                 clicked => { /* absorb */ }
             }
 
-            VerticalLayout {
+            view-menu__list := FlexboxLayout {
+                width: 100%;
+                height: 100%;
+                flex-direction: column;
+                flex-wrap: no-wrap;
                 padding: 4px;
                 spacing: 0px;
+                alignment: start;
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: heatmap-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    heatmap-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.froxel-occupancy-heatmap = !root.froxel-occupancy-heatmap;
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: root.froxel-occupancy-heatmap ? "Froxel Occupancy Heatmap ✓" : "Froxel Occupancy Heatmap";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: root.froxel-occupancy-heatmap ? "Froxel Occupancy Heatmap ✓" : "Froxel Occupancy Heatmap";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.froxel-occupancy-heatmap = !root.froxel-occupancy-heatmap;
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: vrs-mask-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    vrs-mask-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.vrs-rate-mask = !root.vrs-rate-mask;
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: root.vrs-rate-mask ? "VRS Rate Mask ✓" : "VRS Rate Mask";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: root.vrs-rate-mask ? "VRS Rate Mask ✓" : "VRS Rate Mask";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.vrs-rate-mask = !root.vrs-rate-mask;
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: hud-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    hud-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.frame-timing-hud-visible = !root.frame-timing-hud-visible;
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: root.frame-timing-hud-visible ? "Frame Timing HUD ✓" : "Frame Timing HUD (F3)";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: root.frame-timing-hud-visible ? "Frame Timing HUD ✓" : "Frame Timing HUD (F3)";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.frame-timing-hud-visible = !root.frame-timing-hud-visible;
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: profiler-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    profiler-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.profiler-dock-toggled();
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: root.profiler-dock-open ? "Profiler Dock ✓" : "Profiler Dock (F4)";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: root.profiler-dock-open ? "Profiler Dock ✓" : "Profiler Dock (F4)";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.profiler-dock-toggled();
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: slint-preview-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    slint-preview-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.slint-preview-dock-toggled();
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: root.slint-preview-dock-open ? "Slint Preview ✓" : "Slint Preview";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: "Slint Preview";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.slint-preview-focus-requested();
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: collision-gizmo-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    collision-gizmo-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.collision-gizmos-toggled();
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: root.collision-gizmos-visible ? "Collision Debug ✓" : "Collision Debug";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: root.collision-gizmos-visible ? "Collision Debug ✓" : "Collision Debug";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.collision-gizmos-toggled();
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: align-view-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    align-view-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.view-align-view-to-camera-requested();
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: "Align View to Camera";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: "Align View to Camera";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.view-align-view-to-camera-requested();
                     }
                 }
 
-                Rectangle {
+                EditorMenuRow {
                     height: 26px;
-                    background: align-camera-touch.has-hover ? EditorTheme.tab-hover : transparent;
-                    border-radius: 2px;
-
-                    align-camera-touch := TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        clicked => {
-                            root.view-menu-visible = false;
-                            root.view-align-camera-to-view-requested();
-                        }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            text: "Align Camera to View";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
+                    vertical-stretch: 0;
+                    text: "Align Camera to View";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.view-align-camera-to-view-requested();
                     }
                 }
             }
+        }
+
+    if root.window-hot-has-image: Image {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        source: root.window-hot-image;
+        image-fit: fill;
+    }
+
+    if root.window-hot-error != "": Rectangle {
+        x: 0px;
+        y: parent.height - self.height;
+        width: 100%;
+        height: 72px;
+        background: #3a1d1dee;
+
+        Text {
+            x: 8px;
+            y: 6px;
+            width: parent.width - 16px;
+            height: parent.height - 12px;
+            text: root.window-hot-error;
+            color: #ffb4b4;
+            font-size: 12px;
+            wrap: word-wrap;
+            overflow: elide;
         }
     }
 }

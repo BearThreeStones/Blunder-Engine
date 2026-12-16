@@ -59,6 +59,7 @@ TextureCubeArray<float> pointCubes;
 [[vk::binding(7, 0)]]
 Texture2DArray<float> spotMaps;
 
+// VSM compare bias lives in shadow_sampling.slang (5 cm, not shadowParams.x).
 #include "shadow_sampling.slang"
 
 [[vk::binding(0, 1)]]

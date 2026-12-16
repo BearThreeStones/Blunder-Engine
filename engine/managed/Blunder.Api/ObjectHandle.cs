@@ -58,6 +58,7 @@ public sealed class ObjectHandle
 
             return new Vec3(x, y, z);
         }
+        set => Native.blunder_object_set_world_position(Id, value.X, value.Y, value.Z);
     }
 
     public Quat Rotation
@@ -305,6 +306,13 @@ public sealed class ObjectHandle
         }
     }
 
+    /// <summary>DogWalk follow rig on this camera. The rig is C#, not an engine Unique.</summary>
+    public CameraFollow EnsureCameraFollow()
+    {
+        CameraRig.BindCamera(Id);
+        return new CameraFollow(this);
+    }
+
     public void AddGroup(string name) => Native.blunder_object_add_group(Id, name);
 
     public void RemoveGroup(string name) => Native.blunder_object_remove_group(Id, name);
@@ -390,4 +398,16 @@ public sealed class ObjectHandle
 
     /// <summary>Lean SpringBone drive façade at <paramref name="index"/>.</summary>
     public SpringBone SpringBoneAt(int index) => new(this, index);
+
+    /// <summary>Appends a SpringBone modifier and returns its façade.</summary>
+    public SpringBone AddSpringBone()
+    {
+        if (Native.blunder_skeleton_modifier_add(Id, "SpringBone", out int index) !=
+            Native.Ok)
+        {
+            throw new InvalidOperationException("skeleton_modifier_add SpringBone failed");
+        }
+
+        return SpringBoneAt(index);
+    }
 }

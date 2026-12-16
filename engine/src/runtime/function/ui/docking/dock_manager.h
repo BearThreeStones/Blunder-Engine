@@ -38,6 +38,11 @@ struct DockLayoutMetrics {
   float floating_grip{14.0f};
   float floating_min_width{160.0f};
   float floating_min_height{120.0f};
+  // Min-size floors. Panes and tabs keep these sizes when the window is small.
+  float pane_min_width{120.0f};
+  float pane_min_height{80.0f};
+  float tab_min_width{72.0f};
+  float content_min_height{48.0f};
   float auto_hide_strip_thickness{28.0f};
   float auto_hide_tab_span{72.0f};
   float auto_hide_default_span{280.0f};
@@ -150,9 +155,20 @@ class DockManager final {
   DockLayoutSnapshot captureLayoutSnapshot() const;
   bool applyLayoutSnapshot(const DockLayoutSnapshot& snapshot);
   void injectMissingDefaultPanels();
+  // Puts the default editor panels back in their startup slots and keeps the
+  // same widget objects. An external panel that was loaded is placed again.
+  void reapplyDefaultPlacement();
+  // Right of the Extension panel when that panel exists, otherwise right of the
+  // content browser. Same split the Extension panel uses.
+  void dockBesideContentBrowser(const std::shared_ptr<DockWidget>& widget);
+  void reapplyPanelBesideContentBrowser(DockPanelKind kind);
+  // Removes a panel even when closeWidget refuses it. Startup only.
+  void detachPanelKind(DockPanelKind kind);
 
  private:
   DockId nextId() { return m_next_id++; }
+  std::shared_ptr<DockWidget> takePooledWidget(DockPanelKind kind);
+  std::shared_ptr<DockWidget> takeReapplyWidget(DockPanelKind kind);
 
   void splitChildRects(const std::shared_ptr<DockNode>& node, const DockRect& rect,
                        DockRect& out_first, DockRect& out_handle,
@@ -218,6 +234,7 @@ class DockManager final {
                            bool expanded, float span);
 
   DockId m_next_id{1};
+  eastl::vector<std::shared_ptr<DockWidget>> m_reapply_pool;
   std::shared_ptr<DockNode> m_root;
   eastl::vector<std::shared_ptr<DockNode>> m_floating_nodes;
   eastl::vector<DockAutoHideEntry> m_auto_hide_entries;

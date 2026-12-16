@@ -180,6 +180,7 @@ void Skeleton::resetPoseToRest() {
 
 void Skeleton::invalidatePoseBuffers() {
   m_pose_buffers_valid = false;
+  ++m_pose_revision;
 }
 
 void Skeleton::rebuildPoseBuffers() {

@@ -80,6 +80,24 @@ int main() {
                                     rotation, scale));
   }
 
+  {
+    SceneInstance scene;
+    const EntityId tree = scene.createEntity(
+        "Tree", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+    PlayIpcPosesRecord first;
+    collectChangedPlayPoses(scene, first);
+    expect_true("first snapshot skips statics", first.entities.empty());
+    scene.setTransform(tree, Vec3(2, 0, 0), glm::identity<Quat>(), Vec3(1));
+    PlayIpcPosesRecord moved;
+    collectChangedPlayPoses(scene, moved);
+    expect_true("moved static is sent", moved.entities.size() == 1);
+    expect_true("moved name is Tree", moved.entities[0].name == "Tree");
+    expect_true("moved x", nearly(moved.entities[0].t[0], 2.f));
+    PlayIpcPosesRecord still;
+    collectChangedPlayPoses(scene, still);
+    expect_true("unchanged static is skipped", still.entities.empty());
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

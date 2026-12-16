@@ -7,6 +7,7 @@
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
+#include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/project/machine_adapter.h"
@@ -261,6 +262,8 @@ int main() {
                 listed.find("\"name\":\"group\"") != std::string::npos);
     expect_true("mcp tools collider",
                 listed.find("\"name\":\"collider\"") != std::string::npos);
+    expect_true("mcp tools leash",
+                listed.find("\"name\":\"leash\"") != std::string::npos);
 
     SceneInstance scene;
     DocumentHistory history;

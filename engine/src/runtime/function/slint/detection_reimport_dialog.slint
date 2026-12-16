@@ -19,33 +19,48 @@ export component DetectionReimportDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 440px;
+        panel-height: 160px;
 
-        Text {
-            text: "Source file updated, reimport?";
-            color: EditorTheme.default-text;
-            font-size: EditorTheme.font-lg;
-        }
+        dialog__body := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            padding: 20px;
+            spacing: 12px;
 
-        Text {
-            text: root.asset-count == 1
-                ? "1 Asset changed on disk."
-                : root.asset-count + " Assets changed on disk.";
-            color: EditorTheme.window-text;
-            font-size: EditorTheme.font;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            EditorButton {
-                text: "Dismiss";
-                clicked => { root.dismissed(); }
+            Text {
+                height: 22px;
+                text: "Source file updated, reimport?";
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font-lg;
+                vertical-alignment: center;
             }
-            EditorButton {
-                text: "Reimport All";
-                primary: true;
-                clicked => { root.reimport-all(); }
+
+            Text {
+                height: 48px;
+                text: root.asset-count == 1
+                    ? "1 Asset changed on disk."
+                    : root.asset-count + " Assets changed on disk.";
+                color: EditorTheme.window-text;
+                font-size: EditorTheme.font;
+                wrap: word-wrap;
+            }
+
+            dialog__actions := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                alignment: end;
+                spacing: 8px;
+                height: 22px;
+
+                EditorButton {
+                    text: "Dismiss";
+                    clicked => { root.dismissed(); }
+                }
+                EditorButton {
+                    text: "Reimport All";
+                    primary: true;
+                    clicked => { root.reimport-all(); }
+                }
             }
         }
     }

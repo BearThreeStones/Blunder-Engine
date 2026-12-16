@@ -8,6 +8,7 @@ component GizmoToolButton inherits Rectangle {
     in property <string> commands;
     in property <bool> stroke-glyph: false;
     in property <string> label: "";
+    in property <string> tooltip: "";
 
     callback clicked();
 
@@ -20,7 +21,7 @@ component GizmoToolButton inherits Rectangle {
     border-color: root.checked ? EditorTheme.accent-line : EditorTheme.hairline;
     background: root.checked ? EditorTheme.accent : EditorTheme.button;
     accessible-role: button;
-    accessible-label: root.label;
+    accessible-label: root.tooltip != "" ? root.tooltip : root.label;
 
     if !root.stroke-glyph: Path {
         x: (parent.width - self.width) / 2;
@@ -49,13 +50,16 @@ component GizmoToolButton inherits Rectangle {
         commands: root.commands;
     }
 
-    TouchArea {
+    toolbar__button-touch := TouchArea {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        if root.tooltip != "": Tooltip {
+            text: @markdown("\{root.tooltip}");
+        }
     }
 }
 
@@ -68,7 +72,7 @@ export component TransformToolbar inherits Rectangle {
     callback gizmo-space-toggled();
     callback scene-gizmos-toggled();
 
-    // 4+4 padding, five 28px buttons, four 2px gaps, two 6px spacers.
+    // 4+4 padding, five 28px buttons, six 2px gaps, two 6px spacers.
     width: 172px;
     height: 32px;
     horizontal-stretch: 0;
@@ -81,17 +85,16 @@ export component TransformToolbar inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-color: #00000066;
 
-    HorizontalLayout {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
+    toolbar__strip := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         padding-left: 4px;
         padding-right: 4px;
         padding-top: 4px;
         padding-bottom: 4px;
         spacing: 2px;
         alignment: start;
+        cross-axis-alignment: center;
 
         GizmoToolButton {
             label: "Move";
@@ -111,13 +114,11 @@ export component TransformToolbar inherits Rectangle {
             commands: "M8 6a2 2 0 1 0 .01 0z M9 1a1 1 0 0 0 0 2h2.586l-1.293 1.293 1.414 1.414L13 4.414V7a1 1 0 0 0 2 0V2a1 1 0 0 0-1-1z M3 9a1 1 0 0 0-2 0v5a1 1 0 0 0 1 1h5a1 1 0 0 0 0-2H4.414l1.293-1.293-1.414-1.414L3 11.586V9z";
             clicked => { root.transform-mode-selected(3); }
         }
-
         Rectangle {
             width: 6px;
             height: 1px;
             horizontal-stretch: 0;
         }
-
         GizmoToolButton {
             label: root.gizmo-space-global ? "Global" : "Local";
             stroke-glyph: root.gizmo-space-global;
@@ -126,15 +127,14 @@ export component TransformToolbar inherits Rectangle {
                 : "M1.553 4.104A1 1 0 0 0 1 5v6a1 1 0 0 0 .553.895l6 3a1 1 0 0 0 .894 0l6-3A1 1 0 0 0 15 11V5a1 1 0 0 0-.553-.894l-6-3a1 1 0 0 0-.894 0z M8 3.104l3.764 1.882L8 6.868 4.236 4.986z M3 6.604l4 2v3.766l-4-2z";
             clicked => { root.gizmo-space-toggled(); }
         }
-
         Rectangle {
             width: 6px;
             height: 1px;
             horizontal-stretch: 0;
         }
-
         GizmoToolButton {
             label: root.scene-gizmos-visible ? "Gizmos" : "Show Gizmos";
+            tooltip: root.scene-gizmos-visible ? "Gizmos" : "Show Gizmos";
             checked: root.scene-gizmos-visible;
             commands: root.scene-gizmos-visible
                 ? "M8 3C5.5 3 2.5 4 1.05 7.7a1 1 0 0 0 0 .6C2.5 12 5.5 13 8 13s5.5-1 6.95-4.7a1 1 0 0 0 0-.6C13.5 4 10.5 3 8 3zm0 1.25a3.75 3.75 0 1 1 0 7.5 3.75 3.75 0 0 1 0-7.5zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"

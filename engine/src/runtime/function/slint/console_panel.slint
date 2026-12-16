@@ -22,6 +22,7 @@ component ConsoleSeverityIcon inherits Rectangle {
 
     width: 16px;
     height: 100%;
+    horizontal-stretch: 0;
 
     Image {
         width: 14px;
@@ -45,22 +46,28 @@ component ConsoleFilterButton inherits Rectangle {
     height: EditorTheme.line;
     vertical-stretch: 0;
     horizontal-stretch: 0;
+    clip: true;
     border-radius: EditorTheme.radius-ctl;
     border-width: 1px;
     border-color: root.checked ? EditorTheme.accent-line : EditorTheme.hairline;
     background: root.checked ? EditorTheme.accent-soft
         : (ta.has-hover ? EditorTheme.button-hover : EditorTheme.button);
 
-    HorizontalLayout {
+    console-filter__row := FlexboxLayout {
+        flex-direction: FlexboxLayoutDirection.row;
+        flex-wrap: no-wrap;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 5px;
         alignment: center;
+        cross-axis-alignment: center;
 
         Rectangle {
             width: 14px;
             height: 14px;
-            y: (parent.height - self.height) / 2;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+
             Image {
                 width: 14px;
                 height: 14px;
@@ -79,13 +86,19 @@ component ConsoleFilterButton inherits Rectangle {
         Rectangle {
             min-width: 16px;
             height: 16px;
-            y: (parent.height - self.height) / 2;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
             border-radius: 4px;
             background: root.checked ? #1a2434 : EditorTheme.field;
-            HorizontalLayout {
+
+            console-filter__badge := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
                 padding-left: 4px;
                 padding-right: 4px;
                 alignment: center;
+                cross-axis-alignment: center;
+
                 Text {
                     text: root.count;
                     color: root.checked ? EditorTheme.accent-sel-text : EditorTheme.muted;
@@ -98,8 +111,10 @@ component ConsoleFilterButton inherits Rectangle {
     }
 
     ta := TouchArea {
-        width: 100%;
-        height: 100%;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -138,20 +153,28 @@ export component ConsolePanel {
         border-color: EditorTheme.hairline;
         border-width: 1px;
 
-        VerticalLayout {
+        console-panel__col := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            alignment: stretch;
             spacing: 0px;
-            padding: 0px;
 
             Rectangle {
                 height: 34px;
+                vertical-stretch: 0;
                 background: EditorTheme.toolbar;
+                clip: true;
 
-                HorizontalLayout {
-                    padding: 6px;
+                console-panel__toolbar := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
                     padding-left: 8px;
                     padding-right: 8px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
                     spacing: 6px;
                     alignment: stretch;
+                    cross-axis-alignment: center;
 
                     EditorButton {
                         text: "Clear";
@@ -207,6 +230,7 @@ export component ConsolePanel {
                     }
                     EditorSearchField {
                         horizontal-stretch: 1;
+                        min-width: 80px;
                         text <=> root.search-text;
                         placeholder: "Search";
                         edited => { root.search-edited(); }
@@ -229,61 +253,68 @@ export component ConsolePanel {
                     viewport-height: msg-list.preferred-height;
                     interactive: true;
 
-                    msg-list := VerticalLayout {
-                        alignment: start;
-                        spacing: 0px;
+                    msg-list := FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
                         width: parent.width;
+                        spacing: 0px;
 
                         for row[i] in root.rows: Rectangle {
                             height: 22px;
-                            width: parent.width;
+                            vertical-stretch: 0;
                             background: i == root.selected-index ? EditorTheme.accent-sel-fill
                                 : (row-ta.has-hover ? EditorTheme.tab-hover : transparent);
 
                             Rectangle {
                                 x: 0px;
+                                y: 0px;
                                 width: 2px;
-                                height: 100%;
+                                height: parent.height;
                                 background: row.severity == 2 ? #E25B5B
                                     : (row.severity == 1 ? #E6B84D : transparent);
                             }
 
-                            HorizontalLayout {
+                            console-panel__row := FlexboxLayout {
+                                flex-direction: FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
                                 padding-left: 8px;
                                 padding-right: 8px;
-                                spacing: 8px;
+                                spacing: 6px;
                                 alignment: stretch;
+                                cross-axis-alignment: center;
 
                                 Text {
+                                    width: 56px;
+                                    horizontal-stretch: 0;
                                     text: row.time;
                                     color: EditorTheme.muted;
                                     font-size: EditorTheme.font-sm;
                                     vertical-alignment: center;
-                                    width: 58px;
                                 }
                                 ConsoleSeverityIcon {
                                     severity: row.severity;
                                 }
                                 Text {
+                                    width: 44px;
+                                    horizontal-stretch: 0;
                                     text: row.origin == 1 ? "Player" : "Editor";
                                     color: EditorTheme.muted;
                                     font-size: EditorTheme.font-sm;
                                     vertical-alignment: center;
-                                    width: 44px;
                                 }
                                 Text {
+                                    horizontal-stretch: 1;
                                     text: row.text;
                                     color: i == root.selected-index ? EditorTheme.accent-sel-text
                                         : EditorTheme.default-text;
                                     font-size: EditorTheme.font;
                                     vertical-alignment: center;
                                     overflow: elide;
-                                    horizontal-stretch: 1;
                                 }
                                 if row.count > 1: Rectangle {
-                                    width: 28px;
+                                    min-width: 24px;
                                     height: 16px;
-                                    y: (parent.height - self.height) / 2;
+                                    horizontal-stretch: 0;
                                     border-radius: 8px;
                                     background: EditorTheme.toolbar;
                                     Text {
@@ -299,6 +330,10 @@ export component ConsolePanel {
                             }
 
                             row-ta := TouchArea {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
                                 clicked => { root.row-selected(i); }
                             }
                         }
@@ -323,40 +358,46 @@ export component ConsolePanel {
                 }
             }
 
-            Rectangle { height: 1px; background: EditorTheme.hairline; }
+            Rectangle {
+                height: 1px;
+                vertical-stretch: 0;
+                background: EditorTheme.hairline;
+            }
 
             Rectangle {
-                height: 96px;
+                height: 76px;
+                vertical-stretch: 0;
                 background: EditorTheme.window;
                 clip: true;
 
-                Flickable {
+                detail-flick := Flickable {
                     width: 100%;
                     height: 100%;
                     viewport-width: self.width;
-                    viewport-height: detail-col.preferred-height;
+                    viewport-height: max(self.height, detail-text-el.preferred-height + (root.detail-stack != "" ? detail-stack-el.preferred-height + 4px : 0px) + 16px);
 
-                    detail-col := VerticalLayout {
+                    detail-col := FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        width: detail-flick.width;
                         padding: 8px;
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 6px;
-                        alignment: start;
-                        width: parent.width;
+                        spacing: 4px;
 
-                        Text {
+                        detail-text-el := Text {
+                            width: detail-flick.width - 16px;
                             text: root.detail-text;
                             color: EditorTheme.default-text;
                             font-size: EditorTheme.font-sm;
                             wrap: word-wrap;
-                            width: parent.width;
                         }
-                        if root.detail-stack != "": Text {
+                        detail-stack-el := Text {
+                            visible: root.detail-stack != "";
+                            width: detail-flick.width - 16px;
+                            height: root.detail-stack != "" ? self.preferred-height : 0px;
                             text: root.detail-stack;
                             color: EditorTheme.window-text;
                             font-size: EditorTheme.font-sm;
                             wrap: word-wrap;
-                            width: parent.width;
                         }
                     }
                 }

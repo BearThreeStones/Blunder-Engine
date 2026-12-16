@@ -187,6 +187,14 @@ void SsaOPass::shutdown() {
   destroyDescriptorResources();
   destroyRenderPasses();
   destroyAoResources();
+  for (uint32_t slot = 0; slot < k_composite_slots; ++slot) {
+    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
+                           nullptr);
+      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
+    }
+    m_composite_color_view[slot] = VK_NULL_HANDLE;
+  }
 
   VkDevice device = m_context->getDevice();
   if (m_linear_sampler != VK_NULL_HANDLE) {
@@ -222,10 +230,13 @@ void SsaOPass::resize(uint32_t width, uint32_t height) {
   m_height = height;
 
   destroyAoResources();
-  if (m_composite_framebuffer != VK_NULL_HANDLE) {
-    vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer,
-                         nullptr);
-    m_composite_framebuffer = VK_NULL_HANDLE;
+  for (uint32_t slot = 0; slot < k_composite_slots; ++slot) {
+    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
+                           nullptr);
+      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
+    }
+    m_composite_color_view[slot] = VK_NULL_HANDLE;
   }
   createAoResources();
 }
@@ -819,6 +830,7 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                      const BlinnPhongEditorSettings& settings,
                      const glm::mat4& projection, float near_clip,
                      float far_clip, uint32_t secondary_frame) {
+  static_assert(k_composite_slots == OffscreenRenderTarget::k_buffer_count);
   if (!offscreen || !settings.ssao_enabled || !m_generate_pipeline ||
       m_width == 0 || m_height == 0) {
     return;
@@ -832,8 +844,16 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
     return;
   }
 
-  if (m_composite_framebuffer == VK_NULL_HANDLE) {
-    VkImageView color_attachment = offscreen->getImageView();
+  const uint32_t slot =
+      offscreen->getActiveBufferIndex() % k_composite_slots;
+  VkImageView color_attachment = offscreen->getImageView(slot);
+  if (m_composite_framebuffer[slot] == VK_NULL_HANDLE ||
+      m_composite_color_view[slot] != color_attachment) {
+    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
+                           nullptr);
+      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
+    }
     VkFramebufferCreateInfo fb_info{};
     fb_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     fb_info.renderPass = m_composite_render_pass;
@@ -843,7 +863,8 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
     fb_info.height = m_height;
     fb_info.layers = 1;
     vkCreateFramebuffer(m_context->getDevice(), &fb_info, nullptr,
-                        &m_composite_framebuffer);
+                        &m_composite_framebuffer[slot]);
+    m_composite_color_view[slot] = color_attachment;
   }
 
   uploadUniforms(settings, projection, near_clip, far_clip, m_width, m_height);
@@ -917,7 +938,7 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
   VkRenderPassBeginInfo composite_begin{};
   composite_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
   composite_begin.renderPass = m_composite_render_pass;
-  composite_begin.framebuffer = m_composite_framebuffer;
+  composite_begin.framebuffer = m_composite_framebuffer[slot];
   composite_begin.renderArea.extent = {m_width, m_height};
   composite_begin.clearValueCount = 1;
   composite_begin.pClearValues = &composite_clear;
