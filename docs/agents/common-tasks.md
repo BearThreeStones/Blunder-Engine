@@ -14,7 +14,7 @@
 | Slint submodule / UI renderer | [slint-fork.md](slint-fork.md) | [render-pipeline.md](render-pipeline.md) |
 | New feature (multi-file) | [design-docs/architecture.md](../design-docs/architecture.md) | [workflow.md](workflow.md), [AGENTS.md Default change path](../../AGENTS.md#default-change-path), [golden-principles.md](../golden-principles.md) |
 | Add tests | [testing.md](testing.md) | [cmake.md](cmake.md) |
-| Merge CI (self-hosted Windows) | [testing.md](testing.md#merge-ci) | [build.md](build.md) |
+| Merge CI (Windows and Linux) | [testing.md](testing.md#merge-ci) | [build.md](build.md), [cursor-cloud.md](cursor-cloud.md) |
 
 ## Default validation
 

@@ -145,23 +145,30 @@ Kernel handoff: Object Behaviour lists and the .NET host MVP are covered by ADR 
 
 ## Merge CI
 
-Merge CI is the GitHub Actions gate at pull request and `main` push. It is not Completion evidence and not Failure promotion. GitHub reports the job under the check name **`Linux`**. It runs on the self-hosted runner labeled `self-hosted`, `Windows`, and `X64`.
-
-It configures with the `vs2026-debug` preset from [build.md](build.md) (`-DBLUNDER_CL_MP_COUNT=1`), builds only the ClassDB allowlist targets, then these Test runs (exact CTest names):
+Merge CI is the GitHub Actions gate at pull request and `main` push. It is not Completion evidence and not Failure promotion. It has two jobs, and both run on every pull request and `main` push. Both run these Test runs (exact CTest names):
 
 - `classdb_test`
 - `variant_test`
 - `object_db_test`
 - `ptrcall_lifecycle_test`
 
+**Windows** job (check name **`Windows`**) runs on the self-hosted runner labeled `self-hosted`, `Windows`, and `X64`. It configures with the `vs2026-debug` preset from [build.md](build.md) (`-DBLUNDER_CL_MP_COUNT=1`), builds only the ClassDB allowlist targets, then runs:
+
 ```powershell
 ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error `
   -R "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
 ```
 
+**Linux** job (check name **`Linux`**) runs on GitHub-hosted `ubuntu-latest`. It uses the GCC / Ninja configure and build from [cursor-cloud.md](cursor-cloud.md), then runs:
+
+```bash
+ctest --test-dir build --output-on-failure --no-tests=error \
+  -R "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
+```
+
 Do not use the long local `-R` list above in Merge CI. Do not add `dotnet_host`. Workflow: `.github/workflows/merge-ci.yml`. Expanding the allowlist means changing that regex and this section together.
 
-Branch protection on `main` requires the status check **`Linux`**. The workflow cannot set that by itself.
+Branch protection on `main` requires the status check **`Linux`**, which is the Linux job's display name. The workflow cannot set that by itself.
 
 ## See also
 

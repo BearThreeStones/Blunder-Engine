@@ -36,10 +36,10 @@
 
 ## Future mechanical enforcement
 
-Phase 1 of the Agent environment is path protection (fail-closed) and the Completion gate (fail-open). Phase 2 is Failure promotion (`/promote`, RED then GREEN). Phase 3 is Merge CI (GitHub Actions job on the self-hosted Windows runner; required check `Linux`). Still later:
+Phase 1 of the Agent environment is path protection (fail-closed) and the Completion gate (fail-open). Phase 2 is Failure promotion (`/promote`, RED then GREEN). Phase 3 is Merge CI (GitHub Actions: a Windows job on the self-hosted Windows runner and a Linux job on `ubuntu-latest`; required check remains `Linux`). Still later:
 
 - `scripts/check-agent-docs.ps1` — broken links, `AGENTS.md` line count, preset names vs `CMakePresets.json`
-- Expand the Merge CI Test run allowlist in `.github/workflows/merge-ci.yml` when more tests are safe on the Windows runner
+- Expand the Merge CI Test run allowlist in `.github/workflows/merge-ci.yml` when more tests are safe on both the Windows runner and Linux
 - Promote stable [golden-principles.md](golden-principles.md) items into clang-tidy / CTest gates
 - GitHub Pages Docs site (same Markdown source; Jekyll primer; `.github/workflows/docs-pages.yml`; not OINK; not Merge CI)
 

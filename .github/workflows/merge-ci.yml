@@ -1,8 +1,12 @@
 # Merge CI — Agent environment Phase 3.
-# Windows configure (vs2026-debug) + the no-GPU ClassDB Test run allowlist.
-# Runs on the self-hosted runner CHINAMI-KJ1F27S (labels: self-hosted, Windows, X64).
+# Two jobs run the same no-GPU ClassDB Test run allowlist:
+# - Job display name "Windows": Windows configure (vs2026-debug) on the self-hosted
+#   runner CHINAMI-KJ1F27S (labels: self-hosted, Windows, X64).
+# - Job display name "Linux": Linux configure + full tree build
+#   (docs/agents/cursor-cloud.md) on GitHub-hosted ubuntu-latest, because this
+#   machine has no Linux self-hosted runner.
+# The required GitHub check name remains "Linux"; that name is the Linux job display name.
 # Not Completion evidence. Not clang-tidy.
-# Required GitHub check name: "Linux" (job display name; the runner is still Windows).
 
 name: Merge CI
 
@@ -25,7 +29,7 @@ env:
 
 jobs:
   windows:
-    name: Linux
+    name: Windows
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 120
     env:
@@ -199,3 +203,88 @@ jobs:
           ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Full history so submodule SHAs are not limited to a depth-1 tip.
+          # First-level only: nested trees (e.g. ktx tests/cts) are not needed to build.
+          fetch-depth: 0
+          submodules: true
+
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            g++ \
+            gcc \
+            pkg-config \
+            python3 \
+            clang \
+            libclang-dev \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libssl-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxfixes-dev \
+            libxi-dev \
+            libxss-dev \
+            libxtst-dev \
+            libxkbcommon-dev \
+            libdrm-dev \
+            libgbm-dev \
+            libgl1-mesa-dev \
+            libegl1-mesa-dev \
+            libdbus-1-dev \
+            libudev-dev \
+            libinput-dev \
+            libseat-dev \
+            libasound2-dev \
+            libpulse-dev \
+            libibus-1.0-dev \
+            libusb-1.0-0-dev
+
+      - name: Cache CMake FetchContent
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cmake_deps
+          key: merge-ci-linux-${{ hashFiles('CMakeLists_linux.cmake', 'cmake/**/*.cmake', 'engine/3rdparty/slint.cmake', '.gitmodules') }}
+          restore-keys: |
+            merge-ci-linux-
+
+      - name: Configure (Linux)
+        run: |
+          set -euo pipefail
+          ln -sfn CMakeLists_linux.cmake CMakeLists.txt
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER=gcc \
+            -DSDL_WAYLAND=OFF \
+            -DCMAKE_CXX_FLAGS="-DEASTL_USER_DEFINED_ALLOCATOR"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: ClassDB Test runs
+        run: |
+          set -euo pipefail
+          slang_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" -name 'libslang.so' -printf '%h:' 2>/dev/null || true)"
+          slint_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
+          export LD_LIBRARY_PATH="${slang_lib_dirs}${slint_lib_dirs}${GITHUB_WORKSPACE}/.cmake_deps/slint-sdk-1.16.1/install/lib:${LD_LIBRARY_PATH:-}"
+          ctest --test-dir build --output-on-failure --no-tests=error \
+            -R "${MERGE_CI_CTEST_REGEX}"
