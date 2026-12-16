@@ -20,32 +20,47 @@ export component BrowserDeleteDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 440px;
+        panel-height: 160px;
 
-        Text {
-            text: "Delete from Content Browser";
-            color: EditorTheme.default-text;
-            font-size: EditorTheme.font-lg;
-        }
+        dialog__body := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            padding: 20px;
+            spacing: 12px;
 
-        Text {
-            text: "Delete \"" + root.folder-name + "\" and "
-                + root.asset-count + " Asset(s)? This can be undone from Global History.";
-            color: EditorTheme.window-text;
-            font-size: EditorTheme.font;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            EditorButton {
-                text: "Cancel";
-                clicked => { root.cancelled(); }
+            Text {
+                height: 22px;
+                text: "Delete from Content Browser";
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font-lg;
+                vertical-alignment: center;
             }
-            EditorButton {
-                text: "Delete";
-                primary: true;
-                clicked => { root.confirmed(); }
+
+            Text {
+                height: 48px;
+                text: "Delete \"" + root.folder-name + "\" and "
+                    + root.asset-count + " Asset(s)? This can be undone from Global History.";
+                color: EditorTheme.window-text;
+                font-size: EditorTheme.font;
+                wrap: word-wrap;
+            }
+
+            dialog__actions := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                alignment: end;
+                spacing: 8px;
+                height: 22px;
+
+                EditorButton {
+                    text: "Cancel";
+                    clicked => { root.cancelled(); }
+                }
+                EditorButton {
+                    text: "Delete";
+                    primary: true;
+                    clicked => { root.confirmed(); }
+                }
             }
         }
     }

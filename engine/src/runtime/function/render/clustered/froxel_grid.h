@@ -225,6 +225,7 @@ inline FroxelFillResult fillFroxelGridCpu(
 
 size_t buildClusteredPointSpotList(const SceneInstance& scene,
                                    EvaluatedLight* out_lights,
-                                   size_t out_capacity);
+                                   size_t out_capacity,
+                                   const Vec3* camera_position = nullptr);
 
 }  // namespace Blunder

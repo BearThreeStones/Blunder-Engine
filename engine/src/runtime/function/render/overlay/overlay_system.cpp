@@ -224,9 +224,12 @@ bool OverlaySystem::hasActiveOutline() const {
 }
 
 bool OverlaySystem::hasActiveDebugDraw() const {
+  if (DebugDraw::commandCount() == 0u) {
+    return false;
+  }
   return debugDrawVisible(g_runtime_global_context.hostMode(),
-                          DebugDraw::inGameEnabled()) &&
-         DebugDraw::commandCount() > 0u;
+                          DebugDraw::inGameEnabled()) ||
+         DebugDraw::gameplayOverlayActive();
 }
 
 void OverlaySystem::draw_scene_overlays(VkCommandBuffer cmd) {

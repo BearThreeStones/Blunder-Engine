@@ -170,17 +170,23 @@ export component ColorPicker inherits Rectangle {
     }
     changed mode => { root.fill-ui-channels(); }
 
-    VerticalLayout {
+    color-picker__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
         padding: 8px;
         spacing: 8px;
 
-        HorizontalLayout {
+        color-picker__wheel-row := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 8px;
-            alignment: start;
+            alignment: center;
+            height: root.wheel-size;
 
             wheel := Rectangle {
                 width: root.wheel-size;
                 height: root.wheel-size;
+                horizontal-stretch: 0;
                 border-radius: root.wheel-size / 2;
                 clip: true;
                 background: @conic-gradient(#f00 0deg, #ff0 60deg, #0f0 120deg, #0ff 180deg, #00f 240deg, #f0f 300deg, #f00 360deg);
@@ -229,6 +235,7 @@ export component ColorPicker inherits Rectangle {
             value-bar := Rectangle {
                 width: 14px;
                 height: root.wheel-size;
+                horizontal-stretch: 0;
                 border-radius: 3px;
                 border-width: 1px;
                 border-color: EditorTheme.hairline;
@@ -273,12 +280,16 @@ export component ColorPicker inherits Rectangle {
             background: root.current-color;
         }
 
-        HorizontalLayout {
+        color-picker__modes := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 4px;
+            alignment: stretch;
             height: 22px;
 
             mode-rgb := Rectangle {
                 horizontal-stretch: 1;
+                height: 22px;
                 border-radius: 3px;
                 background: root.mode == 0 ? EditorTheme.button-pressed : EditorTheme.button;
                 TouchArea {
@@ -294,6 +305,7 @@ export component ColorPicker inherits Rectangle {
             }
             mode-hsv := Rectangle {
                 horizontal-stretch: 1;
+                height: 22px;
                 border-radius: 3px;
                 background: root.mode == 1 ? EditorTheme.button-pressed : EditorTheme.button;
                 TouchArea {
@@ -309,6 +321,7 @@ export component ColorPicker inherits Rectangle {
             }
             mode-lin := Rectangle {
                 horizontal-stretch: 1;
+                height: 22px;
                 border-radius: 3px;
                 background: root.mode == 2 ? EditorTheme.button-pressed : EditorTheme.button;
                 TouchArea {
@@ -324,17 +337,25 @@ export component ColorPicker inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        color-picker__channel-0 := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 6px;
-            height: EditorTheme.line;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: 22px;
+
             Text {
+                width: 12px;
+                horizontal-stretch: 0;
                 text: root.mode == 0 ? "R" : (root.mode == 1 ? "H" : "R");
                 color: EditorTheme.muted;
                 font-size: 11px;
-                width: 12px;
                 vertical-alignment: center;
             }
             AxisNumberField {
+                horizontal-stretch: 1;
+                height: 22px;
                 show-axis-label: false;
                 value <=> root.ui-0;
                 scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
@@ -349,17 +370,26 @@ export component ColorPicker inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
+
+        color-picker__channel-1 := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 6px;
-            height: EditorTheme.line;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: 22px;
+
             Text {
+                width: 12px;
+                horizontal-stretch: 0;
                 text: root.mode == 0 ? "G" : (root.mode == 1 ? "S" : "G");
                 color: EditorTheme.muted;
                 font-size: 11px;
-                width: 12px;
                 vertical-alignment: center;
             }
             AxisNumberField {
+                horizontal-stretch: 1;
+                height: 22px;
                 show-axis-label: false;
                 value <=> root.ui-1;
                 scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
@@ -374,17 +404,26 @@ export component ColorPicker inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
+
+        color-picker__channel-2 := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 6px;
-            height: EditorTheme.line;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: 22px;
+
             Text {
+                width: 12px;
+                horizontal-stretch: 0;
                 text: root.mode == 0 ? "B" : (root.mode == 1 ? "V" : "B");
                 color: EditorTheme.muted;
                 font-size: 11px;
-                width: 12px;
                 vertical-alignment: center;
             }
             AxisNumberField {
+                horizontal-stretch: 1;
+                height: 22px;
                 show-axis-label: false;
                 value <=> root.ui-2;
                 scrub-sensitivity: root.mode == 2 ? 0.005 : (root.mode == 1 ? 0.5 : 1.0);
@@ -399,17 +438,26 @@ export component ColorPicker inherits Rectangle {
                 }
             }
         }
-        if root.show-alpha: HorizontalLayout {
+
+        if root.show-alpha: color-picker__channel-a := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 6px;
-            height: EditorTheme.line;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: 22px;
+
             Text {
+                width: 12px;
+                horizontal-stretch: 0;
                 text: "A";
                 color: EditorTheme.muted;
                 font-size: 11px;
-                width: 12px;
                 vertical-alignment: center;
             }
             AxisNumberField {
+                horizontal-stretch: 1;
+                height: 22px;
                 show-axis-label: false;
                 value <=> root.ui-a;
                 scrub-sensitivity: root.mode == 2 ? 0.005 : 1.0;
@@ -425,21 +473,29 @@ export component ColorPicker inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        color-picker__hex-row := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 6px;
-            height: EditorTheme.line;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: 22px;
+
             Text {
+                width: 28px;
+                horizontal-stretch: 0;
                 text: "Hex";
                 color: EditorTheme.muted;
                 font-size: 11px;
-                width: 28px;
                 vertical-alignment: center;
             }
             hex-input := TextInput {
                 horizontal-stretch: 1;
+                height: 22px;
                 font-size: 11px;
                 color: EditorTheme.default-text;
                 text <=> root.hex-draft;
+                vertical-alignment: center;
                 accepted => { root.hex-entered(self.text); }
             }
         }

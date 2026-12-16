@@ -44,6 +44,9 @@ class BlunderEngine {
   bool isQuit() const { return m_is_quit; }
   void run();
   bool tickOneFrame(float delta_time);
+  /// Player only: drain pending GpuMeshes and run uncounted warmup ticks so the
+  /// first presented frames are not the se-world stream/pack hitch. Idempotent.
+  void preparePlayerFirstFrames();
 
   /// SDL_AppEvent / legacy run-loop event delivery (does not pump SDL).
   void processSdlEvent(const SDL_Event& event);
@@ -82,6 +85,9 @@ class BlunderEngine {
   bool m_pending_finalize_window_resize{false};
   bool m_skip_renderer_after_defer{false};
   bool m_content_browser_refresh_pending{false};
+  bool m_player_first_frames_ready{false};
+  bool m_count_player_smoke{true};
+  int m_player_smoke_frames{0};
 };
 
 }  // namespace Blunder

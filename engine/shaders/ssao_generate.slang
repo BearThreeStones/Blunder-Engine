@@ -64,16 +64,30 @@ float3 reconstructViewPos(float2 uv, float depth)
     return view.xyz / view.w;
 }
 
-float computeRawAo(float2 uv, float3 origin)
+float3 faceNormal(float3 origin)
+{
+    // Derivatives of the view position are the surface. The view ray is not:
+    // a hemisphere along it sits under the snow and the mid-field shades itself.
+    float3 n = cross(ddx(origin), ddy(origin));
+    float nlen = length(n);
+    n = nlen > 1e-5 ? n / nlen : float3(0.0, 1.0, 0.0);
+    // Face the camera. View space is right-handed, origin points into the scene.
+    if (dot(n, origin) > 0.0)
+    {
+        n = -n;
+    }
+    return n;
+}
+
+float computeRawAo(float2 uv, float3 origin, float3 n)
 {
     float2 noiseScale = ubo.screenParams.zw / 4.0;
     float3 randomVec = noiseTexture.Sample(noiseSampler, uv * noiseScale).xyz * 2.0 - 1.0;
     randomVec.z = 0.0;
     randomVec = normalize(randomVec);
 
-    float3 tangent = normalize(randomVec - origin * dot(randomVec, origin));
-    float3 bitangent = cross(origin, tangent);
-    float3x3 tbn = float3x3(tangent, bitangent, origin);
+    float3 tangent = normalize(randomVec - n * dot(randomVec, n));
+    float3 bitangent = cross(n, tangent);
 
     float occlusion = 0.0;
     float radius = ubo.clipParams.z;
@@ -81,11 +95,22 @@ float computeRawAo(float2 uv, float3 origin)
 
     for (int i = 0; i < kSampleCount; ++i)
     {
-        float3 samplePos = mul(tbn, kKernel[i]) * radius + origin;
+        // Explicit basis. float3x3(t, b, n) is rows in HLSL, and mul(tbn, v)
+        // would apply the transpose.
+        float3 samplePos = (tangent * kKernel[i].x + bitangent * kKernel[i].y +
+                            n * kKernel[i].z) * radius + origin;
         float4 offset = mul(ubo.projection, float4(samplePos, 1.0));
         offset.xyz /= offset.w;
+        // projection is already perspectiveZO with proj[1][1] negated, so
+        // NDC y=-1 is the top of the depth image. Do not flip uv again.
         float2 sampleUv = offset.xy * 0.5 + 0.5;
-        sampleUv.y = 1.0 - sampleUv.y;
+        // Off-screen taps clamp to the border. Depth 0 there reads as the near
+        // plane and occludes the first rows of the snow.
+        if (sampleUv.x <= 0.0 || sampleUv.y <= 0.0 ||
+            sampleUv.x >= 1.0 || sampleUv.y >= 1.0)
+        {
+            continue;
+        }
 
         float sampleDepth = depthTexture.Sample(depthSampler, sampleUv).r;
         float3 sampleView = reconstructViewPos(sampleUv, sampleDepth);
@@ -106,13 +131,15 @@ float fragmentMain(VertexOutput input) : SV_Target
 
     float2 uv = input.uv;
     float depth = depthTexture.Sample(depthSampler, uv).r;
+    float3 origin = reconstructViewPos(uv, depth);
+    // Derivatives before the sky discard so the quad stays uniform.
+    float3 n = faceNormal(origin);
     if (depth >= 0.999999)
     {
         return 1.0;
     }
 
-    float3 origin = reconstructViewPos(uv, depth);
-    float ao = computeRawAo(uv, origin);
+    float ao = computeRawAo(uv, origin, n);
 
     float2 texel = ubo.screenParams.xy;
     float2 offsets[4] = {
@@ -131,7 +158,7 @@ float fragmentMain(VertexOutput input) : SV_Target
             continue;
         }
         float3 sampleOrigin = reconstructViewPos(sampleUv, sampleDepth);
-        blurred += computeRawAo(sampleUv, sampleOrigin);
+        blurred += computeRawAo(sampleUv, sampleOrigin, n);
     }
     blurred *= 0.2;
 

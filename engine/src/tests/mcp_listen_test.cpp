@@ -11,6 +11,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #else
 #include <sys/socket.h>
@@ -223,6 +225,96 @@ int connectRetry(const char* name) {
 }
 #endif
 
+#ifdef _WIN32
+void testStdioPrefersOsHandle() {
+  HANDLE real_in_r = INVALID_HANDLE_VALUE;
+  HANDLE real_in_w = INVALID_HANDLE_VALUE;
+  HANDLE real_out_r = INVALID_HANDLE_VALUE;
+  HANDLE real_out_w = INVALID_HANDLE_VALUE;
+  HANDLE dummy_r = INVALID_HANDLE_VALUE;
+  HANDLE dummy_w = INVALID_HANDLE_VALUE;
+  expect_true("create real stdin pipe",
+              CreatePipe(&real_in_r, &real_in_w, nullptr, 0) != 0);
+  expect_true("create real stdout pipe",
+              CreatePipe(&real_out_r, &real_out_w, nullptr, 0) != 0);
+  expect_true("create dummy CRT stdin pipe",
+              CreatePipe(&dummy_r, &dummy_w, nullptr, 0) != 0);
+
+  const HANDLE old_in = GetStdHandle(STD_INPUT_HANDLE);
+  const HANDLE old_out = GetStdHandle(STD_OUTPUT_HANDLE);
+  const int old_fd0 = _dup(0);
+  const int old_fd1 = _dup(1);
+  expect_true("dup fd0", old_fd0 >= 0);
+  expect_true("dup fd1", old_fd1 >= 0);
+
+  const int dummy_fd =
+      _open_osfhandle(reinterpret_cast<intptr_t>(dummy_r),
+                      _O_RDONLY | _O_BINARY);
+  dummy_r = INVALID_HANDLE_VALUE;
+  expect_true("open dummy CRT stdin", dummy_fd >= 0);
+  expect_true("point CRT stdin at dummy", _dup2(dummy_fd, 0) == 0);
+  if (dummy_fd >= 0) {
+    (void)_close(dummy_fd);
+  }
+
+  expect_true("set OS stdin", SetStdHandle(STD_INPUT_HANDLE, real_in_r) != 0);
+  expect_true("set OS stdout", SetStdHandle(STD_OUTPUT_HANDLE, real_out_w) != 0);
+
+  Blunder::mcpCaptureStdioHandles();
+  Blunder::mcpDetachCrtStdio();
+
+  const std::string init =
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}";
+  expect_true("write initialize to OS stdin", writeFramed(real_in_w, init));
+
+  std::string got;
+  expect_true("read initialize from OS stdin not CRT dummy",
+              Blunder::mcpReadMessage(got));
+  expect_true("got initialize method",
+              got.find("initialize") != std::string::npos);
+
+  const std::string reply =
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}";
+  Blunder::mcpWriteMessage(reply);
+  DWORD avail = 0;
+  expect_true("stdout has bytes without FlushFileBuffers wait",
+              PeekNamedPipe(real_out_r, nullptr, 0, nullptr, &avail, nullptr) !=
+                      0 &&
+                  avail > 0);
+  std::string framed;
+  expect_true("read initialize reply from OS stdout",
+              readFramed(real_out_r, framed));
+  expect_true("reply body on OS stdout",
+              framed.find("\"ok\":true") != std::string::npos);
+
+  (void)SetStdHandle(STD_INPUT_HANDLE, old_in);
+  (void)SetStdHandle(STD_OUTPUT_HANDLE, old_out);
+  if (old_fd0 >= 0) {
+    (void)_dup2(old_fd0, 0);
+    (void)_close(old_fd0);
+  }
+  if (old_fd1 >= 0) {
+    (void)_dup2(old_fd1, 1);
+    (void)_close(old_fd1);
+  }
+  if (real_in_r != INVALID_HANDLE_VALUE) {
+    (void)CloseHandle(real_in_r);
+  }
+  if (real_in_w != INVALID_HANDLE_VALUE) {
+    (void)CloseHandle(real_in_w);
+  }
+  if (real_out_r != INVALID_HANDLE_VALUE) {
+    (void)CloseHandle(real_out_r);
+  }
+  if (real_out_w != INVALID_HANDLE_VALUE) {
+    (void)CloseHandle(real_out_w);
+  }
+  if (dummy_w != INVALID_HANDLE_VALUE) {
+    (void)CloseHandle(dummy_w);
+  }
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -292,6 +384,10 @@ int main() {
   (void)::close(client);
 #endif
   mcpListenStop();
+
+#ifdef _WIN32
+  testStdioPrefersOsHandle();
+#endif
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

@@ -33,6 +33,7 @@ export component InspectorColorCell inherits Rectangle {
     background: transparent;
 
     cell-fs := FocusScope {
+        width: 100%;
         height: EditorTheme.line;
 
         changed has-focus => {
@@ -42,20 +43,26 @@ export component InspectorColorCell inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        color-cell__row := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
             spacing: 6px;
             alignment: stretch;
+            cross-axis-alignment: center;
 
             Text {
+                width: root.label-width;
+                horizontal-stretch: 0;
+                height: 100%;
                 text: root.label;
                 color: EditorTheme.muted;
                 font-size: 11px;
-                width: root.label-width;
                 vertical-alignment: center;
             }
 
             reset-slot := Rectangle {
                 width: 16px;
+                horizontal-stretch: 0;
                 height: EditorTheme.line;
                 background: transparent;
 

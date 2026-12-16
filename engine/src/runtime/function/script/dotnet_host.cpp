@@ -237,6 +237,7 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
   const char_t* register_abi_name = L"RegisterNativeAbi";
   const char_t* register_name = L"RegisterLifecycleHooks";
   const char_t* shutdown_name = L"ShutdownCleanup";
+  const char_t* tick_name = L"TickGameplay";
 #else
   const char_t* type_name = "Blunder.ScriptHost.HostExports, Blunder.ScriptHost";
   const char_t* load_name = "LoadGameAssembly";
@@ -245,6 +246,7 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
   const char_t* register_abi_name = "RegisterNativeAbi";
   const char_t* register_name = "RegisterLifecycleHooks";
   const char_t* shutdown_name = "ShutdownCleanup";
+  const char_t* tick_name = "TickGameplay";
 #endif
 
   void* fn = nullptr;
@@ -306,6 +308,16 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
     return false;
   }
   m_shutdown_cleanup = reinterpret_cast<ShutdownCleanupFn>(fn);
+
+  fn = nullptr;
+  rc = load_and_get(dll_path.c_str(), type_name, tick_name,
+                    UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
+  if (rc != 0 || fn == nullptr) {
+    out_error = "Failed to resolve HostExports.TickGameplay code=";
+    out_error += intToEastl(rc);
+    return false;
+  }
+  m_tick_gameplay = reinterpret_cast<TickGameplayFn>(fn);
   return true;
 }
 
@@ -547,6 +559,14 @@ int DotNetHost::getProbeObjectBagWinsOk() const {
   return m_get_probe_object_bag_wins_ok();
 }
 
+bool DotNetHost::tickGameplay(float delta_time, bool paused) {
+  if (m_tick_gameplay == nullptr) {
+    return false;
+  }
+  m_tick_gameplay(delta_time, paused ? 1 : 0);
+  return true;
+}
+
 void DotNetHost::shutdown() {
   if (!m_running && m_host_context == nullptr && m_hostfxr_lib == nullptr) {
     return;
@@ -562,6 +582,7 @@ void DotNetHost::shutdown() {
   m_register_abi = nullptr;
   m_register_hooks = nullptr;
   m_shutdown_cleanup = nullptr;
+  m_tick_gameplay = nullptr;
   m_get_probe_tick = nullptr;
   m_get_probe_sibling = nullptr;
   m_get_probe_property_ok = nullptr;
@@ -597,6 +618,7 @@ void DotNetHost::closeHandles() {
   m_register_abi = nullptr;
   m_register_hooks = nullptr;
   m_shutdown_cleanup = nullptr;
+  m_tick_gameplay = nullptr;
   m_get_probe_tick = nullptr;
   m_get_probe_sibling = nullptr;
   m_get_probe_property_ok = nullptr;
@@ -681,6 +703,8 @@ int DotNetHost::getMessageProbeLastId() const { return -1; }
 
 int DotNetHost::getProbeObjectBagWinsOk() const { return -1; }
 
+bool DotNetHost::tickGameplay(float, bool) { return false; }
+
 void DotNetHost::shutdown() { closeHandles(); }
 
 void DotNetHost::closeHandles() {
@@ -691,6 +715,7 @@ void DotNetHost::closeHandles() {
   m_attach = nullptr;
   m_register_hooks = nullptr;
   m_shutdown_cleanup = nullptr;
+  m_tick_gameplay = nullptr;
   m_get_probe_tick = nullptr;
   m_get_probe_sibling = nullptr;
   m_get_probe_property_ok = nullptr;

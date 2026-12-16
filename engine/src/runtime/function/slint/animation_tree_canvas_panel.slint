@@ -1,4 +1,4 @@
-import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+import { EditorButton } from "editor_controls.slint";
 
 export struct AnimationTreeCanvasNodeRow {
     node-id: string,
@@ -30,82 +30,115 @@ export component AnimationTreeCanvasPanel inherits Rectangle {
     border-radius: 4px;
     clip: true;
 
-    VerticalBox {
+    anim-canvas__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
         padding: 8px;
         spacing: 6px;
 
-        HorizontalBox {
+        anim-canvas__header := FlexboxLayout {
+            flex-direction: FlexboxLayoutDirection.row;
+            flex-wrap: no-wrap;
             spacing: 8px;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: 22px;
+
             Text {
+                horizontal-stretch: 1;
                 text: "AnimationTree Canvas";
                 color: #f0f0f0;
                 font-size: 13px;
                 font-weight: 700;
                 vertical-alignment: center;
+                overflow: elide;
             }
-            Text {
-                text: root.dirty ? "(dirty)" : "";
+            if root.dirty: Text {
+                horizontal-stretch: 0;
+                text: "(dirty)";
                 color: #e0a060;
                 font-size: 11px;
                 vertical-alignment: center;
             }
-            Rectangle { horizontal-stretch: 1; background: transparent; }
-            Button {
+            EditorButton {
                 text: "Save";
                 enabled: root.dirty;
                 clicked => { root.save-requested(); }
             }
-            Button {
+            EditorButton {
                 text: "Close";
                 clicked => { root.close-requested(); }
             }
         }
 
         Text {
+            height: 16px;
             text: root.asset-guid != "" ? root.asset-guid : "(no Asset)";
             color: #a8a8a8;
             font-size: 11px;
             overflow: elide;
+            vertical-alignment: center;
         }
-
         Text {
+            height: 16px;
             text: "Nodes (topology-only — no live preview)";
             color: #c8c8c8;
             font-size: 11px;
+            vertical-alignment: center;
         }
 
-        VerticalBox {
+        anim-canvas__nodes := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
             spacing: 2px;
-            for row[index] in root.nodes: HorizontalBox {
+
+            for row in root.nodes: FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
                 spacing: 8px;
+                alignment: stretch;
+                cross-axis-alignment: center;
+                height: 16px;
+
                 Text {
+                    width: 100px;
+                    horizontal-stretch: 0;
                     text: row.kind;
                     color: #8ab4f8;
                     font-size: 11px;
-                    width: 100px;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
                 Text {
+                    horizontal-stretch: 1;
                     text: row.node-id;
                     color: #e0e0e0;
                     font-size: 11px;
-                    horizontal-stretch: 1;
+                    vertical-alignment: center;
                     overflow: elide;
                 }
             }
         }
 
         Text {
+            height: 16px;
             text: "Transitions";
             color: #c8c8c8;
             font-size: 11px;
+            vertical-alignment: center;
         }
 
-        VerticalBox {
+        anim-canvas__edges := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
             spacing: 2px;
-            for edge[index] in root.edges: Text {
+
+            for edge in root.edges: Text {
+                height: 16px;
                 text: edge.label;
                 color: #d8d8d8;
                 font-size: 11px;
+                vertical-alignment: center;
                 overflow: elide;
             }
         }

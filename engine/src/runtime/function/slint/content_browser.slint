@@ -1,7 +1,6 @@
-import { EditorTheme, EditorSlider } from "editor_controls.slint";
+import { EditorTheme, EditorSlider, EditorButton, EditorMenuRow, EditorInlineText, EditorSearchField, EditorAssetDrag } from "editor_controls.slint";
 import {
-    EditorIconSearch,
-    EditorIconReload,
+    EditorGlyphs,
     EditorIconFolder,
     EditorIconTreeArrowRight,
     EditorIconTreeArrowDown,
@@ -139,6 +138,7 @@ export component ContentBrowser {
     callback item-release(string, float, float);
     callback layout-drag-active-changed(bool);
     callback search-changed(string);
+    callback search-focus-changed(bool);
     callback path-segment-clicked(string);
     callback sort-clicked(int);
     in-out property <string> inline-rename-path: "";
@@ -191,7 +191,10 @@ export component ContentBrowser {
         horizontal-stretch: 1;
         vertical-stretch: 1;
 
-        VerticalLayout {
+        FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            alignment: stretch;
             spacing: 0px;
             width: 100%;
             height: 100%;
@@ -200,185 +203,47 @@ export component ContentBrowser {
             Rectangle {
                 height: 34px;
                 background: EditorTheme.toolbar;
+                clip: true;
 
-                HorizontalLayout {
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
                     padding: 5px;
                     padding-left: 8px;
                     padding-right: 8px;
                     spacing: 6px;
 
-                    // Search box
-                    Rectangle {
+                    EditorSearchField {
                         horizontal-stretch: 1;
-                        background: EditorTheme.field;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 4px;
-
-                            VerticalLayout {
-                                width: 18px;
-                                alignment: center;
-                                EditorIconSearch {
-                                    icon-size: 12px;
-                                    icon-color: EditorTheme.icon;
-                                }
-                            }
-
-                            search-input := TextInput {
-                                horizontal-stretch: 1;
-                                font-size: 11px;
-                                color: EditorTheme.default-text;
-                                vertical-alignment: center;
-
-                                accepted => {
-                                    root.search-changed(self.text);
-                                }
-                                edited => {
-                                    root.search-changed(self.text);
-                                }
-                            }
-                        }
+                        vertical-stretch: 0;
+                        placeholder: "";
+                        accepted => { root.search-changed(self.text); }
+                        edited => { root.search-changed(self.text); }
+                        focus-changed(focused) => { root.search-focus-changed(focused); }
                     }
 
-                    // Refresh button
-                    refresh-btn := Rectangle {
-                        width: 26px;
-                        height: 24px;
-                        background: refresh-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        EditorIconReload {
-                            icon-size: 14px;
-                            icon-color: EditorTheme.icon;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                        }
-
-                        refresh-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.refresh-requested();
-                                }
-                            }
-                        }
+                    EditorButton {
+                        icon: EditorGlyphs.reload;
+                        activate-on-press: true;
+                        clicked => { root.refresh-requested(); }
                     }
-
-                    // Import button
-                    import-btn := Rectangle {
-                        width: 68px;
-                        height: 24px;
-                        background: import-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        Text {
-                            text: "+ Import";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        import-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.import-requested();
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "+ Import";
+                        clicked => { root.import-requested(); }
                     }
-
-                    // New Folder
-                    new-folder-btn := Rectangle {
-                        width: 88px;
-                        height: 24px;
-                        background: new-folder-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        Text {
-                            text: "+ New Folder";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        new-folder-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.new-folder-requested(root.selected-folder-path);
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "+ New Folder";
+                        clicked => { root.new-folder-requested(root.selected-folder-path); }
                     }
-
-                    // New Scene Asset
-                    new-scene-btn := Rectangle {
-                        width: 88px;
-                        height: 24px;
-                        background: new-scene-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-
-                        Text {
-                            text: "+ New Scene";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        new-scene-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down) {
-                                    root.new-scene-requested(root.selected-folder-path);
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "+ New Scene";
+                        clicked => { root.new-scene-requested(root.selected-folder-path); }
                     }
-
-                    // Delete selected Asset
-                    delete-btn := Rectangle {
-                        width: 68px;
-                        height: 24px;
-                        background: delete-touch.has-hover ? EditorTheme.button-hover : EditorTheme.button;
-                        border-radius: EditorTheme.radius-ctl;
-                        border-color: EditorTheme.hairline;
-                        border-width: 1px;
-                        opacity: root.selected-grid-path == "" ? 0.45 : 1.0;
-
-                        Text {
-                            text: "Delete";
-                            color: EditorTheme.button-text;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        delete-touch := TouchArea {
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.left
-                                    && event.kind == PointerEventKind.down
-                                    && root.selected-grid-path != "") {
-                                    root.delete-requested("");
-                                }
-                            }
-                        }
+                    EditorButton {
+                        text: "Delete";
+                        enabled: root.selected-grid-path != "";
+                        clicked => { root.delete-requested(""); }
                     }
                 }
             }
@@ -391,15 +256,23 @@ export component ContentBrowser {
                 height: 24px;
                 background: EditorTheme.toolbar;
 
-                HorizontalLayout {
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: 0px;
 
-                    for seg[seg-index] in root.path-segments: HorizontalLayout {
+                    for seg[seg-index] in root.path-segments: FlexboxLayout {
+                        flex-direction: FlexboxLayoutDirection.row;
+                        flex-wrap: no-wrap;
+                        alignment: stretch;
                         spacing: 0px;
 
-                        if seg-index > 0: VerticalLayout {
+                        if seg-index > 0: FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
                             padding-left: 4px;
                             padding-right: 4px;
                             alignment: center;
@@ -415,7 +288,10 @@ export component ContentBrowser {
                                 background: path-seg-touch.has-hover ? EditorTheme.tab-hover : #00000000;
                                 border-radius: 2px;
 
-                                HorizontalLayout {
+                                FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: no-wrap;
+                                    alignment: stretch;
                                     padding-left: 4px;
                                     padding-right: 4px;
 
@@ -443,7 +319,10 @@ export component ContentBrowser {
             Rectangle { height: 1px; background: EditorTheme.hairline; }
 
             // ═══════════════ Main Body: Tree (left) + Grid (right) ═══════════════
-            body := HorizontalLayout {
+            body := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
+                alignment: stretch;
                 vertical-stretch: 1;
                 spacing: 0px;
 
@@ -470,7 +349,10 @@ export component ContentBrowser {
                             new-scene(path) => { root.new-scene-requested(path); }
                         }
 
-                        tree-list := VerticalLayout {
+                        tree-list := FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
                             horizontal-stretch: 1;
                             spacing: 0px;
                             padding-top: 2px;
@@ -485,7 +367,10 @@ export component ContentBrowser {
                                         ? EditorTheme.tab-hover
                                     : #00000000;
 
-                                HorizontalLayout {
+                                FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: no-wrap;
+                                    alignment: stretch;
                                     horizontal-stretch: 1;
                                     padding-left: 4px + row.depth * 16px;
                                     spacing: 0px;
@@ -519,7 +404,9 @@ export component ContentBrowser {
                                     }
 
                                     // Folder icon
-                                    VerticalLayout {
+                                    FlexboxLayout {
+                                        flex-direction: column;
+                                        flex-wrap: no-wrap;
                                         width: 18px;
                                         alignment: center;
                                         EditorIconFolder {
@@ -585,7 +472,10 @@ export component ContentBrowser {
                     background: EditorTheme.toolbar;
                     clip: true;
 
-                    VerticalLayout {
+                    FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        alignment: stretch;
                         spacing: 0px;
                         width: 100%;
                         height: 100%;
@@ -594,7 +484,10 @@ export component ContentBrowser {
                             height: root.details-row-h;
                             background: EditorTheme.toolbar;
 
-                            HorizontalLayout {
+                            FlexboxLayout {
+                                flex-direction: FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
+                                alignment: stretch;
                                 padding-left: 6px;
                                 padding-right: 6px;
                                 spacing: 6px;
@@ -723,7 +616,10 @@ export component ContentBrowser {
                                             ? EditorTheme.tab-hover
                                         : (root.details-view ? #00000000 : EditorTheme.toolbar);
 
-                                    if !root.details-view: VerticalLayout {
+                                    if !root.details-view: FlexboxLayout {
+                                        flex-direction: column;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
                                         spacing: 2px;
                                         padding: 3px;
 
@@ -754,40 +650,25 @@ export component ContentBrowser {
                                             border-radius: 3px;
                                             border-width: renaming ? 1px : 0px;
                                             border-color: EditorTheme.accent;
-                                            rename-input := TextInput {
+                                            rename-input := EditorInlineText {
                                                 visible: renaming;
                                                 enabled: renaming;
                                                 x: 4px;
                                                 width: parent.width - 8px;
                                                 height: 100%;
                                                 text <=> rename-draft;
-                                                color: EditorTheme.default-text;
-                                                font-size: 10px;
-                                                single-line: true;
+                                                text-size: 10px;
+                                                focus-when-shown: true;
                                                 changed visible => {
                                                     if (self.visible) {
                                                         rename-draft = root.inline-rename-buffer;
-                                                        grid-rename-focus-timer.running = true;
                                                     }
                                                 }
-                                                accepted => {
-                                                    root.inline-rename-commit(self.text);
+                                                accepted(text) => {
+                                                    root.inline-rename-commit(text);
                                                 }
-                                                key-pressed(event) => {
-                                                    if (event.text == Key.Escape) {
-                                                        root.inline-rename-cancel();
-                                                        return accept;
-                                                    }
-                                                    return reject;
-                                                }
-                                            }
-                                            grid-rename-focus-timer := Timer {
-                                                interval: 16ms;
-                                                running: false;
-                                                triggered => {
-                                                    rename-input.focus();
-                                                    rename-input.select-all();
-                                                    self.running = false;
+                                                escape-pressed => {
+                                                    root.inline-rename-cancel();
                                                 }
                                             }
                                             Text {
@@ -811,12 +692,17 @@ export component ContentBrowser {
                                         }
                                     }
 
-                                    if root.details-view: HorizontalLayout {
+                                    if root.details-view: FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
                                         padding-left: 6px;
                                         padding-right: 6px;
                                         spacing: 6px;
 
-                                        VerticalLayout {
+                                        FlexboxLayout {
+                                            flex-direction: column;
+                                            flex-wrap: no-wrap;
                                             width: 16px;
                                             alignment: center;
                                             if tile.type-kind == 0: EditorIconFolder {
@@ -851,40 +737,25 @@ export component ContentBrowser {
                                             border-radius: 3px;
                                             border-width: renaming ? 1px : 0px;
                                             border-color: EditorTheme.accent;
-                                            details-rename-input := TextInput {
+                                            details-rename-input := EditorInlineText {
                                                 visible: renaming;
                                                 enabled: renaming;
                                                 x: 4px;
                                                 width: parent.width - 8px;
                                                 height: 100%;
                                                 text <=> rename-draft;
-                                                color: EditorTheme.default-text;
-                                                font-size: 11px;
-                                                single-line: true;
+                                                text-size: 11px;
+                                                focus-when-shown: true;
                                                 changed visible => {
                                                     if (self.visible) {
                                                         rename-draft = root.inline-rename-buffer;
-                                                        details-rename-focus-timer.running = true;
                                                     }
                                                 }
-                                                accepted => {
-                                                    root.inline-rename-commit(self.text);
+                                                accepted(text) => {
+                                                    root.inline-rename-commit(text);
                                                 }
-                                                key-pressed(event) => {
-                                                    if (event.text == Key.Escape) {
-                                                        root.inline-rename-cancel();
-                                                        return accept;
-                                                    }
-                                                    return reject;
-                                                }
-                                            }
-                                            details-rename-focus-timer := Timer {
-                                                interval: 16ms;
-                                                running: false;
-                                                triggered => {
-                                                    details-rename-input.focus();
-                                                    details-rename-input.select-all();
-                                                    self.running = false;
+                                                escape-pressed => {
+                                                    root.inline-rename-cancel();
                                                 }
                                             }
                                             Text {
@@ -934,35 +805,60 @@ export component ContentBrowser {
                                         }
                                     }
 
-                                    grid-tile-touch := TouchArea {
+                                    content-browser__drag-area := DragArea {
                                         x: 0px;
                                         y: 0px;
                                         width: parent.width;
                                         height: parent.height;
-                                        visible: !renaming;
-                                        enabled: !renaming;
-                                        moved => {
-                                            root.item-move(tile.path,
-                                                self.mouse-x / 1px, self.mouse-y / 1px);
-                                        }
-                                        clicked => {
-                                            root.item-release(tile.path,
-                                                self.mouse-x / 1px, self.mouse-y / 1px);
-                                        }
-                                        pointer-event(event) => {
-                                            if (event.button == PointerEventButton.left
-                                                && event.kind == PointerEventKind.down) {
-                                                root.grid-select(
-                                                    tile.path,
-                                                    event.modifiers.control,
-                                                    event.modifiers.shift);
-                                                root.item-press(tile.path,
+                                        allow-copy: true;
+                                        data: (!tile.is-dir && !renaming)
+                                            ? EditorAssetDrag.path-to-transfer(tile.path)
+                                            : EditorAssetDrag.path-to-transfer("");
+
+                                        grid-tile-touch := TouchArea {
+                                            x: 0px;
+                                            y: 0px;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            visible: !renaming;
+                                            enabled: !renaming;
+                                            property <bool> name-press: false;
+                                            property <length> press-x: 0px;
+                                            property <length> press-y: 0px;
+                                            moved => {
+                                                root.item-move(tile.path,
                                                     self.mouse-x / 1px, self.mouse-y / 1px);
                                             }
-                                            if (event.button == PointerEventButton.left
-                                                && event.kind == PointerEventKind.up) {
+                                            clicked => {
                                                 root.item-release(tile.path,
                                                     self.mouse-x / 1px, self.mouse-y / 1px);
+                                            }
+                                            pointer-event(event) => {
+                                                if (event.button == PointerEventButton.left
+                                                    && event.kind == PointerEventKind.down) {
+                                                    press-x = self.mouse-x;
+                                                    press-y = self.mouse-y;
+                                                    name-press = tile.selected && (root.details-view
+                                                        ? (self.mouse-x >= 28px && self.mouse-x <= self.width - 304px)
+                                                        : (self.mouse-y >= self.height - 22px));
+                                                    root.grid-select(
+                                                        tile.path,
+                                                        event.modifiers.control,
+                                                        event.modifiers.shift);
+                                                    root.item-press(tile.path,
+                                                        self.mouse-x / 1px, self.mouse-y / 1px);
+                                                }
+                                                if (event.button == PointerEventButton.left
+                                                    && event.kind == PointerEventKind.up) {
+                                                    root.item-release(tile.path,
+                                                        self.mouse-x / 1px, self.mouse-y / 1px);
+                                                    if (name-press &&
+                                                        Math.abs((self.mouse-x - press-x) / 1px) < 4 &&
+                                                        Math.abs((self.mouse-y - press-y) / 1px) < 4) {
+                                                        root.rename-requested(tile.path);
+                                                    }
+                                                    name-press = false;
+                                                }
                                             }
                                         }
                                     }
@@ -1003,7 +899,10 @@ export component ContentBrowser {
                 border-color: EditorTheme.hairline;
                 border-width: 0px;
 
-                HorizontalLayout {
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: 8px;
@@ -1033,7 +932,9 @@ export component ContentBrowser {
                         clicked => {
                             root.view-menu-visible = !root.view-menu-visible;
                         }
-                        VerticalLayout {
+                        FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
                             alignment: center;
                             EditorIconViewLayout {
                                 icon-size: 12px;
@@ -1080,107 +981,50 @@ export component ContentBrowser {
             border-width: 1px;
             border-radius: EditorTheme.radius-ctl;
 
-            VerticalLayout {
+            FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                alignment: stretch;
                 padding: 4px;
                 spacing: 0px;
 
-                view-xl := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 128 ? "✓  " : "    ") + "Extra Large Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 128px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-xl.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 128 ? "✓  " : "    ") + "Extra Large Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-lg := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 104 ? "✓  " : "    ") + "Large Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 104px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-lg.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 104 ? "✓  " : "    ") + "Large Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-md := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 80 ? "✓  " : "    ") + "Medium Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 80px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-md.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 80 ? "✓  " : "    ") + "Medium Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-sm := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (!root.details-view && root.nearest-icon-px == 48 ? "✓  " : "    ") + "Small Icons";
                     clicked => {
                         root.details-view = false;
                         root.thumb-size = 48px;
                         root.view-menu-visible = false;
                     }
-                    Rectangle {
-                        background: view-sm.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (!root.details-view && root.nearest-icon-px == 48 ? "✓  " : "    ") + "Small Icons";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
-                    }
                 }
-                view-dt := TouchArea {
-                    height: 26px;
+                EditorMenuRow {
+                    text: (root.details-view ? "✓  " : "    ") + "Details";
                     clicked => {
                         root.details-view = true;
                         root.view-menu-visible = false;
-                    }
-                    Rectangle {
-                        background: view-dt.has-hover ? EditorTheme.tab-hover : transparent;
-                        border-radius: 2px;
-                        Text {
-                            x: 8px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (root.details-view ? "✓  " : "    ") + "Details";
-                            color: EditorTheme.default-text;
-                            font-size: 12px;
-                        }
                     }
                 }
             }

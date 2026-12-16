@@ -538,6 +538,19 @@ public static class HostExports
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static void TickGameplay(float deltaTime, int paused)
+    {
+        try
+        {
+            global::Blunder.GameplayAutoloads.Tick(deltaTime, paused != 0);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static void OnTick(IntPtr peer, float deltaTime)
     {
         if (peer == IntPtr.Zero)

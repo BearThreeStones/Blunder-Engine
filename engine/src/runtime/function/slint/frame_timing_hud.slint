@@ -3,6 +3,8 @@ import { EditorTheme } from "editor_controls.slint";
 export struct FrameTimingPassRow {
     name: string,
     ms-text: string,
+    y: length,
+    row-height: length,
 }
 
 /// Layer 1 Frame timing HUD. Display-only: no TouchArea so gameplay / viewport
@@ -19,57 +21,73 @@ export component FrameTimingHud inherits Rectangle {
     in property <int> draw-count: 0;
     in property <bool> gpu-unreliable: false;
     in property <[FrameTimingPassRow]> passes: [];
+    in property <length> box-height: 110px;
 
     visible: root.hud-visible;
     width: 268px;
-    height: 110px + 14px * root.passes.length + (root.gpu-unreliable ? 32px : 0px);
+    height: max(root.box-height, 110px + 14px * root.passes.length + (root.gpu-unreliable ? 32px : 0px));
     background: #141414aa;
     border-width: 1px;
     border-color: EditorTheme.hairline;
     border-radius: EditorTheme.radius-ctl;
     clip: true;
 
-    VerticalLayout {
+    frame-timing-hud__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
         padding: 8px;
         spacing: 3px;
 
         Text {
+            height: 16px;
             text: "FPS  " + root.fps;
             color: EditorTheme.default-text;
             font-size: 13px;
             font-weight: 700;
+            vertical-alignment: center;
         }
         Text {
+            height: 15px;
             text: "CPU  " + root.cpu-text + " ms";
             color: EditorTheme.default-text;
             font-size: 12px;
+            vertical-alignment: center;
         }
         Text {
+            height: 15px;
             text: "GPU  " + root.gpu-text + " ms";
             color: root.gpu-unreliable ? #E8A84A : EditorTheme.default-text;
             font-size: 12px;
+            vertical-alignment: center;
         }
         if root.gpu-unreliable: Text {
+            height: 28px;
             text: "GPU timings unreliable (not discrete)";
             color: #E8A84A;
             font-size: 11px;
             wrap: word-wrap;
         }
         Text {
+            height: 14px;
             text: "inst " + root.instance-count + "   lights " + root.light-count;
             color: EditorTheme.muted;
             font-size: 11px;
+            vertical-alignment: center;
         }
         Text {
+            height: 14px;
             text: "batches " + root.batch-count + "   cmds " + root.draw-count;
             color: EditorTheme.muted;
             font-size: 11px;
+            vertical-alignment: center;
         }
         for pass in root.passes: Text {
+            height: 14px;
             text: pass.name + "  " + pass.ms-text + " ms";
             color: EditorTheme.muted;
             font-size: 11px;
             overflow: elide;
+            vertical-alignment: center;
         }
     }
 }

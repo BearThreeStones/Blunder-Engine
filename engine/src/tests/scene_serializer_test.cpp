@@ -326,6 +326,10 @@ void serializeAndParseCamera() {
   entity.camera.near_clip = 0.25f;
   entity.camera.far_clip = 500.0f;
   entity.camera.is_main = true;
+  entity.camera.dof_enabled = true;
+  entity.camera.dof_near_distance = 6.5f;
+  entity.camera.dof_transition = 2.5f;
+  entity.camera.dof_amount = 0.4f;
   scene.getEntities().push_back(eastl::move(entity));
 
   eastl::string json;
@@ -341,6 +345,8 @@ void serializeAndParseCamera() {
               json.find("\"farClip\"") != eastl::string::npos);
   expect_true("json contains isMain",
               json.find("\"isMain\"") != eastl::string::npos);
+  expect_true("json contains dofEnabled",
+              json.find("\"dofEnabled\"") != eastl::string::npos);
 
   Scene loaded;
   expect_true("deserialize scene with camera",
@@ -355,6 +361,8 @@ void serializeAndParseCamera() {
   expect_true("nearClip restored", out.camera.near_clip == 0.25f);
   expect_true("farClip restored", out.camera.far_clip == 500.0f);
   expect_true("isMain restored", out.camera.is_main);
+  expect_true("dof enabled restored", out.camera.dof_enabled);
+  expect_true("dof near restored", out.camera.dof_near_distance == 6.5f);
 }
 
 void fillLightForType(Blunder::SceneEntityDefinition& entity,

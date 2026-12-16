@@ -19,7 +19,8 @@ class ObjectDB {
   /// First occupied Object bound to `entity_id`, or nullptr. MVP scan.
   static Object* findByEntityId(EntityId entity_id);
 
-  // Visit every occupied Object (stable for later world Tick).
+  // Snapshot occupied ids, then visit. Safe if a visitor creates or destroys
+  // Objects (Ready / Find / ensureBoundObject must not invalidate the walk).
   static void forEach(ObjectVisitorFn fn);
   static void forEach(ObjectVisitorUserFn fn, void* user);
 

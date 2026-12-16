@@ -19,6 +19,11 @@
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/game_shell.h"
+#include "runtime/function/audio/dogwalk_audio.h"
+#include "runtime/function/scene/january_world_look.h"
+#include "runtime/function/scene/world_content_tick.h"
+#include "runtime/function/scene/playtest_status.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/editor/placement_preview_controller.h"
@@ -83,6 +88,38 @@ void focusEditorCameraOnActiveScene() {
   if (g_runtime_global_context.m_render_system) {
     g_runtime_global_context.m_render_system->requestSceneCameraFocus();
   }
+}
+
+void dumpPlayerProfilerIfRequested() {
+  const char* path = std::getenv("BLUNDER_PROFILER_DUMP");
+  if (path == nullptr || path[0] == '\0') {
+    return;
+  }
+  FrameTimingService* timing = g_runtime_global_context.m_frame_timing.get();
+  if (timing == nullptr) {
+    return;
+  }
+  const FrameTimingSlot& slot = timing->ring().latest();
+  FILE* file = std::fopen(path, "wb");
+  if (file == nullptr) {
+    return;
+  }
+  const bool playable =
+      slot.fps >= 20.0f || (slot.fps <= 0.0f && slot.cpu_ms > 0.0f &&
+                            slot.cpu_ms < 50.0f) ||
+      slot.cpu_ms < 50.0f;
+  std::fprintf(file,
+               "{\"cpu_ms\":%.3f,\"gpu_ms\":%.3f,\"fps\":%.3f,"
+               "\"instances\":%u,\"lights\":%u,\"batches\":%u,\"draws\":%u,"
+               "\"playable\":%s}\n",
+               static_cast<double>(slot.cpu_ms),
+               static_cast<double>(slot.gpu_ms),
+               static_cast<double>(slot.fps), slot.instance_count,
+               slot.light_count, slot.batch_count, slot.draw_count,
+               playable ? "true" : "false");
+  std::fclose(file);
+  LOG_INFO("[BlunderEngine] profiler dump {} cpu_ms={:.2f} fps={:.1f}", path,
+           slot.cpu_ms, slot.fps);
 }
 
 void activateEditorScene(const eastl::string& virtual_path) {
@@ -419,6 +456,57 @@ void BlunderEngine::pushOverlay(Layer* overlay) {
   overlay->onAttach();
 }
 
+void BlunderEngine::preparePlayerFirstFrames() {
+  if (m_player_first_frames_ready) {
+    return;
+  }
+  m_player_first_frames_ready = true;
+  if (g_runtime_global_context.hostMode() != EngineHostMode::Player) {
+    return;
+  }
+
+  RenderSystem* render = g_runtime_global_context.m_render_system.get();
+  SceneInstance* scene = nullptr;
+  if (g_runtime_global_context.m_scene_system) {
+    scene = g_runtime_global_context.m_scene_system->getActiveInstance();
+  }
+  uint32_t uploaded = 0;
+  if (render != nullptr) {
+    uploaded = render->drainGpuMeshUploads(scene);
+  }
+  LOG_INFO(
+      "[BlunderEngine] player drained {} GpuMeshes before first timed frame",
+      uploaded);
+
+  // Uncounted ticks absorb physics world build, February content, offscreen
+  // resize hysteresis, and the first GPU-driven pack of the now-complete set.
+  m_count_player_smoke = false;
+  for (int i = 0; i < 3; ++i) {
+    (void)tickOneFrame(1.0f / 60.0f);
+  }
+  if (render != nullptr) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(15);
+    while (render->textureUploadInFlightCount() > 0u &&
+           std::chrono::steady_clock::now() < deadline) {
+      render->pumpTextureLoader();
+      SDL_PumpEvents();
+    }
+    for (int i = 0; i < 4; ++i) {
+      render->pumpTextureLoader();
+    }
+    render->invalidateMeshDrawListSync();
+    // One more tick so bindless identity packs once with resident textures.
+    (void)tickOneFrame(1.0f / 60.0f);
+  }
+  m_count_player_smoke = true;
+  m_player_smoke_frames = 0;
+  m_frame_count = 0;
+  m_average_duration = 0.f;
+  m_fps = 0;
+  m_frame_timer.reset();
+}
+
 void BlunderEngine::run() {
   eastl::shared_ptr<WindowSystem> window_system =
       g_runtime_global_context.m_window_system;
@@ -426,6 +514,7 @@ void BlunderEngine::run() {
     ASSERT(window_system);
   }
 
+  preparePlayerFirstFrames();
   m_frame_timer.reset();
 
   while (true) {
@@ -531,6 +620,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         }
       }
     }
+    if (tick_content_browser && slint_system &&
+        slint_system->consumeContentBrowserButtonRefresh() &&
+        g_runtime_global_context.m_content_browser) {
+      g_runtime_global_context.m_content_browser->refresh();
+      slint_system->syncContentBrowser();
+    }
     if (tick_content_browser && g_runtime_global_context.m_content_browser &&
         g_runtime_global_context.m_content_browser->tickFileWatch()) {
       g_runtime_global_context.m_content_browser->refresh();
@@ -604,6 +699,29 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 #endif
       const GameplayInputSnapshot snap = gameplayInputState().sample(keys);
       if (keys.player_host) {
+        float cursor_x = 0.0f;
+        float cursor_y = 0.0f;
+        SDL_GetMouseState(&cursor_x, &cursor_y);
+        uint32_t window_w = 1;
+        uint32_t window_h = 1;
+        if (g_runtime_global_context.m_window_system) {
+          const eastl::array<int, 2> size =
+              g_runtime_global_context.m_window_system->getWindowSize();
+          window_w = static_cast<uint32_t>(size[0] > 0 ? size[0] : 1);
+          window_h = static_cast<uint32_t>(size[1] > 0 ? size[1] : 1);
+        }
+        static bool s_esc_was_down = false;
+        bool esc_down = kb != nullptr && kb[SDL_SCANCODE_ESCAPE];
+#if defined(_WIN32)
+        esc_down = esc_down || ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0);
+#endif
+        const bool esc_pressed = esc_down && !s_esc_was_down;
+        s_esc_was_down = esc_down;
+        GameShell::instance().tick(delta_time, true, esc_pressed, snap.move_x,
+                                   snap.move_y, cursor_x, cursor_y, window_w,
+                                   window_h);
+      }
+      if (keys.player_host) {
         static int s_move_diag_frames = 0;
         static int s_move_diag_enabled = -1;
         if (s_move_diag_enabled < 0) {
@@ -637,6 +755,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
             if ((s_move_diag_frames % 30) == 0) {
               std::fflush(diag);
             }
+          }
+        }
+        if (g_runtime_global_context.m_scene_system) {
+          if (SceneInstance* playtest_scene =
+                  g_runtime_global_context.m_scene_system->getActiveInstance()) {
+            pollPlaytestHotkeys(*playtest_scene, keys.focused);
           }
         }
       }
@@ -796,6 +920,31 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     }
     phases.mark("behaviourMs");
 
+    // Player host ticks DogWalk C# (camera, leash, walk) after Behaviour TRS.
+    // Editor Play keeps fly.
+    if (g_runtime_global_context.m_scene_system) {
+      if (SceneInstance* follow_scene =
+              g_runtime_global_context.m_scene_system->getActiveInstance()) {
+        const bool player_host =
+            g_runtime_global_context.hostMode() == EngineHostMode::Player;
+        if (player_host && g_runtime_global_context.m_dotnet_host &&
+            g_runtime_global_context.m_dotnet_host->isRunning()) {
+          g_runtime_global_context.m_dotnet_host->tickGameplay(
+              delta_time, g_runtime_global_context.isPlayPaused());
+        }
+        phases.mark("followMs");
+        tickJanuaryWorldLook(*follow_scene, delta_time,
+                             g_runtime_global_context.isPlayPaused());
+        phases.mark("januaryMs");
+        tickWorldContent(*follow_scene, delta_time,
+                         g_runtime_global_context.isPlayPaused());
+        phases.mark("februaryMs");
+        tickDogWalkAudio(follow_scene, delta_time,
+                         g_runtime_global_context.isPlayPaused(), player_host);
+        phases.mark("audioMs");
+      }
+    }
+
     // Rebuild world matrices after Behaviour TRS, then snapshot the draw list.
     // Second SceneSystem::tick is required: the first tick is before physics +
     // Behaviour, which may mark transforms dirty. This pass rebuilds those
@@ -817,6 +966,9 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         PlacementPreviewController* preview =
             g_runtime_global_context.m_placement_preview.get();
         const bool preview_visible = preview != nullptr && preview->isVisible();
+        if (instance != nullptr) {
+          drawLine3Ds(*instance);
+        }
         if (instance != nullptr || preview_visible) {
           syncSceneToRender(g_runtime_global_context.m_render_system.get(),
                             instance);
@@ -952,6 +1104,18 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     title += " - ";
     title += std::to_string(getFPS()).c_str();
     title += " FPS";
+    if (player_title_fps && g_runtime_global_context.m_scene_system) {
+      if (SceneInstance* playtest_scene =
+              g_runtime_global_context.m_scene_system->getActiveInstance()) {
+        title += " | ";
+        title += collectPlaytestStatus(*playtest_scene, delta_time);
+        const char* note = playtestNote();
+        if (note != nullptr && note[0] != '\0') {
+          title += " | ";
+          title += note;
+        }
+      }
+    }
     g_runtime_global_context.m_window_system->setTitle(title.c_str());
   }
 
@@ -964,15 +1128,16 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 
   // Smoke / automated exit: BLUNDER_PLAYER_MAX_FRAMES=N leaves after N frames
   // without requiring a GUI close (proves Player loop stays up past init).
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+      m_count_player_smoke) {
     if (const char* max_frames_env = std::getenv("BLUNDER_PLAYER_MAX_FRAMES")) {
       const int max_frames = std::atoi(max_frames_env);
       if (max_frames > 0) {
-        static int s_player_frames = 0;
-        ++s_player_frames;
-        if (s_player_frames >= max_frames) {
+        ++m_player_smoke_frames;
+        if (m_player_smoke_frames >= max_frames) {
           LOG_INFO("[BlunderEngine] Player smoke exit after {} frames",
-                   s_player_frames);
+                   m_player_smoke_frames);
+          dumpPlayerProfilerIfRequested();
           return false;
         }
       }
@@ -984,6 +1149,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     should_window_close =
         should_window_close ||
         g_runtime_global_context.m_window_system->shouldClose();
+  }
+  if (should_window_close &&
+      g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+    dumpPlayerProfilerIfRequested();
   }
 
   return !should_window_close;

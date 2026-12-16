@@ -45,8 +45,7 @@ float vsmClipmapRadius(uint level)
 
 float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
                      float4 vsmParams, Texture2DArray<float> pages,
-                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
-                     float bias)
+                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp)
 {
     if (vsmParams.w < 0.5)
     {
@@ -74,12 +73,16 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
         uint pageX = uint(scaled.x);
         uint pageY = uint(scaled.y);
         uint local = level - firstLevel;
-        uint virt = local * pagesPerAxis * pagesPerAxis + pageY * pagesPerAxis + pageX;
-        if (virt >= 81920u)
+        uint levelBase = local * pagesPerAxis * pagesPerAxis;
+        uint virt = levelBase + pageY * pagesPerAxis + pageX;
+        uint slot = 0xFFFFFFFFu;
+        if (virt < 81920u)
         {
-            continue;
+            slot = pageTable[virt];
         }
-        uint slot = pageTable[virt];
+        // This level contains the receiver but has no physical page. A coarser
+        // mapped page still has the right rectangle; only a miss at every
+        // level stays fully lit.
         if (slot == 0xFFFFFFFFu)
         {
             continue;
@@ -95,11 +98,22 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     float radius = vsmClipmapRadius(chosen);
     float2 uv = lightPos.xy / (2.0 * radius) + 0.5;
     float2 scaled = uv * float(pagesPerAxis);
+    float texel = vsmParams.z;
+    if (texel <= 0.0)
+    {
+        texel = 1.0 / 128.0;
+    }
     float2 pageUv = frac(scaled);
     pageUv.y = 1.0 - pageUv.y;
-    float z = saturate((-lightPos.z - 0.05) / (2048.0 - 0.05));
-    float refDepth = z - bias;
-    float texel = vsmParams.z;
+    pageUv = clamp(pageUv, float2(texel, texel), float2(1.0 - texel, 1.0 - texel));
+    // Same numbers as k_vsm_near_plane / k_vsm_far_plane / k_vsm_receiver_bias_world.
+    // `bias` is the perspective shadowParams.x (0.002). Subtracting that from
+    // this linear map is ~4 m and lifts a canopy off the ground.
+    const float kVsmNear = 0.05;
+    const float kVsmFar = 2048.0;
+    const float kVsmWorldBias = 0.05;
+    float dist = -lightPos.z - kVsmWorldBias;
+    float refDepth = saturate((dist - kVsmNear) / (kVsmFar - kVsmNear));
     return sampleCmpArray2x2(pages, samp, pageUv, physical, refDepth, texel);
 }
 
@@ -161,7 +175,7 @@ float sampleLightShadowTerm(GpuSceneLight light, float3 worldPos, float directio
         if (vsmParams.w > 0.5)
         {
             return sampleVsmPages(worldPos, vsmLightView, vsmOriginLevels, vsmParams,
-                                  vsmPages, pageTable, samp, shadowParams.x);
+                                  vsmPages, pageTable, samp);
         }
         return directional;
     }

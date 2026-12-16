@@ -2,6 +2,8 @@
 
 #include <slang.h>
 
+#include <SDL3/SDL.h>
+
 #include <cmath>
 
 #include <cgltf.h>
@@ -19,6 +21,7 @@
 #include "runtime/function/render/vulkan/vulkan_allocator.h"
 #include "runtime/function/render/vulkan/vulkan_buffer.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
+#include "runtime/function/render/vulkan/vulkan_sync.h"
 #include "runtime/function/render/vulkan/vulkan_shader.h"
 #include "runtime/function/render/vulkan/vulkan_texture.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
@@ -513,7 +516,13 @@ void PickOverlay::drawPickPrepass(VkCommandBuffer cmd,
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline_layout, 0,
                           1, &m_descriptor_set, 0, nullptr);
 
+  uint32_t pumped = 0;
   for (const CachedDraw& draw : draws) {
+    if ((pumped++ % 128u) == 0u) {
+      // Recording every forest mesh on the window thread otherwise trips
+      // "Not Responding" before the pick fence is even submitted.
+      SDL_PumpEvents();
+    }
     PickPrepassUniformData ubo{};
     ubo.model = draw.world_matrix;
     ubo.view = view;
@@ -657,7 +666,24 @@ PickOverlay::PickSample PickOverlay::samplePixelPickPass(
   VkCommandBuffer cmd = m_context->beginImmediateCommands();
   recordPixelPickPass(cmd, pixel_x, pixel_y, draws, view, projection,
                       render_system, peel_depth, is_peel_pass);
-  m_context->endImmediateCommands(cmd);
+  const uint64_t timeline = m_context->submitImmediateCommandsNoWait(cmd);
+  VulkanSync* sync = m_context->sync();
+  VkResult wait_result = VK_ERROR_DEVICE_LOST;
+  if (sync != nullptr) {
+    for (;;) {
+      wait_result = sync->waitValue(timeline, 8'000'000ull);
+      if (wait_result != VK_TIMEOUT) {
+        break;
+      }
+      SDL_PumpEvents();
+    }
+  }
+  m_context->freeImmediateCommandBuffer(cmd);
+  if (wait_result != VK_SUCCESS) {
+    LOG_ERROR("[PickOverlay] pick timeline wait failed: {}",
+              static_cast<int>(wait_result));
+    return sample;
+  }
   return readSubmittedPickSample();
 }
 

@@ -1,0 +1,12 @@
+import { EditorTheme } from "editor_theme.slint";
+
+// Built-in sample. One text line, no buttons or callbacks.
+export component ExtensionPanel inherits Rectangle {
+    Text {
+        x: 10px;
+        y: 8px;
+        text: "Extension";
+        color: EditorTheme.default-text;
+        font-size: EditorTheme.font;
+    }
+}

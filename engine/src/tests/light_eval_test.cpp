@@ -360,6 +360,14 @@ int main() {
     expect_true("first shadow directional wins",
                 pickDirectionalShadowCaster(scene) == a);
 
+    LightComponent sun_light = first;
+    const EntityId sun = scene.createEntity("Sun", Vec3(2, 0, 8),
+                                            glm::identity<Quat>(), Vec3(1));
+    scene.setLight(sun, sun_light);
+    expect_true("named Sun wins over lower-id directional",
+                pickDirectionalShadowCaster(scene) == sun);
+    scene.clearLight(sun);
+
     LightComponent disabled;
     disabled.type = LightType::directional;
     disabled.enabled = false;
@@ -578,6 +586,25 @@ int main() {
     expect_true("metre world leaves intensity authored",
                 count == 1 &&
                     std::fabs(lights[0].color_times_intensity.x - 16.0f) < 1e-4f);
+  }
+
+  {
+    SceneInstance scene;
+    const EntityId spot = scene.createEntity(
+        "NegativeSpot", Vec3(0.0f, 0.0f, 2.0f), glm::identity<Quat>(), Vec3(1));
+    LightComponent light{};
+    light.type = LightType::spot;
+    light.enabled = true;
+    light.color = Vec3(1.0f, 0.5f, 0.25f);
+    light.intensity = 3.0f;
+    light.negative = true;
+    scene.setLight(spot, light);
+    scene.tick(0.0f);
+    EvaluatedLight evaluated{};
+    fillEvaluatedLight(spot, light, scene.getWorldMatrix(spot), evaluated);
+    expect_true("negative inverts radiance",
+                evaluated.color_times_intensity.x < 0.0f &&
+                    std::fabs(evaluated.color_times_intensity.x + 3.0f) < 1e-4f);
   }
 
   if (g_failures != 0) {

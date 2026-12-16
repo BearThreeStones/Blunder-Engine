@@ -25,6 +25,7 @@
 #include "runtime/function/render/post/ssao_pass.h"
 #include "runtime/function/render/post/volumetric_fog_pass.h"
 #include "runtime/function/render/volumetric_fog_math.h"
+#include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
 #include "runtime/function/render/shadow/shadow_map_target.h"
@@ -137,10 +138,33 @@ void publishFrameTimingCounts(const ForwardFrameState& frame_state,
   }
   uint32_t lights = 0;
   if (frame_state.lighting_scene != nullptr) {
-    frame_state.lighting_scene->forEachLight(
-        [&](EntityId, const LightComponent&) { ++lights; });
+    const SceneInstance& scene = *frame_state.lighting_scene;
+    const float metres = sceneWorldUnitsPerMetre(scene);
+    scene.forEachLight([&](EntityId id, const LightComponent& light) {
+      if (!light.enabled || !scene.isActiveInHierarchy(id)) {
+        return;
+      }
+      if (light.type != LightType::point && light.type != LightType::spot) {
+        ++lights;
+        return;
+      }
+      float range = light.range;
+      if (metres > 0.0f && std::fabs(metres - 1.0f) > 1.0e-6f) {
+        range *= metres;
+      }
+      const Vec3 pos = Vec3(scene.getWorldMatrix(id)[3]);
+      if (punctualLightReachesCamera(pos, range, frame_state.camera_position)) {
+        ++lights;
+      }
+    });
   }
   timing->setCounts(instance_count, lights, batch_count, draw_count);
+  static int s_light_log = 0;
+  if (s_light_log < 4 && instance_count > 10000u) {
+    ++s_light_log;
+    LOG_INFO("[Lights] hud={} instances={} batches={}", lights, instance_count,
+             batch_count);
+  }
 }
 
 void harvestReadyGpuTimestamps(VulkanSync* sync,
@@ -174,6 +198,11 @@ void defaultOffscreenExtent(const RenderSystemInitInfo& info, uint32_t& width,
 bool viewportZeroCopyDisabled() {
   const char* env = std::getenv("BLUNDER_VIEWPORT_ZERO_COPY");
   return env != nullptr && (env[0] == '0' || env[0] == 'f' || env[0] == 'F');
+}
+
+bool viewportZeroCopyForced() {
+  const char* env = std::getenv("BLUNDER_VIEWPORT_ZERO_COPY");
+  return env != nullptr && env[0] == '1';
 }
 
 bool isViewportPickInputPoint(const EditorCamera& camera, float window_x,
@@ -954,7 +983,9 @@ bool RenderSystem::usesZeroCopyViewport() const {
   // #54 dirty marks and force_full_refresh. #53 restored zero-copy relying on
   // those marks; tip repro still flat gray. CPU readback presents correctly
   // (BLUNDER_VIEWPORT_ZERO_COPY=0 A/B). Editor Viewport keeps zero-copy.
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
+  // BLUNDER_VIEWPORT_ZERO_COPY=1 opts the Player back in for the copy A/B.
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+      !viewportZeroCopyForced()) {
     return false;
   }
   return true;
@@ -1127,14 +1158,48 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
                                     .count();
     trace.sync_patch_scan_n += scanned;
   };
+  auto same_matrix = [](const glm::mat4& a, const glm::mat4& b) {
+    for (int col = 0; col < 4; ++col) {
+      for (int row = 0; row < 4; ++row) {
+        const float x = a[col][row];
+        const float y = b[col][row];
+        if (std::isnan(x) || std::isnan(y)) {
+          if (!(std::isnan(x) && std::isnan(y))) {
+            return false;
+          }
+          continue;
+        }
+        if (x != y) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  auto palette_unchanged = [&](const eastl::vector<glm::mat4>& palette) {
+    if (palette.size() != gpu_bone_palette.size()) {
+      return false;
+    }
+    for (size_t i = 0; i < palette.size(); ++i) {
+      if (!same_matrix(palette[i], gpu_bone_palette[i])) {
+        return false;
+      }
+    }
+    return true;
+  };
   auto write_forward = [&](OpaqueMeshDraw& draw) {
     add_scan();
+    if (same_matrix(draw.model, model) && palette_unchanged(draw.gpu_bone_palette) &&
+        (gpu_mesh == nullptr || draw.gpu_mesh == gpu_mesh)) {
+      return;
+    }
     PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
     draw.model = model;
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
     draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
+    m_pose_dirty = true;
   };
   for (OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
     ++scanned;
@@ -1158,12 +1223,24 @@ void RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
       continue;
     }
     add_scan();
+    if (same_matrix(draw.model, model) &&
+        (gpu_mesh == nullptr || draw.gpu_mesh == gpu_mesh)) {
+      return;
+    }
     PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
     draw.model = model;
     if (gpu_mesh != nullptr) {
       draw.gpu_mesh = gpu_mesh;
     }
-    bumpGpuDrivenDrawGeneration();
+    m_pose_dirty = true;
+    // Pose-only: patch packed GPU instances. Bumping generation forced a
+    // se-world copy/sort/pack (~400–750 ms in Debug) on every walk frame.
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->patchInstanceWorld(entity_id, model);
+    }
+    if (m_mesh_shadows) {
+      m_mesh_shadows->patchCasterWorld(entity_id, model);
+    }
     return;
   }
   add_scan();
@@ -1636,7 +1713,8 @@ void RenderSystem::dropInFlightMeshes() {
   }
 }
 
-bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
+bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance,
+                                  uint32_t budget_override) {
   MeshLoader* loader = g_runtime_global_context.m_mesh_loader.get();
   if (loader == nullptr) {
     return false;
@@ -1649,7 +1727,8 @@ bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
     return false;
   }
   uint32_t uploaded = 0;
-  const uint32_t budget = loader->gpuBudget();
+  const uint32_t budget =
+      budget_override == 0u ? loader->gpuBudget() : budget_override;
   const eastl::vector<eastl::string> pending = loader->gpuPendingKeys();
   for (const eastl::string& key : pending) {
     const eastl::shared_ptr<MeshAsset> mesh = loader->cpuMesh(key);
@@ -1671,7 +1750,54 @@ bool RenderSystem::pumpMeshLoader(SceneInstance* scene_instance) {
       loader->markGpuFailed(key);
     }
   }
+  if (uploaded > 0u) {
+    // The first Play sync can run before meshlets exist. Those draws miss the
+    // GPU-driven list, fill the 256 opaque slots, and the forest is dropped.
+    // A later GPU upload used to only invalidate the packed identity, so the
+    // draw list was never rebuilt and Play stayed on that sparse set.
+    invalidateMeshDrawListSync();
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->invalidatePackedIdentity();
+    }
+    requestViewportRedraw();
+  }
   return uploaded > 0u;
+}
+
+uint32_t RenderSystem::drainGpuMeshUploads(SceneInstance* scene_instance) {
+  MeshLoader* loader = g_runtime_global_context.m_mesh_loader.get();
+  if (loader == nullptr) {
+    return 0u;
+  }
+  JobSystem* jobs = g_runtime_global_context.m_job_system.get();
+  uint32_t total = 0u;
+  for (uint32_t pass = 0; pass < 64u; ++pass) {
+    if (jobs != nullptr && jobs->isInitialized() && loader->inFlightCount() > 0u) {
+      jobs->wait();
+    }
+    const uint32_t before = loader->gpuEnqueueCount();
+    pumpMeshLoader(scene_instance, ~0u);
+    const uint32_t after = loader->gpuEnqueueCount();
+    if (after > before) {
+      total += after - before;
+    }
+    if (loader->gpuPendingKeys().empty() && loader->inFlightCount() == 0u) {
+      break;
+    }
+    if (after == before && loader->inFlightCount() == 0u) {
+      break;
+    }
+  }
+  // Drain uploads without the per-tick `gpu_meshes_uploaded` flag that forces
+  // a draw-list rebuild. Invalidate so the next sync picks up the resident set
+  // instead of reusing a sparse list from an earlier 8-mesh pump.
+  invalidateMeshDrawListSync();
+  bumpGpuDrivenDrawGeneration();
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->invalidatePackedIdentity();
+  }
+  requestViewportRedraw();
+  return total;
 }
 
 void RenderSystem::resizeOffscreenIfNeeded(uint32_t width, uint32_t height) {
@@ -1937,6 +2063,19 @@ void RenderSystem::shutdown() {
     m_shadow_pipeline.reset();
   }
 
+  if (m_skinned_mesh_pipeline) {
+    m_skinned_mesh_pipeline->shutdown();
+    m_skinned_mesh_pipeline.reset();
+  }
+  if (m_skinned_transparent_pipeline) {
+    m_skinned_transparent_pipeline->shutdown();
+    m_skinned_transparent_pipeline.reset();
+  }
+  if (m_skinned_shadow_pipeline) {
+    m_skinned_shadow_pipeline->shutdown();
+    m_skinned_shadow_pipeline.reset();
+  }
+
   if (m_shadow_map) {
     m_shadow_map->shutdown();
     m_shadow_map.reset();
@@ -2006,14 +2145,12 @@ bool RenderSystem::canReuseMeshDrawList(const SceneInstance* scene,
                                         bool world_matrices_dirty,
                                         bool pose_overlay,
                                         bool placement_preview) const {
+  (void)pose_overlay;
   if (!m_mesh_draw_list_synced || gpu_meshes_uploaded || world_matrices_dirty) {
     return false;
   }
   if (scene != m_synced_scene_instance ||
       scene_generation != m_synced_scene_generation) {
-    return false;
-  }
-  if (pose_overlay || m_synced_had_pose_overlay) {
     return false;
   }
   if (placement_preview || m_synced_had_preview) {
@@ -2474,6 +2611,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   float far_clip = 1000.0f;
   float vertical_fov = glm::radians(45.0f);
   float ortho_size = 10.0f;
+  bool play_dof_enabled = false;
+  float play_dof_near_distance = 5.25f;
+  float play_dof_transition = 2.0f;
+  float play_dof_amount = 0.55f;
   const bool player =
       g_runtime_global_context.hostMode() == EngineHostMode::Player;
   if (player) {
@@ -2560,6 +2701,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       near_clip = cam.near_clip;
       far_clip = cam.far_clip;
       vertical_fov = cam.vertical_fov_radians;
+      play_dof_enabled = cam.dof_enabled;
+      play_dof_near_distance = cam.dof_near_distance;
+      play_dof_transition = cam.dof_transition;
+      play_dof_amount = cam.dof_amount;
     }
   } else if (m_editor_camera) {
     int32_t viewport_x = 0;
@@ -2702,6 +2847,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   frame_state.near_clip = near_clip;
   frame_state.far_clip = far_clip;
   frame_state.vertical_fov = vertical_fov;
+  frame_state.dof_enabled = play_dof_enabled;
+  frame_state.dof_near_distance = play_dof_near_distance;
+  frame_state.dof_transition = play_dof_transition;
+  frame_state.dof_amount = play_dof_amount;
   frame_state.ortho_size = ortho_size;
   frame_state.projection_mode = projection_mode;
   frame_state.projection_transition_t = m_editor_camera ? m_editor_camera->getProjectionTransitionT() : 0.0f;
@@ -2739,6 +2888,16 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   SceneInstance* active_scene = nullptr;
   if (g_runtime_global_context.m_scene_system != nullptr) {
     active_scene = g_runtime_global_context.m_scene_system->getActiveInstance();
+  }
+  if (active_scene != nullptr) {
+    if (const EnvironmentComponent* env = pickEnvironment(*active_scene)) {
+      frame_state.world_look_enabled = env->enabled;
+      frame_state.world_environment = *env;
+      frame_state.paper_look = januaryPaperGlobals();
+      frame_state.shading.ssao_enabled = env->enabled && env->ssao_enabled;
+      frame_state.shading.ssao_radius = env->ssao_radius;
+      frame_state.shading.ssao_strength = env->ssao_strength;
+    }
   }
   frame_state.lighting_scene = active_scene;
   frame_state.live_scene_lighting = true;
@@ -2798,7 +2957,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   const bool scene_changed =
       m_viewport_render_generation != m_last_rendered_viewport_generation ||
       active_scene != m_last_rendered_scene_instance;
-  frame_state.scene_static = !host_is_player && !scene_changed;
+  // Player camera always moves; the packed mesh *set* does not. Treating Player
+  // as never-static rebuilt VSM casters and lighting masks every frame.
+  frame_state.scene_static = !scene_changed;
   const bool heatmap_changed = frame_state.shading.froxel_occupancy_heatmap !=
                                m_last_rendered_froxel_heatmap;
   const bool vrs_mask_changed =
@@ -2820,24 +2981,58 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   // interaction. Skipping that record keeps presenting the origin-grid
   // frame while Unique gizmos sit on the courtyard.
   const bool skip_camera_only_zero_copy = false;
-  // Player is a game view: idle skip is editor-only (static camera + generation).
-  // Behaviour TRS and CPU skin still update the draw list; without a record the
-  // last presented swapchain image stays frozen.
-  if (!host_is_player && !m_force_viewport_render && !viewport_target_changed &&
-      !camera_changed && !scene_changed && !heatmap_changed &&
-      !vrs_mask_changed) {
+  // Texture residency sets the dirty bit from pumpTextureLoader, which runs
+  // before this idle check. Returning here left draws on the fallback slot,
+  // and the coverage clip then deleted untextured birch cards.
+  const bool textures_dirty = m_mesh_draw_textures_dirty;
+  if (textures_dirty) {
+    refreshMeshDrawTextures();
+    m_mesh_draw_textures_dirty = false;
+  }
+  if (host_is_player) {
+    static uint32_t s_play_draw_log = 0;
+    if (s_play_draw_log < 8u || (s_play_draw_log % 240u) == 0u) {
+      LOG_INFO("[Play] opaque={} transparent={} gpu_draws={} packed_batches={}",
+               static_cast<uint32_t>(m_opaque_mesh_draws.size()),
+               static_cast<uint32_t>(m_transparent_mesh_draws.size()),
+               static_cast<uint32_t>(m_gpu_driven_draws.size()), packed_batches);
+    }
+    ++s_play_draw_log;
+  }
+  // Idle editor and idle Play share this. A pose write or a camera move
+  // still records. Re-recording se-world while the follow camera and the
+  // characters are still is the Debug frame cost.
+  uint64_t light_fingerprint = 14695981039346656037ull;
+  if (frame_state.lighting_scene != nullptr) {
+    frame_state.lighting_scene->forEachLight(
+        [&](EntityId id, const LightComponent& light) {
+          const uint32_t intensity_bits =
+              *reinterpret_cast<const uint32_t*>(&light.intensity);
+          light_fingerprint ^= static_cast<uint64_t>(id) ^
+                               (light.enabled ? 1ull : 0ull) ^
+                               (static_cast<uint64_t>(light.type) << 32) ^
+                               intensity_bits;
+          light_fingerprint *= 1099511628211ull;
+        });
+  }
+  const bool lights_changed =
+      light_fingerprint != m_recorded_light_fingerprint;
+  const bool world_still = !textures_dirty && !m_force_viewport_render &&
+                           !viewport_target_changed && !camera_changed &&
+                           !scene_changed && !heatmap_changed &&
+                           !vrs_mask_changed && !m_pose_dirty && !lights_changed;
+  if (world_still) {
+    m_pose_dirty = false;
     phases.flag("skip", 1);
     harvestReadyGpuTimestamps(vkSync(this), m_gpu_driven_renderer.get());
     pollViewportPresent();
     return;
   }
+  m_pose_dirty = false;
+  m_recorded_light_fingerprint = light_fingerprint;
 
   if (authorship_pick && m_overlay_system && active_scene != nullptr) {
     m_overlay_system->rebuildPickInstancesIfNeeded(*active_scene, *this);
-  }
-  if (m_mesh_draw_textures_dirty) {
-    refreshMeshDrawTextures();
-    m_mesh_draw_textures_dirty = false;
   }
 
   if (skip_camera_only_zero_copy) {

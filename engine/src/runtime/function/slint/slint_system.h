@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include <slint-platform.h>
 
@@ -28,6 +30,10 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene.h"
+#include "runtime/function/slint/generated/player_hud_window_viewmodel.gen.h"
+#include "runtime/function/slint/generated/project_manager_viewmodel.gen.h"
+#include "runtime/function/slint/slint_hot_refresh.h"
+#include "runtime/function/slint/slint_preview.h"
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
 #include "runtime/function/ui/docking/dock_manager.h"
 #include "runtime/function/ui/editor_ui_presentation.h"
@@ -39,7 +45,6 @@
 namespace Blunder {
 
 class UiHost;
-class SlintReadonlyPreview;
 
 
 
@@ -70,6 +75,10 @@ struct SlintSystemInitInfo {
   /// Windowed Player HUD-only Slint root (not the editor shell).
   bool player_hud_mode{false};
 };
+
+namespace UiGenerated {
+struct SlintDesignerInspectorPanelViewModel;
+}
 
 class SlintSystem final : public IEditorUiPresentation {
  public:
@@ -237,9 +246,8 @@ class SlintSystem final : public IEditorUiPresentation {
   bool frameTimingHudVisible() const;
   void toggleFrameTimingHud();
   void toggleProfilerDock();
-  void toggleSlintPreviewDock();
-  void syncSlintReadonlyPreview();
   void syncFrameTimingUi();
+  void syncGameShell();
 
   /// Viewport-only VRS rate-mask overlay (not persisted).
   bool vrsRateMaskEnabled() const;
@@ -254,6 +262,11 @@ class SlintSystem final : public IEditorUiPresentation {
 
   /// Marks the central viewport logical rect dirty for partial Skia composite.
   void markViewportDirtyRegion();
+  /// Marks the frame-timing overlay only, so a still viewport does not
+  /// repaint the whole window to refresh the HUD numbers.
+  void markFrameTimingHudDirtyRegion();
+  bool viewportFrameReady() const { return m_viewport_frame_ready; }
+  bool viewportImageDirty() const { return m_viewport_image_dirty; }
   /// Forces the next Skia composite to repaint the full window.
   void markFullSkiaRefresh();
   /// Live document swapped: next zero-copy present must rebind the Viewport
@@ -300,7 +313,8 @@ class SlintSystem final : public IEditorUiPresentation {
   void commitMeshMaterialReset();
   void commitMeshSlotPick(int slot);
   void commitMeshSlotClear(int slot);
-  void commitMeshSlotDrop(int slot);
+  void commitMeshSlotDrop(int slot, const eastl::string& dropped_path = {});
+  void commitAnimationClipDrop(int drop_target, const eastl::string& dropped_path);
   void pushMeshMaterialInspectorFields();
   void commitMeshMaterialPatch(MeshAssetDescriptor after, const char* label);
   eastl::string guidFromBrowserTexture(bool from_drop) const;
@@ -452,6 +466,10 @@ class SlintSystem final : public IEditorUiPresentation {
   /// Clears per-frame content-browser input state; call once before pumpEvents.
   void beginContentBrowserInputFrame();
 
+  /// Toolbar Refresh. Applied on the same reload path as the file watcher.
+  void requestContentBrowserButtonRefresh();
+  bool consumeContentBrowserButtonRefresh();
+
 
   /// Persp/Iso via Win32/SDL cursor poll when SDL button events are starved.
   void tickProjectionTogglePointerPoll();
@@ -571,6 +589,9 @@ class SlintSystem final : public IEditorUiPresentation {
         override;
 
     void setPendingChildWindow(SDL_Window* window) { m_pending_child_window = window; }
+    void armOffscreen(std::unique_ptr<slint::platform::WindowAdapter>* pending) {
+      m_offscreen_pending = pending;
+    }
     void unregisterChildAdapter(SDL_Window* window);
     SlintWindowAdapter* adapterForWindowId(SDL_WindowID window_id) const;
 
@@ -580,6 +601,7 @@ class SlintSystem final : public IEditorUiPresentation {
     WindowSystem* m_window_system{nullptr};
     SlintWindowAdapter* m_window_adapter{nullptr};
     SDL_Window* m_pending_child_window{nullptr};
+    std::unique_ptr<slint::platform::WindowAdapter>* m_offscreen_pending{nullptr};
     eastl::vector<SlintWindowAdapter*> m_child_adapters;
     uint64_t m_vk_instance{0};
     uint64_t m_vk_physical_device{0};
@@ -601,6 +623,34 @@ class SlintSystem final : public IEditorUiPresentation {
   void cacheLayoutRects();
   void cacheViewportLogicalRectOnly();
   void seedDockingWorkspace();
+  // Loads extensions/panel.slint beside the executable. Missing or broken files are skipped.
+  void loadExternalPanel();
+  void bindEditorWindowCallbacks();
+  void applyHotRefreshFollowup(const std::filesystem::path& file);
+  void rebindProjectManagerCallbacks();
+  void tickSlintPreview();
+  void focusSlintPreviewDock();
+  bool slintPreviewDockIsActive();
+
+ public:
+  void publishExternalPanelImage();
+  void armOffscreenWindowAdapter(std::unique_ptr<slint::platform::WindowAdapter>& pending);
+  void clearOffscreenWindowAdapter();
+  void publishSlintPreviewToFloating(
+      const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+      const slint::Image& image, bool has_image, bool push_image,
+      const slint::SharedString& error_text, const slint::SharedString& status_text,
+      const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+      const slint::SharedString& node_label,
+      const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+      const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty,
+      bool switch_ask, const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
+      std::uint64_t generation);
+
+ private:
+  friend class SlintPreview;
+  friend class SlintHotRefresh;
+  friend struct SlintHotRefreshImpl;
   void noteDockLayoutSettled();
   void syncDockingWorkspace();
   void enlargeProfilerDock();
@@ -671,18 +721,34 @@ class SlintSystem final : public IEditorUiPresentation {
   WindowSystem* m_window_system{nullptr};
   SlintWindowAdapter* m_window_adapter{nullptr};
   std::optional<slint::ComponentHandle<MainEditorWindow>> m_window_component;
+  SlintPreview m_slint_preview;
+  SlintHotRefresh m_slint_hot_refresh;
+  slint::Image m_external_panel_image;
+  bool m_external_panel_has_image{false};
+  std::string m_external_panel_error;
   std::optional<slint::ComponentHandle<::BlunderPlayerHud::PlayerHudWindow>>
       m_player_hud_component;
+  mutable UiGenerated::PlayerHudWindowViewModel m_player_hud_vm{};
+  mutable UiGenerated::PlayerHudWindowBinding m_player_hud_binding{};
   std::optional<slint::ComponentHandle<::BlunderPm::ProjectManagerWindow>>
       m_project_manager_component;
+  mutable UiGenerated::ProjectManagerWindowViewModel m_project_manager_vm{};
+  mutable UiGenerated::ProjectManagerWindowBinding m_project_manager_binding{};
+  ProjectManagerCallback m_pm_on_open;
+  ProjectManagerCallback m_pm_on_remove;
+  ProjectManagerCallback m_pm_on_show_create;
+  ProjectManagerCallback m_pm_on_show_import;
+  ProjectManagerCallback m_pm_on_create_browse;
+  ProjectManagerCallback m_pm_on_create_confirm;
+  ProjectManagerCallback m_pm_on_create_cancel;
+  ProjectManagerCallback m_pm_on_import_browse;
+  ProjectManagerCallback m_pm_on_import_confirm;
+  ProjectManagerCallback m_pm_on_import_cancel;
+  ProjectManagerIntCallback m_pm_on_selection;
+  bool m_pm_callbacks_set{false};
   bool m_project_manager_mode{false};
   bool m_player_hud_mode{false};
   int m_profiler_selected_index{-1};
-  // Owned here. A unique_ptr would be destroyed from EASTL make_shared in
-  // other TUs, which cannot see this type.
-  SlintReadonlyPreview* m_slint_preview{nullptr};
-  float m_slint_preview_content_w{0.0f};
-  float m_slint_preview_content_h{0.0f};
   ViewportLogicalRect m_cached_viewport_logical_rect{};
   BrowserLogicalRect m_cached_browser_logical_rect{};
   BrowserLogicalRect m_cached_hierarchy_logical_rect{};
@@ -694,6 +760,8 @@ class SlintSystem final : public IEditorUiPresentation {
   bool m_docking_visible{true};
   bool m_docking_model_dirty{true};
   float m_docking_host_w{0.0f};
+  float m_preview_canvas_w{0.0f};
+  float m_preview_canvas_h{0.0f};
   float m_docking_host_h{0.0f};
   bool m_docking_has_viewport{false};
   DockRect m_docking_viewport_local_rect{};
@@ -836,6 +904,8 @@ class SlintSystem final : public IEditorUiPresentation {
   uint32_t m_layout_resync_frames{0};
   bool m_pending_win32_chrome_sync{false};
   bool m_pending_content_browser_sync{false};
+  bool m_content_browser_button_refresh{false};
+  float m_design_pointer_x{0.0f};
   float m_last_mouse_window_x{-1.0f};
   float m_last_mouse_window_y{-1.0f};
   bool m_pending_sdl_mouse_motion{false};

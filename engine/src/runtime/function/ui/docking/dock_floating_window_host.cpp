@@ -1,5 +1,11 @@
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
 
+#include <algorithm>
+#include <string_view>
+
+#include <EASTL/algorithm.h>
+#include <EASTL/sort.h>
+
 #include <glm/vec2.hpp>
 
 #include "runtime/core/base/macro.h"
@@ -17,6 +23,38 @@ namespace {
 
 slint::SharedString toSharedString(const eastl::string& value) {
   return slint::SharedString(value.c_str());
+}
+
+void bindFloatingAssetDrag(FloatingPanelWindow& component) {
+  auto ends_with = [](std::string_view value, std::string_view suffix) {
+    return value.size() >= suffix.size() &&
+           value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+  };
+  auto& drag = component.global<EditorAssetDrag>();
+  drag.on_path_to_transfer([ends_with](const slint::SharedString& path) {
+    const std::string_view view(path.data(), path.size());
+    if (ends_with(view, ".texture.yaml") || ends_with(view, ".animation.yaml")) {
+      return slint::DataTransfer(path);
+    }
+    return slint::DataTransfer();
+  });
+  drag.on_transfer_to_path([](const slint::DataTransfer& data) {
+    return data.plain_text().value_or(slint::SharedString());
+  });
+  drag.on_can_drop_texture([ends_with](const slint::DataTransfer& data) {
+    const auto text = data.plain_text();
+    if (!text.has_value()) {
+      return false;
+    }
+    return ends_with(std::string_view(text->data(), text->size()), ".texture.yaml");
+  });
+  drag.on_can_drop_clip([ends_with](const slint::DataTransfer& data) {
+    const auto text = data.plain_text();
+    if (!text.has_value()) {
+      return false;
+    }
+    return ends_with(std::string_view(text->data(), text->size()), ".animation.yaml");
+  });
 }
 
 eastl::hash_map<DockId, std::optional<slint::ComponentHandle<FloatingPanelWindow>>>
@@ -81,6 +119,7 @@ void DockFloatingWindowHost::destroyEntry(FloatEntry& entry) {
     component->reset();
     g_float_components.erase(entry.node_id);
   }
+  m_float_inspector_bindings.erase(entry.node_id);
   if (window != nullptr && m_child_windows != nullptr) {
     m_child_windows->destroy(window);
     entry.sdl_window = nullptr;
@@ -162,8 +201,8 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
   auto& ui = *(*component)->operator->();
   switch (snapshot.panel_kind) {
     case DockPanelKind::hierarchy: {
-      auto fill_row = [](HierarchyTreeRow& slint_row,
-                         const NativeFloatHierarchyRow& row) {
+      auto fill_row = [](HierarchyTreeRow& slint_row, const NativeFloatHierarchyRow& row,
+                         std::size_t) {
         slint_row.entity_id = row.entity_id;
         slint_row.name = toSharedString(row.name);
         slint_row.depth = row.depth;
@@ -209,7 +248,7 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
               slint_row.ancestor_cont_mask != row.ancestor_cont_mask ||
               slint_row.object_active != row.object_active ||
               slint_row.active_in_hierarchy != row.active_in_hierarchy) {
-            fill_row(slint_row, row);
+            fill_row(slint_row, row, i);
             existing->set_row_data(i, slint_row);
           } else {
             const auto cur_icons = slint_row.icons;
@@ -228,16 +267,17 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
               }
             }
             if (icons_differ) {
-              fill_row(slint_row, row);
+              fill_row(slint_row, row, i);
               existing->set_row_data(i, slint_row);
             }
           }
         }
       } else {
         auto rows = std::make_shared<slint::VectorModel<HierarchyTreeRow>>();
-        for (const NativeFloatHierarchyRow& row : snapshot.hierarchy_rows) {
+        for (std::size_t i = 0; i < snapshot.hierarchy_rows.size(); ++i) {
+          const NativeFloatHierarchyRow& row = snapshot.hierarchy_rows[i];
           HierarchyTreeRow slint_row{};
-          fill_row(slint_row, row);
+          fill_row(slint_row, row, i);
           rows->push_back(slint_row);
         }
         ui.set_hierarchy_tree_rows(rows);
@@ -667,6 +707,7 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
   m_slint_system->setPendingSlintChildWindow(window);
   try {
     auto component = FloatingPanelWindow::create();
+    bindFloatingAssetDrag(*component);
     const DockId node_id = node->id();
 
     component->set_node_id(static_cast<int>(node_id));
@@ -682,6 +723,90 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_close_widget(widget_id);
       }
     });
+    component->on_slint_preview_file_selected([this](int index) {
+      if (m_callbacks.on_slint_preview_file_selected) {
+        m_callbacks.on_slint_preview_file_selected(index);
+      }
+    });
+    component->on_slint_preview_node_selected([this](int node) {
+      if (m_callbacks.on_slint_preview_node_selected) {
+        m_callbacks.on_slint_preview_node_selected(node);
+      }
+    });
+    component->on_slint_preview_length_changed(
+        [this](int slot, const slint::SharedString& text) {
+          if (m_callbacks.on_slint_preview_length_changed) {
+            m_callbacks.on_slint_preview_length_changed(slot, text);
+          }
+        });
+    component->on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
+      if (m_callbacks.on_slint_preview_component_dropped) {
+        m_callbacks.on_slint_preview_component_dropped(kind);
+      }
+    });
+    component->on_slint_preview_new_page_requested([this]() {
+      if (m_callbacks.on_slint_preview_new_page_requested) {
+        m_callbacks.on_slint_preview_new_page_requested();
+      }
+    });
+    component->on_slint_preview_save_requested([this]() {
+      if (m_callbacks.on_slint_preview_save_requested) {
+        m_callbacks.on_slint_preview_save_requested();
+      }
+    });
+    component->on_slint_preview_discard_requested([this]() {
+      if (m_callbacks.on_slint_preview_discard_requested) {
+        m_callbacks.on_slint_preview_discard_requested();
+      }
+    });
+    component->on_slint_preview_canvas_clicked([this](float x, float y) {
+      if (m_callbacks.on_slint_preview_canvas_clicked) {
+        m_callbacks.on_slint_preview_canvas_clicked(x, y);
+      }
+    });
+    component->on_designer_control_name_committed([this](const slint::SharedString& name) {
+      if (m_callbacks.on_designer_control_name_committed) {
+        m_callbacks.on_designer_control_name_committed(name);
+      }
+    });
+    component->on_designer_control_type_committed([this](const slint::SharedString& type) {
+      if (m_callbacks.on_designer_control_type_committed) {
+        m_callbacks.on_designer_control_type_committed(type);
+      }
+    });
+    component->on_designer_property_index_selected([this](int idx) {
+      if (m_callbacks.on_designer_property_index_selected) {
+        m_callbacks.on_designer_property_index_selected(idx);
+      }
+    });
+    component->on_designer_property_direction_toggled([this](bool in_out) {
+      if (m_callbacks.on_designer_property_direction_toggled) {
+        m_callbacks.on_designer_property_direction_toggled(in_out);
+      }
+    });
+    component->on_designer_property_default_committed([this](const slint::SharedString& val) {
+      if (m_callbacks.on_designer_property_default_committed) {
+        m_callbacks.on_designer_property_default_committed(val);
+      }
+    });
+    component->on_designer_layout_field_committed(
+        [this](const slint::SharedString& field, const slint::SharedString& val) {
+          if (m_callbacks.on_designer_layout_field_committed) {
+            m_callbacks.on_designer_layout_field_committed(field, val);
+          }
+        });
+    component->on_designer_control_text_committed([this](const slint::SharedString& text) {
+      if (m_callbacks.on_designer_control_text_committed) {
+        m_callbacks.on_designer_control_text_committed(text);
+      }
+    });
+    component->on_designer_add_property_requested(
+        [this](const slint::SharedString& name, const slint::SharedString& type, bool in_out,
+               const slint::SharedString& def) {
+          if (m_callbacks.on_designer_add_property_requested) {
+            m_callbacks.on_designer_add_property_requested(name, type, in_out, def);
+          }
+        });
     component->on_title_move_pressed([this, node_id, window](float x, float y) {
       if (m_callbacks.on_floating_pressed) {
         const glm::vec2 dock = toDockLocal(window, x, y);
@@ -827,11 +952,17 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_mesh_slot_clear_requested(slot);
       }
     });
-    component->on_mesh_slot_drop_requested([this](int slot) {
+    component->on_mesh_slot_drop_requested([this](int slot, const slint::SharedString& path) {
       if (m_callbacks.on_mesh_slot_drop_requested) {
-        m_callbacks.on_mesh_slot_drop_requested(slot);
+        m_callbacks.on_mesh_slot_drop_requested(slot, path);
       }
     });
+    component->on_inspector_animation_clip_drop_requested(
+        [this](int drop_target, const slint::SharedString& path) {
+          if (m_callbacks.on_inspector_animation_clip_drop_requested) {
+            m_callbacks.on_inspector_animation_clip_drop_requested(drop_target, path);
+          }
+        });
     component->on_inspector_transform_edited([this]() {
       if (m_callbacks.on_inspector_transform_edited) {
         m_callbacks.on_inspector_transform_edited();
@@ -1214,6 +1345,9 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
     entry.sdl_window = window;
     m_entries[node_id] = eastl::move(entry);
     *componentFor(node_id) = component;
+    if (m_slint_system != nullptr) {
+      m_slint_system->publishExternalPanelImage();
+    }
   } catch (const std::exception& e) {
     LOG_ERROR("[DockFloatingWindowHost] failed to create Slint float window: {}", e.what());
     if (m_slint_system != nullptr) {
@@ -1353,11 +1487,172 @@ bool DockFloatingWindowHost::processEvent(const SDL_Event& event) {
       event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     m_child_windows->raise(entry->sdl_window);
   }
+  if (event.type == SDL_EVENT_KEY_DOWN && entry->panel_kind == DockPanelKind::slint_preview &&
+      !event.key.repeat && event.key.key == SDLK_S && (event.key.mod & SDL_KMOD_CTRL) != 0 &&
+      (event.key.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) == 0 &&
+      !g_runtime_global_context.inlineRenameActive()) {
+    if (m_callbacks.on_slint_preview_save_requested) {
+      m_callbacks.on_slint_preview_save_requested();
+    }
+    return true;
+  }
   if (SlintSystem::SlintWindowAdapter* adapter =
           m_slint_system->slintAdapterForWindow(event_window_id)) {
     return m_slint_system->processSlintAdapterEvent(adapter, event);
   }
   return false;
+}
+
+bool DockFloatingWindowHost::slintPreviewImageSize(float& width, float& height) const {
+  for (const auto& pair : m_entries) {
+    const FloatEntry& entry = pair.second;
+    if (entry.panel_kind != DockPanelKind::slint_preview || entry.sdl_window == nullptr) {
+      continue;
+    }
+    int window_w = 0;
+    int window_h = 0;
+    if (!SDL_GetWindowSize(entry.sdl_window, &window_w, &window_h)) {
+      return false;
+    }
+    constexpr float k_preview_inspector_width = 220.0f;
+    width = static_cast<float>(window_w) - k_slint_preview_list_width - k_preview_inspector_width;
+    if (width < 1.0f) {
+      width = 1.0f;
+    }
+    height = static_cast<float>(window_h) - k_slint_preview_float_chrome;
+    return width >= 1.0f && height >= 1.0f;
+  }
+  return false;
+}
+
+const FloatingPanelWindow* DockFloatingWindowHost::firstLivePanel() const {
+  const FloatingPanelWindow* found = nullptr;
+  DockId best = 0;
+  bool have = false;
+  for (auto it = g_float_components.begin(); it != g_float_components.end(); ++it) {
+    if (!it->second) {
+      continue;
+    }
+    if (have && !(it->first < best)) {
+      continue;
+    }
+    found = (*it->second).operator->();
+    best = it->first;
+    have = true;
+  }
+  return found;
+}
+
+void DockFloatingWindowHost::applySlintPreview(
+    const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+    const slint::Image& image, bool has_image, bool push_image,
+    const slint::SharedString& error_text, const slint::SharedString& status_text,
+    const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+    const slint::SharedString& node_label,
+    const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+    const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty, bool switch_ask,
+    const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
+    std::uint64_t generation) {
+  eastl::vector<DockId> nodes;
+  for (const auto& pair : m_entries) {
+    if (pair.second.panel_kind == DockPanelKind::slint_preview) {
+      nodes.push_back(pair.first);
+    }
+  }
+  eastl::sort(nodes.begin(), nodes.end());
+  const bool same_nodes = nodes.size() == m_slint_preview_nodes.size() &&
+                          eastl::equal(nodes.begin(), nodes.end(), m_slint_preview_nodes.begin());
+  if (generation == m_slint_preview_generation && same_nodes && !push_image &&
+      m_slint_preview_pushed_image == has_image) {
+    return;
+  }
+  for (const DockId node_id : nodes) {
+    auto* component = componentFor(node_id);
+    if (component == nullptr || !*component) {
+      continue;
+    }
+    auto& ui = *(*component)->operator->();
+    if (files) {
+      ui.set_slint_preview_files(files);
+    }
+    ui.set_slint_preview_selected_index(selected_index);
+    ui.set_slint_preview_has_image(has_image);
+    ui.set_slint_preview_error(error_text);
+    ui.set_slint_preview_status(status_text);
+    if (hierarchy) {
+      ui.set_slint_preview_hierarchy(hierarchy);
+    }
+    ui.set_slint_preview_node(node);
+    ui.set_slint_preview_node_label(node_label);
+    if (lengths) {
+      ui.set_slint_preview_lengths(lengths);
+    }
+    if (library) {
+      ui.set_slint_preview_library(library);
+    }
+    ui.set_slint_preview_dirty(dirty);
+    ui.set_slint_preview_switch_ask(switch_ask);
+    m_float_inspector_bindings[node_id].push(inspector_vm, ui);
+    if (push_image || !same_nodes) {
+      ui.set_slint_preview_image(image);
+    }
+  }
+  m_slint_preview_generation = generation;
+  m_slint_preview_nodes = eastl::move(nodes);
+  if (push_image) {
+    m_slint_preview_pushed_image = has_image;
+  }
+}
+
+std::size_t DockFloatingWindowHost::floatComponentCount() const {
+  std::size_t count = 0;
+  for (const auto& pair : g_float_components) {
+    if (pair.second) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+void DockFloatingWindowHost::publishHotRefresh(bool extension_has,
+                                                const slint::Image& extension_image,
+                                                std::string_view extension_error, bool window_has,
+                                                const slint::Image& window_image,
+                                                std::string_view window_error) {
+  const slint::SharedString extension_text(std::string(extension_error).c_str());
+  const slint::SharedString window_text(std::string(window_error).c_str());
+  for (auto& pair : g_float_components) {
+    if (!pair.second) {
+      continue;
+    }
+    FloatingPanelWindow& ui = **pair.second;
+    ui.set_extension_hot_error(extension_text);
+    if (extension_has) {
+      ui.set_extension_hot_image(extension_image);
+      ui.set_extension_hot_has_image(true);
+    }
+    ui.set_window_hot_error(window_text);
+    if (window_has) {
+      ui.set_window_hot_image(window_image);
+      ui.set_window_hot_has_image(true);
+    }
+  }
+}
+
+void DockFloatingWindowHost::publishExternalPanel(bool has_image, const slint::Image& image,
+                                                   std::string_view error) {
+  const slint::SharedString error_text(std::string(error).c_str());
+  for (auto& pair : g_float_components) {
+    if (!pair.second) {
+      continue;
+    }
+    FloatingPanelWindow& ui = **pair.second;
+    ui.set_external_panel_error(error_text);
+    ui.set_external_panel_has_image(has_image);
+    if (has_image) {
+      ui.set_external_panel_image(image);
+    }
+  }
 }
 
 }  // namespace Blunder

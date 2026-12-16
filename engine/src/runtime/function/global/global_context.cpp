@@ -1,6 +1,9 @@
 #include "runtime/function/global/global_context.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
+#include <thread>
 
 #include <SDL3/SDL.h>
 
@@ -35,6 +38,7 @@
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/platform/input/input_system.h"
 // #include "runtime/function/particle/particle_manager.h"
+#include "runtime/function/audio/audio_system.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -293,12 +297,28 @@ void RuntimeGlobalContext::startSystems(
   if (abortStartupCoverBoot()) {
     return;
   }
-  m_asset_compiler->setCookHeartbeat([]() { return startupCoverPump(); });
-  if (player_host) {
-    m_asset_compiler->cookIfStaleForPlayer();
-  } else {
-    m_asset_compiler->cookIfStale();
+  // Cook stays off the thread that owns the window. The cover pumps
+  // messages here so maximize and close are not stuck inside the cook.
+  std::atomic<bool> cook_abort{false};
+  std::atomic<bool> cook_done{false};
+  m_asset_compiler->setCookHeartbeat([&cook_abort]() {
+    return !cook_abort.load(std::memory_order_acquire);
+  });
+  std::thread cook_thread([this, player_host, &cook_done]() {
+    if (player_host) {
+      m_asset_compiler->cookIfStaleForPlayer();
+    } else {
+      m_asset_compiler->cookIfStale();
+    }
+    cook_done.store(true, std::memory_order_release);
+  });
+  while (!cook_done.load(std::memory_order_acquire)) {
+    if (!startupCoverPump()) {
+      cook_abort.store(true, std::memory_order_release);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
+  cook_thread.join();
   m_asset_compiler->setCookHeartbeat({});
   if (m_window_system && m_window_system->shouldClose()) {
     requestQuit();
@@ -403,6 +423,7 @@ void RuntimeGlobalContext::startSystems(
   }
 
   m_physics_manager = eastl::make_shared<PhysicsManager>();
+  AudioSystem::instance().initialize(false);
 
   // m_world_manager = eastl::make_shared<WorldManager>();
   // m_world_manager->initialize();
@@ -658,6 +679,7 @@ void RuntimeGlobalContext::shutdownSystems() {
   }
 
   m_window_system.reset();
+  AudioSystem::instance().shutdown();
 
   if (m_headless_sdl_owned) {
     SDL_Quit();

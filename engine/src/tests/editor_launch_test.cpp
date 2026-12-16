@@ -276,6 +276,12 @@ int main() {
     expect_true("cli ray areas", opts.cli.collide_with_areas);
   }
 
+  {
+    expect_true("camera-follow is not a CLI verb",
+                !isMachineCliVerb("camera-follow"));
+    expect_true("leash is not a CLI verb", !isMachineCliVerb("leash"));
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

@@ -414,9 +414,9 @@ bool SceneInstance::instantiate(const Scene& scene) {
     }
   }
 
-  // Duplicate names (two SubRoot, two Chocomel) exist across Uniques.
-  // Global last-wins parented Chocomel GEO under Pinda. Nearest previous
-  // definition with that name keeps each Unique's own subtree.
+  // Duplicate names exist across Uniques. Global last-wins would parent one
+  // mesh under the wrong skeleton. Nearest previous definition with that
+  // name keeps each Unique's own subtree.
   eastl::unordered_map<eastl::string, eastl::vector<size_t>> parent_name_indices;
   parent_name_indices.reserve(scene.getEntities().size());
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
@@ -515,6 +515,14 @@ bool SceneInstance::instantiate(const Scene& scene) {
   return true;
 }
 
+void SceneInstance::setSceneDocument(eastl::shared_ptr<SceneDocument> document) {
+  m_scene_document = eastl::move(document);
+}
+
+const SceneDocument* SceneInstance::sceneDocument() const {
+  return m_scene_document.get();
+}
+
 void SceneInstance::clear() {
   // Destroy Objects bound for Behaviour slots so findByEntityId cannot return
   // stale process-global entries after re-instantiate (EntityId is local).
@@ -525,6 +533,7 @@ void SceneInstance::clear() {
   m_bound_object_ids_by_entity.clear();
   m_default_animation_clip_names.clear();
 
+  m_scene_document.reset();
   m_entities.clear();
   m_world_matrices.clear();
   m_name_to_id.clear();
@@ -534,6 +543,15 @@ void SceneInstance::clear() {
   m_fogs.clear();
   m_colliders.clear();
   m_character_controllers.clear();
+  m_environments.clear();
+  m_light_areas.clear();
+  m_gpu_particles.clear();
+  m_particle_collision_boxes.clear();
+  m_multimeshes.clear();
+  m_lines.clear();
+  m_paths.clear();
+  m_path_follows.clear();
+  m_labels.clear();
   m_has_world_bounds = false;
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
@@ -640,6 +658,14 @@ const CameraComponent* SceneInstance::getCamera(EntityId id) const {
   return &it->second;
 }
 
+CameraComponent* SceneInstance::getCamera(EntityId id) {
+  const auto it = m_cameras.find(id);
+  if (it == m_cameras.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
 void SceneInstance::clearCamera(EntityId id) {
   if (!isValid(id)) {
     return;
@@ -655,6 +681,14 @@ void SceneInstance::setLight(EntityId id, LightComponent light) {
 }
 
 const LightComponent* SceneInstance::getLight(EntityId id) const {
+  const auto it = m_lights.find(id);
+  if (it == m_lights.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+LightComponent* SceneInstance::getLight(EntityId id) {
   const auto it = m_lights.find(id);
   if (it == m_lights.end()) {
     return nullptr;
@@ -740,6 +774,185 @@ CharacterControllerComponent* SceneInstance::getCharacterController(EntityId id)
     return nullptr;
   }
   return &it->second;
+}
+
+void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_environments[id] = eastl::move(environment);
+}
+
+const EnvironmentComponent* SceneInstance::getEnvironment(EntityId id) const {
+  const auto it = m_environments.find(id);
+  if (it == m_environments.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearEnvironment(EntityId id) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_environments.erase(id);
+}
+
+void SceneInstance::setLightArea(EntityId id, LightAreaComponent area) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_light_areas[id] = eastl::move(area);
+}
+
+LightAreaComponent* SceneInstance::getLightArea(EntityId id) {
+  const auto it = m_light_areas.find(id);
+  if (it == m_light_areas.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+const LightAreaComponent* SceneInstance::getLightArea(EntityId id) const {
+  const auto it = m_light_areas.find(id);
+  if (it == m_light_areas.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setGpuParticle(EntityId id, GpuParticleComponent particles) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_gpu_particles[id] = eastl::move(particles);
+}
+
+GpuParticleComponent* SceneInstance::getGpuParticle(EntityId id) {
+  const auto it = m_gpu_particles.find(id);
+  if (it == m_gpu_particles.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+const GpuParticleComponent* SceneInstance::getGpuParticle(EntityId id) const {
+  const auto it = m_gpu_particles.find(id);
+  if (it == m_gpu_particles.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setGpuParticleCollisionBox(
+    EntityId id, GpuParticleCollisionBoxComponent box) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_particle_collision_boxes[id] = eastl::move(box);
+}
+
+const GpuParticleCollisionBoxComponent* SceneInstance::getGpuParticleCollisionBox(
+    EntityId id) const {
+  const auto it = m_particle_collision_boxes.find(id);
+  if (it == m_particle_collision_boxes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setMultiMesh(EntityId id, MultiMeshComponent mesh) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_multimeshes[id] = eastl::move(mesh);
+}
+
+MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) {
+  const auto it = m_multimeshes.find(id);
+  if (it == m_multimeshes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+const MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) const {
+  const auto it = m_multimeshes.find(id);
+  if (it == m_multimeshes.end()) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::setLine3D(EntityId id, int slot, Line3DComponent line) {
+  if (!isValid(id) || slot < 0 || slot > 7) {
+    return;
+  }
+  if (line.width < 1e-3f) {
+    line.width = 1e-3f;
+  }
+  eastl::vector<Line3DSlot>& slots = m_lines[id];
+  if (slots.size() <= static_cast<size_t>(slot)) {
+    slots.resize(static_cast<size_t>(slot) + 1);
+  }
+  slots[static_cast<size_t>(slot)].used = true;
+  slots[static_cast<size_t>(slot)].line = eastl::move(line);
+}
+
+Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) {
+  const auto it = m_lines.find(id);
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
+}
+
+const Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) const {
+  const auto it = m_lines.find(id);
+  if (it == m_lines.end() || slot < 0 ||
+      static_cast<size_t>(slot) >= it->second.size() ||
+      !it->second[static_cast<size_t>(slot)].used) {
+    return nullptr;
+  }
+  return &it->second[static_cast<size_t>(slot)].line;
+}
+
+void SceneInstance::setPath3D(EntityId id, Path3DComponent path) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_paths[id] = eastl::move(path);
+}
+
+const Path3DComponent* SceneInstance::getPath3D(EntityId id) const {
+  const auto it = m_paths.find(id);
+  return it == m_paths.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setPathFollow(EntityId id, PathFollowComponent follow) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_path_follows[id] = follow;
+}
+
+PathFollowComponent* SceneInstance::getPathFollow(EntityId id) {
+  const auto it = m_path_follows.find(id);
+  return it == m_path_follows.end() ? nullptr : &it->second;
+}
+
+void SceneInstance::setLabel3D(EntityId id, Label3DComponent label) {
+  if (!isValid(id)) {
+    return;
+  }
+  m_labels[id] = eastl::move(label);
+}
+
+Label3DComponent* SceneInstance::getLabel3D(EntityId id) {
+  const auto it = m_labels.find(id);
+  return it == m_labels.end() ? nullptr : &it->second;
 }
 
 void SceneInstance::clearCharacterController(EntityId id) {

@@ -192,7 +192,8 @@ void VulkanPipeline::createGraphicsPipeline(
 
   VkPipelineRasterizationStateCreateInfo rasterizer{};
   rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-  rasterizer.depthClampEnable = VK_TRUE;
+  rasterizer.depthClampEnable =
+      m_create_info.enable_depth_clamp ? VK_TRUE : VK_FALSE;
   rasterizer.rasterizerDiscardEnable = VK_FALSE;
   rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
   rasterizer.lineWidth = 1.0f;

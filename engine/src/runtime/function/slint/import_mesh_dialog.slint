@@ -21,56 +21,69 @@ export component ImportMeshDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 320px;
+        panel-height: 232px;
 
-        Text {
-            text: "Import Mesh";
-            color: EditorTheme.default-text;
-            font-size: EditorTheme.font-lg;
-        }
+        dialog__body := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
+            padding: 20px;
+            spacing: 12px;
 
-        EditorToggle {
-            text: "Import Materials";
-            checked <=> root.import-materials;
-        }
-
-        EditorToggle {
-            text: "Import Animations";
-            checked <=> root.import-animations;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
             Text {
-                text: "Scale";
-                color: EditorTheme.window-text;
+                height: 22px;
+                text: "Import Mesh";
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font-lg;
                 vertical-alignment: center;
             }
-            Text {
-                text: Math.round(root.import-scale * 100) / 100;
-                color: EditorTheme.accent-sel-text;
-                width: 48px;
-                horizontal-alignment: right;
-                vertical-alignment: center;
+            EditorToggle {
+                text: "Import Materials";
+                checked <=> root.import-materials;
             }
-        }
-
-        EditorSlider {
-            minimum: 0.01;
-            maximum: 10.0;
-            value <=> root.import-scale;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            EditorButton {
-                text: "Cancel";
-                clicked => { root.cancelled(); }
+            EditorToggle {
+                text: "Import Animations";
+                checked <=> root.import-animations;
             }
-            EditorButton {
-                text: "Import";
-                primary: true;
-                clicked => { root.confirmed(); }
+            dialog__scale-row := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                alignment: space-between;
+                cross-axis-alignment: center;
+                height: 22px;
+
+                Text {
+                    text: "Scale";
+                    color: EditorTheme.window-text;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Math.round(root.import-scale * 100) / 100;
+                    color: EditorTheme.accent-sel-text;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            EditorSlider {
+                minimum: 0.01;
+                maximum: 10.0;
+                value <=> root.import-scale;
+            }
+            dialog__actions := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                alignment: end;
+                spacing: 8px;
+                height: 22px;
+
+                EditorButton {
+                    text: "Cancel";
+                    clicked => { root.cancelled(); }
+                }
+                EditorButton {
+                    text: "Import";
+                    primary: true;
+                    clicked => { root.confirmed(); }
+                }
             }
         }
     }

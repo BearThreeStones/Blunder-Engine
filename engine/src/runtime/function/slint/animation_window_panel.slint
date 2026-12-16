@@ -59,17 +59,29 @@ export component AnimationWindowPanel inherits Rectangle {
     private property <length> row-h: 20px;
     private property <length> ruler-h: 36px;
 
-    VerticalLayout {
+    anim-window__col := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
         padding: 6px;
         spacing: 6px;
+        alignment: stretch;
 
-        HorizontalLayout {
+        anim-window__transport := FlexboxLayout {
+            flex-direction: FlexboxLayoutDirection.row;
+            flex-wrap: no-wrap;
             spacing: 4px;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: EditorTheme.line;
             vertical-stretch: 0;
 
-            HorizontalLayout {
+            anim-window__buttons := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
                 spacing: 2px;
-                vertical-stretch: 0;
+                alignment: start;
+                cross-axis-alignment: center;
+                horizontal-stretch: 0;
 
                 EditorButton {
                     icon: EditorGlyphs.play;
@@ -95,17 +107,22 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
             }
 
-            Rectangle { width: 8px; }
+            Rectangle { width: 8px; height: 1px; horizontal-stretch: 0; }
 
-            HorizontalLayout {
+            anim-window__timescale := FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: no-wrap;
                 spacing: 6px;
-                vertical-stretch: 0;
+                alignment: stretch;
+                cross-axis-alignment: center;
                 min-width: 160px;
+                horizontal-stretch: 0;
 
                 Image {
                     width: 14px;
                     height: 14px;
-                    y: (parent.height - self.height) / 2;
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
                     source: EditorGlyphs.time;
                     colorize: EditorTheme.muted;
                     image-fit: contain;
@@ -121,17 +138,19 @@ export component AnimationWindowPanel inherits Rectangle {
                     committed => { root.timescale-committed(); }
                 }
                 Text {
+                    min-width: 28px;
+                    horizontal-stretch: 0;
                     text: root.time-scale-text;
                     color: EditorTheme.muted;
                     font-size: EditorTheme.font-sm;
                     vertical-alignment: center;
-                    min-width: 28px;
                 }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle { horizontal-stretch: 1; height: 1px; }
 
             Text {
+                horizontal-stretch: 0;
                 text: root.bound ? root.clock-text : "";
                 color: EditorTheme.muted;
                 font-size: EditorTheme.font-sm;
@@ -139,35 +158,47 @@ export component AnimationWindowPanel inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        anim-window__fire-row := FlexboxLayout {
+            flex-direction: FlexboxLayoutDirection.row;
+            flex-wrap: no-wrap;
             spacing: 4px;
+            alignment: stretch;
+            cross-axis-alignment: center;
+            height: EditorTheme.line;
             vertical-stretch: 0;
 
             fire-combo := Rectangle {
                 height: EditorTheme.line;
                 min-width: 120px;
+                horizontal-stretch: 0;
                 border-radius: EditorTheme.radius-ctl;
                 border-width: 1px;
                 border-color: EditorTheme.hairline;
                 background: EditorTheme.field;
                 opacity: root.bound ? 1.0 : 0.45;
 
-                HorizontalLayout {
+                anim-window__combo-row := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
                     padding-left: 8px;
                     padding-right: 6px;
                     spacing: 4px;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
+
                     Text {
+                        horizontal-stretch: 1;
                         text: root.fire-target;
                         color: EditorTheme.default-text;
                         font-size: EditorTheme.font;
                         vertical-alignment: center;
-                        horizontal-stretch: 1;
                         overflow: elide;
                     }
                     Image {
                         width: 10px;
                         height: 10px;
-                        y: (parent.height - self.height) / 2;
+                        horizontal-stretch: 0;
+                        vertical-stretch: 0;
                         source: EditorGlyphs.option-arrow;
                         colorize: EditorTheme.muted;
                         image-fit: contain;
@@ -175,8 +206,10 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
 
                 fire-touch := TouchArea {
-                    width: 100%;
-                    height: 100%;
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
                     enabled: root.bound && root.fire-clips.length > 0;
                     mouse-cursor: pointer;
                     clicked => { fire-popup.show(); }
@@ -190,16 +223,26 @@ export component AnimationWindowPanel inherits Rectangle {
                         border-width: 1px;
                         border-color: EditorTheme.hairline;
                         border-radius: EditorTheme.radius-ctl;
-                        VerticalLayout {
+
+                        anim-window__popup-list := FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
                             padding: 4px;
                             spacing: 0px;
+
                             for name in root.fire-clips: Rectangle {
                                 height: EditorTheme.line;
                                 border-radius: 2px;
                                 background: choice-touch.has-hover ? EditorTheme.button-hover : transparent;
-                                HorizontalLayout {
+
+                                anim-window__choice-row := FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: no-wrap;
                                     padding-left: 8px;
                                     padding-right: 8px;
+                                    alignment: start;
+                                    cross-axis-alignment: center;
+
                                     Text {
                                         text: name;
                                         color: name == root.fire-target ? EditorTheme.accent-sel-text : EditorTheme.default-text;
@@ -208,8 +251,10 @@ export component AnimationWindowPanel inherits Rectangle {
                                     }
                                 }
                                 choice-touch := TouchArea {
-                                    width: 100%;
-                                    height: 100%;
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
                                     clicked => {
                                         root.fire-target = name;
                                         root.fire-target-changed(name);
@@ -228,7 +273,7 @@ export component AnimationWindowPanel inherits Rectangle {
                 clicked => { root.fire-requested(); }
             }
 
-            Rectangle { width: 8px; }
+            Rectangle { width: 8px; height: 1px; horizontal-stretch: 0; }
 
             EditorButton {
                 icon: EditorGlyphs.camera;
@@ -242,8 +287,9 @@ export component AnimationWindowPanel inherits Rectangle {
             }
 
             Rectangle {
-                height: EditorTheme.line;
-                min-width: 40px;
+                width: 44px;
+                height: 18px;
+                horizontal-stretch: 0;
                 border-radius: 999px;
                 border-width: 1px;
                 border-color: root.in-cine ? #b06aff : EditorTheme.hairline;
@@ -260,8 +306,9 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
             }
             Rectangle {
-                height: EditorTheme.line;
-                min-width: 32px;
+                width: 34px;
+                height: 18px;
+                horizontal-stretch: 0;
                 border-radius: 999px;
                 border-width: 1px;
                 border-color: root.input-suppressed ? #ff6a6a : EditorTheme.hairline;
@@ -278,7 +325,7 @@ export component AnimationWindowPanel inherits Rectangle {
                 }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle { horizontal-stretch: 1; height: 1px; }
         }
 
         // Clip anatomy: left names / filter / fold column, right ruler + key lanes.
@@ -295,22 +342,34 @@ export component AnimationWindowPanel inherits Rectangle {
             private property <length> lane-w: Math.max(1px, anatomy.width - root.name-col-w);
             private property <length> lane-span: Math.max(1px, anatomy.lane-w - 16px);
 
-            VerticalLayout {
+            anim-window__anatomy-col := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                alignment: stretch;
                 spacing: 0px;
 
-                HorizontalLayout {
-                    spacing: 0px;
-                    vertical-stretch: 0;
+                anim-window__header-row := FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
                     height: root.ruler-h;
+                    vertical-stretch: 0;
+                    spacing: 0px;
 
                     Rectangle {
                         width: root.name-col-w;
+                        horizontal-stretch: 0;
 
-                        VerticalLayout {
-                            padding: 7px;
-                            alignment: center;
+                        anim-window__filter-pad := FlexboxLayout {
+                            flex-direction: FlexboxLayoutDirection.row;
+                            flex-wrap: no-wrap;
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            alignment: stretch;
+                            cross-axis-alignment: center;
 
                             EditorSearchField {
+                                horizontal-stretch: 1;
                                 placeholder: "Filter bones";
                                 text <=> root.anatomy-filter;
                                 edited => { root.anatomy-filter-changed(self.text); }
@@ -350,30 +409,41 @@ export component AnimationWindowPanel inherits Rectangle {
                     viewport-width: self.width;
                     viewport-height: rows-list.preferred-height;
 
-                    rows-list := VerticalLayout {
+                    rows-list := FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        width: parent.width;
                         spacing: 0px;
-                        alignment: start;
 
                         for row in root.anatomy-rows: Rectangle {
                             height: root.row-h;
+                            vertical-stretch: 0;
                             background: row.is-group ? #FFFFFF0A : transparent;
 
-                            HorizontalLayout {
+                            anim-window__track-row := FlexboxLayout {
+                                flex-direction: FlexboxLayoutDirection.row;
+                                flex-wrap: no-wrap;
+                                alignment: stretch;
                                 spacing: 0px;
 
                                 Rectangle {
                                     width: root.name-col-w;
+                                    horizontal-stretch: 0;
 
-                                    HorizontalLayout {
+                                    anim-window__name-cell := FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: no-wrap;
                                         padding-left: row.is-group ? 6px : 22px;
-                                        padding-right: 6px;
+                                        padding-right: 4px;
                                         spacing: 5px;
-                                        alignment: start;
+                                        alignment: stretch;
+                                        cross-axis-alignment: center;
 
                                         if row.is-group: Image {
                                             width: 12px;
                                             height: 12px;
-                                            y: (parent.height - self.height) / 2;
+                                            horizontal-stretch: 0;
+                                            vertical-stretch: 0;
                                             source: row.collapsed ? EditorGlyphs.arrow-right : EditorGlyphs.arrow-down;
                                             colorize: EditorTheme.icon;
                                             image-fit: contain;
@@ -382,13 +452,15 @@ export component AnimationWindowPanel inherits Rectangle {
                                         if !row.is-group: Image {
                                             width: 12px;
                                             height: 12px;
-                                            y: (parent.height - self.height) / 2;
+                                            horizontal-stretch: 0;
+                                            vertical-stretch: 0;
                                             source: row.channel == 1 ? EditorGlyphs.track-rotation
                                                 : row.channel == 2 ? EditorGlyphs.track-scale
                                                 : EditorGlyphs.track-position;
                                             image-fit: contain;
                                         }
                                         Text {
+                                            horizontal-stretch: 1;
                                             text: row.label;
                                             color: row.is-group ? EditorTheme.default-text : EditorTheme.muted;
                                             font-size: EditorTheme.font-sm;
@@ -398,8 +470,10 @@ export component AnimationWindowPanel inherits Rectangle {
                                     }
 
                                     if row.is-group: TouchArea {
-                                        width: 100%;
-                                        height: 100%;
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: parent.height;
                                         mouse-cursor: pointer;
                                         clicked => { root.anatomy-group-toggled(row.bone); }
                                     }
@@ -457,10 +531,10 @@ export component AnimationWindowPanel inherits Rectangle {
         }
 
         if !root.bound: Text {
+            vertical-stretch: 1;
             text: "Select an Object with an AnimationTree";
             color: EditorTheme.muted;
             font-size: EditorTheme.font-sm;
-            vertical-stretch: 1;
             vertical-alignment: center;
             horizontal-alignment: center;
         }

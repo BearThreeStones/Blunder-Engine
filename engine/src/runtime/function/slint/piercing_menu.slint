@@ -25,19 +25,23 @@ export component PiercingMenu inherits Rectangle {
         x: root.anchor-x;
         y: root.anchor-y;
         width: 200px;
-        height: root.rows.length * 26px + 8px;
+        height: 8px + root.rows.length * 26px;
         background: #252525;
         border-color: #444444;
         border-width: 1px;
         border-radius: 4px;
 
         panel-touch := TouchArea {
-            width: 100%;
-            height: 100%;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             clicked => { /* absorb; do not bubble to dismiss-layer */ }
         }
 
-        VerticalLayout {
+        piercing-menu__list := FlexboxLayout {
+            flex-direction: column;
+            flex-wrap: no-wrap;
             padding: 4px;
             spacing: 0px;
 

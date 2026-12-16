@@ -20,20 +20,26 @@ export component InspectorScalarRow inherits Rectangle {
     vertical-stretch: 0;
     background: transparent;
 
-    HorizontalLayout {
+    scalar-row__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
         spacing: 6px;
         alignment: stretch;
+        cross-axis-alignment: center;
 
         Text {
+            width: root.label-width;
+            horizontal-stretch: 0;
+            height: 100%;
             text: root.label;
             color: EditorTheme.muted;
             font-size: 11px;
-            width: root.label-width;
             vertical-alignment: center;
         }
 
         reset-slot := Rectangle {
             width: 16px;
+            horizontal-stretch: 0;
             height: EditorTheme.line;
             background: transparent;
 
@@ -55,10 +61,11 @@ export component InspectorScalarRow inherits Rectangle {
         }
 
         AxisNumberField {
+            horizontal-stretch: 1;
+            height: 100%;
             show-axis-label: false;
             value <=> root.value;
             scrub-sensitivity: root.scrub-sensitivity;
-            horizontal-stretch: 1;
             live-edited => { root.live-edited(); }
             scrub-ended => { root.committed(); }
             text-committed(t) => {

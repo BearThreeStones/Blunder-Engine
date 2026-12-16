@@ -22,6 +22,10 @@ using PlayPoseOverlayMap = eastl::unordered_map<eastl::string, PlayPoseLocalTrs>
 
 /// Named Play-entry entities only (omit unnamed runtime spawns).
 void collectPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out);
+/// Play-IPC path: first snapshot sends cameras / CCTs / skinned meshes, then
+/// only named entities whose local TRS changed. se-world is ~10k names; sending
+/// all of them every frame was ~1.5 MB of JSON and ~200 ms outside the tick.
+void collectChangedPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out);
 void collectPlayPosesFromActiveScene(const SceneSystem* scenes,
                                      PlayIpcPosesRecord& out);
 

@@ -12,7 +12,10 @@ bool mcpStdinClosed();
 bool mcpReadMessage(std::string& json);
 void mcpWriteMessage(const std::string& json);
 /// Duplicate stdin/stdout before SDL_Log AttachConsole replaces them.
+/// Prefers GetStdHandle pipes over CRT FILE* (Cursor/Node stdio).
 void mcpCaptureStdioHandles();
+/// Point CRT fd 0/1 at NUL so iostream cannot drain the MCP pipes.
+void mcpDetachCrtStdio();
 /// Handshake methods (`initialize`, `initialized`, `tools/list`, `ping`) do
 /// not need Slang, GPU, or a loaded `--project-root`. Only `tools/call` does.
 bool mcpMessageNeedsEngine(const std::string& request);

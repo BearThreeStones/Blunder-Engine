@@ -1,5 +1,4 @@
 #include "runtime/function/slint/slint_system.h"
-#include "runtime/function/slint/slint_readonly_preview.h"
 
 #include <slint.h>
 
@@ -94,6 +93,7 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene_serializer.h"
+#include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -133,6 +133,91 @@ namespace {
 slint::SharedString makeSpecialKeyString(std::u8string_view value) {
   std::string utf8(value.begin(), value.end());
   return slint::SharedString(utf8.c_str());
+}
+
+int utf8CharCount(std::string_view text) {
+  int count = 0;
+  for (const unsigned char byte : text) {
+    if ((byte & 0xC0) != 0x80) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+void dispatchUtf8Text(slint::Window& window, std::string_view text) {
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const unsigned char lead = static_cast<unsigned char>(text[index]);
+    std::size_t length = 1;
+    if ((lead & 0xE0) == 0xC0) {
+      length = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      length = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      length = 4;
+    }
+    if (index + length > text.size()) {
+      length = 1;
+    }
+    window.dispatch_key_press_event(
+        slint::SharedString(std::string(text.substr(index, length)).c_str()));
+    index += length;
+  }
+}
+
+void dispatchBackspaces(slint::Window& window, int count) {
+  namespace keys = slint::platform::key_codes;
+  const slint::SharedString key = makeSpecialKeyString(keys::Backspace);
+  for (int i = 0; i < count; ++i) {
+    window.dispatch_key_press_event(key);
+  }
+}
+
+// English IME often delivers the typed word as composition before a commit.
+// Insert the new characters as they arrive, and do not insert the commit again.
+std::string& imeComposition() {
+  static std::string composition;
+  return composition;
+}
+
+bool& browserSearchFocusFlag() {
+  static bool focused = false;
+  return focused;
+}
+
+bool browserSearchFieldFocused() { return browserSearchFocusFlag(); }
+
+void applyImeComposition(slint::Window& window, std::string_view next_view) {
+  std::string& composition = imeComposition();
+  const std::string next(next_view);
+  if (next == composition) {
+    return;
+  }
+  std::size_t prefix = 0;
+  const std::size_t shared = next.size() < composition.size() ? next.size() : composition.size();
+  while (prefix < shared && next[prefix] == composition[prefix]) {
+    ++prefix;
+  }
+  while (prefix > 0 && (static_cast<unsigned char>(next[prefix - 1]) & 0xC0) == 0x80) {
+    --prefix;
+  }
+  dispatchBackspaces(window, utf8CharCount(std::string_view(composition).substr(prefix)));
+  dispatchUtf8Text(window, std::string_view(next).substr(prefix));
+  composition = next;
+}
+
+void commitImeText(slint::Window& window, std::string_view text) {
+  std::string& composition = imeComposition();
+  if (!composition.empty() && composition == text) {
+    composition.clear();
+    return;
+  }
+  if (!composition.empty()) {
+    dispatchBackspaces(window, utf8CharCount(composition));
+    composition.clear();
+  }
+  dispatchUtf8Text(window, text);
 }
 
 const char* renderingStateToString(slint::RenderingState state) {
@@ -688,23 +773,21 @@ void SlintSystem::SlintWindowAdapter::compositeFrame() {
     }
   }
 
-  // Player HUD: borrowed VkImage pixels change every GPU frame without the Slint
-  // Image handle changing. Keep partial dirty-rects enabled so compositeFrame can
-  // re-mark the full-window Image each present. When the frame-timing overlay is
-  // on, force a full refresh so the overlay is not erased by an Image-only dirty
-  // rect (see profiler Player HUD paint fix).
-  const bool player_hud_overlay =
-      m_owner && m_owner->isPlayerHudMode() && m_owner->frameTimingHudVisible();
+  // A new viewport image dirties the viewport rect. The frame-timing overlay
+  // is a separate small rect so idle HUD updates do not repaint the window.
   const bool forced_full_refresh =
-      (m_owner && m_owner->consumePendingFullSkiaRefresh()) || player_hud_overlay;
+      m_owner && m_owner->consumePendingFullSkiaRefresh();
+  const bool viewport_image_ready =
+      m_owner && (m_owner->viewportFrameReady() || m_owner->viewportImageDirty());
   if (forced_full_refresh) {
 #if BLUNDER_SLINT_FORK_SKIA
     m_renderer->force_full_refresh();
 #endif
   } else if (m_owner && m_owner->slintPartialCompositeEnabled()) {
-    // Re-mark immediately before render — dirty state can be stale after layout.
-    // Player HUD uses the cached full-window rect as the viewport dirty region.
-    m_owner->markViewportDirtyRegion();
+    if (viewport_image_ready) {
+      m_owner->markViewportDirtyRegion();
+    }
+    m_owner->markFrameTimingHudDirtyRegion();
   }
 
   InputPresentPhaseTrace phases("composite-phases");
@@ -749,8 +832,8 @@ SlintSystem::SlintPlatform::SlintPlatform(
 
 std::unique_ptr<slint::platform::WindowAdapter>
 SlintSystem::SlintPlatform::create_window_adapter() {
-  if (auto preview = acquireSlintPreviewWindowAdapter()) {
-    return preview;
+  if (m_offscreen_pending != nullptr && *m_offscreen_pending) {
+    return std::move(*m_offscreen_pending);
   }
   if (m_pending_child_window != nullptr) {
     SDL_Window* child = m_pending_child_window;
@@ -865,6 +948,1135 @@ bool SlintSystem::isSpecialKey(SDL_Keycode keycode) {
   }
 }
 
+void SlintSystem::bindEditorWindowCallbacks() {
+  if (!m_window_component) {
+    return;
+  }
+  MainEditorWindow& component = **m_window_component;
+  component.on_save_scene_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::saveScene)); }));
+  component.on_save_scene_as_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::saveSceneAs));
+      }));
+
+  component.on_edit_undo_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::undo)); }));
+  component.on_edit_redo_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::redo)); }));
+
+  component.on_play_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::play));
+      }));
+  component.on_play_pause_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::playPause));
+      }));
+  component.on_play_stop_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::playStop));
+      }));
+  component.on_play_reload_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::playReload));
+      }));
+  component.on_anim_preview_play_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewPlay));
+      }));
+  component.on_anim_preview_pause_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewPause));
+      }));
+  component.on_anim_preview_stop_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewStop));
+      }));
+  component.on_anim_preview_loop_toggled(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewLoopToggle));
+      }));
+  component.on_anim_preview_params_edited(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewParamsEdited));
+      }));
+  component.on_anim_preview_timescale_pressed([this]() {
+    if (AnimationPreviewController* preview =
+            g_runtime_global_context.m_animation_preview.get()) {
+      m_anim_timescale_before = preview->timeScale();
+      m_anim_timescale_dragging = true;
+    }
+  });
+  component.on_anim_preview_timescale_edited([this]() {
+    applyAnimationPreviewLiveTimeScale();
+  });
+  component.on_anim_preview_seeked([this](float seconds) {
+    applyAnimationPreviewSeek(seconds);
+  });
+  component.on_anim_preview_fire_target_changed(
+      [this](const slint::SharedString& name) {
+        applyAnimationPreviewClipChoice(name);
+      });
+  // Session chrome: filter and fold never reach Document History.
+  component.on_anim_preview_anatomy_filter_changed(
+      [this](const slint::SharedString& query) {
+        if (AnimationPreviewController* preview =
+                g_runtime_global_context.m_animation_preview.get()) {
+          preview->setAnatomyFilter(eastl::string(query.data()));
+        }
+        syncAnimationWindowClipAnatomy(false);
+      });
+  component.on_anim_preview_anatomy_group_toggled(
+      [this](const slint::SharedString& bone_name) {
+        if (AnimationPreviewController* preview =
+                g_runtime_global_context.m_animation_preview.get()) {
+          preview->toggleAnatomyGroup(eastl::string(bone_name.data()));
+        }
+        syncAnimationWindowClipAnatomy(false);
+      });
+  component.on_anim_preview_sync_fire_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewSyncFire));
+      }));
+  component.on_anim_preview_enter_cine_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewEnterCine));
+      }));
+  component.on_anim_preview_end_cine_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::animPreviewEndCine));
+      }));
+  component.on_anim_tree_canvas_close_requested([this]() {
+    AnimationTreeCanvasSession::instance().close();
+    syncAnimationTreeCanvas();
+  });
+  component.on_anim_tree_canvas_save_requested([this]() {
+    FileSystem* file_system = g_runtime_global_context.m_file_system.get();
+    if (file_system == nullptr) {
+      return;
+    }
+    AnimationTreeCanvasDocument& doc =
+        AnimationTreeCanvasSession::instance().document();
+    if (doc.isOpen() && doc.save(*file_system)) {
+      LOG_INFO("[AnimationTreeCanvas] saved {}", doc.topologyPath().c_str());
+    }
+    syncAnimationTreeCanvas();
+  });
+  component.on_anim_tree_canvas_open_from_selection_requested(
+      UiCallbackBinder::bind(m_ui_host, [](UiHost& host) {
+        AnimationPreviewController* preview =
+            g_runtime_global_context.m_animation_preview.get();
+        if (preview == nullptr || preview->assetGuid().empty()) {
+          return;
+        }
+        host.enqueue(UiEvent::withPath(
+            UiEventKind::openAnimationTreeCanvasFromGuid,
+            preview->assetGuid()));
+      }));
+  component.on_play_dirty_save_and_play(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::playDirtySaveAndPlay));
+      }));
+  component.on_play_dirty_play_last_saved(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::playDirtyPlayLastSaved));
+      }));
+  component.on_play_dirty_cancelled(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::playDirtyCancel));
+      }));
+  component.on_open_dirty_save_and_open(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host) {
+        if (m_pending_browser_delete_after_dirty) {
+          finishPendingBrowserDeleteAfterDirty(true);
+          return;
+        }
+        host.enqueue(UiEvent::simple(UiEventKind::openDirtySaveAndOpen));
+      }));
+  component.on_open_dirty_discard_and_open(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host) {
+        if (m_pending_browser_delete_after_dirty) {
+          finishPendingBrowserDeleteAfterDirty(false);
+          return;
+        }
+        host.enqueue(UiEvent::simple(UiEventKind::openDirtyDiscardAndOpen));
+      }));
+  component.on_open_dirty_cancelled(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host) {
+        if (m_pending_browser_delete_after_dirty) {
+          hideOpenDirtySceneDialog();
+          m_pending_browser_delete_after_dirty = false;
+          m_pending_browser_delete = {};
+          return;
+        }
+        host.enqueue(UiEvent::simple(UiEventKind::openDirtyCancel));
+      }));
+  component.on_detection_reimport_all(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::detectionReimportAll));
+      }));
+  component.on_detection_reimport_dismissed(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::detectionReimportDismiss));
+      }));
+
+  component.on_viewport_projection_toggled([this]() {
+    // Slint TouchArea callback intentionally ignored.
+    // C++ handles the toggle via SDL MOUSE_BUTTON_DOWN or Win32 pointer poll.
+    (void)this;
+  });
+
+  component.on_camera_preview_collapse_toggled([this]() {
+    syncCameraPreviewFromSlint();
+    if (m_window_adapter) {
+      m_viewport_frame_ready = true;
+      m_window_adapter->request_redraw();
+    }
+  });
+
+
+
+  component.on_hierarchy_entity_selected(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host, int entity_id) {
+        g_runtime_global_context.setContentBrowserHasInputFocus(false);
+        m_hierarchy_handled_by_slint = true;
+        UiSelectionMode mode = UiSelectionMode::replace;
+        const SDL_Keymod mods = SDL_GetModState();
+        if ((mods & SDL_KMOD_CTRL) != 0) {
+          mode = UiSelectionMode::toggle;
+        } else if ((mods & SDL_KMOD_SHIFT) != 0) {
+          mode = UiSelectionMode::add;
+        }
+        host.enqueue(UiEvent::selectEntity(static_cast<EntityId>(entity_id), mode));
+      }));
+
+  component.on_hierarchy_entity_context_selected(
+      [this](int entity_id) { applyHierarchyContextSelect(entity_id); });
+
+  component.on_hierarchy_entity_toggle(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host, int entity_id) {
+        m_hierarchy_handled_by_slint = true;
+        host.enqueue(UiEvent::toggleHierarchyNode(static_cast<EntityId>(entity_id)));
+      }));
+
+  component.on_hierarchy_create_requested(
+      [this](int parent_id, const slint::SharedString& kind) {
+        applyHierarchyCreateRequested(parent_id, eastl::string(kind.data()));
+      });
+
+  component.on_hierarchy_delete_requested(
+      [this](int entity_id) { applyHierarchyDeleteRequested(entity_id); });
+
+  component.on_hierarchy_icon_pressed(
+      [this](int entity_id, float mouse_x, float row_width) {
+        handleHierarchyIconPressed(entity_id, mouse_x, row_width);
+      });
+
+  component.on_hierarchy_active_checkbox_clicked([this](int entity_id) {
+    const auto services = lockServices();
+    if (!services || !services->scene) {
+      return;
+    }
+    commitHierarchyActiveCheckbox(services->scene->getActiveInstance(),
+                                  static_cast<EntityId>(entity_id));
+  });
+  component.on_hierarchy_active_toggle_requested([this]() {
+    if (g_runtime_global_context.inlineRenameActive()) {
+      return;
+    }
+    const auto services = lockServices();
+    if (!services || !services->scene) {
+      return;
+    }
+    commitHierarchyActiveToggle(services->scene->getActiveInstance());
+  });
+  component.on_inspector_object_active_toggled([this]() {
+    const auto services = lockServices();
+    if (!services || !services->scene) {
+      return;
+    }
+    commitInspectorActiveCheckbox(services->scene->getActiveInstance());
+  });
+
+  component.on_attachment_preview_pin_toggled(
+      [this](int entity_id, int kind, int index) {
+        handlePreviewPinToggled(entity_id, kind, index);
+      });
+  component.on_attachment_preview_close_requested(
+      [this](int entity_id, int kind, int index) {
+        handlePreviewClose(entity_id, kind, index);
+      });
+  component.on_attachment_preview_focus_changed([this](bool focused) {
+    g_runtime_global_context.setAttachmentPreviewHasInputFocus(focused);
+  });
+  component.on_attachment_preview_transform_edited(
+      [this](int entity_id, int kind, int index, float pos_x, float pos_y,
+             float pos_z, float rot_x, float rot_y, float rot_z, float scale_x,
+             float scale_y, float scale_z) {
+        applyPreviewTransform(entity_id, kind, index, pos_x, pos_y, pos_z, rot_x,
+                              rot_y, rot_z, scale_x, scale_y, scale_z);
+      });
+  component.on_attachment_preview_camera_edited(
+      [this](int entity_id, int kind, int index, float fov, float near_clip,
+             float far_clip, bool is_main, bool commit) {
+        applyPreviewCamera(entity_id, kind, index, fov, near_clip, far_clip,
+                           is_main, commit);
+      });
+  component.on_attachment_preview_light_edited(
+      [this](int entity_id, int kind, int index, int light_type, float color_r,
+             float color_g, float color_b, float intensity, bool enabled,
+             float range, bool commit) {
+        applyPreviewLight(entity_id, kind, index, light_type, color_r, color_g,
+                          color_b, intensity, enabled, range, commit);
+      });
+  component.on_attachment_preview_fog_edited(
+      [this](int entity_id, int kind, int index, bool enabled, bool volumetric,
+             float density, float falloff, float view_distance, float albedo_r,
+             float albedo_g, float albedo_b, float scattering_g, bool commit) {
+        applyPreviewFog(entity_id, kind, index, enabled, volumetric, density, falloff,
+                        view_distance, albedo_r, albedo_g, albedo_b, scattering_g,
+                        commit);
+      });
+  component.on_attachment_preview_collider_edited(
+      [this](int entity_id, int kind, int index, int shape, int body, float layer,
+             float mask, float box_x, float box_y, float box_z, float sphere_radius,
+             float capsule_radius, float capsule_height, bool commit) {
+        applyPreviewCollider(entity_id, kind, index, shape, body, layer, mask, box_x,
+                             box_y, box_z, sphere_radius, capsule_radius, capsule_height,
+                             commit);
+      });
+  component.on_attachment_preview_character_controller_edited(
+      [this](int entity_id, int kind, int index, float radius, float height,
+             float slope_limit, float step_height, float snap, float skin, float mask,
+             bool commit) {
+        applyPreviewCharacterController(entity_id, kind, index, radius, height,
+                                        slope_limit, step_height, snap, skin, mask,
+                                        commit);
+      });
+  component.on_attachment_preview_color_hex_entered(
+      [this](int entity_id, int kind, int index, const slint::SharedString& hex) {
+        applyPreviewColorHex(entity_id, kind, index, hex);
+      });
+  component.on_attachment_preview_unique_remove(
+      [this](int entity_id, int kind, int index) {
+        applyPreviewUniqueRemove(entity_id, kind, index);
+      });
+  component.on_attachment_preview_tree_canvas(
+      [this](int entity_id, int kind, int index) {
+        (void)kind;
+        (void)index;
+        applyPreviewTreeCanvas(entity_id);
+      });
+  component.on_attachment_preview_behaviour_remove(
+      [this](int entity_id, int kind, int index) {
+        applyPreviewBehaviourRemove(entity_id, kind, index);
+      });
+  component.on_attachment_preview_behaviour_prop(
+      [this](int entity_id, int kind, int index, int behaviour_id,
+             const slint::SharedString& key, const slint::SharedString& text,
+             float number, bool bool_value, bool commit) {
+        applyPreviewBehaviourProp(entity_id, kind, index, behaviour_id,
+                                  eastl::string(key.data()),
+                                  eastl::string(text.data()), number, bool_value,
+                                  commit);
+      });
+  component.on_attachment_preview_modifier_remove(
+      [this](int entity_id, int kind, int index) {
+        applyPreviewModifierRemove(entity_id, kind, index);
+      });
+  component.on_attachment_preview_modifier_enabled(
+      [this](int entity_id, int kind, int index, bool enabled) {
+        applyPreviewModifierEnabled(entity_id, kind, index, enabled);
+      });
+  component.on_attachment_preview_modifier_field(
+      [this](int entity_id, int kind, int index, const slint::SharedString& key,
+             const slint::SharedString& text, float number, bool bool_value,
+             bool commit) {
+        applyPreviewModifierField(entity_id, kind, index, eastl::string(key.data()),
+                                  eastl::string(text.data()), number, bool_value,
+                                  commit);
+      });
+
+  component.on_inspector_transform_edited(UiCallbackBinder::bind(
+      m_ui_host,
+      [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::inspectorTransformEdited)); }));
+
+  component.on_inspector_mesh_preview_orbit([this](float delta_x, float delta_y) {
+    m_inspector_mesh_preview.orbit(delta_x, delta_y);
+    tickInspectorMeshPreview();
+  });
+  component.on_inspector_mesh_preview_zoom([this](float delta) {
+    m_inspector_mesh_preview.zoom(delta);
+    tickInspectorMeshPreview();
+  });
+  component.on_inspector_mesh_preview_reset([this]() {
+    m_inspector_mesh_preview.resetView();
+    tickInspectorMeshPreview();
+  });
+  component.on_inspector_activated([this]() { onInspectorActivated(); });
+  component.on_mesh_material_unlit_toggled([this](bool checked) {
+    commitMeshMaterialUnlit(checked);
+  });
+  component.on_mesh_material_scalar_committed(
+      [this](int field, float a, float b, float c, float d, bool commit) {
+        applyMeshMaterialScalar(field, a, b, c, d, commit);
+      });
+  component.on_color_hex_entered(
+      [this](int target, const slint::SharedString& hex) {
+        applyInspectorColorHex(target, hex);
+      });
+  component.on_mesh_material_reset_requested([this]() { commitMeshMaterialReset(); });
+  component.on_mesh_slot_pick_requested([this](int slot) { commitMeshSlotPick(slot); });
+  component.on_mesh_slot_clear_requested([this](int slot) { commitMeshSlotClear(slot); });
+  component.on_mesh_slot_drop_requested([this](int slot, const slint::SharedString& path) {
+    commitMeshSlotDrop(slot, eastl::string(path.data()));
+  });
+  component.on_inspector_animation_clip_drop_requested(
+      [this](int drop_target, const slint::SharedString& path) {
+        commitAnimationClipDrop(drop_target, eastl::string(path.data()));
+      });
+  {
+    auto ends_with = [](std::string_view value, std::string_view suffix) {
+      return value.size() >= suffix.size() &&
+             value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    auto& drag = component.global<EditorAssetDrag>();
+    drag.on_path_to_transfer([ends_with](const slint::SharedString& path) {
+      const std::string_view view(path.data(), path.size());
+      if (ends_with(view, ".texture.yaml") || ends_with(view, ".animation.yaml")) {
+        return slint::DataTransfer(path);
+      }
+      return slint::DataTransfer();
+    });
+    drag.on_transfer_to_path([](const slint::DataTransfer& data) {
+      return data.plain_text().value_or(slint::SharedString());
+    });
+    drag.on_can_drop_texture([ends_with](const slint::DataTransfer& data) {
+      const auto text = data.plain_text();
+      if (!text.has_value()) {
+        return false;
+      }
+      return ends_with(std::string_view(text->data(), text->size()), ".texture.yaml");
+    });
+    drag.on_can_drop_clip([ends_with](const slint::DataTransfer& data) {
+      const auto text = data.plain_text();
+      if (!text.has_value()) {
+        return false;
+      }
+      return ends_with(std::string_view(text->data(), text->size()), ".animation.yaml");
+    });
+  }
+
+  component.on_inspector_field_focus_changed([this](int field_id, bool focused) {
+    if (focused) {
+      m_inspector_focused_field = field_id;
+      m_inspector_last_edited_field = field_id;
+    } else if (m_inspector_focused_field == field_id) {
+      m_inspector_focused_field = -1;
+    }
+  });
+
+  component.on_inspector_field_text_committed(
+      [this](int field_id, const slint::SharedString& text) {
+        if (!m_window_component) {
+          return;
+        }
+        char* end = nullptr;
+        const float parsed = std::strtof(text.data(), &end);
+        if (end == text.data()) {
+          m_inspector_focused_field = -1;
+          syncInspectorFromSelection();
+          return;
+        }
+        m_inspector_last_edited_field = field_id;
+        m_inspector_focused_field = -1;
+        auto& ui = *m_window_component;
+        switch (field_id) {
+          case 0:
+            ui->set_inspector_pos_x(parsed);
+            ui->set_inspector_pos_x_mixed(false);
+            break;
+          case 1:
+            ui->set_inspector_pos_y(parsed);
+            ui->set_inspector_pos_y_mixed(false);
+            break;
+          case 2:
+            ui->set_inspector_pos_z(parsed);
+            ui->set_inspector_pos_z_mixed(false);
+            break;
+          case 3:
+            ui->set_inspector_rot_x(parsed);
+            ui->set_inspector_rot_x_mixed(false);
+            break;
+          case 4:
+            ui->set_inspector_rot_y(parsed);
+            ui->set_inspector_rot_y_mixed(false);
+            break;
+          case 5:
+            ui->set_inspector_rot_z(parsed);
+            ui->set_inspector_rot_z_mixed(false);
+            break;
+          case 6:
+            ui->set_inspector_scale_x(parsed);
+            ui->set_inspector_scale_x_mixed(false);
+            break;
+          case 7:
+            ui->set_inspector_scale_y(parsed);
+            ui->set_inspector_scale_y_mixed(false);
+            break;
+          case 8:
+            ui->set_inspector_scale_z(parsed);
+            ui->set_inspector_scale_z_mixed(false);
+            break;
+          case 9:
+            ui->set_inspector_quat_x(parsed);
+            break;
+          case 10:
+            ui->set_inspector_quat_y(parsed);
+            break;
+          case 11:
+            ui->set_inspector_quat_z(parsed);
+            break;
+          case 12:
+            ui->set_inspector_quat_w(parsed);
+            break;
+          default:
+            break;
+        }
+        if (const auto host = m_ui_host.lock()) {
+          host->enqueue(UiEvent::simple(UiEventKind::inspectorTransformEdited));
+        }
+      });
+
+  component.on_inspector_rotation_mode_changed([this](bool euler) {
+    m_inspector_rotation_mode = euler ? InspectorRotationEditMode::euler
+                                      : InspectorRotationEditMode::quaternion;
+    if (m_window_component) {
+      (*m_window_component)->set_inspector_rotation_edit_mode_euler(euler);
+    }
+    m_inspector_focused_field = -1;
+    syncInspectorFromSelection();
+  });
+
+  component.on_inspector_scale_link_toggled([this](bool linked) {
+    m_inspector_scale_link = linked;
+    if (m_window_component) {
+      (*m_window_component)->set_inspector_scale_link_enabled(linked);
+    }
+  });
+
+  component.on_inspector_multi_edit_mode_changed([this](bool absolute) {
+    m_inspector_multi_edit_mode = absolute ? InspectorMultiEditMode::absolute
+                                           : InspectorMultiEditMode::delta;
+    if (m_window_component) {
+      (*m_window_component)->set_inspector_multi_edit_absolute(absolute);
+    }
+    m_inspector_focused_field = -1;
+    syncInspectorFromSelection();
+  });
+
+  component.on_inspector_add_behaviour([this](const slint::SharedString& type) {
+    applyInspectorAddBehaviour(eastl::string(type.data()));
+  });
+  component.on_inspector_remove_behaviour([this](int behaviour_id) {
+    applyInspectorRemoveBehaviour(static_cast<BehaviourId>(behaviour_id));
+  });
+  component.on_inspector_reorder_behaviour([this](int from_index, int to_index) {
+    applyInspectorReorderBehaviours(static_cast<size_t>(from_index),
+                                    static_cast<size_t>(to_index));
+  });
+  component.on_inspector_commit_behaviour_prop(
+      [this](int behaviour_id, const slint::SharedString& key,
+             const slint::SharedString& text, float number, bool flag, bool commit) {
+        applyInspectorBehaviourPropertyCommit(static_cast<BehaviourId>(behaviour_id),
+                                              eastl::string(key.data()),
+                                              eastl::string{}, eastl::string(text.data()),
+                                              number, flag, commit);
+      });
+  component.on_inspector_add_skeleton_modifier([this](const slint::SharedString& type) {
+    applyInspectorAddSkeletonModifier(eastl::string(type.data()));
+  });
+  component.on_inspector_remove_skeleton_modifier([this](int modifier_index) {
+    applyInspectorRemoveSkeletonModifier(static_cast<size_t>(modifier_index));
+  });
+  component.on_inspector_reorder_skeleton_modifier([this](int from_index, int to_index) {
+    applyInspectorReorderSkeletonModifiers(static_cast<size_t>(from_index),
+                                           static_cast<size_t>(to_index));
+  });
+  component.on_inspector_set_skeleton_modifier_enabled([this](int modifier_index, bool enabled) {
+    applyInspectorSkeletonModifierEnabledCommit(static_cast<size_t>(modifier_index), enabled);
+  });
+  component.on_inspector_commit_skeleton_modifier_field(
+      [this](int modifier_index, const slint::SharedString& key,
+             const slint::SharedString& text, float number, bool flag, bool commit) {
+        applyInspectorSkeletonModifierFieldCommit(static_cast<size_t>(modifier_index),
+                                                eastl::string(key.data()),
+                                                eastl::string(text.data()), number, flag,
+                                                commit);
+      });
+  component.on_inspector_camera_edited([this](bool commit) { applyInspectorCamera(commit); });
+  component.on_inspector_light_edited([this](bool commit) { applyInspectorLight(commit); });
+  component.on_inspector_fog_edited([this](bool commit) { applyInspectorFog(commit); });
+  component.on_inspector_collider_edited(
+      [this](bool commit) { applyInspectorCollider(commit); });
+  component.on_inspector_character_controller_edited(
+      [this](bool commit) { applyInspectorCharacterController(commit); });
+  component.on_inspector_groups_edited([this]() { applyInspectorGroups(); });
+  component.on_inspector_add_unique_attachment(
+      [this](const slint::SharedString& kind) {
+        applyInspectorAddUniqueAttachment(eastl::string(kind.data()));
+      });
+  component.on_inspector_remove_unique_attachment(
+      [this](const slint::SharedString& kind) {
+        applyInspectorRemoveUniqueAttachment(eastl::string(kind.data()));
+      });
+  component.on_inspector_add_clip([this]() { applyInspectorAddClipRow(); });
+  component.on_inspector_remove_clip(
+      [this](int entry_index) { applyInspectorRemoveClipRow(entry_index); });
+  component.on_inspector_commit_animation_clip(
+      [this](int entry_index, const slint::SharedString& clip_name,
+             const slint::SharedString& clip_guid) {
+        applyInspectorAnimationClipCommit(entry_index, eastl::string(clip_name.data()),
+                                        eastl::string(clip_guid.data()));
+      });
+  component.on_inspector_open_clip_picker(
+      [this](int target_index) { applyInspectorOpenClipPicker(target_index); });
+  component.on_inspector_pick_clip_choice(
+      [this](const slint::SharedString& guid, const slint::SharedString& stem,
+             const slint::SharedString& display) {
+        applyInspectorPickClipChoice(eastl::string(guid.data()),
+                                     eastl::string(stem.data()),
+                                     eastl::string(display.data()));
+      });
+
+  component.on_transform_mode_selected([](int mode) {
+    if (!g_runtime_global_context.m_render_system) {
+      return;
+    }
+    TransformGizmoMode gizmo_mode = TransformGizmoMode::none;
+    switch (mode) {
+      case 1:
+        gizmo_mode = TransformGizmoMode::translate;
+        break;
+      case 2:
+        gizmo_mode = TransformGizmoMode::rotate;
+        break;
+      case 3:
+        gizmo_mode = TransformGizmoMode::scale;
+        break;
+      default:
+        gizmo_mode = TransformGizmoMode::none;
+        break;
+    }
+    g_runtime_global_context.m_render_system->setTransformGizmoMode(gizmo_mode);
+    if (g_runtime_global_context.m_slint_system) {
+      g_runtime_global_context.m_slint_system->syncTransformToolbarFromEngine();
+    }
+  });
+
+  component.on_gizmo_space_toggled([this]() {
+    if (g_runtime_global_context.m_render_system) {
+      g_runtime_global_context.m_render_system->toggleTransformGizmoSpace();
+      syncTransformToolbarFromEngine();
+    }
+  });
+
+  component.on_scene_gizmos_toggled([this]() {
+    if (g_runtime_global_context.m_render_system) {
+      g_runtime_global_context.m_render_system->toggleSceneGizmosVisible();
+    }
+  });
+
+  component.on_collision_gizmos_toggled([this]() {
+    if (g_runtime_global_context.m_render_system) {
+      g_runtime_global_context.m_render_system->toggleCollisionGizmosVisible();
+    }
+  });
+
+  component.on_browser_refresh_requested(
+      [this]() { requestContentBrowserButtonRefresh(); });
+  component.on_browser_import_requested([this]() { queueOpenImportFileDialog(); });
+  component.on_browser_new_scene_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& path) {
+        host.enqueue(UiEvent::withPath(UiEventKind::newSceneAsset,
+                                       eastl::string(path.data())));
+      }));
+  component.on_browser_new_folder_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& path) {
+        host.enqueue(UiEvent::withPath(UiEventKind::newFolder,
+                                       eastl::string(path.data())));
+      }));
+  component.on_browser_rename_requested(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host, const slint::SharedString& path) {
+        if (m_browser_selected_grid_paths.size() > 1) {
+          return;
+        }
+        host.enqueue(UiEvent::withPath(UiEventKind::browserRename,
+                                       eastl::string(path.data())));
+      }));
+  component.on_browser_delete_requested(
+      [this](const slint::SharedString& path) {
+        requestBrowserDelete(eastl::string(path.data()));
+      });
+  component.on_browser_inline_rename_commit(
+      [this](const slint::SharedString& name) {
+        commitBrowserInlineRename(eastl::string(name.data()));
+      });
+  component.on_browser_inline_rename_cancel(
+      [this]() { cancelBrowserInlineRename(); });
+  component.on_history_filter_changed([this]() { syncHistoryPanel(); });
+  component.on_history_entry_clicked([this](int stack, int index) {
+    jumpHistory(stack, index);
+  });
+  component.on_console_clear_clicked([this]() {
+    ConsoleRing::instance().clear();
+    syncConsolePanel();
+  });
+  component.on_console_collapse_toggled([this]() {
+    if (m_window_component) {
+      consoleViewSettings().collapse =
+          m_window_component->operator->()->get_console_collapse();
+    }
+    syncConsolePanel();
+  });
+  component.on_console_clear_on_play_toggled([this]() {
+    if (!m_window_component) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    const bool enabled = ui.get_console_clear_on_play();
+    consoleViewSettings().clear_on_play = enabled;
+    if (PlaySessionController* session =
+            g_runtime_global_context.m_play_session.get()) {
+      session->setClearOnPlay(enabled);
+    }
+  });
+  component.on_console_error_pause_toggled([this]() {
+    if (!m_window_component) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    const bool enabled = ui.get_console_error_pause();
+    consoleViewSettings().error_pause = enabled;
+    if (PlaySessionController* session =
+            g_runtime_global_context.m_play_session.get()) {
+      session->setErrorPause(enabled);
+    }
+  });
+  component.on_console_filter_changed([this]() {
+    if (m_window_component) {
+      auto& ui = *m_window_component->operator->();
+      consoleViewSettings().show_log = ui.get_console_filter_log();
+      consoleViewSettings().show_warning = ui.get_console_filter_warning();
+      consoleViewSettings().show_error = ui.get_console_filter_error();
+    }
+    syncConsolePanel();
+  });
+  component.on_console_search_edited([this]() {
+    if (m_window_component) {
+      consoleViewSettings().search =
+          m_window_component->operator->()->get_console_search_text().data();
+    }
+    syncConsolePanel();
+  });
+  component.on_console_row_selected([this](int index) {
+    if (!m_window_component) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    ui.set_console_selected_index(index);
+    consoleViewSettings().selected = index;
+    const auto rows = ui.get_console_rows();
+    if (!rows || index < 0 ||
+        static_cast<std::size_t>(index) >= rows->row_count()) {
+      ui.set_console_detail_text(slint::SharedString());
+      ui.set_console_detail_stack(slint::SharedString());
+      return;
+    }
+    const ConsoleRow row =
+        rows->row_data(static_cast<std::size_t>(index)).value();
+    ui.set_console_detail_text(row.text);
+    ui.set_console_detail_stack(row.stack);
+  });
+  component.on_browser_delete_confirmed([this]() {
+    hideBrowserDeleteDialog();
+    applyPendingBrowserDelete();
+  });
+  component.on_browser_delete_cancelled([this]() {
+    hideBrowserDeleteDialog();
+    m_pending_browser_delete = {};
+    m_pending_browser_delete_after_dirty = false;
+  });
+  component.on_browser_duplicate_scene_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& path) {
+        host.enqueue(UiEvent::withPath(UiEventKind::duplicateSceneAsset,
+                                       eastl::string(path.data())));
+      }));
+  component.on_browser_open_scene_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& path) {
+        host.enqueue(UiEvent::withPath(UiEventKind::openSceneAsset,
+                                       eastl::string(path.data())));
+      }));
+  component.on_browser_grid_select(
+      [this](const slint::SharedString& path, bool ctrl, bool shift) {
+        applyBrowserGridSelection(eastl::string(path.data()), ctrl, shift);
+      });
+  component.on_browser_sort_clicked([this](int column) {
+    applyBrowserGridSort(column);
+  });
+  component.on_import_mesh_confirmed([this]() { completePendingMeshImport(); });
+  component.on_import_mesh_cancelled([this]() {
+    m_pending_mesh_import_paths.clear();
+    if (m_window_component) {
+      m_window_component->operator->()->set_import_mesh_dialog_visible(false);
+    }
+  });
+  component.on_piercing_entity_selected([this](const int entity_id) {
+    onPiercingMenuEntitySelected(static_cast<EntityId>(entity_id));
+  });
+  component.on_piercing_menu_dismissed([this]() { hidePiercingMenu(); });
+  component.on_view_menu_dismissed([this]() {
+    if (m_window_component) {
+      m_window_component->operator->()->set_view_menu_visible(false);
+    }
+  });
+  component.on_view_align_view_to_camera_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::alignViewToCamera));
+      }));
+  component.on_view_align_camera_to_view_requested(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host) {
+        host.enqueue(UiEvent::simple(UiEventKind::alignCameraToView));
+      }));
+  component.on_profiler_dock_toggled([this]() { toggleProfilerDock(); });
+  component.on_slint_preview_file_selected([this](int index) {
+    m_slint_preview.selectFile(index);
+  });
+  component.on_slint_preview_focus_requested([this]() { focusSlintPreviewDock(); });
+  component.on_slint_preview_node_selected([this](int node) { m_slint_preview.selectNode(node); });
+  component.on_slint_preview_length_changed(
+      [this](int slot, const slint::SharedString& text) {
+        m_slint_preview.handleLengthEdit(slot, std::string_view(text), m_design_pointer_x);
+      });
+  component.on_slint_preview_component_dropped([this](const slint::SharedString& kind) {
+    m_slint_preview.dropComponent(std::string(std::string_view(kind)));
+  });
+  component.on_slint_preview_new_page_requested([this]() { m_slint_preview.newPage(); });
+  component.on_slint_preview_save_requested([this]() { m_slint_preview.save(); });
+  component.on_slint_preview_discard_requested([this]() { m_slint_preview.discard(); });
+  component.on_slint_preview_canvas_clicked(
+      [this](float x, float y) { m_slint_preview.clickCanvas(x, y); });
+  component.on_designer_control_name_committed([this](const slint::SharedString& name) {
+    m_slint_preview.commitControlName(std::string_view(name));
+  });
+  component.on_designer_control_type_committed([this](const slint::SharedString& type) {
+    m_slint_preview.commitControlType(std::string_view(type));
+  });
+  component.on_designer_property_index_selected(
+      [this](int idx) { m_slint_preview.selectPropertyIndex(idx); });
+  component.on_designer_property_direction_toggled(
+      [this](bool in_out) { m_slint_preview.togglePropertyDirection(in_out); });
+  component.on_designer_property_default_committed([this](const slint::SharedString& val) {
+    m_slint_preview.commitPropertyDefault(std::string_view(val));
+  });
+  component.on_designer_layout_field_committed(
+      [this](const slint::SharedString& field, const slint::SharedString& val) {
+        m_slint_preview.commitLayoutField(std::string_view(field), std::string_view(val));
+      });
+  component.on_designer_control_text_committed([this](const slint::SharedString& text) {
+    m_slint_preview.commitControlText(std::string_view(text));
+  });
+  component.on_designer_add_property_requested(
+      [this](const slint::SharedString& name, const slint::SharedString& type, bool in_out,
+             const slint::SharedString& def) {
+        m_slint_preview.addProperty(std::string_view(name), std::string_view(type), in_out,
+                                    std::string_view(def));
+      });
+  component.on_profiler_frame_clicked([this](int index) {
+    m_profiler_selected_index = index;
+    syncFrameTimingUi();
+  });
+  component.on_browser_folder_selected(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host, const slint::SharedString& path) {
+        g_runtime_global_context.setContentBrowserHasInputFocus(true);
+        m_tree_folder_handled_by_slint = true;
+        clearBrowserGridSelection();
+        host.enqueue(UiEvent::withPath(UiEventKind::browserFolderSelected,
+                                     eastl::string(path.data())));
+      }));
+  component.on_browser_folder_toggle(UiCallbackBinder::bind(
+      m_ui_host, [this](UiHost& host, const slint::SharedString& path) {
+        m_tree_folder_handled_by_slint = true;
+        host.enqueue(UiEvent::withPath(UiEventKind::browserFolderToggle,
+                                     eastl::string(path.data())));
+      }));
+  component.on_browser_item_press(
+      [this](const slint::SharedString& path, float x, float y) {
+        const auto services = lockServices();
+        if (!services || !services->content_browser) {
+          return;
+        }
+        services->content_browser->dragController().beginPress(
+            eastl::string(path.data()), x, y);
+        m_drop_highlight_path.clear();
+        m_viewport_drop_active = false;
+        // Do not rebuild the grid here — replacing the model mid-press clears
+        // thumbnails and can drop the TouchArea before item-release fires.
+        if (m_window_component) {
+          auto& ui = *m_window_component->operator->();
+          ui.set_browser_drop_highlight_path(slint::SharedString());
+          ui.set_browser_viewport_drop_active(false);
+        }
+      });
+  component.on_browser_item_move(
+      [this](const slint::SharedString& path, float x, float y) {
+        (void)path;
+        const auto services = lockServices();
+        if (!services || !services->content_browser) {
+          return;
+        }
+        services->content_browser->dragController().updateMove(x, y);
+        if (services->content_browser->dragController().isDragging()) {
+          updateContentBrowserDragSessionAtCursor();
+        }
+      });
+  component.on_browser_item_release(
+      [this](const slint::SharedString& path, float x, float y) {
+        (void)x;
+        (void)y;
+        const auto services = lockServices();
+        if (!services || !services->content_browser) {
+          return;
+        }
+        ContentBrowserSystem& browser_system = *services->content_browser;
+        ContentBrowserDragController& drag = browser_system.dragController();
+        const bool was_dragging = drag.isDragging();
+
+        if (was_dragging) {
+          finishContentBrowserDragAtCursor();
+          return;
+        }
+
+        drag.endPress();
+        drag.reset();
+        m_drop_highlight_path.clear();
+        m_viewport_drop_active = false;
+        if (m_window_component) {
+          auto& ui = *m_window_component->operator->();
+          ui.set_browser_drag_active(false);
+          ui.set_browser_drag_source_path(slint::SharedString());
+          ui.set_browser_drop_highlight_path(slint::SharedString());
+          ui.set_browser_viewport_drop_active(false);
+        }
+
+        const eastl::string path_str(path.data());
+
+        // Discrete navigation/open actions are routed through the UiEventQueue
+        // so they run on the main thread outside Slint dispatch.
+        const ContentEntry* entry = browser_system.findEntry(path_str);
+        if (entry && entry->is_directory) {
+          if (const auto host = m_ui_host.lock()) {
+            host->enqueue(UiEvent::withPath(UiEventKind::browserFolderSelected,
+                                            path_str));
+          }
+          return;
+        }
+
+        // ".scene.asset" is 12 chars — a wrong length silently disables open.
+        constexpr const char k_scene_suffix[] = ".scene.asset";
+        constexpr size_t k_scene_suffix_len = sizeof(k_scene_suffix) - 1u;
+        if (path_str.size() >= k_scene_suffix_len &&
+            path_str.compare(path_str.size() - k_scene_suffix_len,
+                             k_scene_suffix_len, k_scene_suffix) == 0) {
+          if (const auto host = m_ui_host.lock()) {
+            host->enqueue(
+                UiEvent::withPath(UiEventKind::openSceneAsset, path_str));
+          }
+          return;
+        }
+
+        if (isAnimationTreeAssetDescriptorPath(path_str)) {
+          if (const auto host = m_ui_host.lock()) {
+            host->enqueue(UiEvent::withPath(
+                UiEventKind::openAnimationTreeAsset, path_str));
+          }
+          return;
+        }
+
+        if (isMeshAssetDescriptorPath(path_str)) {
+          if (const auto host = m_ui_host.lock()) {
+            host->enqueue(UiEvent::withPath(UiEventKind::browserMeshAssetSelected,
+                                            path_str));
+          }
+        }
+      });
+
+  component.on_browser_search_changed(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& text) {
+        host.enqueue(UiEvent::withPath(UiEventKind::browserSearchChanged,
+                                     eastl::string(text.data())));
+      }));
+  component.on_browser_search_focus_changed([](bool focused) {
+    browserSearchFocusFlag() = focused;
+  });
+
+  component.on_browser_path_segment_clicked(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& path) {
+        host.enqueue(UiEvent::withPath(UiEventKind::browserPathSegmentClicked,
+                                     eastl::string(path.data())));
+      }));
+
+  component.on_docking_tab_pressed([this](int widget_id, float x, float y) {
+    m_dock_manager.beginDrag(static_cast<DockId>(widget_id), glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_tab_moved([this](float x, float y) {
+    if (m_dock_manager.dragNeedsGlobalPointerPoll()) {
+      return;
+    }
+    m_dock_manager.handleDragMove(glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_tab_released([this](float x, float y) {
+    if (m_dock_manager.dragNeedsGlobalPointerPoll()) {
+      return;
+    }
+    m_dock_manager.handleDragMove(glm::vec2{x, y});
+    m_dock_manager.endDrag();
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_tab_activated([this](int widget_id) {
+    m_dock_manager.activateWidget(static_cast<DockId>(widget_id));
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_widget_closed([this](int widget_id) {
+    m_dock_manager.closeWidget(static_cast<DockId>(widget_id));
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_splitter_pressed([this](int, float, float) {
+    m_splitter_resize_active = true;
+  });
+  component.on_docking_splitter_moved([this](int node_id, float x, float y) {
+    m_dock_manager.resizeSplitter(static_cast<DockId>(node_id), glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_splitter_released([this]() {
+    m_splitter_resize_active = false;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_floating_move_pressed([this](int node_id, float x, float y) {
+    m_dock_manager.beginFloatingMove(static_cast<DockId>(node_id), glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_floating_resize_pressed([this](int node_id, float x, float y) {
+    m_dock_manager.beginFloatingResize(static_cast<DockId>(node_id), glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_floating_moved([this](float x, float y) {
+    m_dock_manager.updateFloatingInteraction(glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_floating_released([this]() {
+    m_dock_manager.endFloatingInteraction();
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_floating_window_close([this](int node_id) {
+    const std::shared_ptr<DockNode> node =
+        m_dock_manager.findNode(static_cast<DockId>(node_id));
+    if (node && node->isFloating()) {
+      if (const auto content = node->floatingContent()) {
+        if (const auto widget = content->activeWidget()) {
+          m_dock_manager.closeWidget(widget->id());
+          m_docking_model_dirty = true;
+          noteDockLayoutSettled();
+        }
+      }
+    }
+  });
+
+  component.on_docking_tab_pin_pressed([this](int widget_id) {
+    if (m_dock_manager.pinWidgetToDefaultEdge(static_cast<DockId>(widget_id))) {
+      m_docking_model_dirty = true;
+      noteDockLayoutSettled();
+    }
+  });
+  component.on_docking_auto_hide_tab_pressed([this](int widget_id) {
+    cancelAutoHideHoverTimer();
+    m_dock_manager.toggleAutoHideExpanded(static_cast<DockId>(widget_id));
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_auto_hide_tab_unpin([this](int widget_id) {
+    cancelAutoHideHoverTimer();
+    m_dock_manager.unpinAutoHide(static_cast<DockId>(widget_id));
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_auto_hide_overlay_minimize([this](int widget_id) {
+    m_dock_manager.collapseAutoHide(static_cast<DockId>(widget_id));
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_auto_hide_overlay_close([this](int widget_id) {
+    m_dock_manager.closeWidget(static_cast<DockId>(widget_id));
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+  component.on_docking_auto_hide_overlay_resize_pressed([this](int widget_id, float x,
+                                                              float y) {
+    m_dock_manager.beginAutoHideResize(static_cast<DockId>(widget_id), glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_auto_hide_overlay_resize_moved([this](int, float x, float y) {
+    m_dock_manager.updateAutoHideResize(glm::vec2{x, y});
+    m_docking_model_dirty = true;
+  });
+  component.on_docking_auto_hide_overlay_resize_released([this]() {
+    m_dock_manager.endAutoHideResize();
+    m_docking_model_dirty = true;
+    noteDockLayoutSettled();
+  });
+
+}
+
+void SlintSystem::applyHotRefreshFollowup(const std::filesystem::path& file) {
+  if (m_player_hud_mode) {
+    return;
+  }
+  const SlintHotFollowup follow = slintHotRefreshFollowup(file, true);
+  if (!follow.reapply_dock && !follow.rebind_callbacks) {
+    return;
+  }
+  const std::string name = file.filename().string();
+  const bool external_panel =
+      name == "panel.slint" && file.parent_path().filename() == "extensions";
+  if (name == "project_manager.slint") {
+    rebindProjectManagerCallbacks();
+    return;
+  }
+  if (m_project_manager_mode || !m_window_component) {
+    return;
+  }
+  if (name == "extension_panel.slint") {
+    m_dock_manager.reapplyPanelBesideContentBrowser(DockPanelKind::extension);
+  } else if (external_panel) {
+    m_dock_manager.reapplyPanelBesideContentBrowser(DockPanelKind::external_panel);
+  } else if (name == "floating_panel_window.slint") {
+    wireNativeFloatingCallbacks();
+  } else if (name == "editor_window.slint") {
+    m_dock_manager.reapplyDefaultPlacement();
+    bindEditorWindowCallbacks();
+    wireNativeFloatingCallbacks();
+    noteDockLayoutSettled();
+  }
+  m_docking_model_dirty = true;
+}
+
 void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
   ASSERT(init_info.window_system);
   m_window_system = init_info.window_system;
@@ -886,6 +2098,9 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       auto component = ::BlunderPm::ProjectManagerWindow::create();
       component->show();
       m_project_manager_component = component;
+      m_project_manager_vm = {};
+      m_project_manager_binding.reset();
+      m_project_manager_binding.push(m_project_manager_vm, *m_project_manager_component->operator->());
 
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
       ASSERT(m_window_adapter);
@@ -906,8 +2121,38 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
+      component->on_new_game_clicked([]() { GameShell::instance().newGame(); });
+      component->on_continue_clicked([]() { GameShell::instance().continueGame(); });
+      component->on_open_settings_clicked(
+          []() { GameShell::instance().openSettings(); });
+      component->on_apply_settings_clicked([this]() {
+        if (!m_player_hud_component) {
+          return;
+        }
+        auto& ui = *m_player_hud_component->operator->();
+        m_player_hud_binding.pull(ui, m_player_hud_vm);
+        GameShellSettings& settings = GameShell::instance().settings();
+        settings.window_mode = m_player_hud_vm.settings_window_mode.c_str();
+        settings.resolution_x = m_player_hud_vm.settings_resolution_x;
+        settings.resolution_y = m_player_hud_vm.settings_resolution_y;
+        settings.master_volume = m_player_hud_vm.settings_master_volume;
+        settings.music_volume = m_player_hud_vm.settings_music_volume;
+        settings.ambience_volume = m_player_hud_vm.settings_ambience_volume;
+        settings.sfx_volume = m_player_hud_vm.settings_sfx_volume;
+        settings.ui_volume = m_player_hud_vm.settings_ui_volume;
+        GameShell::instance().applySettings();
+      });
+      component->on_close_settings_clicked(
+          []() { GameShell::instance().closeSettings(); });
+      component->on_resume_clicked([]() { GameShell::instance().resume(); });
+      component->on_save_clicked([]() { GameShell::instance().saveGame(); });
+      component->on_quit_to_menu_clicked(
+          []() { GameShell::instance().quitToMenu(); });
+      component->on_quit_clicked([]() { GameShell::instance().quitGame(); });
       component->show();
       m_player_hud_component = component;
+      m_player_hud_vm = {};
+      m_player_hud_binding.reset();
       m_window_adapter = g_slint_platform_instance->getWindowAdapter();
       ASSERT(m_window_adapter);
       m_window_adapter->setOwner(this);
@@ -967,1025 +2212,9 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         static_cast<int>(*notifier_error));
       startupCoverDismiss();
     }
-    component->on_save_scene_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::saveScene)); }));
-    component->on_save_scene_as_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::saveSceneAs));
-        }));
-
-    component->on_edit_undo_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::undo)); }));
-    component->on_edit_redo_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::redo)); }));
-
-    component->on_play_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::play));
-        }));
-    component->on_play_pause_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::playPause));
-        }));
-    component->on_play_stop_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::playStop));
-        }));
-    component->on_play_reload_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::playReload));
-        }));
-    component->on_anim_preview_play_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewPlay));
-        }));
-    component->on_anim_preview_pause_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewPause));
-        }));
-    component->on_anim_preview_stop_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewStop));
-        }));
-    component->on_anim_preview_loop_toggled(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewLoopToggle));
-        }));
-    component->on_anim_preview_params_edited(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewParamsEdited));
-        }));
-    component->on_anim_preview_timescale_pressed([this]() {
-      if (AnimationPreviewController* preview =
-              g_runtime_global_context.m_animation_preview.get()) {
-        m_anim_timescale_before = preview->timeScale();
-        m_anim_timescale_dragging = true;
-      }
-    });
-    component->on_anim_preview_timescale_edited([this]() {
-      applyAnimationPreviewLiveTimeScale();
-    });
-    component->on_anim_preview_seeked([this](float seconds) {
-      applyAnimationPreviewSeek(seconds);
-    });
-    component->on_anim_preview_fire_target_changed(
-        [this](const slint::SharedString& name) {
-          applyAnimationPreviewClipChoice(name);
-        });
-    // Session chrome: filter and fold never reach Document History.
-    component->on_anim_preview_anatomy_filter_changed(
-        [this](const slint::SharedString& query) {
-          if (AnimationPreviewController* preview =
-                  g_runtime_global_context.m_animation_preview.get()) {
-            preview->setAnatomyFilter(eastl::string(query.data()));
-          }
-          syncAnimationWindowClipAnatomy(false);
-        });
-    component->on_anim_preview_anatomy_group_toggled(
-        [this](const slint::SharedString& bone_name) {
-          if (AnimationPreviewController* preview =
-                  g_runtime_global_context.m_animation_preview.get()) {
-            preview->toggleAnatomyGroup(eastl::string(bone_name.data()));
-          }
-          syncAnimationWindowClipAnatomy(false);
-        });
-    component->on_anim_preview_sync_fire_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewSyncFire));
-        }));
-    component->on_anim_preview_enter_cine_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewEnterCine));
-        }));
-    component->on_anim_preview_end_cine_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::animPreviewEndCine));
-        }));
-    component->on_anim_tree_canvas_close_requested([this]() {
-      AnimationTreeCanvasSession::instance().close();
-      syncAnimationTreeCanvas();
-    });
-    component->on_anim_tree_canvas_save_requested([this]() {
-      FileSystem* file_system = g_runtime_global_context.m_file_system.get();
-      if (file_system == nullptr) {
-        return;
-      }
-      AnimationTreeCanvasDocument& doc =
-          AnimationTreeCanvasSession::instance().document();
-      if (doc.isOpen() && doc.save(*file_system)) {
-        LOG_INFO("[AnimationTreeCanvas] saved {}", doc.topologyPath().c_str());
-      }
-      syncAnimationTreeCanvas();
-    });
-    component->on_anim_tree_canvas_open_from_selection_requested(
-        UiCallbackBinder::bind(m_ui_host, [](UiHost& host) {
-          AnimationPreviewController* preview =
-              g_runtime_global_context.m_animation_preview.get();
-          if (preview == nullptr || preview->assetGuid().empty()) {
-            return;
-          }
-          host.enqueue(UiEvent::withPath(
-              UiEventKind::openAnimationTreeCanvasFromGuid,
-              preview->assetGuid()));
-        }));
-    component->on_play_dirty_save_and_play(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::playDirtySaveAndPlay));
-        }));
-    component->on_play_dirty_play_last_saved(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::playDirtyPlayLastSaved));
-        }));
-    component->on_play_dirty_cancelled(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::playDirtyCancel));
-        }));
-    component->on_open_dirty_save_and_open(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host) {
-          if (m_pending_browser_delete_after_dirty) {
-            finishPendingBrowserDeleteAfterDirty(true);
-            return;
-          }
-          host.enqueue(UiEvent::simple(UiEventKind::openDirtySaveAndOpen));
-        }));
-    component->on_open_dirty_discard_and_open(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host) {
-          if (m_pending_browser_delete_after_dirty) {
-            finishPendingBrowserDeleteAfterDirty(false);
-            return;
-          }
-          host.enqueue(UiEvent::simple(UiEventKind::openDirtyDiscardAndOpen));
-        }));
-    component->on_open_dirty_cancelled(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host) {
-          if (m_pending_browser_delete_after_dirty) {
-            hideOpenDirtySceneDialog();
-            m_pending_browser_delete_after_dirty = false;
-            m_pending_browser_delete = {};
-            return;
-          }
-          host.enqueue(UiEvent::simple(UiEventKind::openDirtyCancel));
-        }));
-    component->on_detection_reimport_all(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::detectionReimportAll));
-        }));
-    component->on_detection_reimport_dismissed(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::detectionReimportDismiss));
-        }));
-
-    component->on_viewport_projection_toggled([this]() {
-      // Slint TouchArea callback intentionally ignored.
-      // C++ handles the toggle via SDL MOUSE_BUTTON_DOWN or Win32 pointer poll.
-      (void)this;
-    });
-
-    component->on_camera_preview_collapse_toggled([this]() {
-      syncCameraPreviewFromSlint();
-      if (m_window_adapter) {
-        m_viewport_frame_ready = true;
-        m_window_adapter->request_redraw();
-      }
-    });
-
-
-
-    component->on_hierarchy_entity_selected(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host, int entity_id) {
-          g_runtime_global_context.setContentBrowserHasInputFocus(false);
-          m_hierarchy_handled_by_slint = true;
-          UiSelectionMode mode = UiSelectionMode::replace;
-          const SDL_Keymod mods = SDL_GetModState();
-          if ((mods & SDL_KMOD_CTRL) != 0) {
-            mode = UiSelectionMode::toggle;
-          } else if ((mods & SDL_KMOD_SHIFT) != 0) {
-            mode = UiSelectionMode::add;
-          }
-          host.enqueue(UiEvent::selectEntity(static_cast<EntityId>(entity_id), mode));
-        }));
-
-    component->on_hierarchy_entity_context_selected(
-        [this](int entity_id) { applyHierarchyContextSelect(entity_id); });
-
-    component->on_hierarchy_entity_toggle(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host, int entity_id) {
-          m_hierarchy_handled_by_slint = true;
-          host.enqueue(UiEvent::toggleHierarchyNode(static_cast<EntityId>(entity_id)));
-        }));
-
-    component->on_hierarchy_create_requested(
-        [this](int parent_id, const slint::SharedString& kind) {
-          applyHierarchyCreateRequested(parent_id, eastl::string(kind.data()));
-        });
-
-    component->on_hierarchy_delete_requested(
-        [this](int entity_id) { applyHierarchyDeleteRequested(entity_id); });
-
-    component->on_hierarchy_icon_pressed(
-        [this](int entity_id, float mouse_x, float row_width) {
-          handleHierarchyIconPressed(entity_id, mouse_x, row_width);
-        });
-
-    component->on_hierarchy_active_checkbox_clicked([this](int entity_id) {
-      const auto services = lockServices();
-      if (!services || !services->scene) {
-        return;
-      }
-      commitHierarchyActiveCheckbox(services->scene->getActiveInstance(),
-                                    static_cast<EntityId>(entity_id));
-    });
-    component->on_hierarchy_active_toggle_requested([this]() {
-      if (g_runtime_global_context.inlineRenameActive()) {
-        return;
-      }
-      const auto services = lockServices();
-      if (!services || !services->scene) {
-        return;
-      }
-      commitHierarchyActiveToggle(services->scene->getActiveInstance());
-    });
-    component->on_inspector_object_active_toggled([this]() {
-      const auto services = lockServices();
-      if (!services || !services->scene) {
-        return;
-      }
-      commitInspectorActiveCheckbox(services->scene->getActiveInstance());
-    });
-
-    component->on_attachment_preview_pin_toggled(
-        [this](int entity_id, int kind, int index) {
-          handlePreviewPinToggled(entity_id, kind, index);
-        });
-    component->on_attachment_preview_close_requested(
-        [this](int entity_id, int kind, int index) {
-          handlePreviewClose(entity_id, kind, index);
-        });
-    component->on_attachment_preview_focus_changed([this](bool focused) {
-      g_runtime_global_context.setAttachmentPreviewHasInputFocus(focused);
-    });
-    component->on_attachment_preview_transform_edited(
-        [this](int entity_id, int kind, int index, float pos_x, float pos_y,
-               float pos_z, float rot_x, float rot_y, float rot_z, float scale_x,
-               float scale_y, float scale_z) {
-          applyPreviewTransform(entity_id, kind, index, pos_x, pos_y, pos_z, rot_x,
-                                rot_y, rot_z, scale_x, scale_y, scale_z);
-        });
-    component->on_attachment_preview_camera_edited(
-        [this](int entity_id, int kind, int index, float fov, float near_clip,
-               float far_clip, bool is_main, bool commit) {
-          applyPreviewCamera(entity_id, kind, index, fov, near_clip, far_clip,
-                             is_main, commit);
-        });
-    component->on_attachment_preview_light_edited(
-        [this](int entity_id, int kind, int index, int light_type, float color_r,
-               float color_g, float color_b, float intensity, bool enabled,
-               float range, bool commit) {
-          applyPreviewLight(entity_id, kind, index, light_type, color_r, color_g,
-                            color_b, intensity, enabled, range, commit);
-        });
-    component->on_attachment_preview_fog_edited(
-        [this](int entity_id, int kind, int index, bool enabled, bool volumetric,
-               float density, float falloff, float view_distance, float albedo_r,
-               float albedo_g, float albedo_b, float scattering_g, bool commit) {
-          applyPreviewFog(entity_id, kind, index, enabled, volumetric, density, falloff,
-                          view_distance, albedo_r, albedo_g, albedo_b, scattering_g,
-                          commit);
-        });
-    component->on_attachment_preview_collider_edited(
-        [this](int entity_id, int kind, int index, int shape, int body, float layer,
-               float mask, float box_x, float box_y, float box_z, float sphere_radius,
-               float capsule_radius, float capsule_height, bool commit) {
-          applyPreviewCollider(entity_id, kind, index, shape, body, layer, mask, box_x,
-                               box_y, box_z, sphere_radius, capsule_radius, capsule_height,
-                               commit);
-        });
-    component->on_attachment_preview_character_controller_edited(
-        [this](int entity_id, int kind, int index, float radius, float height,
-               float slope_limit, float step_height, float snap, float skin, float mask,
-               bool commit) {
-          applyPreviewCharacterController(entity_id, kind, index, radius, height,
-                                          slope_limit, step_height, snap, skin, mask,
-                                          commit);
-        });
-    component->on_attachment_preview_color_hex_entered(
-        [this](int entity_id, int kind, int index, const slint::SharedString& hex) {
-          applyPreviewColorHex(entity_id, kind, index, hex);
-        });
-    component->on_attachment_preview_unique_remove(
-        [this](int entity_id, int kind, int index) {
-          applyPreviewUniqueRemove(entity_id, kind, index);
-        });
-    component->on_attachment_preview_tree_canvas(
-        [this](int entity_id, int kind, int index) {
-          (void)kind;
-          (void)index;
-          applyPreviewTreeCanvas(entity_id);
-        });
-    component->on_attachment_preview_behaviour_remove(
-        [this](int entity_id, int kind, int index) {
-          applyPreviewBehaviourRemove(entity_id, kind, index);
-        });
-    component->on_attachment_preview_behaviour_prop(
-        [this](int entity_id, int kind, int index, int behaviour_id,
-               const slint::SharedString& key, const slint::SharedString& text,
-               float number, bool bool_value, bool commit) {
-          applyPreviewBehaviourProp(entity_id, kind, index, behaviour_id,
-                                    eastl::string(key.data()),
-                                    eastl::string(text.data()), number, bool_value,
-                                    commit);
-        });
-    component->on_attachment_preview_modifier_remove(
-        [this](int entity_id, int kind, int index) {
-          applyPreviewModifierRemove(entity_id, kind, index);
-        });
-    component->on_attachment_preview_modifier_enabled(
-        [this](int entity_id, int kind, int index, bool enabled) {
-          applyPreviewModifierEnabled(entity_id, kind, index, enabled);
-        });
-    component->on_attachment_preview_modifier_field(
-        [this](int entity_id, int kind, int index, const slint::SharedString& key,
-               const slint::SharedString& text, float number, bool bool_value,
-               bool commit) {
-          applyPreviewModifierField(entity_id, kind, index, eastl::string(key.data()),
-                                    eastl::string(text.data()), number, bool_value,
-                                    commit);
-        });
-
-    component->on_inspector_transform_edited(UiCallbackBinder::bind(
-        m_ui_host,
-        [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::inspectorTransformEdited)); }));
-
-    component->on_inspector_mesh_preview_orbit([this](float delta_x, float delta_y) {
-      m_inspector_mesh_preview.orbit(delta_x, delta_y);
-      tickInspectorMeshPreview();
-    });
-    component->on_inspector_mesh_preview_zoom([this](float delta) {
-      m_inspector_mesh_preview.zoom(delta);
-      tickInspectorMeshPreview();
-    });
-    component->on_inspector_mesh_preview_reset([this]() {
-      m_inspector_mesh_preview.resetView();
-      tickInspectorMeshPreview();
-    });
-    component->on_inspector_activated([this]() { onInspectorActivated(); });
-    component->on_mesh_material_unlit_toggled([this](bool checked) {
-      commitMeshMaterialUnlit(checked);
-    });
-    component->on_mesh_material_scalar_committed(
-        [this](int field, float a, float b, float c, float d, bool commit) {
-          applyMeshMaterialScalar(field, a, b, c, d, commit);
-        });
-    component->on_color_hex_entered(
-        [this](int target, const slint::SharedString& hex) {
-          applyInspectorColorHex(target, hex);
-        });
-    component->on_mesh_material_reset_requested([this]() { commitMeshMaterialReset(); });
-    component->on_mesh_slot_pick_requested([this](int slot) { commitMeshSlotPick(slot); });
-    component->on_mesh_slot_clear_requested([this](int slot) { commitMeshSlotClear(slot); });
-    component->on_mesh_slot_drop_requested([this](int slot) { commitMeshSlotDrop(slot); });
-
-    component->on_inspector_field_focus_changed([this](int field_id, bool focused) {
-      if (focused) {
-        m_inspector_focused_field = field_id;
-        m_inspector_last_edited_field = field_id;
-      } else if (m_inspector_focused_field == field_id) {
-        m_inspector_focused_field = -1;
-      }
-    });
-
-    component->on_inspector_field_text_committed(
-        [this](int field_id, const slint::SharedString& text) {
-          if (!m_window_component) {
-            return;
-          }
-          char* end = nullptr;
-          const float parsed = std::strtof(text.data(), &end);
-          if (end == text.data()) {
-            m_inspector_focused_field = -1;
-            syncInspectorFromSelection();
-            return;
-          }
-          m_inspector_last_edited_field = field_id;
-          m_inspector_focused_field = -1;
-          auto& ui = *m_window_component;
-          switch (field_id) {
-            case 0:
-              ui->set_inspector_pos_x(parsed);
-              ui->set_inspector_pos_x_mixed(false);
-              break;
-            case 1:
-              ui->set_inspector_pos_y(parsed);
-              ui->set_inspector_pos_y_mixed(false);
-              break;
-            case 2:
-              ui->set_inspector_pos_z(parsed);
-              ui->set_inspector_pos_z_mixed(false);
-              break;
-            case 3:
-              ui->set_inspector_rot_x(parsed);
-              ui->set_inspector_rot_x_mixed(false);
-              break;
-            case 4:
-              ui->set_inspector_rot_y(parsed);
-              ui->set_inspector_rot_y_mixed(false);
-              break;
-            case 5:
-              ui->set_inspector_rot_z(parsed);
-              ui->set_inspector_rot_z_mixed(false);
-              break;
-            case 6:
-              ui->set_inspector_scale_x(parsed);
-              ui->set_inspector_scale_x_mixed(false);
-              break;
-            case 7:
-              ui->set_inspector_scale_y(parsed);
-              ui->set_inspector_scale_y_mixed(false);
-              break;
-            case 8:
-              ui->set_inspector_scale_z(parsed);
-              ui->set_inspector_scale_z_mixed(false);
-              break;
-            case 9:
-              ui->set_inspector_quat_x(parsed);
-              break;
-            case 10:
-              ui->set_inspector_quat_y(parsed);
-              break;
-            case 11:
-              ui->set_inspector_quat_z(parsed);
-              break;
-            case 12:
-              ui->set_inspector_quat_w(parsed);
-              break;
-            default:
-              break;
-          }
-          if (const auto host = m_ui_host.lock()) {
-            host->enqueue(UiEvent::simple(UiEventKind::inspectorTransformEdited));
-          }
-        });
-
-    component->on_inspector_rotation_mode_changed([this](bool euler) {
-      m_inspector_rotation_mode = euler ? InspectorRotationEditMode::euler
-                                        : InspectorRotationEditMode::quaternion;
-      if (m_window_component) {
-        (*m_window_component)->set_inspector_rotation_edit_mode_euler(euler);
-      }
-      m_inspector_focused_field = -1;
-      syncInspectorFromSelection();
-    });
-
-    component->on_inspector_scale_link_toggled([this](bool linked) {
-      m_inspector_scale_link = linked;
-      if (m_window_component) {
-        (*m_window_component)->set_inspector_scale_link_enabled(linked);
-      }
-    });
-
-    component->on_inspector_multi_edit_mode_changed([this](bool absolute) {
-      m_inspector_multi_edit_mode = absolute ? InspectorMultiEditMode::absolute
-                                             : InspectorMultiEditMode::delta;
-      if (m_window_component) {
-        (*m_window_component)->set_inspector_multi_edit_absolute(absolute);
-      }
-      m_inspector_focused_field = -1;
-      syncInspectorFromSelection();
-    });
-
-    component->on_inspector_add_behaviour([this](const slint::SharedString& type) {
-      applyInspectorAddBehaviour(eastl::string(type.data()));
-    });
-    component->on_inspector_remove_behaviour([this](int behaviour_id) {
-      applyInspectorRemoveBehaviour(static_cast<BehaviourId>(behaviour_id));
-    });
-    component->on_inspector_reorder_behaviour([this](int from_index, int to_index) {
-      applyInspectorReorderBehaviours(static_cast<size_t>(from_index),
-                                      static_cast<size_t>(to_index));
-    });
-    component->on_inspector_commit_behaviour_prop(
-        [this](int behaviour_id, const slint::SharedString& key,
-               const slint::SharedString& text, float number, bool flag, bool commit) {
-          applyInspectorBehaviourPropertyCommit(static_cast<BehaviourId>(behaviour_id),
-                                                eastl::string(key.data()),
-                                                eastl::string{}, eastl::string(text.data()),
-                                                number, flag, commit);
-        });
-    component->on_inspector_add_skeleton_modifier([this](const slint::SharedString& type) {
-      applyInspectorAddSkeletonModifier(eastl::string(type.data()));
-    });
-    component->on_inspector_remove_skeleton_modifier([this](int modifier_index) {
-      applyInspectorRemoveSkeletonModifier(static_cast<size_t>(modifier_index));
-    });
-    component->on_inspector_reorder_skeleton_modifier([this](int from_index, int to_index) {
-      applyInspectorReorderSkeletonModifiers(static_cast<size_t>(from_index),
-                                             static_cast<size_t>(to_index));
-    });
-    component->on_inspector_set_skeleton_modifier_enabled([this](int modifier_index, bool enabled) {
-      applyInspectorSkeletonModifierEnabledCommit(static_cast<size_t>(modifier_index), enabled);
-    });
-    component->on_inspector_commit_skeleton_modifier_field(
-        [this](int modifier_index, const slint::SharedString& key,
-               const slint::SharedString& text, float number, bool flag, bool commit) {
-          applyInspectorSkeletonModifierFieldCommit(static_cast<size_t>(modifier_index),
-                                                  eastl::string(key.data()),
-                                                  eastl::string(text.data()), number, flag,
-                                                  commit);
-        });
-    component->on_inspector_camera_edited([this](bool commit) { applyInspectorCamera(commit); });
-    component->on_inspector_light_edited([this](bool commit) { applyInspectorLight(commit); });
-    component->on_inspector_fog_edited([this](bool commit) { applyInspectorFog(commit); });
-    component->on_inspector_collider_edited(
-        [this](bool commit) { applyInspectorCollider(commit); });
-    component->on_inspector_character_controller_edited(
-        [this](bool commit) { applyInspectorCharacterController(commit); });
-    component->on_inspector_groups_edited([this]() { applyInspectorGroups(); });
-    component->on_inspector_add_unique_attachment(
-        [this](const slint::SharedString& kind) {
-          applyInspectorAddUniqueAttachment(eastl::string(kind.data()));
-        });
-    component->on_inspector_remove_unique_attachment(
-        [this](const slint::SharedString& kind) {
-          applyInspectorRemoveUniqueAttachment(eastl::string(kind.data()));
-        });
-    component->on_inspector_add_clip([this]() { applyInspectorAddClipRow(); });
-    component->on_inspector_remove_clip(
-        [this](int entry_index) { applyInspectorRemoveClipRow(entry_index); });
-    component->on_inspector_commit_animation_clip(
-        [this](int entry_index, const slint::SharedString& clip_name,
-               const slint::SharedString& clip_guid) {
-          applyInspectorAnimationClipCommit(entry_index, eastl::string(clip_name.data()),
-                                          eastl::string(clip_guid.data()));
-        });
-    component->on_inspector_open_clip_picker(
-        [this](int target_index) { applyInspectorOpenClipPicker(target_index); });
-    component->on_inspector_pick_clip_choice(
-        [this](const slint::SharedString& guid, const slint::SharedString& stem,
-               const slint::SharedString& display) {
-          applyInspectorPickClipChoice(eastl::string(guid.data()),
-                                       eastl::string(stem.data()),
-                                       eastl::string(display.data()));
-        });
-
-    component->on_transform_mode_selected([](int mode) {
-      if (!g_runtime_global_context.m_render_system) {
-        return;
-      }
-      TransformGizmoMode gizmo_mode = TransformGizmoMode::none;
-      switch (mode) {
-        case 1:
-          gizmo_mode = TransformGizmoMode::translate;
-          break;
-        case 2:
-          gizmo_mode = TransformGizmoMode::rotate;
-          break;
-        case 3:
-          gizmo_mode = TransformGizmoMode::scale;
-          break;
-        default:
-          gizmo_mode = TransformGizmoMode::none;
-          break;
-      }
-      g_runtime_global_context.m_render_system->setTransformGizmoMode(gizmo_mode);
-      if (g_runtime_global_context.m_slint_system) {
-        g_runtime_global_context.m_slint_system->syncTransformToolbarFromEngine();
-      }
-    });
-
-    component->on_gizmo_space_toggled([this]() {
-      if (g_runtime_global_context.m_render_system) {
-        g_runtime_global_context.m_render_system->toggleTransformGizmoSpace();
-        syncTransformToolbarFromEngine();
-      }
-    });
-
-    component->on_scene_gizmos_toggled([this]() {
-      if (g_runtime_global_context.m_render_system) {
-        g_runtime_global_context.m_render_system->toggleSceneGizmosVisible();
-      }
-    });
-
-    component->on_collision_gizmos_toggled([this]() {
-      if (g_runtime_global_context.m_render_system) {
-        g_runtime_global_context.m_render_system->toggleCollisionGizmosVisible();
-      }
-    });
-
-    component->on_browser_refresh_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::browserRefresh)); }));
-    component->on_browser_import_requested([this]() { queueOpenImportFileDialog(); });
-    component->on_browser_new_scene_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host, const slint::SharedString& path) {
-          host.enqueue(UiEvent::withPath(UiEventKind::newSceneAsset,
-                                         eastl::string(path.data())));
-        }));
-    component->on_browser_new_folder_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host, const slint::SharedString& path) {
-          host.enqueue(UiEvent::withPath(UiEventKind::newFolder,
-                                         eastl::string(path.data())));
-        }));
-    component->on_browser_rename_requested(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host, const slint::SharedString& path) {
-          if (m_browser_selected_grid_paths.size() > 1) {
-            return;
-          }
-          host.enqueue(UiEvent::withPath(UiEventKind::browserRename,
-                                         eastl::string(path.data())));
-        }));
-    component->on_browser_delete_requested(
-        [this](const slint::SharedString& path) {
-          requestBrowserDelete(eastl::string(path.data()));
-        });
-    component->on_browser_inline_rename_commit(
-        [this](const slint::SharedString& name) {
-          commitBrowserInlineRename(eastl::string(name.data()));
-        });
-    component->on_browser_inline_rename_cancel(
-        [this]() { cancelBrowserInlineRename(); });
-    component->on_history_filter_changed([this]() { syncHistoryPanel(); });
-    component->on_history_entry_clicked([this](int stack, int index) {
-      jumpHistory(stack, index);
-    });
-    component->on_console_clear_clicked([this]() {
-      ConsoleRing::instance().clear();
-      syncConsolePanel();
-    });
-    component->on_console_collapse_toggled([this]() {
-      if (m_window_component) {
-        consoleViewSettings().collapse =
-            m_window_component->operator->()->get_console_collapse();
-      }
-      syncConsolePanel();
-    });
-    component->on_console_clear_on_play_toggled([this]() {
-      if (!m_window_component) {
-        return;
-      }
-      auto& ui = *m_window_component->operator->();
-      const bool enabled = ui.get_console_clear_on_play();
-      consoleViewSettings().clear_on_play = enabled;
-      if (PlaySessionController* session =
-              g_runtime_global_context.m_play_session.get()) {
-        session->setClearOnPlay(enabled);
-      }
-    });
-    component->on_console_error_pause_toggled([this]() {
-      if (!m_window_component) {
-        return;
-      }
-      auto& ui = *m_window_component->operator->();
-      const bool enabled = ui.get_console_error_pause();
-      consoleViewSettings().error_pause = enabled;
-      if (PlaySessionController* session =
-              g_runtime_global_context.m_play_session.get()) {
-        session->setErrorPause(enabled);
-      }
-    });
-    component->on_console_filter_changed([this]() {
-      if (m_window_component) {
-        auto& ui = *m_window_component->operator->();
-        consoleViewSettings().show_log = ui.get_console_filter_log();
-        consoleViewSettings().show_warning = ui.get_console_filter_warning();
-        consoleViewSettings().show_error = ui.get_console_filter_error();
-      }
-      syncConsolePanel();
-    });
-    component->on_console_search_edited([this]() {
-      if (m_window_component) {
-        consoleViewSettings().search =
-            m_window_component->operator->()->get_console_search_text().data();
-      }
-      syncConsolePanel();
-    });
-    component->on_console_row_selected([this](int index) {
-      if (!m_window_component) {
-        return;
-      }
-      auto& ui = *m_window_component->operator->();
-      ui.set_console_selected_index(index);
-      consoleViewSettings().selected = index;
-      const auto rows = ui.get_console_rows();
-      if (!rows || index < 0 ||
-          static_cast<std::size_t>(index) >= rows->row_count()) {
-        ui.set_console_detail_text(slint::SharedString());
-        ui.set_console_detail_stack(slint::SharedString());
-        return;
-      }
-      const ConsoleRow row =
-          rows->row_data(static_cast<std::size_t>(index)).value();
-      ui.set_console_detail_text(row.text);
-      ui.set_console_detail_stack(row.stack);
-    });
-    component->on_browser_delete_confirmed([this]() {
-      hideBrowserDeleteDialog();
-      applyPendingBrowserDelete();
-    });
-    component->on_browser_delete_cancelled([this]() {
-      hideBrowserDeleteDialog();
-      m_pending_browser_delete = {};
-      m_pending_browser_delete_after_dirty = false;
-    });
-    component->on_browser_duplicate_scene_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host, const slint::SharedString& path) {
-          host.enqueue(UiEvent::withPath(UiEventKind::duplicateSceneAsset,
-                                         eastl::string(path.data())));
-        }));
-    component->on_browser_open_scene_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host, const slint::SharedString& path) {
-          host.enqueue(UiEvent::withPath(UiEventKind::openSceneAsset,
-                                         eastl::string(path.data())));
-        }));
-    component->on_browser_grid_select(
-        [this](const slint::SharedString& path, bool ctrl, bool shift) {
-          applyBrowserGridSelection(eastl::string(path.data()), ctrl, shift);
-        });
-    component->on_browser_sort_clicked([this](int column) {
-      applyBrowserGridSort(column);
-    });
-    component->on_import_mesh_confirmed([this]() { completePendingMeshImport(); });
-    component->on_import_mesh_cancelled([this]() {
-      m_pending_mesh_import_paths.clear();
-      if (m_window_component) {
-        m_window_component->operator->()->set_import_mesh_dialog_visible(false);
-      }
-    });
-    component->on_piercing_entity_selected([this](const int entity_id) {
-      onPiercingMenuEntitySelected(static_cast<EntityId>(entity_id));
-    });
-    component->on_piercing_menu_dismissed([this]() { hidePiercingMenu(); });
-    component->on_view_menu_dismissed([this]() {
-      if (m_window_component) {
-        m_window_component->operator->()->set_view_menu_visible(false);
-      }
-    });
-    component->on_view_align_view_to_camera_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::alignViewToCamera));
-        }));
-    component->on_view_align_camera_to_view_requested(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host) {
-          host.enqueue(UiEvent::simple(UiEventKind::alignCameraToView));
-        }));
-    component->on_profiler_dock_toggled([this]() { toggleProfilerDock(); });
-    component->on_slint_preview_dock_toggled([this]() { toggleSlintPreviewDock(); });
-    component->on_slint_preview_prev([this]() {
-      if (m_slint_preview) {
-        m_slint_preview->selectRelative(-1);
-      }
-    });
-    component->on_slint_preview_next([this]() {
-      if (m_slint_preview) {
-        m_slint_preview->selectRelative(1);
-      }
-    });
-    component->on_profiler_frame_clicked([this](int index) {
-      m_profiler_selected_index = index;
-      syncFrameTimingUi();
-    });
-    component->on_browser_folder_selected(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host, const slint::SharedString& path) {
-          g_runtime_global_context.setContentBrowserHasInputFocus(true);
-          m_tree_folder_handled_by_slint = true;
-          clearBrowserGridSelection();
-          host.enqueue(UiEvent::withPath(UiEventKind::browserFolderSelected,
-                                       eastl::string(path.data())));
-        }));
-    component->on_browser_folder_toggle(UiCallbackBinder::bind(
-        m_ui_host, [this](UiHost& host, const slint::SharedString& path) {
-          m_tree_folder_handled_by_slint = true;
-          host.enqueue(UiEvent::withPath(UiEventKind::browserFolderToggle,
-                                       eastl::string(path.data())));
-        }));
-    component->on_browser_item_press(
-        [this](const slint::SharedString& path, float x, float y) {
-          const auto services = lockServices();
-          if (!services || !services->content_browser) {
-            return;
-          }
-          services->content_browser->dragController().beginPress(
-              eastl::string(path.data()), x, y);
-          m_drop_highlight_path.clear();
-          m_viewport_drop_active = false;
-          // Do not rebuild the grid here — replacing the model mid-press clears
-          // thumbnails and can drop the TouchArea before item-release fires.
-          if (m_window_component) {
-            auto& ui = *m_window_component->operator->();
-            ui.set_browser_drop_highlight_path(slint::SharedString());
-            ui.set_browser_viewport_drop_active(false);
-          }
-        });
-    component->on_browser_item_move(
-        [this](const slint::SharedString& path, float x, float y) {
-          (void)path;
-          const auto services = lockServices();
-          if (!services || !services->content_browser) {
-            return;
-          }
-          services->content_browser->dragController().updateMove(x, y);
-          if (services->content_browser->dragController().isDragging()) {
-            updateContentBrowserDragSessionAtCursor();
-          }
-        });
-    component->on_browser_item_release(
-        [this](const slint::SharedString& path, float x, float y) {
-          (void)x;
-          (void)y;
-          const auto services = lockServices();
-          if (!services || !services->content_browser) {
-            return;
-          }
-          ContentBrowserSystem& browser_system = *services->content_browser;
-          ContentBrowserDragController& drag = browser_system.dragController();
-          const bool was_dragging = drag.isDragging();
-
-          if (was_dragging) {
-            finishContentBrowserDragAtCursor();
-            return;
-          }
-
-          drag.endPress();
-          drag.reset();
-          m_drop_highlight_path.clear();
-          m_viewport_drop_active = false;
-          if (m_window_component) {
-            auto& ui = *m_window_component->operator->();
-            ui.set_browser_drag_active(false);
-            ui.set_browser_drag_source_path(slint::SharedString());
-            ui.set_browser_drop_highlight_path(slint::SharedString());
-            ui.set_browser_viewport_drop_active(false);
-          }
-
-          const eastl::string path_str(path.data());
-
-          // Discrete navigation/open actions are routed through the UiEventQueue
-          // so they run on the main thread outside Slint dispatch.
-          const ContentEntry* entry = browser_system.findEntry(path_str);
-          if (entry && entry->is_directory) {
-            if (const auto host = m_ui_host.lock()) {
-              host->enqueue(UiEvent::withPath(UiEventKind::browserFolderSelected,
-                                              path_str));
-            }
-            return;
-          }
-
-          // ".scene.asset" is 12 chars — a wrong length silently disables open.
-          constexpr const char k_scene_suffix[] = ".scene.asset";
-          constexpr size_t k_scene_suffix_len = sizeof(k_scene_suffix) - 1u;
-          if (path_str.size() >= k_scene_suffix_len &&
-              path_str.compare(path_str.size() - k_scene_suffix_len,
-                               k_scene_suffix_len, k_scene_suffix) == 0) {
-            if (const auto host = m_ui_host.lock()) {
-              host->enqueue(
-                  UiEvent::withPath(UiEventKind::openSceneAsset, path_str));
-            }
-            return;
-          }
-
-          if (isAnimationTreeAssetDescriptorPath(path_str)) {
-            if (const auto host = m_ui_host.lock()) {
-              host->enqueue(UiEvent::withPath(
-                  UiEventKind::openAnimationTreeAsset, path_str));
-            }
-            return;
-          }
-
-          if (isMeshAssetDescriptorPath(path_str)) {
-            if (const auto host = m_ui_host.lock()) {
-              host->enqueue(UiEvent::withPath(UiEventKind::browserMeshAssetSelected,
-                                              path_str));
-            }
-          }
-        });
-
-    component->on_browser_search_changed(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host, const slint::SharedString& text) {
-          host.enqueue(UiEvent::withPath(UiEventKind::browserSearchChanged,
-                                       eastl::string(text.data())));
-        }));
-
-    component->on_browser_path_segment_clicked(UiCallbackBinder::bind(
-        m_ui_host, [](UiHost& host, const slint::SharedString& path) {
-          host.enqueue(UiEvent::withPath(UiEventKind::browserPathSegmentClicked,
-                                       eastl::string(path.data())));
-        }));
-
-    component->on_docking_tab_pressed([this](int widget_id, float x, float y) {
-      m_dock_manager.beginDrag(static_cast<DockId>(widget_id), glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_tab_moved([this](float x, float y) {
-      if (m_dock_manager.dragNeedsGlobalPointerPoll()) {
-        return;
-      }
-      m_dock_manager.handleDragMove(glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_tab_released([this](float x, float y) {
-      if (m_dock_manager.dragNeedsGlobalPointerPoll()) {
-        return;
-      }
-      m_dock_manager.handleDragMove(glm::vec2{x, y});
-      m_dock_manager.endDrag();
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_tab_activated([this](int widget_id) {
-      m_dock_manager.activateWidget(static_cast<DockId>(widget_id));
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_widget_closed([this](int widget_id) {
-      m_dock_manager.closeWidget(static_cast<DockId>(widget_id));
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_splitter_pressed([this](int, float, float) {
-      m_splitter_resize_active = true;
-    });
-    component->on_docking_splitter_moved([this](int node_id, float x, float y) {
-      m_dock_manager.resizeSplitter(static_cast<DockId>(node_id), glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_splitter_released([this]() {
-      m_splitter_resize_active = false;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_floating_move_pressed([this](int node_id, float x, float y) {
-      m_dock_manager.beginFloatingMove(static_cast<DockId>(node_id), glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_floating_resize_pressed([this](int node_id, float x, float y) {
-      m_dock_manager.beginFloatingResize(static_cast<DockId>(node_id), glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_floating_moved([this](float x, float y) {
-      m_dock_manager.updateFloatingInteraction(glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_floating_released([this]() {
-      m_dock_manager.endFloatingInteraction();
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_floating_window_close([this](int node_id) {
-      const std::shared_ptr<DockNode> node =
-          m_dock_manager.findNode(static_cast<DockId>(node_id));
-      if (node && node->isFloating()) {
-        if (const auto content = node->floatingContent()) {
-          if (const auto widget = content->activeWidget()) {
-            m_dock_manager.closeWidget(widget->id());
-            m_docking_model_dirty = true;
-            noteDockLayoutSettled();
-          }
-        }
-      }
-    });
-
-    component->on_docking_tab_pin_pressed([this](int widget_id) {
-      if (m_dock_manager.pinWidgetToDefaultEdge(static_cast<DockId>(widget_id))) {
-        m_docking_model_dirty = true;
-        noteDockLayoutSettled();
-      }
-    });
-    component->on_docking_auto_hide_tab_pressed([this](int widget_id) {
-      cancelAutoHideHoverTimer();
-      m_dock_manager.toggleAutoHideExpanded(static_cast<DockId>(widget_id));
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_auto_hide_tab_unpin([this](int widget_id) {
-      cancelAutoHideHoverTimer();
-      m_dock_manager.unpinAutoHide(static_cast<DockId>(widget_id));
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_auto_hide_overlay_minimize([this](int widget_id) {
-      m_dock_manager.collapseAutoHide(static_cast<DockId>(widget_id));
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_auto_hide_overlay_close([this](int widget_id) {
-      m_dock_manager.closeWidget(static_cast<DockId>(widget_id));
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-    component->on_docking_auto_hide_overlay_resize_pressed([this](int widget_id, float x,
-                                                                float y) {
-      m_dock_manager.beginAutoHideResize(static_cast<DockId>(widget_id), glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_auto_hide_overlay_resize_moved([this](int, float x, float y) {
-      m_dock_manager.updateAutoHideResize(glm::vec2{x, y});
-      m_docking_model_dirty = true;
-    });
-    component->on_docking_auto_hide_overlay_resize_released([this]() {
-      m_dock_manager.endAutoHideResize();
-      m_docking_model_dirty = true;
-      noteDockLayoutSettled();
-    });
-
-    component->show();
     m_window_component = component;
+    bindEditorWindowCallbacks();
+    component->show();
 
     seedDockingWorkspace();
 
@@ -2102,18 +2331,18 @@ void SlintSystem::shutdown() {
     }
   }
 
-  delete m_slint_preview;
-  m_slint_preview = nullptr;
   m_floating_host.shutdown();
 
   if (m_project_manager_component) {
     m_project_manager_component->operator->()->hide();
     m_project_manager_component.reset();
+    m_project_manager_binding.reset();
   }
 
   if (m_player_hud_component) {
     m_player_hud_component->operator->()->hide();
     m_player_hud_component.reset();
+    m_player_hud_binding.reset();
   }
 
   if (m_window_component) {
@@ -2253,6 +2482,46 @@ void SlintSystem::markViewportDirtyRegion() {
     return;
   }
   m_window_adapter->markSkiaDirtyRegion(vp_x, vp_y, vp_w, vp_h);
+}
+
+void SlintSystem::markFrameTimingHudDirtyRegion() {
+  if (!frameTimingHudVisible() || !slintPartialCompositeEnabled() ||
+      !m_window_adapter) {
+    return;
+  }
+  float vp_x = 0.0f;
+  float vp_y = 0.0f;
+  float vp_w = 0.0f;
+  float vp_h = 0.0f;
+  if (m_window_component) {
+    const auto& ui = *m_window_component;
+    vp_w = ui->get_viewport_width();
+    vp_h = ui->get_viewport_height();
+    if (vp_w > 0.0f && vp_h > 0.0f) {
+      vp_x = ui->get_viewport_origin_x();
+      vp_y = ui->get_viewport_origin_y();
+    }
+  }
+  if (vp_w <= 0.0f || vp_h <= 0.0f) {
+    const ViewportLogicalRect& viewport = m_cached_viewport_logical_rect;
+    vp_x = static_cast<float>(viewport.x);
+    vp_y = static_cast<float>(viewport.y);
+    vp_w = static_cast<float>(viewport.width);
+    vp_h = static_cast<float>(viewport.height);
+  }
+  if (vp_w <= 0.0f || vp_h <= 0.0f) {
+    return;
+  }
+  // frame_timing_hud.slint is 268px wide and grows with the pass list.
+  constexpr float k_hud_w = 288.0f;
+  constexpr float k_hud_h = 480.0f;
+  const float width = std::min(k_hud_w, vp_w);
+  const float height = std::min(k_hud_h, vp_h);
+  const float y = vp_y + 8.0f;
+  const float x = m_player_hud_mode
+                      ? vp_x + 8.0f
+                      : vp_x + std::max(0.0f, vp_w - width - 8.0f);
+  m_window_adapter->markSkiaDirtyRegion(x, y, width, height);
 }
 
 void SlintSystem::markFullSkiaRefresh() { m_pending_full_skia_refresh = true; }
@@ -2486,12 +2755,12 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
         s_logged_first_zero_copy = true;
       }
       static bool s_zero_copy_needs_initial_full_refresh = true;
-      if (size_changed || s_zero_copy_needs_initial_full_refresh ||
-          (m_player_hud_mode && frameTimingHudVisible())) {
+      if (size_changed || s_zero_copy_needs_initial_full_refresh) {
         markFullSkiaRefresh();
         s_zero_copy_needs_initial_full_refresh = false;
       } else if (slintPartialCompositeEnabled()) {
         markViewportDirtyRegion();
+        markFrameTimingHudDirtyRegion();
       } else {
         markFullSkiaRefresh();
       }
@@ -2623,7 +2892,8 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
     if (m_window_component) {
       m_window_component->operator->()->set_viewport_image_ready(image_ready);
     } else if (m_player_hud_component) {
-      m_player_hud_component->operator->()->set_viewport_image_ready(image_ready);
+      m_player_hud_vm.viewport_image_ready = image_ready;
+      m_player_hud_binding.push(m_player_hud_vm, *m_player_hud_component->operator->());
     }
     m_viewport_image_dirty = size_changed;
     m_viewport_image_stale = !image_ready;
@@ -2639,10 +2909,11 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
     }
     if (request_skia_composite) {
       logViewportPresentPathOnce(false);
-      if (size_changed || (m_player_hud_mode && frameTimingHudVisible())) {
+      if (size_changed) {
         markFullSkiaRefresh();
       } else if (slintPartialCompositeEnabled()) {
         markViewportDirtyRegion();
+        markFrameTimingHudDirtyRegion();
       } else {
         markFullSkiaRefresh();
       }
@@ -2763,6 +3034,10 @@ std::shared_ptr<slint::VectorModel<Row>> makeHudPasses(const FrameTimingSlot& sl
   return model;
 }
 
+float frameTimingHudBoxHeight(bool unreliable, uint32_t pass_count) {
+  return 102.0f + (unreliable ? 31.0f : 0.0f) + static_cast<float>(pass_count) * 17.0f;
+}
+
 }  // namespace
 
 bool SlintSystem::frameTimingHudVisible() const {
@@ -2771,7 +3046,8 @@ bool SlintSystem::frameTimingHudVisible() const {
       return m_window_component->operator->()->get_frame_timing_hud_visible();
     }
     if (m_player_hud_component) {
-      return m_player_hud_component->operator->()->get_frame_timing_hud_visible();
+      m_player_hud_binding.pull(*m_player_hud_component->operator->(), m_player_hud_vm);
+      return m_player_hud_vm.frame_timing_hud_visible;
     }
   } catch (...) {
   }
@@ -2788,9 +3064,11 @@ void SlintSystem::toggleFrameTimingHud() {
       ui->set_frame_timing_hud_visible(visible);
       markFullSkiaRefresh();
     } else if (m_player_hud_component) {
-      auto& ui = *m_player_hud_component;
-      visible = !ui->get_frame_timing_hud_visible();
-      ui->set_frame_timing_hud_visible(visible);
+      auto& ui = *m_player_hud_component->operator->();
+      m_player_hud_binding.pull(ui, m_player_hud_vm);
+      visible = !m_player_hud_vm.frame_timing_hud_visible;
+      m_player_hud_vm.frame_timing_hud_visible = visible;
+      m_player_hud_binding.push(m_player_hud_vm, ui);
       markFullSkiaRefresh();
     } else {
       return;
@@ -2863,73 +3141,44 @@ void SlintSystem::toggleProfilerDock() {
   }
 }
 
-void SlintSystem::toggleSlintPreviewDock() {
-  if (m_player_hud_mode || m_project_manager_mode) {
+void SlintSystem::syncGameShell() {
+  if (!m_player_hud_component) {
     return;
   }
   try {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
-    if (const auto existing =
-            m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview)) {
-      m_dock_manager.closeWidget(existing->id());
-    } else {
-      auto widget = m_dock_manager.createWidget(
-          defaultDockPanelTitle(DockPanelKind::slint_preview),
-          DockPanelKind::slint_preview);
-      m_dock_manager.dockToRoot(widget, DockSlot::right);
+    GameShell& shell = GameShell::instance();
+    auto& ui = *m_player_hud_component->operator->();
+    // Pull user-edited two-way fields first so edits in Settings are preserved.
+    m_player_hud_binding.pull(ui, m_player_hud_vm);
+    m_player_hud_vm.shell_start_visible = shell.startVisible();
+    m_player_hud_vm.shell_pause_visible = shell.pauseVisible();
+    m_player_hud_vm.shell_settings_visible = shell.settingsVisible();
+    m_player_hud_vm.shell_continue_enabled = shell.continueEnabled();
+    m_player_hud_vm.shell_subtitle = shell.subtitle().c_str();
+    m_player_hud_vm.shell_subtitle_visible = shell.subtitleVisible();
+    m_player_hud_vm.shell_cursor_x = shell.cursorX();
+    m_player_hud_vm.shell_cursor_y = shell.cursorY();
+    m_player_hud_vm.shell_cursor_frame = shell.cursorFrame();
+    if (!shell.settingsVisible()) {
+      const GameShellSettings& settings = shell.settings();
+      m_player_hud_vm.settings_window_mode = settings.window_mode.c_str();
+      m_player_hud_vm.settings_resolution_x = settings.resolution_x;
+      m_player_hud_vm.settings_resolution_y = settings.resolution_y;
+      m_player_hud_vm.settings_master_volume = settings.master_volume;
+      m_player_hud_vm.settings_music_volume = settings.music_volume;
+      m_player_hud_vm.settings_ambience_volume = settings.ambience_volume;
+      m_player_hud_vm.settings_sfx_volume = settings.sfx_volume;
+      m_player_hud_vm.settings_ui_volume = settings.ui_volume;
     }
-    m_docking_model_dirty = true;
-    const bool dock_open =
-        m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview) != nullptr;
-    if (m_window_component) {
-      m_window_component->operator->()->set_slint_preview_dock_open(dock_open);
-    }
-    markFullSkiaRefresh();
-    if (m_window_adapter) {
-      m_window_adapter->request_redraw();
+    const bool pushed = m_player_hud_binding.push(m_player_hud_vm, ui);
+    if (pushed &&
+        (shell.startVisible() || shell.pauseVisible() || shell.settingsVisible() ||
+         shell.subtitleVisible())) {
+      markFullSkiaRefresh();
     }
   } catch (const std::exception& e) {
-    LOG_ERROR("[SlintSystem::toggleSlintPreviewDock] {}", e.what());
-  }
-}
-
-void SlintSystem::syncSlintReadonlyPreview() {
-  if (!m_window_component || m_project_manager_mode || m_player_hud_mode) {
-    return;
-  }
-  const bool open =
-      m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview) != nullptr;
-  auto& ui = *m_window_component->operator->();
-  if (ui.get_slint_preview_dock_open() != open) {
-    ui.set_slint_preview_dock_open(open);
-  }
-  if (!open) {
-    return;
-  }
-  if (m_slint_preview == nullptr) {
-#ifdef BLUNDER_SLINT_UI_DIR
-    m_slint_preview = new SlintReadonlyPreview(BLUNDER_SLINT_UI_DIR);
-#else
-    m_slint_preview = new SlintReadonlyPreview({});
-#endif
-  }
-  constexpr float k_toolbar_h = 28.0f;
-  constexpr float k_error_h = 72.0f;
-  const float error_h = m_slint_preview->errorText().empty() ? 0.0f : k_error_h;
-  const int width = static_cast<int>(std::lround(m_slint_preview_content_w));
-  const int height = static_cast<int>(
-      std::lround(m_slint_preview_content_h - k_toolbar_h - error_h));
-  m_slint_preview->setViewport(width, height);
-  if (!m_slint_preview->tick()) {
-    return;
-  }
-  ui.set_slint_preview_file_name(slint::SharedString(m_slint_preview->fileName().c_str()));
-  ui.set_slint_preview_can_prev(m_slint_preview->canSelectRelative(-1));
-  ui.set_slint_preview_can_next(m_slint_preview->canSelectRelative(1));
-  ui.set_slint_preview_error(slint::SharedString(m_slint_preview->errorText().c_str()));
-  ui.set_slint_preview_has_image(m_slint_preview->hasImage());
-  if (m_slint_preview->hasImage()) {
-    ui.set_slint_preview_image(m_slint_preview->image());
+    LOG_ERROR("[SlintSystem::syncGameShell] {}", e.what());
   }
 }
 
@@ -2951,10 +3200,12 @@ void SlintSystem::syncFrameTimingUi() {
       ui.set_hud_draw_count(static_cast<int>(latest.draw_count));
       ui.set_hud_gpu_unreliable(timing->gpuTimingsUnreliable());
     };
+    const float hud_box_h =
+        frameTimingHudBoxHeight(timing->gpuTimingsUnreliable(), latest.pass_count);
     if (m_window_component) {
       apply_hud_scalars(*m_window_component->operator->());
-      m_window_component->operator->()->set_hud_passes(
-          makeHudPasses<FrameTimingPassRow>(latest));
+      m_window_component->operator->()->set_hud_box_height(hud_box_h);
+      m_window_component->operator->()->set_hud_passes(makeHudPasses<FrameTimingPassRow>(latest));
       const bool dock_open =
           m_dock_manager.findWidgetByPanelKind(DockPanelKind::profiler) != nullptr;
       m_window_component->operator->()->set_profiler_dock_open(dock_open);
@@ -3012,9 +3263,18 @@ void SlintSystem::syncFrameTimingUi() {
       }
     }
     if (m_player_hud_component) {
-      apply_hud_scalars(*m_player_hud_component->operator->());
-      m_player_hud_component->operator->()->set_hud_passes(
-          makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest));
+      auto& ui = *m_player_hud_component->operator->();
+      m_player_hud_vm.hud_fps = static_cast<int>(latest.fps);
+      m_player_hud_vm.hud_cpu_text = std::string(std::string_view(formatHudMs(latest.cpu_ms)));
+      m_player_hud_vm.hud_gpu_text = std::string(std::string_view(formatHudMs(latest.gpu_ms)));
+      m_player_hud_vm.hud_instance_count = static_cast<int>(latest.instance_count);
+      m_player_hud_vm.hud_light_count = static_cast<int>(latest.light_count);
+      m_player_hud_vm.hud_batch_count = static_cast<int>(latest.batch_count);
+      m_player_hud_vm.hud_draw_count = static_cast<int>(latest.draw_count);
+      m_player_hud_vm.hud_gpu_unreliable = timing->gpuTimingsUnreliable();
+      m_player_hud_vm.hud_box_height = hud_box_h;
+      m_player_hud_binding.sync(m_player_hud_vm, ui);
+      ui.set_hud_passes(makeHudPasses<::BlunderPlayerHud::FrameTimingPassRow>(latest));
     }
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::syncFrameTimingUi] {}", e.what());
@@ -3223,32 +3483,6 @@ int32_t resolveContentBrowserTreeOriginY(const MainEditorWindow& ui) {
   // Fallback when grid layout reports a bogus tree Y (e.g. 394).
   constexpr int32_t k_tree_chrome_height_px = 66;
   return browser_origin_y + k_tree_chrome_height_px;
-}
-
-int resolveInspectorClipDropTarget(const MainEditorWindow& ui, float logical_x,
-                                   float logical_y) {
-  if (!ui.get_inspector_has_animation_player()) {
-    return k_animation_clip_drop_miss;
-  }
-  int clip_count = 0;
-  if (const auto clips = ui.get_inspector_animation_clips()) {
-    clip_count = static_cast<int>(clips->row_count());
-  }
-  return hitTestAnimationClipDropTarget(
-      logical_x, logical_y,
-      static_cast<float>(ui.get_inspector_clip_list_origin_x()),
-      static_cast<float>(ui.get_inspector_clip_list_origin_y()),
-      static_cast<float>(ui.get_inspector_clip_list_width()),
-      static_cast<float>(ui.get_inspector_clip_row_pitch()), clip_count,
-      static_cast<float>(ui.get_inspector_add_clip_origin_y()),
-      static_cast<float>(ui.get_inspector_add_clip_height()));
-}
-
-void setInspectorClipDropHighlight(MainEditorWindow& ui, int highlight_index) {
-  if (ui.get_inspector_clip_drop_highlight_index() == highlight_index) {
-    return;
-  }
-  ui.set_inspector_clip_drop_highlight_index(highlight_index);
 }
 
 bool loadInspectorBehaviourCatalog(eastl::vector<BehaviourCatalogType>& out) {
@@ -4118,12 +4352,66 @@ void SlintSystem::commitMeshSlotClear(int slot) {
   commitMeshSlotGuid(slot, {}, true);
 }
 
-void SlintSystem::commitMeshSlotDrop(int slot) {
-  const eastl::string guid = guidFromBrowserTexture(true);
+void SlintSystem::commitMeshSlotDrop(int slot, const eastl::string& dropped_path) {
+  eastl::string guid;
+  if (!dropped_path.empty()) {
+    if (!endsWithPathSuffix(dropped_path, ".texture.yaml")) {
+      return;
+    }
+    const AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
+    if (registry != nullptr) {
+      guid = registry->findGuidForPath(dropped_path);
+    }
+  } else {
+    guid = guidFromBrowserTexture(true);
+  }
   if (guid.empty()) {
     return;
   }
   commitMeshSlotGuid(slot, guid, false);
+}
+
+void SlintSystem::commitAnimationClipDrop(int drop_target,
+                                          const eastl::string& dropped_path) {
+  if (drop_target == k_animation_clip_drop_miss ||
+      !endsWithPathSuffix(dropped_path, ".animation.yaml")) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
+  if (registry == nullptr) {
+    return;
+  }
+  const eastl::string guid = registry->findGuidForPath(dropped_path);
+  if (guid.empty()) {
+    return;
+  }
+  eastl::vector<AnimationPlayer::ClipBinding> before;
+  eastl::vector<AnimationPlayer::ClipBinding> after;
+  const eastl::string stem = animationClipStemFromDescriptorPath(dropped_path);
+  if (applyInspectorAnimationClipDrop(*scene, ids[0], drop_target, stem, guid,
+                                      before, after)) {
+    pushDocumentCommand(makeSetAnimationPlayerClipBindingsCommand(
+        scene, ids[0], before, after, currentSelectionSnapshot(),
+        currentSelectionSnapshot()));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    syncInspectorAnimationPlayerFromSelection();
+    syncInspectorBehavioursFromSelection();
+  }
 }
 
 void SlintSystem::syncInspectorFromSelection() {
@@ -8684,47 +8972,8 @@ void SlintSystem::finishContentBrowserDrag(float logical_x, float logical_y) {
   clearContentBrowserDragCursor();
 
   if (!source.empty()) {
-    const ContentBrowserDropKind drop_kind = classifyContentBrowserDrop(source);
-    if (drop_kind == ContentBrowserDropKind::animation_clip &&
-        services->selection && services->scene &&
-        !isPointerOverViewport(logical_x, logical_y) && m_window_component) {
-      EditorSelectionSystem* selection = services->selection.get();
-      SceneInstance* scene = services->scene->getActiveInstance();
-      auto& ui = *m_window_component->operator->();
-      const int drop_target =
-          resolveInspectorClipDropTarget(ui, logical_x, logical_y);
-      setInspectorClipDropHighlight(ui, k_animation_clip_drop_miss);
-      if (drop_target != k_animation_clip_drop_miss && selection != nullptr &&
-          scene != nullptr && selection->hasSelection()) {
-        const eastl::vector<EntityId> ids = selection->getSelectedIds();
-        if (ids.size() == 1) {
-          AssetRegistry* registry =
-              g_runtime_global_context.m_asset_registry.get();
-          eastl::string guid;
-          if (registry != nullptr) {
-            guid = registry->findGuidForPath(source);
-          }
-          if (!guid.empty()) {
-            eastl::vector<AnimationPlayer::ClipBinding> before;
-            eastl::vector<AnimationPlayer::ClipBinding> after;
-            const eastl::string stem =
-                animationClipStemFromDescriptorPath(source);
-            if (applyInspectorAnimationClipDrop(*scene, ids[0], drop_target,
-                                                stem, guid, before, after)) {
-              pushDocumentCommand(makeSetAnimationPlayerClipBindingsCommand(
-                  scene, ids[0], before, after, currentSelectionSnapshot(),
-                  currentSelectionSnapshot()));
-              if (services->editor_scene_edit) {
-                services->editor_scene_edit->markDirty();
-              }
-              syncInspectorAnimationPlayerFromSelection();
-              syncInspectorBehavioursFromSelection();
-            }
-          }
-        }
-      }
-    } else if (isPointerOverViewport(logical_x, logical_y) &&
-               services->editor_scene_edit) {
+    if (isPointerOverViewport(logical_x, logical_y) &&
+        services->editor_scene_edit) {
       const bool source_is_folder = !source.empty() && source.back() == '/';
       if (!source_is_folder) {
         const SpawnAssetResult spawn_result =
@@ -8873,16 +9122,6 @@ void SlintSystem::updateContentBrowserDragSession(float logical_x,
   applyContentBrowserDragCursor(static_cast<int>(
       resolveContentBrowserDragCursor(true, over_viewport, legal_folder_drop,
                                       kind)));
-
-  if (m_window_component && kind == ContentBrowserDropKind::animation_clip &&
-      !over_viewport) {
-    auto& ui = *m_window_component->operator->();
-    setInspectorClipDropHighlight(
-        ui, resolveInspectorClipDropTarget(ui, logical_x, logical_y));
-  } else if (m_window_component) {
-    setInspectorClipDropHighlight(*m_window_component->operator->(),
-                                  k_animation_clip_drop_miss);
-  }
 }
 
 void SlintSystem::cancelContentBrowserDrag() {
@@ -8901,10 +9140,6 @@ void SlintSystem::cancelContentBrowserDrag() {
   m_drop_highlight_path.clear();
   m_viewport_drop_active = false;
   clearContentBrowserDragCursor();
-  if (m_window_component) {
-    setInspectorClipDropHighlight(*m_window_component->operator->(),
-                                  k_animation_clip_drop_miss);
-  }
   if (was_dragging) {
     syncContentBrowser();
     if (services->render_system) {
@@ -8932,6 +9167,16 @@ void SlintSystem::clearContentBrowserSlintClickFlag() {
 void SlintSystem::beginContentBrowserInputFrame() {
   m_tree_folder_handled_by_slint = false;
   m_hierarchy_handled_by_slint = false;
+}
+
+void SlintSystem::requestContentBrowserButtonRefresh() {
+  m_content_browser_button_refresh = true;
+}
+
+bool SlintSystem::consumeContentBrowserButtonRefresh() {
+  const bool pending = m_content_browser_button_refresh;
+  m_content_browser_button_refresh = false;
+  return pending;
 }
 
 void SlintSystem::clearHierarchySlintClickFlag() {
@@ -9428,11 +9673,175 @@ void SlintSystem::seedDockingWorkspace() {
     m_dock_manager.clearWorkspace();
   }
   m_dock_manager.injectMissingDefaultPanels();
+  loadExternalPanel();
   m_docking_model_dirty = true;
+}
+
+void SlintSystem::publishExternalPanelImage() {
+  if (m_window_component) {
+    MainEditorWindow& ui = **m_window_component;
+    ui.set_external_panel_error(slint::SharedString(m_external_panel_error.c_str()));
+    ui.set_external_panel_has_image(m_external_panel_has_image);
+    if (m_external_panel_has_image) {
+      ui.set_external_panel_image(m_external_panel_image);
+    }
+  }
+  m_floating_host.publishExternalPanel(m_external_panel_has_image, m_external_panel_image,
+                                        m_external_panel_error);
 }
 
 void SlintSystem::noteDockLayoutSettled() {
   persistEditorSessionDockLayout(m_dock_manager);
+}
+
+void SlintSystem::armOffscreenWindowAdapter(
+    std::unique_ptr<slint::platform::WindowAdapter>& pending) {
+  if (g_slint_platform_instance != nullptr) {
+    g_slint_platform_instance->armOffscreen(&pending);
+  }
+}
+
+void SlintSystem::clearOffscreenWindowAdapter() {
+  if (g_slint_platform_instance != nullptr) {
+    g_slint_platform_instance->armOffscreen(nullptr);
+  }
+}
+
+void SlintSystem::publishSlintPreviewToFloating(
+    const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+    const slint::Image& image, bool has_image, bool push_image,
+    const slint::SharedString& error_text, const slint::SharedString& status_text,
+    const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+    const slint::SharedString& node_label,
+    const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+    const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty, bool switch_ask,
+    const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
+    std::uint64_t generation) {
+  m_floating_host.applySlintPreview(files, selected_index, image, has_image, push_image, error_text,
+                                    status_text, hierarchy, node, node_label, lengths, library,
+                                    dirty, switch_ask, inspector_vm, generation);
+}
+
+bool SlintSystem::slintPreviewDockIsActive() {
+  if (!m_window_component || m_player_hud_mode || m_project_manager_mode) {
+    return false;
+  }
+  const auto widget = m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview);
+  if (!widget) {
+    return false;
+  }
+  if (!widget->isAutoHide()) {
+    if (const auto container = widget->ownerContainer()) {
+      const auto active = container->activeWidget();
+      if (active && active->id() == widget->id()) {
+        return true;
+      }
+    }
+  }
+  const DockLayoutModel model = m_dock_manager.buildLayoutModel();
+  for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+    if (overlay.panel_kind == DockPanelKind::slint_preview && overlay.content_rect.valid()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void SlintSystem::focusSlintPreviewDock() {
+  if (m_player_hud_mode || m_project_manager_mode) {
+    return;
+  }
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    m_dock_manager.injectMissingDefaultPanels();
+    if (const auto widget =
+            m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+      m_dock_manager.activateWidget(widget->id());
+    }
+    m_docking_model_dirty = true;
+    markFullSkiaRefresh();
+    if (m_window_adapter) {
+      m_window_adapter->request_redraw();
+    }
+  } catch (const std::exception& ex) {
+    LOG_ERROR("[SlintSystem::focusSlintPreviewDock] {}", ex.what());
+  }
+}
+
+void SlintSystem::tickSlintPreview() {
+  if (!m_window_component || m_player_hud_mode || m_project_manager_mode) {
+    return;
+  }
+  SlintPreviewSurface surface;
+  float native_w = 0.0f;
+  float native_h = 0.0f;
+  if (m_floating_host.slintPreviewImageSize(native_w, native_h)) {
+    surface.visible = true;
+    surface.logical_width = native_w;
+    surface.logical_height = native_h;
+  } else if (const auto widget =
+                 m_dock_manager.findWidgetByPanelKind(DockPanelKind::slint_preview)) {
+    bool showing = widget->isAutoHide();
+    if (!showing) {
+      if (const auto container = widget->ownerContainer()) {
+        const auto active = container->activeWidget();
+        showing = active && active->id() == widget->id();
+      }
+    }
+    if (!showing) {
+      surface.visible = false;
+    } else {
+    const DockLayoutModel model = m_dock_manager.buildLayoutModel();
+    for (const DockTileView& tile : model.tiles) {
+      if (tile.active_panel_kind != DockPanelKind::slint_preview || !tile.content_rect.valid()) {
+        continue;
+      }
+      surface.visible = true;
+      surface.logical_width = m_preview_canvas_w > 1.0f
+                                 ? m_preview_canvas_w
+                                 : tile.content_rect.width - k_slint_preview_list_width;
+      if (surface.logical_width < 1.0f) {
+        surface.logical_width = 1.0f;
+      }
+      surface.logical_height = m_preview_canvas_h > 1.0f ? m_preview_canvas_h : tile.content_rect.height;
+    }
+    for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+      if (overlay.panel_kind != DockPanelKind::slint_preview || !overlay.content_rect.valid()) {
+        continue;
+      }
+      surface.visible = true;
+      surface.logical_width = m_preview_canvas_w > 1.0f
+                                 ? m_preview_canvas_w
+                                 : overlay.content_rect.width - k_slint_preview_list_width;
+      if (surface.logical_width < 1.0f) {
+        surface.logical_width = 1.0f;
+      }
+      surface.logical_height =
+          m_preview_canvas_h > 1.0f ? m_preview_canvas_h : overlay.content_rect.height;
+    }
+    }
+  }
+  if (m_window_adapter) {
+    surface.scale = m_window_adapter->window().scale_factor();
+  }
+  if (surface.scale < 0.1f) {
+    surface.scale = 1.0f;
+  }
+  try {
+    if (m_slint_preview.lengthScrubActive()) {
+      m_slint_preview.updateLengthScrub(m_design_pointer_x);
+      if (!querySdlLeftMouseDown()) {
+        m_slint_preview.endLengthScrub();
+      }
+    }
+    if (m_slint_preview.tick(*this, *(*m_window_component), surface)) {
+      if (m_window_adapter) {
+        m_window_adapter->request_redraw();
+      }
+    }
+  } catch (const std::exception& ex) {
+    LOG_ERROR("[SlintSystem::tickSlintPreview] {}", ex.what());
+  }
 }
 
 void SlintSystem::syncDockingWorkspace() {
@@ -9442,8 +9851,21 @@ void SlintSystem::syncDockingWorkspace() {
   auto& component = *m_window_component;
   component->set_docking_visible(true);
 
-  const float host_w = component->get_docking_width();
-  const float host_h = component->get_docking_height();
+  float window_w = 1600.0f;
+  float window_h = 900.0f;
+  if (m_window_system) {
+    const eastl::array<int, 2> logical = m_window_system->getLogicalWindowSize();
+    if (logical[0] >= 8 && logical[1] >= 8) {
+      window_w = static_cast<float>(logical[0]);
+      window_h = static_cast<float>(logical[1]);
+    }
+  }
+  constexpr float k_app_bar_height = 48.0f;
+  const float slint_host_w = component->get_docking_width();
+  const float slint_host_h = component->get_docking_height();
+  const float host_w = slint_host_w > 1.0f ? slint_host_w : std::max(1.0f, window_w);
+  const float host_h =
+      slint_host_h > 1.0f ? slint_host_h : std::max(1.0f, window_h - k_app_bar_height);
   // Slint layout can report sub-pixel jitter; avoid forcing a full-window Skia
   // composite every frame when only float noise changes.
   const bool size_changed =
@@ -9465,8 +9887,6 @@ void SlintSystem::syncDockingWorkspace() {
   const DockLayoutModel model = m_dock_manager.buildLayoutModel();
 
   m_docking_has_viewport = false;
-  m_slint_preview_content_w = 0.0f;
-  m_slint_preview_content_h = 0.0f;
   bool has_hierarchy = false;
   bool has_browser = false;
   DockRect hierarchy_rect{};
@@ -9482,9 +9902,6 @@ void SlintSystem::syncDockingWorkspace() {
     } else if (scan.active_panel_kind == DockPanelKind::content_browser) {
       has_browser = true;
       browser_rect = scan.content_rect;
-    } else if (scan.active_panel_kind == DockPanelKind::slint_preview) {
-      m_slint_preview_content_w = scan.content_rect.width;
-      m_slint_preview_content_h = scan.content_rect.height;
     }
   }
   for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
@@ -9497,9 +9914,6 @@ void SlintSystem::syncDockingWorkspace() {
     } else if (overlay.panel_kind == DockPanelKind::content_browser) {
       has_browser = true;
       browser_rect = overlay.content_rect;
-    } else if (overlay.panel_kind == DockPanelKind::slint_preview) {
-      m_slint_preview_content_w = overlay.content_rect.width;
-      m_slint_preview_content_h = overlay.content_rect.height;
     }
   }
 
@@ -9557,6 +9971,30 @@ void SlintSystem::syncDockingWorkspace() {
     m_cached_browser_logical_rect = {};
     component->set_browser_width(0.0f);
     component->set_browser_height(0.0f);
+  }
+
+  float preview_w = 0.0f;
+  float preview_h = 0.0f;
+  for (const DockTileView& tile : model.tiles) {
+    if (tile.active_panel_kind == DockPanelKind::slint_preview && tile.content_rect.valid()) {
+      preview_w = tile.content_rect.width;
+      preview_h = tile.content_rect.height;
+    }
+  }
+  for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+    if (overlay.panel_kind == DockPanelKind::slint_preview && overlay.content_rect.valid()) {
+      preview_w = overlay.content_rect.width;
+      preview_h = overlay.content_rect.height;
+    }
+  }
+  if (preview_w > 1.0f && preview_h > 1.0f) {
+    component->set_slint_preview_panel_width(preview_w);
+    component->set_slint_preview_panel_height(preview_h);
+    constexpr float k_preview_list_width = 200.0f;
+    constexpr float k_preview_inspector_width = 220.0f;
+    m_preview_canvas_w =
+        std::max(1.0f, preview_w - k_preview_list_width - k_preview_inspector_width);
+    m_preview_canvas_h = std::max(1.0f, preview_h);
   }
 
   auto tile_existing = component->get_docking_tiles();
@@ -10223,6 +10661,52 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
 
 void SlintSystem::wireNativeFloatingCallbacks() {
   DockFloatingWindowHost::Callbacks callbacks;
+  callbacks.on_slint_preview_file_selected = [this](int index) {
+    m_slint_preview.selectFile(index);
+  };
+  callbacks.on_slint_preview_node_selected = [this](int node) {
+    m_slint_preview.selectNode(node);
+  };
+  callbacks.on_slint_preview_length_changed = [this](int slot, const slint::SharedString& text) {
+    m_slint_preview.handleLengthEdit(slot, std::string_view(text), m_design_pointer_x);
+  };
+  callbacks.on_slint_preview_component_dropped = [this](const slint::SharedString& kind) {
+    m_slint_preview.dropComponent(std::string(std::string_view(kind)));
+  };
+  callbacks.on_slint_preview_new_page_requested = [this]() { m_slint_preview.newPage(); };
+  callbacks.on_slint_preview_save_requested = [this]() { m_slint_preview.save(); };
+  callbacks.on_slint_preview_discard_requested = [this]() { m_slint_preview.discard(); };
+  callbacks.on_slint_preview_canvas_clicked = [this](float x, float y) {
+    m_slint_preview.clickCanvas(x, y);
+  };
+  callbacks.on_designer_control_name_committed = [this](const slint::SharedString& name) {
+    m_slint_preview.commitControlName(std::string_view(name));
+  };
+  callbacks.on_designer_control_type_committed = [this](const slint::SharedString& type) {
+    m_slint_preview.commitControlType(std::string_view(type));
+  };
+  callbacks.on_designer_property_index_selected = [this](int idx) {
+    m_slint_preview.selectPropertyIndex(idx);
+  };
+  callbacks.on_designer_property_direction_toggled = [this](bool in_out) {
+    m_slint_preview.togglePropertyDirection(in_out);
+  };
+  callbacks.on_designer_property_default_committed = [this](const slint::SharedString& val) {
+    m_slint_preview.commitPropertyDefault(std::string_view(val));
+  };
+  callbacks.on_designer_layout_field_committed = [this](const slint::SharedString& field,
+                                                        const slint::SharedString& val) {
+    m_slint_preview.commitLayoutField(std::string_view(field), std::string_view(val));
+  };
+  callbacks.on_designer_control_text_committed = [this](const slint::SharedString& text) {
+    m_slint_preview.commitControlText(std::string_view(text));
+  };
+  callbacks.on_designer_add_property_requested =
+      [this](const slint::SharedString& name, const slint::SharedString& type, bool in_out,
+             const slint::SharedString& def) {
+        m_slint_preview.addProperty(std::string_view(name), std::string_view(type), in_out,
+                                    std::string_view(def));
+      };
   callbacks.on_docking_dirty = [this]() { m_docking_model_dirty = true; };
   callbacks.on_close_widget = [this](DockId widget_id) {
     m_dock_manager.closeWidget(widget_id);
@@ -10342,7 +10826,13 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_mesh_material_reset_requested = [this]() { commitMeshMaterialReset(); };
   callbacks.on_mesh_slot_pick_requested = [this](int slot) { commitMeshSlotPick(slot); };
   callbacks.on_mesh_slot_clear_requested = [this](int slot) { commitMeshSlotClear(slot); };
-  callbacks.on_mesh_slot_drop_requested = [this](int slot) { commitMeshSlotDrop(slot); };
+  callbacks.on_mesh_slot_drop_requested = [this](int slot, const slint::SharedString& path) {
+    commitMeshSlotDrop(slot, eastl::string(path.data()));
+  };
+  callbacks.on_inspector_animation_clip_drop_requested =
+      [this](int drop_target, const slint::SharedString& path) {
+        commitAnimationClipDrop(drop_target, eastl::string(path.data()));
+      };
   callbacks.on_inspector_transform_edited = [this]() {
     if (const auto host = m_ui_host.lock()) {
       host->enqueue(UiEvent::simple(UiEventKind::inspectorTransformEdited));
@@ -10543,8 +11033,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
         host.enqueue(UiEvent::withPath(UiEventKind::browserFolderToggle,
                                      eastl::string(path.data())));
       });
-  callbacks.on_browser_refresh_requested = UiCallbackBinder::bind(
-      m_ui_host, [](UiHost& host) { host.enqueue(UiEvent::simple(UiEventKind::browserRefresh)); });
+  callbacks.on_browser_refresh_requested = [this]() { requestContentBrowserButtonRefresh(); };
   callbacks.on_browser_import_requested = [this]() { queueOpenImportFileDialog(); };
   callbacks.on_browser_new_scene_requested = UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host, const slint::SharedString& path) {
@@ -10951,6 +11440,7 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
               mapSdlWindowPointerToLogical(adapter->boundWindow(),
                                            static_cast<float>(event.motion.x),
                                            static_cast<float>(event.motion.y));
+          m_design_pointer_x = logical[0];
           window.dispatch_pointer_move_event(
               slint::LogicalPosition({logical[0], logical[1]}));
           if (adapter->isChildWindow()) {
@@ -10960,18 +11450,20 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
         break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (event.button.windowID == window_id) {
-          window.dispatch_pointer_press_event(
+          const slint::LogicalPosition pressed =
               mapPointer(static_cast<float>(event.button.x),
-                         static_cast<float>(event.button.y)),
-              mapPointerButton(event.button.button));
+                         static_cast<float>(event.button.y));
+          m_design_pointer_x = pressed.x;
+          window.dispatch_pointer_press_event(pressed, mapPointerButton(event.button.button));
         }
         break;
       case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event.button.windowID == window_id) {
-          window.dispatch_pointer_release_event(
+          const slint::LogicalPosition released =
               mapPointer(static_cast<float>(event.button.x),
-                         static_cast<float>(event.button.y)),
-              mapPointerButton(event.button.button));
+                         static_cast<float>(event.button.y));
+          m_design_pointer_x = released.x;
+          window.dispatch_pointer_release_event(released, mapPointerButton(event.button.button));
           if (adapter->isChildWindow()) {
             clearNativeFloatResizeCursor();
           }
@@ -11064,8 +11556,9 @@ void SlintSystem::beginFrame() {
             static_cast<uint32_t>(size[1] > 0 ? size[1] : 1);
       }
       syncFrameTimingUi();
+      syncGameShell();
       if (frameTimingHudVisible()) {
-        markFullSkiaRefresh();
+        markFrameTimingHudDirtyRegion();
         if (m_window_adapter) {
           m_window_adapter->request_redraw();
         }
@@ -11195,7 +11688,8 @@ void SlintSystem::beginFrame() {
     }
     phases.mark("layoutMs");
     syncDockingWorkspace();
-    syncSlintReadonlyPreview();
+    tickSlintPreview();
+    m_slint_hot_refresh.tick(*this);
     tickProjectionTogglePointerPoll();
     phases.mark("dockMs");
     if (!defer_heavy) {
@@ -11579,6 +12073,9 @@ void SlintSystem::processEvent(const SDL_Event& event) {
         if (event.motion.windowID == window_id) {
           m_last_mouse_window_x = static_cast<float>(event.motion.x);
           m_last_mouse_window_y = static_cast<float>(event.motion.y);
+          m_design_pointer_x =
+              slintPointerPosition(m_window_system, m_last_mouse_window_x, m_last_mouse_window_y)
+                  .x;
           m_pending_sdl_mouse_motion = true;
           ++m_sdl_motion_events_coalesced;
         }
@@ -11594,6 +12091,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
               mapWindowPointerToSlint(m_window_system, raw_x, raw_y);
           m_last_mouse_window_x = raw_x;
           m_last_mouse_window_y = raw_y;
+          m_design_pointer_x = logical_ptr.x;
           if (event.button.button == SDL_BUTTON_LEFT) {
             cacheViewportLogicalRectOnly();
             cacheLayoutRects();
@@ -11626,6 +12124,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           }
           const float window_x = static_cast<float>(event.button.x);
           const float window_y = static_cast<float>(event.button.y);
+          m_design_pointer_x = slintPointerPosition(m_window_system, window_x, window_y).x;
           flushPendingPointerMove();
           if (!isDockLayoutDragActive()) {
             if (event.button.button == SDL_BUTTON_LEFT) {
@@ -11712,13 +12211,23 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           requestBrowserInlineRename();
         }
         if (!event.key.repeat && event.key.key == SDLK_P &&
-            !g_runtime_global_context.inlineRenameActive()) {
+            !g_runtime_global_context.inlineRenameActive() &&
+            !browserSearchFieldFocused()) {
           requestViewportProjectionToggle("keyboard_p");
         }
         if (!event.key.repeat && event.key.key == SDLK_H &&
             !g_runtime_global_context.inlineRenameActive() &&
+            !browserSearchFieldFocused() &&
             !m_player_hud_mode) {
           toggleFroxelOccupancyHeatmap();
+        }
+        const bool ctrl = (event.key.mod & SDL_KMOD_CTRL) != 0;
+        const bool extra_mod =
+            (event.key.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) != 0;
+        if (!event.key.repeat && event.key.key == SDLK_S && ctrl && !extra_mod &&
+            !g_runtime_global_context.inlineRenameActive() && slintPreviewDockIsActive()) {
+          m_slint_preview.save();
+          break;
         }
         const slint::SharedString key_text = mapKeycode(event.key.key);
         if (!key_text.empty() && isSpecialKey(event.key.key)) {
@@ -11738,9 +12247,14 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           }
         }
         break;
+      case SDL_EVENT_TEXT_EDITING:
+        if (event.edit.windowID == window_id && event.edit.text) {
+          applyImeComposition(window, event.edit.text);
+        }
+        break;
       case SDL_EVENT_TEXT_INPUT:
         if (event.text.windowID == window_id && event.text.text) {
-          window.dispatch_key_press_event(slint::SharedString(event.text.text));
+          commitImeText(window, event.text.text);
         }
         break;
       case SDL_EVENT_DROP_BEGIN:
@@ -11841,13 +12355,17 @@ void SlintSystem::setProjectManagerRows(
 
 void SlintSystem::setProjectManagerStatus(const slint::SharedString& text) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_status_text(text);
+    m_project_manager_vm.status_text = std::string(std::string_view(text));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
 void SlintSystem::setProjectManagerSelectedIndex(int index) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_selected_index(index);
+    m_project_manager_vm.selected_index = index;
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -11855,7 +12373,8 @@ int SlintSystem::projectManagerSelectedIndex() const {
   if (!m_project_manager_component) {
     return -1;
   }
-  return m_project_manager_component->operator->()->get_selected_index();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.selected_index;
 }
 
 void SlintSystem::setProjectManagerCallbacks(
@@ -11868,63 +12387,79 @@ void SlintSystem::setProjectManagerCallbacks(
     ProjectManagerCallback on_import_confirm,
     ProjectManagerCallback on_import_cancel,
     ProjectManagerIntCallback on_selection) {
-  if (!m_project_manager_component) {
+  m_pm_on_open = on_open;
+  m_pm_on_remove = on_remove;
+  m_pm_on_show_create = on_show_create;
+  m_pm_on_show_import = on_show_import;
+  m_pm_on_create_browse = on_create_browse;
+  m_pm_on_create_confirm = on_create_confirm;
+  m_pm_on_create_cancel = on_create_cancel;
+  m_pm_on_import_browse = on_import_browse;
+  m_pm_on_import_confirm = on_import_confirm;
+  m_pm_on_import_cancel = on_import_cancel;
+  m_pm_on_selection = on_selection;
+  m_pm_callbacks_set = true;
+  rebindProjectManagerCallbacks();
+}
+
+void SlintSystem::rebindProjectManagerCallbacks() {
+  if (!m_pm_callbacks_set || !m_project_manager_component) {
     return;
   }
   ::BlunderPm::ProjectManagerWindow& ui = *m_project_manager_component->operator->();
-  ui.on_open_requested([on_open]() {
-    if (on_open) {
-      on_open();
+  ui.on_open_requested([this]() {
+    if (m_pm_on_open) {
+      m_pm_on_open();
     }
   });
-  ui.on_remove_requested([on_remove]() {
-    if (on_remove) {
-      on_remove();
+  ui.on_remove_requested([this]() {
+    if (m_pm_on_remove) {
+      m_pm_on_remove();
     }
   });
-  ui.on_show_create_requested([on_show_create]() {
-    if (on_show_create) {
-      on_show_create();
+  ui.on_show_create_requested([this]() {
+    if (m_pm_on_show_create) {
+      m_pm_on_show_create();
     }
   });
-  ui.on_show_import_requested([on_show_import]() {
-    if (on_show_import) {
-      on_show_import();
+  ui.on_show_import_requested([this]() {
+    if (m_pm_on_show_import) {
+      m_pm_on_show_import();
     }
   });
-  ui.on_create_browse_requested([on_create_browse]() {
-    if (on_create_browse) {
-      on_create_browse();
+  ui.on_create_browse_requested([this]() {
+    if (m_pm_on_create_browse) {
+      m_pm_on_create_browse();
     }
   });
-  ui.on_create_confirm_requested([on_create_confirm]() {
-    if (on_create_confirm) {
-      on_create_confirm();
+  ui.on_create_confirm_requested([this]() {
+    if (m_pm_on_create_confirm) {
+      m_pm_on_create_confirm();
     }
   });
-  ui.on_create_cancel_requested([on_create_cancel]() {
-    if (on_create_cancel) {
-      on_create_cancel();
+  ui.on_create_cancel_requested([this]() {
+    if (m_pm_on_create_cancel) {
+      m_pm_on_create_cancel();
     }
   });
-  ui.on_import_browse_requested([on_import_browse]() {
-    if (on_import_browse) {
-      on_import_browse();
+  ui.on_import_browse_requested([this]() {
+    if (m_pm_on_import_browse) {
+      m_pm_on_import_browse();
     }
   });
-  ui.on_import_confirm_requested([on_import_confirm]() {
-    if (on_import_confirm) {
-      on_import_confirm();
+  ui.on_import_confirm_requested([this]() {
+    if (m_pm_on_import_confirm) {
+      m_pm_on_import_confirm();
     }
   });
-  ui.on_import_cancel_requested([on_import_cancel]() {
-    if (on_import_cancel) {
-      on_import_cancel();
+  ui.on_import_cancel_requested([this]() {
+    if (m_pm_on_import_cancel) {
+      m_pm_on_import_cancel();
     }
   });
-  ui.on_selection_changed([on_selection](int index) {
-    if (on_selection) {
-      on_selection(index);
+  ui.on_selection_changed([this](int index) {
+    if (m_pm_on_selection) {
+      m_pm_on_selection(index);
     }
   });
 }
@@ -11933,14 +12468,15 @@ bool SlintSystem::projectManagerCreateDialogVisible() const {
   if (!m_project_manager_component) {
     return false;
   }
-  return m_project_manager_component->operator->()
-      ->get_create_dialog_visible();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.create_dialog_visible;
 }
 
 void SlintSystem::setProjectManagerCreateDialogVisible(bool visible) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_create_dialog_visible(
-        visible);
+    m_project_manager_vm.create_dialog_visible = visible;
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -11948,12 +12484,15 @@ slint::SharedString SlintSystem::projectManagerCreateName() const {
   if (!m_project_manager_component) {
     return {};
   }
-  return m_project_manager_component->operator->()->get_create_name();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return slint::SharedString(m_project_manager_vm.create_name);
 }
 
 void SlintSystem::setProjectManagerCreateName(const slint::SharedString& name) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_create_name(name);
+    m_project_manager_vm.create_name = std::string(std::string_view(name));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -11961,12 +12500,15 @@ slint::SharedString SlintSystem::projectManagerCreatePath() const {
   if (!m_project_manager_component) {
     return {};
   }
-  return m_project_manager_component->operator->()->get_create_path();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return slint::SharedString(m_project_manager_vm.create_path);
 }
 
 void SlintSystem::setProjectManagerCreatePath(const slint::SharedString& path) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_create_path(path);
+    m_project_manager_vm.create_path = std::string(std::string_view(path));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -11974,21 +12516,23 @@ bool SlintSystem::projectManagerCreateFolder() const {
   if (!m_project_manager_component) {
     return true;
   }
-  return m_project_manager_component->operator->()->get_create_folder();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.create_folder;
 }
 
 bool SlintSystem::projectManagerImportDialogVisible() const {
   if (!m_project_manager_component) {
     return false;
   }
-  return m_project_manager_component->operator->()
-      ->get_import_dialog_visible();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return m_project_manager_vm.import_dialog_visible;
 }
 
 void SlintSystem::setProjectManagerImportDialogVisible(bool visible) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_import_dialog_visible(
-        visible);
+    m_project_manager_vm.import_dialog_visible = visible;
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 
@@ -11996,12 +12540,15 @@ slint::SharedString SlintSystem::projectManagerImportPath() const {
   if (!m_project_manager_component) {
     return {};
   }
-  return m_project_manager_component->operator->()->get_import_path();
+  m_project_manager_binding.pull(*m_project_manager_component->operator->(), m_project_manager_vm);
+  return slint::SharedString(m_project_manager_vm.import_path);
 }
 
 void SlintSystem::setProjectManagerImportPath(const slint::SharedString& path) {
   if (m_project_manager_component) {
-    m_project_manager_component->operator->()->set_import_path(path);
+    m_project_manager_vm.import_path = std::string(std::string_view(path));
+    m_project_manager_binding.push(m_project_manager_vm,
+                                   *m_project_manager_component->operator->());
   }
 }
 

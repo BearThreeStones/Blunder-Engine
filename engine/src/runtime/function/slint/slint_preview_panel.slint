@@ -1,87 +1,579 @@
-import { EditorTheme, EditorButton } from "editor_controls.slint";
+import { EditorTheme } from "editor_theme.slint";
+import { SlintDesignerInspectorPanel, SlintLengthRow } from "slint_designer_inspector_panel.slint";
+export { SlintLengthRow }
 
-// Toolbar is 28px. Error strip is 72px when text is set.
-// SlintSystem subtracts the same heights when sizing the snapshot.
+export struct SlintDesignRow {
+    depth: int,
+    label: string,
+    node: int,
+    row-y: length,
+    row-height: length,
+}
+
+// Same dock panel as the preview. Hierarchy, canvas, separate designer inspector,
+// and the component library edit any open .slint file.
 export component SlintPreviewPanel inherits Rectangle {
+    in property <[string]> files: [];
+    in property <int> selected-index: -1;
     in property <image> preview-image;
-    in property <bool> has-image: false;
-    in property <string> file-name: "";
-    in property <bool> can-prev: false;
-    in property <bool> can-next: false;
+    in property <bool> has-preview: false;
     in property <string> error-text: "";
-    callback prev-requested();
-    callback next-requested();
+    in property <string> status-text: "";
+    in property <[SlintDesignRow]> hierarchy: [];
+    in property <int> node: -1;
+    in property <string> node-label: "";
+    in property <[SlintLengthRow]> lengths: [];
+    in property <[string]> library: [];
+    in property <bool> dirty: false;
+    in property <bool> switch-ask: false;
+
+    in property <string> designer-node-label: "";
+    in property <bool> designer-has-selection: false;
+    in property <bool> designer-has-property: false;
+    in property <int> designer-property-count: 0;
+    in property <string> designer-property-name: "";
+    in property <string> designer-property-type: "";
+    in property <string> designer-status-text: "";
+    in-out property <string> designer-control-name: "";
+    in-out property <string> designer-control-type: "";
+    in-out property <int> designer-property-index: 0;
+    in-out property <bool> designer-prop-in-out: false;
+    in-out property <string> designer-prop-default: "";
+    in-out property <string> designer-layout-width: "";
+    in-out property <string> designer-layout-height: "";
+    in-out property <string> designer-layout-x: "";
+    in-out property <string> designer-layout-y: "";
+    in-out property <string> designer-control-text: "";
+    in-out property <string> designer-new-prop-name: "";
+    in-out property <string> designer-new-prop-type: "string";
+    in-out property <bool> designer-new-prop-in-out: false;
+    in-out property <string> designer-new-prop-default: "";
+
+    callback file-selected(int);
+    callback node-selected(int);
+    callback canvas-clicked(float, float);
+    callback length-changed(int, string);
+    callback component-dropped(string);
+    callback new-page-requested();
+    callback save-requested();
+    callback discard-requested();
+    callback control-name-committed(string);
+    callback control-type-committed(string);
+    callback property-index-selected(int);
+    callback property-direction-toggled(bool);
+    callback property-default-committed(string);
+    callback layout-field-committed(string, string);
+    callback control-text-committed(string);
+    callback add-property-requested(string, string, bool, string);
+
+    property <length> list-width: 200px;
+    property <length> inspector-width: 220px;
+    property <bool> drag-active: false;
+    property <string> drag-kind: "";
 
     background: EditorTheme.window;
-    clip: true;
 
-    VerticalLayout {
-        spacing: 0;
+    designer-panel__row := FlexboxLayout {
+        flex-direction: row;
+        flex-wrap: no-wrap;
+        alignment: stretch;
+        spacing: 0px;
 
         Rectangle {
-            height: 28px;
-            background: EditorTheme.toolbar;
+            width: root.list-width;
+            horizontal-stretch: 0;
+            background: EditorTheme.app-bar;
 
-            HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 6px;
-                spacing: 6px;
-                alignment: start;
+            designer-panel__left-col := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                alignment: stretch;
+                spacing: 0px;
 
-                EditorButton {
-                    text: "Prev";
-                    enabled: root.can-prev;
-                    clicked => { root.prev-requested(); }
+                Rectangle {
+                    height: 28px;
+                    vertical-stretch: 0;
+
+                    designer-panel__header-row := FlexboxLayout {
+                        flex-direction: row;
+                        flex-wrap: no-wrap;
+                        padding-left: 8px;
+                        padding-right: 6px;
+                        spacing: 6px;
+                        alignment: stretch;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.dirty ? "Unsaved" : (root.status-text == "" ? "Slint" : root.status-text);
+                            color: root.dirty ? #e6c35c : EditorTheme.default-text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Rectangle {
+                            width: 40px;
+                            height: 20px;
+                            horizontal-stretch: 0;
+                            border-radius: 3px;
+                            background: EditorTheme.button;
+
+                            Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "New";
+                                color: EditorTheme.default-text;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                clicked => { root.new-page-requested(); }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 48px;
+                            height: 20px;
+                            horizontal-stretch: 0;
+                            border-radius: 3px;
+                            background: root.dirty ? EditorTheme.accent : EditorTheme.button;
+
+                            Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "Save";
+                                color: root.dirty ? EditorTheme.accent-text : EditorTheme.muted;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                clicked => { root.save-requested(); }
+                            }
+                        }
+                    }
                 }
+
+                Rectangle {
+                    height: 1px;
+                    vertical-stretch: 0;
+                    background: EditorTheme.hairline;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        interactive: true;
+                        viewport-width: parent.width;
+                        viewport-height: root.files.length * 22px;
+
+                        file-list := FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            width: parent.width;
+                            spacing: 0px;
+
+                            for file[index] in root.files: Rectangle {
+                                height: 22px;
+                                vertical-stretch: 0;
+                                background: root.selected-index == index ? EditorTheme.accent-sel-fill
+                                    : (file-touch.has-hover ? EditorTheme.tab-hover : transparent);
+
+                                file-touch := TouchArea {
+                                    clicked => { root.file-selected(index); }
+                                }
+
+                                Text {
+                                    x: 8px;
+                                    width: parent.width - 12px;
+                                    height: parent.height;
+                                    text: file;
+                                    color: root.selected-index == index ? EditorTheme.accent-sel-text
+                                        : EditorTheme.default-text;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    vertical-stretch: 0;
+                    background: EditorTheme.hairline;
+                }
+
+                Rectangle {
+                    height: 18px;
+                    vertical-stretch: 0;
+
+                    Text {
+                        x: 8px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        text: "Hierarchy";
+                        color: EditorTheme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                hierarchy-host := Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        interactive: true;
+                        viewport-width: parent.width;
+                        viewport-height: root.hierarchy.length * 22px;
+
+                        hierarchy-list := FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            width: parent.width;
+                            spacing: 0px;
+
+                            for row in root.hierarchy: Rectangle {
+                                height: 22px;
+                                vertical-stretch: 0;
+                                background: root.node == row.node ? EditorTheme.accent-sel-fill
+                                    : (node-touch.has-hover ? EditorTheme.tab-hover : transparent);
+
+                                node-touch := TouchArea {
+                                    clicked => { root.node-selected(row.node); }
+                                }
+
+                                Text {
+                                    x: 8px + row.depth * 12px;
+                                    width: parent.width - self.x - 4px;
+                                    height: parent.height;
+                                    text: row.label;
+                                    color: root.node == row.node ? EditorTheme.accent-sel-text
+                                        : EditorTheme.default-text;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    vertical-stretch: 0;
+                    background: EditorTheme.hairline;
+                }
+
+                library-list := FlexboxLayout {
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    vertical-stretch: 0;
+                    spacing: 0px;
+
+                    if root.library.length > 0: Text {
+                        height: 18px;
+                        text: "  Components";
+                        color: EditorTheme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+
+                    for name in root.library: Rectangle {
+                        height: 22px;
+                        vertical-stretch: 0;
+                        background: lib-touch.has-hover ? EditorTheme.tab-hover : transparent;
+
+                        Text {
+                            x: 8px;
+                            width: parent.width - 12px;
+                            height: parent.height;
+                            text: name;
+                            color: EditorTheme.default-text;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        lib-touch := TouchArea {
+                            property <bool> dragging: false;
+                            property <length> drop-x: 0px;
+                            property <length> drop-y: 0px;
+
+                            pointer-event(event) => {
+                                if (event.button == PointerEventButton.left &&
+                                    event.kind == PointerEventKind.down) {
+                                    dragging = true;
+                                    root.drag-kind = name;
+                                    root.drag-active = true;
+                                }
+                                if (dragging && (event.kind == PointerEventKind.move ||
+                                                 event.kind == PointerEventKind.up)) {
+                                    drop-x = self.absolute-position.x + self.mouse-x;
+                                    drop-y = self.absolute-position.y + self.mouse-y;
+                                }
+                                if (event.kind == PointerEventKind.up ||
+                                    event.kind == PointerEventKind.cancel) {
+                                    if (dragging && root.drag-active && event.kind == PointerEventKind.up) {
+                                        if ((drop-x >= design-canvas.absolute-position.x &&
+                                             drop-y >= design-canvas.absolute-position.y &&
+                                             drop-x < design-canvas.absolute-position.x + design-canvas.width &&
+                                             drop-y < design-canvas.absolute-position.y + design-canvas.height) ||
+                                            (drop-x >= root.absolute-position.x + root.list-width &&
+                                             drop-x < root.absolute-position.x + root.width - root.inspector-width &&
+                                             drop-y >= root.absolute-position.y &&
+                                             drop-y < root.absolute-position.y + root.height) ||
+                                            (drop-x >= hierarchy-host.absolute-position.x &&
+                                             drop-y >= hierarchy-host.absolute-position.y &&
+                                             drop-x < hierarchy-host.absolute-position.x + hierarchy-host.width &&
+                                             drop-y < hierarchy-host.absolute-position.y + hierarchy-host.height) ||
+                                            (drop-x >= root.absolute-position.x + root.width - root.inspector-width &&
+                                             drop-x < root.absolute-position.x + root.width &&
+                                             drop-y >= root.absolute-position.y &&
+                                             drop-y < root.absolute-position.y + root.height)) {
+                                            if (drop-x >= hierarchy-host.absolute-position.x &&
+                                                drop-y >= hierarchy-host.absolute-position.y &&
+                                                drop-x < hierarchy-host.absolute-position.x + hierarchy-host.width &&
+                                                drop-y < hierarchy-host.absolute-position.y + hierarchy-host.height &&
+                                                Math.floor((drop-y - hierarchy-list.absolute-position.y) / 22px) >= 0 &&
+                                                Math.floor((drop-y - hierarchy-list.absolute-position.y) / 22px) < root.hierarchy.length) {
+                                                root.node-selected(root.hierarchy[Math.floor((drop-y - hierarchy-list.absolute-position.y) / 22px)].node);
+                                            }
+                                            root.component-dropped(name);
+                                        }
+                                    }
+                                    dragging = false;
+                                    root.drag-active = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            horizontal-stretch: 0;
+            background: EditorTheme.hairline;
+        }
+
+        design-canvas := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            background: EditorTheme.viewport;
+
+            property <length> fill-w: 0px;
+            property <length> fill-h: 0px;
+
+            changed width => {
+                self.fill-w = self.width;
+            }
+            changed height => {
+                self.fill-h = self.height;
+            }
+
+            Image {
+                x: 0px;
+                y: 0px;
+                width: fill-w;
+                height: fill-h;
+                preferred-width: 0px;
+                preferred-height: 0px;
+                min-width: 0px;
+                min-height: 0px;
+                source: root.preview-image;
+                image-fit: fill;
+                visible: root.has-preview;
+            }
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => {
+                    root.canvas-clicked(self.mouse-x / 1px, self.mouse-y / 1px);
+                }
+            }
+
+            if !root.has-preview && root.error-text == "": Text {
+                x: 12px;
+                y: 12px;
+                width: parent.width - 24px;
+                text: root.status-text == "" ? "No preview" : root.status-text;
+                color: EditorTheme.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if root.drag-active: Text {
+                x: 12px;
+                y: parent.height - 28px;
+                text: "Drop on the canvas";
+                color: EditorTheme.default-text;
+                font-size: 11px;
+            }
+
+            if root.error-text != "": Rectangle {
+                y: parent.height - self.height;
+                width: 100%;
+                height: min(120px, parent.height);
+                background: #3a1d1dee;
 
                 Text {
-                    text: root.file-name == "" ? "No Window .slint" : root.file-name;
-                    color: EditorTheme.default-text;
-                    font-size: EditorTheme.font;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
+                    x: 8px;
+                    y: 6px;
+                    width: parent.width - 16px;
+                    height: parent.height - 12px;
+                    text: root.error-text;
+                    color: #ffb4b4;
+                    font-size: 11px;
+                    wrap: word-wrap;
                     overflow: elide;
-                }
-
-                EditorButton {
-                    text: "Next";
-                    enabled: root.can-next;
-                    clicked => { root.next-requested(); }
                 }
             }
         }
 
         Rectangle {
-            horizontal-stretch: 1;
-            vertical-stretch: 1;
-            background: EditorTheme.viewport;
-            clip: true;
-
-            if root.has-image: Image {
-                width: 100%;
-                height: 100%;
-                source: root.preview-image;
-                image-fit: contain;
-            }
-
-            if !root.has-image: Text {
-                width: 100%;
-                height: 100%;
-                text: "No preview";
-                color: EditorTheme.muted;
-                font-size: EditorTheme.font;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+            width: 1px;
+            horizontal-stretch: 0;
+            background: EditorTheme.hairline;
         }
 
-        if root.error-text != "": error-strip := Text {
-            height: 72px;
-            text: root.error-text;
-            color: #F07178;
-            font-size: EditorTheme.font-sm;
-            wrap: word-wrap;
-            overflow: elide;
+        SlintDesignerInspectorPanel {
+            width: root.inspector-width;
+            horizontal-stretch: 0;
+            designer-node-label: root.designer-node-label == "" ? root.node-label : root.designer-node-label;
+            designer-has-selection: root.designer-has-selection;
+            designer-has-property: root.designer-has-property;
+            designer-property-count: root.designer-property-count;
+            designer-property-name: root.designer-property-name;
+            designer-property-type: root.designer-property-type;
+            designer-status-text: root.designer-status-text;
+            designer-control-name <=> root.designer-control-name;
+            designer-control-type <=> root.designer-control-type;
+            designer-property-index <=> root.designer-property-index;
+            designer-prop-in-out <=> root.designer-prop-in-out;
+            designer-prop-default <=> root.designer-prop-default;
+            designer-layout-width <=> root.designer-layout-width;
+            designer-layout-height <=> root.designer-layout-height;
+            designer-layout-x <=> root.designer-layout-x;
+            designer-layout-y <=> root.designer-layout-y;
+            designer-control-text <=> root.designer-control-text;
+            designer-new-prop-name <=> root.designer-new-prop-name;
+            designer-new-prop-type <=> root.designer-new-prop-type;
+            designer-new-prop-in-out <=> root.designer-new-prop-in-out;
+            designer-new-prop-default <=> root.designer-new-prop-default;
+            lengths: root.lengths;
+            control-name-committed(name) => { root.control-name-committed(name); }
+            control-type-committed(kind) => { root.control-type-committed(kind); }
+            property-index-selected(idx) => { root.property-index-selected(idx); }
+            property-direction-toggled(in-out) => { root.property-direction-toggled(in-out); }
+            property-default-committed(val) => { root.property-default-committed(val); }
+            layout-field-committed(prop, val) => { root.layout-field-committed(prop, val); }
+            length-changed(slot, text) => { root.length-changed(slot, text); }
+            control-text-committed(txt) => { root.control-text-committed(txt); }
+            add-property-requested(name, kind, in-out, def) => {
+                root.add-property-requested(name, kind, in-out, def);
+            }
+        }
+    }
+
+    if root.switch-ask: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+
+        TouchArea {}
+
+        Rectangle {
+            width: 280px;
+            height: 118px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: EditorTheme.window;
+            border-width: 1px;
+            border-color: EditorTheme.hairline;
+            border-radius: 4px;
+
+            designer-panel__dialog-col := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                padding: 12px;
+                spacing: 12px;
+                alignment: space-between;
+
+                Text {
+                    text: "Save changes before switching files?";
+                    color: EditorTheme.default-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
+                designer-panel__dialog-actions := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    alignment: end;
+                    spacing: 8px;
+                    height: 24px;
+
+                    Rectangle {
+                        width: 72px;
+                        height: 24px;
+                        border-radius: 3px;
+                        background: EditorTheme.accent;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "Save";
+                            color: EditorTheme.accent-text;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            clicked => { root.save-requested(); }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 72px;
+                        height: 24px;
+                        border-radius: 3px;
+                        background: EditorTheme.button;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "Discard";
+                            color: EditorTheme.default-text;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            clicked => { root.discard-requested(); }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -16,6 +16,9 @@ export component ProjectManagerWindow inherits Window {
     in-out property <[ProjectRow]> projects: [];
     in-out property <int> selected-index: -1;
     in property <string> status-text: "";
+    in property <image> window-hot-image;
+    in property <bool> window-hot-has-image: false;
+    in property <string> window-hot-error: "";
 
     in-out property <bool> create-dialog-visible: false;
     in-out property <string> create-name: "New Project";
@@ -37,18 +40,26 @@ export component ProjectManagerWindow inherits Window {
     callback show-import-requested();
     callback selection-changed(int);
 
-    VerticalLayout {
-        padding: 0;
-        spacing: 0;
+    project-manager__root := FlexboxLayout {
+        flex-direction: column;
+        flex-wrap: no-wrap;
+        alignment: stretch;
+        spacing: 0px;
 
         Rectangle {
-            height: EditorTheme.app-bar-height;
+            height: 48px;
+            vertical-stretch: 0;
             background: EditorTheme.app-bar;
-            HorizontalLayout {
+
+            project-manager__bar := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
                 padding-left: 16px;
                 padding-right: 16px;
                 spacing: 24px;
                 alignment: start;
+                cross-axis-alignment: center;
+
                 Text {
                     text: "BLUNDER";
                     color: EditorTheme.default-text;
@@ -56,9 +67,13 @@ export component ProjectManagerWindow inherits Window {
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                VerticalLayout {
+                project-manager__title-block := FlexboxLayout {
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    spacing: 2px;
                     alignment: center;
-                    spacing: 0;
+                    cross-axis-alignment: center;
+
                     Text {
                         text: "Projects";
                         color: EditorTheme.default-text;
@@ -67,25 +82,44 @@ export component ProjectManagerWindow inherits Window {
                         horizontal-alignment: center;
                     }
                     Rectangle {
+                        width: 64px;
                         height: 2px;
                         background: EditorTheme.accent;
-                        width: 64px;
                     }
                 }
             }
         }
-        Rectangle { height: 1px; background: EditorTheme.hairline; }
 
-        HorizontalLayout {
+        Rectangle {
+            height: 1px;
+            vertical-stretch: 0;
+            background: EditorTheme.hairline;
+        }
+
+        project-manager__body := FlexboxLayout {
+            flex-direction: row;
+            flex-wrap: no-wrap;
+            vertical-stretch: 1;
             padding: 12px;
             spacing: 12px;
+            alignment: stretch;
 
-            VerticalLayout {
-                spacing: 10px;
+            project-manager__left := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
                 horizontal-stretch: 1;
+                spacing: 10px;
+                alignment: stretch;
 
-                HorizontalLayout {
+                project-manager__actions := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
                     spacing: 8px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+                    height: 22px;
+                    vertical-stretch: 0;
+
                     EditorButton {
                         text: "Create";
                         primary: true;
@@ -98,64 +132,102 @@ export component ProjectManagerWindow inherits Window {
                 }
 
                 Rectangle {
+                    vertical-stretch: 1;
                     background: EditorTheme.window;
                     border-radius: EditorTheme.radius-surface;
                     border-width: 1px;
                     border-color: EditorTheme.hairline;
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        padding: 6px;
-                        spacing: 6px;
-                        if root.projects.length == 0: Text {
-                            text: "No projects yet. Create or Import to get started.";
-                            color: EditorTheme.muted;
-                        }
-                        for project[index] in root.projects: Rectangle {
-                            height: 56px;
-                            background: index == root.selected-index ? EditorTheme.accent-sel-fill : transparent;
-                            border-radius: EditorTheme.radius-ctl;
-                            border-width: 1px;
-                            border-color: index == root.selected-index ? EditorTheme.accent-line : EditorTheme.hairline;
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                spacing: 16px;
-                                VerticalLayout {
-                                    spacing: 2px;
-                                    vertical-stretch: 1;
-                                    alignment: center;
-                                    Text {
-                                        text: project.name;
-                                        color: project.missing ? #cc6666
-                                            : (index == root.selected-index ? EditorTheme.accent-sel-text : EditorTheme.default-text);
-                                        font-size: 14px;
-                                        font-weight: 600;
+                    clip: true;
+
+                    if root.projects.length == 0: Text {
+                        x: 12px;
+                        y: 12px;
+                        text: "No projects yet. Create or Import to get started.";
+                        color: EditorTheme.muted;
+                    }
+
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        viewport-width: self.width;
+                        viewport-height: project-list.preferred-height;
+
+                        project-list := FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            width: parent.width;
+                            padding: 6px;
+                            spacing: 6px;
+
+                            for project[index] in root.projects: Rectangle {
+                                height: 56px;
+                                vertical-stretch: 0;
+                                background: index == root.selected-index ? EditorTheme.accent-sel-fill : transparent;
+                                border-radius: EditorTheme.radius-ctl;
+                                border-width: 1px;
+                                border-color: index == root.selected-index ? EditorTheme.accent-line : EditorTheme.hairline;
+
+                                project-manager__row := FlexboxLayout {
+                                    flex-direction: row;
+                                    flex-wrap: no-wrap;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+                                    spacing: 12px;
+                                    alignment: stretch;
+                                    cross-axis-alignment: center;
+
+                                    project-manager__row-meta := FlexboxLayout {
+                                        flex-direction: column;
+                                        flex-wrap: no-wrap;
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        alignment: center;
+
+                                        Text {
+                                            text: project.name;
+                                            color: project.missing ? #cc6666
+                                                : (index == root.selected-index ? EditorTheme.accent-sel-text : EditorTheme.default-text);
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: project.missing ? project.path + " (missing)" : project.path;
+                                            color: EditorTheme.muted;
+                                            font-size: 11px;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
                                     }
+
                                     Text {
-                                        text: project.missing ? project.path + " (missing)" : project.path;
+                                        width: 150px;
+                                        horizontal-stretch: 0;
+                                        text: project.last-opened;
                                         color: EditorTheme.muted;
                                         font-size: 11px;
-                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
                                     }
                                 }
-                                Text {
-                                    text: project.last-opened;
-                                    color: EditorTheme.muted;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: right;
-                                    width: 150px;
-                                }
-                            }
-                            TouchArea {
-                                clicked => {
-                                    root.selected-index = index;
-                                    root.selection-changed(index);
-                                }
-                                double-clicked => {
-                                    root.selected-index = index;
-                                    root.selection-changed(index);
-                                    root.open-requested();
+
+                                TouchArea {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    clicked => {
+                                        root.selected-index = index;
+                                        root.selection-changed(index);
+                                    }
+                                    double-clicked => {
+                                        root.selected-index = index;
+                                        root.selection-changed(index);
+                                        root.open-requested();
+                                    }
                                 }
                             }
                         }
@@ -163,17 +235,24 @@ export component ProjectManagerWindow inherits Window {
                 }
             }
 
-            VerticalLayout {
+            project-manager__sidebar := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
                 width: 140px;
+                horizontal-stretch: 0;
+                padding-top: 32px;
                 spacing: 8px;
-                padding-top: 34px;
+                alignment: start;
+
                 EditorButton {
+                    width: 140px;
                     text: "Open";
                     primary: true;
                     enabled: root.selected-index >= 0;
                     clicked => { root.open-requested(); }
                 }
                 EditorButton {
+                    width: 140px;
                     text: "Remove";
                     enabled: root.selected-index >= 0;
                     clicked => { root.remove-requested(); }
@@ -181,13 +260,25 @@ export component ProjectManagerWindow inherits Window {
             }
         }
 
-        Rectangle { height: 1px; background: EditorTheme.hairline; }
+        Rectangle {
+            height: 1px;
+            vertical-stretch: 0;
+            background: EditorTheme.hairline;
+        }
+
         Rectangle {
             height: 28px;
+            vertical-stretch: 0;
             background: EditorTheme.app-bar;
-            HorizontalLayout {
+
+            project-manager__status := FlexboxLayout {
+                flex-direction: row;
+                flex-wrap: no-wrap;
                 padding-left: 12px;
                 padding-right: 12px;
+                alignment: start;
+                cross-axis-alignment: center;
+
                 Text {
                     text: root.status-text;
                     color: EditorTheme.muted;
@@ -199,6 +290,8 @@ export component ProjectManagerWindow inherits Window {
     }
 
     if root.create-dialog-visible: Rectangle {
+        x: 0px;
+        y: 0px;
         width: 100%;
         height: 100%;
         background: EditorTheme.modal-dim;
@@ -206,47 +299,82 @@ export component ProjectManagerWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             panel-width: 500px;
-            Text {
-                text: "Create New Project";
-                color: EditorTheme.default-text;
-                font-size: 16px;
-                font-weight: 700;
-            }
-            Text { text: "Name"; color: EditorTheme.muted; font-size: EditorTheme.font; }
-            EditorTextField { text <=> root.create-name; }
-            Text { text: "Path"; color: EditorTheme.muted; font-size: EditorTheme.font; }
-            HorizontalLayout {
-                spacing: 8px;
+            panel-height: 254px;
+
+            project-manager__create-col := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                padding: 20px;
+                spacing: 12px;
+
+                Text {
+                    height: 22px;
+                    text: "Create New Project";
+                    color: EditorTheme.default-text;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Text {
+                    height: 16px;
+                    text: "Name";
+                    color: EditorTheme.muted;
+                    font-size: EditorTheme.font;
+                }
                 EditorTextField {
-                    horizontal-stretch: 1;
-                    text <=> root.create-path;
+                    text <=> root.create-name;
                 }
-                EditorButton {
-                    text: "Browse…";
-                    clicked => { root.create-browse-requested(); }
+                Text {
+                    height: 16px;
+                    text: "Path";
+                    color: EditorTheme.muted;
+                    font-size: EditorTheme.font;
                 }
-            }
-            EditorToggle {
-                text: "Create Folder";
-                checked <=> root.create-folder;
-            }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                EditorButton {
-                    text: "Cancel";
-                    clicked => { root.create-cancel-requested(); }
+                project-manager__create-path := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    spacing: 8px;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
+                    height: 22px;
+
+                    EditorTextField {
+                        horizontal-stretch: 1;
+                        text <=> root.create-path;
+                    }
+                    EditorButton {
+                        text: "Browse…";
+                        clicked => { root.create-browse-requested(); }
+                    }
                 }
-                EditorButton {
-                    text: "Create & Open";
-                    primary: true;
-                    clicked => { root.create-confirm-requested(); }
+                EditorToggle {
+                    text: "Create Folder";
+                    checked <=> root.create-folder;
+                }
+                project-manager__create-actions := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    alignment: end;
+                    spacing: 8px;
+                    height: 22px;
+
+                    EditorButton {
+                        text: "Cancel";
+                        clicked => { root.create-cancel-requested(); }
+                    }
+                    EditorButton {
+                        text: "Create & Open";
+                        primary: true;
+                        clicked => { root.create-confirm-requested(); }
+                    }
                 }
             }
         }
     }
 
     if root.import-dialog-visible: Rectangle {
+        x: 0px;
+        y: 0px;
         width: 100%;
         height: 100%;
         background: EditorTheme.modal-dim;
@@ -254,41 +382,92 @@ export component ProjectManagerWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             panel-width: 500px;
-            Text {
-                text: "Import Existing Project";
-                color: EditorTheme.default-text;
-                font-size: 16px;
-                font-weight: 700;
-            }
-            Text {
-                text: "Project path (folder or project.blunder)";
-                color: EditorTheme.muted;
-                font-size: EditorTheme.font;
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                EditorTextField {
-                    horizontal-stretch: 1;
-                    text <=> root.import-path;
+            panel-height: 164px;
+
+            project-manager__import-col := FlexboxLayout {
+                flex-direction: column;
+                flex-wrap: no-wrap;
+                padding: 20px;
+                spacing: 12px;
+
+                Text {
+                    height: 22px;
+                    text: "Import Existing Project";
+                    color: EditorTheme.default-text;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
-                EditorButton {
-                    text: "Browse…";
-                    clicked => { root.import-browse-requested(); }
+                Text {
+                    height: 16px;
+                    text: "Project path (folder or project.blunder)";
+                    color: EditorTheme.muted;
+                    font-size: EditorTheme.font;
+                }
+                project-manager__import-path := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    spacing: 8px;
+                    alignment: stretch;
+                    cross-axis-alignment: center;
+                    height: 22px;
+
+                    EditorTextField {
+                        horizontal-stretch: 1;
+                        text <=> root.import-path;
+                    }
+                    EditorButton {
+                        text: "Browse…";
+                        clicked => { root.import-browse-requested(); }
+                    }
+                }
+                project-manager__import-actions := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    alignment: end;
+                    spacing: 8px;
+                    height: 22px;
+
+                    EditorButton {
+                        text: "Cancel";
+                        clicked => { root.import-cancel-requested(); }
+                    }
+                    EditorButton {
+                        text: "Import & Open";
+                        primary: true;
+                        clicked => { root.import-confirm-requested(); }
+                    }
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                EditorButton {
-                    text: "Cancel";
-                    clicked => { root.import-cancel-requested(); }
-                }
-                EditorButton {
-                    text: "Import & Open";
-                    primary: true;
-                    clicked => { root.import-confirm-requested(); }
-                }
-            }
+        }
+    }
+
+    if root.window-hot-has-image: Image {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        source: root.window-hot-image;
+        image-fit: fill;
+    }
+
+    if root.window-hot-error != "": Rectangle {
+        x: 0px;
+        y: parent.height - self.height;
+        width: 100%;
+        height: 72px;
+        background: #3a1d1dee;
+
+        Text {
+            x: 8px;
+            y: 6px;
+            width: parent.width - 16px;
+            height: parent.height - 12px;
+            text: root.window-hot-error;
+            color: #ffb4b4;
+            font-size: 12px;
+            wrap: word-wrap;
+            overflow: elide;
         }
     }
 }

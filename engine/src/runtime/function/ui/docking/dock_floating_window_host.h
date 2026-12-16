@@ -1,8 +1,11 @@
 #pragma once
 
+#include "editor_window.h"
+
 #include <SDL3/SDL.h>
 
 #include <functional>
+#include <string_view>
 
 #include <slint.h>
 
@@ -10,10 +13,13 @@
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
+#include "runtime/function/slint/generated/slint_designer_inspector_panel_viewmodel.gen.h"
 #include "runtime/function/ui/docking/dock_layout_model.h"
 #include "runtime/function/ui/docking/dock_manager.h"
 #include "runtime/function/ui/docking/dock_types.h"
 #include "runtime/platform/window/child_window_registry.h"
+
+class FloatingPanelWindow;
 
 namespace Blunder {
 
@@ -359,7 +365,8 @@ class DockFloatingWindowHost final {
     std::function<void()> on_mesh_material_reset_requested;
     std::function<void(int)> on_mesh_slot_pick_requested;
     std::function<void(int)> on_mesh_slot_clear_requested;
-    std::function<void(int)> on_mesh_slot_drop_requested;
+    std::function<void(int, const slint::SharedString&)> on_mesh_slot_drop_requested;
+    std::function<void(int, const slint::SharedString&)> on_inspector_animation_clip_drop_requested;
     std::function<void()> on_inspector_transform_edited;
     std::function<void(int, const slint::SharedString&)> on_inspector_field_text_committed;
     std::function<void(int, bool)> on_inspector_field_focus_changed;
@@ -437,9 +444,42 @@ class DockFloatingWindowHost final {
         on_anim_preview_anatomy_filter_changed;
     std::function<void(const slint::SharedString&)>
         on_anim_preview_anatomy_group_toggled;
+    std::function<void(int)> on_slint_preview_file_selected;
+    std::function<void(int)> on_slint_preview_node_selected;
+    std::function<void(int, const slint::SharedString&)> on_slint_preview_length_changed;
+    std::function<void(const slint::SharedString&)> on_slint_preview_component_dropped;
+    std::function<void()> on_slint_preview_new_page_requested;
+    std::function<void()> on_slint_preview_save_requested;
+    std::function<void()> on_slint_preview_discard_requested;
+    std::function<void(float, float)> on_slint_preview_canvas_clicked;
+    std::function<void(const slint::SharedString&)> on_designer_control_name_committed;
+    std::function<void(const slint::SharedString&)> on_designer_control_type_committed;
+    std::function<void(int)> on_designer_property_index_selected;
+    std::function<void(bool)> on_designer_property_direction_toggled;
+    std::function<void(const slint::SharedString&)> on_designer_property_default_committed;
+    std::function<void(const slint::SharedString&, const slint::SharedString&)>
+        on_designer_layout_field_committed;
+    std::function<void(const slint::SharedString&)> on_designer_control_text_committed;
+    std::function<void(const slint::SharedString&, const slint::SharedString&, bool,
+                       const slint::SharedString&)>
+        on_designer_add_property_requested;
   };
 
   void setCallbacks(Callbacks callbacks) { m_callbacks = eastl::move(callbacks); }
+
+  bool slintPreviewImageSize(float& width, float& height) const;
+  // Lowest node id when several native floats are open. Null when none is open.
+  const FloatingPanelWindow* firstLivePanel() const;
+  void applySlintPreview(
+      const std::shared_ptr<slint::Model<slint::SharedString>>& files, int selected_index,
+      const slint::Image& image, bool has_image, bool push_image,
+      const slint::SharedString& error_text, const slint::SharedString& status_text,
+      const std::shared_ptr<slint::Model<SlintDesignRow>>& hierarchy, int node,
+      const slint::SharedString& node_label,
+      const std::shared_ptr<slint::Model<SlintLengthRow>>& lengths,
+      const std::shared_ptr<slint::Model<slint::SharedString>>& library, bool dirty,
+      bool switch_ask, const UiGenerated::SlintDesignerInspectorPanelViewModel& inspector_vm,
+      std::uint64_t generation);
 
   void initialize(WindowSystem* window_system, SlintSystem* slint_system);
   void shutdown();
@@ -450,6 +490,13 @@ class DockFloatingWindowHost final {
   void applyPanelSnapshot(DockId node_id, const NativeFloatPanelSnapshot& snapshot);
   void renderFrames();
   bool processEvent(const SDL_Event& event);
+  // Pushes an interpreter picture onto the compiled floating windows.
+  // Does not rebind their callbacks.
+  std::size_t floatComponentCount() const;
+  void publishHotRefresh(bool extension_has, const slint::Image& extension_image,
+                         std::string_view extension_error, bool window_has,
+                         const slint::Image& window_image, std::string_view window_error);
+  void publishExternalPanel(bool has_image, const slint::Image& image, std::string_view error);
 
  private:
   FloatEntry* findEntry(DockId node_id);
@@ -469,6 +516,10 @@ class DockFloatingWindowHost final {
   float m_docking_origin_x{0.0f};
   float m_docking_origin_y{0.0f};
   Callbacks m_callbacks;
+  std::uint64_t m_slint_preview_generation{0};
+  bool m_slint_preview_pushed_image{false};
+  eastl::vector<DockId> m_slint_preview_nodes;
+  eastl::hash_map<DockId, UiGenerated::SlintDesignerInspectorPanelBinding> m_float_inspector_bindings;
   eastl::hash_map<DockId, FloatEntry> m_entries;
 };
 
