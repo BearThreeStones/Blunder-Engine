@@ -376,9 +376,25 @@ export component SlintPreviewPanel inherits Rectangle {
             clip: true;
             background: EditorTheme.viewport;
 
+            property <length> fill-w: 0px;
+            property <length> fill-h: 0px;
+
+            changed width => {
+                self.fill-w = self.width;
+            }
+            changed height => {
+                self.fill-h = self.height;
+            }
+
             Image {
-                width: 100%;
-                height: 100%;
+                x: 0px;
+                y: 0px;
+                width: fill-w;
+                height: fill-h;
+                preferred-width: 0px;
+                preferred-height: 0px;
+                min-width: 0px;
+                min-height: 0px;
                 source: root.preview-image;
                 image-fit: fill;
                 visible: root.has-preview;
