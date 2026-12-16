@@ -23,7 +23,7 @@ cmake --build build
 
 # Run (requires DISPLAY and library paths)
 export DISPLAY=:1
-export LD_LIBRARY_PATH="/workspace/.cmake_deps/slang_sdk-src/lib:/workspace/.cmake_deps/slint-sdk-1.16.1/install/lib:$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="/workspace/.cmake_deps/slang_sdk-src/lib:/workspace/.cmake_deps/slint-sdk-1.19.1/install/lib:$LD_LIBRARY_PATH"
 ./build/engine/src/editor/engine_editor
 ```
 
@@ -50,7 +50,7 @@ clang-tidy engine/src/runtime/engine.cpp -- -std=c++20 -Iengine/src -I...
 
 Linux validation is a successful configure + build. Run first-party tests from [testing.md](testing.md) when the binary dir is available; GPU-linked tests may be skipped on cloud images.
 
-**Merge CI** (GitHub Actions, not this VM) configures with the Windows `vs2026-debug` preset on the self-hosted Windows runner and runs the ClassDB Test run allowlist in [testing.md](testing.md#merge-ci). Cursor Cloud remains a development machine; it is not the merge gate. Branch protection on `main` requires the status check **`Linux`**.
+**Merge CI** (GitHub Actions, not this VM) runs the ClassDB Test run allowlist in [testing.md](testing.md#merge-ci). Its Linux job reuses the configure and build commands above on GitHub-hosted `ubuntu-latest`. Its Windows job is separate: it configures with the `vs2026-debug` preset on the self-hosted Windows runner. Cursor Cloud remains a development machine; it is not the merge gate. Branch protection on `main` requires the status check **`Linux`**.
 
 ## See also
 

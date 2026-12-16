@@ -16,6 +16,6 @@ export DISPLAY="${DISPLAY:-:1}"
 
 _blunder_slang_dirs="$(find "${_blunder_repo_dir}/.cmake_deps" -name 'libslang.so' -printf '%h:' 2>/dev/null || true)"
 _blunder_slint_dirs="$(find "${_blunder_repo_dir}/.cmake_deps" "${_blunder_repo_dir}/build" -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
-export LD_LIBRARY_PATH="${_blunder_slang_dirs}${_blunder_slint_dirs}${_blunder_repo_dir}/.cmake_deps/slint-sdk-1.16.1/install/lib:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="${_blunder_slang_dirs}${_blunder_slint_dirs}${_blunder_repo_dir}/.cmake_deps/slint-sdk-1.19.1/install/lib:${LD_LIBRARY_PATH:-}"
 
 unset _blunder_repo_dir _blunder_slang_dirs _blunder_slint_dirs

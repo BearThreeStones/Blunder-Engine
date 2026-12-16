@@ -2,7 +2,8 @@
 # Linux adaptation: uses pre-extracted Slint C++ SDK tarball
 # (The original slint.cmake downloads a Windows NSIS installer)
 
-set(SLINT_VERSION "1.16.1" CACHE STRING "Slint C++ SDK version")
+# 1.19.1 is required because FlexboxLayout is a stable element in that SDK and is hidden by the 1.16.1 compiler.
+set(SLINT_VERSION "1.19.1" CACHE STRING "Slint C++ SDK version")
 
 set(_slint_cache_dir "${FETCHCONTENT_BASE_DIR}/slint-sdk-${SLINT_VERSION}")
 set(_slint_install_dir "${_slint_cache_dir}/install")
