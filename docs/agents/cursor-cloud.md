@@ -23,7 +23,7 @@ cmake --build build
 
 # Run (requires DISPLAY and library paths)
 export DISPLAY=:1
-export LD_LIBRARY_PATH="/workspace/.cmake_deps/slang_sdk-src/lib:/workspace/.cmake_deps/slint-sdk-1.16.1/install/lib:$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="/workspace/.cmake_deps/slang_sdk-src/lib:/workspace/.cmake_deps/slint-sdk-1.19.1/install/lib:$LD_LIBRARY_PATH"
 ./build/engine/src/editor/engine_editor
 ```
 
