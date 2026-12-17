@@ -13,11 +13,12 @@
 
 #include "EASTL/unique_ptr.h"
 #include "runtime/core/base/macro.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/overlay/pick_targets.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
 #include "runtime/function/render/slang/slang_compiler.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/vulkan/vulkan_allocator.h"
 #include "runtime/function/render/vulkan/vulkan_buffer.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
@@ -551,7 +552,7 @@ void PickOverlay::drawPickPrepass(VkCommandBuffer cmd,
 }
 
 bool PickOverlay::resolvePickPixel(const float window_x, const float window_y,
-                                   EditorCamera& camera, int32_t& out_pixel_x,
+                                   const RenderView& view, int32_t& out_pixel_x,
                                    int32_t& out_pixel_y) const {
   if (m_targets == nullptr || m_pipeline == VK_NULL_HANDLE) {
     return false;
@@ -563,7 +564,7 @@ bool PickOverlay::resolvePickPixel(const float window_x, const float window_y,
   }
 
   const glm::ivec2 render_pixel =
-      camera.windowToViewportRenderPixel(glm::vec2(window_x, window_y));
+      windowToViewportRenderPixel(glm::vec2(window_x, window_y), view.viewport);
   out_pixel_x =
       glm::clamp(render_pixel.x, 0, static_cast<int32_t>(extent.width) - 1);
   out_pixel_y =
@@ -689,12 +690,12 @@ PickOverlay::PickSample PickOverlay::samplePixelPickPass(
 
 EntityId PickOverlay::pickAtWindowPosition(const float window_x,
                                            const float window_y,
-                                           EditorCamera& camera,
+                                           const RenderView& render_view,
                                            SceneInstance& scene,
                                            RenderSystem& render_system) {
   int32_t pixel_x = 0;
   int32_t pixel_y = 0;
-  if (!resolvePickPixel(window_x, window_y, camera, pixel_x, pixel_y)) {
+  if (!resolvePickPixel(window_x, window_y, render_view, pixel_x, pixel_y)) {
     return k_invalid_entity_id;
   }
 
@@ -703,20 +704,20 @@ EntityId PickOverlay::pickAtWindowPosition(const float window_x,
     return k_invalid_entity_id;
   }
 
-  const glm::mat4 view = camera.getViewMatrix();
-  const glm::mat4 projection = camera.getProjectionMatrix();
+  const glm::mat4 view = render_view.view;
+  const glm::mat4 projection = render_view.projection;
   const PickSample sample = samplePixelPickPass(pixel_x, pixel_y, draws, view,
                                                 projection, render_system);
   return sample.entity_id;
 }
 
 eastl::vector<EntityId> PickOverlay::pickAllAtWindowPosition(
-    const float window_x, const float window_y, EditorCamera& camera,
+    const float window_x, const float window_y, const RenderView& render_view,
     SceneInstance& scene, RenderSystem& render_system) {
   eastl::vector<EntityId> hits;
   int32_t pixel_x = 0;
   int32_t pixel_y = 0;
-  if (!resolvePickPixel(window_x, window_y, camera, pixel_x, pixel_y)) {
+  if (!resolvePickPixel(window_x, window_y, render_view, pixel_x, pixel_y)) {
     return hits;
   }
 
@@ -726,8 +727,8 @@ eastl::vector<EntityId> PickOverlay::pickAllAtWindowPosition(
     return hits;
   }
 
-  const glm::mat4 view = camera.getViewMatrix();
-  const glm::mat4 projection = camera.getProjectionMatrix();
+  const glm::mat4 view = render_view.view;
+  const glm::mat4 projection = render_view.projection;
 
   eastl::vector<EntityId> excluded;
   for (int peel = 0; peel < k_max_peel_count; ++peel) {

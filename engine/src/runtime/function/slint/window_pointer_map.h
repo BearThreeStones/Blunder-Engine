@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "EASTL/array.h"
+#include "runtime/core/math/math_types.h"
 #include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
@@ -38,6 +39,16 @@ inline eastl::array<float, 2> mapWindowPointerToLogical(WindowSystem* window_sys
   }
   return {x, y};
 #endif
+}
+
+/// Linear scale factor mapping SDL client coordinates to Slint logical space.
+inline Vec2 windowToLogicalScale(WindowSystem* window_system) {
+  if (!window_system) {
+    return Vec2(1.0f, 1.0f);
+  }
+  const eastl::array<float, 2> mapped =
+      mapWindowPointerToLogical(window_system, 1.0f, 1.0f);
+  return Vec2(mapped[0], mapped[1]);
 }
 
 /// Maps SDL client coordinates on any window to Slint logical space (HiDPI).

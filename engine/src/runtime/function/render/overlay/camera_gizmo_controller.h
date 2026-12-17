@@ -7,30 +7,34 @@
 
 namespace Blunder {
 
-class EditorCamera;
 class Event;
+class IEditorViewportCamera;
+struct RenderView;
 
 class CameraGizmoController final {
  public:
   bool isDragging() const { return m_active_handle != CameraGizmoHandleKind::none; }
+  void cancelInteraction(IEditorViewportCamera* camera = nullptr);
 
-  void onEvent(Event& event, EditorCamera& camera);
+  void onEvent(Event& event, IEditorViewportCamera& camera);
 
  private:
-  void endCameraLock(EditorCamera* camera);
+  void beginCameraLock(IEditorViewportCamera& camera);
+  void endCameraLock(IEditorViewportCamera* camera);
   void requestViewportRedraw() const;
   void syncInspectorLive() const;
 
-  bool onMousePressed(Event& event, EditorCamera& camera);
-  bool onMouseReleased(Event& event, EditorCamera& camera);
-  bool onMouseMoved(Event& event, EditorCamera& camera);
+  bool onMousePressed(Event& event, IEditorViewportCamera& camera);
+  bool onMouseReleased(Event& event, IEditorViewportCamera& camera);
+  bool onMouseMoved(Event& event, IEditorViewportCamera& camera);
 
-  void applyFovDrag(EditorCamera& camera, const Vec2& window_pos);
-  void applyClipDrag(EditorCamera& camera, const Vec2& window_pos, bool near_clip);
+  void applyFovDrag(const RenderView& view, const Vec2& window_pos);
+  void applyClipDrag(const RenderView& view, const Vec2& window_pos, bool near_clip);
 
   CameraGizmoHandleKind m_active_handle{CameraGizmoHandleKind::none};
   EntityId m_entity_id{k_invalid_entity_id};
   CameraComponent m_camera_at_drag_start{};
+  bool m_holds_camera_lock{false};
 };
 
 }  // namespace Blunder

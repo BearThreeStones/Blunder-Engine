@@ -16,19 +16,41 @@
 #include <windows.h>
 #endif
 
+#include "EASTL/unique_ptr.h"
+
+#include "editor/src/editor_viewport_controller.h"
+#include "editor/src/machine_adapter.h"
+#include "editor/src/machine_mcp.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/engine.h"
 #include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/project/editor_launch.h"
-#include "runtime/project/machine_adapter.h"
-#include "runtime/project/machine_mcp.h"
 
 namespace {
 
 Blunder::BlunderEngine* g_engine = nullptr;
+eastl::unique_ptr<Blunder::EditorViewportController> g_viewport_controller;
 Blunder::EditorSessionLaunch g_launch{};
+
+void attachEditorViewportController() {
+  auto& ctx = Blunder::g_runtime_global_context;
+  if (!g_viewport_controller) {
+    g_viewport_controller =
+        eastl::make_unique<Blunder::EditorViewportController>(
+            ctx.m_window_system.get());
+  }
+  g_viewport_controller->attachToContext(ctx);
+}
+
+void detachEditorViewportController() {
+  auto& ctx = Blunder::g_runtime_global_context;
+  if (g_viewport_controller) {
+    g_viewport_controller->detachFromContext(ctx);
+    g_viewport_controller.reset();
+  }
+}
 bool g_mcp = false;
 bool g_mcp_listen = false;
 bool g_mcp_saw_initialize = false;
@@ -99,7 +121,8 @@ Blunder::MachineAdapterHost makeHost() {
   if (ctx.m_scene_system) {
     host.live_scene = ctx.m_scene_system->getActiveInstance();
   }
-  host.editor_camera = ctx.editorCamera();
+  host.editor_camera =
+      g_viewport_controller ? g_viewport_controller->camera() : nullptr;
   host.physics = ctx.m_physics_manager.get();
   host.pump = []() {
     if (g_engine) {
@@ -126,6 +149,7 @@ bool ensureMcpEngine() {
     mcpBreadcrumb("startEngine begin");
     g_engine->startEngine(g_launch.project_root, Blunder::EngineHostMode::Editor,
                           {}, g_launch.headless);
+    attachEditorViewportController();
     mcpBreadcrumb("startEngine done");
     LOG_INFO("[MCP] startEngine done");
     if (Blunder::g_runtime_global_context.isQuitRequested()) {
@@ -140,11 +164,13 @@ bool ensureMcpEngine() {
     return true;
   } catch (const std::exception& e) {
     std::cerr << "MCP engine boot failed: " << e.what() << std::endl;
+    detachEditorViewportController();
     delete g_engine;
     g_engine = nullptr;
     return false;
   } catch (...) {
     std::cerr << "MCP engine boot failed: unknown exception" << std::endl;
+    detachEditorViewportController();
     delete g_engine;
     g_engine = nullptr;
     return false;
@@ -250,6 +276,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     *appstate = g_engine;
     g_engine->startEngine(g_launch.project_root, Blunder::EngineHostMode::Editor,
                           {}, g_launch.headless);
+    attachEditorViewportController();
     if (Blunder::g_runtime_global_context.isQuitRequested()) {
       return SDL_APP_SUCCESS;
     }
@@ -381,11 +408,14 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result) {
   }
   if (engine) {
     try {
+      detachEditorViewportController();
       engine->clear();
       engine->shutdownEngine();
     } catch (...) {
     }
     delete engine;
+  } else {
+    detachEditorViewportController();
   }
   g_engine = nullptr;
 }

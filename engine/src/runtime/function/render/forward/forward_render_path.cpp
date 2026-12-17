@@ -9,7 +9,6 @@
 #include <glm/vec4.hpp>
 
 #include "runtime/core/base/macro.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/forward/forward_shading.h"

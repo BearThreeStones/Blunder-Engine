@@ -13,13 +13,13 @@
 
 namespace Blunder {
 
-class EditorCamera;
 class PickTargets;
 class RenderSystem;
 class SceneInstance;
 class SlangCompiler;
 class VulkanAllocator;
 class VulkanContext;
+struct RenderView;
 
 /// On-demand GPU entity-ID pick prepass for viewport selection.
 class PickOverlay final : public Overlay {
@@ -34,11 +34,12 @@ class PickOverlay final : public Overlay {
 
   void begin_sync(OverlayResources& res, const OverlayState& state) override {}
 
-  EntityId pickAtWindowPosition(float window_x, float window_y, EditorCamera& camera,
-                                SceneInstance& scene, RenderSystem& render_system);
+  EntityId pickAtWindowPosition(float window_x, float window_y,
+                                const RenderView& view, SceneInstance& scene,
+                                RenderSystem& render_system);
 
   eastl::vector<EntityId> pickAllAtWindowPosition(float window_x, float window_y,
-                                                  EditorCamera& camera,
+                                                  const RenderView& view,
                                                   SceneInstance& scene,
                                                   RenderSystem& render_system);
 
@@ -84,7 +85,7 @@ class PickOverlay final : public Overlay {
 
   PickSample readSubmittedPickSample() const;
 
-  bool resolvePickPixel(float window_x, float window_y, EditorCamera& camera,
+  bool resolvePickPixel(float window_x, float window_y, const RenderView& view,
                         int32_t& out_pixel_x, int32_t& out_pixel_y) const;
 
   static constexpr int k_max_peel_count = 16;

@@ -12,7 +12,10 @@
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
 #include "runtime/function/render/gpu_mesh.h"
+#include "runtime/function/render/headless_camera_math.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/mesh_loader.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/opaque_mesh_draw.h"
 #include "runtime/function/render/forward/forward_render_path.h"
 #include "runtime/function/render/forward/forward_shading.h"
@@ -61,12 +64,12 @@
 #include "runtime/core/event/mouse_event.h"
 #include "runtime/function/render/debug/renderdoc_capture.h"
 #include "runtime/function/slint/slint_system.h"
+#include "runtime/function/slint/window_pointer_map.h"
 #include "runtime/function/ui/ui_host.h"
 #include "runtime/function/ui/viewport/i_viewport_sink.h"
 #include "runtime/function/ui/viewport/ui_viewport_bridge.h"
 #include "runtime/function/ui/viewport/viewport_cpu_frame.h"
 #include "runtime/function/ui/viewport/viewport_vulkan_image.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/editor/align_camera_actions.h"
 #include "runtime/function/editor/editor_selection_system.h"
 #include "runtime/function/editor/viewport_pick_system.h"
@@ -206,9 +209,9 @@ bool viewportZeroCopyForced() {
   return env != nullptr && env[0] == '1';
 }
 
-bool isViewportPickInputPoint(const EditorCamera& camera, float window_x,
+bool isViewportPickInputPoint(const RenderView& view, float window_x,
                               float window_y) {
-  if (!camera.isWindowPositionInViewport(Vec2(window_x, window_y))) {
+  if (!isWindowPositionInViewport(Vec2(window_x, window_y), view.viewport)) {
     return false;
   }
   if (SlintSystem* slint = g_runtime_global_context.m_slint_system.get()) {
@@ -232,20 +235,6 @@ bool sdfgiCascadeForcedOn() {
 bool playFrameAabbRequested() {
   const char* env = std::getenv("BLUNDER_PLAY_FRAME_AABB");
   return env != nullptr && (env[0] == '1' || env[0] == 't' || env[0] == 'T');
-}
-
-bool parseLookatEnv(const char* env, Vec3& eye, Vec3& target) {
-  if (env == nullptr || env[0] == '\0') {
-    return false;
-  }
-  float values[6] = {};
-  if (std::sscanf(env, "%f,%f,%f,%f,%f,%f", &values[0], &values[1], &values[2],
-                  &values[3], &values[4], &values[5]) != 6) {
-    return false;
-  }
-  eye = Vec3(values[0], values[1], values[2]);
-  target = Vec3(values[3], values[4], values[5]);
-  return true;
 }
 
 bool playUsesWorldAabbCamera() {
@@ -533,13 +522,6 @@ void RenderSystem::initializeD3D12SkeletonPath(
   rhi::OffscreenTargetDesc offscreen_desc{};
   defaultOffscreenExtent(info, offscreen_desc.width, offscreen_desc.height);
   m_offscreen = m_backend->device().createOffscreenTarget(offscreen_desc);
-  m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
-    // Player process only: unused EditorCamera must not eat WASD. Editor Play
-    // must not copy this — the editor viewport keeps fly while engine_player
-    // runs.
-    m_editor_camera->setInteractionLocked(true);
-  }
   initializeTextureLoader();
 }
 
@@ -652,14 +634,6 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_overlay_system->initialize(vkCtx(this), vkAlloc(this),
                                m_offscreen.get(),
                                vkBackend(this)->nativeSlangCompiler());
-
-  m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
-    // Player process only: unused EditorCamera must not eat WASD. Editor Play
-    // must not copy this — the editor viewport keeps fly while engine_player
-    // runs.
-    m_editor_camera->setInteractionLocked(true);
-  }
 
   Asset::Meta smoke_meta;
   smoke_meta.virtual_path = "generated://render/smoke_checkerboard";
@@ -970,8 +944,34 @@ bool RenderSystem::addGpuDrivenDraw(
 
 void RenderSystem::markViewportRenderDirty() { ++m_viewport_render_generation; }
 
+void RenderSystem::setEditorViewportCamera(IEditorViewportCamera* camera) {
+  if (m_editor_viewport_camera == camera) {
+    return;
+  }
+  if (m_overlay_system != nullptr) {
+    m_overlay_system->transform_gizmo().controller().cancelInteraction(
+        m_editor_viewport_camera);
+    m_overlay_system->camera_gizmo().controller().cancelInteraction(
+        m_editor_viewport_camera);
+  }
+  m_editor_viewport_camera = camera;
+  if (m_editor_viewport_camera != nullptr &&
+      (m_pending_scene_camera_focus || m_refocus_when_mesh_draws_ready)) {
+    m_editor_viewport_camera->requestSceneFocus();
+    m_pending_scene_camera_focus = false;
+    m_refocus_when_mesh_draws_ready = false;
+  }
+}
+
+RenderView RenderSystem::activeViewportRenderView() const {
+  if (m_editor_viewport_camera != nullptr) {
+    return m_editor_viewport_camera->currentRenderView();
+  }
+  return m_current_render_view;
+}
+
 void RenderSystem::pollViewportPickIfActive() {
-  if (!m_overlay_system || !m_editor_camera ||
+  if (!m_overlay_system || !m_editor_viewport_camera ||
       !g_runtime_global_context.m_viewport_pick ||
       !g_runtime_global_context.m_scene_system) {
     return;
@@ -981,7 +981,7 @@ void RenderSystem::pollViewportPickIfActive() {
   if (scene == nullptr) {
     return;
   }
-  m_overlay_system->pollHybridPick(*m_editor_camera, *scene, *this,
+  m_overlay_system->pollHybridPick(*scene, *this,
                                    *g_runtime_global_context.m_viewport_pick);
 }
 
@@ -1538,7 +1538,7 @@ bool RenderSystem::recordCameraPreviewPass(
   preview_state.near_clip = cam.near_clip;
   preview_state.far_clip = cam.far_clip;
   preview_state.vertical_fov = cam.vertical_fov_radians;
-  preview_state.projection_mode = EditorCamera::ProjectionMode::perspective;
+  preview_state.projection_mode = ProjectionMode::perspective;
   preview_state.shadows_enabled = false;
   preview_state.viewport_width = rt_size.width;
   preview_state.viewport_height = rt_size.height;
@@ -2101,7 +2101,8 @@ void RenderSystem::shutdown() {
     m_shadow_map.reset();
   }
 
-  m_editor_camera.reset();
+  setEditorViewportCamera(nullptr);
+  m_current_render_view = {};
 
   m_backend.reset();
   m_viewport_bridge = nullptr;
@@ -2113,6 +2114,12 @@ void RenderSystem::shutdown() {
 }
 
 void RenderSystem::requestSceneCameraFocus() {
+  if (m_editor_viewport_camera != nullptr) {
+    m_editor_viewport_camera->requestSceneFocus();
+    m_pending_scene_camera_focus = false;
+    m_refocus_when_mesh_draws_ready = false;
+    return;
+  }
   m_pending_scene_camera_focus = true;
   m_refocus_when_mesh_draws_ready = true;
 }
@@ -2639,8 +2646,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     return;
   }
 
-  // Player keeps EditorCamera for lookat / AABB capture, but authorship clicks
-  // are already off. Skip the per-frame GPU pick rebuild that uses that camera.
+  // Player has no editor viewport camera and authorship clicks are off.
+  // Skip the per-frame GPU pick rebuild in Player mode.
   const bool authorship_pick =
       playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
 
@@ -2660,8 +2667,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
 
   glm::mat4 view(1.0f);
   glm::mat4 projection(1.0f);
-  EditorCamera::ProjectionMode projection_mode =
-      EditorCamera::ProjectionMode::perspective;
+  ProjectionMode projection_mode = ProjectionMode::perspective;
+  float projection_transition_t = 0.0f;
   glm::vec3 camera_position(2.0f, 2.0f, 2.0f);
   glm::vec3 camera_forward = glm::normalize(glm::vec3(-1.0f, -1.0f, -1.0f));
   float camera_distance = 6.0f;
@@ -2683,54 +2690,59 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     const float aspect =
         static_cast<float>(offscreen_extent.width) /
         static_cast<float>(eastl::max(1u, offscreen_extent.height));
+    ViewportRect play_viewport{};
+    play_viewport.origin_x = 0;
+    play_viewport.origin_y = 0;
+    play_viewport.logical_width = static_cast<float>(offscreen_extent.width);
+    play_viewport.logical_height = static_cast<float>(offscreen_extent.height);
+    play_viewport.render_width = static_cast<float>(offscreen_extent.width);
+    play_viewport.render_height = static_cast<float>(offscreen_extent.height);
     bool used_play_camera = false;
     Vec3 play_lookat_eye;
     Vec3 play_lookat_target;
     const bool has_play_lookat = parseLookatEnv(
         std::getenv("BLUNDER_PLAY_LOOKAT"), play_lookat_eye, play_lookat_target);
-    if (has_play_lookat && g_runtime_global_context.isHeadless() &&
-        m_editor_camera != nullptr) {
-      m_editor_camera->setViewportRect(
-          0, 0, static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height),
-          static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height));
-      m_editor_camera->snapLookAt(play_lookat_eye, play_lookat_target);
-      view = m_editor_camera->getViewMatrix();
-      projection = m_editor_camera->getProjectionMatrix();
-      projection_mode = m_editor_camera->getProjectionMode();
-      camera_position = m_editor_camera->getPosition();
-      camera_forward = m_editor_camera->getForwardDirection();
-      camera_distance = m_editor_camera->getDistance();
-      near_clip = m_editor_camera->getNearClip();
-      far_clip = m_editor_camera->getFarClip();
-      vertical_fov = m_editor_camera->getVerticalFov();
-      ortho_size = m_editor_camera->getOrthoSize();
-      used_play_camera = true;
+    if (has_play_lookat && g_runtime_global_context.isHeadless()) {
+      const RenderView rv = computeLookAtRenderView(
+          play_lookat_eye, play_lookat_target, play_viewport);
+      if (rv.valid) {
+        view = rv.view;
+        projection = rv.projection;
+        projection_mode = rv.projection_mode;
+        camera_position = rv.position;
+        camera_forward = rv.forward;
+        camera_distance = rv.distance;
+        near_clip = rv.near_clip;
+        far_clip = rv.far_clip;
+        vertical_fov = rv.vertical_fov;
+        ortho_size = rv.ortho_size;
+        invalidateGpuDrivenOcclusion();
+        requestViewportRedraw();
+        used_play_camera = true;
+      }
     }
-    if (!used_play_camera && playUsesWorldAabbCamera() &&
-        m_editor_camera != nullptr && scene != nullptr) {
-      m_editor_camera->setViewportRect(
-          0, 0, static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height),
-          static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height));
+    if (!used_play_camera && playUsesWorldAabbCamera() && scene != nullptr) {
       if (!scene->hasWorldBounds()) {
         scene->rebuildWorldBoundsFromMeshes();
       }
       if (scene->hasWorldBounds()) {
-        m_editor_camera->snapFocusOnAABB(scene->getWorldBounds());
-        view = m_editor_camera->getViewMatrix();
-        projection = m_editor_camera->getProjectionMatrix();
-        projection_mode = m_editor_camera->getProjectionMode();
-        camera_position = m_editor_camera->getPosition();
-        camera_forward = m_editor_camera->getForwardDirection();
-        camera_distance = m_editor_camera->getDistance();
-        near_clip = m_editor_camera->getNearClip();
-        far_clip = m_editor_camera->getFarClip();
-        vertical_fov = m_editor_camera->getVerticalFov();
-        ortho_size = m_editor_camera->getOrthoSize();
-        used_play_camera = true;
+        const RenderView rv = computeWorldAabbRenderView(
+            scene->getWorldBounds(), play_viewport);
+        if (rv.valid) {
+          view = rv.view;
+          projection = rv.projection;
+          projection_mode = rv.projection_mode;
+          camera_position = rv.position;
+          camera_forward = rv.forward;
+          camera_distance = rv.distance;
+          near_clip = rv.near_clip;
+          far_clip = rv.far_clip;
+          vertical_fov = rv.vertical_fov;
+          ortho_size = rv.ortho_size;
+          invalidateGpuDrivenOcclusion();
+          requestViewportRedraw();
+          used_play_camera = true;
+        }
       }
     }
     if (!used_play_camera) {
@@ -2764,126 +2776,62 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       play_dof_transition = cam.dof_transition;
       play_dof_amount = cam.dof_amount;
     }
-  } else if (m_editor_camera) {
-    int32_t viewport_x = 0;
-    int32_t viewport_y = 0;
-    float viewport_logical_w = static_cast<float>(offscreen_extent.width);
-    float viewport_logical_h = static_cast<float>(offscreen_extent.height);
+  } else if (m_editor_viewport_camera) {
+    ViewportRect vp_rect{};
+    vp_rect.origin_x = 0;
+    vp_rect.origin_y = 0;
+    vp_rect.logical_width = static_cast<float>(offscreen_extent.width);
+    vp_rect.logical_height = static_cast<float>(offscreen_extent.height);
+    vp_rect.render_width = static_cast<float>(offscreen_extent.width);
+    vp_rect.render_height = static_cast<float>(offscreen_extent.height);
+    vp_rect.window_to_logical_scale = windowToLogicalScale(m_window_system);
+    vp_rect.has_window = (m_window_system != nullptr);
     if (m_viewport_layout_source) {
       const ViewportLogicalRect viewport_rect =
           m_viewport_layout_source->getViewportLogicalRect();
-      viewport_x = viewport_rect.x;
-      viewport_y = viewport_rect.y;
+      vp_rect.origin_x = viewport_rect.x;
+      vp_rect.origin_y = viewport_rect.y;
       if (viewport_rect.width > 0 && viewport_rect.height > 0) {
-        viewport_logical_w = static_cast<float>(viewport_rect.width);
-        viewport_logical_h = static_cast<float>(viewport_rect.height);
+        vp_rect.logical_width = static_cast<float>(viewport_rect.width);
+        vp_rect.logical_height = static_cast<float>(viewport_rect.height);
       }
     }
-    m_editor_camera->setViewportRect(
-        viewport_x, viewport_y, viewport_logical_w, viewport_logical_h,
-        static_cast<float>(offscreen_extent.width),
-        static_cast<float>(offscreen_extent.height));
-    m_editor_camera->onUpdate(delta_time);
 
-    Vec3 lookat_eye;
-    Vec3 lookat_target;
-    const bool has_lookat = parseLookatEnv(std::getenv("BLUNDER_EDITOR_LOOKAT"),
-                                           lookat_eye, lookat_target);
-    const bool wants_scene_focus =
-        m_pending_scene_camera_focus || m_refocus_when_mesh_draws_ready;
-    if (wants_scene_focus && g_runtime_global_context.m_scene_system != nullptr) {
-      SceneInstance* active_scene =
-          g_runtime_global_context.m_scene_system->getActiveInstance();
-      if (active_scene != nullptr && !active_scene->hasWorldBounds()) {
-        active_scene->rebuildWorldBoundsFromMeshes();
-      }
-      if (active_scene != nullptr && active_scene->hasWorldBounds()) {
-        m_editor_camera->snapFocusOnAABB(active_scene->getWorldBounds());
-        m_pending_scene_camera_focus = false;
-        m_refocus_when_mesh_draws_ready = false;
-      }
-    }
-    // LOOKAT must snap even before mesh draws exist. Waiting on draws plus
-    // zero-copy camera-only skip leaves the presented image on the origin
-    // grid while Unique gizmos sit on the courtyard.
-    static bool s_lookat_applied = false;
-    static int s_lookat_hold_frames = 0;
-    if (has_lookat && !s_lookat_applied) {
-      s_lookat_applied = true;
-      s_lookat_hold_frames = 12;
-      m_pending_scene_camera_focus = false;
-      m_refocus_when_mesh_draws_ready = false;
-      m_editor_camera->snapLookAt(lookat_eye, lookat_target);
-    }
-    if (s_lookat_hold_frames > 0) {
-      --s_lookat_hold_frames;
+    SceneInstance* active_scene =
+        g_runtime_global_context.m_scene_system != nullptr
+            ? g_runtime_global_context.m_scene_system->getActiveInstance()
+            : nullptr;
+    bool force_redraw = false;
+    const RenderView rv = m_editor_viewport_camera->tickViewport(
+        delta_time, vp_rect, active_scene, force_redraw);
+    if (force_redraw) {
       m_force_viewport_render = true;
     }
+    m_current_render_view = rv;
 
-    view = m_editor_camera->getViewMatrix();
-    projection = m_editor_camera->getProjectionMatrix();
-    projection_mode = m_editor_camera->getProjectionMode();
-    camera_position = m_editor_camera->getPosition();
-    camera_forward = m_editor_camera->getForwardDirection();
-    camera_distance = m_editor_camera->getDistance();
-    {
-      static int s_dump = 0;
-      if (s_dump < 8) {
-        ++s_dump;
-        if (FILE* dump = std::fopen(
-                "E:/cursor/stores/bc-a87e1603-397e-40c2-ac5d-d4373b287a4a/"
-                "internal/gizmo-cam.log",
-                s_dump == 1 ? "w" : "a")) {
-          SceneInstance* sc =
-              g_runtime_global_context.m_scene_system
-                  ? g_runtime_global_context.m_scene_system->getActiveInstance()
-                  : nullptr;
-          const Vec3 focal = m_editor_camera->getFocalPoint();
-          const float cam_far = m_editor_camera->getFarClip();
-          float lighting_far = cam_far;
-          if (sc != nullptr && sc->hasWorldBounds()) {
-            lighting_far = clusteredLightingFar(
-                cam_far,
-                glm::length(sc->getWorldBounds().max - sc->getWorldBounds().min),
-                camera_distance);
-          }
-          std::fprintf(
-              dump,
-              "n=%d lookat=%d applied=%d pending=%d pos=(%.1f,%.1f,%.1f) "
-              "focal=(%.1f,%.1f,%.1f) dist=%.1f near=%.2f far=%.1f lfar=%.1f "
-              "gpu=%zu opaque=%zu bounds=%d",
-              s_dump, has_lookat ? 1 : 0, s_lookat_applied ? 1 : 0,
-              m_pending_scene_camera_focus ? 1 : 0, camera_position.x,
-              camera_position.y, camera_position.z, focal.x, focal.y, focal.z,
-              camera_distance, m_editor_camera->getNearClip(), cam_far,
-              lighting_far,
-              m_gpu_driven_draws.size(), m_opaque_mesh_draws.size(),
-              sc != nullptr && sc->hasWorldBounds() ? 1 : 0);
-          if (sc != nullptr && sc->hasWorldBounds()) {
-            const AABB& bb = sc->getWorldBounds();
-            std::fprintf(dump, " aabb=(%.1f,%.1f,%.1f)-(%.1f,%.1f,%.1f)",
-                         bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y,
-                         bb.max.z);
-          }
-          if (!m_opaque_mesh_draws.empty()) {
-            const Mat4& m = m_opaque_mesh_draws[0].model;
-            const Vec3 t(m[3]);
-            const float sx = glm::length(Vec3(m[0]));
-            const float sy = glm::length(Vec3(m[1]));
-            const float sz = glm::length(Vec3(m[2]));
-            std::fprintf(dump, " model0 t=(%.2f,%.2f,%.2f) s=(%.5f,%.5f,%.5f)",
-                         t.x, t.y, t.z, sx, sy, sz);
-          }
-          std::fprintf(dump, " env=%s\n",
-                       has_lookat ? "BLUNDER_EDITOR_LOOKAT" : "null");
-          std::fclose(dump);
-        }
-      }
-    }
-    near_clip = m_editor_camera->getNearClip();
-    far_clip = m_editor_camera->getFarClip();
-    vertical_fov = m_editor_camera->getVerticalFov();
-    ortho_size = m_editor_camera->getOrthoSize();
+    view = rv.view;
+    projection = rv.projection;
+    projection_mode = rv.projection_mode;
+    projection_transition_t = rv.projection_transition_t;
+    camera_position = rv.position;
+    camera_forward = rv.forward;
+    camera_distance = rv.distance;
+    near_clip = rv.near_clip;
+    far_clip = rv.far_clip;
+    vertical_fov = rv.vertical_fov;
+    ortho_size = rv.ortho_size;
+  } else if (m_current_render_view.valid) {
+    view = m_current_render_view.view;
+    projection = m_current_render_view.projection;
+    projection_mode = m_current_render_view.projection_mode;
+    projection_transition_t = m_current_render_view.projection_transition_t;
+    camera_position = m_current_render_view.position;
+    camera_forward = m_current_render_view.forward;
+    camera_distance = m_current_render_view.distance;
+    near_clip = m_current_render_view.near_clip;
+    far_clip = m_current_render_view.far_clip;
+    vertical_fov = m_current_render_view.vertical_fov;
+    ortho_size = m_current_render_view.ortho_size;
   } else {
     view = glm::lookAt(glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f),
                        kWorldUp);
@@ -2911,14 +2859,14 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   frame_state.dof_amount = play_dof_amount;
   frame_state.ortho_size = ortho_size;
   frame_state.projection_mode = projection_mode;
-  frame_state.projection_transition_t = m_editor_camera ? m_editor_camera->getProjectionTransitionT() : 0.0f;
+  frame_state.projection_transition_t = projection_transition_t;
   frame_state.grid_plane = ForwardGridPlane::xy;
   frame_state.viewport_width = offscreen_extent.width;
   frame_state.viewport_height = offscreen_extent.height;
   if (m_viewport_layout_source != nullptr) {
     auto* slint_layout = static_cast<SlintSystem*>(m_viewport_layout_source);
     slint_layout->syncViewportProjectionMode(
-        projection_mode == EditorCamera::ProjectionMode::perspective);
+        projection_mode == ProjectionMode::perspective);
   }
   if (m_preview_settings_source != nullptr) {
     const BlinnPhongEditorSettings preview =
@@ -3287,7 +3235,7 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
 
   if (m_viewport_layout_source != nullptr) {
     static_cast<SlintSystem*>(m_viewport_layout_source)->syncViewportProjectionMode(
-        projection_mode == EditorCamera::ProjectionMode::perspective);
+        projection_mode == ProjectionMode::perspective);
   }
 
   if (m_renderdoc_capture) {
@@ -3375,7 +3323,7 @@ void RenderSystem::onEvent(Event& event) {
   const bool authorship =
       playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
 
-  if (overlays && m_overlay_system && m_editor_camera) {
+  if (overlays && m_overlay_system && m_editor_viewport_camera) {
     auto& transform_ctrl = m_overlay_system->transform_gizmo().controller();
     auto& camera_ctrl = m_overlay_system->camera_gizmo().controller();
     const bool scene_gizmos = m_overlay_system->sceneGizmosVisible();
@@ -3384,22 +3332,23 @@ void RenderSystem::onEvent(Event& event) {
         type == EventType::MouseMoved || type == EventType::MouseButtonPressed ||
         type == EventType::MouseButtonReleased;
     if (scene_gizmos || transform_ctrl.isDragging() || !mouse_event) {
-      transform_ctrl.onEvent(event, *m_editor_camera);
+      transform_ctrl.onEvent(event, *m_editor_viewport_camera);
       if (event.handled) {
         return;
       }
     }
     if (scene_gizmos || camera_ctrl.isDragging()) {
-      camera_ctrl.onEvent(event, *m_editor_camera);
+      camera_ctrl.onEvent(event, *m_editor_viewport_camera);
       if (event.handled) {
         return;
       }
     }
   }
 
-  if (overlays && m_overlay_system && m_editor_camera &&
+  if (overlays && m_overlay_system && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseMoved && !event.handled) {
     auto& mouse_event = static_cast<MouseMovedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     {
       auto& gizmo_ctrl = m_overlay_system->transform_gizmo().controller();
       const Vec2 pos(mouse_event.getX(), mouse_event.getY());
@@ -3407,8 +3356,8 @@ void RenderSystem::onEvent(Event& event) {
       if (m_overlay_system->sceneGizmosVisible() &&
           gizmo_ctrl.getMode() != TransformGizmoMode::none &&
           !gizmo_ctrl.isDragging()) {
-        if (m_editor_camera->isWindowPositionInViewport(pos)) {
-          hover_changed = gizmo_ctrl.updateHoverFromPointer(pos, *m_editor_camera);
+        if (isWindowPositionInViewport(pos, render_view.viewport)) {
+          hover_changed = gizmo_ctrl.updateHoverFromPointer(pos, render_view);
         } else if (gizmo_ctrl.hasHover()) {
           gizmo_ctrl.clearHover();
           hover_changed = true;
@@ -3425,8 +3374,8 @@ void RenderSystem::onEvent(Event& event) {
       auto& nav_gizmo = m_overlay_system->navigate_gizmo();
       const Vec2 pos(mouse_event.getX(), mouse_event.getY());
       bool nav_hover_changed = false;
-      if (m_editor_camera->isWindowPositionInViewport(pos)) {
-        nav_hover_changed = nav_gizmo.updateHoverFromPointer(pos, *m_editor_camera);
+      if (isWindowPositionInViewport(pos, render_view.viewport)) {
+        nav_hover_changed = nav_gizmo.updateHoverFromPointer(pos, render_view);
       } else if (nav_gizmo.hasHover()) {
         nav_gizmo.clearHover();
         nav_hover_changed = true;
@@ -3437,29 +3386,32 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (overlays && m_overlay_system && m_editor_camera &&
+  if (overlays && m_overlay_system && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
     if (mouse_event.getMouseButton() == SDL_BUTTON_LEFT &&
         mouse_event.hasMousePosition()) {
+      const Vec2 click_pos(mouse_event.getX(), mouse_event.getY());
       if (m_overlay_system->navigate_gizmo().tryHandleMouseClick(
-              Vec2(mouse_event.getX(), mouse_event.getY()), *m_editor_camera)) {
+              click_pos, *m_editor_viewport_camera)) {
         event.handled = true;
         return;
       }
-      if (m_overlay_system->tryHandleCameraOrLightGizmoClick(
-              Vec2(mouse_event.getX(), mouse_event.getY()), *m_editor_camera)) {
+      const RenderView render_view = m_editor_viewport_camera->currentRenderView();
+      if (m_overlay_system->tryHandleCameraOrLightGizmoClick(click_pos,
+                                                             render_view)) {
         event.handled = true;
         return;
       }
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.hasMousePosition() &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY()) &&
         g_runtime_global_context.m_viewport_pick) {
       if (mouse_event.getMouseButton() == SDL_BUTTON_RIGHT ||
@@ -3469,23 +3421,25 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseMoved) {
     auto& mouse_event = static_cast<MouseMovedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (g_runtime_global_context.m_viewport_pick &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY())) {
       g_runtime_global_context.m_viewport_pick->onViewportPointerMoved(
           mouse_event.getX(), mouse_event.getY());
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.getMouseButton() == SDL_BUTTON_RIGHT &&
         mouse_event.hasMousePosition() &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY()) &&
         g_runtime_global_context.m_viewport_pick) {
       const uint16_t modifiers =
@@ -3499,12 +3453,13 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.getMouseButton() == SDL_BUTTON_LEFT &&
         mouse_event.hasMousePosition() &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY()) &&
         g_runtime_global_context.m_viewport_pick) {
       g_runtime_global_context.m_viewport_pick->onViewportLeftPressed(
@@ -3512,15 +3467,16 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonReleased) {
     auto& mouse_event = static_cast<MouseButtonReleasedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.getMouseButton() == SDL_BUTTON_LEFT &&
         mouse_event.hasMousePosition() &&
         g_runtime_global_context.m_viewport_pick) {
       const uint16_t modifiers =
           static_cast<uint16_t>(SDL_GetModState() & 0xFFFFu);
-      if (isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+      if (isViewportPickInputPoint(render_view, mouse_event.getX(),
                                    mouse_event.getY())) {
         g_runtime_global_context.m_viewport_pick->onViewportLeftReleased(
             mouse_event.getX(), mouse_event.getY(), modifiers);
@@ -3530,7 +3486,7 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (overlays && m_editor_camera && !isTranslateModalSessionActive() &&
+  if (overlays && m_editor_viewport_camera && !isTranslateModalSessionActive() &&
       !event.handled && event.getEventType() == EventType::KeyPressed) {
     auto& key_event = static_cast<KeyPressedEvent&>(event);
     if (!key_event.isRepeat()) {
@@ -3550,9 +3506,11 @@ void RenderSystem::onEvent(Event& event) {
         const eastl::span<const EntityId> selection_span(
             selected_ids.data(), selected_ids.size());
         if (align_camera) {
-          applied = alignCameraToView(scene, *m_editor_camera, selection_span);
+          applied =
+              alignCameraToView(scene, *m_editor_viewport_camera, selection_span);
         } else if (align_view && scene != nullptr) {
-          applied = alignViewToCamera(*m_editor_camera, *scene, selection_span);
+          applied =
+              alignViewToCamera(*m_editor_viewport_camera, *scene, selection_span);
         }
         if (applied) {
           requestViewportRedraw();
@@ -3566,14 +3524,14 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && m_editor_camera) {
-    m_editor_camera->onEvent(event);
+  if (authorship && m_editor_viewport_camera) {
+    m_editor_viewport_camera->onEvent(event);
   }
 }
 
 EntityId RenderSystem::pickEntityAtWindowPosition(const float window_x,
                                                   const float window_y) {
-  if (!m_overlay_system || !m_editor_camera) {
+  if (!m_overlay_system || !m_editor_viewport_camera) {
     return k_invalid_entity_id;
   }
   if (!g_runtime_global_context.m_scene_system) {
@@ -3583,14 +3541,15 @@ EntityId RenderSystem::pickEntityAtWindowPosition(const float window_x,
   if (scene == nullptr) {
     return k_invalid_entity_id;
   }
-  return m_overlay_system->pickAtWindowPosition(window_x, window_y, *m_editor_camera,
-                                              *scene, *this);
+  const RenderView render_view = m_editor_viewport_camera->currentRenderView();
+  return m_overlay_system->pickAtWindowPosition(window_x, window_y, render_view,
+                                                *scene, *this);
 }
 
 eastl::vector<EntityId> RenderSystem::pickAllEntitiesAtWindowPosition(
     const float window_x, const float window_y) {
   eastl::vector<EntityId> hits;
-  if (!m_overlay_system || !m_editor_camera) {
+  if (!m_overlay_system || !m_editor_viewport_camera) {
     return hits;
   }
   if (!g_runtime_global_context.m_scene_system) {
@@ -3600,8 +3559,9 @@ eastl::vector<EntityId> RenderSystem::pickAllEntitiesAtWindowPosition(
   if (scene == nullptr) {
     return hits;
   }
-  return m_overlay_system->pickAllAtWindowPosition(window_x, window_y, *m_editor_camera,
-                                                   *scene, *this);
+  const RenderView render_view = m_editor_viewport_camera->currentRenderView();
+  return m_overlay_system->pickAllAtWindowPosition(window_x, window_y,
+                                                   render_view, *scene, *this);
 }
 
 void RenderSystem::requestViewportRedraw() {

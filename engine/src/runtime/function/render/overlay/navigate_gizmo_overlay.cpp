@@ -12,7 +12,9 @@
 #include "runtime/core/base/macro.h"
 #include "runtime/core/math/coordinate_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
+#include "runtime/function/render/render_view.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/core/math/coordinate_system.h"
 #include "runtime/function/render/overlay/navigate_gizmo_hit_test.h"
@@ -209,14 +211,15 @@ void NavigateGizmoOverlay::draw_screen(VkCommandBuffer cmd,
 }
 
 bool NavigateGizmoOverlay::tryHandleMouseClick(const Vec2& window_position,
-                                               EditorCamera& camera) {
-  if (!camera.isWindowPositionInViewport(window_position)) {
+                                               IEditorViewportCamera& camera) {
+  const RenderView view = camera.currentRenderView();
+  if (!isWindowPositionInViewport(window_position, view.viewport)) {
     return false;
   }
 
-  const Vec2 viewport_local = camera.windowToViewportLocal(window_position);
-  const uint32_t vp_w = static_cast<uint32_t>(camera.getViewportWidth());
-  const uint32_t vp_h = static_cast<uint32_t>(camera.getViewportHeight());
+  const Vec2 viewport_local = windowToViewportLocal(window_position, view.viewport);
+  const uint32_t vp_w = static_cast<uint32_t>(view.viewport.render_width);
+  const uint32_t vp_h = static_cast<uint32_t>(view.viewport.render_height);
   if (hitTestProjectionButtonViewportLocal(viewport_local.x, viewport_local.y,
                                            vp_w, vp_h)) {
     return true;
@@ -228,12 +231,12 @@ bool NavigateGizmoOverlay::tryHandleMouseClick(const Vec2& window_position,
     return false;
   }
 
-  const float proj_t = camera.getProjectionTransitionT();
+  const float proj_t = view.projection_transition_t;
   const float smooth_proj_t = proj_t * proj_t * (3.0f - 2.0f * proj_t);
   const float perspective_factor = 1.0f - smooth_proj_t;
   const std::optional<NavigateGizmoAxisHit> axis_hit =
       hitTestNavigateGizmoAxis(viewport_local.x, viewport_local.y, layout,
-                               camera.getViewMatrix(), perspective_factor);
+                               view.view, perspective_factor);
   if (!axis_hit.has_value()) {
     return false;
   }
@@ -245,20 +248,20 @@ bool NavigateGizmoOverlay::tryHandleMouseClick(const Vec2& window_position,
 }
 
 bool NavigateGizmoOverlay::updateHoverFromPointer(const Vec2& window_position,
-                                                const EditorCamera& camera) {
+                                                  const RenderView& view) {
   const bool was_active = m_gizmo_active;
   const int was_highlight = m_highlight_endpoint;
 
   m_gizmo_active = false;
   m_highlight_endpoint = -1;
 
-  if (!camera.isWindowPositionInViewport(window_position)) {
+  if (!isWindowPositionInViewport(window_position, view.viewport)) {
     return was_active || was_highlight != -1;
   }
 
-  const Vec2 viewport_local = camera.windowToViewportLocal(window_position);
-  const uint32_t vp_w = static_cast<uint32_t>(camera.getViewportWidth());
-  const uint32_t vp_h = static_cast<uint32_t>(camera.getViewportHeight());
+  const Vec2 viewport_local = windowToViewportLocal(window_position, view.viewport);
+  const uint32_t vp_w = static_cast<uint32_t>(view.viewport.render_width);
+  const uint32_t vp_h = static_cast<uint32_t>(view.viewport.render_height);
   const NavigateGizmoLayout layout = computeNavigateGizmoLayout(vp_w, vp_h);
   if (!layout.visible ||
       !rectContains(layout.gizmo_rect, viewport_local.x, viewport_local.y)) {
@@ -266,12 +269,12 @@ bool NavigateGizmoOverlay::updateHoverFromPointer(const Vec2& window_position,
   }
 
   m_gizmo_active = true;
-  const float proj_t = camera.getProjectionTransitionT();
+  const float proj_t = view.projection_transition_t;
   const float smooth_proj_t = proj_t * proj_t * (3.0f - 2.0f * proj_t);
   const float perspective_factor = 1.0f - smooth_proj_t;
   const std::optional<NavigateGizmoAxisHit> axis_hit =
       hitTestNavigateGizmoAxis(viewport_local.x, viewport_local.y, layout,
-                               camera.getViewMatrix(), perspective_factor);
+                               view.view, perspective_factor);
   if (axis_hit.has_value()) {
     m_highlight_endpoint = axis_hit->endpoint_index;
   }

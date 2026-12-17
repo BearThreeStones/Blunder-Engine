@@ -1,9 +1,45 @@
+add_library(engine_editor_core STATIC
+    "src/editor_camera.cpp"
+    "src/editor_camera.h"
+    "src/editor_viewport_controller.cpp"
+    "src/editor_viewport_controller.h"
+    "src/machine_adapter.cpp"
+    "src/machine_adapter.h"
+    "src/machine_mcp.cpp"
+    "src/machine_mcp.h"
+)
+
+target_link_libraries(engine_editor_core
+    PUBLIC
+        engine_runtime
+    PRIVATE
+        stb
+        cgltf
+)
+
+target_include_directories(engine_editor_core
+    PUBLIC
+        "${CMAKE_SOURCE_DIR}/engine/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+if(MSVC)
+    target_compile_options(engine_editor_core PRIVATE /Zc:preprocessor)
+endif()
+
+blunder_msvc_limit_cl_mp(engine_editor_core)
+
+target_precompile_headers(engine_editor_core
+    REUSE_FROM engine_runtime
+)
+
 add_executable(engine_editor
     "src/main.cpp"
 )
 
 target_link_libraries(engine_editor
     PRIVATE
+        engine_editor_core
         engine_runtime
         blunder_engine_c_static
 )

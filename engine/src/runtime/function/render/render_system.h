@@ -27,9 +27,9 @@ namespace Blunder {
 class Event;
 class AssetManager;
 class DeferredRenderPath;
-class EditorCamera;
 class ForwardRenderPath;
 class GpuDrivenRenderer;
+class IEditorViewportCamera;
 class OverlaySystem;
 class SceneInstance;
 class SsaOPass;
@@ -201,7 +201,14 @@ class RenderSystem final {
   void markMeshDrawTexturesDirty() { m_mesh_draw_textures_dirty = true; }
   VulkanTexture* getFallbackTexture() const { return m_fallback_texture; }
 
-  EditorCamera* getEditorCamera() const { return m_editor_camera.get(); }
+  void setEditorViewportCamera(IEditorViewportCamera* camera);
+  IEditorViewportCamera* editorViewportCamera() const {
+    return m_editor_viewport_camera;
+  }
+  RenderView activeViewportRenderView() const;
+  void submitExternalRenderView(const RenderView& view) {
+    m_current_render_view = view;
+  }
   uint64_t getViewportRenderGeneration() const {
     return m_viewport_render_generation;
   }
@@ -295,7 +302,8 @@ class RenderSystem final {
   eastl::unique_ptr<OverlaySystem> m_overlay_system;
   eastl::unique_ptr<ShadowMapTarget> m_shadow_map;
   eastl::unique_ptr<MeshShadowSystem> m_mesh_shadows;
-  eastl::unique_ptr<EditorCamera> m_editor_camera;
+  IEditorViewportCamera* m_editor_viewport_camera{nullptr};
+  RenderView m_current_render_view{};
   eastl::unique_ptr<RenderDocCapture> m_renderdoc_capture;
   eastl::unique_ptr<ForwardRenderPath> m_forward_path;
   /// Editor Viewport unless `BLUNDER_EDITOR_DEFERRED=0`. Player always.
