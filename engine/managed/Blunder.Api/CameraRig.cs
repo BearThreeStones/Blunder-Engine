@@ -58,6 +58,8 @@ public static class CameraRig
             return;
         }
 
+        DofEnabled = GameSettings.Dof;
+
         if (ShellScreen() == 0)
         {
             return;

@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 19
+#define BLUNDER_ENGINE_C_ABI_VERSION 20
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;
@@ -521,13 +521,40 @@ BLUNDER_ENGINE_C_API int blunder_line3d_set(BlunderObjectId id, int slot,
 BLUNDER_ENGINE_C_API int blunder_line3d_path_length(BlunderObjectId id, int slot,
                                                     float* out_length);
 
+BLUNDER_ENGINE_C_API int blunder_audio_set_bus_volumes(float master, float music,
+                                                       float ambience, float sfx,
+                                                       float ui);
+BLUNDER_ENGINE_C_API int blunder_audio_get_bus_volumes(float* out_master,
+                                                       float* out_music,
+                                                       float* out_ambience,
+                                                       float* out_sfx,
+                                                       float* out_ui);
+BLUNDER_ENGINE_C_API int blunder_audio_get_dogwalk_stats(
+    int* out_placed_sources, int* out_music_layers, int* out_music_zones,
+    int* out_active_zone, int* out_playing_count);
+BLUNDER_ENGINE_C_API int blunder_particles_get_stats(int* out_snow_alive,
+                                                     int* out_footprints_active,
+                                                     int* out_collision_boxes);
+BLUNDER_ENGINE_C_API int blunder_world_content_get_item_state(int item_id,
+                                                              int* out_state);
+BLUNDER_ENGINE_C_API int blunder_world_content_set_item_state(int item_id,
+                                                              int state);
+BLUNDER_ENGINE_C_API int blunder_world_content_get_gate_opened(int* out_opened);
+BLUNDER_ENGINE_C_API int blunder_world_content_set_gate_opened(int opened);
+BLUNDER_ENGINE_C_API int blunder_world_content_show_label(
+    const char* entity_name, const char* text, float duration_s);
+BLUNDER_ENGINE_C_API int blunder_game_shell_show_subtitle(
+    const char* text_or_key, float duration_s);
+BLUNDER_ENGINE_C_API int blunder_localization_tr(const char* key,
+                                                 char* out_buf, int capacity);
+
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
                                          const char* method_name,
                                          BlunderObjectId id, const void** args,
                                          void* ret);
 
-// Function-pointer table mirroring Blunder.Api NativeAbi.cs C-ABI v19 entry points.
+// Function-pointer table mirroring Blunder.Api NativeAbi.cs C-ABI v20 entry points.
 // Hosts register this into ScriptHost so managed code shares one ObjectDB image.
 typedef struct BlunderNativeAbi {
   int (*engine_abi_version)(void);
@@ -831,6 +858,24 @@ typedef struct BlunderNativeAbi {
                                int* out_index);
   int (*walk_submit)(const BlunderWalkDrive* drive);
   int (*line3d_path_length)(BlunderObjectId id, int slot, float* out_length);
+  int (*audio_set_bus_volumes)(float master, float music, float ambience,
+                               float sfx, float ui);
+  int (*audio_get_bus_volumes)(float* out_master, float* out_music,
+                               float* out_ambience, float* out_sfx,
+                               float* out_ui);
+  int (*audio_get_dogwalk_stats)(int* out_placed_sources, int* out_music_layers,
+                                 int* out_music_zones, int* out_active_zone,
+                                 int* out_playing_count);
+  int (*particles_get_stats)(int* out_snow_alive, int* out_footprints_active,
+                             int* out_collision_boxes);
+  int (*world_content_get_item_state)(int item_id, int* out_state);
+  int (*world_content_set_item_state)(int item_id, int state);
+  int (*world_content_get_gate_opened)(int* out_opened);
+  int (*world_content_set_gate_opened)(int opened);
+  int (*world_content_show_label)(const char* entity_name, const char* text,
+                                  float duration_s);
+  int (*game_shell_show_subtitle)(const char* text_or_key, float duration_s);
+  int (*localization_tr)(const char* key, char* out_buf, int capacity);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

@@ -32,6 +32,7 @@ public static class WorldParade
     }
 
     static bool s_ready;
+    static bool s_statusDirty;
     static Bird[] s_birds = Array.Empty<Bird>();
     static Item[] s_items = Array.Empty<Item>();
     static ulong s_snowman;
@@ -52,6 +53,13 @@ public static class WorldParade
     static readonly float[] CarpProgress = { 0f, 4f };
     static Vec3[] s_path = Array.Empty<Vec3>();
     static float s_pathLength;
+
+    public static bool ConsumeStatusDirty()
+    {
+        bool dirty = s_statusDirty;
+        s_statusDirty = false;
+        return dirty;
+    }
 
     public static void Tick(float deltaTime, bool paused)
     {
@@ -220,6 +228,22 @@ public static class WorldParade
     static void TickItems(ObjectHandle actor, float dt)
     {
         _ = dt;
+        for (int i = 0; i < s_items.Length; ++i)
+        {
+            Item restored = s_items[i];
+            int persisted = PersistedState(restored.ItemId);
+            if (restored.State == 0 && persisted != 0)
+            {
+                restored.State = persisted;
+                if (persisted == 2)
+                {
+                    NotePlaced(restored.ItemId);
+                }
+
+                s_items[i] = restored;
+            }
+        }
+
         int held = -1;
         for (int i = 0; i < s_items.Length; ++i)
         {
@@ -246,6 +270,7 @@ public static class WorldParade
                 {
                     item.State = 1;
                     held = i;
+                    PublishItem(item.ItemId, 1);
                     Native.blunder_label3d_show(actor.Id, "TREAT", 1.45f, 2f);
                 }
             }
@@ -276,10 +301,8 @@ public static class WorldParade
 
         Item placed = s_items[held];
         placed.State = 2;
-        if (placed.ItemId == 14) s_hat = true;
-        else if (placed.ItemId == 12) s_nose = true;
-        else if (placed.ItemId == 13) s_cane = true;
-        else if (placed.ItemId == 11) s_arm = true;
+        PublishItem(placed.ItemId, 2);
+        NotePlaced(placed.ItemId);
         Vec3 place = snow;
         if (placed.ItemId == 14) place = SimMath.Add(place, new Vec3(0f, 0f, 1.5f));
         else if (placed.ItemId == 12) place = SimMath.Add(place, new Vec3(0f, 0f, 1.1f));
@@ -296,6 +319,11 @@ public static class WorldParade
 
     static void TickGate(Vec3 actor)
     {
+        if (GameStatus.GateOpened)
+        {
+            s_gateOpened = true;
+        }
+
         if (s_gate == 0 || s_gateOpened)
         {
             return;
@@ -306,7 +334,51 @@ public static class WorldParade
         if (d < 3f)
         {
             s_gateOpened = true;
-            GameStatus.GateOpened = true;
+            if (!GameStatus.GateOpened)
+            {
+                GameStatus.GateOpened = true;
+                s_statusDirty = true;
+            }
+        }
+    }
+
+    static int PersistedState(int itemId)
+    {
+        ItemState state = GameStatus.GetItem((InteractableId)itemId);
+        return state == ItemState.Held ? 1 : state == ItemState.Placed ? 2 : 0;
+    }
+
+    static void PublishItem(int itemId, int state)
+    {
+        ItemState next = state == 1
+            ? ItemState.Held
+            : state == 2 ? ItemState.Placed : ItemState.None;
+        if (GameStatus.GetItem((InteractableId)itemId) == next)
+        {
+            return;
+        }
+
+        GameStatus.SetItemState((InteractableId)itemId, next);
+        s_statusDirty = true;
+    }
+
+    static void NotePlaced(int itemId)
+    {
+        if (itemId == 14)
+        {
+            s_hat = true;
+        }
+        else if (itemId == 12)
+        {
+            s_nose = true;
+        }
+        else if (itemId == 13)
+        {
+            s_cane = true;
+        }
+        else if (itemId == 11)
+        {
+            s_arm = true;
         }
     }
 

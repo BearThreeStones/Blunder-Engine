@@ -5,9 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/geometric.hpp>
+#include <stb_image.h>
 #include <vulkan/vulkan.h>
 
 #include "runtime/core/base/macro.h"
@@ -21,6 +23,7 @@
 #include "runtime/function/render/rhi/rhi_desc.h"
 
 #include "EASTL/vector.h"
+#include "runtime/function/render/sdfgi/sdfgi_cascade_pass.h"
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
 #include "runtime/function/render/shadow/shadow_map_target.h"
 #include "runtime/function/render/slang/shader_resource_layout.h"
@@ -41,6 +44,8 @@
 #include "runtime/function/scene/light_eval.h"
 #include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/platform/file_system/file_system.h"
+#include "runtime/resource/asset/texture2d_asset.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/gpu_timestamp_queries.h"
 #include "runtime/function/debug/tracy_vk_instrument.h"
@@ -270,6 +275,7 @@ void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {
   m_shadow_map = init.shadow_map;
   m_fallback_texture = init.fallback_texture;
   m_mesh_shadows = init.mesh_shadows;
+  m_sdfgi_cascade = init.sdfgi_cascade;
   m_receiver_format = pickDeferredReceiverFormat(m_vk_context->getPhysicalDevice());
   m_vrs_device = m_vk_context->fragmentShadingRateEnabled();
   m_fsr_texel = m_vk_context->fragmentShadingRateTexelSize();
@@ -282,6 +288,8 @@ void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {
 
   createRenderPasses();
   createPipelines();
+  createWorldLutResources();
+  createSdfgiFallbackResources();
   createDescriptorResources();
 
   const VkExtent2D extent = m_offscreen->getExtent();
@@ -303,12 +311,15 @@ void DeferredRenderPath::shutdown() {
 
   destroySlots();
   destroyDescriptorResources();
+  destroySdfgiFallbackResources();
+  destroyWorldLutResources();
   destroyPipelines();
   destroyRenderPasses();
 
   m_fallback_texture = nullptr;
   m_shadow_map = nullptr;
   m_mesh_shadows = nullptr;
+  m_sdfgi_cascade = nullptr;
   m_forward_path = nullptr;
   m_offscreen = nullptr;
   m_slang_compiler = nullptr;
@@ -316,6 +327,14 @@ void DeferredRenderPath::shutdown() {
   m_vk_context = nullptr;
   m_width = 0;
   m_height = 0;
+  m_last_sdfgi_look_flag = 0.0f;
+}
+
+void DeferredRenderPath::setSdfgiCascadePass(SdfgiCascadePass* sdfgi_cascade) {
+  m_sdfgi_cascade = sdfgi_cascade;
+  for (auto& views : m_bound_sdfgi_probe_views) {
+    views.fill(VK_NULL_HANDLE);
+  }
 }
 
 void DeferredRenderPath::createRenderPasses() {
@@ -973,10 +992,10 @@ void DeferredRenderPath::createDescriptorResources() {
       total_slot_sets * 2u + kDeferredDescriptorFrames * 2u +
       (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 8u +
+  pool_sizes[1].descriptorCount = kDeferredDescriptorFrames * 13u +
                                   (m_vrs_device ? kDeferredDescriptorFrames * 2u : 0u);
   pool_sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
-  pool_sizes[2].descriptorCount = kDeferredDescriptorFrames;
+  pool_sizes[2].descriptorCount = kDeferredDescriptorFrames * 2u;
   pool_sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   pool_sizes[3].descriptorCount =
       kDeferredDescriptorFrames * 10u + total_slot_sets;
@@ -1075,6 +1094,192 @@ void DeferredRenderPath::createDescriptorResources() {
   }
 }
 
+void DeferredRenderPath::createWorldLutResources() {
+  destroyWorldLutResources();
+  if (m_vk_context == nullptr || m_vk_allocator == nullptr) {
+    return;
+  }
+
+  // Locate real DogWalk 33x33x33 LUT (`lut_world_01.png`, 1089x33 strip) from
+  // the open project first; fall back to identity 33^3 LUT when absent.
+  eastl::vector<std::filesystem::path> candidates;
+  if (g_runtime_global_context.m_file_system) {
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    if (!root.empty()) {
+      candidates.push_back(root / "Resources" / "Textures" / "lut_world_01.png");
+      candidates.push_back(root / "Resources" / "lut_world_01.png");
+      candidates.push_back(root / "Assets" / "Textures" / "lut_world_01.png");
+    }
+  }
+  candidates.push_back(
+      std::filesystem::path(R"(D:\Dev\dogwalk-repo\pro\game\assets\textures\lut_world_01.png)"));
+
+  uint32_t lut_w = 0;
+  uint32_t lut_h = 0;
+  eastl::vector<uint8_t> rgba;
+  std::filesystem::path loaded_path;
+  for (const std::filesystem::path& path : candidates) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+      continue;
+    }
+    int w = 0;
+    int h = 0;
+    int ch = 0;
+    stbi_uc* decoded = stbi_load(path.string().c_str(), &w, &h, &ch, 4);
+    if (decoded != nullptr && w > 0 && h > 1 && (w % h) == 0) {
+      lut_w = static_cast<uint32_t>(w);
+      lut_h = static_cast<uint32_t>(h);
+      rgba.assign(decoded, decoded + static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+      loaded_path = path;
+      stbi_image_free(decoded);
+      break;
+    }
+    if (decoded != nullptr) {
+      stbi_image_free(decoded);
+    }
+  }
+
+  if (rgba.empty()) {
+    constexpr uint32_t kN = 33u;
+    lut_w = kN * kN;
+    lut_h = kN;
+    rgba.resize(static_cast<size_t>(lut_w) * static_cast<size_t>(lut_h) * 4u);
+    for (uint32_t b = 0; b < kN; ++b) {
+      for (uint32_t g = 0; g < kN; ++g) {
+        for (uint32_t r = 0; r < kN; ++r) {
+          const uint32_t x = b * kN + r;
+          const size_t idx = (static_cast<size_t>(g) * lut_w + x) * 4u;
+          rgba[idx + 0] = static_cast<uint8_t>((r * 255u + (kN - 1u) / 2u) / (kN - 1u));
+          rgba[idx + 1] = static_cast<uint8_t>((g * 255u + (kN - 1u) / 2u) / (kN - 1u));
+          rgba[idx + 2] = static_cast<uint8_t>((b * 255u + (kN - 1u) / 2u) / (kN - 1u));
+          rgba[idx + 3] = 255u;
+        }
+      }
+    }
+  }
+
+  Asset::Meta meta{};
+  meta.virtual_path = loaded_path.empty()
+                          ? eastl::string("generated://world_lut_identity")
+                          : eastl::string(loaded_path.generic_string().c_str());
+  Texture2DAsset lut_asset(eastl::move(meta), lut_w, lut_h, 4u, eastl::move(rgba));
+  m_world_lut_texture = eastl::make_unique<VulkanTexture>();
+  m_world_lut_texture->createFromTexture2DAsset(m_vk_context, m_vk_allocator, lut_asset);
+
+  VkSamplerCreateInfo sampler_info{};
+  sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+  sampler_info.magFilter = VK_FILTER_LINEAR;
+  sampler_info.minFilter = VK_FILTER_LINEAR;
+  sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler_info.minLod = 0.0f;
+  sampler_info.maxLod = 0.0f;
+  const VkResult sr =
+      vkCreateSampler(m_vk_context->getDevice(), &sampler_info, nullptr, &m_world_lut_sampler);
+  if (sr != VK_SUCCESS) {
+    LOG_WARN("[DeferredRenderPath] world LUT vkCreateSampler failed: {}", static_cast<int>(sr));
+    m_world_lut_sampler = VK_NULL_HANDLE;
+  }
+  LOG_INFO("[DeferredRenderPath] world LUT ready: {}x{} ({})", lut_w, lut_h,
+           loaded_path.empty() ? "identity fallback" : loaded_path.generic_string().c_str());
+}
+
+void DeferredRenderPath::destroyWorldLutResources() {
+  if (m_world_lut_sampler != VK_NULL_HANDLE && m_vk_context != nullptr) {
+    vkDestroySampler(m_vk_context->getDevice(), m_world_lut_sampler, nullptr);
+    m_world_lut_sampler = VK_NULL_HANDLE;
+  }
+  if (m_world_lut_texture) {
+    m_world_lut_texture->destroy();
+    m_world_lut_texture.reset();
+  }
+}
+
+void DeferredRenderPath::createSdfgiFallbackResources() {
+  destroySdfgiFallbackResources();
+  if (m_vk_context == nullptr || m_vk_allocator == nullptr) {
+    return;
+  }
+  VkDevice device = m_vk_context->getDevice();
+
+  VkImageCreateInfo image_info{};
+  image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  image_info.imageType = VK_IMAGE_TYPE_3D;
+  image_info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+  image_info.extent = {1u, 1u, 1u};
+  image_info.mipLevels = 1u;
+  image_info.arrayLayers = 1u;
+  image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+  image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image_info.usage =
+      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+  VmaAllocationCreateInfo alloc_info{};
+  alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+  VkResult result = vmaCreateImage(
+      m_vk_allocator->getAllocator(), &image_info, &alloc_info,
+      &m_sdfgi_fallback_image, &m_sdfgi_fallback_allocation, nullptr);
+  if (result != VK_SUCCESS) {
+    LOG_FATAL("[DeferredRenderPath] SDFGI fallback 3D vmaCreateImage failed: {}",
+              static_cast<int>(result));
+  }
+
+  VkImageViewCreateInfo view_info{};
+  view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view_info.image = m_sdfgi_fallback_image;
+  view_info.viewType = VK_IMAGE_VIEW_TYPE_3D;
+  view_info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+  view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  view_info.subresourceRange.levelCount = 1u;
+  view_info.subresourceRange.layerCount = 1u;
+  result = vkCreateImageView(device, &view_info, nullptr, &m_sdfgi_fallback_view);
+  if (result != VK_SUCCESS) {
+    LOG_FATAL("[DeferredRenderPath] SDFGI fallback 3D vkCreateImageView failed: {}",
+              static_cast<int>(result));
+  }
+
+  VkCommandBuffer cmd = m_vk_context->beginImmediateCommands();
+  VkClearColorValue zero_clear{};
+  VkImageSubresourceRange range{};
+  range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  range.levelCount = 1u;
+  range.layerCount = 1u;
+  cmdImageBarrier(cmd, m_sdfgi_fallback_image, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                  VK_ACCESS_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT);
+  vkCmdClearColorImage(cmd, m_sdfgi_fallback_image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero_clear, 1,
+                       &range);
+  cmdImageBarrier(cmd, m_sdfgi_fallback_image,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  m_vk_context->endImmediateCommands(cmd);
+}
+
+void DeferredRenderPath::destroySdfgiFallbackResources() {
+  if (m_sdfgi_fallback_view != VK_NULL_HANDLE && m_vk_context != nullptr) {
+    vkDestroyImageView(m_vk_context->getDevice(), m_sdfgi_fallback_view, nullptr);
+    m_sdfgi_fallback_view = VK_NULL_HANDLE;
+  }
+  if (m_sdfgi_fallback_image != VK_NULL_HANDLE && m_vk_allocator != nullptr) {
+    vmaDestroyImage(m_vk_allocator->getAllocator(), m_sdfgi_fallback_image,
+                    m_sdfgi_fallback_allocation);
+    m_sdfgi_fallback_image = VK_NULL_HANDLE;
+    m_sdfgi_fallback_allocation = VK_NULL_HANDLE;
+  }
+}
+
 void DeferredRenderPath::destroyDescriptorResources() {
   if (m_vk_context == nullptr) {
     return;
@@ -1125,6 +1330,9 @@ void DeferredRenderPath::destroyDescriptorResources() {
   destroy_buffers(m_vrs_mask_ubos);
   m_lighting_desc_slot.fill(~0u);
   m_froxel_desc_written.fill(0);
+  for (auto& views : m_bound_sdfgi_probe_views) {
+    views.fill(VK_NULL_HANDLE);
+  }
 }
 
 void DeferredRenderPath::resize(uint32_t width, uint32_t height) {
@@ -1659,6 +1867,7 @@ void DeferredRenderPath::uploadLightingUniforms(
       frame_state.dof_enabled ? frame_state.dof_amount : 0.0f,
       frame_state.dof_near_distance);
   ubo.view_projection = frame_state.projection * frame_state.view;
+  m_last_sdfgi_look_flag = 0.0f;
   if (frame_state.world_look_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
     const PaperLookGlobals& paper = frame_state.paper_look;
@@ -1666,17 +1875,27 @@ void DeferredRenderPath::uploadLightingUniforms(
     ubo.paper_pinda = glm::vec4(paper.pinda_position, 1.0f);
     ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
     ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
+    const bool sdfgi_volumes_ready =
+        m_sdfgi_cascade != nullptr && m_sdfgi_cascade->allProbesReady();
+    const float sdfgi_mode =
+        !env.sdfgi_enabled ? 0.0f : (sdfgi_volumes_ready ? 2.0f : 1.0f);
     ubo.look_flags = glm::vec4(env.sky_enabled ? 1.0f : 0.0f,
                                env.ssr_enabled ? 1.0f : 0.0f,
-                               env.sdfgi_enabled ? 1.0f : 0.0f,
+                               sdfgi_mode,
                                env.glow_enabled ? 1.0f : 0.0f);
+    m_last_sdfgi_look_flag = sdfgi_mode;
     ubo.ssr_params =
         glm::vec4(static_cast<float>(env.ssr_max_steps), env.ssr_fade_in,
                   env.ssr_fade_out, env.ssr_depth_tolerance);
     ubo.glow_lut = glm::vec4(env.glow_strength, env.glow_bloom, env.glow_level3,
                              env.lut_enabled ? 1.0f : 0.0f);
     ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
-                            env.background_energy, 0.0f);
+                            env.background_energy, env.sdfgi_bounce_feedback);
+    if (sdfgi_volumes_ready) {
+      for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+        ubo.sdfgi_cascade_origin_cell[c] = m_sdfgi_cascade->probeOriginCell(c);
+      }
+    }
     if (env.sky_enabled) {
       ubo.background_color = glm::vec4(env.background_color, 1.0f);
     }
@@ -1697,7 +1916,48 @@ void DeferredRenderPath::uploadLightingUniforms(
   fill.light_count = glm::vec4(static_cast<float>(clustered_count), 0.0f, 0.0f,
                                0.0f);
 
-  bool rebuild_masks = m_receiver_mask_cpu.size() != k_gpu_driven_receiver_slot_count;
+  // Always fingerprint active light membership and clustered light parameters
+  // even when `scene_static` is true: runtime LightArea zoning fades spot
+  // energies and toggles spot enabled flags while static forest geometry stays
+  // untouched.
+  uint64_t light_membership_fp = 14695981039346656037ull;
+  light_membership_fp = hashMixU64(light_membership_fp, clustered_count);
+  for (size_t i = 0; i < clustered_count; ++i) {
+    light_membership_fp =
+        hashMixU64(light_membership_fp, static_cast<uint32_t>(clustered[i].entity_id));
+  }
+  light_membership_fp = hashMixU64(light_membership_fp, list_count);
+  for (size_t i = 0; i < list_count; ++i) {
+    light_membership_fp =
+        hashMixU64(light_membership_fp, static_cast<uint32_t>(list[i].entity_id));
+  }
+
+  uint64_t clustered_data_fp = light_membership_fp;
+  for (size_t i = 0; i < clustered_count; ++i) {
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.x);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.y);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.z);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.x);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.y);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.z);
+    clustered_data_fp = hashFloatBitsU64(clustered_data_fp, clustered[i].range);
+  }
+  if (clustered_data_fp != m_clustered_light_data_fingerprint) {
+    std::memcpy(m_cached_clustered_gpu, clustered_gpu, sizeof(clustered_gpu));
+    m_clustered_light_data_fingerprint = clustered_data_fp;
+  }
+
+  const bool light_membership_changed =
+      light_membership_fp != m_light_membership_fingerprint;
+  bool rebuild_masks =
+      m_receiver_mask_cpu.size() != k_gpu_driven_receiver_slot_count ||
+      light_membership_changed;
   uint64_t mask_fp = m_lighting_mask_fingerprint;
   if (!frame_state.scene_static || mask_fp == 0 || rebuild_masks) {
     mask_fp = 14695981039346656037ull;
@@ -1716,18 +1976,7 @@ void DeferredRenderPath::uploadLightingUniforms(
         mask_fp = hashMixU64(mask_fp, draw.receiver_id);
       }
     }
-    mask_fp = hashMixU64(mask_fp, clustered_count);
-    for (size_t i = 0; i < clustered_count; ++i) {
-      mask_fp = hashMixU64(mask_fp, static_cast<uint32_t>(clustered[i].entity_id));
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].color_times_intensity.x);
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].color_times_intensity.y);
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].color_times_intensity.z);
-      mask_fp = hashFloatBitsU64(mask_fp, clustered[i].range);
-    }
-    mask_fp = hashMixU64(mask_fp, list_count);
-    for (size_t i = 0; i < list_count; ++i) {
-      mask_fp = hashMixU64(mask_fp, static_cast<uint32_t>(list[i].entity_id));
-    }
+    mask_fp = hashMixU64(mask_fp, light_membership_fp);
     rebuild_masks = mask_fp != m_lighting_mask_fingerprint || rebuild_masks;
   } else {
     rebuild_masks = false;
@@ -1803,16 +2052,21 @@ void DeferredRenderPath::uploadLightingUniforms(
       }
       m_receiver_mask_cpu.assign(k_gpu_driven_receiver_slot_count, studio_mask);
     }
-    std::memcpy(m_cached_clustered_gpu, clustered_gpu, sizeof(clustered_gpu));
+    m_light_membership_fingerprint = light_membership_fp;
     m_lighting_mask_fingerprint = mask_fp;
   }
 
   m_lighting_uniform_buffers[frame_index]->upload(&ubo, sizeof(ubo));
+  if (m_uploaded_clustered_light_data_fingerprint[frame_index] !=
+      m_clustered_light_data_fingerprint) {
+    m_clustered_light_buffers[frame_index]->upload(
+        m_cached_clustered_gpu, sizeof(GpuSceneLight) * k_max_clustered_lights);
+    m_uploaded_clustered_light_data_fingerprint[frame_index] =
+        m_clustered_light_data_fingerprint;
+  }
   if (m_uploaded_lighting_mask_fingerprint[frame_index] != m_lighting_mask_fingerprint) {
     m_receiver_mask_buffers[frame_index]->upload(
         m_receiver_mask_cpu.data(), sizeof(uint32_t) * k_gpu_driven_receiver_slot_count);
-    m_clustered_light_buffers[frame_index]->upload(
-        m_cached_clustered_gpu, sizeof(GpuSceneLight) * k_max_clustered_lights);
     m_clustered_mask_buffers[frame_index]->upload(
         m_clustered_mask_cpu.data(),
         sizeof(uint32_t) * k_gpu_driven_receiver_slot_count *
@@ -1851,6 +2105,39 @@ void DeferredRenderPath::barrierLightingHostWrites(VkCommandBuffer cmd,
   }
 }
 
+void DeferredRenderPath::writeSdfgiProbeDescriptors(uint32_t frame_index) {
+  if (m_vk_context == nullptr || frame_index >= m_lighting_descriptor_sets.size() ||
+      m_lighting_descriptor_sets[frame_index] == VK_NULL_HANDLE) {
+    return;
+  }
+  const bool probes_ready =
+      m_sdfgi_cascade != nullptr && m_sdfgi_cascade->allProbesReady();
+  eastl::array<VkImageView, k_sdfgi_cascade_count> desired{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    desired[c] =
+        probes_ready ? m_sdfgi_cascade->probeImageView(c) : m_sdfgi_fallback_view;
+  }
+  if (desired == m_bound_sdfgi_probe_views[frame_index]) {
+    return;
+  }
+  VkDescriptorImageInfo probe_infos[k_sdfgi_cascade_count]{};
+  VkWriteDescriptorSet writes[k_sdfgi_cascade_count]{};
+  for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
+    ASSERT(desired[c] != VK_NULL_HANDLE);
+    probe_infos[c].imageView = desired[c];
+    probe_infos[c].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    writes[c].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[c].dstSet = m_lighting_descriptor_sets[frame_index];
+    writes[c].dstBinding = 18u + c;
+    writes[c].descriptorCount = 1u;
+    writes[c].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    writes[c].pImageInfo = &probe_infos[c];
+  }
+  vkUpdateDescriptorSets(m_vk_context->getDevice(), k_sdfgi_cascade_count, writes,
+                         0, nullptr);
+  m_bound_sdfgi_probe_views[frame_index] = desired;
+}
+
 void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
                                                   uint32_t slot_index) {
   // G-buffer images stay on this slot, but the VSM page table is a different
@@ -1863,6 +2150,7 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
         m_vk_context->getDevice(), m_lighting_descriptor_sets[frame_index], 12,
         frame_index);
   }
+  writeSdfgiProbeDescriptors(frame_index);
   if (frame_index < m_lighting_desc_slot.size() &&
       m_lighting_desc_slot[frame_index] == slot_index) {
     return;
@@ -1896,8 +2184,26 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
         "available");
   }
 
-  VkWriteDescriptorSet writes[6]{};
-  for (uint32_t i = 0; i < 6; ++i) {
+  VkDescriptorImageInfo lut_image_info{};
+  VkDescriptorImageInfo lut_sampler_info{};
+  if (m_world_lut_texture != nullptr &&
+      m_world_lut_texture->getImageView() != VK_NULL_HANDLE) {
+    lut_image_info.imageView = m_world_lut_texture->getImageView();
+    lut_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    lut_sampler_info.sampler = m_world_lut_sampler != VK_NULL_HANDLE
+                                   ? m_world_lut_sampler
+                                   : m_world_lut_texture->getSampler();
+  } else if (m_fallback_texture != nullptr) {
+    lut_image_info.imageView = m_fallback_texture->getImageView();
+    lut_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    lut_sampler_info.sampler = m_fallback_texture->getSampler();
+  } else {
+    lut_image_info = shadow_image_info;
+    lut_sampler_info = shadow_sampler_info;
+  }
+
+  VkWriteDescriptorSet writes[8]{};
+  for (uint32_t i = 0; i < 8; ++i) {
     writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[i].dstSet = m_lighting_descriptor_sets[frame_index];
     writes[i].descriptorCount = 1;
@@ -1916,7 +2222,12 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
   writes[5].dstBinding = 6;
   writes[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   writes[5].pImageInfo = &shadow_sampler_info;
-  vkUpdateDescriptorSets(device, 6, writes, 0, nullptr);
+  writes[6].dstBinding = 16;
+  writes[6].pImageInfo = &lut_image_info;
+  writes[7].dstBinding = 17;
+  writes[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+  writes[7].pImageInfo = &lut_sampler_info;
+  vkUpdateDescriptorSets(device, 8, writes, 0, nullptr);
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->writeSamplingDescriptors(
         device, m_lighting_descriptor_sets[frame_index], 12, frame_index);

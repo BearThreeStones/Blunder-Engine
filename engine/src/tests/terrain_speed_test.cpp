@@ -35,6 +35,7 @@ int main() {
   expect_true("name ice", terrainKindFromGroupName("TerrainIce") == TerrainKind::Ice);
   expect_true("name snow", terrainKindFromGroupName("TerrainSnow") == TerrainKind::Snow);
   expect_true("name other", terrainKindFromGroupName("Prop") == TerrainKind::None);
+  expect_true("layer 5 mask", kTerrainAreaLayerMask == 16u);
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d terrain_speed_test failure(s)\n", g_failures);

@@ -198,7 +198,18 @@ internal static unsafe class Native
         abi.animation_tree_get_current_state != null &&
         abi.skeleton_modifier_add != null &&
         abi.walk_submit != null &&
-        abi.line3d_path_length != null;
+        abi.line3d_path_length != null &&
+        abi.audio_set_bus_volumes != null &&
+        abi.audio_get_bus_volumes != null &&
+        abi.audio_get_dogwalk_stats != null &&
+        abi.particles_get_stats != null &&
+        abi.world_content_get_item_state != null &&
+        abi.world_content_set_item_state != null &&
+        abi.world_content_get_gate_opened != null &&
+        abi.world_content_set_gate_opened != null &&
+        abi.world_content_show_label != null &&
+        abi.game_shell_show_subtitle != null &&
+        abi.localization_tr != null;
 
     static void EnsureRegistered()
     {
@@ -1988,6 +1999,133 @@ internal static unsafe class Native
         float value = 0f;
         int rc = s_abi.line3d_path_length(id, slot, &value);
         length = value;
+        return rc;
+    }
+
+    public static int blunder_audio_set_bus_volumes(
+        float master, float music, float ambience, float sfx, float ui)
+    {
+        EnsureRegistered();
+        return s_abi.audio_set_bus_volumes(master, music, ambience, sfx, ui);
+    }
+
+    public static int blunder_audio_get_bus_volumes(
+        out float master, out float music, out float ambience, out float sfx, out float ui)
+    {
+        EnsureRegistered();
+        float m = 1f, mu = 1f, am = 1f, sf = 1f, u = 1f;
+        int rc = s_abi.audio_get_bus_volumes(&m, &mu, &am, &sf, &u);
+        master = m;
+        music = mu;
+        ambience = am;
+        sfx = sf;
+        ui = u;
+        return rc;
+    }
+
+    public static int blunder_audio_get_dogwalk_stats(
+        out int placedSources,
+        out int musicLayers,
+        out int musicZones,
+        out int activeZone,
+        out int playingCount)
+    {
+        EnsureRegistered();
+        int placed = 0, layers = 0, zones = 0, active = 0, playing = 0;
+        int rc = s_abi.audio_get_dogwalk_stats(&placed, &layers, &zones, &active, &playing);
+        placedSources = placed;
+        musicLayers = layers;
+        musicZones = zones;
+        activeZone = active;
+        playingCount = playing;
+        return rc;
+    }
+
+    public static int blunder_particles_get_stats(
+        out int snowAlive, out int footprintsActive, out int collisionBoxes)
+    {
+        EnsureRegistered();
+        int snow = 0, feet = 0, boxes = 0;
+        int rc = s_abi.particles_get_stats(&snow, &feet, &boxes);
+        snowAlive = snow;
+        footprintsActive = feet;
+        collisionBoxes = boxes;
+        return rc;
+    }
+
+    public static int blunder_world_content_get_item_state(int itemId, out int state)
+    {
+        EnsureRegistered();
+        int value = -1;
+        int rc = s_abi.world_content_get_item_state(itemId, &value);
+        state = value;
+        return rc;
+    }
+
+    public static int blunder_world_content_set_item_state(int itemId, int state)
+    {
+        EnsureRegistered();
+        return s_abi.world_content_set_item_state(itemId, state);
+    }
+
+    public static int blunder_world_content_get_gate_opened(out bool opened)
+    {
+        EnsureRegistered();
+        int value = 0;
+        int rc = s_abi.world_content_get_gate_opened(&value);
+        opened = value != 0;
+        return rc;
+    }
+
+    public static int blunder_world_content_set_gate_opened(bool opened)
+    {
+        EnsureRegistered();
+        return s_abi.world_content_set_gate_opened(opened ? 1 : 0);
+    }
+
+    public static int blunder_world_content_show_label(
+        string entityName, string text, float durationSeconds)
+    {
+        EnsureRegistered();
+        byte[] entityBytes = ToUtf8(entityName);
+        byte[] textBytes = ToUtf8(text);
+        fixed (byte* entityPtr = entityBytes)
+        fixed (byte* textPtr = textBytes)
+        {
+            return s_abi.world_content_show_label(entityPtr, textPtr, durationSeconds);
+        }
+    }
+
+    public static int blunder_game_shell_show_subtitle(
+        string textOrKey, float durationSeconds)
+    {
+        EnsureRegistered();
+        byte[] textBytes = ToUtf8(textOrKey);
+        fixed (byte* textPtr = textBytes)
+        {
+            return s_abi.game_shell_show_subtitle(textPtr, durationSeconds);
+        }
+    }
+
+    public static int blunder_localization_tr(string key, out string translated)
+    {
+        EnsureRegistered();
+        byte[] keyBytes = ToUtf8(key);
+        byte[] outBytes = new byte[512];
+        int rc;
+        fixed (byte* keyPtr = keyBytes)
+        fixed (byte* outPtr = outBytes)
+        {
+            rc = s_abi.localization_tr(keyPtr, outPtr, outBytes.Length);
+        }
+
+        int len = Array.IndexOf(outBytes, (byte)0);
+        if (len < 0)
+        {
+            len = outBytes.Length;
+        }
+
+        translated = Encoding.UTF8.GetString(outBytes, 0, len);
         return rc;
     }
 

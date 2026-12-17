@@ -558,6 +558,11 @@ void SceneInstance::clear() {
   m_world_matrices_dirty = true;
   m_physics_dirty = true;
   m_changed_mesh_world_ids.clear();
+  m_changed_collider_world_ids.clear();
+  // The scene generation bump below forces observers to re-gather, so the
+  // non-consuming record restarts at the current mesh world generation.
+  m_mesh_world_change_log.clear();
+  m_mesh_world_change_log_floor = m_mesh_world_generation;
   bumpSceneGeneration();
 }
 
@@ -1119,8 +1124,9 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
   entity->setRotation(rotation);
   entity->setScale(scale);
   updateWorldMatricesForEntityAndDescendants(id);
-  if (g_runtime_global_context.m_physics_manager) {
-    g_runtime_global_context.m_physics_manager->syncEntityPose(*this, id);
+  if (g_runtime_global_context.m_physics_manager &&
+      g_runtime_global_context.m_physics_manager->worldFor(this) != nullptr) {
+    g_runtime_global_context.m_physics_manager->syncChangedColliders(*this);
   }
   return true;
 }
@@ -1579,8 +1585,18 @@ eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
   return changed;
 }
 
-void SceneInstance::noteChangedMeshWorld(size_t index, const Mat4& previous,
-                                         const Mat4& next) {
+eastl::vector<EntityId> SceneInstance::consumeChangedColliderWorldIds() {
+  eastl::vector<EntityId> changed;
+  changed.swap(m_changed_collider_world_ids);
+  if (changed.size() > 1) {
+    eastl::sort(changed.begin(), changed.end());
+    changed.erase(eastl::unique(changed.begin(), changed.end()), changed.end());
+  }
+  return changed;
+}
+
+void SceneInstance::noteChangedWorld(size_t index, const Mat4& previous,
+                                     const Mat4& next) {
   const float* previous_cells = &previous[0][0];
   const float* next_cells = &next[0][0];
   bool same = true;
@@ -1594,11 +1610,44 @@ void SceneInstance::noteChangedMeshWorld(size_t index, const Mat4& previous,
     return;
   }
   const EntityId id = indexToId(index);
-  if (m_mesh_renderers.find(id) == m_mesh_renderers.end() ||
-      isOmittedFromDocument(id)) {
+  if (isOmittedFromDocument(id)) {
     return;
   }
-  m_changed_mesh_world_ids.push_back(id);
+  if (m_mesh_renderers.find(id) != m_mesh_renderers.end()) {
+    m_changed_mesh_world_ids.push_back(id);
+    ++m_mesh_world_generation;
+    if (m_mesh_world_change_log.size() >= k_mesh_world_change_log_cap) {
+      const size_t drop = m_mesh_world_change_log.size() / 2u;
+      m_mesh_world_change_log_floor =
+          m_mesh_world_change_log[drop - 1u].generation;
+      m_mesh_world_change_log.erase(m_mesh_world_change_log.begin(),
+                                    m_mesh_world_change_log.begin() + drop);
+    }
+    m_mesh_world_change_log.push_back(
+        MeshWorldChange{id, m_mesh_world_generation});
+  }
+  if (!m_physics_dirty && m_colliders.find(id) != m_colliders.end()) {
+    m_changed_collider_world_ids.push_back(id);
+  }
+}
+
+bool SceneInstance::collectMeshWorldChangesSince(
+    uint64_t since_generation, eastl::vector<EntityId>& out_ids) const {
+  if (since_generation < m_mesh_world_change_log_floor ||
+      since_generation > m_mesh_world_generation) {
+    return false;
+  }
+  // Entries are appended in strictly increasing generation order.
+  auto first = eastl::upper_bound(
+      m_mesh_world_change_log.begin(), m_mesh_world_change_log.end(),
+      since_generation,
+      [](uint64_t generation, const MeshWorldChange& change) {
+        return generation < change.generation;
+      });
+  for (auto it = first; it != m_mesh_world_change_log.end(); ++it) {
+    out_ids.push_back(it->id);
+  }
+  return true;
 }
 
 Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {
@@ -1666,7 +1715,7 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
     } else {
       m_world_matrices[index] = parent_world * entity.getLocalMatrix();
     }
-    noteChangedMeshWorld(index, previous, m_world_matrices[index]);
+    noteChangedWorld(index, previous, m_world_matrices[index]);
   };
 
   Mat4 parent_world = scene_to_world;
@@ -1721,7 +1770,7 @@ void SceneInstance::rebuildWorldMatrices() {
       const Mat4 previous = m_world_matrices[i];
       if (!entity.isEnabled()) {
         m_world_matrices[i] = scene_to_world;
-        noteChangedMeshWorld(i, previous, m_world_matrices[i]);
+        noteChangedWorld(i, previous, m_world_matrices[i]);
         resolved[i] = true;
         progress = true;
         continue;
@@ -1740,7 +1789,7 @@ void SceneInstance::rebuildWorldMatrices() {
         m_world_matrices[i] = scene_to_world * local_to_scene;
       }
 
-      noteChangedMeshWorld(i, previous, m_world_matrices[i]);
+      noteChangedWorld(i, previous, m_world_matrices[i]);
       resolved[i] = true;
       progress = true;
     }
@@ -1752,7 +1801,7 @@ void SceneInstance::rebuildWorldMatrices() {
                m_entities[i].getName().c_str(), m_source_path.c_str());
       const Mat4 previous = m_world_matrices[i];
       m_world_matrices[i] = scene_to_world * m_entities[i].getLocalMatrix();
-      noteChangedMeshWorld(i, previous, m_world_matrices[i]);
+      noteChangedWorld(i, previous, m_world_matrices[i]);
     }
   }
 

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v19 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v20 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -231,6 +231,28 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
     public delegate* unmanaged[Cdecl]<WalkDriveValues*, int> walk_submit;
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
+    public delegate* unmanaged[Cdecl]<float, float, float, float, float, int>
+        audio_set_bus_volumes;
+    public delegate* unmanaged[Cdecl]<float*, float*, float*, float*, float*, int>
+        audio_get_bus_volumes;
+    public delegate* unmanaged[Cdecl]<int*, int*, int*, int*, int*, int>
+        audio_get_dogwalk_stats;
+    public delegate* unmanaged[Cdecl]<int*, int*, int*, int>
+        particles_get_stats;
+    public delegate* unmanaged[Cdecl]<int, int*, int>
+        world_content_get_item_state;
+    public delegate* unmanaged[Cdecl]<int, int, int>
+        world_content_set_item_state;
+    public delegate* unmanaged[Cdecl]<int*, int>
+        world_content_get_gate_opened;
+    public delegate* unmanaged[Cdecl]<int, int>
+        world_content_set_gate_opened;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, float, int>
+        world_content_show_label;
+    public delegate* unmanaged[Cdecl]<byte*, float, int>
+        game_shell_show_subtitle;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, int, int>
+        localization_tr;
 }
 
 /// <summary>

@@ -1,30 +1,54 @@
-# Portable installer: copy the player folder to LocalAppData and make a desktop shortcut.
+# Portable per-user installer: copies the DogWalk Player bundle to
+# %LOCALAPPDATA%\Blunder\DogWalkPlayer and creates Desktop + Start Menu shortcuts.
 param(
     [string]$Source = $PSScriptRoot,
     [string]$Destination = (Join-Path $env:LOCALAPPDATA "Blunder\DogWalkPlayer")
 )
 
 $ErrorActionPreference = "Stop"
-if (-not (Test-Path (Join-Path $Source "engine_player.exe"))) {
-    throw "engine_player.exe missing in $Source"
+
+$required = @(
+    "engine_player.exe",
+    "player.json",
+    "engine\shaders\deferred_lighting.slang"
+)
+foreach ($rel in $required) {
+    if (-not (Test-Path (Join-Path $Source $rel))) {
+        throw "Required package file missing in ${Source}: $rel"
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 $robocopy = Join-Path $env:SystemRoot "System32\robocopy.exe"
 & $robocopy $Source $Destination /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
 if ($LASTEXITCODE -ge 8) {
-    throw "install copy failed: $LASTEXITCODE"
+    throw "Install copy failed with robocopy code $LASTEXITCODE"
 }
 
-$desktop = [Environment]::GetFolderPath("Desktop")
-$shortcutPath = Join-Path $desktop "DogWalk.lnk"
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = Join-Path $Destination "engine_player.exe"
-$shortcut.WorkingDirectory = $Destination
-$shortcut.WindowStyle = 1
-$shortcut.Description = "DogWalk"
-$shortcut.Save()
-Write-Host "Installed to $Destination"
-Write-Host "Shortcut $shortcutPath"
-Write-Host "Double-click the shortcut: Slint menu first, then the world."
+$exePath = Join-Path $Destination "engine_player.exe"
+
+$desktop = [Environment]::GetFolderPath("Desktop")
+$desktopShortcut = Join-Path $desktop "DogWalk.lnk"
+$sc = $shell.CreateShortcut($desktopShortcut)
+$sc.TargetPath = $exePath
+$sc.WorkingDirectory = $Destination
+$sc.WindowStyle = 1
+$sc.Description = "Dog Walk (Blunder Player)"
+$sc.Save()
+
+$programsDir = [Environment]::GetFolderPath("Programs")
+$startMenuShortcut = Join-Path $programsDir "DogWalk.lnk"
+$sc2 = $shell.CreateShortcut($startMenuShortcut)
+$sc2.TargetPath = $exePath
+$sc2.WorkingDirectory = $Destination
+$sc2.WindowStyle = 1
+$sc2.Description = "Dog Walk (Blunder Player)"
+$sc2.Save()
+
+Write-Host "Installed Dog Walk to: $Destination"
+Write-Host "Desktop shortcut:      $desktopShortcut"
+Write-Host "Start Menu shortcut:   $startMenuShortcut"
+Write-Host "Double-click DogWalk.lnk to launch: Slint start menu -> New Game -> forest world."
+$global:LASTEXITCODE = 0
+exit 0

@@ -21,6 +21,8 @@ enum class TerrainKind : uint8_t {
 
 inline constexpr float kTerrainRayLift = 3.0f;
 inline constexpr float kTerrainRayLength = 5.0f;
+/// Godot terrain areas sit on layer 5 (mask 16) so solid geometry does not occlude them.
+inline constexpr uint32_t kTerrainAreaLayerMask = 16u;
 inline constexpr const char* kTerrainIceGroup = "TerrainIce";
 inline constexpr const char* kTerrainSnowGroup = "TerrainSnow";
 

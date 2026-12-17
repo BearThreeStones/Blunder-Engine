@@ -42,6 +42,7 @@ public static class ChocomelAnimationTree
     public const string ClipPushPinda = "SYNC-chocomel-push_slowly";
     public const string ClipTurnLeft = "POSE-chocomel-turn_left";
     public const string ClipTurnRight = "POSE-chocomel-turn_right";
+    public const string ClipBark = "ACTN-chocomel-bark";
     public const string ClipPet01 = "SYNC-chocomel-pet01";
     public const string ClipPet02 = "SYNC-chocomel-pet02";
     public const string ClipPet03 = "SYNC-chocomel-pet03";
@@ -72,6 +73,8 @@ public static class ChocomelAnimationTree
         "beard-2-R",
         "beard-3-L",
         "beard-3-R",
+        "beard-4-L",
+        "beard-4-R",
     ];
 
     public static bool Apply(AnimationTree tree)
@@ -101,7 +104,10 @@ public static class ChocomelAnimationTree
         TryStateClip(tree, Pushing, ClipPush);
         TryStateClip(tree, PushingPinda, ClipPushPinda);
         tree.SetBlend2Clips(IsRight, ClipTurnLeft, ClipTurnRight);
-        if (TryBlend2(tree, BarkBlending, ClipIdle, ClipIdle, "idle", "idle"))
+        bool hasBarkBlend =
+            TryBlend2(tree, BarkBlending, ClipIdle, ClipBark, "idle", ClipBark) ||
+            TryBlend2(tree, BarkBlending, ClipIdle, ClipIdle, "idle", "idle");
+        if (hasBarkBlend)
         {
             tree.SetBlend2BoneFilterEnabled(BarkBlending, true);
             for (int i = 0; i < BarkFilterBones.Length; ++i)
@@ -163,5 +169,10 @@ public static class ChocomelAnimationTree
     public static void SetTurnBlend(AnimationTree tree, float rightAmount)
     {
         tree.SetBlend2Amount(IsRight, Math.Clamp(rightAmount, 0f, 1f));
+    }
+
+    public static void SetBarkBlend(AnimationTree tree, float amount)
+    {
+        tree.SetBlend2Amount(BarkBlending, Math.Clamp(amount, 0f, 1f));
     }
 }

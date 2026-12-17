@@ -94,6 +94,7 @@
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene_serializer.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -2135,6 +2136,8 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         settings.window_mode = m_player_hud_vm.settings_window_mode.c_str();
         settings.resolution_x = m_player_hud_vm.settings_resolution_x;
         settings.resolution_y = m_player_hud_vm.settings_resolution_y;
+        settings.auto_save = m_player_hud_vm.settings_auto_save;
+        settings.dof_enabled = m_player_hud_vm.settings_dof_enabled;
         settings.master_volume = m_player_hud_vm.settings_master_volume;
         settings.music_volume = m_player_hud_vm.settings_music_volume;
         settings.ambience_volume = m_player_hud_vm.settings_ambience_volume;
@@ -2142,12 +2145,34 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
         settings.ui_volume = m_player_hud_vm.settings_ui_volume;
         GameShell::instance().applySettings();
       });
+      component->on_reset_settings_clicked([this]() {
+        GameShell::instance().resetSettingsToDefaults();
+        if (!m_player_hud_component) {
+          return;
+        }
+        auto& ui = *m_player_hud_component->operator->();
+        const GameShellSettings& settings = GameShell::instance().settings();
+        ui.set_settings_window_mode(
+            slint::SharedString(settings.window_mode.c_str()));
+        ui.set_settings_resolution_x(settings.resolution_x);
+        ui.set_settings_resolution_y(settings.resolution_y);
+        ui.set_settings_auto_save(settings.auto_save);
+        ui.set_settings_dof_enabled(settings.dof_enabled);
+        ui.set_settings_master_volume(settings.master_volume);
+        ui.set_settings_music_volume(settings.music_volume);
+        ui.set_settings_ambience_volume(settings.ambience_volume);
+        ui.set_settings_sfx_volume(settings.sfx_volume);
+        ui.set_settings_ui_volume(settings.ui_volume);
+      });
       component->on_close_settings_clicked(
           []() { GameShell::instance().closeSettings(); });
       component->on_resume_clicked([]() { GameShell::instance().resume(); });
       component->on_save_clicked([]() { GameShell::instance().saveGame(); });
+      component->on_load_clicked([]() { GameShell::instance().loadGame(); });
       component->on_quit_to_menu_clicked(
           []() { GameShell::instance().quitToMenu(); });
+      component->on_save_and_quit_clicked(
+          []() { GameShell::instance().saveAndQuit(); });
       component->on_quit_clicked([]() { GameShell::instance().quitGame(); });
       component->show();
       m_player_hud_component = component;
@@ -3160,11 +3185,39 @@ void SlintSystem::syncGameShell() {
     m_player_hud_vm.shell_cursor_x = shell.cursorX();
     m_player_hud_vm.shell_cursor_y = shell.cursorY();
     m_player_hud_vm.shell_cursor_frame = shell.cursorFrame();
+    const Localization& loc = Localization::instance();
+    m_player_hud_vm.tr_title = loc.tr("ui.title");
+    m_player_hud_vm.tr_new_game = loc.tr("ui.new_game");
+    m_player_hud_vm.tr_continue = loc.tr("ui.continue");
+    m_player_hud_vm.tr_settings = loc.tr("ui.settings");
+    m_player_hud_vm.tr_quit = loc.tr("ui.quit");
+    m_player_hud_vm.tr_paused = loc.tr("ui.paused");
+    m_player_hud_vm.tr_resume = loc.tr("ui.resume");
+    m_player_hud_vm.tr_save = loc.tr("ui.save");
+    m_player_hud_vm.tr_load = loc.tr("ui.load");
+    m_player_hud_vm.tr_quit_to_menu = loc.tr("ui.quit_to_menu");
+    m_player_hud_vm.tr_save_and_quit = loc.tr("ui.save_and_quit");
+    m_player_hud_vm.tr_window_mode = loc.tr("ui.window_mode");
+    m_player_hud_vm.tr_resolution = loc.tr("ui.resolution");
+    m_player_hud_vm.tr_auto_save = loc.tr("ui.auto_save");
+    m_player_hud_vm.tr_dof = loc.tr("ui.dof");
+    m_player_hud_vm.tr_vol_master = loc.tr("ui.vol_master");
+    m_player_hud_vm.tr_vol_music = loc.tr("ui.vol_music");
+    m_player_hud_vm.tr_vol_ambience = loc.tr("ui.vol_ambience");
+    m_player_hud_vm.tr_vol_sfx = loc.tr("ui.vol_sfx");
+    m_player_hud_vm.tr_vol_ui = loc.tr("ui.vol_ui");
+    m_player_hud_vm.tr_apply = loc.tr("ui.apply");
+    m_player_hud_vm.tr_reset = loc.tr("ui.reset");
+    m_player_hud_vm.tr_back = loc.tr("ui.back");
+    m_player_hud_vm.tr_on = loc.tr("ui.on");
+    m_player_hud_vm.tr_off = loc.tr("ui.off");
     if (!shell.settingsVisible()) {
       const GameShellSettings& settings = shell.settings();
       m_player_hud_vm.settings_window_mode = settings.window_mode.c_str();
       m_player_hud_vm.settings_resolution_x = settings.resolution_x;
       m_player_hud_vm.settings_resolution_y = settings.resolution_y;
+      m_player_hud_vm.settings_auto_save = settings.auto_save;
+      m_player_hud_vm.settings_dof_enabled = settings.dof_enabled;
       m_player_hud_vm.settings_master_volume = settings.master_volume;
       m_player_hud_vm.settings_music_volume = settings.music_volume;
       m_player_hud_vm.settings_ambience_volume = settings.ambience_volume;
