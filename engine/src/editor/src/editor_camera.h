@@ -28,6 +28,15 @@ class EditorCamera final : public IEditorViewportCamera {
 
   void onUpdate(float delta_time) override;
   void onEvent(Event& event) override;
+  void requestSceneFocus() override {}
+  RenderView tickViewport(float delta_time, const ViewportRect& viewport,
+                          SceneInstance* /*active_scene*/,
+                          bool& out_force_redraw) override {
+    out_force_redraw = false;
+    setViewportRect(viewport);
+    onUpdate(delta_time);
+    return currentRenderView();
+  }
   RenderView currentRenderView() const override;
 
   const Mat4& getViewMatrix() const { return m_view_matrix; }

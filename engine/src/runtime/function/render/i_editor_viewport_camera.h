@@ -9,6 +9,7 @@
 namespace Blunder {
 
 class Event;
+class SceneInstance;
 
 enum class ViewportCameraLockReason : uint32_t {
   transform_gizmo = 0,
@@ -30,6 +31,10 @@ class IEditorViewportCamera {
   virtual void setViewportRect(const ViewportRect& rect) = 0;
   virtual void onUpdate(float delta_time) = 0;
   virtual void onEvent(Event& event) = 0;
+  virtual void requestSceneFocus() = 0;
+  virtual RenderView tickViewport(float delta_time, const ViewportRect& viewport,
+                                  SceneInstance* active_scene,
+                                  bool& out_force_redraw) = 0;
 
   virtual void setProjectionMode(ProjectionMode mode) = 0;
   virtual void toggleProjectionMode() = 0;

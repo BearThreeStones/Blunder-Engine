@@ -1,7 +1,5 @@
 # Render system sources
 set(RENDER_SOURCES
-    "function/render/editor_camera.cpp"
-    "function/render/editor_camera.h"
     "function/render/render_view.h"
     "function/render/i_editor_viewport_camera.h"
     "function/render/headless_camera_math.cpp"

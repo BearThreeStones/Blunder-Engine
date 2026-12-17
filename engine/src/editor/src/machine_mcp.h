@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/project/editor_launch.h"
-#include "runtime/project/machine_adapter.h"
+#include "editor/src/machine_adapter.h"
 
 #include <string>
 

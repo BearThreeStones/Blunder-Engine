@@ -64,12 +64,12 @@
 #include "runtime/core/event/mouse_event.h"
 #include "runtime/function/render/debug/renderdoc_capture.h"
 #include "runtime/function/slint/slint_system.h"
+#include "runtime/function/slint/window_pointer_map.h"
 #include "runtime/function/ui/ui_host.h"
 #include "runtime/function/ui/viewport/i_viewport_sink.h"
 #include "runtime/function/ui/viewport/ui_viewport_bridge.h"
 #include "runtime/function/ui/viewport/viewport_cpu_frame.h"
 #include "runtime/function/ui/viewport/viewport_vulkan_image.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/editor/align_camera_actions.h"
 #include "runtime/function/editor/editor_selection_system.h"
 #include "runtime/function/editor/viewport_pick_system.h"
@@ -522,10 +522,6 @@ void RenderSystem::initializeD3D12SkeletonPath(
   rhi::OffscreenTargetDesc offscreen_desc{};
   defaultOffscreenExtent(info, offscreen_desc.width, offscreen_desc.height);
   m_offscreen = m_backend->device().createOffscreenTarget(offscreen_desc);
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
-    m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
-    setEditorViewportCamera(m_editor_camera.get());
-  }
   initializeTextureLoader();
 }
 
@@ -638,11 +634,6 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_overlay_system->initialize(vkCtx(this), vkAlloc(this),
                                m_offscreen.get(),
                                vkBackend(this)->nativeSlangCompiler());
-
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
-    m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
-    setEditorViewportCamera(m_editor_camera.get());
-  }
 
   Asset::Meta smoke_meta;
   smoke_meta.virtual_path = "generated://render/smoke_checkerboard";
@@ -964,6 +955,12 @@ void RenderSystem::setEditorViewportCamera(IEditorViewportCamera* camera) {
         m_editor_viewport_camera);
   }
   m_editor_viewport_camera = camera;
+  if (m_editor_viewport_camera != nullptr &&
+      (m_pending_scene_camera_focus || m_refocus_when_mesh_draws_ready)) {
+    m_editor_viewport_camera->requestSceneFocus();
+    m_pending_scene_camera_focus = false;
+    m_refocus_when_mesh_draws_ready = false;
+  }
 }
 
 RenderView RenderSystem::activeViewportRenderView() const {
@@ -1541,7 +1538,7 @@ bool RenderSystem::recordCameraPreviewPass(
   preview_state.near_clip = cam.near_clip;
   preview_state.far_clip = cam.far_clip;
   preview_state.vertical_fov = cam.vertical_fov_radians;
-  preview_state.projection_mode = EditorCamera::ProjectionMode::perspective;
+  preview_state.projection_mode = ProjectionMode::perspective;
   preview_state.shadows_enabled = false;
   preview_state.viewport_width = rt_size.width;
   preview_state.viewport_height = rt_size.height;
@@ -2105,7 +2102,6 @@ void RenderSystem::shutdown() {
   }
 
   setEditorViewportCamera(nullptr);
-  m_editor_camera.reset();
   m_current_render_view = {};
 
   m_backend.reset();
@@ -2118,6 +2114,12 @@ void RenderSystem::shutdown() {
 }
 
 void RenderSystem::requestSceneCameraFocus() {
+  if (m_editor_viewport_camera != nullptr) {
+    m_editor_viewport_camera->requestSceneFocus();
+    m_pending_scene_camera_focus = false;
+    m_refocus_when_mesh_draws_ready = false;
+    return;
+  }
   m_pending_scene_camera_focus = true;
   m_refocus_when_mesh_draws_ready = true;
 }
@@ -2644,8 +2646,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     return;
   }
 
-  // Player keeps EditorCamera for lookat / AABB capture, but authorship clicks
-  // are already off. Skip the per-frame GPU pick rebuild that uses that camera.
+  // Player has no editor viewport camera and authorship clicks are off.
+  // Skip the per-frame GPU pick rebuild in Player mode.
   const bool authorship_pick =
       playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
 
@@ -2665,8 +2667,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
 
   glm::mat4 view(1.0f);
   glm::mat4 projection(1.0f);
-  EditorCamera::ProjectionMode projection_mode =
-      EditorCamera::ProjectionMode::perspective;
+  ProjectionMode projection_mode = ProjectionMode::perspective;
+  float projection_transition_t = 0.0f;
   glm::vec3 camera_position(2.0f, 2.0f, 2.0f);
   glm::vec3 camera_forward = glm::normalize(glm::vec3(-1.0f, -1.0f, -1.0f));
   float camera_distance = 6.0f;
@@ -2774,126 +2776,62 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       play_dof_transition = cam.dof_transition;
       play_dof_amount = cam.dof_amount;
     }
-  } else if (m_editor_camera) {
-    int32_t viewport_x = 0;
-    int32_t viewport_y = 0;
-    float viewport_logical_w = static_cast<float>(offscreen_extent.width);
-    float viewport_logical_h = static_cast<float>(offscreen_extent.height);
+  } else if (m_editor_viewport_camera) {
+    ViewportRect vp_rect{};
+    vp_rect.origin_x = 0;
+    vp_rect.origin_y = 0;
+    vp_rect.logical_width = static_cast<float>(offscreen_extent.width);
+    vp_rect.logical_height = static_cast<float>(offscreen_extent.height);
+    vp_rect.render_width = static_cast<float>(offscreen_extent.width);
+    vp_rect.render_height = static_cast<float>(offscreen_extent.height);
+    vp_rect.window_to_logical_scale = windowToLogicalScale(m_window_system);
+    vp_rect.has_window = (m_window_system != nullptr);
     if (m_viewport_layout_source) {
       const ViewportLogicalRect viewport_rect =
           m_viewport_layout_source->getViewportLogicalRect();
-      viewport_x = viewport_rect.x;
-      viewport_y = viewport_rect.y;
+      vp_rect.origin_x = viewport_rect.x;
+      vp_rect.origin_y = viewport_rect.y;
       if (viewport_rect.width > 0 && viewport_rect.height > 0) {
-        viewport_logical_w = static_cast<float>(viewport_rect.width);
-        viewport_logical_h = static_cast<float>(viewport_rect.height);
+        vp_rect.logical_width = static_cast<float>(viewport_rect.width);
+        vp_rect.logical_height = static_cast<float>(viewport_rect.height);
       }
     }
-    m_editor_camera->setViewportRect(
-        viewport_x, viewport_y, viewport_logical_w, viewport_logical_h,
-        static_cast<float>(offscreen_extent.width),
-        static_cast<float>(offscreen_extent.height));
-    m_editor_camera->onUpdate(delta_time);
 
-    Vec3 lookat_eye;
-    Vec3 lookat_target;
-    const bool has_lookat = parseLookatEnv(std::getenv("BLUNDER_EDITOR_LOOKAT"),
-                                           lookat_eye, lookat_target);
-    const bool wants_scene_focus =
-        m_pending_scene_camera_focus || m_refocus_when_mesh_draws_ready;
-    if (wants_scene_focus && g_runtime_global_context.m_scene_system != nullptr) {
-      SceneInstance* active_scene =
-          g_runtime_global_context.m_scene_system->getActiveInstance();
-      if (active_scene != nullptr && !active_scene->hasWorldBounds()) {
-        active_scene->rebuildWorldBoundsFromMeshes();
-      }
-      if (active_scene != nullptr && active_scene->hasWorldBounds()) {
-        m_editor_camera->snapFocusOnAABB(active_scene->getWorldBounds());
-        m_pending_scene_camera_focus = false;
-        m_refocus_when_mesh_draws_ready = false;
-      }
-    }
-    // LOOKAT must snap even before mesh draws exist. Waiting on draws plus
-    // zero-copy camera-only skip leaves the presented image on the origin
-    // grid while Unique gizmos sit on the courtyard.
-    static bool s_lookat_applied = false;
-    static int s_lookat_hold_frames = 0;
-    if (has_lookat && !s_lookat_applied) {
-      s_lookat_applied = true;
-      s_lookat_hold_frames = 12;
-      m_pending_scene_camera_focus = false;
-      m_refocus_when_mesh_draws_ready = false;
-      m_editor_camera->snapLookAt(lookat_eye, lookat_target);
-    }
-    if (s_lookat_hold_frames > 0) {
-      --s_lookat_hold_frames;
+    SceneInstance* active_scene =
+        g_runtime_global_context.m_scene_system != nullptr
+            ? g_runtime_global_context.m_scene_system->getActiveInstance()
+            : nullptr;
+    bool force_redraw = false;
+    const RenderView rv = m_editor_viewport_camera->tickViewport(
+        delta_time, vp_rect, active_scene, force_redraw);
+    if (force_redraw) {
       m_force_viewport_render = true;
     }
+    m_current_render_view = rv;
 
-    view = m_editor_camera->getViewMatrix();
-    projection = m_editor_camera->getProjectionMatrix();
-    projection_mode = m_editor_camera->getProjectionMode();
-    camera_position = m_editor_camera->getPosition();
-    camera_forward = m_editor_camera->getForwardDirection();
-    camera_distance = m_editor_camera->getDistance();
-    {
-      static int s_dump = 0;
-      if (s_dump < 8) {
-        ++s_dump;
-        if (FILE* dump = std::fopen(
-                "E:/cursor/stores/bc-a87e1603-397e-40c2-ac5d-d4373b287a4a/"
-                "internal/gizmo-cam.log",
-                s_dump == 1 ? "w" : "a")) {
-          SceneInstance* sc =
-              g_runtime_global_context.m_scene_system
-                  ? g_runtime_global_context.m_scene_system->getActiveInstance()
-                  : nullptr;
-          const Vec3 focal = m_editor_camera->getFocalPoint();
-          const float cam_far = m_editor_camera->getFarClip();
-          float lighting_far = cam_far;
-          if (sc != nullptr && sc->hasWorldBounds()) {
-            lighting_far = clusteredLightingFar(
-                cam_far,
-                glm::length(sc->getWorldBounds().max - sc->getWorldBounds().min),
-                camera_distance);
-          }
-          std::fprintf(
-              dump,
-              "n=%d lookat=%d applied=%d pending=%d pos=(%.1f,%.1f,%.1f) "
-              "focal=(%.1f,%.1f,%.1f) dist=%.1f near=%.2f far=%.1f lfar=%.1f "
-              "gpu=%zu opaque=%zu bounds=%d",
-              s_dump, has_lookat ? 1 : 0, s_lookat_applied ? 1 : 0,
-              m_pending_scene_camera_focus ? 1 : 0, camera_position.x,
-              camera_position.y, camera_position.z, focal.x, focal.y, focal.z,
-              camera_distance, m_editor_camera->getNearClip(), cam_far,
-              lighting_far,
-              m_gpu_driven_draws.size(), m_opaque_mesh_draws.size(),
-              sc != nullptr && sc->hasWorldBounds() ? 1 : 0);
-          if (sc != nullptr && sc->hasWorldBounds()) {
-            const AABB& bb = sc->getWorldBounds();
-            std::fprintf(dump, " aabb=(%.1f,%.1f,%.1f)-(%.1f,%.1f,%.1f)",
-                         bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y,
-                         bb.max.z);
-          }
-          if (!m_opaque_mesh_draws.empty()) {
-            const Mat4& m = m_opaque_mesh_draws[0].model;
-            const Vec3 t(m[3]);
-            const float sx = glm::length(Vec3(m[0]));
-            const float sy = glm::length(Vec3(m[1]));
-            const float sz = glm::length(Vec3(m[2]));
-            std::fprintf(dump, " model0 t=(%.2f,%.2f,%.2f) s=(%.5f,%.5f,%.5f)",
-                         t.x, t.y, t.z, sx, sy, sz);
-          }
-          std::fprintf(dump, " env=%s\n",
-                       has_lookat ? "BLUNDER_EDITOR_LOOKAT" : "null");
-          std::fclose(dump);
-        }
-      }
-    }
-    near_clip = m_editor_camera->getNearClip();
-    far_clip = m_editor_camera->getFarClip();
-    vertical_fov = m_editor_camera->getVerticalFov();
-    ortho_size = m_editor_camera->getOrthoSize();
+    view = rv.view;
+    projection = rv.projection;
+    projection_mode = rv.projection_mode;
+    projection_transition_t = rv.projection_transition_t;
+    camera_position = rv.position;
+    camera_forward = rv.forward;
+    camera_distance = rv.distance;
+    near_clip = rv.near_clip;
+    far_clip = rv.far_clip;
+    vertical_fov = rv.vertical_fov;
+    ortho_size = rv.ortho_size;
+  } else if (m_current_render_view.valid) {
+    view = m_current_render_view.view;
+    projection = m_current_render_view.projection;
+    projection_mode = m_current_render_view.projection_mode;
+    projection_transition_t = m_current_render_view.projection_transition_t;
+    camera_position = m_current_render_view.position;
+    camera_forward = m_current_render_view.forward;
+    camera_distance = m_current_render_view.distance;
+    near_clip = m_current_render_view.near_clip;
+    far_clip = m_current_render_view.far_clip;
+    vertical_fov = m_current_render_view.vertical_fov;
+    ortho_size = m_current_render_view.ortho_size;
   } else {
     view = glm::lookAt(glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f),
                        kWorldUp);
@@ -2921,14 +2859,14 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   frame_state.dof_amount = play_dof_amount;
   frame_state.ortho_size = ortho_size;
   frame_state.projection_mode = projection_mode;
-  frame_state.projection_transition_t = m_editor_camera ? m_editor_camera->getProjectionTransitionT() : 0.0f;
+  frame_state.projection_transition_t = projection_transition_t;
   frame_state.grid_plane = ForwardGridPlane::xy;
   frame_state.viewport_width = offscreen_extent.width;
   frame_state.viewport_height = offscreen_extent.height;
   if (m_viewport_layout_source != nullptr) {
     auto* slint_layout = static_cast<SlintSystem*>(m_viewport_layout_source);
     slint_layout->syncViewportProjectionMode(
-        projection_mode == EditorCamera::ProjectionMode::perspective);
+        projection_mode == ProjectionMode::perspective);
   }
   if (m_preview_settings_source != nullptr) {
     const BlinnPhongEditorSettings preview =
@@ -3297,7 +3235,7 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
 
   if (m_viewport_layout_source != nullptr) {
     static_cast<SlintSystem*>(m_viewport_layout_source)->syncViewportProjectionMode(
-        projection_mode == EditorCamera::ProjectionMode::perspective);
+        projection_mode == ProjectionMode::perspective);
   }
 
   if (m_renderdoc_capture) {

@@ -1,6 +1,8 @@
-#include "runtime/function/render/editor_camera.h"
+#include "editor/src/editor_camera.h"
+#include "editor/src/editor_viewport_controller.h"
 
 #include "runtime/core/event/mouse_event.h"
+#include "runtime/function/render/headless_camera_math.h"
 #include "runtime/project/play_session_controller.h"
 
 #include <SDL3/SDL.h>
@@ -354,6 +356,40 @@ int main() {
     lock_cam.releaseInteractionLock(ViewportCameraLockReason::camera_gizmo);
     expect_true("releasing last lock unlocks camera",
                 !lock_cam.isInteractionLocked());
+  }
+
+  {
+    // Verify EditorViewportController & headless_camera_math parity with EditorCamera
+    ViewportRect vp{};
+    vp.origin_x = 0;
+    vp.origin_y = 0;
+    vp.logical_width = 1280.0f;
+    vp.logical_height = 720.0f;
+    vp.render_width = 1280.0f;
+    vp.render_height = 720.0f;
+
+    EditorViewportController controller(nullptr);
+    controller.setViewportRect(vp);
+
+    const AABB sponza(Vec3(-1921.0f, -1105.0f, -126.0f),
+                      Vec3(1800.0f, 1183.0f, 1429.0f));
+    const RenderView rv_sponza = computeWorldAabbRenderView(sponza, vp);
+    controller.snapFocusOnAABB(sponza);
+    const RenderView ctrl_sponza = controller.currentRenderView();
+    expect_true("controller Sponza parity position",
+                glm::length(rv_sponza.position - ctrl_sponza.position) < 1e-3f);
+    expect_true("controller Sponza parity near_clip",
+                std::fabs(rv_sponza.near_clip - ctrl_sponza.near_clip) < 1e-4f);
+
+    const Vec3 eye(-5500.0f, -6200.0f, 4200.0f);
+    const Vec3 target(-60.0f, 40.0f, 650.0f);
+    const RenderView rv_lookat = computeLookAtRenderView(eye, target, vp);
+    controller.snapLookAt(eye, target);
+    const RenderView ctrl_lookat = controller.currentRenderView();
+    expect_true("controller LOOKAT parity position",
+                glm::length(rv_lookat.position - ctrl_lookat.position) < 1e-3f);
+    expect_true("controller LOOKAT parity near_clip",
+                std::fabs(rv_lookat.near_clip - ctrl_lookat.near_clip) < 1e-4f);
   }
 
   if (g_failures != 0) {

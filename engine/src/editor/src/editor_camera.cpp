@@ -1,4 +1,4 @@
-#include "runtime/function/render/editor_camera.h"
+#include "editor/src/editor_camera.h"
 #include "runtime/function/render/headless_camera_math.h"
 
 #include <algorithm>

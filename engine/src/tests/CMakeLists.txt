@@ -1416,6 +1416,7 @@ add_executable(editor_camera_fly_test
 )
 
 target_link_libraries(editor_camera_fly_test
+    PRIVATE engine_editor_core
     PRIVATE engine_runtime
     PRIVATE blunder_engine_c_static
 )
@@ -1611,6 +1612,7 @@ add_executable(mcp_listen_test
 )
 
 target_link_libraries(mcp_listen_test
+    PRIVATE engine_editor_core
     PRIVATE engine_runtime
 )
 
@@ -1634,6 +1636,7 @@ add_executable(machine_adapter_test
 )
 
 target_link_libraries(machine_adapter_test
+    PRIVATE engine_editor_core
     PRIVATE engine_runtime
     PRIVATE blunder_engine_c_static
 )

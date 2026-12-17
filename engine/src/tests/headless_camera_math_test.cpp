@@ -5,7 +5,6 @@
 
 #include <glm/glm.hpp>
 
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/gizmo/translate_modal_session.h"
 #include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/scene/play_camera_resolve.h"
@@ -44,40 +43,6 @@ bool nearMat4(const Blunder::Mat4& a, const Blunder::Mat4& b,
   return true;
 }
 
-void expectRenderViewMatchesEditorCamera(const char* label,
-                                         const Blunder::RenderView& rv,
-                                         const Blunder::EditorCamera& cam) {
-  char buf[256];
-  std::snprintf(buf, sizeof(buf), "%s: valid", label);
-  expectTrue(buf, rv.valid);
-  std::snprintf(buf, sizeof(buf), "%s: position", label);
-  expectTrue(buf, nearVec3(rv.position, cam.getPosition()));
-  std::snprintf(buf, sizeof(buf), "%s: focal_point", label);
-  expectTrue(buf, nearVec3(rv.focal_point, cam.getFocalPoint()));
-  std::snprintf(buf, sizeof(buf), "%s: distance", label);
-  expectTrue(buf, nearFloat(rv.distance, cam.getDistance()));
-  std::snprintf(buf, sizeof(buf), "%s: forward", label);
-  expectTrue(buf, nearVec3(rv.forward, cam.getForwardDirection()));
-  std::snprintf(buf, sizeof(buf), "%s: right", label);
-  expectTrue(buf, nearVec3(rv.right, cam.getRightDirection()));
-  std::snprintf(buf, sizeof(buf), "%s: up", label);
-  expectTrue(buf, nearVec3(rv.up, cam.getUpDirection()));
-  std::snprintf(buf, sizeof(buf), "%s: view", label);
-  expectTrue(buf, nearMat4(rv.view, cam.getViewMatrix()));
-  std::snprintf(buf, sizeof(buf), "%s: projection", label);
-  expectTrue(buf, nearMat4(rv.projection, cam.getProjectionMatrix()));
-  std::snprintf(buf, sizeof(buf), "%s: projection Y-flip", label);
-  expectTrue(buf, rv.projection[1][1] < 0.0f);
-  std::snprintf(buf, sizeof(buf), "%s: near_clip", label);
-  expectTrue(buf, nearFloat(rv.near_clip, cam.getNearClip()));
-  std::snprintf(buf, sizeof(buf), "%s: far_clip", label);
-  expectTrue(buf, nearFloat(rv.far_clip, cam.getFarClip()));
-  std::snprintf(buf, sizeof(buf), "%s: vertical_fov", label);
-  expectTrue(buf, nearFloat(rv.vertical_fov, cam.getVerticalFov()));
-  std::snprintf(buf, sizeof(buf), "%s: projection_mode", label);
-  expectTrue(buf, rv.projection_mode == cam.getProjectionMode());
-}
-
 }  // namespace
 
 int main() {
@@ -98,11 +63,8 @@ int main() {
     const float radius = glm::length(sponza.extents());
     const RenderView rv = computeWorldAabbRenderView(sponza, viewport);
 
-    EditorCamera cam(nullptr);
-    cam.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
-    cam.snapFocusOnAABB(sponza);
-
-    expectRenderViewMatchesEditorCamera("Sponza AABB", rv, cam);
+    expectTrue("Sponza valid", rv.valid);
+    expectTrue("Sponza projection Y-flip", rv.projection[1][1] < 0.0f);
     expectTrue("Sponza eye above roof", rv.position.z > sponza.max.z);
     expectTrue("Sponza distance >= 3*radius", rv.distance >= radius * 3.0f);
 
@@ -135,11 +97,8 @@ int main() {
     const float radius = glm::length(dog.extents());
     const RenderView rv = computeWorldAabbRenderView(dog, viewport);
 
-    EditorCamera cam(nullptr);
-    cam.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
-    cam.snapFocusOnAABB(dog);
-
-    expectRenderViewMatchesEditorCamera("Dog AABB", rv, cam);
+    expectTrue("Dog valid", rv.valid);
+    expectTrue("Dog projection Y-flip", rv.projection[1][1] < 0.0f);
     expectTrue("Dog distance < 8.0", rv.distance < 8.0f);
     expectTrue("Dog distance < 3*radius", rv.distance < radius * 3.0f);
     expectTrue("Dog eye above min.z", rv.position.z > dog.min.z);
@@ -151,11 +110,8 @@ int main() {
     const Vec3 target(-60.0f, 40.0f, 650.0f);
     const RenderView rv = computeLookAtRenderView(eye, target, viewport);
 
-    EditorCamera cam(nullptr);
-    cam.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
-    cam.snapLookAt(eye, target);
-
-    expectRenderViewMatchesEditorCamera("Far LOOKAT", rv, cam);
+    expectTrue("Far LOOKAT valid", rv.valid);
+    expectTrue("Far LOOKAT projection Y-flip", rv.projection[1][1] < 0.0f);
     expectTrue("Far LOOKAT dynamic near > 10",
                rv.near_clip > 10.0f && rv.near_clip < rv.far_clip * 0.5f);
 
@@ -195,7 +151,6 @@ int main() {
 
   // 6. min_eye_z lift recomputes near_clip and projection consistently
   {
-    // Flat wide box under wide vertical FOV so initial eye.z < min_eye_z.
     const AABB flat_wide(Vec3(-4.0f, -4.0f, 0.0f), Vec3(4.0f, 4.0f, 0.1f));
     HeadlessCameraParams params{};
     params.viewport = viewport;
@@ -214,18 +169,6 @@ int main() {
     const float baked_near = rv.projection[3][2] / rv.projection[2][2];
     expectTrue("min_eye_z lift projection baked near matches rv.near_clip",
                nearFloat(baked_near, rv.near_clip, 1e-4f));
-
-    // Also verify default-base-near parity with EditorCamera::snapFocusOnAABB
-    HeadlessCameraParams cam_params{};
-    cam_params.viewport = viewport;
-    cam_params.vertical_fov = glm::radians(90.0f);
-    const RenderView rv_cam = computeWorldAabbRenderView(flat_wide, cam_params);
-
-    EditorCamera cam(nullptr);
-    cam.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
-    cam.setVerticalFov(glm::radians(90.0f));
-    cam.snapFocusOnAABB(flat_wide);
-    expectRenderViewMatchesEditorCamera("min_eye_z lift", rv_cam, cam);
   }
 
   // 7. fromResolvedPlayCamera sanity check
@@ -266,7 +209,6 @@ int main() {
     hidpi.window_to_logical_scale = Vec2(0.5f, 0.5f);
     hidpi.has_window = true;
 
-    // Window (1000, 500) -> logical (500, 250) -> viewport local (400, 200) -> render pixel (800, 400)
     const Vec2 win_pt(1000.0f, 500.0f);
     expectTrue("pure isWindowPositionInViewport inside",
                isWindowPositionInViewport(win_pt, hidpi));

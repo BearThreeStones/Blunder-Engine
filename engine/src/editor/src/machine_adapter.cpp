@@ -1,4 +1,4 @@
-#include "runtime/project/machine_adapter.h"
+#include "editor/src/machine_adapter.h"
 
 #include "runtime/core/base/macro.h"
 #include "runtime/function/editor/editor_scene_edit_system.h"
@@ -7,7 +7,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/physics/physics_world.h"
-#include "runtime/function/render/editor_camera.h"
+#include "editor/src/editor_camera.h"
 #include "runtime/function/render/overlay/collision_overlay_still.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/scene_thumbnail/scene_still.h"
