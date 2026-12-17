@@ -520,12 +520,8 @@ void RenderSystem::initializeD3D12SkeletonPath(
   rhi::OffscreenTargetDesc offscreen_desc{};
   defaultOffscreenExtent(info, offscreen_desc.width, offscreen_desc.height);
   m_offscreen = m_backend->device().createOffscreenTarget(offscreen_desc);
-  m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
-    // Player process only: unused EditorCamera must not eat WASD. Editor Play
-    // must not copy this — the editor viewport keeps fly while engine_player
-    // runs.
-    m_editor_camera->setInteractionLocked(true);
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
+    m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
   }
   initializeTextureLoader();
 }
@@ -640,12 +636,8 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
                                m_offscreen.get(),
                                vkBackend(this)->nativeSlangCompiler());
 
-  m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
-    // Player process only: unused EditorCamera must not eat WASD. Editor Play
-    // must not copy this — the editor viewport keeps fly while engine_player
-    // runs.
-    m_editor_camera->setInteractionLocked(true);
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
+    m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
   }
 
   Asset::Meta smoke_meta;
@@ -2670,54 +2662,59 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     const float aspect =
         static_cast<float>(offscreen_extent.width) /
         static_cast<float>(eastl::max(1u, offscreen_extent.height));
+    ViewportRect play_viewport{};
+    play_viewport.origin_x = 0;
+    play_viewport.origin_y = 0;
+    play_viewport.logical_width = static_cast<float>(offscreen_extent.width);
+    play_viewport.logical_height = static_cast<float>(offscreen_extent.height);
+    play_viewport.render_width = static_cast<float>(offscreen_extent.width);
+    play_viewport.render_height = static_cast<float>(offscreen_extent.height);
     bool used_play_camera = false;
     Vec3 play_lookat_eye;
     Vec3 play_lookat_target;
     const bool has_play_lookat = parseLookatEnv(
         std::getenv("BLUNDER_PLAY_LOOKAT"), play_lookat_eye, play_lookat_target);
-    if (has_play_lookat && g_runtime_global_context.isHeadless() &&
-        m_editor_camera != nullptr) {
-      m_editor_camera->setViewportRect(
-          0, 0, static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height),
-          static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height));
-      m_editor_camera->snapLookAt(play_lookat_eye, play_lookat_target);
-      view = m_editor_camera->getViewMatrix();
-      projection = m_editor_camera->getProjectionMatrix();
-      projection_mode = m_editor_camera->getProjectionMode();
-      camera_position = m_editor_camera->getPosition();
-      camera_forward = m_editor_camera->getForwardDirection();
-      camera_distance = m_editor_camera->getDistance();
-      near_clip = m_editor_camera->getNearClip();
-      far_clip = m_editor_camera->getFarClip();
-      vertical_fov = m_editor_camera->getVerticalFov();
-      ortho_size = m_editor_camera->getOrthoSize();
-      used_play_camera = true;
+    if (has_play_lookat && g_runtime_global_context.isHeadless()) {
+      const RenderView rv = computeLookAtRenderView(
+          play_lookat_eye, play_lookat_target, play_viewport);
+      if (rv.valid) {
+        view = rv.view;
+        projection = rv.projection;
+        projection_mode = rv.projection_mode;
+        camera_position = rv.position;
+        camera_forward = rv.forward;
+        camera_distance = rv.distance;
+        near_clip = rv.near_clip;
+        far_clip = rv.far_clip;
+        vertical_fov = rv.vertical_fov;
+        ortho_size = rv.ortho_size;
+        invalidateGpuDrivenOcclusion();
+        requestViewportRedraw();
+        used_play_camera = true;
+      }
     }
-    if (!used_play_camera && playUsesWorldAabbCamera() &&
-        m_editor_camera != nullptr && scene != nullptr) {
-      m_editor_camera->setViewportRect(
-          0, 0, static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height),
-          static_cast<float>(offscreen_extent.width),
-          static_cast<float>(offscreen_extent.height));
+    if (!used_play_camera && playUsesWorldAabbCamera() && scene != nullptr) {
       if (!scene->hasWorldBounds()) {
         scene->rebuildWorldBoundsFromMeshes();
       }
       if (scene->hasWorldBounds()) {
-        m_editor_camera->snapFocusOnAABB(scene->getWorldBounds());
-        view = m_editor_camera->getViewMatrix();
-        projection = m_editor_camera->getProjectionMatrix();
-        projection_mode = m_editor_camera->getProjectionMode();
-        camera_position = m_editor_camera->getPosition();
-        camera_forward = m_editor_camera->getForwardDirection();
-        camera_distance = m_editor_camera->getDistance();
-        near_clip = m_editor_camera->getNearClip();
-        far_clip = m_editor_camera->getFarClip();
-        vertical_fov = m_editor_camera->getVerticalFov();
-        ortho_size = m_editor_camera->getOrthoSize();
-        used_play_camera = true;
+        const RenderView rv = computeWorldAabbRenderView(
+            scene->getWorldBounds(), play_viewport);
+        if (rv.valid) {
+          view = rv.view;
+          projection = rv.projection;
+          projection_mode = rv.projection_mode;
+          camera_position = rv.position;
+          camera_forward = rv.forward;
+          camera_distance = rv.distance;
+          near_clip = rv.near_clip;
+          far_clip = rv.far_clip;
+          vertical_fov = rv.vertical_fov;
+          ortho_size = rv.ortho_size;
+          invalidateGpuDrivenOcclusion();
+          requestViewportRedraw();
+          used_play_camera = true;
+        }
       }
     }
     if (!used_play_camera) {
