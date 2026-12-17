@@ -35,12 +35,19 @@ class PhysicsWorld final {
                                                     PhysicsMaterial material = {});
   [[nodiscard]] ColliderHandle attachCapsuleCollider(RigidBodyHandle body, Fixed radius, Fixed half_height,
                                                      PhysicsMaterial material = {});
+  [[nodiscard]] ColliderHandle attachCylinderCollider(RigidBodyHandle body, Fixed radius, Fixed half_height,
+                                                      PhysicsMaterial material = {});
   /// Static triangle mesh only. Empty list or non-Static body returns an invalid handle
   /// (no collider, no AABB fallback).
   [[nodiscard]] ColliderHandle attachTriangleMeshCollider(RigidBodyHandle body,
                                                           const PhysicsTriangle* triangles,
                                                           uint32_t triangle_count,
                                                           PhysicsMaterial material = {});
+  void updateBoxCollider(ColliderHandle collider, FixedVec3 half_extents);
+  void updateSphereCollider(ColliderHandle collider, Fixed radius);
+  void updateCapsuleCollider(ColliderHandle collider, Fixed radius, Fixed half_height);
+  void updateTriangleMeshCollider(ColliderHandle collider, const PhysicsTriangle* triangles,
+                                  uint32_t triangle_count);
   void destroyCollider(ColliderHandle collider);
 
   void setColliderLayer(ColliderHandle collider, uint32_t layer);

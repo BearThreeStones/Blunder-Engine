@@ -47,9 +47,36 @@ struct FakePlayerHudUi {
   float shell_cursor_x{0.0f};
   float shell_cursor_y{0.0f};
   int shell_cursor_frame{0};
+  std::string tr_title{"Dog Walk"};
+  std::string tr_new_game{"New Game"};
+  std::string tr_continue{"Continue"};
+  std::string tr_settings{"Settings"};
+  std::string tr_quit{"Quit"};
+  std::string tr_paused{"Paused"};
+  std::string tr_resume{"Resume"};
+  std::string tr_save{"Save"};
+  std::string tr_load{"Load"};
+  std::string tr_quit_to_menu{"Quit to Menu"};
+  std::string tr_save_and_quit{"Save & Quit"};
+  std::string tr_window_mode{"Window"};
+  std::string tr_resolution{"Resolution"};
+  std::string tr_auto_save{"Auto-Save"};
+  std::string tr_dof{"Depth of Field"};
+  std::string tr_vol_master{"Master"};
+  std::string tr_vol_music{"Music"};
+  std::string tr_vol_ambience{"Ambience"};
+  std::string tr_vol_sfx{"SFX"};
+  std::string tr_vol_ui{"UI"};
+  std::string tr_apply{"Apply"};
+  std::string tr_reset{"Reset"};
+  std::string tr_back{"Back"};
+  std::string tr_on{"On"};
+  std::string tr_off{"Off"};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
+  bool settings_auto_save{true};
+  bool settings_dof_enabled{true};
   float settings_master_volume{1.0f};
   float settings_music_volume{1.0f};
   float settings_ambience_volume{1.0f};
@@ -62,6 +89,8 @@ struct FakePlayerHudUi {
   std::string get_settings_window_mode() const { return settings_window_mode; }
   int get_settings_resolution_x() const { return settings_resolution_x; }
   int get_settings_resolution_y() const { return settings_resolution_y; }
+  bool get_settings_auto_save() const { return settings_auto_save; }
+  bool get_settings_dof_enabled() const { return settings_dof_enabled; }
   float get_settings_master_volume() const { return settings_master_volume; }
   float get_settings_music_volume() const { return settings_music_volume; }
   float get_settings_ambience_volume() const { return settings_ambience_volume; }
@@ -87,9 +116,36 @@ struct FakePlayerHudUi {
   void set_shell_cursor_x(float v) { shell_cursor_x = v; ++set_calls; }
   void set_shell_cursor_y(float v) { shell_cursor_y = v; ++set_calls; }
   void set_shell_cursor_frame(int v) { shell_cursor_frame = v; ++set_calls; }
+  void set_tr_title(std::string_view v) { tr_title = v; ++set_calls; }
+  void set_tr_new_game(std::string_view v) { tr_new_game = v; ++set_calls; }
+  void set_tr_continue(std::string_view v) { tr_continue = v; ++set_calls; }
+  void set_tr_settings(std::string_view v) { tr_settings = v; ++set_calls; }
+  void set_tr_quit(std::string_view v) { tr_quit = v; ++set_calls; }
+  void set_tr_paused(std::string_view v) { tr_paused = v; ++set_calls; }
+  void set_tr_resume(std::string_view v) { tr_resume = v; ++set_calls; }
+  void set_tr_save(std::string_view v) { tr_save = v; ++set_calls; }
+  void set_tr_load(std::string_view v) { tr_load = v; ++set_calls; }
+  void set_tr_quit_to_menu(std::string_view v) { tr_quit_to_menu = v; ++set_calls; }
+  void set_tr_save_and_quit(std::string_view v) { tr_save_and_quit = v; ++set_calls; }
+  void set_tr_window_mode(std::string_view v) { tr_window_mode = v; ++set_calls; }
+  void set_tr_resolution(std::string_view v) { tr_resolution = v; ++set_calls; }
+  void set_tr_auto_save(std::string_view v) { tr_auto_save = v; ++set_calls; }
+  void set_tr_dof(std::string_view v) { tr_dof = v; ++set_calls; }
+  void set_tr_vol_master(std::string_view v) { tr_vol_master = v; ++set_calls; }
+  void set_tr_vol_music(std::string_view v) { tr_vol_music = v; ++set_calls; }
+  void set_tr_vol_ambience(std::string_view v) { tr_vol_ambience = v; ++set_calls; }
+  void set_tr_vol_sfx(std::string_view v) { tr_vol_sfx = v; ++set_calls; }
+  void set_tr_vol_ui(std::string_view v) { tr_vol_ui = v; ++set_calls; }
+  void set_tr_apply(std::string_view v) { tr_apply = v; ++set_calls; }
+  void set_tr_reset(std::string_view v) { tr_reset = v; ++set_calls; }
+  void set_tr_back(std::string_view v) { tr_back = v; ++set_calls; }
+  void set_tr_on(std::string_view v) { tr_on = v; ++set_calls; }
+  void set_tr_off(std::string_view v) { tr_off = v; ++set_calls; }
   void set_settings_window_mode(std::string_view v) { settings_window_mode = v; ++set_calls; }
   void set_settings_resolution_x(int v) { settings_resolution_x = v; ++set_calls; }
   void set_settings_resolution_y(int v) { settings_resolution_y = v; ++set_calls; }
+  void set_settings_auto_save(bool v) { settings_auto_save = v; ++set_calls; }
+  void set_settings_dof_enabled(bool v) { settings_dof_enabled = v; ++set_calls; }
   void set_settings_master_volume(float v) { settings_master_volume = v; ++set_calls; }
   void set_settings_music_volume(float v) { settings_music_volume = v; ++set_calls; }
   void set_settings_ambience_volume(float v) { settings_ambience_volume = v; ++set_calls; }
@@ -175,7 +231,7 @@ int main() {
   {
     expect("PlayerHudWindow covers HUD, title, pause, and settings",
            PlayerHudWindowViewModel::k_property_count >= 28 &&
-               PlayerHudWindowViewModel::k_two_way_count == 9);
+               PlayerHudWindowViewModel::k_two_way_count == 11);
     expect("MainEditorWindow covers docked editor panels",
            MainEditorWindowViewModel::k_property_count > 200 &&
                MainEditorWindowViewModel::k_two_way_count > 100);

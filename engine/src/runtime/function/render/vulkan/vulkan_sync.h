@@ -26,6 +26,7 @@ class VulkanSync final {
   VkSemaphore timelineSemaphore() const { return m_timeline; }
 
   uint64_t issueValue();
+  uint64_t lastIssuedValue() const { return m_next_timeline_value; }
   uint64_t queueSubmit(VkQueue queue, const VkSubmitInfo& base_info);
 
   void setSlotValue(uint32_t slot, uint64_t value);

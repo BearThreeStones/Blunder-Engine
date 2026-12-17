@@ -105,9 +105,36 @@ export component PlayerHudWindow inherits Window {
     in property <float> shell-cursor-x: 0;
     in property <float> shell-cursor-y: 0;
     in property <int> shell-cursor-frame: 0;
+    in property <string> tr-title: "Dog Walk";
+    in property <string> tr-new-game: "New Game";
+    in property <string> tr-continue: "Continue";
+    in property <string> tr-settings: "Settings";
+    in property <string> tr-quit: "Quit";
+    in property <string> tr-paused: "Paused";
+    in property <string> tr-resume: "Resume";
+    in property <string> tr-save: "Save";
+    in property <string> tr-load: "Load";
+    in property <string> tr-quit-to-menu: "Quit to Menu";
+    in property <string> tr-save-and-quit: "Save & Quit";
+    in property <string> tr-window-mode: "Window";
+    in property <string> tr-resolution: "Resolution";
+    in property <string> tr-auto-save: "Auto-Save";
+    in property <string> tr-dof: "Depth of Field";
+    in property <string> tr-vol-master: "Master";
+    in property <string> tr-vol-music: "Music";
+    in property <string> tr-vol-ambience: "Ambience";
+    in property <string> tr-vol-sfx: "SFX";
+    in property <string> tr-vol-ui: "UI";
+    in property <string> tr-apply: "Apply";
+    in property <string> tr-reset: "Reset";
+    in property <string> tr-back: "Back";
+    in property <string> tr-on: "On";
+    in property <string> tr-off: "Off";
     in-out property <string> settings-window-mode: "WINDOWED";
     in-out property <int> settings-resolution-x: 1920;
     in-out property <int> settings-resolution-y: 1080;
+    in-out property <bool> settings-auto-save: true;
+    in-out property <bool> settings-dof-enabled: true;
     in-out property <float> settings-master-volume: 1.0;
     in-out property <float> settings-music-volume: 1.0;
     in-out property <float> settings-ambience-volume: 1.0;
@@ -118,10 +145,13 @@ export component PlayerHudWindow inherits Window {
     callback continue-clicked();
     callback open-settings-clicked();
     callback apply-settings-clicked();
+    callback reset-settings-clicked();
     callback close-settings-clicked();
     callback resume-clicked();
     callback save-clicked();
+    callback load-clicked();
     callback quit-to-menu-clicked();
+    callback save-and-quit-clicked();
     callback quit-clicked();
 
     in property <length> hud-box-height: 110px;
@@ -176,27 +206,27 @@ export component PlayerHudWindow inherits Window {
                 Text {
                     width: 240px;
                     height: 44px;
-                    text: "Dog Walk";
+                    text: root.tr-title;
                     color: #f4e6c3;
                     font-size: 36px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 ShellButton {
-                    label: "New Game";
+                    label: root.tr-new-game;
                     clicked => { root.new-game-clicked(); }
                 }
                 ShellButton {
-                    label: "Continue";
+                    label: root.tr-continue;
                     enabled: root.shell-continue-enabled;
                     clicked => { root.continue-clicked(); }
                 }
                 ShellButton {
-                    label: "Settings";
+                    label: root.tr-settings;
                     clicked => { root.open-settings-clicked(); }
                 }
                 ShellButton {
-                    label: "Quit";
+                    label: root.tr-quit;
                     clicked => { root.quit-clicked(); }
                 }
             }
@@ -218,27 +248,35 @@ export component PlayerHudWindow inherits Window {
                 Text {
                     width: 240px;
                     height: 40px;
-                    text: "Paused";
+                    text: root.tr-paused;
                     color: #f4e6c3;
                     font-size: 28px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 ShellButton {
-                    label: "Resume";
+                    label: root.tr-resume;
                     clicked => { root.resume-clicked(); }
                 }
                 ShellButton {
-                    label: "Save";
+                    label: root.tr-save;
                     clicked => { root.save-clicked(); }
                 }
                 ShellButton {
-                    label: "Settings";
+                    label: root.tr-load;
+                    clicked => { root.load-clicked(); }
+                }
+                ShellButton {
+                    label: root.tr-settings;
                     clicked => { root.open-settings-clicked(); }
                 }
                 ShellButton {
-                    label: "Quit to Menu";
+                    label: root.tr-quit-to-menu;
                     clicked => { root.quit-to-menu-clicked(); }
+                }
+                ShellButton {
+                    label: root.tr-save-and-quit;
+                    clicked => { root.save-and-quit-clicked(); }
                 }
             }
         }
@@ -259,7 +297,7 @@ export component PlayerHudWindow inherits Window {
                 Text {
                     width: 258px;
                     height: 40px;
-                    text: "Settings";
+                    text: root.tr-settings;
                     color: #f4e6c3;
                     font-size: 28px;
                     horizontal-alignment: center;
@@ -277,7 +315,7 @@ export component PlayerHudWindow inherits Window {
                     Text {
                         width: 90px;
                         horizontal-stretch: 0;
-                        text: "Window";
+                        text: root.tr-window-mode;
                         color: #dddddd;
                         vertical-alignment: center;
                     }
@@ -295,32 +333,116 @@ export component PlayerHudWindow inherits Window {
                         }
                     }
                 }
+                player-hud__resolution-row := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    width: 258px;
+                    height: 36px;
+                    spacing: 8px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        width: 90px;
+                        horizontal-stretch: 0;
+                        text: root.tr-resolution;
+                        color: #dddddd;
+                        vertical-alignment: center;
+                    }
+                    ShellButton {
+                        width: 160px;
+                        label: "\{root.settings-resolution-x} x \{root.settings-resolution-y}";
+                        clicked => {
+                            if (root.settings-resolution-x <= 1280) {
+                                root.settings-resolution-x = 1600;
+                                root.settings-resolution-y = 900;
+                            } else if (root.settings-resolution-x <= 1600) {
+                                root.settings-resolution-x = 1920;
+                                root.settings-resolution-y = 1080;
+                            } else if (root.settings-resolution-x <= 1920) {
+                                root.settings-resolution-x = 2560;
+                                root.settings-resolution-y = 1440;
+                            } else {
+                                root.settings-resolution-x = 1280;
+                                root.settings-resolution-y = 720;
+                            }
+                        }
+                    }
+                }
+                player-hud__autosave-row := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    width: 258px;
+                    height: 36px;
+                    spacing: 8px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        width: 90px;
+                        horizontal-stretch: 0;
+                        text: root.tr-auto-save;
+                        color: #dddddd;
+                        vertical-alignment: center;
+                    }
+                    ShellButton {
+                        width: 160px;
+                        label: root.settings-auto-save ? root.tr-on : root.tr-off;
+                        clicked => { root.settings-auto-save = !root.settings-auto-save; }
+                    }
+                }
+                player-hud__dof-row := FlexboxLayout {
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    width: 258px;
+                    height: 36px;
+                    spacing: 8px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        width: 90px;
+                        horizontal-stretch: 0;
+                        text: root.tr-dof;
+                        color: #dddddd;
+                        vertical-alignment: center;
+                    }
+                    ShellButton {
+                        width: 160px;
+                        label: root.settings-dof-enabled ? root.tr-on : root.tr-off;
+                        clicked => { root.settings-dof-enabled = !root.settings-dof-enabled; }
+                    }
+                }
                 VolumeRow {
-                    label: "Master";
+                    label: root.tr-vol-master;
                     value <=> root.settings-master-volume;
                 }
                 VolumeRow {
-                    label: "Music";
+                    label: root.tr-vol-music;
                     value <=> root.settings-music-volume;
                 }
                 VolumeRow {
-                    label: "Ambience";
+                    label: root.tr-vol-ambience;
                     value <=> root.settings-ambience-volume;
                 }
                 VolumeRow {
-                    label: "SFX";
+                    label: root.tr-vol-sfx;
                     value <=> root.settings-sfx-volume;
                 }
                 VolumeRow {
-                    label: "UI";
+                    label: root.tr-vol-ui;
                     value <=> root.settings-ui-volume;
                 }
                 ShellButton {
-                    label: "Apply";
+                    label: root.tr-apply;
                     clicked => { root.apply-settings-clicked(); }
                 }
                 ShellButton {
-                    label: "Back";
+                    label: root.tr-reset;
+                    clicked => { root.reset-settings-clicked(); }
+                }
+                ShellButton {
+                    label: root.tr-back;
                     clicked => { root.close-settings-clicked(); }
                 }
             }

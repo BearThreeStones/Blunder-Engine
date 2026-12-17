@@ -93,6 +93,63 @@ bool isLibraryOrPropFilepath(const eastl::string& filepath) {
 /// overlay (`GEO-stone_plateau_snow_*` / `GEO-stone_wall_snow_*`). Other
 /// library items stay one MeshRenderer on the instance so foliage cards
 /// do not explode the scene.
+/// Walk-through foliage and tripping-hazard libraries use Area3D / ToppleEntity
+/// in Godot (`grass.gd`, `reeds.gd`, `shrubs.gd`, `generic_tripping_hazard.gd`,
+/// small tripping `rocks.gd`). Baking their `collision_info` primitives as
+/// query-only Areas (layer 5 = bit 16) preserves trigger detection without
+/// turning grass blades and tiny roots into solid walls.
+bool looksLikeAreaOnlyColliderLibrary(const fs::path& path) {
+  const eastl::string lower =
+      toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
+  return lower.find("shrubs_and_grass/") != eastl::string::npos ||
+         lower.find("roots_simple/") != eastl::string::npos ||
+         lower.find("boulders_small/") != eastl::string::npos;
+}
+
+/// Known missing IDs in Godot's own `asset_index.json` where the target glTF
+/// was never exported on disk, mapped explicitly to the nearest real Godot
+/// sibling asset (never an invented mesh binary).
+/// - `9c53197a476fa552` (`LI-bushlet_blue_delicate_006`): Godot only ships
+///   `LI-bushlet_blue_delicate_001..005`; alias to `fae26a3047162dca` (`..._005`).
+const char* resolveMissingAssetIdAlias(const eastl::string& asset_id) {
+  if (asset_id == "9c53197a476fa552") {
+    return "fae26a3047162dca";
+  }
+  return nullptr;
+}
+
+/// Assigns Godot-equivalent ToppleManager / WiggleManager / TrippingHazard
+/// gameplay groups based on the library path of an instanced SE-world prop.
+void appendGameplayGroupsForLibrary(const fs::path& path,
+                                    eastl::vector<eastl::string>& out_groups,
+                                    SeWorldFlattenStats& stats) {
+  const eastl::string lower =
+      toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
+  if (lower.find("assets/lib/bushes/") != eastl::string::npos) {
+    out_groups.push_back("WiggleBush");
+    ++stats.wiggle_bush_entities;
+    return;
+  }
+  if (lower.find("shrubs_and_grass/grass/") != eastl::string::npos) {
+    out_groups.push_back("ToppleFoliage");
+    out_groups.push_back("CollisionGrass");
+    ++stats.topple_foliage_entities;
+    return;
+  }
+  if (lower.find("shrubs_and_grass/") != eastl::string::npos) {
+    out_groups.push_back("ToppleFoliage");
+    out_groups.push_back("TrippingHazard");
+    ++stats.topple_foliage_entities;
+    return;
+  }
+  if (lower.find("roots_simple/") != eastl::string::npos ||
+      lower.find("boulders_small/") != eastl::string::npos) {
+    out_groups.push_back("ToppleHazard");
+    out_groups.push_back("TrippingHazard");
+    ++stats.topple_foliage_entities;
+  }
+}
+
 bool looksLikeMultiGeoCliffLibrary(const fs::path& path) {
   const eastl::string lower =
       toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
@@ -306,7 +363,7 @@ bool nodeHasDrawableMesh(const cgltf_node* node) {
   if (node == nullptr || node->mesh == nullptr) {
     return false;
   }
-  if (gltfNodeNameStartsWith(node, "COL-")) {
+  if (gltfNodeNameStartsWith(node, "COL-") || gltfNodeHasCollisionExtras(node)) {
     return false;
   }
   eastl::string instance_id;
@@ -356,7 +413,8 @@ struct FlattenBaker {
   eastl::string emitEntity(const eastl::string& stem, const Vec3& position,
                            const Quat& rotation, const Vec3& scale,
                            const eastl::string& parent,
-                           const eastl::string& mesh_guid) {
+                           const eastl::string& mesh_guid,
+                           eastl::vector<eastl::string> groups = {}) {
     SceneEntityDefinition entity;
     entity.name = uniquify(stem);
     entity.position = position;
@@ -364,6 +422,7 @@ struct FlattenBaker {
     entity.scale = scale;
     entity.parent_name = parent;
     entity.mesh_virtual_path = mesh_guid;
+    entity.groups = eastl::move(groups);
     scene->getEntities().push_back(eastl::move(entity));
     return scene->getEntities().back().name;
   }
@@ -393,14 +452,23 @@ struct FlattenBaker {
     return lower.find("detection") != eastl::string::npos;
   }
 
-  void bakeColNode(const cgltf_node* node, const eastl::string& parent_name) {
-    if (node == nullptr || shouldSkipColNode(node) || node->mesh == nullptr) {
+  void bakeColNode(const cgltf_node* node, const eastl::string& parent_name,
+                   const fs::path& gltf_absolute) {
+    if (node == nullptr || shouldSkipColNode(node)) {
       return;
     }
     ColliderComponent collider{};
-    if (!buildStaticTrimeshColliderFromMesh(node->mesh, collider)) {
+    if (!buildColliderFromGltfNode(node, collider)) {
       return;
     }
+    if (collider.shape != ColliderShapeKind::TriangleMesh &&
+        looksLikeAreaOnlyColliderLibrary(gltf_absolute)) {
+      collider.body_kind = ColliderBodyKind::Area;
+      collider.layer = 16u;
+      collider.mask = 0xFFFFFFFFu;
+    }
+    const ColliderShapeKind shape = collider.shape;
+    const ColliderBodyKind body_kind = collider.body_kind;
     Vec3 position{};
     Quat rotation = glm::identity<Quat>();
     Vec3 scale(1.0f);
@@ -408,6 +476,28 @@ struct FlattenBaker {
     emitColColliderEntity(gltfNodeDisplayName(node), position, rotation, scale,
                           parent_name, eastl::move(collider));
     ++stats->col_collider_entities;
+    switch (shape) {
+      case ColliderShapeKind::Box:
+        ++stats->col_box_entities;
+        break;
+      case ColliderShapeKind::Sphere:
+        ++stats->col_sphere_entities;
+        break;
+      case ColliderShapeKind::Capsule:
+        ++stats->col_capsule_entities;
+        break;
+      case ColliderShapeKind::Cylinder:
+        ++stats->col_cylinder_entities;
+        break;
+      case ColliderShapeKind::TriangleMesh:
+        ++stats->col_trimesh_entities;
+        break;
+    }
+    if (body_kind == ColliderBodyKind::Area) {
+      ++stats->col_area_entities;
+    } else {
+      ++stats->col_static_entities;
+    }
   }
 
   cgltf_data* loadGltf(const fs::path& absolute) {
@@ -672,7 +762,17 @@ struct FlattenBaker {
     if (!gltfNodeInstanceAssetId(node, asset_id)) {
       return;
     }
-    const auto found = index.find(asset_id);
+    auto found = index.find(asset_id);
+    if (found == index.end()) {
+      if (const char* alias_id = resolveMissingAssetIdAlias(asset_id)) {
+        found = index.find(eastl::string(alias_id));
+        if (found != index.end()) {
+          ++stats->aliased_missing_id;
+          LOG_INFO("[se-world-flatten] alias missing asset id {} -> {} ({})",
+                   asset_id.c_str(), alias_id, found->second.name.c_str());
+        }
+      }
+    }
     if (found == index.end()) {
       ++stats->skipped_missing_id;
       stats->skipped_ids.push_back(asset_id);
@@ -732,8 +832,13 @@ struct FlattenBaker {
       // mesh 1 is the snow overlay (plateau deck / wall snow).
       mesh_guid = firstDrawableMeshGuid(child_data, absolute);
     }
+    eastl::vector<eastl::string> groups;
+    if (child_kind == FlattenKind::library) {
+      appendGameplayGroupsForLibrary(absolute, groups, *stats);
+    }
     const eastl::string entity_name =
-        emitEntity(stem, position, rotation, scale, parent_name, mesh_guid);
+        emitEntity(stem, position, rotation, scale, parent_name, mesh_guid,
+                   eastl::move(groups));
 
     if (child_kind == FlattenKind::library) {
       if (parent_kind == FlattenKind::library) {
@@ -756,9 +861,10 @@ struct FlattenBaker {
     if (node == nullptr) {
       return;
     }
-    // COL-* → static trimesh Unique (no MeshRenderer). Detection Areas skip.
-    if (gltfNodeNameStartsWith(node, "COL-")) {
-      bakeColNode(node, parent_name);
+    // COL-* or collision_info extras → Collider Unique (no MeshRenderer).
+    // Detection Areas skip (handled separately as TerrainIce/TerrainSnow).
+    if (gltfNodeNameStartsWith(node, "COL-") || gltfNodeHasCollisionExtras(node)) {
+      bakeColNode(node, parent_name, gltf_absolute);
       return;
     }
     eastl::string instance_id;
@@ -919,10 +1025,18 @@ SeWorldFlattenStats bakeSeWorldFlatten(const SeWorldFlattenOptions& options) {
   }
   LOG_INFO(
       "[se-world-flatten] wrote {} (layout={}, nested={}, grouping={}, "
-      "skip_id={}, skip_file={}, meshes={})",
+      "skip_id={}, alias_id={}, skip_file={}, meshes={}, col={} [box={}, "
+      "sphere={}, capsule={}, cylinder={}, trimesh={}, static={}, area={}], "
+      "topple={}, wiggle={})",
       options.output_scene.generic_string().c_str(), stats.layout_instances,
       stats.nested_instances, stats.grouping_entities, stats.skipped_missing_id,
-      stats.skipped_missing_file, stats.imported_mesh_assets);
+      stats.aliased_missing_id, stats.skipped_missing_file,
+      stats.imported_mesh_assets, stats.col_collider_entities,
+      stats.col_box_entities, stats.col_sphere_entities,
+      stats.col_capsule_entities, stats.col_cylinder_entities,
+      stats.col_trimesh_entities, stats.col_static_entities,
+      stats.col_area_entities, stats.topple_foliage_entities,
+      stats.wiggle_bush_entities);
   return stats;
 }
 

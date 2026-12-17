@@ -16,6 +16,7 @@
 #include "runtime/function/render/forward/forward_render_path.h"
 #include "runtime/function/render/forward/forward_shading.h"
 #include "runtime/function/render/offscreen_render_target.h"
+#include "runtime/function/render/sdfgi/sdfgi_cascade_math.h"
 #include "runtime/function/render/shadow/virtual_shadow_map.h"
 #include "runtime/function/render/vulkan/secondary_command_buffer_pool.h"
 #include "runtime/function/render/vulkan/vulkan_sync.h"
@@ -25,6 +26,7 @@ namespace Blunder {
 
 class GpuDrivenRenderer;
 class MeshShadowSystem;
+class SdfgiCascadePass;
 class ShadowMapTarget;
 class SlangCompiler;
 class VulkanAllocator;
@@ -51,6 +53,7 @@ struct DeferredRenderPathInit {
   ShadowMapTarget* shadow_map{nullptr};
   VulkanTexture* fallback_texture{nullptr};
   MeshShadowSystem* mesh_shadows{nullptr};
+  SdfgiCascadePass* sdfgi_cascade{nullptr};
 };
 
 /// G-buffer mesh UBO shared with engine/shaders/gbuffer.slang /
@@ -94,7 +97,11 @@ struct DeferredLightingUniformData {
   glm::vec4 ssr_params{0.0f};
   glm::vec4 glow_lut{0.0f};
   glm::vec4 sky_sun{0.0f};
+  glm::vec4 sdfgi_cascade_origin_cell[k_sdfgi_cascade_count]{};
 };
+
+static_assert(sizeof(DeferredLightingUniformData) <= 16384,
+              "DeferredLightingUniformData must fit minimum Vulkan UBO range");
 
 /// Compute UBO shared with engine/shaders/vrs_sobel.slang (std140).
 struct VrsSobelUniformData {
@@ -147,6 +154,8 @@ class DeferredRenderPath final {
 
   void initialize(const DeferredRenderPathInit& init);
   void shutdown();
+  void setSdfgiCascadePass(SdfgiCascadePass* sdfgi_cascade);
+  float lastSdfgiLookFlag() const { return m_last_sdfgi_look_flag; }
 
   /// Recreates the G-buffer planes and framebuffers for the offscreen extent.
   /// Must run after `OffscreenRenderTarget::resize` (framebuffers reference
@@ -222,6 +231,11 @@ class DeferredRenderPath final {
   void destroyPipelines();
   void createDescriptorResources();
   void destroyDescriptorResources();
+  void createWorldLutResources();
+  void destroyWorldLutResources();
+  void createSdfgiFallbackResources();
+  void destroySdfgiFallbackResources();
+  void writeSdfgiProbeDescriptors(uint32_t frame_index);
   void createSlot(uint32_t slot_index);
   void createSlotFramebuffers(uint32_t slot_index);
   void destroySlot(uint32_t slot_index);
@@ -262,6 +276,7 @@ class DeferredRenderPath final {
   ShadowMapTarget* m_shadow_map{nullptr};
   VulkanTexture* m_fallback_texture{nullptr};
   MeshShadowSystem* m_mesh_shadows{nullptr};
+  SdfgiCascadePass* m_sdfgi_cascade{nullptr};
 
   uint32_t m_width{0};
   uint32_t m_height{0};
@@ -319,6 +334,9 @@ class DeferredRenderPath final {
   GpuSceneLight m_cached_clustered_gpu[k_max_clustered_lights]{};
   uint64_t m_lighting_mask_fingerprint{0};
   uint64_t m_uploaded_lighting_mask_fingerprint[VulkanSync::k_max_frames_in_flight]{};
+  uint64_t m_light_membership_fingerprint{0};
+  uint64_t m_clustered_light_data_fingerprint{0};
+  uint64_t m_uploaded_clustered_light_data_fingerprint[VulkanSync::k_max_frames_in_flight]{};
   eastl::array<uint32_t, VulkanSync::k_max_frames_in_flight> m_lighting_desc_slot{
       ~0u, ~0u};
   eastl::array<uint8_t, VulkanSync::k_max_frames_in_flight> m_froxel_desc_written{};
@@ -332,6 +350,15 @@ class DeferredRenderPath final {
       m_vrs_mask_descriptor_sets{};
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_vrs_sobel_ubos;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_vrs_mask_ubos;
+  eastl::unique_ptr<VulkanTexture> m_world_lut_texture;
+  VkSampler m_world_lut_sampler{VK_NULL_HANDLE};
+  VkImage m_sdfgi_fallback_image{VK_NULL_HANDLE};
+  VmaAllocation m_sdfgi_fallback_allocation{VK_NULL_HANDLE};
+  VkImageView m_sdfgi_fallback_view{VK_NULL_HANDLE};
+  eastl::array<eastl::array<VkImageView, k_sdfgi_cascade_count>,
+               VulkanSync::k_max_frames_in_flight>
+      m_bound_sdfgi_probe_views{};
+  float m_last_sdfgi_look_flag{0.0f};
 };
 
 }  // namespace Blunder

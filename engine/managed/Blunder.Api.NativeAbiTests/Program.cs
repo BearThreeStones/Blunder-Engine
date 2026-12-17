@@ -99,13 +99,18 @@ static unsafe class Program
     static int s_hasCct = 1;
     static int s_moveAndSlideCalls;
     static float s_lastRayOx;
+    static float s_audioMaster = 1f;
+    static float s_audioMusic = 1f;
+    static float s_audioAmbience = 1f;
+    static float s_audioSfx = 1f;
+    static float s_audioUi = 1f;
 
     static int Main()
     {
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(
-            sizeof(BlunderNativeAbi) == 157 * sizeof(nint),
-            "BlunderNativeAbi layout size is 157 pointers");
+            sizeof(BlunderNativeAbi) == 168 * sizeof(nint),
+            "BlunderNativeAbi layout size is 168 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -302,6 +307,17 @@ static unsafe class Program
         abi.skeleton_modifier_add = &StubSkeletonModifierAdd;
         abi.walk_submit = &StubWalkSubmit;
         abi.line3d_path_length = &StubLine3DPathLength;
+        abi.audio_set_bus_volumes = &StubAudioSetBusVolumes;
+        abi.audio_get_bus_volumes = &StubAudioGetBusVolumes;
+        abi.audio_get_dogwalk_stats = &StubAudioGetDogWalkStats;
+        abi.particles_get_stats = &StubParticlesGetStats;
+        abi.world_content_get_item_state = &StubWorldContentGetItemState;
+        abi.world_content_set_item_state = &StubWorldContentSetItemState;
+        abi.world_content_get_gate_opened = &StubWorldContentGetGateOpened;
+        abi.world_content_set_gate_opened = &StubWorldContentSetGateOpened;
+        abi.world_content_show_label = &StubWorldContentShowLabel;
+        abi.game_shell_show_subtitle = &StubGameShellShowSubtitle;
+        abi.localization_tr = &StubLocalizationTr;
 
         Native.Register(in abi);
 
@@ -340,8 +356,9 @@ static unsafe class Program
         RunSyncFireOneShotSmokeTests();
         RunPhysicsGroupsAndCctSmokeTests();
         RunSceneQuerySmokeTests();
-        RunDebugDrawSmokeTests();
         RunDecemberGameplaySmokeTests();
+        RunShellAutoSaveSyncTests();
+        RunDebugDrawSmokeTests();
 
         if (s_failures == 0)
         {
@@ -670,6 +687,28 @@ static unsafe class Program
         GameSettings.Apply("auto_save", false);
         Expect(!GameSettings.AutoSave, "GameSettings auto_save");
         GameSettings.Apply("auto_save", true);
+        GameSettings.MasterVolume = 0.6f;
+        GameSettings.MusicVolume = 0.4f;
+        GameSettings.AmbienceVolume = 0.5f;
+        GameSettings.SfxVolume = 0.7f;
+        GameSettings.UiVolume = 0.8f;
+        Expect(Audio.TryGetBusVolumes(out AudioBusVolumes vols) &&
+               Math.Abs(vols.Master - 0.6f) < 0.001f &&
+               Math.Abs(vols.Music - 0.4f) < 0.001f &&
+               Math.Abs(vols.Ambience - 0.5f) < 0.001f &&
+               Math.Abs(vols.Sfx - 0.7f) < 0.001f &&
+               Math.Abs(vols.Ui - 0.8f) < 0.001f,
+            "GameSettings pushes all 5 volumes to Audio bus C-ABI");
+        Expect(Audio.TryGetDogWalkStats(out DogWalkAudioStats audioStats) &&
+               audioStats.PlacedSources >= 137 &&
+               audioStats.MusicLayers == 14 &&
+               audioStats.MusicZones >= 8,
+            "Audio.TryGetDogWalkStats returns placed sources / layers / zones");
+        Expect(Audio.TryGetParticleStats(out WorldParticleStats fxStats) &&
+               fxStats.SnowAlive > 0 &&
+               fxStats.FootprintsActive > 0 &&
+               fxStats.CollisionBoxes >= 1,
+            "Audio.TryGetParticleStats returns snow / footprints / boxes");
         int toppleTicks = 0;
         Topple.Register(_ => toppleTicks++);
         Wiggle.Register(_ => { });
@@ -693,12 +732,89 @@ static unsafe class Program
         Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
         Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
         Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
-        Expect(SpringBoneChains.CloudRig.Length == 8, "CloudRig chain count");
+        Expect(SpringBoneChains.CloudRig.Length == 21, "CloudRig chain count");
         SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
         Expect(logo.Length == 4, "ApplyLogo");
         SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
-        Expect(cloud.Length == 8, "ApplyCloudRig");
+        Expect(cloud.Length == 21, "ApplyCloudRig");
         GameplayAutoloads.ResetForTests();
+    }
+
+    static void RunShellAutoSaveSyncTests()
+    {
+        string origSaveDir = Persist.SaveDirectory;
+        string? origSettingsDir = GameSettings.SettingsDirectory;
+        string tmp = Path.Combine(Path.GetTempPath(), "blunder-shell-autosave-sync-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tmp);
+            GameplayAutoloads.ResetForTests();
+            Persist.SaveDirectory = tmp;
+            GameSettings.SettingsDirectory = null;
+            GameStatus.SetState(GameState.Gameplay);
+            GameSettings.AutoSave = true;
+            GameSettings.Save();
+
+            // Simulate native GameShell::applySettings() disabling Auto-Save in the same session.
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+
+            // RequestAutoSave must reload before checking GameSettings.AutoSave.
+            Persist.RequestAutoSave();
+            Expect(!GameSettings.AutoSave, "RequestAutoSave syncs native auto_save=0");
+            Expect(!GameSettings.Dof, "RequestAutoSave syncs native dof=0");
+            Expect(!File.Exists(Persist.PendingSettingsReloadPath), "RequestAutoSave consumes reload marker");
+            Expect(Persist.SaveCount == 0 && !Persist.SaveExists(), "RequestAutoSave skips save when auto_save=0");
+
+            // Persist.Tick must also reload before deciding whether to auto-save.
+            GameSettings.AutoSave = true;
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            Persist.Tick(Persist.AutoSaveInterval + 1f);
+            Expect(!GameSettings.AutoSave, "Persist.Tick syncs native auto_save=0");
+            Expect(Persist.SaveCount == 0 && !Persist.SaveExists(), "Persist.Tick skips save when auto_save=0");
+
+            // A later managed GameSettings.Store must not restore the stale auto_save=1 value.
+            GameSettings.AutoSave = true;
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            GameSettings.Store("mouse_sensitivity", 1.5f);
+            Expect(!GameSettings.AutoSave, "GameSettings.Store keeps native auto_save=0");
+            string storedBody = File.ReadAllText(GameSettings.SettingsPath);
+            Expect(storedBody.Contains("auto_save=0", StringComparison.Ordinal),
+                "settings.cfg preserves auto_save=0 after managed Store");
+            Expect(storedBody.Contains("mouse_sensitivity=1.5", StringComparison.Ordinal),
+                "settings.cfg writes managed mouse_sensitivity");
+
+            // Simulate native GameShell::resetSettingsToDefaults() re-enabling Auto-Save.
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=1\ndof=1\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            Persist.ProcessShellMarkers();
+            Expect(GameSettings.AutoSave, "ProcessShellMarkers reloads auto_save=1");
+            Expect(GameSettings.Dof, "ProcessShellMarkers reloads dof=1");
+            Expect(!File.Exists(Persist.PendingSettingsReloadPath), "ProcessShellMarkers consumes reload marker");
+            Persist.RequestAutoSave();
+            Expect(Persist.SaveCount == 1 && Persist.SaveExists(),
+                "RequestAutoSave writes save once auto_save is re-enabled");
+
+            // GameplayAutoloads.Tick syncs pending_settings_reload before auto-save logic.
+            File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
+            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            GameplayAutoloads.Tick(0.016f);
+            Expect(!GameSettings.AutoSave, "GameplayAutoloads.Tick syncs auto_save=0");
+            Expect(!File.Exists(Persist.PendingSettingsReloadPath),
+                "GameplayAutoloads.Tick consumes reload marker");
+        }
+        finally
+        {
+            GameplayAutoloads.ResetForTests();
+            Persist.SaveDirectory = origSaveDir;
+            GameSettings.SettingsDirectory = origSettingsDir;
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
     }
 
     static void RunSyncFireOneShotSmokeTests()
@@ -1705,7 +1821,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneRootBoneName(ulong id, int index, byte* boneName)
     {
-        if (id == 0 || index != 3 || boneName == null)
+        if (id == 0 || index < 3 || boneName == null)
         {
             return Native.Error;
         }
@@ -1718,7 +1834,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneRootBoneName(
         ulong id, int index, byte* outBoneName, int nameCapacity)
     {
-        if (id == 0 || index != 3 || outBoneName == null || nameCapacity <= 0)
+        if (id == 0 || index < 3 || outBoneName == null || nameCapacity <= 0)
         {
             return Native.Error;
         }
@@ -1730,7 +1846,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneEndBoneName(ulong id, int index, byte* boneName)
     {
-        if (id == 0 || index != 3 || boneName == null)
+        if (id == 0 || index < 3 || boneName == null)
         {
             return Native.Error;
         }
@@ -1743,7 +1859,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneEndBoneName(
         ulong id, int index, byte* outBoneName, int nameCapacity)
     {
-        if (id == 0 || index != 3 || outBoneName == null || nameCapacity <= 0)
+        if (id == 0 || index < 3 || outBoneName == null || nameCapacity <= 0)
         {
             return Native.Error;
         }
@@ -1755,7 +1871,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneStiffness(ulong id, int index, float stiffness)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1767,7 +1883,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneStiffness(ulong id, int index, float* outStiffness)
     {
-        if (id == 0 || index != 3 || outStiffness == null)
+        if (id == 0 || index < 3 || outStiffness == null)
         {
             return Native.Error;
         }
@@ -1779,7 +1895,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneDrag(ulong id, int index, float drag)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1791,7 +1907,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneDrag(ulong id, int index, float* outDrag)
     {
-        if (id == 0 || index != 3 || outDrag == null)
+        if (id == 0 || index < 3 || outDrag == null)
         {
             return Native.Error;
         }
@@ -1804,7 +1920,7 @@ static unsafe class Program
     static int StubSkeletonModifierSetSpringBoneGravity(
         ulong id, int index, float x, float y, float z)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1819,7 +1935,7 @@ static unsafe class Program
     static int StubSkeletonModifierGetSpringBoneGravity(
         ulong id, int index, float* outX, float* outY, float* outZ)
     {
-        if (id == 0 || index != 3 || outX == null || outY == null || outZ == null)
+        if (id == 0 || index < 3 || outX == null || outY == null || outZ == null)
         {
             return Native.Error;
         }
@@ -1833,7 +1949,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierSetSpringBoneEndLength(ulong id, int index, float length)
     {
-        if (id == 0 || index != 3)
+        if (id == 0 || index < 3)
         {
             return Native.Error;
         }
@@ -1845,7 +1961,7 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubSkeletonModifierGetSpringBoneEndLength(ulong id, int index, float* outLength)
     {
-        if (id == 0 || index != 3 || outLength == null)
+        if (id == 0 || index < 3 || outLength == null)
         {
             return Native.Error;
         }
@@ -2694,6 +2810,101 @@ static unsafe class Program
         }
 
         *outEnabled = s_debugDrawInGame;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioSetBusVolumes(
+        float master, float music, float ambience, float sfx, float ui)
+    {
+        s_audioMaster = master;
+        s_audioMusic = music;
+        s_audioAmbience = ambience;
+        s_audioSfx = sfx;
+        s_audioUi = ui;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioGetBusVolumes(
+        float* outMaster, float* outMusic, float* outAmbience, float* outSfx, float* outUi)
+    {
+        if (outMaster != null) *outMaster = s_audioMaster;
+        if (outMusic != null) *outMusic = s_audioMusic;
+        if (outAmbience != null) *outAmbience = s_audioAmbience;
+        if (outSfx != null) *outSfx = s_audioSfx;
+        if (outUi != null) *outUi = s_audioUi;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioGetDogWalkStats(
+        int* outPlaced, int* outLayers, int* outZones, int* outActiveZone, int* outPlaying)
+    {
+        if (outPlaced != null) *outPlaced = 248;
+        if (outLayers != null) *outLayers = 14;
+        if (outZones != null) *outZones = 24;
+        if (outActiveZone != null) *outActiveZone = 1;
+        if (outPlaying != null) *outPlaying = 3;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubParticlesGetStats(
+        int* outSnowAlive, int* outFootprintsActive, int* outCollisionBoxes)
+    {
+        if (outSnowAlive != null) *outSnowAlive = 12;
+        if (outFootprintsActive != null) *outFootprintsActive = 4;
+        if (outCollisionBoxes != null) *outCollisionBoxes = 1;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentGetItemState(int itemId, int* outState)
+    {
+        if (outState != null) *outState = -1;
+        return itemId > 0 ? Native.Ok : Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentSetItemState(int itemId, int state) =>
+        itemId > 0 ? Native.Ok : Native.Error;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentGetGateOpened(int* outOpened)
+    {
+        if (outOpened != null) *outOpened = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentSetGateOpened(int opened) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubWorldContentShowLabel(byte* entityName, byte* text, float durationSeconds) =>
+        entityName != null && text != null ? Native.Ok : Native.Error;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameShellShowSubtitle(byte* textOrKey, float durationSeconds) =>
+        textOrKey != null ? Native.Ok : Native.Error;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLocalizationTr(byte* key, byte* outBuf, int capacity)
+    {
+        if (key == null || outBuf == null || capacity <= 0)
+        {
+            return Native.Error;
+        }
+
+        string k = Utf8ToString(key);
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(k);
+        int copy = Math.Min(bytes.Length, capacity - 1);
+        for (int i = 0; i < copy; ++i)
+        {
+            outBuf[i] = bytes[i];
+        }
+
+        outBuf[copy] = 0;
         return Native.Ok;
     }
 }
