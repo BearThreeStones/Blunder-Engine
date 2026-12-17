@@ -1378,6 +1378,39 @@ add_test(NAME engine_gpu_cache_test
 
 blunder_copy_runtime_dlls(engine_gpu_cache_test)
 
+add_executable(headless_camera_math_test
+    "headless_camera_math_test.cpp"
+)
+
+target_link_libraries(headless_camera_math_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(headless_camera_math_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(headless_camera_math_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(headless_camera_math_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME headless_camera_math_test
+         COMMAND headless_camera_math_test)
+
+blunder_copy_runtime_dlls(headless_camera_math_test)
+if(BLUNDER_HAS_NETHOST AND WIN32)
+    add_custom_command(TARGET headless_camera_math_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_NETHOST_DIR}/nethost.dll"
+                "$<TARGET_FILE_DIR:headless_camera_math_test>/nethost.dll"
+        VERBATIM
+    )
+endif()
+
 add_executable(editor_camera_fly_test
     "editor_camera_fly_test.cpp"
 )

@@ -2,6 +2,9 @@
 set(RENDER_SOURCES
     "function/render/editor_camera.cpp"
     "function/render/editor_camera.h"
+    "function/render/render_view.h"
+    "function/render/headless_camera_math.cpp"
+    "function/render/headless_camera_math.h"
     "function/render/forward/forward_frame_state.h"
     "function/render/forward/forward_opaque_draw.h"
     "function/render/forward/forward_render_path.cpp"

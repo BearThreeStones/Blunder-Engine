@@ -1,4 +1,5 @@
 #include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/headless_camera_math.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -736,14 +737,10 @@ void EditorCamera::applyOrbitAroundCamera(const Vec2& mouse_delta) {
 }
 
 void EditorCamera::updateDirectionVectors() {
-  const Vec3 world_up = kWorldUp;
-  m_forward_direction.x = cos(m_pitch) * cos(m_yaw);
-  m_forward_direction.y = cos(m_pitch) * sin(m_yaw);
-  m_forward_direction.z = sin(m_pitch);
-  m_forward_direction = glm::normalize(m_forward_direction);
-
-  m_right_direction = glm::normalize(glm::cross(m_forward_direction, world_up));
-  m_up_direction = glm::normalize(glm::cross(m_right_direction, m_forward_direction));
+  const HeadlessOrbitBasis basis = computeOrbitDirectionVectors(m_pitch, m_yaw);
+  m_forward_direction = basis.forward;
+  m_right_direction = basis.right;
+  m_up_direction = basis.up;
 }
 
 void EditorCamera::applyKeyboardFlyMovement(float delta_time,
@@ -826,27 +823,9 @@ void EditorCamera::updateViewMatrix() {
 }
 
 void EditorCamera::updateProjectionMatrix() {
-  const float aspect = m_viewport_width / m_viewport_height;
-  const float near_clip = getNearClip();
-
-  // Calculate perspective projection matrix
-  Mat4 persp = glm::perspectiveZO(m_vertical_fov, aspect, near_clip, m_far_clip);
-  persp[1][1] *= -1.0f;
-
-  // Calculate matching orthographic projection matrix
-  const float half_fov_tan = std::tan(m_vertical_fov * 0.5f);
-  const float target_ortho_size = 2.0f * m_distance * std::max(half_fov_tan, 1e-4f);
-  const float ortho_half_h = target_ortho_size * 0.5f;
-  const float ortho_half_w = ortho_half_h * aspect;
-  Mat4 ortho = glm::orthoZO(-ortho_half_w, ortho_half_w, -ortho_half_h, ortho_half_h,
-                            near_clip, m_far_clip);
-  ortho[1][1] *= -1.0f;
-
-  // Cubic ease-in-out easing for projection transition
-  float t = m_projection_transition_t;
-  float smooth_t = t * t * (3.0f - 2.0f * t);
-
-  m_projection_matrix = (1.0f - smooth_t) * persp + smooth_t * ortho;
+  m_projection_matrix = computeEditorProjectionMatrix(
+      m_viewport_width, m_viewport_height, m_vertical_fov, m_distance,
+      getNearClip(), m_far_clip, m_projection_transition_t);
 }
 
 void EditorCamera::focusOnAABB(const AABB& bounds) {
@@ -897,69 +876,40 @@ void EditorCamera::snapPlaceInsideAABB(const AABB& bounds) {
 }
 
 void EditorCamera::snapFocusOnAABB(const AABB& bounds) {
-  const glm::vec3 extents = bounds.extents();
-  const Vec3 center = bounds.center();
-  const Vec3 size = bounds.size();
-  const float radius = glm::length(extents);
+  HeadlessCameraParams params{};
+  params.viewport.origin_x = m_viewport_origin_x;
+  params.viewport.origin_y = m_viewport_origin_y;
+  params.viewport.logical_width = m_viewport_logical_width;
+  params.viewport.logical_height = m_viewport_logical_height;
+  params.viewport.render_width = m_viewport_width;
+  params.viewport.render_height = m_viewport_height;
+  params.vertical_fov = m_vertical_fov;
+  params.base_near_clip = m_near_clip;
+  params.far_clip = m_far_clip;
+  params.ortho_size = m_ortho_size;
+  params.projection_mode = m_target_projection_mode;
+  params.projection_transition_t = m_projection_transition_t;
+
+  float pitch = m_pitch;
+  float yaw = m_yaw;
+  const RenderView rv =
+      computeWorldAabbRenderView(bounds, params, &pitch, &yaw);
+  if (!rv.valid) {
+    return;
+  }
 
   m_is_animating_params = false;
   m_param_transition_time = 0.0f;
-
-  m_focal_point = center;
-  const bool large_scene = glm::max(size.x, size.y) > 8.0f;
-  // Centimetre Sponza AABB is ~3700 across. Positive pitch puts the eye
-  // *below* the courtyard; 1.25*radius then parks inside a wing so gizmos
-  // sit on the origin grid and the building is a corner slab. Look down from
-  // a 3/4 at 3.4*radius so the whole mesh stays in frame.
-  // Small selections (dog ~1–2 m) must zoom in: the old 10 m floor left F
-  // looking like a no-op when framing Chocomel / other metre-scale entities.
-  // Positive pitch puts the eye *below* the pivot (Z-up); for metre props that
-  // parks underground looking up into fog. Use a 3/4 look-down for both sizes.
-  if (large_scene) {
-    m_distance = std::max(radius * 3.4f, 6.0f);
-    m_pitch = glm::radians(-32.0f);
-  } else {
-    // FOV fit so metre-scale selections (dog CCT ~1–2 m) fill the Viewport
-    // instead of sitting as a speck under a fixed radius*2.5 heuristic.
-    const float aspect =
-        std::max(m_viewport_width / std::max(m_viewport_height, 1e-4f), 1e-4f);
-    const float half_v = std::max(m_vertical_fov * 0.5f, 1e-4f);
-    const float half_h = std::atan(std::tan(half_v) * aspect);
-    const float max_half =
-        std::max({extents.x, extents.y, extents.z, 1e-4f});
-    const float dist_v = max_half / std::tan(half_v);
-    const float dist_h = max_half / std::tan(half_h);
-    m_distance = std::max(std::max(dist_v, dist_h) * 1.25f, 0.5f);
-    m_pitch = glm::radians(-28.0f);
-  }
-  m_yaw = glm::radians(-48.0f);
-  updateDirectionVectors();
-  updateViewMatrix();
-  updateProjectionMatrix();
-
-  for (int attempt = 0; attempt < 8 && bounds.contains(m_position); ++attempt) {
-    m_distance *= 1.2f;
-    updateDirectionVectors();
-    updateViewMatrix();
-  }
-
-  // Keep the eye above the framed volume. Large scenes need a taller floor so
-  // centimetre Sponza does not park inside a wing; dog-scale uses a soft pad.
-  const float min_eye_z =
-      large_scene ? bounds.min.z + glm::max(size.z * 0.12f, 2.0f)
-                  : bounds.min.z + glm::max(size.z * 0.35f, radius * 0.6f);
-  if (m_position.z < min_eye_z) {
-    m_position.z = min_eye_z;
-    Vec3 to_focal = m_focal_point - m_position;
-    m_distance = glm::length(to_focal);
-    if (m_distance > 1e-4f) {
-      const Vec3 forward = to_focal / m_distance;
-      m_pitch = std::asin(std::clamp(forward.z, -1.0f, 1.0f));
-      m_yaw = std::atan2(forward.y, forward.x);
-      updateDirectionVectors();
-      updateViewMatrix();
-    }
-  }
+  m_focal_point = rv.focal_point;
+  m_distance = rv.distance;
+  m_pitch = pitch;
+  m_yaw = yaw;
+  m_position = rv.position;
+  m_forward_direction = rv.forward;
+  m_right_direction = rv.right;
+  m_up_direction = rv.up;
+  m_view_matrix = rv.view;
+  m_projection_matrix = rv.projection;
 
   if (getLogSystem()) {
     LOG_INFO("[EditorCamera] snap focus on AABB center=({}, {}, {}) distance={} eye=({}, {}, {})",
@@ -1007,22 +957,40 @@ void EditorCamera::zoomByWheel(float wheel_delta) {
 }
 
 void EditorCamera::snapLookAt(const Vec3& position, const Vec3& target) {
-  Vec3 forward = target - position;
-  const float distance = glm::distance(position, target);
-  if (distance < 1e-4f) {
+  HeadlessCameraParams params{};
+  params.viewport.origin_x = m_viewport_origin_x;
+  params.viewport.origin_y = m_viewport_origin_y;
+  params.viewport.logical_width = m_viewport_logical_width;
+  params.viewport.logical_height = m_viewport_logical_height;
+  params.viewport.render_width = m_viewport_width;
+  params.viewport.render_height = m_viewport_height;
+  params.vertical_fov = m_vertical_fov;
+  params.base_near_clip = m_near_clip;
+  params.far_clip = m_far_clip;
+  params.ortho_size = m_ortho_size;
+  params.projection_mode = m_target_projection_mode;
+  params.projection_transition_t = m_projection_transition_t;
+
+  float pitch = m_pitch;
+  float yaw = m_yaw;
+  const RenderView rv =
+      computeLookAtRenderView(position, target, params, &pitch, &yaw);
+  if (!rv.valid) {
     return;
   }
-  forward /= distance;
-  m_focal_point = target;
-  m_distance = distance;
-  m_pitch = std::clamp(std::asin(std::clamp(forward.z, -1.0f, 1.0f)), k_min_pitch,
-                       k_max_pitch);
-  m_yaw = std::atan2(forward.y, forward.x);
+
   m_is_animating_params = false;
   m_param_transition_time = 0.0f;
-  updateDirectionVectors();
-  updateViewMatrix();
-  updateProjectionMatrix();
+  m_focal_point = rv.focal_point;
+  m_distance = rv.distance;
+  m_pitch = pitch;
+  m_yaw = yaw;
+  m_position = rv.position;
+  m_forward_direction = rv.forward;
+  m_right_direction = rv.right;
+  m_up_direction = rv.up;
+  m_view_matrix = rv.view;
+  m_projection_matrix = rv.projection;
   invalidateGpuDrivenHiZAfterCameraSnap();
 }
 

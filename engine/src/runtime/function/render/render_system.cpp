@@ -12,6 +12,7 @@
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
 #include "runtime/function/render/gpu_mesh.h"
+#include "runtime/function/render/headless_camera_math.h"
 #include "runtime/function/render/mesh_loader.h"
 #include "runtime/function/render/opaque_mesh_draw.h"
 #include "runtime/function/render/forward/forward_render_path.h"
@@ -232,20 +233,6 @@ bool sdfgiCascadeForcedOn() {
 bool playFrameAabbRequested() {
   const char* env = std::getenv("BLUNDER_PLAY_FRAME_AABB");
   return env != nullptr && (env[0] == '1' || env[0] == 't' || env[0] == 'T');
-}
-
-bool parseLookatEnv(const char* env, Vec3& eye, Vec3& target) {
-  if (env == nullptr || env[0] == '\0') {
-    return false;
-  }
-  float values[6] = {};
-  if (std::sscanf(env, "%f,%f,%f,%f,%f,%f", &values[0], &values[1], &values[2],
-                  &values[3], &values[4], &values[5]) != 6) {
-    return false;
-  }
-  eye = Vec3(values[0], values[1], values[2]);
-  target = Vec3(values[3], values[4], values[5]);
-  return true;
 }
 
 bool playUsesWorldAabbCamera() {

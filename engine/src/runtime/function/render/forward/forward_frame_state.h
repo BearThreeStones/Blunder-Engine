@@ -6,7 +6,7 @@
 #include <glm/vec3.hpp>
 
 #include "runtime/function/render/blinn_phong_editor_settings.h"
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/render_view.h"
 #include "runtime/function/render/shadow/mesh_shadow_casters.h"
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/environment_component.h"
@@ -38,8 +38,7 @@ struct ForwardFrameState {
   float dof_transition{2.0f};
   float dof_amount{0.55f};
   float ortho_size{10.0f};
-  EditorCamera::ProjectionMode projection_mode{
-      EditorCamera::ProjectionMode::perspective};
+  ProjectionMode projection_mode{ProjectionMode::perspective};
   float projection_transition_t{0.0f};
   ForwardGridPlane grid_plane{ForwardGridPlane::xy};
   BlinnPhongEditorSettings shading;

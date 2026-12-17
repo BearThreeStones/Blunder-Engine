@@ -31,7 +31,6 @@
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/editor/placement_preview_controller.h"
 #include "runtime/function/script/dotnet_host.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/resource/asset_manager/asset_manager.h"

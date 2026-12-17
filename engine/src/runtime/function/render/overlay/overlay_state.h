@@ -5,9 +5,9 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/gizmo/transform_gizmo_types.h"
+#include "runtime/function/render/render_view.h"
 
 namespace Blunder {
 
@@ -47,8 +47,7 @@ struct OverlayState {
     s.far_clip = fs.far_clip;
     s.vertical_fov = fs.vertical_fov;
     s.ortho_size = fs.ortho_size;
-    s.is_perspective =
-        (fs.projection_mode != EditorCamera::ProjectionMode::orthographic);
+    s.is_perspective = (fs.projection_mode != ProjectionMode::orthographic);
     s.projection_transition_t = fs.projection_transition_t;
     s.grid_plane = fs.grid_plane;
     s.viewport_width = fs.viewport_width;

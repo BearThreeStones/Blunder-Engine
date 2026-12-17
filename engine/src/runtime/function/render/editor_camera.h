@@ -7,6 +7,7 @@
 #include "runtime/core/event/event.h"
 #include "runtime/core/math/geometry.h"
 #include "runtime/core/math/math_types.h"
+#include "runtime/function/render/render_view.h"
 
 namespace Blunder {
 
@@ -20,10 +21,7 @@ class WindowSystem;
 
 class EditorCamera final {
  public:
-  enum class ProjectionMode : uint32_t {
-    perspective = 0,
-    orthographic = 1,
-  };
+  using ProjectionMode = Blunder::ProjectionMode;
 
   explicit EditorCamera(WindowSystem* window_system);
 
