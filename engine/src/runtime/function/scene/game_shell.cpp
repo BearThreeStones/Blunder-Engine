@@ -18,9 +18,17 @@
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 
+#include "EASTL/string.h"
+#include "EASTL/unordered_map.h"
+#include "EASTL/vector.h"
+
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/localization.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/scene_system.h"
 #include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
@@ -49,8 +57,12 @@ eastl::string localAppData() {
   if (const char* env = std::getenv("LOCALAPPDATA")) {
     return eastl::string(env);
   }
-  if (const char* env = std::getenv("HOME")) {
+  // Match .NET SpecialFolder.LocalApplicationData on Linux/macOS (XDG).
+  if (const char* env = std::getenv("XDG_DATA_HOME")) {
     return eastl::string(env);
+  }
+  if (const char* env = std::getenv("HOME")) {
+    return joinPath(eastl::string(env), ".local/share");
   }
   return ".";
 }
@@ -116,6 +128,14 @@ eastl::string GameShell::pendingContinuePath() {
   return joinPath(saveDirectory(), "pending_continue");
 }
 
+eastl::string GameShell::pendingManualSavePath() {
+  return joinPath(saveDirectory(), "pending_manual_save");
+}
+
+eastl::string GameShell::pendingSettingsReloadPath() {
+  return joinPath(saveDirectory(), "pending_settings_reload");
+}
+
 bool GameShell::saveExists() {
   std::ifstream in(savePath().c_str());
   return static_cast<bool>(in);
@@ -129,6 +149,7 @@ void GameShell::onPlayerBoot() {
   ensureDir(saveDirectory());
   loadSettingsFile();
   applyWindowSettings();
+  applyCameraSettings();
   {
     AudioBusVolumes volumes;
     volumes.master = m_settings.master_volume;
@@ -169,6 +190,7 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   }
   m_cursor_x = cursor_x;
   m_cursor_y = cursor_y;
+  m_cursor_anim_time += delta_time;
   const float mag = glm::clamp(std::sqrt(move_x * move_x + move_y * move_y),
                                0.0f, 1.0f);
   if (m_walked && m_screen == GameShellScreen::gameplay && !m_cover) {
@@ -234,6 +256,9 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
 }
 
 void GameShell::newGame() {
+  // Drop a stale Continue marker so managed Ready/Tick does not load a save.
+  const eastl::string marker = pendingContinuePath();
+  std::remove(marker.c_str());
   m_ending = false;
   m_ending_blend = 0.0f;
   m_hold = false;
@@ -246,7 +271,7 @@ void GameShell::newGame() {
   m_wordmark_rise = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle("Let's walk.", 2.5f);
+  showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
 }
 
 void GameShell::continueGame() {
@@ -257,7 +282,7 @@ void GameShell::continueGame() {
   writePendingContinue();
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle("Welcome back.", 2.0f);
+  showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
 }
 
 void GameShell::openSettings() {
@@ -272,7 +297,10 @@ void GameShell::closeSettings() {
 
 void GameShell::commitSettings() {
   writeSettingsFile();
+  ensureDir(saveDirectory());
+  writeFile(pendingSettingsReloadPath(), "1\n");
   applyWindowSettings();
+  applyCameraSettings();
   AudioBusVolumes volumes;
   volumes.master = m_settings.master_volume;
   volumes.music = m_settings.music_volume;
@@ -284,11 +312,28 @@ void GameShell::commitSettings() {
 
 void GameShell::applySettings() {
   commitSettings();
+  showSubtitle(Localization::instance().tr("sub.settings_saved"), 1.8f);
   // Picture toggles and bass/mono stay stored. Game C# closes the page
   // when it owns the lap, so the return screen is the one it chose.
   if (!flowOwned()) {
     closeSettings();
   }
+}
+
+void GameShell::resetSettingsToDefaults() {
+  m_settings = GameShellSettings{};
+  writeSettingsFile();
+  ensureDir(saveDirectory());
+  writeFile(pendingSettingsReloadPath(), "1\n");
+  applyWindowSettings();
+  applyCameraSettings();
+  AudioBusVolumes volumes;
+  volumes.master = m_settings.master_volume;
+  volumes.music = m_settings.music_volume;
+  volumes.ambience = m_settings.ambience_volume;
+  volumes.sfx = m_settings.sfx_volume;
+  volumes.ui = m_settings.ui_volume;
+  AudioSystem::instance().applyBusVolumes(volumes);
 }
 
 void GameShell::resume() {
@@ -297,18 +342,23 @@ void GameShell::resume() {
 }
 
 void GameShell::saveGame() {
+  // Do not overwrite with a thin gate-only file. Ask managed Persist (rich
+  // serializer) to write via pending_manual_save on the next Tick.
   ensureDir(saveDirectory());
-  eastl::string body = "GameStatus gate_opened=0\n";
-  writeFile(savePath(), body);
+  writeFile(pendingManualSavePath(), "1\n");
   m_continue_enabled = true;
+  showSubtitle(Localization::instance().tr("sub.game_saved"), 2.0f);
 }
 
 void GameShell::loadGame() {
   // continueGame() starts a new game when no save exists. Load must not.
-  if (!m_continue_enabled) {
+  if (!m_continue_enabled || !saveExists()) {
     return;
   }
-  continueGame();
+  writePendingContinue();
+  m_screen = GameShellScreen::gameplay;
+  g_runtime_global_context.setPlayPaused(false);
+  showSubtitle(Localization::instance().tr("sub.game_loaded"), 2.0f);
 }
 
 void GameShell::quitToMenu() {
@@ -349,6 +399,11 @@ void GameShell::setQuitLabel(const char* text) {
   m_quit_label = (text != nullptr && text[0] != '\0') ? text : "Quit";
 }
 
+void GameShell::saveAndQuit() {
+  saveGame();
+  quitGame();
+}
+
 void GameShell::triggerEnding() {
   if (m_ending) {
     return;
@@ -356,6 +411,7 @@ void GameShell::triggerEnding() {
   m_ending = true;
   m_ending_blend = 0.0f;
   m_screen = GameShellScreen::gameplay;
+  showSubtitle(Localization::instance().tr("sub.the_end"), 4.0f);
 }
 
 void GameShell::advanceEnding(float delta_time) {
@@ -409,13 +465,13 @@ void GameShell::pauseQuitAction() {
 
 void GameShell::resetSettingsPage(int tab) {
   if (tab == 0) {
-    m_settings.auto_save = 1;
+    m_settings.auto_save = true;
   } else if (tab == 1) {
     m_settings.window_mode = "WINDOWED";
     m_settings.resolution_x = 1920;
     m_settings.resolution_y = 1080;
     m_settings.shadow_quality = "DEFAULT";
-    m_settings.dof = 1;
+    m_settings.dof_enabled = true;
     m_settings.ss_aa = 1;
   } else if (tab == 2) {
     m_settings.master_volume = 1.0f;
@@ -437,20 +493,36 @@ void GameShell::loadSettingsFile() {
   if (body.empty()) {
     return;
   }
-  auto take = [&](const char* key, auto fn) {
-    const eastl::string needle = eastl::string(key) + "=";
-    const size_t at = body.find(needle);
-    if (at == eastl::string::npos) {
-      return;
-    }
+  eastl::unordered_map<eastl::string, eastl::string> entries;
+  size_t at = 0;
+  while (at < body.size()) {
     size_t end = body.find('\n', at);
     if (end == eastl::string::npos) {
       end = body.size();
     }
-    const eastl::string value =
-        body.substr(at + needle.size(), end - at - needle.size());
-    fn(value);
+    eastl::string line = body.substr(at, end - at);
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    const size_t eq = line.find('=');
+    if (eq != eastl::string::npos && eq > 0) {
+      entries[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    at = end + 1;
+  }
+  auto take = [&](const char* key, auto fn) {
+    const auto it = entries.find(eastl::string(key));
+    if (it == entries.end()) {
+      return;
+    }
+    fn(it->second);
   };
+  take("auto_save", [&](const eastl::string& v) {
+    m_settings.auto_save = !(v == "0" || v == "false" || v == "False");
+  });
+  take("dof", [&](const eastl::string& v) {
+    m_settings.dof_enabled = !(v == "0" || v == "false" || v == "False");
+  });
   take("window_mode", [&](const eastl::string& v) { m_settings.window_mode = v; });
   take("resolution_x", [&](const eastl::string& v) {
     m_settings.resolution_x = std::atoi(v.c_str());
@@ -473,13 +545,9 @@ void GameShell::loadSettingsFile() {
   take("ui_volume", [&](const eastl::string& v) {
     m_settings.ui_volume = std::strtof(v.c_str(), nullptr);
   });
-  take("auto_save", [&](const eastl::string& v) {
-    m_settings.auto_save = std::atoi(v.c_str());
-  });
   take("shadow_quality", [&](const eastl::string& v) {
     m_settings.shadow_quality = v;
   });
-  take("dof", [&](const eastl::string& v) { m_settings.dof = std::atoi(v.c_str()); });
   take("ss_aa", [&](const eastl::string& v) { m_settings.ss_aa = std::atoi(v.c_str()); });
   take("bass_cut", [&](const eastl::string& v) {
     m_settings.bass_cut = std::atoi(v.c_str());
@@ -497,32 +565,87 @@ void GameShell::loadSettingsFile() {
 
 void GameShell::writeSettingsFile() const {
   ensureDir(saveDirectory());
-  char line[256];
-  eastl::string body;
-  std::snprintf(line, sizeof(line), "window_mode=%s\n",
-                m_settings.window_mode.c_str());
-  body += line;
-  std::snprintf(line, sizeof(line), "resolution_x=%d\nresolution_y=%d\n",
-                m_settings.resolution_x, m_settings.resolution_y);
-  body += line;
-  std::snprintf(line, sizeof(line),
-                "master_volume=%.4g\nmusic_volume=%.4g\nambience_volume=%.4g\n"
-                "sfx_volume=%.4g\nui_volume=%.4g\n",
-                static_cast<double>(m_settings.master_volume),
-                static_cast<double>(m_settings.music_volume),
-                static_cast<double>(m_settings.ambience_volume),
-                static_cast<double>(m_settings.sfx_volume),
+  // Merge with existing settings.cfg so managed-only keys (dof, bass_cut,
+  // shadow_quality, mouse_sensitivity, …) survive a native Apply.
+  eastl::vector<eastl::string> keys;
+  eastl::unordered_map<eastl::string, eastl::string> values;
+  const eastl::string existing = readFile(settingsPath());
+  if (!existing.empty()) {
+    size_t at = 0;
+    while (at < existing.size()) {
+      size_t end = existing.find('\n', at);
+      if (end == eastl::string::npos) {
+        end = existing.size();
+      }
+      eastl::string line = existing.substr(at, end - at);
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      const size_t eq = line.find('=');
+      if (eq != eastl::string::npos && eq > 0) {
+        eastl::string key = line.substr(0, eq);
+        eastl::string val = line.substr(eq + 1);
+        if (values.find(key) == values.end()) {
+          keys.push_back(key);
+        }
+        values[key] = val;
+      }
+      at = end + 1;
+    }
+  }
+
+  auto put = [&](const char* key, const eastl::string& val) {
+    const eastl::string k(key);
+    if (values.find(k) == values.end()) {
+      keys.push_back(k);
+    }
+    values[k] = val;
+  };
+
+  char buf[64];
+  put("auto_save", m_settings.auto_save ? "1" : "0");
+  put("dof", m_settings.dof_enabled ? "1" : "0");
+  put("window_mode", m_settings.window_mode);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.resolution_x);
+  put("resolution_x", buf);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.resolution_y);
+  put("resolution_y", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.master_volume));
+  put("master_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.music_volume));
+  put("music_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.ambience_volume));
+  put("ambience_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.sfx_volume));
+  put("sfx_volume", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
                 static_cast<double>(m_settings.ui_volume));
-  body += line;
-  std::snprintf(line, sizeof(line),
-                "auto_save=%d\nshadow_quality=%s\ndof=%d\nss_aa=%d\n"
-                "bass_cut=%d\nbass_freq=%.4g\naudio_mono=%d\n"
-                "mouse_sensitivity=%.4g\n",
-                m_settings.auto_save, m_settings.shadow_quality.c_str(),
-                m_settings.dof, m_settings.ss_aa, m_settings.bass_cut,
-                static_cast<double>(m_settings.bass_freq), m_settings.audio_mono,
+  put("ui_volume", buf);
+  put("shadow_quality", m_settings.shadow_quality);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.ss_aa);
+  put("ss_aa", buf);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.bass_cut);
+  put("bass_cut", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
+                static_cast<double>(m_settings.bass_freq));
+  put("bass_freq", buf);
+  std::snprintf(buf, sizeof(buf), "%d", m_settings.audio_mono);
+  put("audio_mono", buf);
+  std::snprintf(buf, sizeof(buf), "%.4g",
                 static_cast<double>(m_settings.mouse_sensitivity));
-  body += line;
+  put("mouse_sensitivity", buf);
+
+  eastl::string body;
+  for (const eastl::string& key : keys) {
+    body += key;
+    body += "=";
+    body += values[key];
+    body += "\n";
+  }
   writeFile(settingsPath(), body);
 }
 
@@ -533,6 +656,22 @@ void GameShell::applyWindowSettings() {
   }
   // Resolution is remembered and does not resize the picture.
   windows->applyGameShellWindow(m_settings.window_mode.c_str(), 0, 0);
+}
+
+void GameShell::applyCameraSettings() const {
+  if (!g_runtime_global_context.m_scene_system) {
+    return;
+  }
+  SceneInstance* scene =
+      g_runtime_global_context.m_scene_system->getActiveInstance();
+  if (scene == nullptr) {
+    return;
+  }
+  scene->forEachCamera([&](EntityId id, const CameraComponent&) {
+    if (CameraComponent* cam = scene->getCamera(id)) {
+      cam->dof_enabled = m_settings.dof_enabled;
+    }
+  });
 }
 
 void GameShell::writePendingContinue() const {

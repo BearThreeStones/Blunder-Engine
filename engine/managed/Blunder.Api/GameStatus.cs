@@ -22,6 +22,15 @@ public static class GameStatus
 {
     public const string PersistGroup = "Persist";
 
+    /// <summary>The 4 snowman collectibles tracked in Godot's GameStatus.items_status.</summary>
+    public static readonly InteractableId[] SnowmanItemIds =
+    [
+        InteractableId.Branch,
+        InteractableId.TennisBall,
+        InteractableId.Shovel,
+        InteractableId.TrafficCone,
+    ];
+
     public static GameState Current { get; private set; } = GameState.Gameplay;
     public static GameState Previous { get; private set; } = GameState.Gameplay;
     public static bool GateOpened { get; set; }
@@ -33,6 +42,24 @@ public static class GameStatus
 
     public static bool AllowsGameplayInput =>
         Current is GameState.Gameplay or GameState.Intro;
+
+    public static bool ReadyForEnding => AllItemsPlaced();
+
+    public static bool AllItemsFound
+    {
+        get
+        {
+            foreach (InteractableId id in SnowmanItemIds)
+            {
+                if (!s_items.TryGetValue(id, out ItemState state) || state == ItemState.None)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
 
     public static IReadOnlyDictionary<InteractableId, ItemState> Items => s_items;
 
@@ -50,13 +77,15 @@ public static class GameStatus
     public static ItemState GetItem(InteractableId id) =>
         s_items.TryGetValue(id, out ItemState state) ? state : ItemState.None;
 
+    public static void SetItemState(InteractableId id, ItemState state) => s_items[id] = state;
+
     public static void PickedUpItem(InteractableId id) => s_items[id] = ItemState.Held;
 
     public static void PlacedItem(InteractableId id) => s_items[id] = ItemState.Placed;
 
     public static bool AllItemsPlaced()
     {
-        foreach (InteractableId id in GameConstants.ItemIds)
+        foreach (InteractableId id in SnowmanItemIds)
         {
             if (!s_items.TryGetValue(id, out ItemState state) || state != ItemState.Placed)
             {
@@ -97,7 +126,8 @@ public static class GameStatus
 
     public static void ResetItems()
     {
-        foreach (InteractableId id in GameConstants.ItemIds)
+        s_items.Clear();
+        foreach (InteractableId id in SnowmanItemIds)
         {
             s_items[id] = ItemState.None;
         }
@@ -108,7 +138,7 @@ public static class GameStatus
     static Dictionary<InteractableId, ItemState> CreateItems()
     {
         Dictionary<InteractableId, ItemState> items = new();
-        foreach (InteractableId id in GameConstants.ItemIds)
+        foreach (InteractableId id in SnowmanItemIds)
         {
             items[id] = ItemState.None;
         }
@@ -121,7 +151,12 @@ public static class GameStatus
     {
         if (items.TryGetValue(key, out int value))
         {
-            s_items[id] = (ItemState)value;
+            s_items[id] = value switch
+            {
+                (int)ItemState.Held => ItemState.Held,
+                (int)ItemState.Placed => ItemState.Placed,
+                _ => ItemState.None,
+            };
         }
     }
 }

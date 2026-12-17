@@ -1,7 +1,7 @@
 namespace Blunder;
 
 /// <summary>
-/// Managed façade for an Object's co-located AnimationTree (C-ABI v18).
+/// Managed façade for an Object's co-located AnimationTree (C-ABI v19).
 /// </summary>
 public sealed class AnimationTree
 {

@@ -59,6 +59,34 @@ struct FakePlayerHudUi {
   bool shell_bubble_visible{false};
   std::string shell_bubble_text;
   int shell_focus{-1};
+  std::string tr_title{"Dog Walk"};
+  std::string tr_new_game{"New Game"};
+  std::string tr_continue{"Continue"};
+  std::string tr_settings{"Settings"};
+  std::string tr_quit{"Quit"};
+  std::string tr_paused{"Paused."};
+  std::string tr_resume{"Resume"};
+  std::string tr_save{"Save Game"};
+  std::string tr_load{"Load Game"};
+  std::string tr_quit_to_menu{"Main Menu"};
+  std::string tr_save_and_quit{"Save & Quit"};
+  std::string tr_window_mode{"Window"};
+  std::string tr_resolution{"Resolution"};
+  std::string tr_auto_save{"Auto-Save"};
+  std::string tr_dof{"Depth of Field"};
+  std::string tr_vol_master{"Master"};
+  std::string tr_vol_music{"Music"};
+  std::string tr_vol_ambience{"Ambience"};
+  std::string tr_vol_sfx{"SFX"};
+  std::string tr_vol_ui{"UI"};
+  std::string tr_apply{"Apply"};
+  std::string tr_reset{"Reset"};
+  std::string tr_back{"Back"};
+  std::string tr_on{"On"};
+  std::string tr_off{"Off"};
+  std::string tr_window_windowed{"Windowed"};
+  std::string tr_window_borderless{"Borderless"};
+  std::string tr_window_fullscreen{"Fullscreen"};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
@@ -129,6 +157,34 @@ struct FakePlayerHudUi {
   void set_shell_bubble_visible(bool v) { shell_bubble_visible = v; ++set_calls; }
   void set_shell_bubble_text(std::string_view v) { shell_bubble_text = v; ++set_calls; }
   void set_shell_focus(int v) { shell_focus = v; ++set_calls; }
+  void set_tr_title(std::string_view v) { tr_title = v; ++set_calls; }
+  void set_tr_new_game(std::string_view v) { tr_new_game = v; ++set_calls; }
+  void set_tr_continue(std::string_view v) { tr_continue = v; ++set_calls; }
+  void set_tr_settings(std::string_view v) { tr_settings = v; ++set_calls; }
+  void set_tr_quit(std::string_view v) { tr_quit = v; ++set_calls; }
+  void set_tr_paused(std::string_view v) { tr_paused = v; ++set_calls; }
+  void set_tr_resume(std::string_view v) { tr_resume = v; ++set_calls; }
+  void set_tr_save(std::string_view v) { tr_save = v; ++set_calls; }
+  void set_tr_load(std::string_view v) { tr_load = v; ++set_calls; }
+  void set_tr_quit_to_menu(std::string_view v) { tr_quit_to_menu = v; ++set_calls; }
+  void set_tr_save_and_quit(std::string_view v) { tr_save_and_quit = v; ++set_calls; }
+  void set_tr_window_mode(std::string_view v) { tr_window_mode = v; ++set_calls; }
+  void set_tr_resolution(std::string_view v) { tr_resolution = v; ++set_calls; }
+  void set_tr_auto_save(std::string_view v) { tr_auto_save = v; ++set_calls; }
+  void set_tr_dof(std::string_view v) { tr_dof = v; ++set_calls; }
+  void set_tr_vol_master(std::string_view v) { tr_vol_master = v; ++set_calls; }
+  void set_tr_vol_music(std::string_view v) { tr_vol_music = v; ++set_calls; }
+  void set_tr_vol_ambience(std::string_view v) { tr_vol_ambience = v; ++set_calls; }
+  void set_tr_vol_sfx(std::string_view v) { tr_vol_sfx = v; ++set_calls; }
+  void set_tr_vol_ui(std::string_view v) { tr_vol_ui = v; ++set_calls; }
+  void set_tr_apply(std::string_view v) { tr_apply = v; ++set_calls; }
+  void set_tr_reset(std::string_view v) { tr_reset = v; ++set_calls; }
+  void set_tr_back(std::string_view v) { tr_back = v; ++set_calls; }
+  void set_tr_on(std::string_view v) { tr_on = v; ++set_calls; }
+  void set_tr_off(std::string_view v) { tr_off = v; ++set_calls; }
+  void set_tr_window_windowed(std::string_view v) { tr_window_windowed = v; ++set_calls; }
+  void set_tr_window_borderless(std::string_view v) { tr_window_borderless = v; ++set_calls; }
+  void set_tr_window_fullscreen(std::string_view v) { tr_window_fullscreen = v; ++set_calls; }
   void set_settings_window_mode(std::string_view v) { settings_window_mode = v; ++set_calls; }
   void set_settings_resolution_x(int v) { settings_resolution_x = v; ++set_calls; }
   void set_settings_resolution_y(int v) { settings_resolution_y = v; ++set_calls; }

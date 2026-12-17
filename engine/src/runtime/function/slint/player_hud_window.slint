@@ -130,6 +130,34 @@ export component PlayerHudWindow inherits Window {
     in property <bool> shell-bubble-visible: false;
     in property <string> shell-bubble-text: "";
     in property <int> shell-focus: -1;
+    in property <string> tr-title: "Dog Walk";
+    in property <string> tr-new-game: "New Game";
+    in property <string> tr-continue: "Continue";
+    in property <string> tr-settings: "Settings";
+    in property <string> tr-quit: "Quit";
+    in property <string> tr-paused: "Paused.";
+    in property <string> tr-resume: "Resume";
+    in property <string> tr-save: "Save Game";
+    in property <string> tr-load: "Load Game";
+    in property <string> tr-quit-to-menu: "Main Menu";
+    in property <string> tr-save-and-quit: "Save & Quit";
+    in property <string> tr-window-mode: "Window";
+    in property <string> tr-resolution: "Resolution";
+    in property <string> tr-auto-save: "Auto-Save";
+    in property <string> tr-dof: "Depth of Field";
+    in property <string> tr-vol-master: "Master";
+    in property <string> tr-vol-music: "Music";
+    in property <string> tr-vol-ambience: "Ambience";
+    in property <string> tr-vol-sfx: "SFX";
+    in property <string> tr-vol-ui: "UI";
+    in property <string> tr-apply: "Apply";
+    in property <string> tr-reset: "Reset";
+    in property <string> tr-back: "Back";
+    in property <string> tr-on: "On";
+    in property <string> tr-off: "Off";
+    in property <string> tr-window-windowed: "Windowed";
+    in property <string> tr-window-borderless: "Borderless";
+    in property <string> tr-window-fullscreen: "Fullscreen";
     in-out property <string> settings-window-mode: "WINDOWED";
     in-out property <int> settings-resolution-x: 1920;
     in-out property <int> settings-resolution-y: 1080;
@@ -170,8 +198,8 @@ export component PlayerHudWindow inherits Window {
     property <length> title-item-w: max(240px, root.width * 0.2);
     property <length> title-gap: max(6px, root.height * 0.012);
     property <length> title-col-h: root.title-item-h * 5 + root.title-gap * 4;
-    property <string> window-word: root.settings-window-mode == "FULLSCREEN" ? "Fullscreen" : root.settings-window-mode == "BORDERLESS" ? "Borderless" : "Windowed";
-    property <string> pause-quit-text: root.shell-can-save && root.shell-pause-quit-label == "Quit" ? "Save & Quit" : root.shell-pause-quit-label;
+    property <string> window-word: root.settings-window-mode == "FULLSCREEN" ? root.tr-window-fullscreen : root.settings-window-mode == "BORDERLESS" ? root.tr-window-borderless : root.tr-window-windowed;
+    property <string> pause-quit-text: root.shell-can-save && root.shell-pause-quit-label == root.tr-quit ? root.tr-save-and-quit : root.shell-pause-quit-label;
 
     Rectangle {
         width: parent.width;
@@ -258,7 +286,7 @@ export component PlayerHudWindow inherits Window {
                     plain: true;
                     width: 100%;
                     height: root.title-item-h;
-                    label: "Continue";
+                    label: root.tr-continue;
                     enabled: root.shell-continue-enabled;
                     focused: root.shell-focus == 0;
                     clicked => { root.continue-clicked(); }
@@ -267,7 +295,7 @@ export component PlayerHudWindow inherits Window {
                     plain: true;
                     width: 100%;
                     height: root.title-item-h;
-                    label: "New Game";
+                    label: root.tr-new-game;
                     focused: root.shell-focus == 1;
                     clicked => { root.new-game-clicked(); }
                 }
@@ -275,7 +303,7 @@ export component PlayerHudWindow inherits Window {
                     plain: true;
                     width: 100%;
                     height: root.title-item-h;
-                    label: "Settings";
+                    label: root.tr-settings;
                     focused: root.shell-focus == 2;
                     clicked => { root.open-settings-clicked(); }
                 }
@@ -291,7 +319,7 @@ export component PlayerHudWindow inherits Window {
                     plain: true;
                     width: 100%;
                     height: root.title-item-h;
-                    label: "Quit";
+                    label: root.tr-quit;
                     focused: root.shell-focus == 4;
                     clicked => { root.quit-clicked(); }
                 }
@@ -318,35 +346,35 @@ export component PlayerHudWindow inherits Window {
                     height: 40px;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    text: "Paused.";
+                    text: root.tr-paused;
                     color: #f4e6c3;
                     font-size: 28px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 ShellButton {
-                    label: "Continue";
+                    label: root.tr-continue;
                     focused: root.shell-focus == 1;
                     clicked => { root.resume-clicked(); }
                 }
                 ShellButton {
-                    label: "Save Game";
+                    label: root.tr-save;
                     focused: root.shell-focus == 2;
                     clicked => { root.save-game-clicked(); }
                 }
                 ShellButton {
-                    label: "Load Game";
+                    label: root.tr-load;
                     enabled: root.shell-continue-enabled;
                     focused: root.shell-focus == 3;
                     clicked => { root.load-game-clicked(); }
                 }
                 ShellButton {
-                    label: "Main Menu";
+                    label: root.tr-quit-to-menu;
                     focused: root.shell-focus == 4;
                     clicked => { root.quit-to-menu-clicked(); }
                 }
                 ShellButton {
-                    label: "Settings";
+                    label: root.tr-settings;
                     focused: root.shell-focus == 5;
                     clicked => { root.open-settings-clicked(); }
                 }
@@ -378,7 +406,7 @@ export component PlayerHudWindow inherits Window {
                     height: 40px;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    text: "Settings";
+                    text: root.tr-settings;
                     color: #f4e6c3;
                     font-size: 28px;
                     horizontal-alignment: center;
@@ -423,7 +451,7 @@ export component PlayerHudWindow inherits Window {
 
                 if root.settings-tab == 0: ShellButton {
                     width: 240px;
-                    label: root.settings-auto-save ? "Auto-Save On" : "Auto-Save Off";
+                    label: "\{root.tr-auto-save} \{root.settings-auto-save ? root.tr-on : root.tr-off}";
                     clicked => {
                         root.settings-auto-save = !root.settings-auto-save;
                         root.settings-live-clicked();
@@ -443,7 +471,7 @@ export component PlayerHudWindow inherits Window {
                     Text {
                         width: 168px;
                         horizontal-stretch: 0;
-                        text: "Window";
+                        text: root.tr-window-mode;
                         color: #dddddd;
                         vertical-alignment: center;
                     }
@@ -475,7 +503,7 @@ export component PlayerHudWindow inherits Window {
                     Text {
                         width: 168px;
                         horizontal-stretch: 0;
-                        text: "Resolution";
+                        text: root.tr-resolution;
                         color: #dddddd;
                         vertical-alignment: center;
                     }
@@ -525,7 +553,7 @@ export component PlayerHudWindow inherits Window {
                 }
                 if root.settings-tab == 1: ShellButton {
                     width: 240px;
-                    label: root.settings-dof ? "Depth of Field On" : "Depth of Field Off";
+                    label: "\{root.tr-dof} \{root.settings-dof ? root.tr-on : root.tr-off}";
                     clicked => {
                         root.settings-dof = !root.settings-dof;
                         root.settings-live-clicked();
@@ -541,27 +569,27 @@ export component PlayerHudWindow inherits Window {
                 }
 
                 if root.settings-tab == 2: VolumeRow {
-                    label: "Master";
+                    label: root.tr-vol-master;
                     value <=> root.settings-master-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
-                    label: "Music";
+                    label: root.tr-vol-music;
                     value <=> root.settings-music-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
-                    label: "Ambience";
+                    label: root.tr-vol-ambience;
                     value <=> root.settings-ambience-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
-                    label: "SFX";
+                    label: root.tr-vol-sfx;
                     value <=> root.settings-sfx-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
-                    label: "UI";
+                    label: root.tr-vol-ui;
                     value <=> root.settings-ui-volume;
                     changed => { root.settings-live-clicked(); }
                 }
@@ -699,11 +727,11 @@ export component PlayerHudWindow inherits Window {
                 }
 
                 ShellButton {
-                    label: "Reset";
+                    label: root.tr-reset;
                     clicked => { root.reset-settings-clicked(); }
                 }
                 ShellButton {
-                    label: "Back";
+                    label: root.tr-back;
                     clicked => {
                         root.apply-settings-clicked();
                         root.close-settings-clicked();

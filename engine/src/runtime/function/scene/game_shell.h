@@ -15,6 +15,8 @@ enum class GameShellScreen {
 };
 
 struct GameShellSettings {
+  bool auto_save{true};
+  bool dof_enabled{true};
   eastl::string window_mode{"WINDOWED"};
   int resolution_x{1920};
   int resolution_y{1080};
@@ -24,9 +26,7 @@ struct GameShellSettings {
   float sfx_volume{1.0f};
   float ui_volume{1.0f};
   /// Remembered. The shell does not change the picture for these.
-  int auto_save{1};
   eastl::string shadow_quality{"DEFAULT"};
-  int dof{1};
   int ss_aa{1};
   int bass_cut{0};
   float bass_freq{70.0f};
@@ -120,10 +120,12 @@ class GameShell final {
   void closeSettings();
   void commitSettings();
   void applySettings();
+  void resetSettingsToDefaults();
   void resume();
   void saveGame();
   void loadGame();
   void quitToMenu();
+  void saveAndQuit();
   void quitGame();
   void showSubtitle(const char* text, float duration_s);
   void triggerEnding();
@@ -131,11 +133,15 @@ class GameShell final {
   bool endingActive() const { return m_ending; }
   float endingBlend() const { return m_ending_blend; }
   void advanceEnding(float delta_time);
+  /// Re-apply DoF etc. after follow camera is created/replaced.
+  void applyCameraSettings() const;
 
   static eastl::string saveDirectory();
   static eastl::string savePath();
   static eastl::string settingsPath();
   static eastl::string pendingContinuePath();
+  static eastl::string pendingManualSavePath();
+  static eastl::string pendingSettingsReloadPath();
   static bool saveExists();
   /// Tests only. Empty restores `%LOCALAPPDATA%/Blunder/DogWalk`.
   static void setSaveDirectoryOverride(const char* path);
@@ -174,6 +180,7 @@ class GameShell final {
   float m_cursor_x{0.0f};
   float m_cursor_y{0.0f};
   int m_cursor_frame{0};
+  float m_cursor_anim_time{0.0f};
   bool m_ending{false};
   float m_ending_blend{0.0f};
   bool m_hold{false};

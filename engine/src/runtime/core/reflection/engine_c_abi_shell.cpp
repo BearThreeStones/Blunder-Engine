@@ -98,8 +98,9 @@ int blunder_shell_prefs_line(char* out, int capacity) {
       "auto=%d;window=%s;rx=%d;ry=%d;shadow=%s;dof=%d;aa=%d;"
       "master=%.4g;music=%.4g;ambience=%.4g;sfx=%.4g;ui=%.4g;"
       "bass_cut=%d;bass_freq=%.4g;mono=%d;sens=%.4g",
-      settings.auto_save, settings.window_mode.c_str(), settings.resolution_x,
-      settings.resolution_y, settings.shadow_quality.c_str(), settings.dof,
+      settings.auto_save ? 1 : 0, settings.window_mode.c_str(),
+      settings.resolution_x, settings.resolution_y,
+      settings.shadow_quality.c_str(), settings.dof_enabled ? 1 : 0,
       settings.ss_aa, static_cast<double>(settings.master_volume),
       static_cast<double>(settings.music_volume),
       static_cast<double>(settings.ambience_volume),

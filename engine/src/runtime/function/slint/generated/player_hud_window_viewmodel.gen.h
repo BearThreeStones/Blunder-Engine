@@ -11,7 +11,7 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 49;
+  static constexpr std::size_t k_property_count = 77;
   static constexpr std::size_t k_two_way_count = 18;
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
@@ -44,6 +44,34 @@ struct PlayerHudWindowViewModel {
   bool shell_bubble_visible{false};
   std::string shell_bubble_text{""};
   int shell_focus{-1};
+  std::string tr_title{"Dog Walk"};
+  std::string tr_new_game{"New Game"};
+  std::string tr_continue{"Continue"};
+  std::string tr_settings{"Settings"};
+  std::string tr_quit{"Quit"};
+  std::string tr_paused{"Paused."};
+  std::string tr_resume{"Resume"};
+  std::string tr_save{"Save Game"};
+  std::string tr_load{"Load Game"};
+  std::string tr_quit_to_menu{"Main Menu"};
+  std::string tr_save_and_quit{"Save & Quit"};
+  std::string tr_window_mode{"Window"};
+  std::string tr_resolution{"Resolution"};
+  std::string tr_auto_save{"Auto-Save"};
+  std::string tr_dof{"Depth of Field"};
+  std::string tr_vol_master{"Master"};
+  std::string tr_vol_music{"Music"};
+  std::string tr_vol_ambience{"Ambience"};
+  std::string tr_vol_sfx{"SFX"};
+  std::string tr_vol_ui{"UI"};
+  std::string tr_apply{"Apply"};
+  std::string tr_reset{"Reset"};
+  std::string tr_back{"Back"};
+  std::string tr_on{"On"};
+  std::string tr_off{"Off"};
+  std::string tr_window_windowed{"Windowed"};
+  std::string tr_window_borderless{"Borderless"};
+  std::string tr_window_fullscreen{"Fullscreen"};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
@@ -384,6 +412,146 @@ struct PlayerHudWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.shell_focus, last.shell_focus)) {
       ui.set_shell_focus(vm.shell_focus);
       last.shell_focus = vm.shell_focus;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_title, last.tr_title)) {
+      ui.set_tr_title(UiBinding::toUiString(vm.tr_title));
+      last.tr_title = vm.tr_title;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_new_game, last.tr_new_game)) {
+      ui.set_tr_new_game(UiBinding::toUiString(vm.tr_new_game));
+      last.tr_new_game = vm.tr_new_game;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_continue, last.tr_continue)) {
+      ui.set_tr_continue(UiBinding::toUiString(vm.tr_continue));
+      last.tr_continue = vm.tr_continue;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_settings, last.tr_settings)) {
+      ui.set_tr_settings(UiBinding::toUiString(vm.tr_settings));
+      last.tr_settings = vm.tr_settings;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_quit, last.tr_quit)) {
+      ui.set_tr_quit(UiBinding::toUiString(vm.tr_quit));
+      last.tr_quit = vm.tr_quit;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_paused, last.tr_paused)) {
+      ui.set_tr_paused(UiBinding::toUiString(vm.tr_paused));
+      last.tr_paused = vm.tr_paused;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_resume, last.tr_resume)) {
+      ui.set_tr_resume(UiBinding::toUiString(vm.tr_resume));
+      last.tr_resume = vm.tr_resume;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_save, last.tr_save)) {
+      ui.set_tr_save(UiBinding::toUiString(vm.tr_save));
+      last.tr_save = vm.tr_save;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_load, last.tr_load)) {
+      ui.set_tr_load(UiBinding::toUiString(vm.tr_load));
+      last.tr_load = vm.tr_load;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_quit_to_menu, last.tr_quit_to_menu)) {
+      ui.set_tr_quit_to_menu(UiBinding::toUiString(vm.tr_quit_to_menu));
+      last.tr_quit_to_menu = vm.tr_quit_to_menu;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_save_and_quit, last.tr_save_and_quit)) {
+      ui.set_tr_save_and_quit(UiBinding::toUiString(vm.tr_save_and_quit));
+      last.tr_save_and_quit = vm.tr_save_and_quit;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_window_mode, last.tr_window_mode)) {
+      ui.set_tr_window_mode(UiBinding::toUiString(vm.tr_window_mode));
+      last.tr_window_mode = vm.tr_window_mode;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_resolution, last.tr_resolution)) {
+      ui.set_tr_resolution(UiBinding::toUiString(vm.tr_resolution));
+      last.tr_resolution = vm.tr_resolution;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_auto_save, last.tr_auto_save)) {
+      ui.set_tr_auto_save(UiBinding::toUiString(vm.tr_auto_save));
+      last.tr_auto_save = vm.tr_auto_save;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_dof, last.tr_dof)) {
+      ui.set_tr_dof(UiBinding::toUiString(vm.tr_dof));
+      last.tr_dof = vm.tr_dof;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_vol_master, last.tr_vol_master)) {
+      ui.set_tr_vol_master(UiBinding::toUiString(vm.tr_vol_master));
+      last.tr_vol_master = vm.tr_vol_master;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_vol_music, last.tr_vol_music)) {
+      ui.set_tr_vol_music(UiBinding::toUiString(vm.tr_vol_music));
+      last.tr_vol_music = vm.tr_vol_music;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_vol_ambience, last.tr_vol_ambience)) {
+      ui.set_tr_vol_ambience(UiBinding::toUiString(vm.tr_vol_ambience));
+      last.tr_vol_ambience = vm.tr_vol_ambience;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_vol_sfx, last.tr_vol_sfx)) {
+      ui.set_tr_vol_sfx(UiBinding::toUiString(vm.tr_vol_sfx));
+      last.tr_vol_sfx = vm.tr_vol_sfx;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_vol_ui, last.tr_vol_ui)) {
+      ui.set_tr_vol_ui(UiBinding::toUiString(vm.tr_vol_ui));
+      last.tr_vol_ui = vm.tr_vol_ui;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_apply, last.tr_apply)) {
+      ui.set_tr_apply(UiBinding::toUiString(vm.tr_apply));
+      last.tr_apply = vm.tr_apply;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_reset, last.tr_reset)) {
+      ui.set_tr_reset(UiBinding::toUiString(vm.tr_reset));
+      last.tr_reset = vm.tr_reset;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_back, last.tr_back)) {
+      ui.set_tr_back(UiBinding::toUiString(vm.tr_back));
+      last.tr_back = vm.tr_back;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_on, last.tr_on)) {
+      ui.set_tr_on(UiBinding::toUiString(vm.tr_on));
+      last.tr_on = vm.tr_on;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_off, last.tr_off)) {
+      ui.set_tr_off(UiBinding::toUiString(vm.tr_off));
+      last.tr_off = vm.tr_off;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_window_windowed, last.tr_window_windowed)) {
+      ui.set_tr_window_windowed(UiBinding::toUiString(vm.tr_window_windowed));
+      last.tr_window_windowed = vm.tr_window_windowed;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_window_borderless, last.tr_window_borderless)) {
+      ui.set_tr_window_borderless(UiBinding::toUiString(vm.tr_window_borderless));
+      last.tr_window_borderless = vm.tr_window_borderless;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_window_fullscreen, last.tr_window_fullscreen)) {
+      ui.set_tr_window_fullscreen(UiBinding::toUiString(vm.tr_window_fullscreen));
+      last.tr_window_fullscreen = vm.tr_window_fullscreen;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.settings_window_mode, last.settings_window_mode)) {

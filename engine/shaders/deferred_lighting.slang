@@ -8,6 +8,8 @@
 
 #include "display_transform.slang"
 #include "froxel_common.slang"
+#include "procedural_sky.slang"
+#include "sdfgi_cascade_common.slang"
 #include "shadow_sampling_ubo.slang"
 
 struct GpuSceneLight
@@ -48,10 +50,11 @@ struct DeferredLightingUniformData
     float4 paperPinda;
     float4 skyTopEnergy;
     float4 skyHorizonCurve;
-    float4 lookFlags; // x sky, y ssr, z sdfgi, w glow
+    float4 lookFlags; // x sky, y ssr, z sdfgi (0 off, 1 screen-space, 2 volume probes), w glow
     float4 ssrParams; // max_steps, fade_in, fade_out, depth_tol
     float4 glowLut;   // strength, bloom, level3, lut
     float4 skySun;    // sun_angle_max, sun_curve, background_energy, unused
+    float4 sdfgiCascadeOriginCell[kSdfgiCascadeCount]; // xyz = cascade world min origin, w = voxel cell size
 };
 
 [[vk::binding(0, 0)]]
@@ -101,6 +104,24 @@ TextureCubeArray<float> pointCubes;
 
 [[vk::binding(15, 0)]]
 Texture2DArray<float> spotMaps;
+
+[[vk::binding(16, 0)]]
+Texture2D<float4> worldLut;
+
+[[vk::binding(17, 0)]]
+SamplerState worldLutSampler;
+
+[[vk::binding(18, 0)]]
+Texture3D<float4> sdfgiProbe0;
+
+[[vk::binding(19, 0)]]
+Texture3D<float4> sdfgiProbe1;
+
+[[vk::binding(20, 0)]]
+Texture3D<float4> sdfgiProbe2;
+
+[[vk::binding(21, 0)]]
+Texture3D<float4> sdfgiProbe3;
 
 // shadow_sampling.slang: VSM compare bias is 5 cm on the 2048 map, not shadowParams.x.
 #include "shadow_sampling.slang"
@@ -281,24 +302,250 @@ float3 shadeAreaLight(GpuSceneLight light, float3 worldPos, float3 normal, float
     return accum * 0.25;
 }
 
-float3 proceduralSky(float3 dir)
+// paperHash31 / paperNoise3 live in procedural_sky.slang (shared with SDFGI
+// surface light injection so there is one procedural sky model).
+float paperFiberNoise(float3 worldPos)
 {
-    float3 d = normalize(dir);
-    float height = saturate(d.z);
-    float curve = max(ubo.skyHorizonCurve.w, 0.01);
-    float t = pow(saturate(1.0 - height), 1.0 / curve);
-    float3 col = lerp(ubo.skyTopEnergy.rgb, ubo.skyHorizonCurve.rgb, t);
-    float sun = pow(saturate(dot(d, normalize(float3(0.13, 0.0, 0.99)))), 8.0);
-    col += sun * 0.15 * ubo.skySun.y;
-    return col * ubo.skyTopEnergy.w * max(ubo.skySun.z, 0.01);
+    float coarse = paperNoise3(worldPos * 4.5);
+    float fine = paperNoise3(worldPos * 19.0);
+    return saturate(coarse * 0.65 + fine * 0.35);
 }
 
-float3 applyWorldLut(float3 color)
+float3 activeSunDir()
 {
-    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
-    float3 graded = lerp(color * float3(0.90, 0.95, 1.08),
-                         color * float3(1.06, 1.00, 0.90), saturate(luma));
-    return lerp(color, graded, saturate(ubo.glowLut.w));
+    if (ubo.lightCount.x > 0.5 && ubo.lights[0].positionType.w < 0.5)
+    {
+        float3 emit = ubo.lights[0].emitRange.xyz;
+        float len = length(emit);
+        if (len > 1e-4)
+        {
+            return -emit / len;
+        }
+    }
+    return normalize(float3(-0.502215, -0.479927, 0.71934));
+}
+
+float3 proceduralSky(float3 dir)
+{
+    return proceduralSkyEval(dir, ubo.skyTopEnergy, ubo.skyHorizonCurve, ubo.skySun,
+                             activeSunDir(), 1.0);
+}
+
+// Godot 4.3+ AgX filmic tonemapper (`tonemap_mode = 4` in world.tscn).
+float3 agxDefaultContrastApprox(float3 x)
+{
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return +15.5 * x4 * x2
+           - 40.14 * x4 * x
+           + 31.96 * x4
+           - 6.868 * x2 * x
+           + 0.4298 * x2
+           + 0.1191 * x
+           - 0.00232;
+}
+
+float3 tonemapAgx(float3 color)
+{
+    const float3x3 agxMat = float3x3(
+        0.842479062253094, 0.0784335999999992, 0.0792237451477643,
+        0.0423282422610123, 0.878468636469772, 0.0791661274605434,
+        0.0423756549057051, 0.0784336, 0.879142973793104);
+    const float3x3 agxMatInv = float3x3(
+        1.19687900512017, -0.0980208811401368, -0.0990297440797205,
+        -0.0528968517574562, 1.15190312990417, -0.0989611768448433,
+        -0.0529716355144438, -0.0980434501171241, 1.15107367264116);
+    float3 val = mul(agxMat, max(color, float3(1e-6, 1e-6, 1e-6)));
+    val = clamp(log2(val), -12.47393, 4.026069);
+    val = (val + 12.47393) / (4.026069 + 12.47393);
+    val = agxDefaultContrastApprox(val);
+    val = mul(agxMatInv, val);
+    return saturate(val);
+}
+
+// Trilinear sample of DogWalk's real 33x33x33 3D LUT strip (`lut_world_01.png`,
+// 1089x33: X = slice_b * N + r, Y = g) applied in display sRGB space to match
+// Godot `WorldEnvironment.adjustment_color_correction`.
+float3 sampleWorldLut3D(float3 srgb)
+{
+    uint lutW;
+    uint lutH;
+    worldLut.GetDimensions(lutW, lutH);
+    float n = float(max(lutH, 2u));
+    float3 c = saturate(srgb);
+    float sliceF = c.b * (n - 1.0);
+    float slice0 = floor(sliceF);
+    float slice1 = min(slice0 + 1.0, n - 1.0);
+    float fracB = sliceF - slice0;
+    float uInSlice = (c.r * (n - 1.0) + 0.5) / n;
+    float v = (c.g * (n - 1.0) + 0.5) / n;
+    float u0 = (slice0 + uInSlice) / n;
+    float u1 = (slice1 + uInSlice) / n;
+    float3 col0 = worldLut.SampleLevel(worldLutSampler, float2(u0, v), 0.0).rgb;
+    float3 col1 = worldLut.SampleLevel(worldLutSampler, float2(u1, v), 0.0).rgb;
+    return lerp(col0, col1, fracB);
+}
+
+float3 finalizeWorldDisplay(float3 linearColor)
+{
+    float3 safe = max(linearColor, float3(0.0, 0.0, 0.0));
+    float3 display = (ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5)
+                         ? linearToSrgb(tonemapAgx(safe))
+                         : linearToSrgb(tonemapReinhard(safe));
+    if (ubo.glowLut.w > 0.5)
+    {
+        float3 graded = sampleWorldLut3D(display);
+        display = lerp(display, graded, saturate(ubo.glowLut.w));
+    }
+    return saturate(display);
+}
+
+// Multi-tap screen-space GI color bleed + hemisphere sky + sun-lit snow bounce
+// approximating Godot SDFGI (`sdfgi_use_occlusion`, `sdfgi_bounce_feedback`).
+float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
+                            float ao, uint depthWidth, uint depthHeight)
+{
+    float bounceFeedback = max(ubo.skySun.w, 0.25);
+    float skyWeight = saturate(normal.z * 0.5 + 0.5);
+    float3 skyIrradiance = proceduralSky(normal);
+    float3 sunDir = activeSunDir();
+    float3 sunCol = (ubo.lightCount.x > 0.5 && ubo.lights[0].positionType.w < 0.5)
+                        ? ubo.lights[0].colorFlags.rgb
+                        : float3(1.0, 0.94, 0.85);
+    float sunFacingBounce = saturate(dot(normal, -sunDir) * 0.5 + 0.5);
+    float3 snowGroundBounce = lerp(float3(0.58, 0.67, 0.82),
+                                   float3(0.86, 0.85, 0.88) * saturate(sunCol * 0.65 + 0.35),
+                                   sunFacingBounce) *
+                              max(ubo.skySun.z, 0.25);
+
+    // Local screen-space color bleeding (cascade0 ~9.375m neighborhood bounce).
+    int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
+    static const int2 kOffsets[8] = {
+        int2(6, 0), int2(-6, 0), int2(0, 6), int2(0, -6),
+        int2(11, 11), int2(-11, 11), int2(11, -11), int2(-11, -11),
+    };
+    float3 localBounce = float3(0.0, 0.0, 0.0);
+    float localWeight = 0.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        int2 sp = clamp(pixelXY + kOffsets[i], int2(0, 0), maxPx);
+        uint sRec = gbufferReceiver.Load(int3(sp, 0));
+        if (sRec == kReceiverNoGeometry)
+        {
+            continue;
+        }
+        float sDepth = depthTexture.Load(int3(sp, 0));
+        float2 sUv = (float2(sp) + 0.5) / float2(depthWidth, depthHeight);
+        float3 sPos = reconstructWorldPos(sUv, sDepth);
+        float3 toNeighbor = sPos - worldPos;
+        float distSq = dot(toNeighbor, toNeighbor);
+        if (distSq < 1e-4 || distSq > 88.0)
+        {
+            continue;
+        }
+        float dist = sqrt(distSq);
+        float3 dirToN = toNeighbor / dist;
+        float w = saturate(dot(normal, dirToN) + 0.35) * saturate(1.0 - dist / 9.375);
+        float3 sAlb = gbufferAlbedoAo.Load(int3(sp, 0)).rgb;
+        localBounce += sAlb * w;
+        localWeight += w;
+    }
+    if (localWeight > 1e-4)
+    {
+        localBounce /= localWeight;
+    }
+    else
+    {
+        localBounce = snowGroundBounce;
+    }
+
+    float3 hemi = lerp(snowGroundBounce, skyIrradiance, skyWeight);
+    float occlusion = lerp(1.0, ao, 0.85);
+    return (hemi * 0.24 + localBounce * (0.14 * saturate(localWeight * 0.25)) * bounceFeedback) *
+           occlusion * bounceFeedback;
+}
+
+float4 sdfgiLoadProbe(uint level, int3 coord)
+{
+    int3 c = clamp(coord, int3(0, 0, 0), int3(int(kSdfgiProbeResolution) - 1));
+    int4 lc = int4(c, 0);
+    if (level == 0u) return sdfgiProbe0.Load(lc);
+    if (level == 1u) return sdfgiProbe1.Load(lc);
+    if (level == 2u) return sdfgiProbe2.Load(lc);
+    return sdfgiProbe3.Load(lc);
+}
+
+// Probe volumes store irradiance E = PI * avg(incoming radiance); diffuse
+// outgoing radiance from a Lambertian surface is albedo * E / PI.
+static const float kSdfgiProbeLambertPi = 3.14159265;
+
+// Step 4 SDFGI volume sampling: select the finest 16^3 probe cascade containing
+// `worldPos` (falling back to the coarsest cascade's edge clamp outside all
+// cascades) and trilinearly interpolate the 8 surrounding probes while ignoring
+// probes with history weight near 0 and renormalizing the remaining weights.
+float3 sampleSdfgiProbeIrradiance(float3 worldPos)
+{
+    int selectedLevel = -1;
+    for (uint c = 0u; c < kSdfgiCascadeCount; ++c)
+    {
+        float4 oc = ubo.sdfgiCascadeOriginCell[c];
+        if (oc.w > 1e-6)
+        {
+            float extent = oc.w * float(kSdfgiCascadeResolution);
+            float3 uvw = (worldPos - oc.xyz) / extent;
+            if (all(uvw >= float3(0.0, 0.0, 0.0)) &&
+                all(uvw <= float3(1.0, 1.0, 1.0)))
+            {
+                selectedLevel = int(c);
+                break;
+            }
+        }
+    }
+    if (selectedLevel < 0)
+    {
+        selectedLevel = int(kSdfgiCascadeCount - 1u);
+    }
+
+    float4 oc = ubo.sdfgiCascadeOriginCell[uint(selectedLevel)];
+    if (oc.w <= 1e-6)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+
+    float probeCell = oc.w * float(kSdfgiProbeVoxelsPerProbe);
+    float maxIdx = float(kSdfgiProbeResolution - 1u);
+    float3 probeSpace = (worldPos - oc.xyz) / max(probeCell, 1e-6) - 0.5;
+    float3 p = clamp(probeSpace, float3(0.0, 0.0, 0.0), float3(maxIdx, maxIdx, maxIdx));
+    int3 p0 = int3(floor(p));
+    int3 p1 = min(p0 + int3(1, 1, 1), int3(int(kSdfgiProbeResolution) - 1));
+    float3 f = p - float3(p0);
+
+    float3 irradianceSum = float3(0.0, 0.0, 0.0);
+    float weightSum = 0.0;
+    for (int dz = 0; dz < 2; ++dz)
+    {
+        int cz = (dz == 0) ? p0.z : p1.z;
+        float wz = (dz == 0) ? (1.0 - f.z) : f.z;
+        for (int dy = 0; dy < 2; ++dy)
+        {
+            int cy = (dy == 0) ? p0.y : p1.y;
+            float wy = (dy == 0) ? (1.0 - f.y) : f.y;
+            for (int dx = 0; dx < 2; ++dx)
+            {
+                int cx = (dx == 0) ? p0.x : p1.x;
+                float wx = (dx == 0) ? (1.0 - f.x) : f.x;
+                float w = wx * wy * wz;
+                float4 probeSample = sdfgiLoadProbe(uint(selectedLevel), int3(cx, cy, cz));
+                if (probeSample.a > kSdfgiProbeMinHistoryWeight)
+                {
+                    irradianceSum += max(probeSample.rgb, float3(0.0, 0.0, 0.0)) * w;
+                    weightSum += w;
+                }
+            }
+        }
+    }
+
+    return weightSum > 1e-5 ? (irradianceSum / weightSum) : float3(0.0, 0.0, 0.0);
 }
 
 float paperWearAt(float3 worldPos)
@@ -331,24 +578,26 @@ float3 traceSsr(float3 worldPos, float3 normal, float3 viewDir, uint depthWidth,
         {
             continue;
         }
+        // viewProjection already has Vulkan Y-down (projection[1][1] *= -1),
+        // matching reconstructWorldPos(uv, depth) without a second Y flip.
         float2 uv = clip.xy / clip.w * 0.5 + 0.5;
-        uv.y = 1.0 - uv.y;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
         {
             break;
         }
-        int2 pixel = int2(uv * float2(depthWidth, depthHeight));
+        int2 pixel = clamp(int2(uv * float2(depthWidth, depthHeight)),
+                           int2(0, 0),
+                           int2(int(depthWidth) - 1, int(depthHeight) - 1));
         float sceneDepth = depthTexture.Load(int3(pixel, 0));
-        float4 sceneClip = float4(uv * 2.0 - 1.0, sceneDepth, 1.0);
-        sceneClip.y = -sceneClip.y;
-        float4 sceneWorld = mul(ubo.invViewProjection, sceneClip);
-        float3 scenePos = sceneWorld.xyz / sceneWorld.w;
+        float3 scenePos = reconstructWorldPos(uv, sceneDepth);
         float along = dot(scenePos - worldPos, r);
-        if (along > 0.0 && abs(dot(scenePos - pos, r)) < max(ubo.ssrParams.w, 0.05))
+        if (along > 0.05 && abs(dot(scenePos - pos, r)) < max(ubo.ssrParams.w, 0.05))
         {
             float fade = saturate(1.0 - float(i) / float(steps));
             fade *= saturate(ubo.ssrParams.z);
-            hit = gbufferAlbedoAo.Load(int3(pixel, 0)).rgb * fade;
+            float ndotv = saturate(dot(normal, viewDir));
+            float fresnel = 0.08 + 0.92 * pow(1.0 - ndotv, 4.0);
+            hit = gbufferAlbedoAo.Load(int3(pixel, 0)).rgb * fade * fresnel;
             break;
         }
     }
@@ -401,11 +650,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             float2 skyUv = input.sv_position.xy / float2(skyW, skyH);
             float3 dir = reconstructWorldPos(skyUv, 1.0) - ubo.cameraPosition.xyz;
             float3 sky = proceduralSky(dir);
-            if (ubo.glowLut.w > 0.5)
-            {
-                sky = applyWorldLut(sky);
-            }
-            return float4(linearToSrgb(tonemapReinhard(sky)), 1.0);
+            return float4(finalizeWorldDisplay(sky), 1.0);
         }
         return float4(ubo.backgroundColor.rgb, 1.0);
     }
@@ -445,11 +690,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         // cards) write straight into the UNORM target and wash the hub white.
         float wear = paperWearAt(worldPos);
         float3 paper = lerp(albedo, lerp(albedo, float3(0.65, 0.69, 0.57), 0.35), wear);
-        if (ubo.glowLut.w > 0.5)
-        {
-            paper = applyWorldLut(paper);
-        }
-        return float4(linearToSrgb(tonemapReinhard(paper)), 1.0);
+        return float4(finalizeWorldDisplay(paper), 1.0);
     }
 
     float4 nmr = gbufferNormalMetalRough.Load(pixel);
@@ -459,6 +700,23 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     bool twoSided = (receiver & kReceiverTwoSidedBit) != 0;
 
     float3 viewDir = normalize(ubo.cameraPosition.xyz - worldPos);
+    if (ubo.paperChocomel.w > 0.5)
+    {
+        // Port of Godot paper-default.gdshader look: paper fiber grain,
+        // chocomel_position / pinda_position proximity wear, roughness lift,
+        // and subtle matte paper card edge rim on non-metallic surfaces.
+        float wear = paperWearAt(worldPos);
+        float grain = paperFiberNoise(worldPos);
+        float wearMask = saturate(wear * (0.75 + 0.5 * grain));
+        float grainTint = (grain - 0.5) * 0.08;
+        float3 paperColor = float3(0.95, 0.93, 0.87);
+        albedo = saturate(albedo + grainTint);
+        albedo = lerp(albedo, paperColor, wearMask * 0.28);
+        roughness = clamp(roughness + wearMask * 0.25 + grain * 0.08, 0.04, 1.0);
+        float ndotvRim = twoSided ? abs(dot(normal, viewDir)) : saturate(dot(normal, viewDir));
+        float edgeRim = pow(1.0 - ndotvRim, 3.5) * (1.0 - metallic) * 0.12;
+        albedo = lerp(albedo, paperColor, edgeRim);
+    }
     float shadow = sampleShadowPCF(worldPos);
 
     uint slot = receiver & kReceiverSlotMask;
@@ -547,11 +805,21 @@ float4 fragmentMain(VertexOutput input) : SV_Target
                                roughness, ao, twoSided);
     }
 
+    // Negative spot lights (Godot light_negative) subtract radiance; clamp
+    // before ambient / GI / tonemapping so Reinhard c/(c+1) never blows up.
+    color = max(color, float3(0.0, 0.0, 0.0));
     color += albedo * ubo.ambientColor.rgb * ao;
     color *= occluder;
-    if (ubo.lookFlags.z > 0.5)
+    if (ubo.lookFlags.z >= 1.5)
     {
-        color += albedo * proceduralSky(normal) * ao * 0.35;
+        // Probes store irradiance E = PI * avg(L_i); Lambertian outgoing
+        // radiance is albedo * E / PI.
+        color += albedo * (sampleSdfgiProbeIrradiance(worldPos) / kSdfgiProbeLambertPi);
+    }
+    else if (ubo.lookFlags.z > 0.5)
+    {
+        color += albedo * computeSdfgiIndirect(pixel.xy, worldPos, normal, ao,
+                                               depthWidth, depthHeight);
     }
     if (ubo.lookFlags.y > 0.5 && roughness < 0.45)
     {
@@ -560,12 +828,16 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     }
     if (ubo.lookFlags.w > 0.5)
     {
-        float3 bloom = max(color - (1.0 - ubo.glowLut.y), 0.0) * ubo.glowLut.x;
-        color += bloom * max(ubo.glowLut.z, 0.0);
+        // Single-pass neighborhood bright halo approximation of glow.
+        int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
+        float3 nb = gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(2, 0), int2(0, 0), maxPx), 0)).rgb
+                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(-2, 0), int2(0, 0), maxPx), 0)).rgb
+                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(0, 2), int2(0, 0), maxPx), 0)).rgb
+                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(0, -2), int2(0, 0), maxPx), 0)).rgb;
+        float3 glowSrc = lerp(color, max(color, nb * 0.25), 0.35);
+        float threshold = max(1.0 - ubo.glowLut.y, 0.05);
+        float3 bloom = max(glowSrc - threshold, 0.0) * ubo.glowLut.x;
+        color += bloom * max(ubo.glowLut.z, 0.0) * 0.5;
     }
-    if (ubo.glowLut.w > 0.5)
-    {
-        color = applyWorldLut(color);
-    }
-    return float4(linearToSrgb(tonemapReinhard(color)), 1.0);
+    return float4(finalizeWorldDisplay(color), 1.0);
 }

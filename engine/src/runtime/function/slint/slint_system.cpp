@@ -94,6 +94,7 @@
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/scene_serializer.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/localization.h"
 #include "runtime/function/ui/layout/player_shell_chrome.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -141,9 +142,9 @@ void copyHudSettingsToShell(const UiGenerated::PlayerHudWindowViewModel& vm,
   settings.ambience_volume = vm.settings_ambience_volume;
   settings.sfx_volume = vm.settings_sfx_volume;
   settings.ui_volume = vm.settings_ui_volume;
-  settings.auto_save = vm.settings_auto_save ? 1 : 0;
+  settings.auto_save = vm.settings_auto_save;
   settings.shadow_quality = vm.settings_shadow.c_str();
-  settings.dof = vm.settings_dof ? 1 : 0;
+  settings.dof_enabled = vm.settings_dof;
   settings.ss_aa = vm.settings_ss_aa ? 1 : 0;
   settings.bass_cut = vm.settings_bass_cut ? 1 : 0;
   settings.bass_freq = vm.settings_bass_freq;
@@ -161,9 +162,9 @@ void copyShellSettingsToHud(const GameShellSettings& settings,
   vm.settings_ambience_volume = settings.ambience_volume;
   vm.settings_sfx_volume = settings.sfx_volume;
   vm.settings_ui_volume = settings.ui_volume;
-  vm.settings_auto_save = settings.auto_save != 0;
+  vm.settings_auto_save = settings.auto_save;
   vm.settings_shadow = settings.shadow_quality.c_str();
-  vm.settings_dof = settings.dof != 0;
+  vm.settings_dof = settings.dof_enabled;
   vm.settings_ss_aa = settings.ss_aa != 0;
   vm.settings_bass_cut = settings.bass_cut != 0;
   vm.settings_bass_freq = settings.bass_freq;
@@ -3263,6 +3264,35 @@ void SlintSystem::syncGameShell() {
     m_player_hud_vm.shell_cursor_y = shell.cursorY();
     m_player_hud_vm.shell_cursor_frame = shell.cursorFrame();
     m_player_hud_vm.shell_cover_visible = shell.coverVisible();
+    const Localization& loc = Localization::instance();
+    m_player_hud_vm.tr_title = loc.tr("ui.title");
+    m_player_hud_vm.tr_new_game = loc.tr("ui.new_game");
+    m_player_hud_vm.tr_continue = loc.tr("ui.continue");
+    m_player_hud_vm.tr_settings = loc.tr("ui.settings");
+    m_player_hud_vm.tr_quit = loc.tr("ui.quit");
+    m_player_hud_vm.tr_paused = loc.tr("ui.paused");
+    m_player_hud_vm.tr_resume = loc.tr("ui.resume");
+    m_player_hud_vm.tr_save = loc.tr("ui.save");
+    m_player_hud_vm.tr_load = loc.tr("ui.load");
+    m_player_hud_vm.tr_quit_to_menu = loc.tr("ui.quit_to_menu");
+    m_player_hud_vm.tr_save_and_quit = loc.tr("ui.save_and_quit");
+    m_player_hud_vm.tr_window_mode = loc.tr("ui.window_mode");
+    m_player_hud_vm.tr_resolution = loc.tr("ui.resolution");
+    m_player_hud_vm.tr_auto_save = loc.tr("ui.auto_save");
+    m_player_hud_vm.tr_dof = loc.tr("ui.dof");
+    m_player_hud_vm.tr_vol_master = loc.tr("ui.vol_master");
+    m_player_hud_vm.tr_vol_music = loc.tr("ui.vol_music");
+    m_player_hud_vm.tr_vol_ambience = loc.tr("ui.vol_ambience");
+    m_player_hud_vm.tr_vol_sfx = loc.tr("ui.vol_sfx");
+    m_player_hud_vm.tr_vol_ui = loc.tr("ui.vol_ui");
+    m_player_hud_vm.tr_apply = loc.tr("ui.apply");
+    m_player_hud_vm.tr_reset = loc.tr("ui.reset");
+    m_player_hud_vm.tr_back = loc.tr("ui.back");
+    m_player_hud_vm.tr_on = loc.tr("ui.on");
+    m_player_hud_vm.tr_off = loc.tr("ui.off");
+    m_player_hud_vm.tr_window_windowed = loc.tr("ui.window_windowed");
+    m_player_hud_vm.tr_window_borderless = loc.tr("ui.window_borderless");
+    m_player_hud_vm.tr_window_fullscreen = loc.tr("ui.window_fullscreen");
     ShellChromeState chrome;
     if (shell.coverVisible()) {
       chrome.screen = ShellChromeScreen::cover;

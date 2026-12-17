@@ -2006,6 +2006,17 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->skeleton_modifier_add = &blunder_skeleton_modifier_add;
   out->walk_submit = &blunder_walk_submit;
   out->line3d_path_length = &blunder_line3d_path_length;
+  out->audio_set_bus_volumes = &blunder_audio_set_bus_volumes;
+  out->audio_get_bus_volumes = &blunder_audio_get_bus_volumes;
+  out->audio_get_dogwalk_stats = &blunder_audio_get_dogwalk_stats;
+  out->particles_get_stats = &blunder_particles_get_stats;
+  out->world_content_get_item_state = &blunder_world_content_get_item_state;
+  out->world_content_set_item_state = &blunder_world_content_set_item_state;
+  out->world_content_get_gate_opened = &blunder_world_content_get_gate_opened;
+  out->world_content_set_gate_opened = &blunder_world_content_set_gate_opened;
+  out->world_content_show_label = &blunder_world_content_show_label;
+  out->game_shell_show_subtitle = &blunder_game_shell_show_subtitle;
+  out->localization_tr = &blunder_localization_tr;
   out->flow_set_hook = &blunder_flow_set_hook;
   out->shell_active = &blunder_shell_active;
   out->shell_get_screen = &blunder_shell_get_screen;
@@ -2314,6 +2325,24 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_add, "blunder_skeleton_modifier_add");
   BLUNDER_NATIVE_ABI_LOAD(walk_submit, "blunder_walk_submit");
   BLUNDER_NATIVE_ABI_LOAD(line3d_path_length, "blunder_line3d_path_length");
+  BLUNDER_NATIVE_ABI_LOAD(audio_set_bus_volumes, "blunder_audio_set_bus_volumes");
+  BLUNDER_NATIVE_ABI_LOAD(audio_get_bus_volumes, "blunder_audio_get_bus_volumes");
+  BLUNDER_NATIVE_ABI_LOAD(audio_get_dogwalk_stats,
+                          "blunder_audio_get_dogwalk_stats");
+  BLUNDER_NATIVE_ABI_LOAD(particles_get_stats, "blunder_particles_get_stats");
+  BLUNDER_NATIVE_ABI_LOAD(world_content_get_item_state,
+                          "blunder_world_content_get_item_state");
+  BLUNDER_NATIVE_ABI_LOAD(world_content_set_item_state,
+                          "blunder_world_content_set_item_state");
+  BLUNDER_NATIVE_ABI_LOAD(world_content_get_gate_opened,
+                          "blunder_world_content_get_gate_opened");
+  BLUNDER_NATIVE_ABI_LOAD(world_content_set_gate_opened,
+                          "blunder_world_content_set_gate_opened");
+  BLUNDER_NATIVE_ABI_LOAD(world_content_show_label,
+                          "blunder_world_content_show_label");
+  BLUNDER_NATIVE_ABI_LOAD(game_shell_show_subtitle,
+                          "blunder_game_shell_show_subtitle");
+  BLUNDER_NATIVE_ABI_LOAD(localization_tr, "blunder_localization_tr");
   BLUNDER_NATIVE_ABI_LOAD(flow_set_hook, "blunder_flow_set_hook");
   BLUNDER_NATIVE_ABI_LOAD(shell_active, "blunder_shell_active");
   BLUNDER_NATIVE_ABI_LOAD(shell_get_screen, "blunder_shell_get_screen");

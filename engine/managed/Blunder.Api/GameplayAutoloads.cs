@@ -17,27 +17,17 @@ public static class GameplayAutoloads
 
         s_ready = true;
         Launch.ShowLogos();
+        GameSettings.Load();
         GameContext.Bind();
         Assignment.MarkSceneSnowVisuals();
-        Persist.Register(
-            () =>
-            {
-                Dictionary<string, object> state = GameStatus.SaveState();
-                return "GameStatus gate_opened=" + ((bool)state["gate_opened"] ? "1" : "0");
-            },
-            line =>
-            {
-                if (line.StartsWith("GameStatus ", StringComparison.Ordinal))
-                {
-                    GameStatus.LoadState(
-                        line.Contains("gate_opened=1", StringComparison.Ordinal), null);
-                }
-            });
+        // Do not ConsumePendingContinue here: Continue writes the marker after Ready.
+        // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
     }
 
     public static void Tick(float deltaTime, bool paused = false)
     {
         Ready();
+        GameSettings.SyncPendingReload();
         InputController.SampleFrame();
         if (!paused)
         {
@@ -48,6 +38,11 @@ public static class GameplayAutoloads
         WorldParade.Tick(deltaTime, paused);
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
+        if (WorldParade.ConsumeStatusDirty() || WorldContent.SyncFromNativeToGameStatus())
+        {
+            Persist.RequestAutoSave();
+        }
+        Persist.ProcessShellMarkers();
         Persist.Tick(deltaTime);
         PublishPlaytestNote();
     }
@@ -81,7 +76,9 @@ public static class GameplayAutoloads
         Persist.ClearRegistrations();
         GameStatus.ResetItems();
         GameStatus.SetState(GameState.Gameplay);
+        GameSettings.SettingsDirectory = null;
         GameSettings.Reset();
+        Audio.SetBusVolumeSinkForTests(null);
         InputController.BypassControls = false;
         InputController.ResetMovementInput();
     }

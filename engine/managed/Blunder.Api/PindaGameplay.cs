@@ -182,13 +182,28 @@ public sealed class PindaGameplay
             StuckSpace, Math.Clamp(fallen, 0f, 1f), Math.Clamp(dragged, 0f, 1f));
     }
 
+    public bool TravelOpenGate(AnimationTree tree)
+    {
+        if (!tree.Travel(OpenGate) && !tree.Start(OpenGate))
+        {
+            return false;
+        }
+
+        CharacterState = PindaCharacterState.Gate;
+        Interaction = PindaInteraction.None;
+        AnimationState = OpenGate;
+        Publish();
+        return true;
+    }
+
     public void OnDogLocomotion(AnimationTree tree, bool walking)
     {
         LatestMessage = walking ? "PindaWalk" : "PindaIdle";
         if (CharacterState is PindaCharacterState.Cinematic
             or PindaCharacterState.Gate
             or PindaCharacterState.Interaction
-            or PindaCharacterState.Stuck)
+            or PindaCharacterState.Stuck
+            or PindaCharacterState.Sliding)
         {
             Publish();
             return;

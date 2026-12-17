@@ -212,12 +212,25 @@ public static class WalkMotion
     public static WalkTerrain Probe(Vec3 position)
     {
         Vec3 origin = new(position.X, position.Y, position.Z + 3f);
-        if (!Physics.Raycast(origin, new Vec3(0f, 0f, -1f), 5f, 0xFFFFFFFFu, true, out PhysicsHit hit) ||
+        Vec3 down = new(0f, 0f, -1f);
+        const uint areaLayer = 16u;
+        if (Physics.Raycast(origin, down, 5f, areaLayer, true, out PhysicsHit areaHit) &&
+            areaHit.IsArea)
+        {
+            return TerrainFromHit(areaHit);
+        }
+
+        if (!Physics.Raycast(origin, down, 5f, 0xFFFFFFFFu, true, out PhysicsHit hit) ||
             !hit.IsArea)
         {
             return WalkTerrain.None;
         }
 
+        return TerrainFromHit(hit);
+    }
+
+    static WalkTerrain TerrainFromHit(PhysicsHit hit)
+    {
         bool snow = false;
         foreach (string group in hit.Groups)
         {
@@ -333,16 +346,35 @@ public static class WalkMotion
         bool Present(ObjectHandle host)
         {
             AnimationTree tree = host.EnsureAnimationTree();
-            if (!tree.Travel(state) && tree.CurrentState.Length == 0)
+            string current = tree.CurrentState;
+            bool locomotion =
+                current.Length == 0 ||
+                current == "Idle" ||
+                current == "Moving" ||
+                current == "Pulling" ||
+                current == "Pushing Pinda" ||
+                current == "Locomotion";
+            if (speed < moveGate && !locomotion)
+            {
+                tree.SetBlendSpaceScalar("movement_speed", gait);
+                host.EnsureAnimationPlayer().TimeScale = walkScale;
+                return true;
+            }
+
+            if (current.Length == 0 && !tree.Travel(state))
             {
                 return false;
             }
 
             host.EnsureAnimationPlayer().TimeScale = walkScale;
             tree.SetBlendSpaceScalar("movement_speed", gait);
-            if (tree.CurrentState != state)
+            if (current != state)
             {
-                tree.Travel(state);
+                if (!tree.Travel(state) &&
+                    (state == "Pulling" || state == "Pushing Pinda"))
+                {
+                    tree.Travel("Moving");
+                }
             }
 
             return true;
