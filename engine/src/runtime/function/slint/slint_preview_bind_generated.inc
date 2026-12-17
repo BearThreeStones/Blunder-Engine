@@ -2809,11 +2809,14 @@ bool push_PlayerHudWindow(const ::BlunderPlayerHud::PlayerHudWindow& source,
   changed |= cache.setString(preview, "tr-back", source.get_tr_back());
   changed |= cache.setString(preview, "tr-on", source.get_tr_on());
   changed |= cache.setString(preview, "tr-off", source.get_tr_off());
+  changed |= cache.setString(preview, "tr-window-windowed", source.get_tr_window_windowed());
+  changed |= cache.setString(preview, "tr-window-borderless", source.get_tr_window_borderless());
+  changed |= cache.setString(preview, "tr-window-fullscreen", source.get_tr_window_fullscreen());
   changed |= cache.setString(preview, "settings-window-mode", source.get_settings_window_mode());
   changed |= cache.setNumber(preview, "settings-resolution-x", static_cast<double>(source.get_settings_resolution_x()));
   changed |= cache.setNumber(preview, "settings-resolution-y", static_cast<double>(source.get_settings_resolution_y()));
   changed |= cache.setBool(preview, "settings-auto-save", source.get_settings_auto_save());
-  changed |= cache.setBool(preview, "settings-dof-enabled", source.get_settings_dof_enabled());
+  changed |= cache.setBool(preview, "settings-dof", source.get_settings_dof());
   changed |= cache.setNumber(preview, "settings-master-volume", static_cast<double>(source.get_settings_master_volume()));
   changed |= cache.setNumber(preview, "settings-music-volume", static_cast<double>(source.get_settings_music_volume()));
   changed |= cache.setNumber(preview, "settings-ambience-volume", static_cast<double>(source.get_settings_ambience_volume()));

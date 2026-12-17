@@ -349,6 +349,18 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.game_shell_show_subtitle != nullptr);
   expect_true((std::string(label) + ": localization_tr").c_str(),
               abi.localization_tr != nullptr);
+  expect_true((std::string(label) + ": flow_set_hook").c_str(),
+              abi.flow_set_hook != nullptr);
+  expect_true((std::string(label) + ": audio_play").c_str(),
+              abi.audio_play != nullptr);
+  expect_true((std::string(label) + ": play_set_paused").c_str(),
+              abi.play_set_paused != nullptr);
+  expect_true((std::string(label) + ": shell_set_flag").c_str(),
+              abi.shell_set_flag != nullptr);
+  expect_true((std::string(label) + ": shell_query").c_str(),
+              abi.shell_query != nullptr);
+  expect_true((std::string(label) + ": gameplay_input_get_mouse_delta").c_str(),
+              abi.gameplay_input_get_mouse_delta != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -368,7 +380,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 19", BLUNDER_ENGINE_C_ABI_VERSION >= 19);
+  expect_true("abi version >= 20", BLUNDER_ENGINE_C_ABI_VERSION >= 20);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;

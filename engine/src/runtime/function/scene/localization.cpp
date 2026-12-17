@@ -159,11 +159,11 @@ void Localization::registerDefaultEnglishTable() {
   en["ui.quit"] = "Quit";
 
   // Pause tree
-  en["ui.paused"] = "Paused";
+  en["ui.paused"] = "Paused.";
   en["ui.resume"] = "Resume";
-  en["ui.save"] = "Save";
-  en["ui.load"] = "Load";
-  en["ui.quit_to_menu"] = "Quit to Menu";
+  en["ui.save"] = "Save Game";
+  en["ui.load"] = "Load Game";
+  en["ui.quit_to_menu"] = "Main Menu";
   en["ui.save_and_quit"] = "Save & Quit";
 
   // Settings page

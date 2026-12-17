@@ -264,7 +264,7 @@ int blunder_character_controller_move_and_slide(BlunderObjectId id) {
   if (controller == nullptr || scene == nullptr || physics == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  const Vec3 displacement = controller->velocity * (1.0f / 60.0f);
+  const Vec3 displacement = controller->velocity * characterControllerFrameDt();
   return physics->moveAndSlide(*scene, object->getEntityId(), displacement)
              ? BLUNDER_ENGINE_OK
              : BLUNDER_ENGINE_ERROR;

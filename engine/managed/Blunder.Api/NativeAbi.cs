@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v20 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v21 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -253,6 +253,26 @@ public unsafe struct BlunderNativeAbi
         game_shell_show_subtitle;
     public delegate* unmanaged[Cdecl]<byte*, byte*, int, int>
         localization_tr;
+    public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<float, void>, int>
+        flow_set_hook;
+    public delegate* unmanaged[Cdecl]<int*, int> shell_active;
+    public delegate* unmanaged[Cdecl]<int*, int> shell_get_screen;
+    public delegate* unmanaged[Cdecl]<int, int> shell_set_screen;
+    public delegate* unmanaged[Cdecl]<float, int> shell_set_fade;
+    public delegate* unmanaged[Cdecl]<byte*, int> shell_set_body;
+    public delegate* unmanaged[Cdecl]<int, int> shell_set_hold;
+    public delegate* unmanaged[Cdecl]<int, int> shell_set_ending;
+    public delegate* unmanaged[Cdecl]<byte*, float, int> shell_set_subtitle;
+    public delegate* unmanaged[Cdecl]<int*, int> shell_take_command;
+    public delegate* unmanaged[Cdecl]<byte*, int> shell_set_quit_label;
+    public delegate* unmanaged[Cdecl]<byte*, int, int> shell_prefs_line;
+    public delegate* unmanaged[Cdecl]<int> shell_quit;
+    public delegate* unmanaged[Cdecl]<int, int> play_set_paused;
+    public delegate* unmanaged[Cdecl]<byte*, int, float, float, float, int, int, int>
+        audio_play;
+    public delegate* unmanaged[Cdecl]<int, int, int> shell_set_flag;
+    public delegate* unmanaged[Cdecl]<int, int*, float*, int> shell_query;
+    public delegate* unmanaged[Cdecl]<float*, float*, int> gameplay_input_get_mouse_delta;
 }
 
 /// <summary>

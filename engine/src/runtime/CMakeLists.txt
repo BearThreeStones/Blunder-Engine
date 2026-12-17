@@ -46,6 +46,8 @@ add_library(engine_runtime STATIC
     "function/ui/viewport/ui_viewport_bridge.h"
     "function/ui/viewport/viewport_input_layer.cpp"
     "function/ui/viewport/viewport_input_layer.h"
+    "function/ui/layout/player_shell_chrome.h"
+    "function/ui/layout/player_shell_chrome.cpp"
     "function/ui/docking/dock_types.h"
     "function/ui/docking/dock_widget.h"
     "function/ui/docking/dock_widget.cpp"
@@ -614,6 +616,7 @@ add_library(blunder_engine_c_static STATIC
     "core/reflection/engine_c_abi_camera.cpp"
     "core/reflection/engine_c_abi_walk.cpp"
     "core/reflection/engine_c_abi_audio.cpp"
+    "core/reflection/engine_c_abi_shell.cpp"
 )
 target_include_directories(blunder_engine_c_static
     PUBLIC
@@ -640,6 +643,7 @@ add_library(blunder_engine_c SHARED
     "core/reflection/engine_c_abi_camera.cpp"
     "core/reflection/engine_c_abi_walk.cpp"
     "core/reflection/engine_c_abi_audio.cpp"
+    "core/reflection/engine_c_abi_shell.cpp"
 )
 target_include_directories(blunder_engine_c
     PUBLIC

@@ -436,6 +436,16 @@ int blunder_gameplay_input_was_jump_pressed(int* out_pressed) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_gameplay_input_get_mouse_delta(float* out_x, float* out_y) {
+  if (out_x == nullptr || out_y == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const GameplayInputSnapshot snap = gameplayInputState().current();
+  *out_x = snap.mouse_dx;
+  *out_y = snap.mouse_dy;
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_message_register(const char* name, BlunderMessageId* out_id) {
   if (out_id == nullptr) {
     return BLUNDER_ENGINE_ERROR;
@@ -2007,6 +2017,24 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->world_content_show_label = &blunder_world_content_show_label;
   out->game_shell_show_subtitle = &blunder_game_shell_show_subtitle;
   out->localization_tr = &blunder_localization_tr;
+  out->flow_set_hook = &blunder_flow_set_hook;
+  out->shell_active = &blunder_shell_active;
+  out->shell_get_screen = &blunder_shell_get_screen;
+  out->shell_set_screen = &blunder_shell_set_screen;
+  out->shell_set_fade = &blunder_shell_set_fade;
+  out->shell_set_body = &blunder_shell_set_body;
+  out->shell_set_hold = &blunder_shell_set_hold;
+  out->shell_set_ending = &blunder_shell_set_ending;
+  out->shell_set_subtitle = &blunder_shell_set_subtitle;
+  out->shell_take_command = &blunder_shell_take_command;
+  out->shell_set_quit_label = &blunder_shell_set_quit_label;
+  out->shell_prefs_line = &blunder_shell_prefs_line;
+  out->shell_quit = &blunder_shell_quit;
+  out->play_set_paused = &blunder_play_set_paused;
+  out->audio_play = &blunder_audio_play;
+  out->shell_set_flag = &blunder_shell_set_flag;
+  out->shell_query = &blunder_shell_query;
+  out->gameplay_input_get_mouse_delta = &blunder_gameplay_input_get_mouse_delta;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2315,6 +2343,25 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(game_shell_show_subtitle,
                           "blunder_game_shell_show_subtitle");
   BLUNDER_NATIVE_ABI_LOAD(localization_tr, "blunder_localization_tr");
+  BLUNDER_NATIVE_ABI_LOAD(flow_set_hook, "blunder_flow_set_hook");
+  BLUNDER_NATIVE_ABI_LOAD(shell_active, "blunder_shell_active");
+  BLUNDER_NATIVE_ABI_LOAD(shell_get_screen, "blunder_shell_get_screen");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_screen, "blunder_shell_set_screen");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_fade, "blunder_shell_set_fade");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_body, "blunder_shell_set_body");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_hold, "blunder_shell_set_hold");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_ending, "blunder_shell_set_ending");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_subtitle, "blunder_shell_set_subtitle");
+  BLUNDER_NATIVE_ABI_LOAD(shell_take_command, "blunder_shell_take_command");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_quit_label, "blunder_shell_set_quit_label");
+  BLUNDER_NATIVE_ABI_LOAD(shell_prefs_line, "blunder_shell_prefs_line");
+  BLUNDER_NATIVE_ABI_LOAD(shell_quit, "blunder_shell_quit");
+  BLUNDER_NATIVE_ABI_LOAD(play_set_paused, "blunder_play_set_paused");
+  BLUNDER_NATIVE_ABI_LOAD(audio_play, "blunder_audio_play");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_flag, "blunder_shell_set_flag");
+  BLUNDER_NATIVE_ABI_LOAD(shell_query, "blunder_shell_query");
+  BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_mouse_delta,
+                          "blunder_gameplay_input_get_mouse_delta");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

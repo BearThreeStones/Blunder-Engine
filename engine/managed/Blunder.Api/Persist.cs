@@ -30,7 +30,13 @@ public static class Persist
     static int s_saveCount;
     static readonly List<(Func<string> Save, Action<string> Load)> s_entries = [];
 
+    /// <summary>
+    /// Game C# sets this during the gate sequence. Autosave stays off until it clears.
+    /// </summary>
+    public static bool BlockAutoSave { get; set; }
+
     public static bool CanSave =>
+        !BlockAutoSave &&
         GameStatus.Current == GameState.Gameplay &&
         !SequenceGateActive &&
         !PindaInInteraction;
