@@ -17,8 +17,10 @@ namespace Blunder {
 namespace {
 
 constexpr int kNoteCap = 180;
+constexpr int kReadingsCap = 256;
 
 char g_note[kNoteCap] = {};
+char g_readings[kReadingsCap] = {};
 
 #if defined(_WIN32)
 bool asyncDown(int vk) {
@@ -38,7 +40,22 @@ void setPlaytestNote(const char* text) {
 
 const char* playtestNote() { return g_note; }
 
-eastl::string collectPlaytestStatus(SceneInstance&, float) { return {}; }
+void setPlaytestReadings(const char* text) {
+  if (text == nullptr) {
+    g_readings[0] = '\0';
+    return;
+  }
+  std::snprintf(g_readings, sizeof(g_readings), "%s", text);
+}
+
+const char* playtestReadings() { return g_readings; }
+
+eastl::string collectPlaytestStatus(SceneInstance&, float) {
+  if (g_readings[0] == '\0') {
+    return {};
+  }
+  return eastl::string(g_readings);
+}
 
 void pollPlaytestHotkeys(SceneInstance&, bool focused) {
 #if defined(_WIN32)

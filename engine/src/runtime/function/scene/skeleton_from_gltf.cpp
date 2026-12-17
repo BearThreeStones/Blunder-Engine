@@ -4,6 +4,7 @@
 
 #include <cstring>
 
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -57,13 +58,51 @@ eastl::string gltfNodeDisplayName(const cgltf_node* node) {
   return eastl::string("node");
 }
 
+namespace {
+
+bool isSkeletonPopulatedForSkin(const cgltf_skin* skin,
+                                const Skeleton& skeleton) {
+  if (skin == nullptr || skin->joints_count == 0) {
+    return false;
+  }
+  const size_t joint_count = static_cast<size_t>(skin->joints_count);
+  if (skeleton.getBoneCount() < joint_count) {
+    return false;
+  }
+  const cgltf_node* first_joint = nullptr;
+  for (cgltf_size i = 0; i < skin->joints_count; ++i) {
+    if (skin->joints[i] != nullptr) {
+      first_joint = skin->joints[i];
+      break;
+    }
+  }
+  if (first_joint == nullptr) {
+    return false;
+  }
+  return skeleton.findBoneIndex(gltfNodeDisplayName(first_joint)) >= 0;
+}
+
+bool isSkinJointNode(const cgltf_skin* skin, const cgltf_node* node) {
+  if (skin == nullptr || node == nullptr) {
+    return false;
+  }
+  for (cgltf_size i = 0; i < skin->joints_count; ++i) {
+    if (skin->joints[i] == node) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton) {
   if (skin == nullptr || skin->joints_count == 0) {
     return;
   }
 
   const size_t joint_count = static_cast<size_t>(skin->joints_count);
-  if (skeleton.getBoneCount() == joint_count) {
+  if (isSkeletonPopulatedForSkin(skin, skeleton)) {
     return;
   }
   if (skeleton.getBoneCount() > 0) {
@@ -117,6 +156,39 @@ void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton) {
     }
   }
 
+  eastl::vector<size_t> extra_child_bones;
+  for (cgltf_size joint_index = 0; joint_index < skin->joints_count; ++joint_index) {
+    cgltf_node* joint_node = skin->joints[joint_index];
+    const int parent_bone = joint_to_bone_index[static_cast<size_t>(joint_index)];
+    if (joint_node == nullptr || parent_bone < 0) {
+      continue;
+    }
+    for (cgltf_size child_index = 0; child_index < joint_node->children_count;
+         ++child_index) {
+      cgltf_node* child_node = joint_node->children[child_index];
+      if (child_node == nullptr || child_node->name == nullptr ||
+          child_node->name[0] == '\0' || isSkinJointNode(skin, child_node)) {
+        continue;
+      }
+      const int child_bone =
+          skeleton.addBone(eastl::string(child_node->name), parent_bone);
+      if (child_bone < 0) {
+        continue;
+      }
+      Vec3 local_position{};
+      Quat local_rotation = glm::identity<Quat>();
+      Vec3 local_scale(1.0f);
+      decomposeCgltfNodeLocal(child_node, local_position, local_rotation,
+                              local_scale);
+      BoneTransform rest_local;
+      rest_local.translation = local_position;
+      rest_local.rotation = local_rotation;
+      rest_local.scale = local_scale;
+      skeleton.setBoneRestLocal(static_cast<size_t>(child_bone), rest_local);
+      extra_child_bones.push_back(static_cast<size_t>(child_bone));
+    }
+  }
+
   bool loaded_ibm = false;
   if (skin->inverse_bind_matrices != nullptr &&
       skin->inverse_bind_matrices->count >= skin->joints_count) {
@@ -141,6 +213,12 @@ void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton) {
   }
   if (!loaded_ibm) {
     skeleton.rebuildInverseBindsFromRest();
+  } else {
+    for (size_t extra_bone : extra_child_bones) {
+      skeleton.setBoneInverseBind(
+          extra_bone,
+          glm::inverse(skeleton.getBoneGlobalRestMatrix(extra_bone)));
+    }
   }
   skeleton.resetPoseToRest();
   skeleton.rebuildPoseBuffers();
@@ -235,8 +313,7 @@ bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
     return false;
   }
 
-  const size_t joint_count = static_cast<size_t>(skin->joints_count);
-  if (skeleton.getBoneCount() == joint_count && skeleton.getBoneCount() > 0) {
+  if (isSkeletonPopulatedForSkin(skin, skeleton)) {
     asset_manager->closeGltfImportDocument(document);
     return true;
   }
@@ -259,16 +336,21 @@ bool hydrateEmptySkeletonsFromEntityMeshes(AssetManager* asset_manager,
     if (object == nullptr || !object->hasSkeleton()) {
       return;
     }
-    if (!object->hasAnimationPlayer() && !object->hasAnimationTree()) {
-      return;
-    }
     Skeleton* skeleton = object->getSkeleton();
     if (skeleton == nullptr) {
       return;
     }
+    const bool has_anim =
+        object->hasAnimationPlayer() || object->hasAnimationTree();
+    if (!has_anim &&
+        meshReferenceForEntity(asset_manager, scene, entity_id).empty()) {
+      return;
+    }
     if (!hydrateSkeletonFromEntityMesh(asset_manager, scene, entity_id,
                                        *skeleton)) {
-      ok = false;
+      if (has_anim) {
+        ok = false;
+      }
       return;
     }
     if (AnimationTree* tree = object->getAnimationTree();

@@ -22,15 +22,17 @@ eastl::string gltfNodeDisplayName(const cgltf_node* node);
 
 void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton);
 
-/// Fills a Skeleton from the entity mesh Intermediate glTF. Replaces bones
-/// when the existing count does not match the skin. Returns true when named
-/// bones were written. Does not spawn glTF child entities.
+/// Fills a Skeleton from the entity mesh Intermediate glTF. Skips rebuild when
+/// the skeleton already contains the first skin joint and at least `joints_count`
+/// bones. Returns true when named bones are present. Does not spawn glTF child
+/// entities.
 bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
                                    SceneInstance& scene, EntityId entity_id,
                                    Skeleton& skeleton);
 
-/// After mesh attach: fill empty Skeletons on Objects that have AnimationPlayer
-/// or AnimationTree. Returns false if any targeted hydrate failed.
+/// After mesh attach: fill empty Skeletons on Objects that have a Skeleton
+/// (even without AnimationPlayer or AnimationTree). Returns false if any
+/// animated object's hydrate failed.
 bool hydrateEmptySkeletonsFromEntityMeshes(AssetManager* asset_manager,
                                            SceneInstance& scene);
 

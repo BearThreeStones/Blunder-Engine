@@ -107,6 +107,20 @@ static unsafe class Program
 
     static int Main()
     {
+        if (Environment.GetEnvironmentVariable("BLUNDER_PLAYTEST_SELFTEST") == "1")
+        {
+            RunPlaytestReadingsSelfTests();
+            if (s_failures == 0)
+            {
+                Console.WriteLine("Blunder.Api.NativeAbiTests (playtest selftest): OK");
+                return 0;
+            }
+
+            Console.Error.WriteLine($"Blunder.Api.NativeAbiTests (playtest selftest): {s_failures} failure(s)");
+            return 1;
+        }
+
+        RunPlaytestReadingsSelfTests();
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
@@ -387,6 +401,56 @@ static unsafe class Program
 
         Console.Error.WriteLine($"Blunder.Api.NativeAbiTests: {s_failures} failure(s)");
         return 1;
+    }
+
+    static void RunPlaytestReadingsSelfTests()
+    {
+        string fixedSample = PlaytestReadings.Format(
+            WalkTerrain.Ice, 5.4f, 0.0f, 5.8f, 6f, 3.2f, 1.0f, true, 2,
+            CameraFollowMode.Pan, true, false);
+        Expect(
+            fixedSample == "Ice d5.4 k0.0 L5.8/6 s3.2 drag p2 | pan dof1 mag0",
+            $"playtest format fixed sample (got '{fixedSample}')");
+
+        string snowPull = PlaytestReadings.Format(
+            WalkTerrain.Snow, 1.2f, 0.5f, 5.5f, 6f, 8.0f, 1.0f, false, 1,
+            CameraFollowMode.Follow, false, true);
+        Expect(
+            snowPull == "Snow d1.2 k0.5 L5.5/6 s8.0 pull p1 | follow dof0 mag1",
+            $"playtest format snow pull (got '{snowPull}')");
+
+        string gndSlack = PlaytestReadings.Format(
+            WalkTerrain.None, 0.0f, 2.3f, 2.1f, 6f, 10.0f, 0.5f, false, 0,
+            CameraFollowMode.Action, true, false);
+        Expect(
+            gndSlack == "Gnd d0.0 k2.3 L2.1/6 s10.0 slack p0 | action dof1 mag0",
+            $"playtest format gnd slack (got '{gndSlack}')");
+
+        Expect(
+            PlaytestReadings.CycleCameraMode(CameraFollowMode.Follow) == CameraFollowMode.Action,
+            "F6 cycle Follow -> Action");
+        Expect(
+            PlaytestReadings.CycleCameraMode(CameraFollowMode.Action) == CameraFollowMode.Pan,
+            "F6 cycle Action -> Pan");
+        Expect(
+            PlaytestReadings.CycleCameraMode(CameraFollowMode.Pan) == CameraFollowMode.Follow,
+            "F6 cycle Pan -> Follow");
+
+        PlaytestReadings.SpeedSample sample = default;
+        Expect(
+            PlaytestReadings.MeasureHorizontalSpeed(ref sample, 1UL, new Vec3(0f, 0f, 0f), 0.1f) == 0f,
+            "speed first frame is 0");
+        float measured = PlaytestReadings.MeasureHorizontalSpeed(
+            ref sample, 1UL, new Vec3(0.3f, 0.4f, 9f), 0.1f);
+        Expect(MathF.Abs(measured - 5.0f) < 1e-3f, $"speed horizontal delta/dt (got {measured})");
+        float capped = PlaytestReadings.MeasureHorizontalSpeed(
+            ref sample, 1UL, new Vec3(100f, 0.4f, 0f), 0.1f);
+        Expect(MathF.Abs(capped - 20.0f) < 1e-3f, $"speed capped at 20 (got {capped})");
+        Expect(
+            PlaytestReadings.MeasureHorizontalSpeed(ref sample, 2UL, new Vec3(0f, 0f, 0f), 0.1f) == 0f,
+            "speed resets to 0 on entity id change");
+
+        Expect(LeashSim.Stamina >= 0f, "LeashSim.Stamina readable");
     }
 
     static void RunObjectHandleRotationSmokeTests()

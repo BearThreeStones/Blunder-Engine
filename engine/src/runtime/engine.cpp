@@ -1118,8 +1118,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     if (player_title_fps && g_runtime_global_context.m_scene_system) {
       if (SceneInstance* playtest_scene =
               g_runtime_global_context.m_scene_system->getActiveInstance()) {
-        title += " | ";
-        title += collectPlaytestStatus(*playtest_scene, delta_time);
+        const eastl::string readings =
+            collectPlaytestStatus(*playtest_scene, delta_time);
+        if (!readings.empty()) {
+          title += " | ";
+          title += readings;
+        }
         const char* note = playtestNote();
         if (note != nullptr && note[0] != '\0') {
           title += " | ";
