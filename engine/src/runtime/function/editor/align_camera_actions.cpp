@@ -6,7 +6,8 @@
 #include "runtime/core/math/coordinate_system.h"
 #include "runtime/function/editor/document_history_helpers.h"
 #include "runtime/function/editor/editor_commands.h"
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
+#include "runtime/function/render/render_view.h"
 #include "runtime/function/render/gizmo/gizmo_math.h"
 #include "runtime/function/scene/align_camera_target.h"
 #include "runtime/function/scene/camera_component.h"
@@ -51,7 +52,8 @@ Quat localRotationForWorldRotation(SceneInstance& scene, EntityId entity_id,
 
 }  // namespace
 
-bool alignViewToCamera(EditorCamera& editor_camera, const SceneInstance& scene,
+bool alignViewToCamera(IEditorViewportCamera& editor_camera,
+                       const SceneInstance& scene,
                        eastl::span<const EntityId> selected_ids) {
   const AlignCameraTargetResult target =
       resolveAlignCameraTarget(scene, selected_ids);
@@ -74,7 +76,8 @@ bool alignViewToCamera(EditorCamera& editor_camera, const SceneInstance& scene,
   return true;
 }
 
-bool alignCameraToView(SceneInstance* scene, EditorCamera& editor_camera,
+bool alignCameraToView(SceneInstance* scene,
+                       const IEditorViewportCamera& editor_camera,
                        eastl::span<const EntityId> selected_ids) {
   if (scene == nullptr) {
     return false;
@@ -97,9 +100,10 @@ bool alignCameraToView(SceneInstance* scene, EditorCamera& editor_camera,
   const Vec3 before_scale = entity->getScale();
   const CameraComponent before_camera = *camera;
 
-  const Vec3 world_position = editor_camera.getPosition();
-  const Quat world_rotation = worldRotationFromCameraDirections(
-      editor_camera.getForwardDirection(), editor_camera.getUpDirection());
+  const RenderView view = editor_camera.currentRenderView();
+  const Vec3 world_position = view.position;
+  const Quat world_rotation =
+      worldRotationFromCameraDirections(view.forward, view.up);
 
   const Vec3 after_position =
       localPositionForWorldPosition(*scene, *entity, world_position);
@@ -108,8 +112,7 @@ bool alignCameraToView(SceneInstance* scene, EditorCamera& editor_camera,
   const Vec3 after_scale = before_scale;
 
   CameraComponent after_camera = before_camera;
-  after_camera.vertical_fov_degrees =
-      glm::degrees(editor_camera.getVerticalFov());
+  after_camera.vertical_fov_degrees = glm::degrees(view.vertical_fov);
 
   entity->setPosition(after_position);
   entity->setRotation(after_rotation);

@@ -10,10 +10,12 @@
 #include "runtime/core/event/key_event.h"
 #include "runtime/function/editor/editor_selection_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/overlay/overlay_system.h"
 #include "runtime/function/render/pick/pick_entity_promotion.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
@@ -99,7 +101,7 @@ void ViewportPickSystem::requestPick(const float window_x, const float window_y,
       g_runtime_global_context.m_scene_system
           ? g_runtime_global_context.m_scene_system->getActiveInstance()
           : nullptr;
-  EditorCamera* camera = render_system->getEditorCamera();
+  IEditorViewportCamera* camera = render_system->editorViewportCamera();
   if (scene == nullptr || camera == nullptr) {
     return;
   }
@@ -109,8 +111,9 @@ void ViewportPickSystem::requestPick(const float window_x, const float window_y,
              window_x, window_y);
   }
 
+  const RenderView view = camera->currentRenderView();
   render_system->getOverlaySystem()->hybridPick().requestPick(
-      window_x, window_y, modifier_flags, kind, *camera, *scene, *render_system);
+      window_x, window_y, modifier_flags, kind, view, *scene, *render_system);
   render_system->requestViewportRedraw();
 }
 
@@ -186,9 +189,12 @@ void ViewportPickSystem::onViewportLeftReleased(
   if (render_system == nullptr) {
     return;
   }
-  EditorCamera* camera = render_system->getEditorCamera();
-  if (camera == nullptr ||
-      !camera->isWindowPositionInViewport(glm::vec2(window_x, window_y))) {
+  IEditorViewportCamera* camera = render_system->editorViewportCamera();
+  if (camera == nullptr) {
+    return;
+  }
+  const RenderView view = camera->currentRenderView();
+  if (!isWindowPositionInViewport(glm::vec2(window_x, window_y), view.viewport)) {
     return;
   }
 
@@ -306,9 +312,12 @@ void ViewportPickSystem::onPiercingMenuRequest(const float window_x,
     return;
   }
 
-  EditorCamera* camera = render_system->getEditorCamera();
-  if (camera == nullptr ||
-      !camera->isWindowPositionInViewport(glm::vec2(window_x, window_y))) {
+  IEditorViewportCamera* camera = render_system->editorViewportCamera();
+  if (camera == nullptr) {
+    return;
+  }
+  const RenderView view = camera->currentRenderView();
+  if (!isWindowPositionInViewport(glm::vec2(window_x, window_y), view.viewport)) {
     return;
   }
 

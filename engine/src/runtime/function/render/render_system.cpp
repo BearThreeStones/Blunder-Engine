@@ -13,7 +13,9 @@
 #include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/headless_camera_math.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/mesh_loader.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/opaque_mesh_draw.h"
 #include "runtime/function/render/forward/forward_render_path.h"
 #include "runtime/function/render/forward/forward_shading.h"
@@ -207,9 +209,9 @@ bool viewportZeroCopyForced() {
   return env != nullptr && env[0] == '1';
 }
 
-bool isViewportPickInputPoint(const EditorCamera& camera, float window_x,
+bool isViewportPickInputPoint(const RenderView& view, float window_x,
                               float window_y) {
-  if (!camera.isWindowPositionInViewport(Vec2(window_x, window_y))) {
+  if (!isWindowPositionInViewport(Vec2(window_x, window_y), view.viewport)) {
     return false;
   }
   if (SlintSystem* slint = g_runtime_global_context.m_slint_system.get()) {
@@ -522,6 +524,7 @@ void RenderSystem::initializeD3D12SkeletonPath(
   m_offscreen = m_backend->device().createOffscreenTarget(offscreen_desc);
   if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
     m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
+    setEditorViewportCamera(m_editor_camera.get());
   }
   initializeTextureLoader();
 }
@@ -638,6 +641,7 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
 
   if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
     m_editor_camera = eastl::make_unique<EditorCamera>(m_window_system);
+    setEditorViewportCamera(m_editor_camera.get());
   }
 
   Asset::Meta smoke_meta;
@@ -949,8 +953,28 @@ bool RenderSystem::addGpuDrivenDraw(
 
 void RenderSystem::markViewportRenderDirty() { ++m_viewport_render_generation; }
 
+void RenderSystem::setEditorViewportCamera(IEditorViewportCamera* camera) {
+  if (m_editor_viewport_camera == camera) {
+    return;
+  }
+  if (m_overlay_system != nullptr) {
+    m_overlay_system->transform_gizmo().controller().cancelInteraction(
+        m_editor_viewport_camera);
+    m_overlay_system->camera_gizmo().controller().cancelInteraction(
+        m_editor_viewport_camera);
+  }
+  m_editor_viewport_camera = camera;
+}
+
+RenderView RenderSystem::activeViewportRenderView() const {
+  if (m_editor_viewport_camera != nullptr) {
+    return m_editor_viewport_camera->currentRenderView();
+  }
+  return m_current_render_view;
+}
+
 void RenderSystem::pollViewportPickIfActive() {
-  if (!m_overlay_system || !m_editor_camera ||
+  if (!m_overlay_system || !m_editor_viewport_camera ||
       !g_runtime_global_context.m_viewport_pick ||
       !g_runtime_global_context.m_scene_system) {
     return;
@@ -960,7 +984,7 @@ void RenderSystem::pollViewportPickIfActive() {
   if (scene == nullptr) {
     return;
   }
-  m_overlay_system->pollHybridPick(*m_editor_camera, *scene, *this,
+  m_overlay_system->pollHybridPick(*scene, *this,
                                    *g_runtime_global_context.m_viewport_pick);
 }
 
@@ -2080,7 +2104,9 @@ void RenderSystem::shutdown() {
     m_shadow_map.reset();
   }
 
+  setEditorViewportCamera(nullptr);
   m_editor_camera.reset();
+  m_current_render_view = {};
 
   m_backend.reset();
   m_viewport_bridge = nullptr;
@@ -3359,7 +3385,7 @@ void RenderSystem::onEvent(Event& event) {
   const bool authorship =
       playerAuthorshipInputEnabled(g_runtime_global_context.hostMode());
 
-  if (overlays && m_overlay_system && m_editor_camera) {
+  if (overlays && m_overlay_system && m_editor_viewport_camera) {
     auto& transform_ctrl = m_overlay_system->transform_gizmo().controller();
     auto& camera_ctrl = m_overlay_system->camera_gizmo().controller();
     const bool scene_gizmos = m_overlay_system->sceneGizmosVisible();
@@ -3368,22 +3394,23 @@ void RenderSystem::onEvent(Event& event) {
         type == EventType::MouseMoved || type == EventType::MouseButtonPressed ||
         type == EventType::MouseButtonReleased;
     if (scene_gizmos || transform_ctrl.isDragging() || !mouse_event) {
-      transform_ctrl.onEvent(event, *m_editor_camera);
+      transform_ctrl.onEvent(event, *m_editor_viewport_camera);
       if (event.handled) {
         return;
       }
     }
     if (scene_gizmos || camera_ctrl.isDragging()) {
-      camera_ctrl.onEvent(event, *m_editor_camera);
+      camera_ctrl.onEvent(event, *m_editor_viewport_camera);
       if (event.handled) {
         return;
       }
     }
   }
 
-  if (overlays && m_overlay_system && m_editor_camera &&
+  if (overlays && m_overlay_system && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseMoved && !event.handled) {
     auto& mouse_event = static_cast<MouseMovedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     {
       auto& gizmo_ctrl = m_overlay_system->transform_gizmo().controller();
       const Vec2 pos(mouse_event.getX(), mouse_event.getY());
@@ -3391,8 +3418,8 @@ void RenderSystem::onEvent(Event& event) {
       if (m_overlay_system->sceneGizmosVisible() &&
           gizmo_ctrl.getMode() != TransformGizmoMode::none &&
           !gizmo_ctrl.isDragging()) {
-        if (m_editor_camera->isWindowPositionInViewport(pos)) {
-          hover_changed = gizmo_ctrl.updateHoverFromPointer(pos, *m_editor_camera);
+        if (isWindowPositionInViewport(pos, render_view.viewport)) {
+          hover_changed = gizmo_ctrl.updateHoverFromPointer(pos, render_view);
         } else if (gizmo_ctrl.hasHover()) {
           gizmo_ctrl.clearHover();
           hover_changed = true;
@@ -3409,8 +3436,8 @@ void RenderSystem::onEvent(Event& event) {
       auto& nav_gizmo = m_overlay_system->navigate_gizmo();
       const Vec2 pos(mouse_event.getX(), mouse_event.getY());
       bool nav_hover_changed = false;
-      if (m_editor_camera->isWindowPositionInViewport(pos)) {
-        nav_hover_changed = nav_gizmo.updateHoverFromPointer(pos, *m_editor_camera);
+      if (isWindowPositionInViewport(pos, render_view.viewport)) {
+        nav_hover_changed = nav_gizmo.updateHoverFromPointer(pos, render_view);
       } else if (nav_gizmo.hasHover()) {
         nav_gizmo.clearHover();
         nav_hover_changed = true;
@@ -3421,29 +3448,32 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (overlays && m_overlay_system && m_editor_camera &&
+  if (overlays && m_overlay_system && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
     if (mouse_event.getMouseButton() == SDL_BUTTON_LEFT &&
         mouse_event.hasMousePosition()) {
+      const Vec2 click_pos(mouse_event.getX(), mouse_event.getY());
       if (m_overlay_system->navigate_gizmo().tryHandleMouseClick(
-              Vec2(mouse_event.getX(), mouse_event.getY()), *m_editor_camera)) {
+              click_pos, *m_editor_viewport_camera)) {
         event.handled = true;
         return;
       }
-      if (m_overlay_system->tryHandleCameraOrLightGizmoClick(
-              Vec2(mouse_event.getX(), mouse_event.getY()), *m_editor_camera)) {
+      const RenderView render_view = m_editor_viewport_camera->currentRenderView();
+      if (m_overlay_system->tryHandleCameraOrLightGizmoClick(click_pos,
+                                                             render_view)) {
         event.handled = true;
         return;
       }
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.hasMousePosition() &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY()) &&
         g_runtime_global_context.m_viewport_pick) {
       if (mouse_event.getMouseButton() == SDL_BUTTON_RIGHT ||
@@ -3453,23 +3483,25 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseMoved) {
     auto& mouse_event = static_cast<MouseMovedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (g_runtime_global_context.m_viewport_pick &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY())) {
       g_runtime_global_context.m_viewport_pick->onViewportPointerMoved(
           mouse_event.getX(), mouse_event.getY());
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.getMouseButton() == SDL_BUTTON_RIGHT &&
         mouse_event.hasMousePosition() &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY()) &&
         g_runtime_global_context.m_viewport_pick) {
       const uint16_t modifiers =
@@ -3483,12 +3515,13 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonPressed) {
     auto& mouse_event = static_cast<MouseButtonPressedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.getMouseButton() == SDL_BUTTON_LEFT &&
         mouse_event.hasMousePosition() &&
-        isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+        isViewportPickInputPoint(render_view, mouse_event.getX(),
                                  mouse_event.getY()) &&
         g_runtime_global_context.m_viewport_pick) {
       g_runtime_global_context.m_viewport_pick->onViewportLeftPressed(
@@ -3496,15 +3529,16 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && !event.handled && m_editor_camera &&
+  if (authorship && !event.handled && m_editor_viewport_camera &&
       event.getEventType() == EventType::MouseButtonReleased) {
     auto& mouse_event = static_cast<MouseButtonReleasedEvent&>(event);
+    const RenderView render_view = m_editor_viewport_camera->currentRenderView();
     if (mouse_event.getMouseButton() == SDL_BUTTON_LEFT &&
         mouse_event.hasMousePosition() &&
         g_runtime_global_context.m_viewport_pick) {
       const uint16_t modifiers =
           static_cast<uint16_t>(SDL_GetModState() & 0xFFFFu);
-      if (isViewportPickInputPoint(*m_editor_camera, mouse_event.getX(),
+      if (isViewportPickInputPoint(render_view, mouse_event.getX(),
                                    mouse_event.getY())) {
         g_runtime_global_context.m_viewport_pick->onViewportLeftReleased(
             mouse_event.getX(), mouse_event.getY(), modifiers);
@@ -3514,7 +3548,7 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (overlays && m_editor_camera && !isTranslateModalSessionActive() &&
+  if (overlays && m_editor_viewport_camera && !isTranslateModalSessionActive() &&
       !event.handled && event.getEventType() == EventType::KeyPressed) {
     auto& key_event = static_cast<KeyPressedEvent&>(event);
     if (!key_event.isRepeat()) {
@@ -3534,9 +3568,11 @@ void RenderSystem::onEvent(Event& event) {
         const eastl::span<const EntityId> selection_span(
             selected_ids.data(), selected_ids.size());
         if (align_camera) {
-          applied = alignCameraToView(scene, *m_editor_camera, selection_span);
+          applied =
+              alignCameraToView(scene, *m_editor_viewport_camera, selection_span);
         } else if (align_view && scene != nullptr) {
-          applied = alignViewToCamera(*m_editor_camera, *scene, selection_span);
+          applied =
+              alignViewToCamera(*m_editor_viewport_camera, *scene, selection_span);
         }
         if (applied) {
           requestViewportRedraw();
@@ -3550,14 +3586,14 @@ void RenderSystem::onEvent(Event& event) {
     }
   }
 
-  if (authorship && m_editor_camera) {
-    m_editor_camera->onEvent(event);
+  if (authorship && m_editor_viewport_camera) {
+    m_editor_viewport_camera->onEvent(event);
   }
 }
 
 EntityId RenderSystem::pickEntityAtWindowPosition(const float window_x,
                                                   const float window_y) {
-  if (!m_overlay_system || !m_editor_camera) {
+  if (!m_overlay_system || !m_editor_viewport_camera) {
     return k_invalid_entity_id;
   }
   if (!g_runtime_global_context.m_scene_system) {
@@ -3567,14 +3603,15 @@ EntityId RenderSystem::pickEntityAtWindowPosition(const float window_x,
   if (scene == nullptr) {
     return k_invalid_entity_id;
   }
-  return m_overlay_system->pickAtWindowPosition(window_x, window_y, *m_editor_camera,
-                                              *scene, *this);
+  const RenderView render_view = m_editor_viewport_camera->currentRenderView();
+  return m_overlay_system->pickAtWindowPosition(window_x, window_y, render_view,
+                                                *scene, *this);
 }
 
 eastl::vector<EntityId> RenderSystem::pickAllEntitiesAtWindowPosition(
     const float window_x, const float window_y) {
   eastl::vector<EntityId> hits;
-  if (!m_overlay_system || !m_editor_camera) {
+  if (!m_overlay_system || !m_editor_viewport_camera) {
     return hits;
   }
   if (!g_runtime_global_context.m_scene_system) {
@@ -3584,8 +3621,9 @@ eastl::vector<EntityId> RenderSystem::pickAllEntitiesAtWindowPosition(
   if (scene == nullptr) {
     return hits;
   }
-  return m_overlay_system->pickAllAtWindowPosition(window_x, window_y, *m_editor_camera,
-                                                   *scene, *this);
+  const RenderView render_view = m_editor_viewport_camera->currentRenderView();
+  return m_overlay_system->pickAllAtWindowPosition(window_x, window_y,
+                                                   render_view, *scene, *this);
 }
 
 void RenderSystem::requestViewportRedraw() {

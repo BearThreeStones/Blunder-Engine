@@ -13,7 +13,7 @@
 
 namespace Blunder {
 
-class EditorCamera;
+class IEditorViewportCamera;
 class SlangCompiler;
 class VulkanAllocator;
 class VulkanBuffer;
@@ -21,6 +21,7 @@ class VulkanContext;
 
 struct OverlayResources;
 struct OverlayState;
+struct RenderView;
 
 namespace vulkan_backend {
 class VulkanGraphicsPipeline;
@@ -42,10 +43,12 @@ class NavigateGizmoOverlay final : public Overlay {
   void draw_screen(VkCommandBuffer cmd, const OverlayState& state) override;
 
   /// Returns true when the click hit a nav gizmo axis (view snap).
-  bool tryHandleMouseClick(const Vec2& window_position, EditorCamera& camera);
+  bool tryHandleMouseClick(const Vec2& window_position,
+                           IEditorViewportCamera& camera);
 
   /// Updates hover highlight; returns true when hover state changed.
-  bool updateHoverFromPointer(const Vec2& window_position, const EditorCamera& camera);
+  bool updateHoverFromPointer(const Vec2& window_position,
+                              const RenderView& view);
   void clearHover();
   bool hasHover() const { return m_gizmo_active; }
 

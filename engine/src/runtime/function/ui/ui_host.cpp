@@ -858,7 +858,8 @@ void UiHost::dispatch(const UiEvent& event, const UiContext::LockedServices& ser
       if (!services.render_system || !services.scene) {
         break;
       }
-      EditorCamera* editor_camera = services.render_system->getEditorCamera();
+      IEditorViewportCamera* editor_camera =
+          services.render_system->editorViewportCamera();
       SceneInstance* scene = services.scene->getActiveInstance();
       if (editor_camera == nullptr || scene == nullptr) {
         break;

@@ -14,8 +14,9 @@
 #include "runtime/function/editor/editor_selection_system.h"
 #include "runtime/function/editor/viewport_pick_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_cull.h"
+#include "runtime/function/render/render_view.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/overlay/camera_gizmo_geometry.h"
 #include "runtime/function/render/overlay/camera_gizmo_hit_test.h"
 #include "runtime/function/render/overlay/gizmo_line_command.h"
@@ -203,8 +204,9 @@ void CameraGizmoOverlay::draw_screen(VkCommandBuffer cmd,
 }
 
 bool CameraGizmoOverlay::tryHandleMouseClick(const Vec2& window_position,
-                                             EditorCamera& camera) {
-  const std::optional<OverlayGizmoPickHit> hit = hitTest(window_position, camera);
+                                             const RenderView& render_view) {
+  const std::optional<OverlayGizmoPickHit> hit =
+      hitTest(window_position, render_view);
   if (!hit.has_value()) {
     return false;
   }
@@ -219,8 +221,9 @@ bool CameraGizmoOverlay::tryHandleMouseClick(const Vec2& window_position,
 }
 
 std::optional<OverlayGizmoPickHit> CameraGizmoOverlay::hitTest(
-    const Vec2& window_position, EditorCamera& camera) const {
-  if (!enabled_ || !camera.isWindowPositionInViewport(window_position)) {
+    const Vec2& window_position, const RenderView& render_view) const {
+  if (!enabled_ ||
+      !isWindowPositionInViewport(window_position, render_view.viewport)) {
     return std::nullopt;
   }
 
@@ -233,13 +236,14 @@ std::optional<OverlayGizmoPickHit> CameraGizmoOverlay::hitTest(
     return std::nullopt;
   }
 
-  const Vec2 viewport_local = camera.windowToViewportLocal(window_position);
+  const Vec2 viewport_local =
+      windowToViewportLocal(window_position, render_view.viewport);
   const glm::vec2 pointer(viewport_local.x, viewport_local.y);
-  const float vp_w = camera.getViewportWidth();
-  const float vp_h = std::max(camera.getViewportHeight(), 1.0f);
+  const float vp_w = render_view.viewport.render_width;
+  const float vp_h = std::max(render_view.viewport.render_height, 1.0f);
   const float aspect = vp_w / vp_h;
-  const glm::mat4 view = camera.getViewMatrix();
-  const glm::mat4 proj = camera.getProjectionMatrix();
+  const glm::mat4 view = render_view.view;
+  const glm::mat4 proj = render_view.projection;
 
   EntityId best_entity{k_invalid_entity_id};
   float best_depth = -1e9f;

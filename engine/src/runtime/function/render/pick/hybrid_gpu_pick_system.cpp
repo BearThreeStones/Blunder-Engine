@@ -2,11 +2,12 @@
 
 #include "runtime/core/base/macro.h"
 #include "runtime/function/editor/viewport_pick_system.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/overlay/overlay_system.h"
 #include "runtime/function/render/overlay/pick_overlay.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
 #include "runtime/function/render/slang/slang_compiler.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/vulkan/vulkan_allocator.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -64,7 +65,8 @@ void HybridGpuPickSystem::cancelInFlight() {
 void HybridGpuPickSystem::requestPick(const float window_x, const float window_y,
                                       const uint16_t modifier_flags,
                                       const PickRequestKind kind,
-                                      EditorCamera& camera, SceneInstance& scene,
+                                      const RenderView& view,
+                                      SceneInstance& scene,
                                       RenderSystem& render_system) {
   if (m_pick_overlay == nullptr || m_context == nullptr) {
     return;
@@ -80,7 +82,7 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
   m_result_ready = false;
   m_render_system = &render_system;
 
-  if (!beginPickRequest(camera, scene, render_system)) {
+  if (!beginPickRequest(view, scene, render_system)) {
     m_request_active = false;
     m_render_system = nullptr;
     return;
@@ -95,14 +97,15 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
     return;
   }
 
-  const Ray ray = camera.makeRayFromWindowPosition(glm::vec2(window_x, window_y));
+  const Ray ray = makeRayFromWindowPosition(glm::vec2(window_x, window_y), view);
   submitBroadPass(ray, instance_buffer, instance_count);
 }
 
-bool HybridGpuPickSystem::beginPickRequest(EditorCamera& camera, SceneInstance& scene,
+bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
+                                           SceneInstance& scene,
                                            RenderSystem& render_system) {
-  if (!m_pick_overlay->resolvePickPixel(m_window_x, m_window_y, camera,
-                                        m_pixel_x, m_pixel_y)) {
+  if (!m_pick_overlay->resolvePickPixel(m_window_x, m_window_y, view, m_pixel_x,
+                                        m_pixel_y)) {
     return false;
   }
 
@@ -117,8 +120,8 @@ bool HybridGpuPickSystem::beginPickRequest(EditorCamera& camera, SceneInstance& 
     return false;
   }
 
-  m_view = camera.getViewMatrix();
-  m_projection = camera.getProjectionMatrix();
+  m_view = view.view;
+  m_projection = view.projection;
   return true;
 }
 
@@ -186,7 +189,7 @@ PickFetchStatus HybridGpuPickSystem::tryFetch(PickResult& out) {
   return PickFetchStatus::idle;
 }
 
-void HybridGpuPickSystem::poll(EditorCamera& /*camera*/, SceneInstance& scene,
+void HybridGpuPickSystem::poll(SceneInstance& scene,
                                RenderSystem& /*render_system*/,
                                ViewportPickSystem& viewport_pick) {
   if (m_context == nullptr || m_pick_overlay == nullptr) {

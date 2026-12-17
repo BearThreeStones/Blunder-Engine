@@ -15,13 +15,13 @@
 
 namespace Blunder {
 
-class EditorCamera;
 class RenderSystem;
 class SceneInstance;
 class SlangCompiler;
 class ViewportPickSystem;
 class VulkanAllocator;
 class VulkanContext;
+struct RenderView;
 
 enum class PickRequestKind : uint8_t {
   single_click = 0,
@@ -54,13 +54,13 @@ class HybridGpuPickSystem final {
   void shutdown();
 
   void requestPick(float window_x, float window_y, uint16_t modifier_flags,
-                   PickRequestKind kind, EditorCamera& camera,
+                   PickRequestKind kind, const RenderView& view,
                    SceneInstance& scene, RenderSystem& render_system);
 
   PickFetchStatus tryFetch(PickResult& out);
 
   /// Poll timeline, advance broad/narrow passes, deliver completed picks to viewport system.
-  void poll(EditorCamera& camera, SceneInstance& scene, RenderSystem& render_system,
+  void poll(SceneInstance& scene, RenderSystem& render_system,
             ViewportPickSystem& viewport_pick);
 
  private:
@@ -76,7 +76,7 @@ class HybridGpuPickSystem final {
     bool active{false};
   };
 
-  bool beginPickRequest(EditorCamera& camera, SceneInstance& scene,
+  bool beginPickRequest(const RenderView& view, SceneInstance& scene,
                         RenderSystem& render_system);
   void submitBroadPass(const Ray& ray, VkBuffer instance_buffer,
                        uint32_t instance_count);

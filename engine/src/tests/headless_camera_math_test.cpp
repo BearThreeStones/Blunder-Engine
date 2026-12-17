@@ -6,6 +6,8 @@
 #include <glm/glm.hpp>
 
 #include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/gizmo/translate_modal_session.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/scene/play_camera_resolve.h"
 
 namespace {
@@ -250,6 +252,44 @@ int main() {
     expectTrue("fromResolvedPlayCamera near/far",
                nearFloat(rv.near_clip, resolved.near_clip) &&
                    nearFloat(rv.far_clip, resolved.far_clip));
+  }
+
+  // 8. Pure viewport coordinate conversions & ray unprojection (explicit scale, no WindowSystem*)
+  {
+    ViewportRect hidpi{};
+    hidpi.origin_x = 100;
+    hidpi.origin_y = 50;
+    hidpi.logical_width = 800.0f;
+    hidpi.logical_height = 400.0f;
+    hidpi.render_width = 1600.0f;
+    hidpi.render_height = 800.0f;
+    hidpi.window_to_logical_scale = Vec2(0.5f, 0.5f);
+    hidpi.has_window = true;
+
+    // Window (1000, 500) -> logical (500, 250) -> viewport local (400, 200) -> render pixel (800, 400)
+    const Vec2 win_pt(1000.0f, 500.0f);
+    expectTrue("pure isWindowPositionInViewport inside",
+               isWindowPositionInViewport(win_pt, hidpi));
+    expectTrue("pure isWindowPositionInViewport outside",
+               !isWindowPositionInViewport(Vec2(10.0f, 10.0f), hidpi));
+    const Vec2 local = windowToViewportLocal(win_pt, hidpi);
+    expectTrue("pure windowToViewportLocal",
+               nearFloat(local.x, 400.0f) && nearFloat(local.y, 200.0f));
+    const glm::ivec2 px = windowToViewportRenderPixel(win_pt, hidpi);
+    expectTrue("pure windowToViewportRenderPixel", px.x == 800 && px.y == 400);
+
+    const RenderView rv = computeLookAtRenderView(
+        Vec3(0.0f, -10.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), hidpi);
+    const Ray center_ray = makeRayFromWindowPosition(win_pt, rv);
+    expectTrue("center ray points along view.forward",
+               glm::dot(center_ray.direction, rv.forward) > 0.9999f);
+
+    const TranslateModalCameraState modal_cam =
+        cameraStateFromRenderView(rv, Vec3(0.0f, 0.0f, 0.0f));
+    expectTrue("cameraStateFromRenderView position",
+               nearVec3(modal_cam.position, rv.position));
+    expectTrue("cameraStateFromRenderView world_per_pixel > 0",
+               modal_cam.viewport_height_world_per_pixel > 0.0f);
   }
 
   if (g_failures > 0) {

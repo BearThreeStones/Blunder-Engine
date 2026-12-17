@@ -33,7 +33,6 @@
 
 namespace Blunder {
 
-class EditorCamera;
 class OffscreenRenderTarget;
 class RenderSystem;
 class SceneInstance;
@@ -41,6 +40,7 @@ class SlangCompiler;
 class ViewportPickSystem;
 class VulkanAllocator;
 class VulkanContext;
+struct RenderView;
 
 namespace rhi {
 class IOffscreenRenderTarget;
@@ -78,11 +78,12 @@ class OverlaySystem final {
   void draw_debug_draw(VkCommandBuffer cmd);
   void draw_screen_overlays(VkCommandBuffer cmd);
 
-  EntityId pickAtWindowPosition(float window_x, float window_y, EditorCamera& camera,
-                                SceneInstance& scene, RenderSystem& render_system);
+  EntityId pickAtWindowPosition(float window_x, float window_y,
+                                const RenderView& view, SceneInstance& scene,
+                                RenderSystem& render_system);
 
   eastl::vector<EntityId> pickAllAtWindowPosition(float window_x, float window_y,
-                                                  EditorCamera& camera,
+                                                  const RenderView& view,
                                                   SceneInstance& scene,
                                                   RenderSystem& render_system);
 
@@ -93,8 +94,8 @@ class OverlaySystem final {
   void rebuildPickInstancesIfNeeded(SceneInstance& scene, RenderSystem& render_system);
   const PickInstanceBuffer& pickInstances() const { return m_pick_instances; }
 
-  void pollHybridPick(EditorCamera& camera, SceneInstance& scene,
-                      RenderSystem& render_system, ViewportPickSystem& viewport_pick);
+  void pollHybridPick(SceneInstance& scene, RenderSystem& render_system,
+                      ViewportPickSystem& viewport_pick);
 
   GridOverlay& grid() { return m_grid; }
   AxesOverlay& axes() { return m_axes; }
@@ -118,7 +119,7 @@ class OverlaySystem final {
   void setDebugDrawInGameEnabled(bool enabled);
 
   bool tryHandleCameraOrLightGizmoClick(const Vec2& window_position,
-                                        EditorCamera& camera);
+                                        const RenderView& view);
   OverlayAntiAliasing& anti_aliasing() { return m_anti_aliasing; }
 
  private:

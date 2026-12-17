@@ -15,11 +15,13 @@
 #include "runtime/function/editor/viewport_pick_system.h"
 #include "runtime/function/editor/viewport_pick_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/gizmo/gizmo_math.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/overlay/camera_gizmo_geometry.h"
 #include "runtime/function/render/overlay/camera_gizmo_math.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/slint/slint_system.h"
@@ -58,10 +60,31 @@ void markSceneDirty() {
 
 }  // namespace
 
-void CameraGizmoController::endCameraLock(EditorCamera* camera) {
-  if (camera != nullptr) {
-    camera->setInteractionLocked(false);
+void CameraGizmoController::beginCameraLock(IEditorViewportCamera& camera) {
+  if (!m_holds_camera_lock) {
+    camera.acquireInteractionLock(ViewportCameraLockReason::camera_gizmo);
+    m_holds_camera_lock = true;
   }
+}
+
+void CameraGizmoController::endCameraLock(IEditorViewportCamera* camera) {
+  if (!m_holds_camera_lock) {
+    return;
+  }
+  IEditorViewportCamera* target = camera;
+  if (target == nullptr && g_runtime_global_context.m_render_system != nullptr) {
+    target = g_runtime_global_context.m_render_system->editorViewportCamera();
+  }
+  if (target != nullptr) {
+    target->releaseInteractionLock(ViewportCameraLockReason::camera_gizmo);
+  }
+  m_holds_camera_lock = false;
+}
+
+void CameraGizmoController::cancelInteraction(IEditorViewportCamera* camera) {
+  m_active_handle = CameraGizmoHandleKind::none;
+  m_entity_id = k_invalid_entity_id;
+  endCameraLock(camera);
 }
 
 void CameraGizmoController::requestViewportRedraw() const {
@@ -76,7 +99,7 @@ void CameraGizmoController::syncInspectorLive() const {
   }
 }
 
-void CameraGizmoController::onEvent(Event& event, EditorCamera& camera) {
+void CameraGizmoController::onEvent(Event& event, IEditorViewportCamera& camera) {
   switch (event.getEventType()) {
     case EventType::MouseButtonPressed:
       if (onMousePressed(event, camera)) {
@@ -98,14 +121,16 @@ void CameraGizmoController::onEvent(Event& event, EditorCamera& camera) {
   }
 }
 
-bool CameraGizmoController::onMousePressed(Event& event, EditorCamera& camera) {
+bool CameraGizmoController::onMousePressed(Event& event,
+                                           IEditorViewportCamera& camera) {
   auto& mouse = static_cast<MouseButtonPressedEvent&>(event);
   if (mouse.getMouseButton() != SDL_BUTTON_LEFT || !mouse.hasMousePosition()) {
     return false;
   }
 
   const Vec2 window_pos(mouse.getX(), mouse.getY());
-  if (!camera.isWindowPositionInViewport(window_pos)) {
+  const RenderView render_view = camera.currentRenderView();
+  if (!isWindowPositionInViewport(window_pos, render_view.viewport)) {
     return false;
   }
 
@@ -120,13 +145,14 @@ bool CameraGizmoController::onMousePressed(Event& event, EditorCamera& camera) {
     return false;
   }
 
-  const Vec2 viewport_local = camera.windowToViewportLocal(window_pos);
+  const Vec2 viewport_local =
+      windowToViewportLocal(window_pos, render_view.viewport);
   const glm::vec2 pointer(viewport_local.x, viewport_local.y);
-  const float vp_w = camera.getViewportWidth();
-  const float vp_h = std::max(camera.getViewportHeight(), 1.0f);
+  const float vp_w = render_view.viewport.render_width;
+  const float vp_h = std::max(render_view.viewport.render_height, 1.0f);
   const float aspect = vp_w / vp_h;
-  const glm::mat4 view = camera.getViewMatrix();
-  const glm::mat4 proj = camera.getProjectionMatrix();
+  const glm::mat4 view = render_view.view;
+  const glm::mat4 proj = render_view.projection;
   const glm::mat4 world = scene->getWorldMatrix(entity_id);
 
   const float fov_rad = glm::radians(camera_comp->vertical_fov_degrees);
@@ -148,12 +174,13 @@ bool CameraGizmoController::onMousePressed(Event& event, EditorCamera& camera) {
   if (g_runtime_global_context.m_viewport_pick) {
     g_runtime_global_context.m_viewport_pick->suppressNextLeftReleasePick();
   }
-  camera.setInteractionLocked(true);
+  beginCameraLock(camera);
   requestViewportRedraw();
   return true;
 }
 
-bool CameraGizmoController::onMouseReleased(Event& event, EditorCamera& camera) {
+bool CameraGizmoController::onMouseReleased(Event& event,
+                                            IEditorViewportCamera& camera) {
   auto& mouse = static_cast<MouseButtonReleasedEvent&>(event);
   if (mouse.getMouseButton() != SDL_BUTTON_LEFT ||
       m_active_handle == CameraGizmoHandleKind::none) {
@@ -186,21 +213,23 @@ bool CameraGizmoController::onMouseReleased(Event& event, EditorCamera& camera) 
   return true;
 }
 
-bool CameraGizmoController::onMouseMoved(Event& event, EditorCamera& camera) {
+bool CameraGizmoController::onMouseMoved(Event& event,
+                                         IEditorViewportCamera& camera) {
   if (m_active_handle == CameraGizmoHandleKind::none) {
     return false;
   }
 
   auto& mouse = static_cast<MouseMovedEvent&>(event);
   const Vec2 window_pos(mouse.getX(), mouse.getY());
-  if (!camera.isWindowPositionInViewport(window_pos)) {
+  const RenderView render_view = camera.currentRenderView();
+  if (!isWindowPositionInViewport(window_pos, render_view.viewport)) {
     return true;
   }
 
   if (m_active_handle == CameraGizmoHandleKind::fov_top) {
-    applyFovDrag(camera, window_pos);
+    applyFovDrag(render_view, window_pos);
   } else if (m_active_handle == CameraGizmoHandleKind::near_clip) {
-    applyClipDrag(camera, window_pos, true);
+    applyClipDrag(render_view, window_pos, true);
   }
 
   markSceneDirty();
@@ -209,8 +238,8 @@ bool CameraGizmoController::onMouseMoved(Event& event, EditorCamera& camera) {
   return true;
 }
 
-void CameraGizmoController::applyFovDrag(EditorCamera& camera,
-                                       const Vec2& window_pos) {
+void CameraGizmoController::applyFovDrag(const RenderView& render_view,
+                                         const Vec2& window_pos) {
   SceneInstance* scene = activeScene();
   if (scene == nullptr || !isValid(m_entity_id)) {
     return;
@@ -220,7 +249,7 @@ void CameraGizmoController::applyFovDrag(EditorCamera& camera,
     return;
   }
 
-  // FOV is edited on the near clip plane: half-height at near_clip → FOV.
+  // FOV is edited on the near clip plane: half-height at near_clip -> FOV.
   const float plane_distance =
       std::max(existing->near_clip, kCameraClipMinDistance);
   const glm::mat4 world = scene->getWorldMatrix(m_entity_id);
@@ -230,7 +259,7 @@ void CameraGizmoController::applyFovDrag(EditorCamera& camera,
       glm::vec3(world * glm::vec4(0.0f, 0.0f, -plane_distance, 1.0f));
   const Plane plane = Plane::fromPointAndNormal(plane_point, look_world);
 
-  const Ray ray = camera.makeRayFromWindowPosition(window_pos);
+  const Ray ray = makeRayFromWindowPosition(window_pos, render_view);
   const std::optional<glm::vec3> hit = intersectRayPlane(ray, plane);
   if (!hit.has_value()) {
     return;
@@ -246,8 +275,9 @@ void CameraGizmoController::applyFovDrag(EditorCamera& camera,
   scene->setCamera(m_entity_id, updated);
 }
 
-void CameraGizmoController::applyClipDrag(EditorCamera& camera,
-                                          const Vec2& window_pos, bool near_clip) {
+void CameraGizmoController::applyClipDrag(const RenderView& render_view,
+                                          const Vec2& window_pos,
+                                          bool near_clip) {
   SceneInstance* scene = activeScene();
   if (scene == nullptr || !isValid(m_entity_id)) {
     return;
@@ -262,7 +292,7 @@ void CameraGizmoController::applyClipDrag(EditorCamera& camera,
   const glm::vec3 look_world =
       glm::normalize(glm::vec3(world * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
 
-  const Ray ray = camera.makeRayFromWindowPosition(window_pos);
+  const Ray ray = makeRayFromWindowPosition(window_pos, render_view);
   const std::optional<float> t = rayLineParameter(ray, origin_world, look_world);
   if (!t.has_value()) {
     return;

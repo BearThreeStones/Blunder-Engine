@@ -1,8 +1,9 @@
 #include "runtime/function/editor/ground_placement.h"
 
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
+#include "runtime/function/render/viewport_unproject.h"
 
 namespace Blunder {
 
@@ -12,13 +13,14 @@ Vec3 groundPlacementFromWindow(float logical_x, float logical_y) {
     return Vec3(0.0f);
   }
 
-  EditorCamera* camera = render_system->getEditorCamera();
-  if (camera == nullptr ||
-      !camera->isLogicalPositionInViewport(Vec2(logical_x, logical_y))) {
+  const RenderView view = render_system->activeViewportRenderView();
+  if (!view.valid ||
+      !isLogicalPositionInViewport(Vec2(logical_x, logical_y), view.viewport)) {
     return Vec3(0.0f);
   }
 
-  const Ray ray = camera->makeRayFromLogicalPosition(Vec2(logical_x, logical_y));
+  const Ray ray =
+      makeRayFromLogicalPosition(Vec2(logical_x, logical_y), view);
   return groundPlacementFromRay(ray);
 }
 

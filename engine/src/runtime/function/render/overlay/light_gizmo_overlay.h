@@ -15,11 +15,11 @@
 
 namespace Blunder {
 
-class EditorCamera;
 class SlangCompiler;
 
 struct OverlayResources;
 struct OverlayState;
+struct RenderView;
 
 /// Type-shaped Light Gizmo wires for scene Light Components.
 class LightGizmoOverlay final : public Overlay {
@@ -34,7 +34,7 @@ class LightGizmoOverlay final : public Overlay {
   void draw_screen(VkCommandBuffer cmd, const OverlayState& state) override;
 
   std::optional<OverlayGizmoPickHit> hitTest(const Vec2& window_position,
-                                             EditorCamera& camera) const;
+                                             const RenderView& view) const;
 
  private:
   GizmoLineBatch m_batch;

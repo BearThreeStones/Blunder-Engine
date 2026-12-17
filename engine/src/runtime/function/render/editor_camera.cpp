@@ -87,7 +87,7 @@ void EditorCamera::onUpdate(float delta_time) {
     return;
   }
 
-  if (m_interaction_locked) {
+  if (isInteractionLocked()) {
     m_mouse_delta_accumulator = Vec2(0.0f, 0.0f);
     m_scroll_delta_accumulator = 0.0f;
     return;
@@ -206,7 +206,7 @@ void EditorCamera::onEvent(Event& event) {
   if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
     return;
   }
-  if (m_interaction_locked) {
+  if (isInteractionLocked()) {
     return;
   }
   EventDispatcher dispatcher(event);
@@ -323,7 +323,7 @@ bool EditorCamera::onMouseScrolled(MouseScrolledEvent& event) {
 }
 
 bool EditorCamera::isViewportInteracting() const {
-  if (m_interaction_locked) {
+  if (isInteractionLocked()) {
     return false;
   }
   if (m_interaction_mode != InteractionMode::none) {
@@ -393,86 +393,80 @@ bool EditorCamera::onWindowLostFocus(WindowLostFocusEvent& event) {
   return false;
 }
 
+RenderView EditorCamera::currentRenderView() const {
+  RenderView rv{};
+  rv.view = m_view_matrix;
+  rv.projection = m_projection_matrix;
+  rv.position = m_position;
+  rv.forward = m_forward_direction;
+  rv.right = m_right_direction;
+  rv.up = m_up_direction;
+  rv.focal_point = m_focal_point;
+  rv.distance = m_distance;
+  rv.near_clip = getNearClip();
+  rv.far_clip = m_far_clip;
+  rv.vertical_fov = m_vertical_fov;
+  rv.ortho_size = m_ortho_size;
+  rv.projection_mode = m_target_projection_mode;
+  rv.projection_transition_t = m_projection_transition_t;
+  rv.viewport.origin_x = m_viewport_origin_x;
+  rv.viewport.origin_y = m_viewport_origin_y;
+  rv.viewport.logical_width = m_viewport_logical_width;
+  rv.viewport.logical_height = m_viewport_logical_height;
+  rv.viewport.render_width = m_viewport_width;
+  rv.viewport.render_height = m_viewport_height;
+  rv.viewport.window_to_logical_scale = windowToLogicalScale(m_window_system);
+  rv.viewport.has_window = (m_window_system != nullptr);
+  rv.valid = isViewportReady();
+  return rv;
+}
+
 bool EditorCamera::isWindowPositionInViewport(
     const Vec2& window_position) const {
-  if (!m_window_system || !isViewportReady()) {
-    return true;
-  }
-
-  const eastl::array<float, 2> logical =
-      mapWindowPointerToLogical(m_window_system, window_position.x, window_position.y);
-  const float min_x = static_cast<float>(m_viewport_origin_x);
-  const float min_y = static_cast<float>(m_viewport_origin_y);
-  const float max_x = min_x + m_viewport_width;
-  const float max_y = min_y + m_viewport_height;
-  return logical[0] >= min_x && logical[0] <= max_x && logical[1] >= min_y &&
-         logical[1] <= max_y;
+  return Blunder::isWindowPositionInViewport(window_position,
+                                             currentRenderView().viewport);
 }
 
 Vec2 EditorCamera::windowToViewportLocal(const Vec2& window_position) const {
-  if (!isViewportReady()) {
-    return window_position;
-  }
-
-  const eastl::array<float, 2> logical =
-      mapWindowPointerToLogical(m_window_system, window_position.x, window_position.y);
-  return Vec2(logical[0] - static_cast<float>(m_viewport_origin_x),
-              logical[1] - static_cast<float>(m_viewport_origin_y));
+  return Blunder::windowToViewportLocal(window_position,
+                                        currentRenderView().viewport);
 }
 
 bool EditorCamera::isLogicalPositionInViewport(
     const Vec2& logical_position) const {
-  if (!isViewportReady()) {
-    return true;
-  }
-  return Blunder::isLogicalPositionInViewport(
-      logical_position,
-      Vec2(static_cast<float>(m_viewport_origin_x),
-           static_cast<float>(m_viewport_origin_y)),
-      m_viewport_logical_width, m_viewport_logical_height);
+  return Blunder::isLogicalPositionInViewport(logical_position,
+                                              currentRenderView().viewport);
 }
 
 Vec2 EditorCamera::logicalToViewportLocal(const Vec2& logical_position) const {
-  if (!isViewportReady()) {
-    return logical_position;
-  }
-  return Blunder::logicalToViewportLocal(
-      logical_position, Vec2(static_cast<float>(m_viewport_origin_x),
-                             static_cast<float>(m_viewport_origin_y)));
+  return Blunder::logicalToViewportLocal(logical_position,
+                                         currentRenderView().viewport);
 }
 
 Vec2 EditorCamera::viewportLocalToNdc(const Vec2& viewport_position) const {
-  return viewportLocalToClipNdc(viewport_position, m_viewport_logical_width,
-                                m_viewport_logical_height);
+  return Blunder::viewportLocalToNdc(viewport_position,
+                                     currentRenderView().viewport);
 }
 
 glm::ivec2 EditorCamera::windowToViewportRenderPixel(
     const Vec2& window_position) const {
-  const Vec2 local = windowToViewportLocal(window_position);
-  if (!isViewportReady() || m_viewport_logical_width <= 0.0f ||
-      m_viewport_logical_height <= 0.0f) {
-    return glm::ivec2(static_cast<int32_t>(local.x),
-                      static_cast<int32_t>(local.y));
-  }
-
-  const float scale_x = m_viewport_width / m_viewport_logical_width;
-  const float scale_y = m_viewport_height / m_viewport_logical_height;
-  return glm::ivec2(static_cast<int32_t>(local.x * scale_x),
-                    static_cast<int32_t>(local.y * scale_y));
+  return Blunder::windowToViewportRenderPixel(window_position,
+                                              currentRenderView().viewport);
 }
 
 Ray EditorCamera::makeRayFromWindowPosition(const Vec2& window_position) const {
-  return unprojectViewportRay(
-      viewportLocalToNdc(windowToViewportLocal(window_position)), m_view_matrix,
-      m_projection_matrix, m_position,
-      m_projection_mode == ProjectionMode::orthographic);
+  return Blunder::makeRayFromWindowPosition(window_position,
+                                            currentRenderView());
 }
 
 Ray EditorCamera::makeRayFromLogicalPosition(const Vec2& logical_position) const {
-  return unprojectViewportRay(
-      viewportLocalToNdc(logicalToViewportLocal(logical_position)),
-      m_view_matrix, m_projection_matrix, m_position,
-      m_projection_mode == ProjectionMode::orthographic);
+  return Blunder::makeRayFromLogicalPosition(logical_position,
+                                             currentRenderView());
+}
+
+void EditorCamera::setViewportRect(const ViewportRect& rect) {
+  setViewportRect(rect.origin_x, rect.origin_y, rect.logical_width,
+                  rect.logical_height, rect.render_width, rect.render_height);
 }
 
 void EditorCamera::setViewportRect(const int32_t x, const int32_t y,

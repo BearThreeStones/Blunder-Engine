@@ -7,7 +7,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/render_view.h"
 
 namespace Blunder {
 
@@ -227,41 +227,41 @@ bool translateModalConfirmsOnMouseRelease(const TranslateModalEntry entry) {
   return entry == TranslateModalEntry::handle;
 }
 
-float viewportHeightWorldPerPixel(const EditorCamera& camera,
+float viewportHeightWorldPerPixel(const RenderView& view,
                                   const glm::vec3& pivot_position) {
-  const float height = std::max(camera.getViewportHeight(), 1.0f);
-  if (camera.getProjectionMode() == EditorCamera::ProjectionMode::orthographic) {
-    return camera.getOrthoSize() / height;
+  const float height = std::max(view.viewport.render_height, 1.0f);
+  if (view.projection_mode == ProjectionMode::orthographic) {
+    return view.ortho_size / height;
   }
   const glm::vec3 view_forward =
-      normalizedOr(camera.getForwardDirection(), glm::vec3(0.0f, 0.0f, -1.0f));
+      normalizedOr(view.forward, glm::vec3(0.0f, 0.0f, -1.0f));
   const float pivot_depth = std::max(
-      std::abs(glm::dot(pivot_position - glm::vec3(camera.getPosition()),
+      std::abs(glm::dot(pivot_position - glm::vec3(view.position),
                         view_forward)),
-      camera.getNearClip());
+      view.near_clip);
   const float visible_height =
-      2.0f * pivot_depth * std::tan(camera.getVerticalFov() * 0.5f);
+      2.0f * pivot_depth * std::tan(view.vertical_fov * 0.5f);
   return visible_height / height;
 }
 
-float viewportHeightWorldPerPixel(const EditorCamera& camera) {
-  return viewportHeightWorldPerPixel(camera, camera.getFocalPoint());
+float viewportHeightWorldPerPixel(const RenderView& view) {
+  return viewportHeightWorldPerPixel(view, view.focal_point);
 }
 
-TranslateModalCameraState cameraStateFromEditorCamera(
-    const EditorCamera& camera, const glm::vec3& pivot_position) {
+TranslateModalCameraState cameraStateFromRenderView(
+    const RenderView& view, const glm::vec3& pivot_position) {
   TranslateModalCameraState state{};
-  state.position = camera.getPosition();
-  state.forward = camera.getForwardDirection();
-  state.right = camera.getRightDirection();
-  state.up = camera.getUpDirection();
+  state.position = view.position;
+  state.forward = view.forward;
+  state.right = view.right;
+  state.up = view.up;
   state.viewport_height_world_per_pixel =
-      viewportHeightWorldPerPixel(camera, pivot_position);
+      viewportHeightWorldPerPixel(view, pivot_position);
   return state;
 }
 
-TranslateModalCameraState cameraStateFromEditorCamera(const EditorCamera& camera) {
-  return cameraStateFromEditorCamera(camera, camera.getFocalPoint());
+TranslateModalCameraState cameraStateFromRenderView(const RenderView& view) {
+  return cameraStateFromRenderView(view, view.focal_point);
 }
 
 void TranslateModalSession::beginFromHandle(
@@ -293,12 +293,12 @@ void TranslateModalSession::beginFromHandle(
 void TranslateModalSession::beginFromHandle(
     const ManipulatorAxis axis, const GizmoBasis& basis,
     const glm::vec2& pointer_position, const glm::vec3& object_position,
-    const EditorCamera& camera, const glm::quat& session_start_rotation,
+    const RenderView& view, const glm::quat& session_start_rotation,
     const TranslateModalConstraintOrientation initial_orientation) {
   // Depth scaling uses the world-space gizmo pivot; object_position remains
   // the local/entity-space translation baseline for feedbackPosition().
   beginFromHandle(axis, basis, pointer_position, object_position,
-                  cameraStateFromEditorCamera(camera, basis.origin),
+                  cameraStateFromRenderView(view, basis.origin),
                   session_start_rotation, initial_orientation);
 }
 
@@ -324,9 +324,9 @@ void TranslateModalSession::beginFromGrab(
 
 void TranslateModalSession::beginFromGrab(
     const glm::vec2& pointer_position, const glm::vec3& object_position,
-    const EditorCamera& camera, const glm::quat& session_start_rotation) {
+    const RenderView& view, const glm::quat& session_start_rotation) {
   beginFromGrab(pointer_position, object_position,
-                cameraStateFromEditorCamera(camera, object_position),
+                cameraStateFromRenderView(view, object_position),
                 session_start_rotation);
 }
 
@@ -683,8 +683,8 @@ void TranslateModalSession::updateMmbAxisPick(
 }
 
 void TranslateModalSession::updateMmbAxisPick(const glm::vec2& pointer,
-                                              const EditorCamera& camera) {
-  updateMmbAxisPick(pointer, cameraStateFromEditorCamera(camera, m_basis.origin));
+                                              const RenderView& view) {
+  updateMmbAxisPick(pointer, cameraStateFromRenderView(view, m_basis.origin));
 }
 
 ManipulatorAxis TranslateModalSession::endMmbAxisPick() {
@@ -724,9 +724,9 @@ void TranslateModalSession::onPointerMove(
 }
 
 void TranslateModalSession::onPointerMove(const glm::vec2& pointer_position,
-                                          const EditorCamera& camera) {
+                                          const RenderView& view) {
   onPointerMove(pointer_position,
-                cameraStateFromEditorCamera(camera, m_basis.origin));
+                cameraStateFromRenderView(view, m_basis.origin));
 }
 
 std::optional<glm::vec3> TranslateModalSession::confirm() {

@@ -7,6 +7,7 @@
 #include "runtime/core/event/event.h"
 #include "runtime/core/math/geometry.h"
 #include "runtime/core/math/math_types.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/render_view.h"
 
 namespace Blunder {
@@ -19,14 +20,15 @@ class KeyPressedEvent;
 class WindowLostFocusEvent;
 class WindowSystem;
 
-class EditorCamera final {
+class EditorCamera final : public IEditorViewportCamera {
  public:
   using ProjectionMode = Blunder::ProjectionMode;
 
   explicit EditorCamera(WindowSystem* window_system);
 
-  void onUpdate(float delta_time);
-  void onEvent(Event& event);
+  void onUpdate(float delta_time) override;
+  void onEvent(Event& event) override;
+  RenderView currentRenderView() const override;
 
   const Mat4& getViewMatrix() const { return m_view_matrix; }
   const Mat4& getProjectionMatrix() const { return m_projection_matrix; }
@@ -35,12 +37,14 @@ class EditorCamera final {
   const Vec3& getRightDirection() const { return m_right_direction; }
   const Vec3& getUpDirection() const { return m_up_direction; }
   const Vec3& getFocalPoint() const { return m_focal_point; }
-  ProjectionMode getProjectionMode() const { return m_target_projection_mode; }
+  ProjectionMode getProjectionMode() const override {
+    return m_target_projection_mode;
+  }
   float getDistance() const { return m_distance; }
   float getYaw() const { return m_yaw; }
   float getPitch() const { return m_pitch; }
   float getVerticalFov() const { return m_vertical_fov; }
-  void setVerticalFov(float vertical_fov_radians);
+  void setVerticalFov(float vertical_fov_radians) override;
   /// Grows with orbit distance so centimetre Sponza at LOOKAT ~9000 does not
   /// collapse to depth 1 (lighting/SSAO treat that as empty sky).
   float getNearClip() const {
@@ -62,27 +66,28 @@ class EditorCamera final {
   /// to makeRayFromWindowPosition — that API remaps SDL client pixels.
   Ray makeRayFromLogicalPosition(const Vec2& logical_position) const;
 
+  void setViewportRect(const ViewportRect& rect) override;
   void setViewportRect(int32_t x, int32_t y, float logical_width,
                        float logical_height, float render_width,
                        float render_height);
   void setViewportSize(float width, float height);
   float getViewportWidth() const { return m_viewport_width; }
   float getViewportHeight() const { return m_viewport_height; }
-  void setProjectionMode(ProjectionMode mode);
-  void toggleProjectionMode();
+  void setProjectionMode(ProjectionMode mode) override;
+  void toggleProjectionMode() override;
   /// Unity-style view snap: click +X on the nav gizmo to look along -X, etc.
-  void alignToAxisView(uint32_t axis_index, bool positive);
+  void alignToAxisView(uint32_t axis_index, bool positive) override;
   /// Scene-view Iso: orthographic oblique (~35.26°) on the XY ground plane.
   void alignToIsometricView();
   /// Restore orbit pitch after Iso so perspective shows clear line convergence.
   void alignToDefaultPerspectiveView();
   void focusOnAABB(const AABB& bounds);
   /// Frames the bounds immediately (no smooth transition).
-  void snapFocusOnAABB(const AABB& bounds);
+  void snapFocusOnAABB(const AABB& bounds) override;
   void snapPlaceInsideAABB(const AABB& bounds);
-  void setLookAt(const Vec3& position, const Vec3& target);
+  void setLookAt(const Vec3& position, const Vec3& target) override;
   /// Immediate look-at (no smooth transition). Used by BLUNDER_EDITOR_LOOKAT.
-  void snapLookAt(const Vec3& position, const Vec3& target);
+  void snapLookAt(const Vec3& position, const Vec3& target) override;
   void placeInsideAABB(const AABB& bounds);
 
   /// Programmatic Viewport mapping (same as mouse). Pixel deltas / wheel
@@ -92,13 +97,31 @@ class EditorCamera final {
   void panByMouseDelta(const Vec2& mouse_delta);
   void zoomByWheel(float wheel_delta);
 
-  void setInteractionLocked(bool locked) { m_interaction_locked = locked; }
-  bool isInteractionLocked() const { return m_interaction_locked; }
+  void acquireInteractionLock(ViewportCameraLockReason reason) override {
+    const size_t idx = static_cast<size_t>(reason);
+    if (idx < 3u) {
+      ++m_interaction_lock_counts[idx];
+    }
+  }
+  void releaseInteractionLock(ViewportCameraLockReason reason) override {
+    const size_t idx = static_cast<size_t>(reason);
+    if (idx < 3u && m_interaction_lock_counts[idx] > 0u) {
+      --m_interaction_lock_counts[idx];
+    }
+  }
+  void setInteractionLocked(bool locked) {
+    m_interaction_lock_counts[static_cast<size_t>(
+        ViewportCameraLockReason::external)] = locked ? 1u : 0u;
+  }
+  bool isInteractionLocked() const override {
+    return (m_interaction_lock_counts[0] + m_interaction_lock_counts[1] +
+            m_interaction_lock_counts[2]) > 0u;
+  }
 
   /// True while the user is actively manipulating the viewport (MMB origin
   /// orbit, RMB camera-pivot orbit, Shift+MMB pan, or scroll zoom). Does not
   /// include WASD fly; that is gated in onUpdate.
-  bool isViewportInteracting() const;
+  bool isViewportInteracting() const override;
 
  private:
   enum class InteractionMode : uint32_t {
@@ -173,7 +196,7 @@ class EditorCamera final {
   InteractionMode m_interaction_mode{InteractionMode::none};
   bool m_right_drag_started_in_viewport{false};
   bool m_middle_drag_started_in_viewport{false};
-  bool m_interaction_locked{false};
+  uint32_t m_interaction_lock_counts[3]{0u, 0u, 0u};
   bool m_viewport_scroll_signal{false};
   bool m_clear_viewport_scroll_signal{false};
 

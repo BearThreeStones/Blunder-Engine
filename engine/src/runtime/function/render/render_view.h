@@ -20,6 +20,8 @@ struct ViewportRect {
   float logical_height{720.0f};
   float render_width{1280.0f};
   float render_height{720.0f};
+  Vec2 window_to_logical_scale{1.0f, 1.0f};
+  bool has_window{false};
 };
 
 struct RenderView {

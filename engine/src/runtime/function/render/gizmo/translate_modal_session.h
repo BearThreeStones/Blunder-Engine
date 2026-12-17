@@ -12,7 +12,7 @@
 
 namespace Blunder {
 
-class EditorCamera;
+struct RenderView;
 
 struct TranslateModalCameraState {
   glm::vec3 position{0.0f};
@@ -68,12 +68,12 @@ ManipulatorAxis nearestProjectedAxis(const glm::vec3& origin,
                                      const TranslateModalCameraState& camera,
                                      const glm::vec2& delta_pixels);
 
-float viewportHeightWorldPerPixel(const EditorCamera& camera);
-float viewportHeightWorldPerPixel(const EditorCamera& camera,
+float viewportHeightWorldPerPixel(const RenderView& view);
+float viewportHeightWorldPerPixel(const RenderView& view,
                                   const glm::vec3& pivot_position);
-TranslateModalCameraState cameraStateFromEditorCamera(const EditorCamera& camera);
-TranslateModalCameraState cameraStateFromEditorCamera(
-    const EditorCamera& camera, const glm::vec3& pivot_position);
+TranslateModalCameraState cameraStateFromRenderView(const RenderView& view);
+TranslateModalCameraState cameraStateFromRenderView(
+    const RenderView& view, const glm::vec3& pivot_position);
 
 class TranslateModalSession final {
  public:
@@ -88,7 +88,7 @@ class TranslateModalSession final {
   void beginFromHandle(ManipulatorAxis axis, const GizmoBasis& basis,
                        const glm::vec2& pointer_position,
                        const glm::vec3& object_position,
-                       const EditorCamera& camera,
+                       const RenderView& view,
                        const glm::quat& session_start_rotation =
                            glm::identity<glm::quat>(),
                        TranslateModalConstraintOrientation initial_orientation =
@@ -100,7 +100,7 @@ class TranslateModalSession final {
                          glm::identity<glm::quat>());
   void beginFromGrab(const glm::vec2& pointer_position,
                      const glm::vec3& object_position,
-                     const EditorCamera& camera,
+                     const RenderView& view,
                      const glm::quat& session_start_rotation =
                          glm::identity<glm::quat>());
   void applyAxisConstraintKey(TranslateModalAxisKey key);
@@ -108,14 +108,14 @@ class TranslateModalSession final {
   void beginMmbAxisPick(const glm::vec2& pointer);
   void updateMmbAxisPick(const glm::vec2& pointer,
                          const TranslateModalCameraState& camera);
-  void updateMmbAxisPick(const glm::vec2& pointer, const EditorCamera& camera);
+  void updateMmbAxisPick(const glm::vec2& pointer, const RenderView& view);
   ManipulatorAxis endMmbAxisPick();
   bool isMmbAxisPicking() const;
   ManipulatorAxis mmbPickNearestAxis() const;
   void onPointerMove(const glm::vec2& pointer_position,
                      const TranslateModalCameraState& camera);
   void onPointerMove(const glm::vec2& pointer_position,
-                     const EditorCamera& camera);
+                     const RenderView& view);
   bool appendNumericChar(char c);
   bool backspaceNumeric();
   void clearNumeric();

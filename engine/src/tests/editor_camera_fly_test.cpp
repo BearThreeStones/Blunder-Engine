@@ -338,6 +338,24 @@ int main() {
                 !camera.isInteractionLocked());
   }
 
+  {
+    EditorCamera lock_cam(nullptr);
+    expect_true("lock initially unlocked", !lock_cam.isInteractionLocked());
+    lock_cam.acquireInteractionLock(ViewportCameraLockReason::transform_gizmo);
+    lock_cam.acquireInteractionLock(ViewportCameraLockReason::camera_gizmo);
+    expect_true("locked when both gizmos hold lock",
+                lock_cam.isInteractionLocked());
+    lock_cam.releaseInteractionLock(ViewportCameraLockReason::transform_gizmo);
+    expect_true("releasing transform gizmo keeps camera gizmo lock",
+                lock_cam.isInteractionLocked());
+    lock_cam.releaseInteractionLock(ViewportCameraLockReason::transform_gizmo);
+    expect_true("extra release on transform gizmo still keeps camera gizmo lock",
+                lock_cam.isInteractionLocked());
+    lock_cam.releaseInteractionLock(ViewportCameraLockReason::camera_gizmo);
+    expect_true("releasing last lock unlocks camera",
+                !lock_cam.isInteractionLocked());
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

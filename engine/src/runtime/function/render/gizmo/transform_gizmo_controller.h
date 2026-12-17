@@ -10,9 +10,9 @@
 
 namespace Blunder {
 
-class EditorCamera;
 class Entity;
 class Event;
+class IEditorViewportCamera;
 
 class TransformGizmoController final {
  public:
@@ -42,11 +42,11 @@ class TransformGizmoController final {
     return m_translate_session;
   }
 
-  void setMode(TransformGizmoMode mode, EditorCamera* camera = nullptr);
+  void setMode(TransformGizmoMode mode, IEditorViewportCamera* camera = nullptr);
   void toggleSpace();
-  void cancelInteraction(EditorCamera* camera = nullptr);
+  void cancelInteraction(IEditorViewportCamera* camera = nullptr);
 
-  void onEvent(Event& event, EditorCamera& camera);
+  void onEvent(Event& event, IEditorViewportCamera& camera);
 
   bool buildActiveGizmoBasis(GizmoBasis& out_basis) const;
 
@@ -55,29 +55,30 @@ class TransformGizmoController final {
   bool isHandleHighlighted(ManipulatorAxis axis) const;
 
   /// Returns true when hovered axis changed (caller should redraw).
-  bool updateHoverFromPointer(const Vec2& window_pos, EditorCamera& camera);
+  bool updateHoverFromPointer(const Vec2& window_pos, const RenderView& view);
   void clearHover();
 
  private:
-  void endCameraLock(EditorCamera* camera);
+  void beginCameraLock(IEditorViewportCamera& camera);
+  void endCameraLock(IEditorViewportCamera* camera);
   void setTranslateModalCursor();
   void clearTranslateModalCursor();
   void requestViewportRedraw() const;
 
-  bool buildPickContext(const Vec2& window_pos, EditorCamera& camera,
+  bool buildPickContext(const Vec2& window_pos, const RenderView& view,
                         GizmoBasis& out_basis, TransformGizmoPickContext& out_ctx,
                         float& out_group_scale) const;
 
-  bool onKeyPressed(Event& event, EditorCamera& camera);
-  bool onMousePressed(Event& event, EditorCamera& camera);
-  bool onMouseReleased(Event& event, EditorCamera& camera);
-  bool onMouseMoved(Event& event, EditorCamera& camera);
+  bool onKeyPressed(Event& event, IEditorViewportCamera& camera);
+  bool onMousePressed(Event& event, IEditorViewportCamera& camera);
+  bool onMouseReleased(Event& event, IEditorViewportCamera& camera);
+  bool onMouseMoved(Event& event, IEditorViewportCamera& camera);
 
   void restoreEntityTransformAtDragStart(Entity& entity) const;
-  bool beginGrabFromSelection(EditorCamera& camera);
-  bool confirmTranslateModalSession(EditorCamera& camera);
-  bool cancelTranslateModalSession(EditorCamera& camera);
-  void syncTranslateSessionEntityPosition(EditorCamera& camera);
+  bool beginGrabFromSelection(IEditorViewportCamera& camera);
+  bool confirmTranslateModalSession(IEditorViewportCamera& camera);
+  bool cancelTranslateModalSession(IEditorViewportCamera& camera);
+  void syncTranslateSessionEntityPosition(IEditorViewportCamera& camera);
 
   TransformGizmoMode m_mode{TransformGizmoMode::none};
   GizmoSpace m_space{GizmoSpace::global};
@@ -98,7 +99,7 @@ class TransformGizmoController final {
   TranslateModalSession m_translate_session{};
   float m_gizmo_group_scale{1.0f};
   glm::vec3 m_drag_view_normal{0.0f, 0.0f, 1.0f};
-  EditorCamera* m_locked_camera{nullptr};
+  bool m_holds_camera_lock{false};
 };
 
 }  // namespace Blunder

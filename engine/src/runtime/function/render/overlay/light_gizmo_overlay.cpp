@@ -14,8 +14,9 @@
 #include "runtime/core/math/geometry.h"
 #include "runtime/function/editor/editor_selection_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_cull.h"
+#include "runtime/function/render/render_view.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/overlay/collision_gizmo_geometry.h"
 #include "runtime/function/render/overlay/gizmo_line_command.h"
 #include "runtime/function/render/overlay/light_gizmo_geometry.h"
@@ -323,8 +324,9 @@ void LightGizmoOverlay::draw_screen(VkCommandBuffer cmd,
 }
 
 std::optional<OverlayGizmoPickHit> LightGizmoOverlay::hitTest(
-    const Vec2& window_position, EditorCamera& camera) const {
-  if (!enabled_ || !camera.isWindowPositionInViewport(window_position)) {
+    const Vec2& window_position, const RenderView& render_view) const {
+  if (!enabled_ ||
+      !isWindowPositionInViewport(window_position, render_view.viewport)) {
     return std::nullopt;
   }
 
@@ -337,12 +339,13 @@ std::optional<OverlayGizmoPickHit> LightGizmoOverlay::hitTest(
     return std::nullopt;
   }
 
-  const Vec2 viewport_local = camera.windowToViewportLocal(window_position);
+  const Vec2 viewport_local =
+      windowToViewportLocal(window_position, render_view.viewport);
   const glm::vec2 pointer(viewport_local.x, viewport_local.y);
-  const float vp_w = camera.getViewportWidth();
-  const float vp_h = std::max(camera.getViewportHeight(), 1.0f);
-  const glm::mat4 view = camera.getViewMatrix();
-  const glm::mat4 proj = camera.getProjectionMatrix();
+  const float vp_w = render_view.viewport.render_width;
+  const float vp_h = std::max(render_view.viewport.render_height, 1.0f);
+  const glm::mat4 view = render_view.view;
+  const glm::mat4 proj = render_view.projection;
 
   EntityId best_entity{k_invalid_entity_id};
   float best_depth = -1e9f;

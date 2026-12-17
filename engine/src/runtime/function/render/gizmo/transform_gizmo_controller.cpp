@@ -13,9 +13,11 @@
 #include "runtime/function/editor/editor_commands.h"
 #include "runtime/function/editor/hierarchy_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
 #include "runtime/function/render/transform_edit_viewport_notify.h"
+#include "runtime/function/render/viewport_unproject.h"
 #include "runtime/function/render/gizmo/transform_gizmo_pick.h"
 #include "runtime/function/render/overlay/light_gizmo_geometry.h"
 #include "runtime/function/scene/entity.h"
@@ -145,13 +147,25 @@ char numericCharFromKeyCode(const int key_code) {
 
 }  // namespace
 
-void TransformGizmoController::endCameraLock(EditorCamera* camera) {
-  if (m_locked_camera != nullptr) {
-    m_locked_camera->setInteractionLocked(false);
-    m_locked_camera = nullptr;
-  } else if (camera != nullptr) {
-    camera->setInteractionLocked(false);
+void TransformGizmoController::beginCameraLock(IEditorViewportCamera& camera) {
+  if (!m_holds_camera_lock) {
+    camera.acquireInteractionLock(ViewportCameraLockReason::transform_gizmo);
+    m_holds_camera_lock = true;
   }
+}
+
+void TransformGizmoController::endCameraLock(IEditorViewportCamera* camera) {
+  if (!m_holds_camera_lock) {
+    return;
+  }
+  IEditorViewportCamera* target = camera;
+  if (target == nullptr && g_runtime_global_context.m_render_system != nullptr) {
+    target = g_runtime_global_context.m_render_system->editorViewportCamera();
+  }
+  if (target != nullptr) {
+    target->releaseInteractionLock(ViewportCameraLockReason::transform_gizmo);
+  }
+  m_holds_camera_lock = false;
 }
 
 void TransformGizmoController::setTranslateModalCursor() {
@@ -173,7 +187,7 @@ void TransformGizmoController::requestViewportRedraw() const {
 }
 
 void TransformGizmoController::setMode(const TransformGizmoMode mode,
-                                       EditorCamera* camera) {
+                                       IEditorViewportCamera* camera) {
   if (m_mode == mode) {
     return;
   }
@@ -187,7 +201,7 @@ void TransformGizmoController::toggleSpace() {
   requestViewportRedraw();
 }
 
-void TransformGizmoController::cancelInteraction(EditorCamera* camera) {
+void TransformGizmoController::cancelInteraction(IEditorViewportCamera* camera) {
   if (m_translate_session.isActive()) {
     m_translate_session.cancel();
     clearTranslateModalCursor();
@@ -205,7 +219,8 @@ void TransformGizmoController::restoreEntityTransformAtDragStart(
   entity.setScale(m_entity_scale_at_drag_start);
 }
 
-bool TransformGizmoController::beginGrabFromSelection(EditorCamera& camera) {
+bool TransformGizmoController::beginGrabFromSelection(
+    IEditorViewportCamera& camera) {
   if (m_translate_session.isActive() || isDragging()) {
     return false;
   }
@@ -224,7 +239,8 @@ bool TransformGizmoController::beginGrabFromSelection(EditorCamera& camera) {
   float mouse_y = 0.0f;
   SDL_GetMouseState(&mouse_x, &mouse_y);
   const Vec2 window_pos(mouse_x, mouse_y);
-  if (!camera.isWindowPositionInViewport(window_pos)) {
+  const RenderView view = camera.currentRenderView();
+  if (!isWindowPositionInViewport(window_pos, view.viewport)) {
     return false;
   }
 
@@ -232,19 +248,19 @@ bool TransformGizmoController::beginGrabFromSelection(EditorCamera& camera) {
   m_entity_position_at_drag_start = entity->getPosition();
   m_entity_rotation_at_drag_start = entity->getRotation();
   m_entity_scale_at_drag_start = entity->getScale();
-  m_translate_session.beginFromGrab(window_pos, basis.origin,
-                                    cameraStateFromEditorCamera(camera, basis.origin),
-                                    world_rotation);
+  m_translate_session.beginFromGrab(
+      window_pos, basis.origin, cameraStateFromRenderView(view, basis.origin),
+      world_rotation);
 
-  m_locked_camera = &camera;
-  camera.setInteractionLocked(true);
+  beginCameraLock(camera);
   setTranslateModalCursor();
   markSceneDirty();
   syncInspectorLive();
   return true;
 }
 
-bool TransformGizmoController::confirmTranslateModalSession(EditorCamera& camera) {
+bool TransformGizmoController::confirmTranslateModalSession(
+    IEditorViewportCamera& camera) {
   if (!m_translate_session.isActive()) {
     return false;
   }
@@ -290,7 +306,8 @@ bool TransformGizmoController::confirmTranslateModalSession(EditorCamera& camera
   return true;
 }
 
-bool TransformGizmoController::cancelTranslateModalSession(EditorCamera& camera) {
+bool TransformGizmoController::cancelTranslateModalSession(
+    IEditorViewportCamera& camera) {
   if (!m_translate_session.isActive()) {
     return false;
   }
@@ -308,7 +325,7 @@ bool TransformGizmoController::cancelTranslateModalSession(EditorCamera& camera)
 }
 
 void TransformGizmoController::syncTranslateSessionEntityPosition(
-    EditorCamera& camera) {
+    IEditorViewportCamera& camera) {
   (void)camera;
   Entity* entity = selectedEntity();
   SceneInstance* scene = activeScene();
@@ -324,38 +341,38 @@ void TransformGizmoController::syncTranslateSessionEntityPosition(
 }
 
 bool TransformGizmoController::buildPickContext(
-    const Vec2& window_pos, EditorCamera& camera, GizmoBasis& out_basis,
+    const Vec2& window_pos, const RenderView& view, GizmoBasis& out_basis,
     TransformGizmoPickContext& out_ctx, float& out_group_scale) const {
   if (m_mode != TransformGizmoMode::translate &&
       m_mode != TransformGizmoMode::rotate &&
       m_mode != TransformGizmoMode::scale) {
     return false;
   }
-  if (!camera.isWindowPositionInViewport(window_pos)) {
+  if (!isWindowPositionInViewport(window_pos, view.viewport)) {
     return false;
   }
   if (!buildActiveGizmoBasis(out_basis)) {
     return false;
   }
 
-  const Ray ray = camera.makeRayFromWindowPosition(window_pos);
+  const Ray ray = makeRayFromWindowPosition(window_pos, view);
   TransformGizmoScaleContext scale_ctx{};
-  scale_ctx.projection = camera.getProjectionMatrix();
-  scale_ctx.view_projection = camera.getProjectionMatrix() * camera.getViewMatrix();
+  scale_ctx.projection = view.projection;
+  scale_ctx.view_projection = view.projection * view.view;
   scale_ctx.pivot = out_basis.origin;
-  scale_ctx.viewport_width = camera.getViewportWidth();
-  scale_ctx.viewport_height = camera.getViewportHeight();
+  scale_ctx.viewport_width = view.viewport.render_width;
+  scale_ctx.viewport_height = view.viewport.render_height;
   scale_ctx.is_perspective =
-      camera.getProjectionMode() == EditorCamera::ProjectionMode::perspective;
-  scale_ctx.ortho_size = camera.getOrthoSize();
+      view.projection_mode == ProjectionMode::perspective;
+  scale_ctx.ortho_size = view.ortho_size;
   out_group_scale = computeGizmoGroupScale(scale_ctx);
 
   out_ctx.ray = ray;
   out_ctx.basis = out_basis;
   out_ctx.group_scale = out_group_scale;
   out_ctx.gizmo_pixel_size = computeGizmoPixelSizeNoUiScale(scale_ctx);
-  out_ctx.camera_forward = camera.getForwardDirection();
-  out_ctx.camera_position = camera.getPosition();
+  out_ctx.camera_forward = view.forward;
+  out_ctx.camera_position = view.position;
   return true;
 }
 
@@ -368,13 +385,13 @@ void TransformGizmoController::clearHover() {
 }
 
 bool TransformGizmoController::updateHoverFromPointer(const Vec2& window_pos,
-                                                      EditorCamera& camera) {
+                                                      const RenderView& view) {
   if (isDragging() || m_mode == TransformGizmoMode::none) {
     const bool had_hover = m_hover_axis.has_value();
     clearHover();
     return had_hover;
   }
-  if (!camera.isWindowPositionInViewport(window_pos)) {
+  if (!isWindowPositionInViewport(window_pos, view.viewport)) {
     const bool had_hover = m_hover_axis.has_value();
     clearHover();
     return had_hover;
@@ -383,7 +400,7 @@ bool TransformGizmoController::updateHoverFromPointer(const Vec2& window_pos,
   GizmoBasis basis{};
   TransformGizmoPickContext pick_ctx{};
   float group_scale = 1.0f;
-  if (!buildPickContext(window_pos, camera, basis, pick_ctx, group_scale)) {
+  if (!buildPickContext(window_pos, view, basis, pick_ctx, group_scale)) {
     const bool had_hover = m_hover_axis.has_value();
     clearHover();
     return had_hover;
@@ -422,7 +439,8 @@ bool TransformGizmoController::buildActiveGizmoBasis(GizmoBasis& out_basis) cons
   return true;
 }
 
-void TransformGizmoController::onEvent(Event& event, EditorCamera& camera) {
+void TransformGizmoController::onEvent(Event& event,
+                                       IEditorViewportCamera& camera) {
   if (event.handled) {
     return;
   }
@@ -453,7 +471,8 @@ void TransformGizmoController::onEvent(Event& event, EditorCamera& camera) {
   }
 }
 
-bool TransformGizmoController::onKeyPressed(Event& event, EditorCamera& camera) {
+bool TransformGizmoController::onKeyPressed(Event& event,
+                                            IEditorViewportCamera& camera) {
   auto& key_event = static_cast<KeyPressedEvent&>(event);
   if (key_event.isRepeat()) {
     return false;
@@ -623,11 +642,13 @@ bool TransformGizmoController::onKeyPressed(Event& event, EditorCamera& camera) 
   }
 }
 
-bool TransformGizmoController::onMousePressed(Event& event, EditorCamera& camera) {
+bool TransformGizmoController::onMousePressed(Event& event,
+                                              IEditorViewportCamera& camera) {
   auto& mouse = static_cast<MouseButtonPressedEvent&>(event);
+  const RenderView view = camera.currentRenderView();
   if (mouse.hasMousePosition()) {
     const Vec2 window_pos(mouse.getX(), mouse.getY());
-    if (camera.isWindowPositionInViewport(window_pos)) {
+    if (isWindowPositionInViewport(window_pos, view.viewport)) {
       g_runtime_global_context.setContentBrowserHasInputFocus(false);
       g_runtime_global_context.setInspectorHasInputFocus(false);
     }
@@ -639,7 +660,7 @@ bool TransformGizmoController::onMousePressed(Event& event, EditorCamera& camera
   if (mouse.getMouseButton() == SDL_BUTTON_MIDDLE &&
       m_translate_session.isActive() && mouse.hasMousePosition()) {
     const Vec2 window_pos(mouse.getX(), mouse.getY());
-    if (!camera.isWindowPositionInViewport(window_pos)) {
+    if (!isWindowPositionInViewport(window_pos, view.viewport)) {
       return false;
     }
     m_translate_session.beginMmbAxisPick(window_pos);
@@ -653,7 +674,7 @@ bool TransformGizmoController::onMousePressed(Event& event, EditorCamera& camera
       return false;
     }
     const Vec2 window_pos(mouse.getX(), mouse.getY());
-    if (!camera.isWindowPositionInViewport(window_pos)) {
+    if (!isWindowPositionInViewport(window_pos, view.viewport)) {
       return false;
     }
     return confirmTranslateModalSession(camera);
@@ -672,13 +693,13 @@ bool TransformGizmoController::onMousePressed(Event& event, EditorCamera& camera
   GizmoBasis basis{};
   TransformGizmoPickContext pick_ctx{};
   float group_scale = 1.0f;
-  if (!buildPickContext(window_pos, camera, basis, pick_ctx, group_scale)) {
+  if (!buildPickContext(window_pos, view, basis, pick_ctx, group_scale)) {
     return false;
   }
 
   m_gizmo_group_scale = group_scale;
   m_drag_view_normal =
-      glm::normalize(basis.origin - glm::vec3(camera.getPosition()));
+      glm::normalize(basis.origin - glm::vec3(view.position));
 
   const std::optional<ManipulatorAxis> hit =
       pickTransformGizmoHandle(m_mode, pick_ctx);
@@ -711,7 +732,7 @@ bool TransformGizmoController::onMousePressed(Event& event, EditorCamera& camera
             ? TranslateModalConstraintOrientation::local
             : TranslateModalConstraintOrientation::global;
     m_translate_session.beginFromHandle(*hit, basis, window_pos,
-                                        basis.origin, camera,
+                                        basis.origin, view,
                                         world_rotation, initial_orientation);
     setTranslateModalCursor();
     requestViewportRedraw();
@@ -761,19 +782,20 @@ bool TransformGizmoController::onMousePressed(Event& event, EditorCamera& camera
     m_drag_current_angle = m_drag_start_angle;
   }
 
-  m_locked_camera = &camera;
-  camera.setInteractionLocked(true);
+  beginCameraLock(camera);
   return true;
 }
 
-bool TransformGizmoController::onMouseReleased(Event& event, EditorCamera& camera) {
+bool TransformGizmoController::onMouseReleased(Event& event,
+                                               IEditorViewportCamera& camera) {
   auto& mouse = static_cast<MouseButtonReleasedEvent&>(event);
   if (mouse.getMouseButton() == SDL_BUTTON_MIDDLE &&
       m_translate_session.isMmbAxisPicking()) {
     if (mouse.hasMousePosition()) {
       const Vec2 window_pos(mouse.getX(), mouse.getY());
-      if (camera.isWindowPositionInViewport(window_pos)) {
-        m_translate_session.updateMmbAxisPick(window_pos, camera);
+      const RenderView view = camera.currentRenderView();
+      if (isWindowPositionInViewport(window_pos, view.viewport)) {
+        m_translate_session.updateMmbAxisPick(window_pos, view);
       }
     }
     m_translate_session.endMmbAxisPick();
@@ -816,14 +838,16 @@ bool TransformGizmoController::onMouseReleased(Event& event, EditorCamera& camer
   return true;
 }
 
-bool TransformGizmoController::onMouseMoved(Event& event, EditorCamera& camera) {
+bool TransformGizmoController::onMouseMoved(Event& event,
+                                            IEditorViewportCamera& camera) {
   if (!m_active_axis && !m_translate_session.isActive()) {
     return false;
   }
 
   auto& mouse = static_cast<MouseMovedEvent&>(event);
   const Vec2 window_pos(mouse.getX(), mouse.getY());
-  if (!camera.isWindowPositionInViewport(window_pos)) {
+  const RenderView view = camera.currentRenderView();
+  if (!isWindowPositionInViewport(window_pos, view.viewport)) {
     return true;
   }
 
@@ -837,15 +861,15 @@ bool TransformGizmoController::onMouseMoved(Event& event, EditorCamera& camera) 
 
   if (m_translate_session.isActive()) {
     if (m_translate_session.isMmbAxisPicking()) {
-      m_translate_session.updateMmbAxisPick(window_pos, camera);
+      m_translate_session.updateMmbAxisPick(window_pos, view);
       requestViewportRedraw();
       return true;
     }
-    m_translate_session.onPointerMove(window_pos, camera);
+    m_translate_session.onPointerMove(window_pos, view);
     syncTranslateSessionEntityPosition(camera);
   } else if (m_mode == TransformGizmoMode::rotate &&
              isRotationManipulator(*m_active_axis)) {
-    const Ray ray = camera.makeRayFromWindowPosition(window_pos);
+    const Ray ray = makeRayFromWindowPosition(window_pos, view);
     const glm::vec3 rot_axis = rotationAxisFor(*m_active_axis, m_drag_basis);
     const auto plane_hit = intersectRayWithAxisPlane(ray, m_drag_basis.origin, rot_axis);
     if (!plane_hit) {
@@ -860,7 +884,7 @@ bool TransformGizmoController::onMouseMoved(Event& event, EditorCamera& camera) 
                                           rot_axis, angle_delta, m_space, parent_q));
   } else if (m_mode == TransformGizmoMode::scale &&
              isScaleManipulator(*m_active_axis)) {
-    const Ray ray = camera.makeRayFromWindowPosition(window_pos);
+    const Ray ray = makeRayFromWindowPosition(window_pos, view);
     float factor = 1.0f;
     if (*m_active_axis == ManipulatorAxis::trans_c) {
       const Plane view_plane =

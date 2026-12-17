@@ -7,9 +7,9 @@
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
-#include "runtime/function/render/editor_camera.h"
 #include "runtime/function/render/offscreen_render_target.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_view.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/render/overlay/editor_overlay_policy.h"
 #include "runtime/function/render/overlay/overlay_gizmo_pick.h"
@@ -321,16 +321,16 @@ void OverlaySystem::draw_screen_overlays(VkCommandBuffer cmd) {
 }
 
 bool OverlaySystem::tryHandleCameraOrLightGizmoClick(const Vec2& window_position,
-                                                     EditorCamera& camera) {
+                                                     const RenderView& view) {
   if (!authorshipOverlaysActive() ||
       !sceneAuthorshipGizmosEnabled(g_runtime_global_context.hostMode(),
                                     m_scene_gizmos_visible)) {
     return false;
   }
   const std::optional<OverlayGizmoPickHit> camera_hit =
-      m_camera_gizmo.hitTest(window_position, camera);
+      m_camera_gizmo.hitTest(window_position, view);
   const std::optional<OverlayGizmoPickHit> light_hit =
-      m_light_gizmo.hitTest(window_position, camera);
+      m_light_gizmo.hitTest(window_position, view);
   const std::optional<OverlayGizmoPickHit> best =
       pickCloserOverlayGizmoHit(camera_hit, light_hit);
   if (!best.has_value()) {
@@ -347,26 +347,26 @@ bool OverlaySystem::tryHandleCameraOrLightGizmoClick(const Vec2& window_position
 
 EntityId OverlaySystem::pickAtWindowPosition(const float window_x,
                                              const float window_y,
-                                             EditorCamera& camera,
+                                             const RenderView& view,
                                              SceneInstance& scene,
                                              RenderSystem& render_system) {
   rebuildPickInstancesIfNeeded(scene, render_system);
-  return m_pick.pickAtWindowPosition(window_x, window_y, camera, scene,
+  return m_pick.pickAtWindowPosition(window_x, window_y, view, scene,
                                      render_system);
 }
 
 eastl::vector<EntityId> OverlaySystem::pickAllAtWindowPosition(
-    const float window_x, const float window_y, EditorCamera& camera,
+    const float window_x, const float window_y, const RenderView& view,
     SceneInstance& scene, RenderSystem& render_system) {
   rebuildPickInstancesIfNeeded(scene, render_system);
-  return m_pick.pickAllAtWindowPosition(window_x, window_y, camera, scene,
+  return m_pick.pickAllAtWindowPosition(window_x, window_y, view, scene,
                                         render_system);
 }
 
-void OverlaySystem::pollHybridPick(EditorCamera& camera, SceneInstance& scene,
+void OverlaySystem::pollHybridPick(SceneInstance& scene,
                                    RenderSystem& render_system,
                                    ViewportPickSystem& viewport_pick) {
-  m_hybrid_pick.poll(camera, scene, render_system, viewport_pick);
+  m_hybrid_pick.poll(scene, render_system, viewport_pick);
 }
 
 }  // namespace Blunder

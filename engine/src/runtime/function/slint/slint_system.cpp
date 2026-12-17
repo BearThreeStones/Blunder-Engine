@@ -100,7 +100,7 @@
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/function/scene/scene_render_bridge.h"
 #include "runtime/core/math/math_types.h"
-#include "runtime/function/render/editor_camera.h"
+#include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/slint/window_pointer_map.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/function/render/overlay/camera_preview_layout.h"
@@ -2334,9 +2334,10 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     cacheLayoutRects();
     if (const auto services = lockServices()) {
       if (services->render_system) {
-        if (EditorCamera* camera = services->render_system->getEditorCamera()) {
+        if (IEditorViewportCamera* camera =
+                services->render_system->editorViewportCamera()) {
           syncViewportProjectionMode(camera->getProjectionMode() ==
-                                     EditorCamera::ProjectionMode::perspective);
+                                     ProjectionMode::perspective);
         }
       }
     }
@@ -2922,7 +2923,7 @@ void SlintSystem::updateViewportPacingTier() {
   }
   if (RenderSystem* render_system =
           g_runtime_global_context.m_render_system.get()) {
-    if (EditorCamera* camera = render_system->getEditorCamera()) {
+    if (IEditorViewportCamera* camera = render_system->editorViewportCamera()) {
       signal = signal || camera->isViewportInteracting();
     }
     if (render_system->isTransformGizmoDragging()) {
@@ -8868,7 +8869,7 @@ void SlintSystem::handleAutoHideOutsideClick(float logical_x, float logical_y) {
 bool SlintSystem::isEditorCameraInteracting() const {
   if (RenderSystem* render_system =
           g_runtime_global_context.m_render_system.get()) {
-    if (EditorCamera* camera = render_system->getEditorCamera()) {
+    if (IEditorViewportCamera* camera = render_system->editorViewportCamera()) {
       return camera->isViewportInteracting();
     }
   }
@@ -9051,14 +9052,15 @@ bool SlintSystem::applyViewportProjection(bool is_perspective, const char* sourc
   if (!services || !services->render_system) {
     return false;
   }
-  EditorCamera* camera = services->render_system->getEditorCamera();
+  IEditorViewportCamera* camera =
+      services->render_system->editorViewportCamera();
   if (camera == nullptr) {
     return false;
   }
 
-  const EditorCamera::ProjectionMode mode =
-      is_perspective ? EditorCamera::ProjectionMode::perspective
-                     : EditorCamera::ProjectionMode::orthographic;
+  const ProjectionMode mode =
+      is_perspective ? ProjectionMode::perspective
+                     : ProjectionMode::orthographic;
   if (camera->getProjectionMode() != mode) {
     camera->setProjectionMode(mode);
   }
@@ -9079,12 +9081,13 @@ void SlintSystem::requestViewportProjectionToggle(const char* source) {
   if (!services || !services->render_system || !m_window_component) {
     return;
   }
-  EditorCamera* camera = services->render_system->getEditorCamera();
+  IEditorViewportCamera* camera =
+      services->render_system->editorViewportCamera();
   if (camera == nullptr) {
     return;
   }
   const bool is_perspective =
-      camera->getProjectionMode() == EditorCamera::ProjectionMode::perspective;
+      camera->getProjectionMode() == ProjectionMode::perspective;
   const bool next_perspective = !is_perspective;
   try {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
