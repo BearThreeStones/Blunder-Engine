@@ -28,6 +28,10 @@ public static class GameplayAutoloads
     {
         Ready();
         GameSettings.SyncPendingReload();
+        if (Native.IsRegistered)
+        {
+            PlaytestReadings.PollHotkeys();
+        }
         InputController.SampleFrame();
         if (!paused)
         {
@@ -44,15 +48,18 @@ public static class GameplayAutoloads
         }
         Persist.ProcessShellMarkers();
         Persist.Tick(deltaTime);
-        PublishPlaytestNote();
+        PublishPlaytestNote(deltaTime);
     }
 
-    static void PublishPlaytestNote()
+    static void PublishPlaytestNote(float deltaTime)
     {
         if (!Native.IsRegistered)
         {
             return;
         }
+
+        string readings = PlaytestReadings.Sample(deltaTime);
+        Native.blunder_log(Debug.SeverityLog, "PN " + readings, null);
 
         string note =
             "fsm " + PindaGameplay.LatestState +
@@ -69,6 +76,7 @@ public static class GameplayAutoloads
     public static void ResetForTests()
     {
         s_ready = false;
+        PlaytestReadings.Reset();
         Launch.Reset();
         GameContext.Clear();
         Topple.Clear();

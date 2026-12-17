@@ -103,6 +103,51 @@ constexpr char kSkinnedGltf[] = R"({
 }
 )";
 
+constexpr char kSkinnedTailGltf[] = R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [{ "nodes": [0] }],
+  "nodes": [
+    { "name": "hips", "mesh": 0, "skin": 0, "children": [1] },
+    { "name": "spine", "translation": [0, 0.5, 0], "children": [2, 3] },
+    { "name": "GEO-logo-letter_W", "translation": [0, 0.25, 0], "children": [4] },
+    { "translation": [0, 0.1, 0] },
+    { "name": "grandchild_ignored", "translation": [0, 0.1, 0] }
+  ],
+  "skins": [{ "joints": [0, 1] }],
+  "meshes": [{
+    "primitives": [{
+      "attributes": { "POSITION": 1 },
+      "indices": 0
+    }]
+  }],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5123,
+      "count": 3,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 3,
+      "type": "VEC3",
+      "max": [1.0, 1.0, 0.0],
+      "min": [0.0, 0.0, 0.0]
+    }
+  ],
+  "bufferViews": [
+    { "buffer": 0, "byteOffset": 0, "byteLength": 6 },
+    { "buffer": 0, "byteOffset": 8, "byteLength": 36 }
+  ],
+  "buffers": [{
+    "byteLength": 44,
+    "uri": "data:application/octet-stream;base64,AAABAAIAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"
+  }]
+}
+)";
+
 constexpr char kStaticGltf[] = R"({
   "asset": { "version": "2.0" },
   "scene": 0,
@@ -185,6 +230,8 @@ int main() {
 
   const fs::path project = makeTempProject();
   writeTextFile(project / "Resources" / "Models" / "skinned.gltf", kSkinnedGltf);
+  writeTextFile(project / "Resources" / "Models" / "skinned_tail.gltf",
+                kSkinnedTailGltf);
   writeTextFile(project / "Resources" / "Models" / "static.gltf", kStaticGltf);
   writeTextFile(project / "Assets" / "Scenes" / "hydrate_load.scene.asset",
                 kLoadSceneJson);
@@ -307,6 +354,44 @@ int main() {
                 used == object->getSkeleton());
     expect_true("anim host still named hips",
                 used != nullptr && used->findBoneIndex("hips") >= 0);
+  }
+
+  {
+    // Skinned entity without AnimationPlayer/AnimationTree (e.g. PR-logo)
+    // still hydrates skin joints plus one level of named non-joint child bones,
+    // and a second hydrate preserves the appended tail bone.
+    Scene scene;
+    SceneEntityDefinition logo;
+    logo.name = "Logo";
+    logo.has_skeleton = true;
+    logo.mesh_virtual_path = "resources/Models/skinned_tail.gltf";
+    scene.getEntities().push_back(eastl::move(logo));
+
+    SceneInstance instance;
+    instance.instantiate(scene);
+    const EntityId id = instance.findEntityByName("Logo");
+    Object* object = instance.findBoundObject(id);
+    expect_true("logo hydrate without anim",
+                hydrateEmptySkeletonsFromEntityMeshes(&assets, instance));
+    const Skeleton* skeleton = object != nullptr ? object->getSkeleton() : nullptr;
+    expect_true("logo bone count includes tail",
+                skeleton != nullptr && skeleton->getBoneCount() == 3);
+    expect_true("logo hips index 0",
+                skeleton != nullptr && skeleton->findBoneIndex("hips") == 0);
+    expect_true("logo spine index 1",
+                skeleton != nullptr && skeleton->findBoneIndex("spine") == 1);
+    expect_true("logo tail index 2",
+                skeleton != nullptr &&
+                    skeleton->findBoneIndex("GEO-logo-letter_W") == 2);
+    expect_true("logo tail parent is spine",
+                skeleton != nullptr && skeleton->getParentIndex(2) == 1);
+    expect_true("logo grandchild not added",
+                skeleton != nullptr &&
+                    skeleton->findBoneIndex("grandchild_ignored") < 0);
+    expect_true("logo second hydrate keeps tail",
+                hydrateEmptySkeletonsFromEntityMeshes(&assets, instance) &&
+                    skeleton != nullptr && skeleton->getBoneCount() == 3 &&
+                    skeleton->findBoneIndex("GEO-logo-letter_W") == 2);
   }
 
   {

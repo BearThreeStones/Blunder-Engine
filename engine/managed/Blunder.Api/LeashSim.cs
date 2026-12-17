@@ -51,6 +51,7 @@ public static class LeashSim
         WalkDrive.HasSubmission ? WalkDrive.Current.LeashMax : MaxLength;
 
     public static float PathLength { get; private set; }
+    public static float Stamina => s_stamina;
     public static float PullFactor { get; private set; }
     public static bool Dragging { get; private set; }
     public static int SnappedPivots

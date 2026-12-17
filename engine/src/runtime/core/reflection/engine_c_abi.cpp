@@ -1497,8 +1497,12 @@ int blunder_log(int severity, const char* text, const char* stack) {
   if (text == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  // Playtest title note. Kept out of the console ring so it does not bury
-  // gameplay logs.
+  // Playtest title readings and note. Kept out of the console ring so they do
+  // not bury gameplay logs.
+  if (std::strncmp(text, "PN ", 3) == 0) {
+    setPlaytestReadings(text + 3);
+    return BLUNDER_ENGINE_OK;
+  }
   if (std::strncmp(text, "PT ", 3) == 0) {
     setPlaytestNote(text + 3);
     return BLUNDER_ENGINE_OK;
