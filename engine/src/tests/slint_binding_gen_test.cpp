@@ -42,11 +42,23 @@ struct FakePlayerHudUi {
   bool shell_pause_visible{false};
   bool shell_settings_visible{false};
   bool shell_continue_enabled{false};
+  bool shell_can_save{false};
   std::string shell_subtitle;
   bool shell_subtitle_visible{false};
+  float shell_fade{0.0f};
+  std::string shell_body;
+  bool shell_body_visible{false};
+  std::string shell_pause_quit_label{"Quit"};
   float shell_cursor_x{0.0f};
   float shell_cursor_y{0.0f};
   int shell_cursor_frame{0};
+  bool shell_cursor_visible{true};
+  bool shell_cover_visible{false};
+  bool shell_wordmark_visible{false};
+  float shell_wordmark_rise{0.0f};
+  bool shell_bubble_visible{false};
+  std::string shell_bubble_text;
+  int shell_focus{-1};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
@@ -55,6 +67,15 @@ struct FakePlayerHudUi {
   float settings_ambience_volume{1.0f};
   float settings_sfx_volume{1.0f};
   float settings_ui_volume{1.0f};
+  int settings_tab{0};
+  bool settings_auto_save{true};
+  std::string settings_shadow{"DEFAULT"};
+  bool settings_dof{true};
+  bool settings_ss_aa{true};
+  bool settings_bass_cut{false};
+  float settings_bass_freq{70.0f};
+  bool settings_mono{false};
+  float settings_mouse_sensitivity{1.0f};
   float hud_box_height{110.0f};
   int set_calls{0};
 
@@ -67,6 +88,15 @@ struct FakePlayerHudUi {
   float get_settings_ambience_volume() const { return settings_ambience_volume; }
   float get_settings_sfx_volume() const { return settings_sfx_volume; }
   float get_settings_ui_volume() const { return settings_ui_volume; }
+  int get_settings_tab() const { return settings_tab; }
+  bool get_settings_auto_save() const { return settings_auto_save; }
+  std::string get_settings_shadow() const { return settings_shadow; }
+  bool get_settings_dof() const { return settings_dof; }
+  bool get_settings_ss_aa() const { return settings_ss_aa; }
+  bool get_settings_bass_cut() const { return settings_bass_cut; }
+  float get_settings_bass_freq() const { return settings_bass_freq; }
+  bool get_settings_mono() const { return settings_mono; }
+  float get_settings_mouse_sensitivity() const { return settings_mouse_sensitivity; }
 
   void set_viewport_image_ready(bool v) { viewport_image_ready = v; ++set_calls; }
   void set_frame_timing_hud_visible(bool v) { frame_timing_hud_visible = v; ++set_calls; }
@@ -82,11 +112,23 @@ struct FakePlayerHudUi {
   void set_shell_pause_visible(bool v) { shell_pause_visible = v; ++set_calls; }
   void set_shell_settings_visible(bool v) { shell_settings_visible = v; ++set_calls; }
   void set_shell_continue_enabled(bool v) { shell_continue_enabled = v; ++set_calls; }
+  void set_shell_can_save(bool v) { shell_can_save = v; ++set_calls; }
   void set_shell_subtitle(std::string_view v) { shell_subtitle = v; ++set_calls; }
   void set_shell_subtitle_visible(bool v) { shell_subtitle_visible = v; ++set_calls; }
+  void set_shell_fade(float v) { shell_fade = v; ++set_calls; }
+  void set_shell_body(std::string_view v) { shell_body = v; ++set_calls; }
+  void set_shell_body_visible(bool v) { shell_body_visible = v; ++set_calls; }
+  void set_shell_pause_quit_label(std::string_view v) { shell_pause_quit_label = v; ++set_calls; }
   void set_shell_cursor_x(float v) { shell_cursor_x = v; ++set_calls; }
   void set_shell_cursor_y(float v) { shell_cursor_y = v; ++set_calls; }
   void set_shell_cursor_frame(int v) { shell_cursor_frame = v; ++set_calls; }
+  void set_shell_cursor_visible(bool v) { shell_cursor_visible = v; ++set_calls; }
+  void set_shell_cover_visible(bool v) { shell_cover_visible = v; ++set_calls; }
+  void set_shell_wordmark_visible(bool v) { shell_wordmark_visible = v; ++set_calls; }
+  void set_shell_wordmark_rise(float v) { shell_wordmark_rise = v; ++set_calls; }
+  void set_shell_bubble_visible(bool v) { shell_bubble_visible = v; ++set_calls; }
+  void set_shell_bubble_text(std::string_view v) { shell_bubble_text = v; ++set_calls; }
+  void set_shell_focus(int v) { shell_focus = v; ++set_calls; }
   void set_settings_window_mode(std::string_view v) { settings_window_mode = v; ++set_calls; }
   void set_settings_resolution_x(int v) { settings_resolution_x = v; ++set_calls; }
   void set_settings_resolution_y(int v) { settings_resolution_y = v; ++set_calls; }
@@ -95,6 +137,15 @@ struct FakePlayerHudUi {
   void set_settings_ambience_volume(float v) { settings_ambience_volume = v; ++set_calls; }
   void set_settings_sfx_volume(float v) { settings_sfx_volume = v; ++set_calls; }
   void set_settings_ui_volume(float v) { settings_ui_volume = v; ++set_calls; }
+  void set_settings_tab(int v) { settings_tab = v; ++set_calls; }
+  void set_settings_auto_save(bool v) { settings_auto_save = v; ++set_calls; }
+  void set_settings_shadow(std::string_view v) { settings_shadow = v; ++set_calls; }
+  void set_settings_dof(bool v) { settings_dof = v; ++set_calls; }
+  void set_settings_ss_aa(bool v) { settings_ss_aa = v; ++set_calls; }
+  void set_settings_bass_cut(bool v) { settings_bass_cut = v; ++set_calls; }
+  void set_settings_bass_freq(float v) { settings_bass_freq = v; ++set_calls; }
+  void set_settings_mono(bool v) { settings_mono = v; ++set_calls; }
+  void set_settings_mouse_sensitivity(float v) { settings_mouse_sensitivity = v; ++set_calls; }
   void set_hud_box_height(float v) { hud_box_height = v; ++set_calls; }
 };
 
@@ -174,8 +225,8 @@ int main() {
   // 2. Verify all major editor and game ViewModel types exist and compile cleanly.
   {
     expect("PlayerHudWindow covers HUD, title, pause, and settings",
-           PlayerHudWindowViewModel::k_property_count >= 28 &&
-               PlayerHudWindowViewModel::k_two_way_count == 9);
+           PlayerHudWindowViewModel::k_property_count >= 49 &&
+               PlayerHudWindowViewModel::k_two_way_count == 18);
     expect("MainEditorWindow covers docked editor panels",
            MainEditorWindowViewModel::k_property_count > 200 &&
                MainEditorWindowViewModel::k_two_way_count > 100);

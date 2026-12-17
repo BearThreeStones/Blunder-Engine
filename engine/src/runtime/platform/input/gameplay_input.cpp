@@ -11,6 +11,11 @@ void GameplayInputState::reset() {
   m_space_was_down = false;
 }
 
+void GameplayInputState::setMouseDelta(float x, float y) {
+  m_current.mouse_dx = x;
+  m_current.mouse_dy = y;
+}
+
 GameplayInputSnapshot GameplayInputState::sample(const GameplayInputKeys& keys) {
   const bool cine_suppressed = cineSegmentService().isGameplayInputSuppressed();
   // engine_player only. Editor process stays idle (player_host false) so

@@ -88,7 +88,6 @@ public static class WalkMotion
             return;
         }
 
-        float dt = MathF.Min(deltaTime, 0.05f);
         ObjectHandle? dog = FirstInGroup("Chocomel");
         CharacterController? controller = dog?.CharacterController;
         if (dog == null || controller == null)
@@ -172,29 +171,39 @@ public static class WalkMotion
                 : MathF.Abs(cap - DogSpeedPulling) < 1e-3f ? 1 : 0;
         }
 
-        Step(
-            stick, cap, accel, ice, turnAngle, turnFull, walkMatch, runFactor, moveGate,
-            pose == 0, dt, out Vec2 moved, out float speed, out float gait, out float walkScale);
-        float vz = controller.Velocity.Z;
-        if (controller.IsOnFloor)
+        float remain = deltaTime;
+        Vec2 moved = default;
+        float speed = 0f;
+        float gait = 0f;
+        float walkScale = 1f;
+        while (remain > 1e-6f)
         {
-            if (vz < 0f)
+            float dt = remain > 0.05f ? 0.05f : remain;
+            remain -= dt;
+            Step(
+                stick, cap, accel, ice, turnAngle, turnFull, walkMatch, runFactor, moveGate,
+                pose == 0, dt, out moved, out speed, out gait, out walkScale);
+            float vz = controller.Velocity.Z;
+            if (controller.IsOnFloor)
             {
-                vz = 0f;
+                if (vz < 0f)
+                {
+                    vz = 0f;
+                }
             }
-        }
-        else
-        {
-            vz -= 9.81f * dt;
-        }
+            else
+            {
+                vz -= 9.81f * dt;
+            }
 
-        controller.Velocity = new Vec3(moved.X, moved.Y, vz);
-        Vec3 delta = new(moved.X * dt, moved.Y * dt, vz * dt);
-        if (Native.blunder_character_controller_move_displacement(
-                dog.Id, delta.X, delta.Y, delta.Z) != Native.Ok)
-        {
-            Vec3 world = dog.WorldPosition;
-            dog.WorldPosition = SimMath.Add(world, delta);
+            controller.Velocity = new Vec3(moved.X, moved.Y, vz);
+            Vec3 delta = new(moved.X * dt, moved.Y * dt, vz * dt);
+            if (Native.blunder_character_controller_move_displacement(
+                    dog.Id, delta.X, delta.Y, delta.Z) != Native.Ok)
+            {
+                Vec3 world = dog.WorldPosition;
+                dog.WorldPosition = SimMath.Add(world, delta);
+            }
         }
 
         ApplyGait(dog, speed, moveGate, pose, gait, walkScale);

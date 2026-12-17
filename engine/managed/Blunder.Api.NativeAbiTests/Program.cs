@@ -103,9 +103,10 @@ static unsafe class Program
     static int Main()
     {
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
+        Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 157 * sizeof(nint),
-            "BlunderNativeAbi layout size is 157 pointers");
+            sizeof(BlunderNativeAbi) == 175 * sizeof(nint),
+            "BlunderNativeAbi layout size is 175 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -302,6 +303,24 @@ static unsafe class Program
         abi.skeleton_modifier_add = &StubSkeletonModifierAdd;
         abi.walk_submit = &StubWalkSubmit;
         abi.line3d_path_length = &StubLine3DPathLength;
+        abi.flow_set_hook = &StubFlowSetHook;
+        abi.shell_active = &StubShellActive;
+        abi.shell_get_screen = &StubShellGetScreen;
+        abi.shell_set_screen = &StubShellSetScreen;
+        abi.shell_set_fade = &StubShellSetFade;
+        abi.shell_set_body = &StubShellSetBody;
+        abi.shell_set_hold = &StubShellSetHold;
+        abi.shell_set_ending = &StubShellSetEnding;
+        abi.shell_set_subtitle = &StubShellSetSubtitle;
+        abi.shell_take_command = &StubShellTakeCommand;
+        abi.shell_set_quit_label = &StubShellSetQuitLabel;
+        abi.shell_prefs_line = &StubShellPrefsLine;
+        abi.shell_quit = &StubShellQuit;
+        abi.shell_set_flag = &StubShellSetFlag;
+        abi.shell_query = &StubShellQuery;
+        abi.play_set_paused = &StubPlaySetPaused;
+        abi.audio_play = &StubAudioPlay;
+        abi.gameplay_input_get_mouse_delta = &StubMouseDelta;
 
         Native.Register(in abi);
 
@@ -2126,6 +2145,172 @@ static unsafe class Program
         }
 
         *outLength = 0f;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubFlowSetHook(delegate* unmanaged[Cdecl]<float, void> hook)
+    {
+        _ = hook;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellActive(int* outActive)
+    {
+        if (outActive != null)
+        {
+            *outActive = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellGetScreen(int* outScreen)
+    {
+        if (outScreen != null)
+        {
+            *outScreen = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetScreen(int screen)
+    {
+        _ = screen;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetFade(float alpha)
+    {
+        _ = alpha;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetBody(byte* text)
+    {
+        _ = text;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetHold(int hold)
+    {
+        _ = hold;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetEnding(int active)
+    {
+        _ = active;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetSubtitle(byte* text, float seconds)
+    {
+        _ = text;
+        _ = seconds;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellTakeCommand(int* outCommand)
+    {
+        if (outCommand != null)
+        {
+            *outCommand = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetQuitLabel(byte* text)
+    {
+        _ = text;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellPrefsLine(byte* text, int capacity)
+    {
+        if (text != null && capacity > 0)
+        {
+            text[0] = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellQuit() => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetFlag(int kind, int value)
+    {
+        _ = kind;
+        _ = value;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellQuery(int kind, int* number, float* scalar)
+    {
+        _ = kind;
+        if (number != null)
+        {
+            *number = 0;
+        }
+
+        if (scalar != null)
+        {
+            *scalar = 0f;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubPlaySetPaused(int paused)
+    {
+        _ = paused;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMouseDelta(float* x, float* y)
+    {
+        if (x != null)
+        {
+            *x = 0f;
+        }
+
+        if (y != null)
+        {
+            *y = 0f;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAudioPlay(
+        byte* key, int bus, float x, float y, float z, int spatial, int loop)
+    {
+        _ = key;
+        _ = bus;
+        _ = x;
+        _ = y;
+        _ = z;
+        _ = spatial;
+        _ = loop;
         return Native.Ok;
     }
 

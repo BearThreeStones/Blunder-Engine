@@ -24,7 +24,13 @@ public static class Persist
     static readonly List<Func<string>> s_savers = [];
     static readonly List<Action<string>> s_loaders = [];
 
+    /// <summary>
+    /// Game C# sets this during the gate sequence. Autosave stays off until it clears.
+    /// </summary>
+    public static bool BlockAutoSave { get; set; }
+
     public static bool CanSave =>
+        !BlockAutoSave &&
         GameStatus.Current == GameState.Gameplay &&
         GameStatus.Current != GameState.Loading;
 
