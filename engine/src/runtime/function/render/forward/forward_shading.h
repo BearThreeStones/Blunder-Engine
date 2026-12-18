@@ -104,9 +104,9 @@ void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
                             EntityId mesh_entity_id = k_invalid_entity_id);
 
 /// GPU pack: roughness-named MR maps are not glTF ORM. Zero spec-default
-/// metal, skip B-as-metal (`material_flags.z`), MASK cutout, two-sided cards.
-/// Paper grain in the normal slot is not a tangent map; those cards are unlit
-/// albedo * paper_color so Lambert/VSM cannot zero them.
+/// metal, skip B-as-metal (`material_flags.z`), MASK cutout, two-sided cards,
+/// and skip non-tangent grain maps while preserving lit PBR shading and
+/// authored baseColorFactor.
 void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
                                  const MaterialAsset* material);
 

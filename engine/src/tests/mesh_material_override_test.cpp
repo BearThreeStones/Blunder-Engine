@@ -197,7 +197,7 @@ void foliageMrMapWithZeroMetallicStaysDielectric() {
   expect_true("foliage roughness atlas skips ORM metal",
               ubo.material_flags.z > 0.5f);
   expect_true("foliage cards are two-sided", ubo.pbr_texture_flags.w > 0.5f);
-  expect_true("foliage cards pack unlit paper", ubo.material_flags.x > 0.5f);
+  expect_true("foliage cards stay lit by default", ubo.material_flags.x < 0.5f);
 }
 
 void foliageSpecDefaultMetalWithRoughnessAtlasBecomesDielectricAtPack() {
@@ -236,7 +236,7 @@ void foliageSpecDefaultMetalWithRoughnessAtlasBecomesDielectricAtPack() {
               std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);
   expect_true("GPU pack two-sided foliage cards",
               ubo.pbr_texture_flags.w > 0.5f);
-  expect_true("GPU pack unlit paper foliage", ubo.material_flags.x > 0.5f);
+  expect_true("GPU pack keeps foliage lit by default", ubo.material_flags.x < 0.5f);
 
   // Bindless overwrite used to force ORM sampling; z must survive.
   ubo.pbr_texture_flags.x = 1.0f;
@@ -283,11 +283,12 @@ void paperGrainNormalIsNotSampledAndPaperColorTints() {
                          true);
   expect_true("paper grain not sampled as tangent normal",
               ubo.pbr_texture_flags.y < 0.5f);
-  expect_true("paper card unlit", ubo.material_flags.x > 0.5f);
-  expect_true("paper_color tints albedo r",
-              std::fabs(ubo.base_color_factor.x - 0.65f) < 1e-4f);
-  expect_true("paper_color tints albedo g",
-              std::fabs(ubo.base_color_factor.y - 0.69f) < 1e-4f);
+  expect_true("paper card stays lit unless explicitly unlit",
+              ubo.material_flags.x < 0.5f);
+  expect_true("authored base color factor r preserved",
+              std::fabs(ubo.base_color_factor.x - 1.0f) < 1e-4f);
+  expect_true("authored base color factor g preserved",
+              std::fabs(ubo.base_color_factor.y - 1.0f) < 1e-4f);
 
   glm::uvec4 bindless{3u, 4u, 5u, 0u};
   applyBindlessPbrMapFlags(ubo.pbr_texture_flags, bindless, ubo.material_flags);
@@ -327,7 +328,7 @@ void dummyPathAlbedoUriIsUnlitPaperMask() {
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(ubo, &path, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
                          true);
-  expect_true("dummy path URI is unlit paper", ubo.material_flags.x > 0.5f);
+  expect_true("dummy path URI stays lit", ubo.material_flags.x < 0.5f);
   expect_true("dummy path skips COLOR_0 RGB tint",
               ubo.material_flags.z > 0.5f);
   expect_true("dummy path MASK cutout",
@@ -361,7 +362,7 @@ void dummySnowPatchAlbedoUriIsUnlitPaperMask() {
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(ubo, &snow, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
                          true);
-  expect_true("dummy snow URI is unlit paper", ubo.material_flags.x > 0.5f);
+  expect_true("dummy snow URI stays lit", ubo.material_flags.x < 0.5f);
   expect_true("dummy snow skips COLOR_0 RGB tint",
               ubo.material_flags.z > 0.5f);
   expect_true("dummy snow MASK cutout",
@@ -397,7 +398,7 @@ void creekAlbedoUriIsUnlitPaperMask() {
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(ubo, &bed, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
                          true);
-  expect_true("creek bed URI is unlit paper", ubo.material_flags.x > 0.5f);
+  expect_true("creek bed URI stays lit", ubo.material_flags.x < 0.5f);
   expect_true("creek bed skips COLOR_0 RGB tint",
               ubo.material_flags.z > 0.5f);
   expect_true("creek bed MASK cutout",
@@ -479,7 +480,7 @@ void plateauSnowAlbedoUriIsUnlitPaperMask() {
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(ubo, &snow, {}, frame, cgltf_alpha_mode_blend, 0.5f,
                          false);
-  expect_true("plateau snow URI is unlit paper", ubo.material_flags.x > 0.5f);
+  expect_true("plateau snow URI stays lit", ubo.material_flags.x < 0.5f);
   expect_true("plateau snow skips COLOR_0 RGB tint",
               ubo.material_flags.z > 0.5f);
   expect_true("plateau snow MASK cutout",
@@ -513,7 +514,7 @@ void wallSnowAlbedoUriIsUnlitPaperMask() {
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(ubo, &snow, {}, frame, cgltf_alpha_mode_blend, 0.5f,
                          false);
-  expect_true("wall snow URI is unlit paper", ubo.material_flags.x > 0.5f);
+  expect_true("wall snow URI stays lit", ubo.material_flags.x < 0.5f);
   expect_true("wall snow skips COLOR_0 RGB tint", ubo.material_flags.z > 0.5f);
   expect_true("wall snow MASK cutout",
               std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);

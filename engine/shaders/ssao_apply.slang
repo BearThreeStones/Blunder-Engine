@@ -1,3 +1,5 @@
+#include "display_transform.slang"
+
 struct SsaOUniformData
 {
     float4x4 invProjection;
@@ -54,7 +56,13 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     }
 
     float ao = aoTexture.Sample(aoSampler, uv).r;
-    float strength = ubo.effectParams.y;
-    float factor = lerp(1.0, ao, strength);
-    return float4(scene.rgb * factor, scene.a);
+    float strength = saturate(ubo.effectParams.y);
+    // Decode display sRGB to linear before applying AO, and attenuate AO on
+    // bright direct-lit surfaces so sunlight is not ringed with dark outlines.
+    float3 linearScene = srgbToLinear(scene.rgb);
+    float luma = dot(linearScene, float3(0.2126, 0.7152, 0.0722));
+    float directPreserve = saturate(luma * 0.65);
+    float effectiveStrength = strength * lerp(1.0, 0.35, directPreserve);
+    float factor = lerp(1.0, ao, effectiveStrength);
+    return float4(linearToSrgb(linearScene * factor), scene.a);
 }

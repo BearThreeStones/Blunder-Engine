@@ -226,11 +226,11 @@ void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
   const bool wall_snow = textureUriIsWallSnowAlbedo(albedo_uri);
   const bool creek_paper = textureUriIsCreekPaperAlbedo(albedo_uri);
   const bool water_film = textureUriIsWaterSurfaceFilm(albedo_uri);
-  const bool paper_card = !water_film &&
-                          (roughness_only || paper_grain || path_paper ||
-                           snow_paper || plateau_snow || wall_snow ||
-                           creek_paper || material->isPaperCard());
-  if (paper_card) {
+  const bool dielectric_card =
+      !water_film &&
+      (roughness_only || paper_grain || path_paper || snow_paper ||
+       plateau_snow || wall_snow || creek_paper || material->isPaperCard());
+  if (dielectric_card) {
     mesh_ubo.metallic_roughness_factors.x = resolveImportedMetallicFactor(
         mesh_ubo.metallic_roughness_factors.x, GltfMaterialExtras{}, mr_uri);
     if (mesh_ubo.metallic_roughness_factors.x > 0.999f) {
@@ -239,15 +239,9 @@ void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
     mesh_ubo.material_flags.z = 1.0f;
     mesh_ubo.pbr_texture_flags.w = 1.0f;
     mesh_ubo.pbr_texture_flags.y = 0.0f;
-    // Godot paper cards: albedo * paper_color, no Lambert. VSM overflow and
-    // paper_rough-as-normal used to zero the pond foliage even at metallic=0.
-    mesh_ubo.material_flags.x = 1.0f;
-    if (material->hasPaperColor()) {
-      const glm::vec3& paper = material->getPaperColor();
-      mesh_ubo.base_color_factor.x *= paper.x;
-      mesh_ubo.base_color_factor.y *= paper.y;
-      mesh_ubo.base_color_factor.z *= paper.z;
-    }
+    // Keep materials lit by default (only explicit MaterialAsset::isUnlit()
+    // sets material_flags.x) and preserve authored base_color_factor so
+    // directional/spot lights, shadows, sky, and SDFGI shade all geometry.
     if (material->hasBaseColorTexture()) {
       mesh_ubo.metallic_roughness_factors.w =
           static_cast<float>(cgltf_alpha_mode_mask);
