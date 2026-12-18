@@ -210,8 +210,10 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
   fog.volumetric_enabled = true;
   fog.density = 0.01f;
   fog.height_falloff = 0.2f;
-  fog.view_distance = 80.0f;
-  fog.albedo = Vec3(0.91f, 0.78f, 0.74f);
+  // world.tscn volumetric_fog_length / volumetric_fog_albedo. A longer, paler
+  // fog milks the snow past Godot's 21.24 m warm haze.
+  fog.view_distance = 21.24f;
+  fog.albedo = Vec3(0.909804f, 0.639216f, 0.541176f);
   fog.scattering_g = 0.2f;
   scene.setFog(marker, fog);
 

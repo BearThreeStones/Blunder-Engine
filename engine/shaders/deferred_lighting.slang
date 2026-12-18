@@ -407,7 +407,10 @@ float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
 {
     float bounceFeedback = max(ubo.skySun.w, 0.25);
     float skyWeight = saturate(normal.z * 0.5 + 0.5);
-    float3 skyIrradiance = proceduralSky(normal);
+    // proceduralSky multiplies by sky_energy (world.tscn energy_multiplier 5).
+    // That scale is the background, not diffuse irradiance. Leaving it in the
+    // not-ready SDFGI fill washes snow toward white.
+    float3 skyIrradiance = proceduralSky(normal) / max(ubo.skyTopEnergy.w, 0.01);
     float3 sunDir = activeSunDir();
     float3 sunCol = (ubo.lightCount.x > 0.5 && ubo.lights[0].positionType.w < 0.5)
                         ? ubo.lights[0].colorFlags.rgb
@@ -668,19 +671,36 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     if (dofAmount > 0.0001)
     {
         float dist = length(worldPos - ubo.cameraPosition.xyz);
-        float coc = saturate((ubo.clusteredParams.w - dist) / 2.0) * dofAmount;
+        float nearDist = ubo.clusteredParams.w;
+        float nearCoc = saturate((nearDist - dist) / 2.2);
+        float farCoc = saturate((dist - (nearDist + 6.5)) / 8.0) * 0.85;
+        float coc = saturate(max(nearCoc, farCoc) * dofAmount);
         if (coc > 0.0001)
         {
-            float3 acc = albedo;
-            acc += gbufferAlbedoAo.Load(pixel + int3(2, 0, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(-2, 0, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(0, 2, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(0, -2, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(2, 2, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(-2, 2, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(2, -2, 0)).rgb;
-            acc += gbufferAlbedoAo.Load(pixel + int3(-2, -2, 0)).rgb;
-            albedo = lerp(albedo, acc / 9.0, coc);
+            int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
+            int r1 = max(2, int(round(coc * 5.0)));
+            int r2 = max(4, int(round(coc * 10.0)));
+            int2 taps[12] = {
+                int2(r1, 0), int2(-r1, 0), int2(0, r1), int2(0, -r1),
+                int2(r1, r1), int2(-r1, r1), int2(r1, -r1), int2(-r1, -r1),
+                int2(r2, 0), int2(-r2, 0), int2(0, r2), int2(0, -r2),
+            };
+            float4 acc = albedoAo;
+            float wSum = 1.0;
+            for (int t = 0; t < 12; ++t)
+            {
+                int2 sp = clamp(pixel.xy + taps[t], int2(0, 0), maxPx);
+                if (gbufferReceiver.Load(int3(sp, 0)) == kReceiverNoGeometry)
+                {
+                    continue;
+                }
+                acc += gbufferAlbedoAo.Load(int3(sp, 0));
+                wSum += 1.0;
+            }
+            float4 blurred = acc / wSum;
+            float blend = saturate(coc * 1.4);
+            albedo = lerp(albedo, blurred.rgb, blend);
+            ao = lerp(ao, blurred.a, blend);
         }
     }
     if ((receiver & kReceiverUnlitBit) != 0)
@@ -828,16 +848,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     }
     if (ubo.lookFlags.w > 0.5)
     {
-        // Single-pass neighborhood bright halo approximation of glow.
-        int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
-        float3 nb = gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(2, 0), int2(0, 0), maxPx), 0)).rgb
-                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(-2, 0), int2(0, 0), maxPx), 0)).rgb
-                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(0, 2), int2(0, 0), maxPx), 0)).rgb
-                  + gbufferAlbedoAo.Load(int3(clamp(pixel.xy + int2(0, -2), int2(0, 0), maxPx), 0)).rgb;
-        float3 glowSrc = lerp(color, max(color, nb * 0.25), 0.35);
-        float threshold = max(1.0 - ubo.glowLut.y, 0.05);
-        float3 bloom = max(glowSrc - threshold, 0.0) * ubo.glowLut.x;
-        color += bloom * max(ubo.glowLut.z, 0.0) * 0.5;
+        // HDR glow above 1.0 scaled by world.tscn glow_strength, glow_bloom,
+        // and glow_levels/3. Do not sample raw unlit G-buffer albedo here or
+        // snow washes white even in shadow.
+        float3 excess = max(color - float3(1.0, 1.0, 1.0), float3(0.0, 0.0, 0.0));
+        color += excess * ubo.glowLut.x * ubo.glowLut.y * max(ubo.glowLut.z, 0.0);
     }
     return float4(finalizeWorldDisplay(color), 1.0);
 }

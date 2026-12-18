@@ -31,43 +31,47 @@ int main() {
     auto snap = state.sample(base);
     expect_true("idle move x", near0(snap.move_x));
     expect_true("idle move y", near0(snap.move_y));
+    expect_true("idle pan x", near0(snap.pan_x));
+    expect_true("idle pan y", near0(snap.pan_y));
     expect_true("idle jump", !snap.jump_pressed);
   }
 
-  // W → +Y
+  // W is pan +Y, not locomotion
   {
     state.reset();
     auto k = base;
     k.w = true;
     auto snap = state.sample(k);
-    expect_true("w +y", near1(snap.move_y) && near0(snap.move_x));
+    expect_true("w pans +y", near1(snap.pan_y) && near0(snap.pan_x));
+    expect_true("w does not walk", near0(snap.move_x) && near0(snap.move_y));
   }
 
-  // D → +X
+  // D is pan +X
   {
     state.reset();
     auto k = base;
     k.d = true;
     auto snap = state.sample(k);
-    expect_true("d +x", near1(snap.move_x) && near0(snap.move_y));
+    expect_true("d pans +x", near1(snap.pan_x) && near0(snap.pan_y));
+    expect_true("d does not walk", near0(snap.move_x) && near0(snap.move_y));
   }
 
-  // Arrow Right → +X (WASD alias)
+  // Arrow Right is pan +X
   {
     state.reset();
     auto k = base;
     k.right = true;
     auto snap = state.sample(k);
-    expect_true("arrow right +x", near1(snap.move_x) && near0(snap.move_y));
+    expect_true("arrow right pans +x", near1(snap.pan_x) && near0(snap.pan_y));
   }
 
-  // Arrow Up → +Y
+  // Arrow Up is pan +Y
   {
     state.reset();
     auto k = base;
     k.up = true;
     auto snap = state.sample(k);
-    expect_true("arrow up +y", near1(snap.move_y) && near0(snap.move_x));
+    expect_true("arrow up pans +y", near1(snap.pan_y) && near0(snap.pan_x));
   }
 
   // A+D cancel X
@@ -77,7 +81,7 @@ int main() {
     k.a = true;
     k.d = true;
     auto snap = state.sample(k);
-    expect_true("ad cancel", near0(snap.move_x) && near0(snap.move_y));
+    expect_true("ad cancel", near0(snap.pan_x) && near0(snap.pan_y));
   }
 
   // W+D diagonal normalize
@@ -88,20 +92,29 @@ int main() {
     k.d = true;
     auto snap = state.sample(k);
     const float len =
-        std::sqrt(snap.move_x * snap.move_x + snap.move_y * snap.move_y);
+        std::sqrt(snap.pan_x * snap.pan_x + snap.pan_y * snap.pan_y);
     expect_true("diag len~1", near1(len));
+    expect_true("diag does not walk", near0(snap.move_x) && near0(snap.move_y));
   }
 
-  // Jump edge shared across current()
+  // Space is not Action
   {
     state.reset();
     auto k = base;
     k.space = true;
+    expect_true("space is not action", !state.sample(k).jump_pressed);
+  }
+
+  // Left mouse is the Action edge
+  {
+    state.reset();
+    auto k = base;
+    k.mouse_left = true;
     auto snap1 = state.sample(k);
-    expect_true("jump edge1", snap1.jump_pressed);
-    expect_true("jump current same", state.current().jump_pressed);
-    auto snap2 = state.sample(k);  // still held
-    expect_true("jump held not edge", !snap2.jump_pressed);
+    expect_true("action edge1", snap1.jump_pressed);
+    expect_true("action current same", state.current().jump_pressed);
+    auto snap2 = state.sample(k);
+    expect_true("action held not edge", !snap2.jump_pressed);
   }
 
   // Non-player idle
@@ -110,9 +123,9 @@ int main() {
     auto k = base;
     k.player_host = false;
     k.w = true;
-    k.space = true;
+    k.mouse_left = true;
     auto snap = state.sample(k);
-    expect_true("nonplayer idle move", near0(snap.move_x) && near0(snap.move_y));
+    expect_true("nonplayer idle pan", near0(snap.pan_x) && near0(snap.pan_y));
     expect_true("nonplayer idle jump", !snap.jump_pressed);
   }
 
@@ -122,25 +135,25 @@ int main() {
     auto k = base;
     k.focused = false;
     k.w = true;
-    k.space = true;
+    k.mouse_left = true;
     auto snap = state.sample(k);
-    expect_true("unfocus player move y", near1(snap.move_y) && near0(snap.move_x));
-    expect_true("unfocus player jump edge", snap.jump_pressed);
+    expect_true("unfocus player pan y", near1(snap.pan_y) && near0(snap.pan_x));
+    expect_true("unfocus player action edge", snap.jump_pressed);
     auto held = state.sample(k);
-    expect_true("unfocus jump held not edge", !held.jump_pressed);
+    expect_true("unfocus action held not edge", !held.jump_pressed);
   }
 
-  // Pause discards jump; resume no buffered edge
+  // Pause discards action; resume no buffered edge
   {
     state.reset();
     auto k = base;
     k.paused = true;
-    k.space = true;
-    expect_true("pause no jump", !state.sample(k).jump_pressed);
-    k.space = false;
+    k.mouse_left = true;
+    expect_true("pause no action", !state.sample(k).jump_pressed);
+    k.mouse_left = false;
     state.sample(k);
     k.paused = false;
-    k.space = false;
+    k.mouse_left = false;
     expect_true("resume no buffer", !state.sample(k).jump_pressed);
   }
 
@@ -151,21 +164,21 @@ int main() {
     state.reset();
     auto k = base;
     k.d = true;
-    k.space = true;
+    k.mouse_left = true;
 
     expect_true("cine enter with suppress", cine.enter(true));
     auto suppressed = state.sample(k);
-    expect_true("cine suppress move x", near0(suppressed.move_x));
-    expect_true("cine suppress move y", near0(suppressed.move_y));
+    expect_true("cine suppress pan x", near0(suppressed.pan_x));
+    expect_true("cine suppress pan y", near0(suppressed.pan_y));
     expect_true("cine suppress jump", !suppressed.jump_pressed);
 
-    k.space = false;
+    k.mouse_left = false;
     state.sample(k);
     expect_true("cine end restores input", cine.end());
-    k.space = true;
+    k.mouse_left = true;
     auto restored = state.sample(k);
-    expect_true("cine restore move", near1(restored.move_x) && near0(restored.move_y));
-    expect_true("cine restore jump edge", restored.jump_pressed);
+    expect_true("cine restore pan", near1(restored.pan_x) && near0(restored.pan_y));
+    expect_true("cine restore action edge", restored.jump_pressed);
 
     cine.resetForTests();
   }
@@ -180,7 +193,8 @@ int main() {
 
     expect_true("cine enter without suppress", cine.enter(false));
     auto snap = state.sample(k);
-    expect_true("no suppress move y", near1(snap.move_y));
+    expect_true("no suppress pan y", near1(snap.pan_y));
+    expect_true("no suppress still not walking", near0(snap.move_y));
 
     cine.resetForTests();
   }

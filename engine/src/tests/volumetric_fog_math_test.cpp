@@ -229,6 +229,8 @@ int main() {
         scene.createEntity("Area", Vec3(2, 0, 2), glm::identity<Quat>(), Vec3(1));
     const EntityId shadows_only =
         scene.createEntity("SpotDark", Vec3(0, 1, 3), glm::identity<Quat>(), Vec3(1));
+    const EntityId negative_spot =
+        scene.createEntity("SpotNegative", Vec3(0, 2, 3), glm::identity<Quat>(), Vec3(1));
 
     LightComponent sun{};
     sun.type = LightType::directional;
@@ -257,6 +259,13 @@ int main() {
     hidden.enabled = true;
     hidden.contribution = LightContribution::shadowsOnly;
     scene.setLight(shadows_only, hidden);
+
+    LightComponent neg{};
+    neg.type = LightType::spot;
+    neg.enabled = true;
+    neg.negative = true;
+    neg.contribution = LightContribution::illuminateOnly;
+    scene.setLight(negative_spot, neg);
 
     scene.tick(0.0f);
     EvaluatedLight locals[k_max_volumetric_fog_local_lights];

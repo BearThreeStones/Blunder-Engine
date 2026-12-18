@@ -422,9 +422,9 @@ int blunder_gameplay_input_get_move(float* out_x, float* out_y) {
   if (out_x == nullptr || out_y == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  const GameplayInputSnapshot snap = gameplayInputState().current();
-  *out_x = snap.move_x;
-  *out_y = snap.move_y;
+  const GameplayInputState& state = gameplayInputState();
+  *out_x = state.locomotionX();
+  *out_y = state.locomotionY();
   return BLUNDER_ENGINE_OK;
 }
 
@@ -443,6 +443,33 @@ int blunder_gameplay_input_get_mouse_delta(float* out_x, float* out_y) {
   const GameplayInputSnapshot snap = gameplayInputState().current();
   *out_x = snap.mouse_dx;
   *out_y = snap.mouse_dy;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gameplay_input_get_pan(float* out_x, float* out_y) {
+  if (out_x == nullptr || out_y == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const GameplayInputSnapshot snap = gameplayInputState().current();
+  *out_x = snap.pan_x;
+  *out_y = snap.pan_y;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gameplay_input_get_pad(float* out_x, float* out_y, int* out_active) {
+  if (out_x == nullptr || out_y == nullptr || out_active == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const GameplayInputState& state = gameplayInputState();
+  *out_x = state.padX();
+  *out_y = state.padY();
+  *out_active = state.padActive() ? 1 : 0;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gameplay_input_set_locomotion(float move_x, float move_y, float aim_x,
+                                          float aim_y, int active) {
+  gameplayInputState().setLocomotion(move_x, move_y, aim_x, aim_y, active != 0);
   return BLUNDER_ENGINE_OK;
 }
 
@@ -2039,6 +2066,9 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->shell_set_flag = &blunder_shell_set_flag;
   out->shell_query = &blunder_shell_query;
   out->gameplay_input_get_mouse_delta = &blunder_gameplay_input_get_mouse_delta;
+  out->gameplay_input_get_pan = &blunder_gameplay_input_get_pan;
+  out->gameplay_input_get_pad = &blunder_gameplay_input_get_pad;
+  out->gameplay_input_set_locomotion = &blunder_gameplay_input_set_locomotion;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2366,6 +2396,12 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(shell_query, "blunder_shell_query");
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_mouse_delta,
                           "blunder_gameplay_input_get_mouse_delta");
+  BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_pan,
+                          "blunder_gameplay_input_get_pan");
+  BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_pad,
+                          "blunder_gameplay_input_get_pad");
+  BLUNDER_NATIVE_ABI_LOAD(gameplay_input_set_locomotion,
+                          "blunder_gameplay_input_set_locomotion");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

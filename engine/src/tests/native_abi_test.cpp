@@ -361,6 +361,12 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.shell_query != nullptr);
   expect_true((std::string(label) + ": gameplay_input_get_mouse_delta").c_str(),
               abi.gameplay_input_get_mouse_delta != nullptr);
+  expect_true((std::string(label) + ": gameplay_input_get_pan").c_str(),
+              abi.gameplay_input_get_pan != nullptr);
+  expect_true((std::string(label) + ": gameplay_input_get_pad").c_str(),
+              abi.gameplay_input_get_pad != nullptr);
+  expect_true((std::string(label) + ": gameplay_input_set_locomotion").c_str(),
+              abi.gameplay_input_set_locomotion != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {

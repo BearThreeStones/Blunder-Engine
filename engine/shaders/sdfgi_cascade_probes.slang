@@ -165,8 +165,11 @@ float3 sdfgiEvalSkyMiss(float3 dir)
     {
         return float3(0.0, 0.0, 0.0);
     }
+    // Divide out sky_energy (world.tscn energy_multiplier 5) so probe sky
+    // misses match diffuse irradiance scale rather than washing snow white.
     return proceduralSkyEval(dir, probe.skyTopEnergy, probe.skyHorizonCurve,
-                             probe.skySun, probe.sunDirEnabled.xyz, 0.0);
+                             probe.skySun, probe.sunDirEnabled.xyz, 0.0) /
+           max(probe.skyTopEnergy.w, 0.01);
 }
 
 // Sphere-march one probe ray through the SDF cascades, promoting to coarser

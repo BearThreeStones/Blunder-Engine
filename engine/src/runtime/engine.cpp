@@ -53,6 +53,7 @@
 #include "runtime/function/debug/tracy_instrument.h"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_gamepad.h>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -539,6 +540,48 @@ void BlunderEngine::run() {
 
 float BlunderEngine::calculateDeltaTime() { return m_frame_timer.tick(); }
 
+namespace {
+void pollGameplayPad(float& out_x, float& out_y, bool& out_active) {
+  out_x = 0.f;
+  out_y = 0.f;
+  out_active = false;
+  static bool s_gamepad_init_tried = false;
+  if (!s_gamepad_init_tried) {
+    s_gamepad_init_tried = true;
+    if ((SDL_WasInit(SDL_INIT_GAMEPAD) & SDL_INIT_GAMEPAD) == 0) {
+      (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    }
+  }
+  int count = 0;
+  SDL_JoystickID* ids = SDL_GetGamepads(&count);
+  if (ids == nullptr || count <= 0) {
+    if (ids != nullptr) {
+      SDL_free(ids);
+    }
+    return;
+  }
+  static SDL_Gamepad* pad = nullptr;
+  static SDL_JoystickID opened = 0;
+  if (pad == nullptr || opened != ids[0]) {
+    if (pad != nullptr) {
+      SDL_CloseGamepad(pad);
+      pad = nullptr;
+    }
+    pad = SDL_OpenGamepad(ids[0]);
+    opened = ids[0];
+  }
+  SDL_free(ids);
+  if (pad == nullptr) {
+    return;
+  }
+  out_x = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX)) /
+          32767.f;
+  out_y = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)) /
+          32767.f;
+  out_active = (out_x * out_x + out_y * out_y) > (0.2f * 0.2f);
+}
+}  // namespace
+
 bool BlunderEngine::tickOneFrame(float delta_time) {
   ZoneScoped;
   setCharacterControllerFrameDt(delta_time);
@@ -700,19 +743,50 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = keys.space || async_down(VK_SPACE);
       }
 #endif
+      float cursor_x = 0.0f;
+      float cursor_y = 0.0f;
+      if (keys.player_host) {
+        const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&cursor_x, &cursor_y);
+        keys.mouse_left = (buttons & SDL_BUTTON_LMASK) != 0;
+#if defined(_WIN32)
+        keys.mouse_left =
+            keys.mouse_left || ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+#endif
+      }
       const GameplayInputSnapshot snap = gameplayInputState().sample(keys);
       if (keys.player_host) {
         float mouse_dx = 0.0f;
         float mouse_dy = 0.0f;
+        // Relative deltas only. Do not call SDL_SetWindowRelativeMouseMode,
+        // clip, capture, or SetCapture: those freeze HWND composition on Win32.
         SDL_GetRelativeMouseState(&mouse_dx, &mouse_dy);
+#if defined(_WIN32)
+        {
+          static bool s_have_cursor_pt = false;
+          static POINT s_prev_cursor_pt{};
+          POINT cur_pt{};
+          if (GetCursorPos(&cur_pt)) {
+            if (s_have_cursor_pt && keys.focused && mouse_dx == 0.0f &&
+                mouse_dy == 0.0f) {
+              mouse_dx = static_cast<float>(cur_pt.x - s_prev_cursor_pt.x);
+              mouse_dy = static_cast<float>(cur_pt.y - s_prev_cursor_pt.y);
+            }
+            s_prev_cursor_pt = cur_pt;
+            s_have_cursor_pt = true;
+          }
+        }
+#endif
         gameplayInputState().setMouseDelta(mouse_dx, mouse_dy);
+        float pad_x = 0.0f;
+        float pad_y = 0.0f;
+        bool pad_active = false;
+        pollGameplayPad(pad_x, pad_y, pad_active);
+        gameplayInputState().setPad(pad_x, pad_y, pad_active);
       } else {
         gameplayInputState().setMouseDelta(0.0f, 0.0f);
+        gameplayInputState().setPad(0.0f, 0.0f, false);
       }
       if (keys.player_host) {
-        float cursor_x = 0.0f;
-        float cursor_y = 0.0f;
-        SDL_GetMouseState(&cursor_x, &cursor_y);
         uint32_t window_w = 1;
         uint32_t window_h = 1;
         if (g_runtime_global_context.m_window_system) {

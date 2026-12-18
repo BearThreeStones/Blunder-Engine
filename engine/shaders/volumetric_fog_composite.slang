@@ -76,6 +76,6 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     // Inscatter is tonemapped into the same 0..1 display range as the scene so
     // local peaks cannot bloom into white orbs.
     float3 sceneLinear = srgbToLinear(scene.rgb);
-    float3 inscatter = tonemapReinhard(fogSample.rgb);
+    float3 inscatter = tonemapReinhard(max(fogSample.rgb, float3(0.0, 0.0, 0.0)));
     return float4(linearToSrgb(sceneLinear * transmittance + inscatter), scene.a);
 }

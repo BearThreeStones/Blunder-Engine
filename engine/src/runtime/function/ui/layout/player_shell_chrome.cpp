@@ -387,7 +387,7 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
   view.subtitle_visible = state.subtitle && playing;
   view.cursor_visible = true;
   view.cursor_walk = state.walked && playing;
-  view.system_cursor_hidden = view.cursor_walk;
+  view.system_cursor_hidden = playing;
 
   if (view.cover_visible || view.continue_mask) {
     return view;

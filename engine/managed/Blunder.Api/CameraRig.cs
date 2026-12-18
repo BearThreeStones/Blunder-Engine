@@ -94,6 +94,7 @@ public static class CameraRig
         }
 
         bool action = Mode == CameraFollowMode.Action;
+        bool panMode = Mode == CameraFollowMode.Pan;
         float hybrid = action ? 0f : SimMath.Clamp(HybridBlend, 0f, 1f);
         if (!s_lagReady || action)
         {
@@ -110,27 +111,66 @@ public static class CameraRig
 
         Vec3 framed = SimMath.Lerp(look, s_lagLook, hybrid);
         float framedZoom = s_lagZoom + ((zoom - s_lagZoom) * (1f - hybrid));
+        EvaluatePose(
+            framed, framedZoom, Mode, PanX, PanY,
+            out Vec3 eye, out Vec3 aim, out float fov, out float dofNear);
+
+        camera.Position = eye;
+        camera.Rotation = SimMath.LookNegZ(eye, aim);
+        Native.blunder_camera_set_view(
+            camera.Id, fov, 0.1f, 100f, DofEnabled ? 1 : 0, dofNear, DofTransition, DofAmount);
+    }
+
+    /// <summary>
+    /// Computes the follow-rig eye, aim, FOV, and DoF near plane for the active
+    /// <see cref="CameraFollowMode"/> so Follow, Action, and Pan each produce a
+    /// visibly distinct frame.
+    /// </summary>
+    public static void EvaluatePose(
+        Vec3 framed,
+        float framedZoom,
+        CameraFollowMode mode,
+        float panX,
+        float panY,
+        out Vec3 eye,
+        out Vec3 aim,
+        out float fov,
+        out float dofNear)
+    {
+        bool action = mode == CameraFollowMode.Action;
+        bool panMode = mode == CameraFollowMode.Pan;
         float arm = NearArm + ((FarArm - NearArm) * framedZoom);
-        float pitch = (NearPitch + ((FarPitch - NearPitch) * framedZoom)) * (MathF.PI / 180f);
-        float fov = NearFov + ((FarFov - NearFov) * framedZoom);
-        Vec3 aim = new(framed.X, framed.Y, framed.Z + LookHeight);
+        float pitchDeg = NearPitch + ((FarPitch - NearPitch) * framedZoom);
+        fov = NearFov + ((FarFov - NearFov) * framedZoom);
+        if (action)
+        {
+            arm *= 0.72f;
+            pitchDeg = MathF.Max(20f, pitchDeg - 7f);
+            fov = NearFov + 4f;
+        }
+        else if (panMode)
+        {
+            arm *= 1.35f;
+            pitchDeg = MathF.Min(75f, pitchDeg + 8f);
+            fov = FarFov + 4f;
+        }
+
+        float pitch = pitchDeg * (MathF.PI / 180f);
+        aim = new Vec3(framed.X, framed.Y, framed.Z + LookHeight);
         float horizontal = arm * MathF.Cos(pitch);
         float height = arm * MathF.Sin(pitch);
-        Vec3 eye = new(aim.X, aim.Y - horizontal, aim.Z + height);
+        eye = new Vec3(aim.X, aim.Y - horizontal, aim.Z + height);
         if (!action)
         {
+            float panReach = panMode ? MathF.Max(PanLimit * 4f, 2f) : PanLimit;
             Quat basis = SimMath.LookNegZ(eye, aim);
-            Vec3 pan = PanOffset(basis, PanX, PanY, PanLimit);
+            Vec3 pan = PanOffset(basis, panX, panY, panReach);
             eye = SimMath.Add(eye, pan);
             aim = SimMath.Add(aim, pan);
         }
 
-        camera.Position = eye;
-        camera.Rotation = SimMath.LookNegZ(eye, aim);
-        float dofNear = 5.25f + ((8.5f - 5.25f) * SimMath.Remap(
-            SimMath.Len3(SimMath.Sub(eye, aim)), 6f, 12f, 0f, 1f));
-        Native.blunder_camera_set_view(
-            camera.Id, fov, -1f, 0f, DofEnabled ? 1 : 0, dofNear, DofTransition, DofAmount);
+        float camDist = SimMath.Len3(SimMath.Sub(eye, aim));
+        dofNear = MathF.Max(5.25f, camDist - 1.1f);
     }
 
     static float MagnetPull(float distance, float radius)

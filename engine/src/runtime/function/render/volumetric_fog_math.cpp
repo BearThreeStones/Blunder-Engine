@@ -95,7 +95,8 @@ size_t gatherFogLocalLights(const SceneInstance& scene, EvaluatedLight* out_ligh
     if (!scene.isActiveInHierarchy(id)) {
       return;
     }
-    if (!light.enabled || !lightContributionIncludesIlluminate(light.contribution)) {
+    if (!light.enabled || light.negative ||
+        !lightContributionIncludesIlluminate(light.contribution)) {
       return;
     }
     if (light.type != LightType::point && light.type != LightType::spot) {

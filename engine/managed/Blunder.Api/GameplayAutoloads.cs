@@ -33,6 +33,7 @@ public static class GameplayAutoloads
             PlaytestReadings.PollHotkeys();
         }
         InputController.SampleFrame();
+        InputController.TickPan(deltaTime);
         if (!paused)
         {
             WalkMotion.Tick(deltaTime);

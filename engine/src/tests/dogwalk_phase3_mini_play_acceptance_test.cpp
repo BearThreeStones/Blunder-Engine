@@ -216,7 +216,8 @@ void test_play_cine_handoff_restores_control() {
   keys.d = true;
 
   auto before = gameplayInputState().sample(keys);
-  expect_true("move before cine", float_near(before.move_x, 1.0f, 1e-3f));
+  expect_true("pan before cine", float_near(before.pan_x, 1.0f, 1e-3f));
+  expect_true("keys are not locomotion", float_near(before.move_x, 0.0f));
 
   eastl::vector<SyncGroupFireInstruction> instructions;
   instructions.push_back(
@@ -227,14 +228,14 @@ void test_play_cine_handoff_restores_control() {
   expect_true("enter cine", cineSegmentService().enter(true));
 
   auto during = gameplayInputState().sample(keys);
-  expect_true("move suppressed in cine", float_near(during.move_x, 0.0f));
+  expect_true("pan suppressed in cine", float_near(during.pan_x, 0.0f));
   rig.tickPlay(0.25f);
   expect_true("animation still advances in cine",
               float_near(rig.character_player->getPlaybackPosition(), 0.25f, 1e-3f));
 
   expect_true("end cine", cineSegmentService().end());
   auto after = gameplayInputState().sample(keys);
-  expect_true("move restored after end", float_near(after.move_x, 1.0f, 1e-3f));
+  expect_true("pan restored after end", float_near(after.pan_x, 1.0f, 1e-3f));
   expect_true("not in cine", !cineSegmentService().isInCine());
 
   rig.teardown();
@@ -270,11 +271,12 @@ void test_play_explicit_end_required() {
   keys.focused = true;
   keys.w = true;
   auto suppressed = gameplayInputState().sample(keys);
-  expect_true("input still suppressed", float_near(suppressed.move_y, 0.0f));
+  expect_true("input still suppressed", float_near(suppressed.pan_y, 0.0f));
 
   expect_true("explicit end", cineSegmentService().end());
   auto restored = gameplayInputState().sample(keys);
-  expect_true("input restored", float_near(restored.move_y, 1.0f, 1e-3f));
+  expect_true("input restored", float_near(restored.pan_y, 1.0f, 1e-3f));
+  expect_true("restored keys are not locomotion", float_near(restored.move_y, 0.0f));
 
   rig.teardown();
 }
