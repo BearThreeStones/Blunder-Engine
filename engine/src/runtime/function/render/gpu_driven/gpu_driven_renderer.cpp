@@ -2348,7 +2348,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                          &frame_state.local_shadows);
     }
   }
-  if (frame_state.live_scene_lighting) {
+  if (frame_state.live_scene_lighting && !frame_state.world_look_enabled) {
     view_ubo.ambient_color =
         glm::max(view_ubo.ambient_color,
                  glm::vec4(k_live_lighting_ambient_floor));

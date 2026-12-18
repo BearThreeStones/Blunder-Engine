@@ -3,6 +3,8 @@ namespace Blunder;
 /// <summary>
 /// Polls Gameplay Actions for the current simulation frame.
 /// Authoritative only in Player Play Mode; otherwise idle.
+/// <see cref="GetMove"/> is the Godot locomotion stick (virtual mouse or joypad),
+/// published by <see cref="InputController"/>. WASD is <see cref="GetPan"/>.
 /// </summary>
 public static unsafe class Input
 {
@@ -16,6 +18,37 @@ public static unsafe class Input
         return new Vec2(x, y);
     }
 
+    public static Vec2 GetPan()
+    {
+        float x = 0f, y = 0f;
+        if (Native.blunder_gameplay_input_get_pan(&x, &y) != Native.Ok)
+        {
+            throw new InvalidOperationException("gameplay_input_get_pan failed");
+        }
+        return new Vec2(x, y);
+    }
+
+    public static Vec2 GetPad(out bool active)
+    {
+        float x = 0f, y = 0f;
+        int pad = 0;
+        if (Native.blunder_gameplay_input_get_pad(&x, &y, &pad) != Native.Ok)
+        {
+            throw new InvalidOperationException("gameplay_input_get_pad failed");
+        }
+        active = pad != 0;
+        return new Vec2(x, y);
+    }
+
+    public static void SetLocomotion(Vec2 move, Vec2 aim, bool active)
+    {
+        if (Native.blunder_gameplay_input_set_locomotion(
+                move.X, move.Y, aim.X, aim.Y, active ? 1 : 0) != Native.Ok)
+        {
+            throw new InvalidOperationException("gameplay_input_set_locomotion failed");
+        }
+    }
+
     public static unsafe Vec2 GetMouseDelta()
     {
         float x = 0f, y = 0f;
@@ -27,6 +60,7 @@ public static unsafe class Input
         return new Vec2(x, y);
     }
 
+    /// <summary>Godot Action edge. Native samples left mouse, not the pan keys.</summary>
     public static bool WasJumpPressed()
     {
         int pressed = 0;

@@ -785,8 +785,11 @@ void testGpuLightInjectionAndOcclusion(Blunder::SlangCompiler& compiler) {
   const glm::vec4 roof_bot_sky = rad_sky[idx(32, 32, 39)];
   expect_near("sky-only floor coverage == 1", lit_floor_sky.a, 1.0f, 0.01f);
   expect_true("sky-only upward floor receives positive sky radiance",
-              lit_floor_sky.r > 0.2f && lit_floor_sky.g > 0.1f &&
-                  lit_floor_sky.b > 0.1f);
+              lit_floor_sky.r > 0.05f && lit_floor_sky.g > 0.03f &&
+                  lit_floor_sky.b > 0.03f);
+  expect_true("sky-only upward floor stays below blown-out sky_energy wash",
+              lit_floor_sky.r < 0.5f && lit_floor_sky.g < 0.3f &&
+                  lit_floor_sky.b < 0.3f);
   expect_near("sky-only shadowed floor receives unoccluded sky in Step 2",
               occ_floor_sky.r, lit_floor_sky.r, 0.05f);
   expect_near("sky-only downward underside receives zero underground sky",
@@ -1434,7 +1437,9 @@ void testGpuProbesBounceAndTemporal(Blunder::SlangCompiler& compiler) {
   check_all_finite(probes_sky, "sky-only probes finite");
   const glm::vec4 open_sky = probes_sky[pidx(11, 8, 12)];  // high open air z=+4.5
   expect_true("open-air probe rays that miss SDF sample procedural sky",
-              open_sky.r > 0.5f && open_sky.g > 0.5f && open_sky.b > 0.5f);
+              open_sky.r > 0.15f && open_sky.g > 0.2f && open_sky.b > 0.3f);
+  expect_true("open-air probe sky stays normalized without 5x sky_energy wash",
+              open_sky.r < 1.0f && open_sky.g < 1.2f && open_sky.b < 1.5f);
 
   // --- Negative directional light check (Fix 2: signed probe irradiance) ---
   // A negative directional light darkens sunlit surfaces in Step 2 and MUST

@@ -124,8 +124,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 186 * sizeof(nint),
-            "BlunderNativeAbi layout size is 186 pointers");
+            sizeof(BlunderNativeAbi) == 189 * sizeof(nint),
+            "BlunderNativeAbi layout size is 189 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -351,6 +351,9 @@ static unsafe class Program
         abi.play_set_paused = &StubPlaySetPaused;
         abi.audio_play = &StubAudioPlay;
         abi.gameplay_input_get_mouse_delta = &StubMouseDelta;
+        abi.gameplay_input_get_pan = &StubGetPan;
+        abi.gameplay_input_get_pad = &StubGetPad;
+        abi.gameplay_input_set_locomotion = &StubSetLocomotion;
 
         Native.Register(in abi);
 
@@ -361,9 +364,49 @@ static unsafe class Program
             Native.blunder_object_set_bool_property(1, "Object", "flag", 1) == Native.Ok,
             "set_bool after register");
 
-        Vec2 move = Input.GetMove();
-        Expect(move.X == 0.3f && move.Y == -0.4f, "Input.GetMove via stub");
+        Vec2 pan = Input.GetPan();
+        Expect(pan.X == 0.3f && pan.Y == -0.4f, "Input.GetPan via stub");
         Expect(Input.WasJumpPressed(), "Input.WasJumpPressed via stub");
+        InputController.ResetMovementInput();
+        InputController.CurrentMode = InputController.InputMode.Mouse;
+        s_mouseDx = 0f;
+        s_mouseDy = 0f;
+        InputController.SampleFrame();
+        Vec2 keyed = Input.GetMove();
+        Expect(keyed.X == 0f && keyed.Y == 0f, "pan keys do not walk the dog");
+        // Small delta stays inside 0.3 inner deadzone.
+        s_mouseDx = 192f;
+        InputController.SampleFrame();
+        Vec2 insideDz = Input.GetMove();
+        Expect(insideDz.X == 0f && insideDz.Y == 0f, "mouse delta inside 0.3 deadzone stays zero");
+        s_mouseDx = 960f;
+        InputController.SampleFrame();
+        Vec2 stick = Input.GetMove();
+        Expect(Math.Abs(stick.X - 1f) < 1e-4f && Math.Abs(stick.Y) < 1e-4f,
+            "relative mouse builds the virtual stick");
+        s_mouseDx = 0f;
+
+        // WASD pan keeps +Y = up (no Y inversion) and preserves CameraRig.PanLimit.
+        CameraRig.PanLimit = 0.5f;
+        InputController.TickPan(1f);
+        Expect(Math.Abs(CameraRig.PanX - 0.3f) < 1e-4f && Math.Abs(CameraRig.PanY - (-0.4f)) < 1e-4f,
+            "TickPan preserves pan sign for CameraRig PanOffset");
+        Expect(Math.Abs(CameraRig.PanLimit - 0.5f) < 1e-4f,
+            "TickPan does not crush CameraRig.PanLimit to 0.1");
+
+        // F6 modes must produce distinct camera poses (not only window title changes).
+        CameraRig.EvaluatePose(default, 0f, CameraFollowMode.Follow, 0f, 0f,
+            out Vec3 eyeFollow, out _, out float fovFollow, out float dofNearFollow);
+        CameraRig.EvaluatePose(default, 0f, CameraFollowMode.Action, 0f, 0f,
+            out Vec3 eyeAction, out _, out float fovAction, out _);
+        CameraRig.EvaluatePose(default, 0f, CameraFollowMode.Pan, 0f, 0f,
+            out Vec3 eyePan, out _, out float fovPan, out _);
+        Expect(Math.Abs(eyeAction.Y - eyeFollow.Y) > 1f && Math.Abs(fovAction - fovFollow) > 1f,
+            "F6 Action mode changes camera framing");
+        Expect(Math.Abs(eyePan.Z - eyeFollow.Z) > 1f && Math.Abs(eyePan.Y - eyeFollow.Y) > 1f,
+            "F6 Pan mode changes camera framing");
+        Expect(dofNearFollow > 6.9f && fovPan > 0f,
+            "Follow DoF near plane covers foreground ground in front of the dog");
 
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
@@ -1255,11 +1298,56 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubClearHooks() => Native.Ok;
 
+    static float s_locoX;
+    static float s_locoY;
+    static float s_mouseDx;
+    static float s_mouseDy;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubGetMove(float* x, float* y)
     {
+        *x = s_locoX;
+        *y = s_locoY;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGetPan(float* x, float* y)
+    {
         *x = 0.3f;
         *y = -0.4f;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGetPad(float* x, float* y, int* active)
+    {
+        if (x != null)
+        {
+            *x = 0f;
+        }
+
+        if (y != null)
+        {
+            *y = 0f;
+        }
+
+        if (active != null)
+        {
+            *active = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubSetLocomotion(float moveX, float moveY, float aimX, float aimY, int active)
+    {
+        _ = aimX;
+        _ = aimY;
+        _ = active;
+        s_locoX = moveX;
+        s_locoY = moveY;
         return Native.Ok;
     }
 
@@ -2469,12 +2557,12 @@ static unsafe class Program
     {
         if (x != null)
         {
-            *x = 0f;
+            *x = s_mouseDx;
         }
 
         if (y != null)
         {
-            *y = 0f;
+            *y = s_mouseDy;
         }
 
         return Native.Ok;

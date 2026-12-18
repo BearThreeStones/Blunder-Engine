@@ -438,7 +438,8 @@ public static class WorldParade
         ObjectHandle pose = ObjectHandle.GetOrCreate(shot);
         float t = SimMath.Clamp(blend, 0f, 1f);
         camera.Position = SimMath.Lerp(camera.Position, pose.Position, t);
-        Native.blunder_camera_set_view(camera.Id, 25f, 0.1f, 25f, 0, 0f, 2f, 0f);
+        camera.Rotation = pose.Rotation;
+        Native.blunder_camera_set_view(camera.Id, 25f, 0.1f, 100f, 0, 0f, 2f, 0f);
     }
 
     static ulong Spawn(string name, Vec3 position, Quat rotation, Vec3 scale)

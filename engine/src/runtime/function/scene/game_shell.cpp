@@ -1,6 +1,7 @@
 #include "runtime/function/scene/game_shell.h"
 
 #include "runtime/function/ui/layout/player_shell_chrome.h"
+#include "runtime/platform/input/gameplay_input.h"
 
 #include <cmath>
 #include <cstdio>
@@ -179,8 +180,6 @@ void GameShell::onPlayerBoot() {
 void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
                      float move_x, float move_y, float cursor_x, float cursor_y,
                      uint32_t window_w, uint32_t window_h) {
-  (void)window_w;
-  (void)window_h;
   if (!player_host) {
     return;
   }
@@ -188,12 +187,28 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   if (!flowOwned()) {
     m_continue_enabled = saveExists();
   }
-  m_cursor_x = cursor_x;
-  m_cursor_y = cursor_y;
   m_cursor_anim_time += delta_time;
-  const float mag = glm::clamp(std::sqrt(move_x * move_x + move_y * move_y),
+  const bool stick_cursor = m_screen == GameShellScreen::gameplay && !m_cover &&
+                            gameplayInputState().locomotionActive();
+  float mag_x = move_x;
+  float mag_y = move_y;
+  if (stick_cursor) {
+    const float shortest =
+        static_cast<float>(window_w < window_h ? window_w : window_h);
+    const float ax = gameplayInputState().aimX();
+    const float ay = gameplayInputState().aimY();
+    m_cursor_x = static_cast<float>(window_w) * 0.5f + ax * shortest * 0.5f;
+    m_cursor_y = static_cast<float>(window_h) * 0.5f + ay * shortest * 0.5f;
+    mag_x = gameplayInputState().locomotionX();
+    mag_y = gameplayInputState().locomotionY();
+  } else {
+    m_cursor_x = cursor_x;
+    m_cursor_y = cursor_y;
+  }
+  const float mag = glm::clamp(std::sqrt(mag_x * mag_x + mag_y * mag_y),
                                0.0f, 1.0f);
-  if (m_walked && m_screen == GameShellScreen::gameplay && !m_cover) {
+  if ((m_walked || stick_cursor) && m_screen == GameShellScreen::gameplay &&
+      !m_cover) {
     m_cursor_frame = mag < 0.15f ? 1 : (mag < 0.45f ? 2 : 3);
   } else {
     m_cursor_frame = 0;
@@ -245,7 +260,9 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
     m_wordmark_visible = false;
   }
   if (g_runtime_global_context.m_window_system) {
-    if (m_walked && m_screen == GameShellScreen::gameplay && !m_cover) {
+    // Hide the OS arrow for the whole walk, including intro. Do not grab or
+    // clip the cursor; relative mode freezes this window.
+    if (m_screen == GameShellScreen::gameplay && !m_cover) {
       SDL_HideCursor();
     } else {
       SDL_ShowCursor();

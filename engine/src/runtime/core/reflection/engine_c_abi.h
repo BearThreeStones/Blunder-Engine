@@ -91,6 +91,13 @@ BLUNDER_ENGINE_C_API int blunder_gameplay_input_was_jump_pressed(
     int* out_pressed);
 BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_mouse_delta(float* out_x,
                                                                 float* out_y);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_pan(float* out_x,
+                                                        float* out_y);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_pad(float* out_x,
+                                                        float* out_y,
+                                                        int* out_active);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_set_locomotion(
+    float move_x, float move_y, float aim_x, float aim_y, int active);
 
 typedef uint32_t BlunderMessageId;
 
@@ -922,6 +929,10 @@ typedef struct BlunderNativeAbi {
   int (*shell_set_flag)(int kind, int value);
   int (*shell_query)(int kind, int* out_int, float* out_float);
   int (*gameplay_input_get_mouse_delta)(float* out_x, float* out_y);
+  int (*gameplay_input_get_pan)(float* out_x, float* out_y);
+  int (*gameplay_input_get_pad)(float* out_x, float* out_y, int* out_active);
+  int (*gameplay_input_set_locomotion)(float move_x, float move_y, float aim_x,
+                                       float aim_y, int active);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

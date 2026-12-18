@@ -236,7 +236,10 @@ internal static unsafe class Native
         abi.audio_play != null &&
         abi.shell_set_flag != null &&
         abi.shell_query != null &&
-        abi.gameplay_input_get_mouse_delta != null;
+        abi.gameplay_input_get_mouse_delta != null &&
+        abi.gameplay_input_get_pan != null &&
+        abi.gameplay_input_get_pad != null &&
+        abi.gameplay_input_set_locomotion != null;
 
     static void EnsureRegistered()
     {
@@ -468,6 +471,25 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.gameplay_input_get_mouse_delta(outX, outY);
+    }
+
+    public static int blunder_gameplay_input_get_pan(float* outX, float* outY)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_get_pan(outX, outY);
+    }
+
+    public static int blunder_gameplay_input_get_pad(float* outX, float* outY, int* outActive)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_get_pad(outX, outY, outActive);
+    }
+
+    public static int blunder_gameplay_input_set_locomotion(
+        float moveX, float moveY, float aimX, float aimY, int active)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_set_locomotion(moveX, moveY, aimX, aimY, active);
     }
 
     public static int blunder_gameplay_input_get_move(float* outX, float* outY)

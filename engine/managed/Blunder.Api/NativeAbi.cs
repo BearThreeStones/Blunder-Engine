@@ -273,6 +273,9 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<int, int, int> shell_set_flag;
     public delegate* unmanaged[Cdecl]<int, int*, float*, int> shell_query;
     public delegate* unmanaged[Cdecl]<float*, float*, int> gameplay_input_get_mouse_delta;
+    public delegate* unmanaged[Cdecl]<float*, float*, int> gameplay_input_get_pan;
+    public delegate* unmanaged[Cdecl]<float*, float*, int*, int> gameplay_input_get_pad;
+    public delegate* unmanaged[Cdecl]<float, float, float, float, int, int> gameplay_input_set_locomotion;
 }
 
 /// <summary>
