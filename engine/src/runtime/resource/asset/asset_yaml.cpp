@@ -211,6 +211,9 @@ void parseMaterialOverride(const YAML::Node& node, MeshMaterialOverride& out) {
     return;
   }
   readOptionalBool(node, "unlit", out.unlit);
+  if (!readOptionalBool(node, "double_sided", out.double_sided)) {
+    readOptionalBool(node, "twoSided", out.double_sided);
+  }
   readOptionalVec4(node, "base_color", out.base_color);
   readOptionalFloat(node, "metallic", out.metallic);
   readOptionalFloat(node, "roughness", out.roughness);
@@ -267,6 +270,7 @@ void serializeMaterialOverride(YAML::Emitter& emitter,
   }
   emitter << YAML::Key << "material_override" << YAML::Value << YAML::BeginMap;
   emitOptionalBool(emitter, "unlit", overlay.unlit);
+  emitOptionalBool(emitter, "double_sided", overlay.double_sided);
   if (overlay.base_color.present) {
     emitter << YAML::Key << "base_color" << YAML::Value;
     emitVec4(emitter, overlay.base_color.value);

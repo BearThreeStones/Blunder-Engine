@@ -929,6 +929,218 @@ void serializeAndParseAnimationTreeTopology() {
   expect_true("oneshot slot restored", out.animation_tree_oneshot_clip == "trip");
 }
 
+void serializeAndParseEnvironmentFogEmissionAndLightNegative() {
+  using namespace Blunder;
+  ensureLogger();
+
+  Scene scene;
+  scene.setGuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+
+  SceneEntityDefinition env_entity;
+  env_entity.name = "WorldEnvironment";
+  env_entity.has_environment = true;
+  env_entity.environment.enabled = true;
+  env_entity.environment.sky_enabled = true;
+  env_entity.environment.ssao_enabled = true;
+  env_entity.environment.sdfgi_enabled = true;
+  env_entity.environment.glow_enabled = true;
+  env_entity.environment.lut_enabled = true;
+  env_entity.environment.tonemap_mode = 2;
+  env_entity.environment.color_lut_path = "Resources/Textures/test_lut.png";
+  env_entity.environment.sky_top = Vec3(0.2f, 0.3f, 0.7f);
+  env_entity.environment.sky_horizon = Vec3(0.5f, 0.7f, 0.9f);
+  env_entity.environment.sky_curve = 0.25f;
+  env_entity.environment.sky_energy = 4.5f;
+  env_entity.environment.background_color = Vec3(0.1f, 0.2f, 0.3f);
+  env_entity.environment.background_energy = 0.6f;
+  env_entity.environment.ssao_radius = 1.5f;
+  env_entity.environment.ssao_intensity = 2.2f;
+  env_entity.environment.ssao_power = 1.8f;
+  env_entity.environment.ssao_strength = 0.65f;
+  env_entity.environment.glow_strength = 1.1f;
+  env_entity.environment.glow_bloom = 0.12f;
+  env_entity.environment.glow_level3 = 1.25f;
+  env_entity.has_fog = true;
+  env_entity.fog.emission = Vec3(0.89f, 0.65f, 0.40f);
+  env_entity.fog.emission_energy = 2.0f;
+  env_entity.fog.ambient_inject = 1.08f;
+
+  SceneEntityDefinition neg_light;
+  neg_light.name = "NegativeFill";
+  neg_light.has_light = true;
+  neg_light.light.type = LightType::directional;
+  neg_light.light.negative = true;
+  neg_light.light.intensity = 0.4f;
+
+  scene.getEntities().push_back(eastl::move(env_entity));
+  scene.getEntities().push_back(eastl::move(neg_light));
+
+  eastl::string json;
+  expect_true("serialize env/fog emission/light negative",
+              SceneSerializer::serialize(scene, json));
+  expect_true("json contains tonemapMode",
+              json.find("\"tonemapMode\"") != eastl::string::npos);
+  expect_true("json contains colorLutPath",
+              json.find("\"colorLutPath\"") != eastl::string::npos);
+  expect_true("json contains fog emission",
+              json.find("\"emission\"") != eastl::string::npos);
+  expect_true("json contains fog emissionEnergy",
+              json.find("\"emissionEnergy\"") != eastl::string::npos);
+  expect_true("json contains fog ambientInject",
+              json.find("\"ambientInject\"") != eastl::string::npos);
+  expect_true("json contains light negative",
+              json.find("\"negative\"") != eastl::string::npos);
+
+  Scene loaded;
+  expect_true("deserialize env/fog emission/light negative",
+              SceneSerializer::deserialize(json, loaded));
+  expect_true("two entities restored", loaded.getEntities().size() == 2);
+  if (loaded.getEntities().size() == 2) {
+    const SceneEntityDefinition& out_env = loaded.getEntities()[0];
+    expect_true("has_environment restored", out_env.has_environment);
+    expect_true("tonemap mode restored", out_env.environment.tonemap_mode == 2);
+    expect_true("colorLutPath restored",
+                out_env.environment.color_lut_path ==
+                    "Resources/Textures/test_lut.png");
+    expect_true("sky top restored",
+                float_near(out_env.environment.sky_top.x, 0.2f) &&
+                    float_near(out_env.environment.sky_top.y, 0.3f) &&
+                    float_near(out_env.environment.sky_top.z, 0.7f));
+    expect_true("fog emission rgb restored",
+                float_near(out_env.fog.emission.x, 0.89f) &&
+                    float_near(out_env.fog.emission.y, 0.65f) &&
+                    float_near(out_env.fog.emission.z, 0.40f));
+    expect_true("fog emissionEnergy restored",
+                float_near(out_env.fog.emission_energy, 2.0f));
+    expect_true("fog ambientInject restored",
+                float_near(out_env.fog.ambient_inject, 1.08f));
+
+    const SceneEntityDefinition& out_light = loaded.getEntities()[1];
+    expect_true("light negative restored",
+                out_light.has_light && out_light.light.negative);
+  }
+}
+
+void serializeAndParseCameraFollowAndLeash() {
+  using namespace Blunder;
+  ensureLogger();
+
+  Scene scene;
+  scene.setGuid("ffffffff-ffff-4fff-8fff-ffffffffffff");
+
+  SceneEntityDefinition cam;
+  cam.name = "FollowCam";
+  cam.has_camera = true;
+  cam.has_camera_follow = true;
+  cam.camera_follow.enabled = true;
+  cam.camera_follow.mode = "action";
+  cam.camera_follow.hybrid_blend = 0.75f;
+  cam.camera_follow.smoothing = 4.5f;
+  cam.camera_follow.near_arm_length = 7.5f;
+  cam.camera_follow.far_arm_length = 11.5f;
+  cam.camera_follow.near_pitch_degrees = 35.0f;
+  cam.camera_follow.far_pitch_degrees = 48.0f;
+  cam.camera_follow.near_fov = 40.0f;
+  cam.camera_follow.far_fov = 34.0f;
+  cam.camera_follow.look_height = 0.8f;
+  cam.camera_follow.zoom_out_threshold = 2.5f;
+  cam.camera_follow.max_leash_length = 7.0f;
+  cam.camera_follow.close_share = 0.35f;
+  cam.camera_follow.far_share = 1.15f;
+  cam.camera_follow.pan_limit = 2.25f;
+  cam.camera_follow.dof_enabled = true;
+  cam.camera_follow.dof_transition = 2.5f;
+  cam.camera_follow.dof_amount = 0.42f;
+  cam.camera_follow.primary_group = "Dog";
+  cam.camera_follow.secondary_group = "Kid";
+
+  SceneEntityDefinition leash;
+  leash.name = "Tether";
+  leash.has_leash = true;
+  leash.leash.enabled = true;
+  leash.leash.primary_group = "Primary";
+  leash.leash.handler_group = "Handler";
+  leash.leash.pivot_group = "Pivots";
+  leash.leash.secured_anchor_entity = "PostAnchor";
+  leash.leash.max_length = 5.5f;
+  leash.leash.locking_threshold = 4.25f;
+  leash.leash.ribbon_width = 0.04f;
+  leash.leash.color = Vec3(0.9f, 0.25f, 0.15f);
+  leash.leash.fixed_height = 0.45f;
+  leash.leash.start_secured = true;
+
+  scene.getEntities().push_back(eastl::move(cam));
+  scene.getEntities().push_back(eastl::move(leash));
+
+  eastl::string json;
+  expect_true("serialize cameraFollow and leash",
+              SceneSerializer::serialize(scene, json));
+  expect_true("json contains cameraFollow",
+              json.find("\"cameraFollow\"") != eastl::string::npos);
+  expect_true("json contains leash",
+              json.find("\"leash\"") != eastl::string::npos);
+
+  Scene loaded;
+  expect_true("deserialize cameraFollow and leash",
+              SceneSerializer::deserialize(json, loaded));
+  expect_true("two entities restored", loaded.getEntities().size() == 2);
+  if (loaded.getEntities().size() == 2) {
+    const CameraFollowComponent& f = loaded.getEntities()[0].camera_follow;
+    expect_true("has_camera_follow restored",
+                loaded.getEntities()[0].has_camera_follow);
+    expect_true("follow mode restored", f.mode == "action");
+    expect_true("follow hybrid blend restored", float_near(f.hybrid_blend, 0.75f));
+    expect_true("follow near/far pitch restored",
+                float_near(f.near_pitch_degrees, 35.0f) &&
+                    float_near(f.far_pitch_degrees, 48.0f));
+    expect_true("follow pan limit restored", float_near(f.pan_limit, 2.25f));
+    expect_true("follow groups restored",
+                f.primary_group == "Dog" && f.secondary_group == "Kid");
+
+    const LeashComponent& l = loaded.getEntities()[1].leash;
+    expect_true("has_leash restored", loaded.getEntities()[1].has_leash);
+    expect_true("leash groups restored",
+                l.primary_group == "Primary" && l.handler_group == "Handler" &&
+                    l.pivot_group == "Pivots");
+    expect_true("leash anchor restored",
+                l.secured_anchor_entity == "PostAnchor" && l.start_secured);
+    expect_true("leash lengths restored",
+                float_near(l.max_length, 5.5f) &&
+                    float_near(l.locking_threshold, 4.25f) &&
+                    float_near(l.ribbon_width, 0.04f) &&
+                    float_near(l.fixed_height, 0.45f));
+    expect_true("leash color restored",
+                float_near(l.color.x, 0.9f) && float_near(l.color.y, 0.25f) &&
+                    float_near(l.color.z, 0.15f));
+  }
+
+  // Backward compatibility: legacy "dogGroup" key populates primary_group.
+  const char* kLegacyLeash = R"({
+  "type": "Scene",
+  "guid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+  "entities": [
+    {
+      "name": "Leash",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "rotationMode": "euler_degrees",
+      "leash": {
+        "dogGroup": "Chocomel",
+        "handlerGroup": "Pinda",
+        "maxLength": 6.0
+      }
+    }
+  ]
+})";
+  Scene legacy;
+  expect_true("deserialize legacy dogGroup leash",
+              SceneSerializer::deserialize(eastl::string(kLegacyLeash), legacy));
+  expect_true("legacy dogGroup mapped to primary_group",
+              legacy.getEntities().size() == 1 &&
+                  legacy.getEntities()[0].has_leash &&
+                  legacy.getEntities()[0].leash.primary_group == "Chocomel");
+}
+
 }  // namespace
 
 int main() {
@@ -948,6 +1160,8 @@ int main() {
   serializeAndParseAnimationPlayerAndSkeleton();
   serializeAndParseAnimationPlayerPhase2Defaults();
   serializeAndParseAnimationTreeTopology();
+  serializeAndParseEnvironmentFogEmissionAndLightNegative();
+  serializeAndParseCameraFollowAndLeash();
   deserializeLegacyEntityWithoutAnimation();
   deserializeLegacyEntityWithoutCamera();
 

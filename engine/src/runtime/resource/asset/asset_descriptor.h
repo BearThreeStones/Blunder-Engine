@@ -78,6 +78,7 @@ struct OptionalOverrideSlot {
 
 struct MeshMaterialOverride {
   OptionalOverrideBool unlit;
+  OptionalOverrideBool double_sided;
   OptionalOverrideVec4 base_color;
   OptionalOverrideFloat metallic;
   OptionalOverrideFloat roughness;
@@ -91,19 +92,20 @@ struct MeshMaterialOverride {
   OptionalOverrideSlot occlusion_texture;
 
   bool empty() const {
-    return !unlit.present && !base_color.present && !metallic.present &&
-           !roughness.present && !ambient.present && !diffuse.present &&
-           !specular.present && !shininess.present &&
+    return !unlit.present && !double_sided.present && !base_color.present &&
+           !metallic.present && !roughness.present && !ambient.present &&
+           !diffuse.present && !specular.present && !shininess.present &&
            !base_color_texture.present &&
            !metallic_roughness_texture.present && !normal_texture.present &&
            !occlusion_texture.present;
   }
 
   bool operator==(const MeshMaterialOverride& other) const {
-    return unlit == other.unlit && base_color == other.base_color &&
-           metallic == other.metallic && roughness == other.roughness &&
-           ambient == other.ambient && diffuse == other.diffuse &&
-           specular == other.specular && shininess == other.shininess &&
+    return unlit == other.unlit && double_sided == other.double_sided &&
+           base_color == other.base_color && metallic == other.metallic &&
+           roughness == other.roughness && ambient == other.ambient &&
+           diffuse == other.diffuse && specular == other.specular &&
+           shininess == other.shininess &&
            base_color_texture == other.base_color_texture &&
            metallic_roughness_texture == other.metallic_roughness_texture &&
            normal_texture == other.normal_texture &&

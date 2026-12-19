@@ -4,6 +4,7 @@
 #include "runtime/function/render/blinn_phong_editor_settings.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_shading.h"
+#include "runtime/resource/asset/asset_yaml.h"
 #include "runtime/resource/asset/material_asset.h"
 #include "runtime/resource/asset/mesh_asset.h"
 #include "runtime/resource/asset/texture2d_asset.h"
@@ -657,6 +658,38 @@ void undoFieldAndResetRestoreBag() {
               document.canUndo() && scene_bag.unlit.present);
 }
 
+void expandHierarchyAndDoubleSidedYamlRoundTrip() {
+  using namespace Blunder;
+  MeshAssetDescriptor desc{};
+  desc.guid = "12345678-1234-4234-8234-123456789abc";
+  desc.source = "Resources/Models/multi.gltf";
+  desc.import.expand_hierarchy = true;
+  desc.material_override.double_sided.present = true;
+  desc.material_override.double_sided.value = true;
+
+  const eastl::string yaml = AssetYaml::serializeMeshDescriptor(desc);
+  expect_true("yaml contains expandHierarchy: true",
+              yaml.find("expandHierarchy: true") != eastl::string::npos);
+  expect_true("yaml contains double_sided: true",
+              yaml.find("double_sided: true") != eastl::string::npos);
+
+  MeshAssetDescriptor parsed{};
+  expect_true("parseMeshDescriptor succeeds",
+              AssetYaml::parseMeshDescriptor(yaml, parsed));
+  expect_true("expand_hierarchy round-tripped",
+              parsed.import.expand_hierarchy);
+  expect_true("double_sided round-tripped",
+              parsed.material_override.double_sided.present &&
+                  parsed.material_override.double_sided.value);
+
+  Asset::Meta meta;
+  meta.virtual_path = "assets/Meshes/card.mesh.yaml#mat";
+  MaterialAsset mat(eastl::move(meta));
+  expect_true("default material not double-sided", !mat.isDoubleSided());
+  applyMeshMaterialOverride(mat, parsed.material_override, {});
+  expect_true("override sets material double-sided", mat.isDoubleSided());
+}
+
 }  // namespace
 
 int main() {
@@ -677,6 +710,7 @@ int main() {
   packedOrmMapKeepsMetalChannel();
   assetInspectorRoutesGlobalHistory();
   undoFieldAndResetRestoreBag();
+  expandHierarchyAndDoubleSidedYamlRoundTrip();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

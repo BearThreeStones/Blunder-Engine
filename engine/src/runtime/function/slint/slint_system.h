@@ -306,7 +306,9 @@ class SlintSystem final : public IEditorUiPresentation {
   void clearAssetInspectorSelection() override;
   void syncInspectorAssetMode();
   void onInspectorActivated();
+  void commitMeshExpandHierarchy(bool expand_hierarchy);
   void commitMeshMaterialUnlit(bool unlit);
+  void commitMeshMaterialDoubleSided(bool double_sided);
   void applyMeshMaterialScalar(int field, float a, float b, float c, float d,
                                bool commit);
   void applyInspectorColorHex(int target, const slint::SharedString& hex);
@@ -346,6 +348,7 @@ class SlintSystem final : public IEditorUiPresentation {
   void applyInspectorLight(bool commit);
   void applyInspectorFog(bool commit);
   void applyInspectorEnvironment(bool commit);
+  void applyInspectorLeash(bool commit);
   void applyInspectorCollider(bool commit);
   void applyInspectorCharacterController(bool commit);
   void applyInspectorGroups();
@@ -412,6 +415,7 @@ class SlintSystem final : public IEditorUiPresentation {
   void applyInspectorRemoveClipRow(int entry_index);
   void syncInspectorCameraFromSelection();
   void syncInspectorCameraFollowFromSelection();
+  void syncInspectorLeashFromSelection();
   void syncInspectorLightFromSelection();
   void syncInspectorFogFromSelection();
   void syncInspectorEnvironmentFromSelection();
@@ -823,6 +827,8 @@ class SlintSystem final : public IEditorUiPresentation {
   CameraComponent m_inspector_camera_edit_before{};
   bool m_inspector_camera_follow_edit_open{false};
   CameraFollowComponent m_inspector_camera_follow_edit_before{};
+  bool m_inspector_leash_edit_open{false};
+  LeashComponent m_inspector_leash_edit_before{};
   bool m_inspector_light_edit_open{false};
   LightComponent m_inspector_light_edit_before{};
   bool m_inspector_fog_edit_open{false};
