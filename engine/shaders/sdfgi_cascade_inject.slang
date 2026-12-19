@@ -138,7 +138,7 @@ float3 sdfgiSkyIrradianceOverPi(float3 n, float3 sunDir)
     float3 tx = normalize(cross(up, n));
     float3 ty = cross(n, tx);
     float3 sum = float3(0.0, 0.0, 0.0);
-    float invSkyEnergy = 1.0 / max(inject.skyTopEnergy.w, 0.01);
+    float skyScale = min(inject.skyTopEnergy.w, 3.0) / max(inject.skyTopEnergy.w, 0.01);
     for (uint i = 0u; i < kSdfgiSkySamples; ++i)
     {
         float u1 = (float(i) + 0.5) / float(kSdfgiSkySamples);
@@ -150,7 +150,7 @@ float3 sdfgiSkyIrradianceOverPi(float3 n, float3 sunDir)
         if (dir.z > 0.0)
         {
             sum += proceduralSkyEval(dir, inject.skyTopEnergy, inject.skyHorizonCurve,
-                                     inject.skySun, sunDir, 0.0) * invSkyEnergy;
+                                     inject.skySun, sunDir, 0.0) * skyScale;
         }
     }
     return sum / float(kSdfgiSkySamples);

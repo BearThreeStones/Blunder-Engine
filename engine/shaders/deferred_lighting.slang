@@ -453,10 +453,10 @@ float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
 {
     float bounceFeedback = max(ubo.skySun.w, 0.25);
     float skyWeight = saturate(normal.z * 0.5 + 0.5);
-    // proceduralSky multiplies by sky_energy (world.tscn energy_multiplier 5).
-    // That scale is the background, not diffuse irradiance. Leaving it in the
-    // not-ready SDFGI fill washes snow toward white.
-    float3 skyIrradiance = proceduralSky(normal) / max(ubo.skyTopEnergy.w, 0.01);
+    // Cap high background sky multipliers at 3.0 so cool sky ambient stays
+    // balanced against direct suns without washing snow white.
+    float skyScale = min(ubo.skyTopEnergy.w, 3.0) / max(ubo.skyTopEnergy.w, 0.01);
+    float3 skyIrradiance = proceduralSky(normal) * skyScale;
     float3 sunDir = activeSunDir();
     float3 sunCol = (ubo.lightCount.x > 0.5 && ubo.lights[0].positionType.w < 0.5)
                         ? ubo.lights[0].colorFlags.rgb

@@ -167,6 +167,10 @@ void buildShadowMeshTaskDispatches(uint32_t meshlets_per_instance,
 LocalShadowCasters pickLocalShadowCasters(const SceneInstance& scene) {
   LocalShadowCasters result{};
   result.directional = pickDirectionalShadowCaster(scene);
+  if (isValid(result.directional)) {
+    result.directional_emit = lightWorldEmit(scene.getWorldMatrix(result.directional));
+    result.has_directional_emit = true;
+  }
 
   struct Candidate {
     EntityId id;
@@ -238,9 +242,18 @@ float shadowCodeForLight(const EvaluatedLight& light, EntityId directional_id,
   if (!shadows_enabled) {
     return k_shadow_code_none;
   }
-  if (light.type == LightType::directional &&
-      isValid(directional_id) && light.entity_id == directional_id) {
-    return k_shadow_code_directional;
+  if (light.type == LightType::directional && isValid(directional_id)) {
+    if (light.entity_id == directional_id) {
+      return k_shadow_code_directional;
+    }
+    // Co-directional shadow-casting lights (e.g. a soft fill sun sharing the
+    // primary directional light's angle) reuse the directional shadow map so
+    // they do not leak unoccluded through canopies and characters.
+    if (lightContributionIncludesShadows(light.contribution) &&
+        casters.has_directional_emit &&
+        glm::dot(light.world_emit, casters.directional_emit) > 0.995f) {
+      return k_shadow_code_directional;
+    }
   }
   if (light.type == LightType::point) {
     const int32_t slot = shadowSlotForPoint(casters, light.entity_id);

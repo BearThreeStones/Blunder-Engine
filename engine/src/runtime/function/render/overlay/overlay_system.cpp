@@ -215,6 +215,16 @@ void OverlaySystem::begin_sync(const ForwardFrameState& frame_state,
   m_anti_aliasing.begin_sync(m_resources, m_state);
 }
 
+void OverlaySystem::setWorldDisplayGrade(bool look_enabled, int tonemap_mode,
+                                         float lut_strength, uint64_t lut_view,
+                                         uint64_t lut_sampler) {
+  m_state.world_look_enabled = look_enabled;
+  m_state.world_tonemap_mode = tonemap_mode;
+  m_state.world_lut_strength = lut_strength;
+  m_state.world_lut_view = lut_view;
+  m_state.world_lut_sampler = lut_sampler;
+}
+
 bool OverlaySystem::hasActiveLineOverlays() const {
   return m_axes.isEnabled() || m_wireframe.isEnabled();
 }

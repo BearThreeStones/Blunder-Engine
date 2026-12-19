@@ -368,18 +368,22 @@ Quat rotationFromEulerDegreesImpl(const Vec3& euler_degrees) {
 
 Vec3 rotationToEulerDegreesImpl(const Quat& rotation) {
   const Quat q = glm::normalize(rotation);
-  const float sy = 2.0f * (q.w * q.z + q.x * q.y);
-  const float cy = 1.0f - 2.0f * (q.y * q.y + q.z * q.z);
-  const float y = std::atan2(sy, cy);
-
-  const float sx = 2.0f * (q.w * q.x + q.y * q.z);
-  const float cx = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
-  const float x = std::atan2(sx, cx);
-
-  const float sz = 2.0f * (q.w * q.y + q.z * q.x);
-  const float cz = 1.0f - 2.0f * (q.y * q.y + q.x * q.x);
-  const float z = std::atan2(sz, cz);
-
+  // Exact inverse of rotationFromEulerDegreesImpl (qz * qy * qx):
+  // M = Rz(z) * Ry(y) * Rx(x) => -M[2][0] = sin(y).
+  const float sin_y = std::clamp(2.0f * (q.w * q.y - q.x * q.z), -1.0f, 1.0f);
+  const float y = std::asin(sin_y);
+  float x = 0.0f;
+  float z = 0.0f;
+  if (std::fabs(sin_y) < 0.99999f) {
+    x = std::atan2(2.0f * (q.w * q.x + q.y * q.z),
+                   1.0f - 2.0f * (q.x * q.x + q.y * q.y));
+    z = std::atan2(2.0f * (q.w * q.z + q.x * q.y),
+                   1.0f - 2.0f * (q.y * q.y + q.z * q.z));
+  } else {
+    x = std::atan2(-2.0f * (q.x * q.y - q.w * q.z),
+                   1.0f - 2.0f * (q.x * q.x + q.z * q.z));
+    z = 0.0f;
+  }
   return glm::degrees(Vec3(x, y, z));
 }
 

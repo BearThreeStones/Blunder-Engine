@@ -1015,8 +1015,72 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
     return &node_trs_by_gltf.emplace(gltf_virtual, eastl::move(cache)).first->second;
   };
 
+  auto decomposeTrs = [](const Mat4& m, Vec3& out_pos, Quat& out_rot,
+                         Vec3& out_scale) {
+    out_pos = Vec3(m[3]);
+    out_scale = Vec3(glm::length(Vec3(m[0])), glm::length(Vec3(m[1])),
+                     glm::length(Vec3(m[2])));
+    out_rot = glm::identity<Quat>();
+    if (out_scale.x > 1e-6f && out_scale.y > 1e-6f && out_scale.z > 1e-6f) {
+      Mat3 rot_m(Vec3(m[0]) / out_scale.x, Vec3(m[1]) / out_scale.y,
+                 Vec3(m[2]) / out_scale.z);
+      out_rot = glm::normalize(glm::quat_cast(rot_m));
+    }
+  };
+
+  auto shouldApplyLocalMesh0Transform = [&](const eastl::string& base_ref,
+                                            const Vec3& entity_pos,
+                                            const GltfNodeTransformCacheEntry** out_cache,
+                                            Vec3& out_pos, Quat& out_rot,
+                                            Vec3& out_scale) -> bool {
+    *out_cache = nullptr;
+    eastl::string dir, stem;
+    if (!splitMeshYamlPath(base_ref, dir, stem)) return false;
+    eastl::string dummy_base, dummy_suffix;
+    uint32_t dm = 0, dp = 0;
+    if (parseMeshPrimSuffix(stem, dummy_base, dm, dp, dummy_suffix)) {
+      return false;
+    }
+    const eastl::string gltf_src = getMeshSourceGltf(base_ref);
+    const auto* node_cache = getNodeTransforms(gltf_src);
+    if (node_cache == nullptr || node_cache->has_skin ||
+        !node_cache->has_mesh0) {
+      return false;
+    }
+    decomposeTrs(node_cache->mesh0_engine, out_pos, out_rot, out_scale);
+    // Apply mesh0's local glTF node transform for compact rotated props (e.g.
+    // angled foliage patches, grass cards, knotholes). World-space scene-layer
+    // glTFs (large mesh0 offsets) and entities whose position already equals
+    // mesh0's offset keep the existing path to avoid double-applying offsets.
+    const bool is_local = glm::length(out_pos) < 1.5f;
+    const bool has_rotation = std::fabs(std::fabs(out_rot.w) - 1.0f) > 0.05f;
+    const bool not_already_baked = glm::length(entity_pos - out_pos) > 0.05f;
+    if (!is_local || !has_rotation || !not_already_baked) {
+      return false;
+    }
+    *out_cache = node_cache;
+    return true;
+  };
+
+  auto resolveMesh0Target = [&](EntityId host_id,
+                                const eastl::string& host_name,
+                                const Vec3& entity_pos,
+                                const eastl::string& base_ref) -> EntityId {
+    const GltfNodeTransformCacheEntry* node_cache = nullptr;
+    Vec3 m0_pos(0.0f);
+    Quat m0_rot = glm::identity<Quat>();
+    Vec3 m0_scale(1.0f);
+    if (!shouldApplyLocalMesh0Transform(base_ref, entity_pos, &node_cache,
+                                        m0_pos, m0_rot, m0_scale)) {
+      return host_id;
+    }
+    return instance.createEntity(host_name + "-m0p0", m0_pos, m0_rot, m0_scale,
+                                 host_id);
+  };
+
   auto attachSiblingSubmeshes = [&](EntityId host_id,
                                     const eastl::string& host_name,
+                                    const Vec3& entity_pos,
                                     const eastl::string& base_ref,
                                     uint32_t stream_priority) {
     eastl::string dir, stem;
@@ -1030,9 +1094,17 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
     const auto* node_cache = getNodeTransforms(gltf_src);
     if (node_cache != nullptr && node_cache->has_skin) return;
 
-    const Mat4 inv_mesh0 = (node_cache != nullptr && node_cache->has_mesh0)
-                               ? glm::inverse(node_cache->mesh0_engine)
-                               : Mat4(1.0f);
+    const GltfNodeTransformCacheEntry* direct_cache = nullptr;
+    Vec3 m0_pos(0.0f);
+    Quat m0_rot = glm::identity<Quat>();
+    Vec3 m0_scale(1.0f);
+    const bool use_direct = shouldApplyLocalMesh0Transform(
+        base_ref, entity_pos, &direct_cache, m0_pos, m0_rot, m0_scale);
+    const Mat4 inv_mesh0 =
+        (!use_direct && node_cache != nullptr && node_cache->has_mesh0)
+            ? glm::inverse(node_cache->mesh0_engine)
+            : Mat4(1.0f);
+
     for (const SiblingSubmeshEntry& sib : *sibs) {
       Vec3 local_pos(0.0f);
       Quat local_rot = glm::identity<Quat>();
@@ -1040,18 +1112,9 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       if (node_cache != nullptr) {
         if (auto tit = node_cache->by_mesh_index.find(sib.mesh_index);
             tit != node_cache->by_mesh_index.end()) {
-          const Mat4 rel = inv_mesh0 * tit->second.matrix;
-          local_pos = Vec3(rel[3]);
-          local_scale = Vec3(glm::length(Vec3(rel[0])),
-                             glm::length(Vec3(rel[1])),
-                             glm::length(Vec3(rel[2])));
-          if (local_scale.x > 1e-6f && local_scale.y > 1e-6f &&
-              local_scale.z > 1e-6f) {
-            Mat3 rot_m(Vec3(rel[0]) / local_scale.x,
-                       Vec3(rel[1]) / local_scale.y,
-                       Vec3(rel[2]) / local_scale.z);
-            local_rot = glm::normalize(glm::quat_cast(rot_m));
-          }
+          const Mat4 rel =
+              use_direct ? tit->second.matrix : (inv_mesh0 * tit->second.matrix);
+          decomposeTrs(rel, local_pos, local_rot, local_scale);
         }
       }
       const eastl::string child_name = host_name + sib.suffix;
@@ -1133,8 +1196,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       if (mesh_loader != nullptr) {
         mesh_loader->boostPriority(streamed->second, stream_priority);
       }
-      bindPendingMeshRenderer(instance, entity_id, streamed->second);
-      attachSiblingSubmeshes(entity_id, name, resolveMeshRef(mesh_virtual_path),
+      const eastl::string resolved_ref = resolveMeshRef(mesh_virtual_path);
+      const EntityId target_id =
+          resolveMesh0Target(entity_id, name, position, resolved_ref);
+      bindPendingMeshRenderer(instance, target_id, streamed->second);
+      attachSiblingSubmeshes(entity_id, name, position, resolved_ref,
                              stream_priority);
       ++mesh_asset_binds;
       continue;
@@ -1142,8 +1208,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
 
     if (auto cached = mesh_by_ref.find(mesh_virtual_path);
         cached != mesh_by_ref.end()) {
-      bindMeshAssetRenderer(instance, entity_id, cached->second);
-      attachSiblingSubmeshes(entity_id, name, resolveMeshRef(mesh_virtual_path),
+      const eastl::string resolved_ref = resolveMeshRef(mesh_virtual_path);
+      const EntityId target_id =
+          resolveMesh0Target(entity_id, name, position, resolved_ref);
+      bindMeshAssetRenderer(instance, target_id, cached->second);
+      attachSiblingSubmeshes(entity_id, name, position, resolved_ref,
                              stream_priority);
       ++mesh_asset_binds;
       continue;
@@ -1165,8 +1234,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
         if (enqueueUniqueMesh(asset_manager, mesh_loader, mesh_virtual_path,
                               mesh_ref, stream_priority, stream_key)) {
           stream_key_by_ref[mesh_virtual_path] = stream_key;
-          bindPendingMeshRenderer(instance, entity_id, stream_key);
-          attachSiblingSubmeshes(entity_id, name, mesh_ref, stream_priority);
+          const EntityId target_id =
+              resolveMesh0Target(entity_id, name, position, mesh_ref);
+          bindPendingMeshRenderer(instance, target_id, stream_key);
+          attachSiblingSubmeshes(entity_id, name, position, mesh_ref,
+                                 stream_priority);
           ++mesh_asset_binds;
           ++stream_enqueues;
           continue;
@@ -1181,8 +1253,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       }
       if (mesh) {
         mesh_by_ref[mesh_virtual_path] = mesh;
-        bindMeshAssetRenderer(instance, entity_id, mesh);
-        attachSiblingSubmeshes(entity_id, name, mesh_ref, stream_priority);
+        const EntityId target_id =
+            resolveMesh0Target(entity_id, name, position, mesh_ref);
+        bindMeshAssetRenderer(instance, target_id, mesh);
+        attachSiblingSubmeshes(entity_id, name, position, mesh_ref,
+                               stream_priority);
         ++mesh_asset_binds;
         if (mesh_asset_binds % 1000 == 0) {
           LOG_INFO("[GltfSceneImporter] Mesh Asset binds so far: {}",

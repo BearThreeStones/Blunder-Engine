@@ -19,6 +19,8 @@
 #include "runtime/function/render/vulkan/vulkan_context.h"
 #include "runtime/function/render/vulkan/vulkan_pipeline.h"
 #include "runtime/function/render/vulkan/vulkan_sync.h"
+#include "runtime/function/render/vulkan/vulkan_texture.h"
+#include "runtime/resource/asset/texture2d_asset.h"
 #include "runtime/function/render/vulkan_backend/vulkan_command_list.h"
 #include "runtime/function/render/vulkan_backend/vulkan_graphics_pipeline.h"
 
@@ -76,9 +78,10 @@ rhi::GraphicsPipelineDesc makeDebugDrawDesc(rhi::CompareOp depth_compare) {
 struct Line3DRibbonUniformData {
   glm::mat4 view_proj{1.0f};
   glm::vec4 camera_pos{0.0f};
+  glm::vec4 display_flags{0.0f};
 };
 
-static_assert(sizeof(Line3DRibbonUniformData) == 80u,
+static_assert(sizeof(Line3DRibbonUniformData) == 96u,
               "Line3DRibbonUniformData must match line3d_ribbon.slang std140");
 
 rhi::GraphicsPipelineDesc makeRibbonDesc() {
@@ -91,11 +94,15 @@ rhi::GraphicsPipelineDesc makeRibbonDesc() {
   desc.enable_depth_test = true;
   desc.enable_depth_write = false;
   desc.depth_compare_op = rhi::CompareOp::LessOrEqual;
-  desc.expected_descriptor_binding_count = 2;
+  desc.expected_descriptor_binding_count = 4;
   desc.expected_descriptor_bindings[0] = 0;
   desc.expected_descriptor_bindings[1] = 1;
+  desc.expected_descriptor_bindings[2] = 2;
+  desc.expected_descriptor_bindings[3] = 3;
   desc.expected_descriptor_kinds[0] = ShaderDescriptorKind::UniformBuffer;
   desc.expected_descriptor_kinds[1] = ShaderDescriptorKind::StorageBuffer;
+  desc.expected_descriptor_kinds[2] = ShaderDescriptorKind::SampledImage;
+  desc.expected_descriptor_kinds[3] = ShaderDescriptorKind::Sampler;
   return desc;
 }
 
@@ -163,16 +170,42 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
   }
 
+  // 1x1 white fallback LUT texture so ribbon descriptors remain valid even
+  // before a deferred render path publishes a world LUT view.
+  {
+    Asset::Meta meta{};
+    meta.virtual_path = "generated://ribbon_lut_fallback";
+    eastl::vector<uint8_t> pixels = {255u, 255u, 255u, 255u};
+    Texture2DAsset asset(eastl::move(meta), 1u, 1u, 4u, eastl::move(pixels));
+    m_fallback_lut = eastl::make_unique<VulkanTexture>();
+    m_fallback_lut->createFromTexture2DAsset(m_vk_context, m_vk_allocator, asset);
+
+    VkSamplerCreateInfo sampler_info{};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    vkCreateSampler(m_vk_context->getDevice(), &sampler_info, nullptr,
+                    &m_fallback_lut_sampler);
+  }
+
   VkDevice device = m_vk_context->getDevice();
-  VkDescriptorPoolSize pool_sizes[2]{};
+  VkDescriptorPoolSize pool_sizes[4]{};
   pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   pool_sizes[0].descriptorCount = frames * 3u;
   pool_sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   pool_sizes[1].descriptorCount = frames * 3u;
+  pool_sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+  pool_sizes[2].descriptorCount = frames;
+  pool_sizes[3].type = VK_DESCRIPTOR_TYPE_SAMPLER;
+  pool_sizes[3].descriptorCount = frames;
 
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool_info.poolSizeCount = 2;
+  pool_info.poolSizeCount = 4;
   pool_info.pPoolSizes = pool_sizes;
   pool_info.maxSets = frames * 3u;
   VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -184,9 +217,14 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
   }
   m_descriptor_pool = reinterpret_cast<uintptr_t>(pool);
 
-  const VkDescriptorSetLayout layout =
+  const VkDescriptorSetLayout line_layout =
       m_front_pipeline->nativePipeline()->getDescriptorSetLayout();
-  eastl::vector<VkDescriptorSetLayout> layouts(frames * 3u, layout);
+  const VkDescriptorSetLayout ribbon_layout =
+      m_ribbon_pipeline->nativePipeline()->getDescriptorSetLayout();
+  eastl::vector<VkDescriptorSetLayout> layouts(frames * 3u, line_layout);
+  for (uint32_t i = 0; i < frames; ++i) {
+    layouts[frames * 2u + i] = ribbon_layout;
+  }
   VkDescriptorSetAllocateInfo alloc_info{};
   alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
   alloc_info.descriptorPool = pool;
@@ -203,12 +241,15 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
   m_sets_xray.resize(frames);
   m_sets_front.resize(frames);
   m_sets_ribbon.resize(frames);
+  m_bound_ribbon_lut_view.resize(frames, VK_NULL_HANDLE);
+  m_bound_ribbon_lut_sampler.resize(frames, VK_NULL_HANDLE);
   for (uint32_t i = 0; i < frames; ++i) {
     m_sets_xray[i] = reinterpret_cast<uintptr_t>(sets[i]);
     m_sets_front[i] = reinterpret_cast<uintptr_t>(sets[frames + i]);
     m_sets_ribbon[i] = reinterpret_cast<uintptr_t>(sets[frames * 2u + i]);
     updateFrameDescriptors(i);
-    updateRibbonDescriptors(i);
+    updateRibbonDescriptors(i, m_fallback_lut->getImageView(),
+                            m_fallback_lut_sampler);
   }
 }
 
@@ -234,6 +275,16 @@ void DebugDrawOverlay::shutdown() {
   m_sets_xray.clear();
   m_sets_front.clear();
   m_sets_ribbon.clear();
+  m_bound_ribbon_lut_view.clear();
+  m_bound_ribbon_lut_sampler.clear();
+  if (m_fallback_lut_sampler != VK_NULL_HANDLE) {
+    vkDestroySampler(device, m_fallback_lut_sampler, nullptr);
+    m_fallback_lut_sampler = VK_NULL_HANDLE;
+  }
+  if (m_fallback_lut) {
+    m_fallback_lut->destroy();
+    m_fallback_lut.reset();
+  }
   if (m_descriptor_pool != 0) {
     vkDestroyDescriptorPool(
         device, reinterpret_cast<VkDescriptorPool>(m_descriptor_pool), nullptr);
@@ -303,7 +354,15 @@ void DebugDrawOverlay::ensureStorageCapacity(uint32_t frame_slot,
   updateFrameDescriptors(frame_slot);
 }
 
-void DebugDrawOverlay::updateRibbonDescriptors(uint32_t frame_slot) {
+void DebugDrawOverlay::updateRibbonDescriptors(uint32_t frame_slot,
+                                               VkImageView lut_view,
+                                               VkSampler lut_sampler) {
+  const VkImageView view =
+      lut_view != VK_NULL_HANDLE ? lut_view
+                                 : (m_fallback_lut ? m_fallback_lut->getImageView()
+                                                   : VK_NULL_HANDLE);
+  const VkSampler samp =
+      lut_sampler != VK_NULL_HANDLE ? lut_sampler : m_fallback_lut_sampler;
   const VkDescriptorSet set =
       reinterpret_cast<VkDescriptorSet>(m_sets_ribbon[frame_slot]);
   VkDescriptorBufferInfo ubo_info{};
@@ -314,7 +373,12 @@ void DebugDrawOverlay::updateRibbonDescriptors(uint32_t frame_slot) {
   ssbo_info.buffer = m_ribbon_buffers[frame_slot]->getBuffer();
   ssbo_info.offset = 0;
   ssbo_info.range = m_ribbon_buffers[frame_slot]->getSize();
-  VkWriteDescriptorSet writes[2]{};
+  VkDescriptorImageInfo lut_info{};
+  lut_info.imageView = view;
+  lut_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  VkDescriptorImageInfo lut_sampler_info{};
+  lut_sampler_info.sampler = samp;
+  VkWriteDescriptorSet writes[4]{};
   writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
   writes[0].dstSet = set;
   writes[0].dstBinding = 0;
@@ -327,7 +391,23 @@ void DebugDrawOverlay::updateRibbonDescriptors(uint32_t frame_slot) {
   writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   writes[1].descriptorCount = 1;
   writes[1].pBufferInfo = &ssbo_info;
-  vkUpdateDescriptorSets(m_vk_context->getDevice(), 2, writes, 0, nullptr);
+  writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  writes[2].dstSet = set;
+  writes[2].dstBinding = 2;
+  writes[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+  writes[2].descriptorCount = 1;
+  writes[2].pImageInfo = &lut_info;
+  writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  writes[3].dstSet = set;
+  writes[3].dstBinding = 3;
+  writes[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+  writes[3].descriptorCount = 1;
+  writes[3].pImageInfo = &lut_sampler_info;
+  vkUpdateDescriptorSets(m_vk_context->getDevice(), 4, writes, 0, nullptr);
+  if (frame_slot < m_bound_ribbon_lut_view.size()) {
+    m_bound_ribbon_lut_view[frame_slot] = view;
+    m_bound_ribbon_lut_sampler[frame_slot] = samp;
+  }
 }
 
 void DebugDrawOverlay::ensureRibbonCapacity(uint32_t frame_slot,
@@ -345,7 +425,13 @@ void DebugDrawOverlay::ensureRibbonCapacity(uint32_t frame_slot,
       m_vk_allocator,
       static_cast<VkDeviceSize>(cap * sizeof(Line3DRibbonSegment)),
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
-  updateRibbonDescriptors(frame_slot);
+  const VkImageView view = frame_slot < m_bound_ribbon_lut_view.size()
+                               ? m_bound_ribbon_lut_view[frame_slot]
+                               : VK_NULL_HANDLE;
+  const VkSampler samp = frame_slot < m_bound_ribbon_lut_sampler.size()
+                             ? m_bound_ribbon_lut_sampler[frame_slot]
+                             : VK_NULL_HANDLE;
+  updateRibbonDescriptors(frame_slot, view, samp);
 }
 
 DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
@@ -361,14 +447,33 @@ DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
   // Depth-tested 3D camera-facing world-space ribbons (Line3DComponent).
   const uint32_t ribbon_count = DebugDraw::ribbonCount();
   if (ribbon_count > 0u && m_ribbon_pipeline != nullptr) {
+    const VkImageView req_view =
+        state.world_lut_view != 0
+            ? reinterpret_cast<VkImageView>(state.world_lut_view)
+            : (m_fallback_lut ? m_fallback_lut->getImageView() : VK_NULL_HANDLE);
+    const VkSampler req_samp =
+        state.world_lut_sampler != 0
+            ? reinterpret_cast<VkSampler>(state.world_lut_sampler)
+            : m_fallback_lut_sampler;
+    if (frame_slot < m_bound_ribbon_lut_view.size() &&
+        (m_bound_ribbon_lut_view[frame_slot] != req_view ||
+         m_bound_ribbon_lut_sampler[frame_slot] != req_samp)) {
+      updateRibbonDescriptors(frame_slot, req_view, req_samp);
+    }
     ensureRibbonCapacity(frame_slot, ribbon_count);
     m_ribbon_buffers[frame_slot]->upload(
         DebugDraw::ribbonData(),
         static_cast<VkDeviceSize>(ribbon_count * sizeof(Line3DRibbonSegment)));
+    const bool has_lut =
+        state.world_lut_view != 0 && state.world_lut_sampler != 0;
     Line3DRibbonUniformData r_ubo{};
     r_ubo.view_proj = state.projection * state.view;
     r_ubo.camera_pos =
         glm::vec4(state.camera_position, static_cast<float>(ribbon_count));
+    r_ubo.display_flags = glm::vec4(
+        state.world_look_enabled ? 1.0f : 0.0f,
+        static_cast<float>(state.world_tonemap_mode),
+        has_lut ? state.world_lut_strength : 0.0f, 0.0f);
     m_uniform_ribbon[frame_slot]->upload(&r_ubo, sizeof(r_ubo));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       m_ribbon_pipeline->nativePipeline()->getGraphicsPipeline());

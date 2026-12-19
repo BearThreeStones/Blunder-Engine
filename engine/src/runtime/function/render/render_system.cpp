@@ -2490,20 +2490,6 @@ void RenderSystem::recordViewportGraph(
       }
     });
   }
-  if (m_ssao_pass && frame_state.shading.ssao_enabled) {
-    const FrameGraphPassHandle ssao = builder.addPass("viewport.ssao");
-    color_handshake(ssao);
-    builder.read(ssao, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(ssao, [&](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_ssao);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.ssao");
-      m_ssao_pass->apply(command_buffer, offscreen, frame_state.shading,
-                         frame_state.projection, frame_state.near_clip,
-                         frame_state.far_clip, frame_index);
-    });
-  }
-
   if (run_volumetric_fog) {
     const FrameGraphPassHandle fog_pass = builder.addPass("viewport.volumetric_fog");
     color_handshake(fog_pass);
@@ -2537,6 +2523,21 @@ void RenderSystem::recordViewportGraph(
             transparent_draw_count, frame_index, SecondaryStream::viewport,
             /*draw_overlays=*/!host_is_player);
       }
+    });
+  }
+  // Apply SSAO after volumetric fog compositing so defer_display_to_fog does
+  // not overwrite the offscreen target with the pre-SSAO HDR buffer.
+  if (m_ssao_pass && frame_state.shading.ssao_enabled) {
+    const FrameGraphPassHandle ssao = builder.addPass("viewport.ssao");
+    color_handshake(ssao);
+    builder.read(ssao, depth, FrameGraphUsage::Sampled);
+    builder.setExecute(ssao, [&](IFrameGraphRecorder&) {
+      GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                       GpuTimestampZone::viewport_ssao);
+      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.ssao");
+      m_ssao_pass->apply(command_buffer, offscreen, frame_state.shading,
+                         frame_state.projection, frame_state.near_clip,
+                         frame_state.far_clip, frame_index);
     });
   }
   if (m_dof_pass && frame_state.dof_enabled && frame_state.dof_amount > 0.001f) {
@@ -2588,6 +2589,19 @@ void RenderSystem::recordViewportGraph(
     color_handshake(debug_draw);
     builder.read(debug_draw, depth, FrameGraphUsage::Sampled);
     builder.setExecute(debug_draw, [&](IFrameGraphRecorder&) {
+      if (m_deferred_path) {
+        const bool look = frame_state.world_look_enabled;
+        const int tm = look
+                           ? std::clamp(frame_state.world_environment.tonemap_mode,
+                                        0, 3)
+                           : 0;
+        const float lut_strength =
+            (look && frame_state.world_environment.lut_enabled) ? 1.0f : 0.0f;
+        m_overlay_system->setWorldDisplayGrade(
+            look, tm, lut_strength,
+            reinterpret_cast<uint64_t>(m_deferred_path->worldLutView()),
+            reinterpret_cast<uint64_t>(m_deferred_path->worldLutSampler()));
+      }
       m_overlay_system->draw_debug_draw(command_buffer);
     });
   }
