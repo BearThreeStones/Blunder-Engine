@@ -284,7 +284,8 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   if (g_runtime_global_context.m_window_system) {
     // Hide the OS arrow for the whole walk, including intro. Do not grab or
     // clip the cursor; relative mode freezes this window.
-    if (m_screen == GameShellScreen::gameplay && !m_cover) {
+    if (m_screen == GameShellScreen::gameplay && !m_cover &&
+        m_input_settings.cursor_mode != "system") {
       SDL_HideCursor();
     } else {
       SDL_ShowCursor();

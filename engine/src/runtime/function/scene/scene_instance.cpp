@@ -503,6 +503,11 @@ bool SceneInstance::instantiate(const Scene& scene) {
       sanitizeCameraFollowComponent(follow);
       setCameraFollow(ids[i], eastl::move(follow));
     }
+    if (definition.has_leash) {
+      LeashComponent leash = definition.leash;
+      sanitizeLeashComponent(leash);
+      setLeash(ids[i], eastl::move(leash));
+    }
   }
 
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
@@ -549,6 +554,7 @@ void SceneInstance::clear() {
   m_mesh_renderers.clear();
   m_cameras.clear();
   m_camera_follows.clear();
+  m_leashes.clear();
   m_lights.clear();
   m_fogs.clear();
   m_colliders.clear();
@@ -817,6 +823,34 @@ CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) {
 
 void SceneInstance::clearCameraFollow(EntityId id) {
   m_camera_follows.erase(id);
+}
+
+void SceneInstance::setLeash(EntityId id, LeashComponent leash) {
+  if (!isValid(id) || getEntity(id) == nullptr) {
+    return;
+  }
+  sanitizeLeashComponent(leash);
+  m_leashes[id] = eastl::move(leash);
+}
+
+const LeashComponent* SceneInstance::getLeash(EntityId id) const {
+  const auto it = m_leashes.find(id);
+  if (it == m_leashes.end() || isTombstoned(id)) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+LeashComponent* SceneInstance::getLeash(EntityId id) {
+  const auto it = m_leashes.find(id);
+  if (it == m_leashes.end() || isTombstoned(id)) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearLeash(EntityId id) {
+  m_leashes.erase(id);
 }
 
 void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
@@ -1398,6 +1432,10 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
     if (const CameraFollowComponent* follow = getCameraFollow(entity_id)) {
       definition.has_camera_follow = true;
       definition.camera_follow = *follow;
+    }
+    if (const LeashComponent* leash = getLeash(entity_id)) {
+      definition.has_leash = true;
+      definition.leash = *leash;
     }
 
     if (const ColliderComponent* collider = getCollider(entity_id)) {

@@ -13,6 +13,7 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
+#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
@@ -186,6 +187,20 @@ class SceneInstance final : public IEntityStore {
   template <typename Fn>
   void forEachCameraFollow(const Fn& fn) const {
     for (const auto& entry : m_camera_follows) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setLeash(EntityId id, LeashComponent leash);
+  const LeashComponent* getLeash(EntityId id) const;
+  LeashComponent* getLeash(EntityId id);
+  void clearLeash(EntityId id);
+  template <typename Fn>
+  void forEachLeash(const Fn& fn) const {
+    for (const auto& entry : m_leashes) {
       if (isTombstoned(entry.first)) {
         continue;
       }
@@ -433,6 +448,7 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<EntityId, MeshRendererComponent> m_mesh_renderers;
   eastl::unordered_map<EntityId, CameraComponent> m_cameras;
   eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
+  eastl::unordered_map<EntityId, LeashComponent> m_leashes;
   eastl::unordered_map<EntityId, LightComponent> m_lights;
   eastl::unordered_map<EntityId, FogComponent> m_fogs;
   eastl::unordered_map<EntityId, ColliderComponent> m_colliders;

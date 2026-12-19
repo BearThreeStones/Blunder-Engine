@@ -1,0 +1,193 @@
+import { EditorTheme, EditorButton, EditorModalPanel } from "editor_controls.slint";
+
+component SettingsTextRow inherits Rectangle {
+    in property <string> label: "";
+    in-out property <string> value: "";
+    height: 24px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 170px;
+            text: root.label;
+            color: EditorTheme.window-text;
+            font-size: EditorTheme.font-sm;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 22px;
+            background: EditorTheme.field;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: EditorTheme.hairline;
+            TextInput {
+                x: 6px;
+                y: 0px;
+                width: parent.width - 12px;
+                height: parent.height;
+                text <=> root.value;
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font-sm;
+                vertical-alignment: center;
+                single-line: true;
+            }
+        }
+    }
+}
+
+export component ProjectSettingsDialog inherits Rectangle {
+    in property <bool> show-dialog: false;
+    in-out property <int> active-tab: 0;
+
+    in-out property <string> font-file: "";
+    in-out property <string> font-family: "";
+    in-out property <string> reference-width: "3840";
+    in-out property <string> reference-height: "2160";
+    in-out property <string> default-font-size: "120";
+    in-out property <string> version-font-size: "92";
+    in-out property <string> credits-title-font-size: "240";
+    in-out property <string> pause-title-font-size: "240";
+    in-out property <string> settings-title-font-size: "180";
+    in-out property <string> settings-label-font-size: "96";
+    in-out property <string> group-credits-title-font-size: "22";
+    in-out property <string> group-credits-title-scale: "1.4";
+    in-out property <string> popup-menu-scale-divisor: "2160";
+    in-out property <string> menu-left-fraction: "0.068";
+    in-out property <string> menu-top-fraction: "0.4";
+    in-out property <string> menu-item-separation: "25";
+
+    in-out property <string> cursor-mode: "follow_mouse";
+    in-out property <string> menu-cursor-texture: "";
+    in-out property <string> gameplay-cursor-texture: "";
+    in-out property <string> stick-inner-deadzone: "0.08";
+    in-out property <string> stick-outer-deadzone: "0.75";
+    in-out property <string> mouse-sensitivity: "1.0";
+    in-out property <string> pan-smoothing: "5.0";
+
+    callback saved();
+    callback cancelled();
+
+    visible: root.show-dialog;
+    background: EditorTheme.modal-dim;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    EditorModalPanel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        panel-width: 520px;
+        panel-height: 520px;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+
+            Text {
+                height: 22px;
+                text: "Project Settings";
+                color: EditorTheme.default-text;
+                font-size: EditorTheme.font-lg;
+                vertical-alignment: center;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                height: 24px;
+                EditorButton {
+                    text: "UI Theme";
+                    primary: root.active-tab == 0;
+                    clicked => { root.active-tab = 0; }
+                }
+                EditorButton {
+                    text: "Input & Cursor";
+                    primary: root.active-tab == 1;
+                    clicked => { root.active-tab = 1; }
+                }
+            }
+
+            if root.active-tab == 0: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 4px;
+                SettingsTextRow { label: "Font File"; value <=> root.font-file; }
+                SettingsTextRow { label: "Font Family"; value <=> root.font-family; }
+                SettingsTextRow { label: "Reference Width"; value <=> root.reference-width; }
+                SettingsTextRow { label: "Reference Height"; value <=> root.reference-height; }
+                SettingsTextRow { label: "Default Font Size"; value <=> root.default-font-size; }
+                SettingsTextRow { label: "Subtitle Slot Size"; value <=> root.version-font-size; }
+                SettingsTextRow { label: "Credits Title Size"; value <=> root.credits-title-font-size; }
+                SettingsTextRow { label: "Pause Title Size"; value <=> root.pause-title-font-size; }
+                SettingsTextRow { label: "Settings Title Size"; value <=> root.settings-title-font-size; }
+                SettingsTextRow { label: "Controls Label Size"; value <=> root.settings-label-font-size; }
+                SettingsTextRow { label: "Group Credits Size"; value <=> root.group-credits-title-font-size; }
+                SettingsTextRow { label: "Group Credits Scale"; value <=> root.group-credits-title-scale; }
+                SettingsTextRow { label: "PopupMenu Divisor"; value <=> root.popup-menu-scale-divisor; }
+                SettingsTextRow { label: "Menu Left Fraction"; value <=> root.menu-left-fraction; }
+                SettingsTextRow { label: "Menu Top Fraction"; value <=> root.menu-top-fraction; }
+                SettingsTextRow { label: "Menu Item Separation"; value <=> root.menu-item-separation; }
+            }
+
+            if root.active-tab == 1: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    height: 24px;
+                    Text {
+                        width: 170px;
+                        text: "Cursor Mode";
+                        color: EditorTheme.window-text;
+                        font-size: EditorTheme.font-sm;
+                        vertical-alignment: center;
+                    }
+                    EditorButton {
+                        text: "follow_mouse";
+                        primary: root.cursor-mode == "follow_mouse";
+                        clicked => { root.cursor-mode = "follow_mouse"; }
+                    }
+                    EditorButton {
+                        text: "system";
+                        primary: root.cursor-mode == "system";
+                        clicked => { root.cursor-mode = "system"; }
+                    }
+                    EditorButton {
+                        text: "virtual_stick";
+                        primary: root.cursor-mode == "virtual_stick";
+                        clicked => { root.cursor-mode = "virtual_stick"; }
+                    }
+                    EditorButton {
+                        text: "hidden";
+                        primary: root.cursor-mode == "hidden";
+                        clicked => { root.cursor-mode = "hidden"; }
+                    }
+                }
+                SettingsTextRow { label: "Menu Cursor Texture"; value <=> root.menu-cursor-texture; }
+                SettingsTextRow { label: "Game Cursor Texture"; value <=> root.gameplay-cursor-texture; }
+                SettingsTextRow { label: "Stick Inner Deadzone"; value <=> root.stick-inner-deadzone; }
+                SettingsTextRow { label: "Stick Outer Deadzone"; value <=> root.stick-outer-deadzone; }
+                SettingsTextRow { label: "Mouse Sensitivity"; value <=> root.mouse-sensitivity; }
+                SettingsTextRow { label: "Camera Pan Smoothing"; value <=> root.pan-smoothing; }
+                Rectangle { vertical-stretch: 1; }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                height: 26px;
+                EditorButton {
+                    text: "Cancel";
+                    clicked => { root.cancelled(); }
+                }
+                EditorButton {
+                    text: "Apply / Save";
+                    primary: true;
+                    clicked => { root.saved(); }
+                }
+            }
+        }
+    }
+}

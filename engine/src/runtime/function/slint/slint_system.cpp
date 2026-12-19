@@ -45,6 +45,7 @@
 #include "runtime/resource/asset_cook/asset_compiler_service.h"
 #include "runtime/resource/asset_registry/asset_registry.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/project/project_file.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
@@ -120,6 +121,7 @@
 #include "runtime/function/ui/docking/dock_widget.h"
 #include "runtime/function/ui/docking/dock_node.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/project/project_file.h"
 
 // Shared-Vulkan Skia helpers exist only on the Windows fork build. Linux Cloud
 // and Merge CI use the official C++ SDK tarball (cmake/slint_linux.cmake).
@@ -1778,6 +1780,132 @@ void SlintSystem::bindEditorWindowCallbacks() {
       m_window_component->operator->()->set_import_mesh_dialog_visible(false);
     }
   });
+  component.on_project_settings_opened([this]() {
+    if (!m_window_component) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    ProjectInfo info{};
+    if (g_runtime_global_context.m_file_system) {
+      const std::filesystem::path root =
+          g_runtime_global_context.m_file_system->getProjectRoot();
+      if (!root.empty()) {
+        readProjectFile(root, info);
+      }
+    }
+    auto fmt = [](float v) {
+      char buf[32]{};
+      std::snprintf(buf, sizeof(buf), "%.4g", static_cast<double>(v));
+      return slint::SharedString(buf);
+    };
+    ui.set_ps_font_file(slint::SharedString(info.ui_theme.font_file.c_str()));
+    ui.set_ps_font_family(slint::SharedString(info.ui_theme.font_family.c_str()));
+    ui.set_ps_reference_width(fmt(info.ui_theme.reference_width));
+    ui.set_ps_reference_height(fmt(info.ui_theme.reference_height));
+    ui.set_ps_default_font_size(fmt(info.ui_theme.default_font_size));
+    ui.set_ps_version_font_size(fmt(info.ui_theme.version_font_size));
+    ui.set_ps_credits_title_font_size(fmt(info.ui_theme.credits_title_font_size));
+    ui.set_ps_pause_title_font_size(fmt(info.ui_theme.pause_title_font_size));
+    ui.set_ps_settings_title_font_size(fmt(info.ui_theme.settings_title_font_size));
+    ui.set_ps_settings_label_font_size(fmt(info.ui_theme.settings_label_font_size));
+    ui.set_ps_group_credits_title_font_size(
+        fmt(info.ui_theme.group_credits_title_font_size));
+    ui.set_ps_group_credits_title_scale(
+        fmt(info.ui_theme.group_credits_title_scale));
+    ui.set_ps_popup_menu_scale_divisor(fmt(info.ui_theme.popup_menu_scale_divisor));
+    ui.set_ps_menu_left_fraction(fmt(info.ui_theme.menu_left_fraction));
+    ui.set_ps_menu_top_fraction(fmt(info.ui_theme.menu_top_fraction));
+    ui.set_ps_menu_item_separation(fmt(info.ui_theme.menu_item_separation));
+    ui.set_ps_cursor_mode(slint::SharedString(
+        info.input_settings.cursor_mode.empty()
+            ? "follow_mouse"
+            : info.input_settings.cursor_mode.c_str()));
+    ui.set_ps_menu_cursor_texture(
+        slint::SharedString(info.input_settings.menu_cursor_texture.c_str()));
+    ui.set_ps_gameplay_cursor_texture(
+        slint::SharedString(info.input_settings.gameplay_cursor_texture.c_str()));
+    ui.set_ps_stick_inner_deadzone(
+        fmt(info.input_settings.virtual_stick_inner_deadzone));
+    ui.set_ps_stick_outer_deadzone(
+        fmt(info.input_settings.virtual_stick_outer_deadzone));
+    ui.set_ps_mouse_sensitivity(fmt(info.input_settings.mouse_sensitivity));
+    ui.set_ps_pan_smoothing(fmt(info.input_settings.pan_smoothing));
+    ui.set_project_settings_dialog_visible(true);
+  });
+  component.on_project_settings_saved([this]() {
+    if (!m_window_component || !g_runtime_global_context.m_file_system) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    ProjectInfo info{};
+    if (root.empty() || !readProjectFile(root, info)) {
+      ui.set_project_settings_dialog_visible(false);
+      return;
+    }
+    auto parse_float = [](const slint::SharedString& s, float fallback) {
+      char* end = nullptr;
+      const float v = std::strtof(s.data(), &end);
+      return (end != s.data() && std::isfinite(v)) ? v : fallback;
+    };
+    info.ui_theme.font_file = ui.get_ps_font_file().data();
+    info.ui_theme.font_family = ui.get_ps_font_family().data();
+    info.ui_theme.reference_width =
+        parse_float(ui.get_ps_reference_width(), info.ui_theme.reference_width);
+    info.ui_theme.reference_height =
+        parse_float(ui.get_ps_reference_height(), info.ui_theme.reference_height);
+    info.ui_theme.default_font_size =
+        parse_float(ui.get_ps_default_font_size(), info.ui_theme.default_font_size);
+    info.ui_theme.version_font_size =
+        parse_float(ui.get_ps_version_font_size(), info.ui_theme.version_font_size);
+    info.ui_theme.credits_title_font_size = parse_float(
+        ui.get_ps_credits_title_font_size(), info.ui_theme.credits_title_font_size);
+    info.ui_theme.pause_title_font_size = parse_float(
+        ui.get_ps_pause_title_font_size(), info.ui_theme.pause_title_font_size);
+    info.ui_theme.settings_title_font_size = parse_float(
+        ui.get_ps_settings_title_font_size(), info.ui_theme.settings_title_font_size);
+    info.ui_theme.settings_label_font_size = parse_float(
+        ui.get_ps_settings_label_font_size(), info.ui_theme.settings_label_font_size);
+    info.ui_theme.group_credits_title_font_size =
+        parse_float(ui.get_ps_group_credits_title_font_size(),
+                    info.ui_theme.group_credits_title_font_size);
+    info.ui_theme.group_credits_title_scale =
+        parse_float(ui.get_ps_group_credits_title_scale(),
+                    info.ui_theme.group_credits_title_scale);
+    info.ui_theme.popup_menu_scale_divisor = parse_float(
+        ui.get_ps_popup_menu_scale_divisor(), info.ui_theme.popup_menu_scale_divisor);
+    info.ui_theme.menu_left_fraction =
+        parse_float(ui.get_ps_menu_left_fraction(), info.ui_theme.menu_left_fraction);
+    info.ui_theme.menu_top_fraction =
+        parse_float(ui.get_ps_menu_top_fraction(), info.ui_theme.menu_top_fraction);
+    info.ui_theme.menu_item_separation = parse_float(
+        ui.get_ps_menu_item_separation(), info.ui_theme.menu_item_separation);
+    info.input_settings.cursor_mode = ui.get_ps_cursor_mode().data();
+    info.input_settings.menu_cursor_texture =
+        ui.get_ps_menu_cursor_texture().data();
+    info.input_settings.gameplay_cursor_texture =
+        ui.get_ps_gameplay_cursor_texture().data();
+    info.input_settings.virtual_stick_inner_deadzone = parse_float(
+        ui.get_ps_stick_inner_deadzone(),
+        info.input_settings.virtual_stick_inner_deadzone);
+    info.input_settings.virtual_stick_outer_deadzone = parse_float(
+        ui.get_ps_stick_outer_deadzone(),
+        info.input_settings.virtual_stick_outer_deadzone);
+    info.input_settings.mouse_sensitivity = parse_float(
+        ui.get_ps_mouse_sensitivity(), info.input_settings.mouse_sensitivity);
+    info.input_settings.pan_smoothing =
+        parse_float(ui.get_ps_pan_smoothing(), info.input_settings.pan_smoothing);
+    if (writeProjectInfo(info)) {
+      GameShell::instance().reloadProjectConfig();
+    }
+    ui.set_project_settings_dialog_visible(false);
+  });
+  component.on_project_settings_cancelled([this]() {
+    if (m_window_component) {
+      m_window_component->operator->()->set_project_settings_dialog_visible(false);
+    }
+  });
   component.on_piercing_entity_selected([this](const int entity_id) {
     onPiercingMenuEntitySelected(static_cast<EntityId>(entity_id));
   });
@@ -3330,18 +3458,39 @@ void SlintSystem::syncGameShell() {
     const ShellChromeView presented = presentShellChrome(chrome, 1280.0f, 720.0f);
     const ProjectUiTheme& ui_theme = shell.uiTheme();
     const ProjectInputSettings& input_cfg = shell.inputSettings();
+    auto pack_argb = [](const float c[4]) -> std::uint32_t {
+      auto ch = [](float v) -> std::uint32_t {
+        const float clamped = std::clamp(v, 0.0f, 1.0f);
+        return static_cast<std::uint32_t>(std::lround(clamped * 255.0f));
+      };
+      return (ch(c[3]) << 24u) | (ch(c[0]) << 16u) | (ch(c[1]) << 8u) | ch(c[2]);
+    };
     m_player_hud_vm.ui_font_family =
-        ui_theme.font_family.empty() ? shellDogWalkFontFamily()
-                                     : std::string(ui_theme.font_family.c_str());
+        std::string(ui_theme.font_family.c_str());
+    m_player_hud_vm.ui_ref_width =
+        ui_theme.reference_width > 1.0f ? ui_theme.reference_width : 3840.0f;
     m_player_hud_vm.ui_ref_height =
         ui_theme.reference_height > 1.0f ? ui_theme.reference_height : 2160.0f;
     m_player_hud_vm.ui_default_font_size = ui_theme.default_font_size;
+    m_player_hud_vm.ui_version_font_size = ui_theme.version_font_size;
+    m_player_hud_vm.ui_credits_title_font_size = ui_theme.credits_title_font_size;
     m_player_hud_vm.ui_pause_title_font_size = ui_theme.pause_title_font_size;
     m_player_hud_vm.ui_settings_title_font_size = ui_theme.settings_title_font_size;
     m_player_hud_vm.ui_settings_label_font_size = ui_theme.settings_label_font_size;
+    m_player_hud_vm.ui_group_credits_font_size =
+        ui_theme.group_credits_title_font_size;
+    m_player_hud_vm.ui_group_credits_scale = ui_theme.group_credits_title_scale;
+    m_player_hud_vm.ui_popup_menu_scale_divisor =
+        ui_theme.popup_menu_scale_divisor > 1.0f
+            ? ui_theme.popup_menu_scale_divisor
+            : 2160.0f;
     m_player_hud_vm.ui_menu_left_fraction = ui_theme.menu_left_fraction;
     m_player_hud_vm.ui_menu_top_fraction = ui_theme.menu_top_fraction;
     m_player_hud_vm.ui_menu_separation = ui_theme.menu_item_separation;
+    m_player_hud_vm.ui_text_color = pack_argb(ui_theme.text_color);
+    m_player_hud_vm.ui_hover_color = pack_argb(ui_theme.hover_color);
+    m_player_hud_vm.ui_outline_color = pack_argb(ui_theme.outline_color);
+    m_player_hud_vm.ui_popup_bg_color = pack_argb(ui_theme.popup_bg_color);
 
     m_player_hud_vm.shell_wordmark_visible = presented.wordmark_visible;
     m_player_hud_vm.shell_wordmark_rise = shell.wordmarkRise();
@@ -8557,6 +8706,7 @@ void SlintSystem::showImportMeshDialogForPendingPaths() {
   m_window_component->operator->()->set_import_mesh_dialog_visible(true);
   m_window_component->operator->()->set_import_mesh_materials(true);
   m_window_component->operator->()->set_import_mesh_animations(true);
+  m_window_component->operator->()->set_import_mesh_expand_hierarchy(false);
   m_window_component->operator->()->set_import_mesh_scale(1.0f);
 }
 
@@ -8732,6 +8882,8 @@ void SlintSystem::completePendingMeshImport() {
   settings.materials = m_window_component->operator->()->get_import_mesh_materials();
   settings.animations =
       m_window_component->operator->()->get_import_mesh_animations();
+  settings.expand_hierarchy =
+      m_window_component->operator->()->get_import_mesh_expand_hierarchy();
   settings.scale = m_window_component->operator->()->get_import_mesh_scale();
 
   const eastl::string target_folder = services->content_browser->selectedFolder();

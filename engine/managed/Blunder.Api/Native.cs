@@ -241,7 +241,10 @@ internal static unsafe class Native
         abi.gameplay_input_get_pad != null &&
         abi.gameplay_input_set_locomotion != null &&
         abi.camera_get_view != null &&
-        abi.camera_get_follow != null;
+        abi.camera_get_follow != null &&
+        abi.leash_get_config != null &&
+        abi.gameplay_input_get_frame_id != null &&
+        abi.gameplay_input_get_settings != null;
 
     static void EnsureRegistered()
     {
@@ -2407,6 +2410,103 @@ internal static unsafe class Native
 
         translated = Encoding.UTF8.GetString(outBytes, 0, len);
         return rc;
+    }
+
+    public static int blunder_leash_get_config(
+        ulong id,
+        out float maxLength,
+        out float lockingThreshold,
+        out float ribbonWidth,
+        out float fixedHeight,
+        out float colorR,
+        out float colorG,
+        out float colorB,
+        out bool enabled,
+        out bool startSecured,
+        out string primaryGroup,
+        out string handlerGroup,
+        out string pivotGroup,
+        out string securedAnchorEntity)
+    {
+        EnsureRegistered();
+        float* floats = stackalloc float[7];
+        int* flags = stackalloc int[2];
+        byte[] primaryBuf = new byte[128];
+        byte[] handlerBuf = new byte[128];
+        byte[] pivotBuf = new byte[128];
+        byte[] anchorBuf = new byte[128];
+        int rc;
+        fixed (byte* pPtr = primaryBuf)
+        fixed (byte* hPtr = handlerBuf)
+        fixed (byte* vPtr = pivotBuf)
+        fixed (byte* aPtr = anchorBuf)
+        {
+            rc = s_abi.leash_get_config(
+                id, floats, flags,
+                pPtr, primaryBuf.Length,
+                hPtr, handlerBuf.Length,
+                vPtr, pivotBuf.Length,
+                aPtr, anchorBuf.Length);
+        }
+
+        maxLength = floats[0];
+        lockingThreshold = floats[1];
+        ribbonWidth = floats[2];
+        fixedHeight = floats[3];
+        colorR = floats[4];
+        colorG = floats[5];
+        colorB = floats[6];
+        enabled = flags[0] != 0;
+        startSecured = flags[1] != 0;
+        primaryGroup = DecodeCString(primaryBuf);
+        handlerGroup = DecodeCString(handlerBuf);
+        pivotGroup = DecodeCString(pivotBuf);
+        securedAnchorEntity = DecodeCString(anchorBuf);
+        return rc;
+    }
+
+    public static int blunder_gameplay_input_get_frame_id(out ulong frameId)
+    {
+        EnsureRegistered();
+        ulong value = 0;
+        int rc = s_abi.gameplay_input_get_frame_id(&value);
+        frameId = value;
+        return rc;
+    }
+
+    public static int blunder_gameplay_input_get_settings(
+        out float innerDeadzone,
+        out float outerDeadzone,
+        out float mouseSensitivity,
+        out float panSmoothing,
+        out string cursorMode)
+    {
+        EnsureRegistered();
+        float* floats = stackalloc float[4];
+        byte[] modeBuf = new byte[64];
+        int rc;
+        fixed (byte* mPtr = modeBuf)
+        {
+            rc = s_abi.gameplay_input_get_settings(floats, mPtr, modeBuf.Length);
+        }
+
+        innerDeadzone = floats[0];
+        outerDeadzone = floats[1];
+        mouseSensitivity = floats[2];
+        panSmoothing = floats[3];
+        cursorMode = DecodeCString(modeBuf);
+        return rc;
+    }
+
+    static string DecodeCString(byte[] bytes)
+    {
+        int len = Array.IndexOf(bytes, (byte)0);
+        if (len < 0)
+        {
+            len = bytes.Length;
+        }
+
+        return len == 0 ? "" : Encoding.UTF8.GetString(bytes, 0, len);
     }
 
     static byte[] ToUtf8(string value)

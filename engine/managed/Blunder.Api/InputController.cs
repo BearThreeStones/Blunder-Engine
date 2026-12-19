@@ -52,6 +52,37 @@ public static class InputController
         return MovementVector;
     }
 
+    public static void SyncSettingsFromNative()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        if (Native.blunder_gameplay_input_get_settings(
+                out float innerDz, out float outerDz, out float sens,
+                out float panSmooth, out _) != Native.Ok)
+        {
+            return;
+        }
+
+        if (innerDz >= 0f && outerDz > innerDz)
+        {
+            InnerDeadzone = innerDz;
+            OuterDeadzone = outerDz;
+        }
+
+        if (sens >= 0f)
+        {
+            MouseSensitivity = sens;
+        }
+
+        if (panSmooth > 0f)
+        {
+            PanSmoothing = panSmooth;
+        }
+    }
+
     public static void SampleFrame()
     {
         bool gameplay = GameStatus.AllowsGameplayInput;

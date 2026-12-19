@@ -13,6 +13,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/slint/slint_system.h"
+#include "runtime/function/slint/window_pointer_map.h"
 #include "runtime/function/ui/ui_host.h"
 #include "runtime/platform/input/input_system.h"
 #include "runtime/platform/input/gameplay_input.h"
@@ -762,11 +763,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
               POINT client_pt = pt;
               if (ScreenToClient(hwnd, &client_pt)) {
                 cursor_in_client = PtInRect(&rc, client_pt) != 0;
-                const float scale = std::max(
-                    g_runtime_global_context.m_window_system->getDisplayScale(),
-                    0.5f);
-                cursor_x = static_cast<float>(client_pt.x) / scale;
-                cursor_y = static_cast<float>(client_pt.y) / scale;
+                const eastl::array<float, 2> mapped = mapWindowPointerToLogical(
+                    g_runtime_global_context.m_window_system.get(),
+                    static_cast<float>(client_pt.x),
+                    static_cast<float>(client_pt.y));
+                cursor_x = mapped[0];
+                cursor_y = mapped[1];
               }
             }
           }
@@ -810,8 +812,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         uint32_t window_w = 1;
         uint32_t window_h = 1;
         if (g_runtime_global_context.m_window_system) {
-          const eastl::array<int, 2> size =
-              g_runtime_global_context.m_window_system->getWindowSize();
+          eastl::array<int, 2> size =
+              g_runtime_global_context.m_window_system->getLogicalWindowSize();
+          if (size[0] <= 0 || size[1] <= 0) {
+            size = g_runtime_global_context.m_window_system->getWindowSize();
+          }
           window_w = static_cast<uint32_t>(size[0] > 0 ? size[0] : 1);
           window_h = static_cast<uint32_t>(size[1] > 0 ? size[1] : 1);
         }
@@ -951,7 +956,11 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         struct TickArgs {
           float dt;
           bool paused;
-        } tick_args{delta_time, g_runtime_global_context.isPlayPaused()};
+          bool visual_anims;
+        } tick_args{
+            delta_time, g_runtime_global_context.isPlayPaused(),
+            g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+                GameShell::instance().visualAnimationsActive()};
         ShapecastTrace::beginBehaviourTick();
         ObjectDB::forEach(
             [](Object* object, void* user) {
@@ -976,7 +985,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
                                        std::chrono::steady_clock::now() - walk_t0)
                                        .count();
               ++behaviour.objects_ticked;
-              tickObjectAnimationPlayFrame(object, args->dt, args->paused);
+              tickObjectAnimationPlayFrame(object, args->dt, args->paused,
+                                           args->visual_anims);
             },
             &tick_args);
         ShapecastTrace::emitBehaviourTick();

@@ -278,6 +278,9 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<float, float, float, float, int, int> gameplay_input_set_locomotion;
     public delegate* unmanaged[Cdecl]<ulong, float*, float*, float*, int*, float*, float*, float*, int> camera_get_view;
     public delegate* unmanaged[Cdecl]<ulong, float*, int*, byte*, int, byte*, int, byte*, int, int> camera_get_follow;
+    public delegate* unmanaged[Cdecl]<ulong, float*, int*, byte*, int, byte*, int, byte*, int, byte*, int, int> leash_get_config;
+    public delegate* unmanaged[Cdecl]<ulong*, int> gameplay_input_get_frame_id;
+    public delegate* unmanaged[Cdecl]<float*, byte*, int, int> gameplay_input_get_settings;
 }
 
 /// <summary>

@@ -246,26 +246,21 @@ const char* shellDogWalkFontFamily() { return "Chocotini"; }
 
 std::string resolveProjectUiFontPath(const std::string& project_root,
                                      const std::string& configured_font_file) {
-  std::vector<std::filesystem::path> candidates;
-  if (!configured_font_file.empty()) {
-    const std::filesystem::path configured(configured_font_file);
-    if (configured.is_absolute()) {
-      candidates.push_back(configured);
-    } else if (!project_root.empty()) {
-      candidates.push_back(std::filesystem::path(project_root) / configured);
-    }
+  if (configured_font_file.empty()) {
+    return {};
   }
-  if (!project_root.empty()) {
-    const std::filesystem::path root(project_root);
-    candidates.push_back(root / "Resources" / "Fonts" / shellDogWalkFontFileName());
-    candidates.push_back(root / "Assets" / "Fonts" / shellDogWalkFontFileName());
-    candidates.push_back(root / "Resources" / shellDogWalkFontFileName());
+  const std::filesystem::path configured(configured_font_file);
+  std::filesystem::path candidate;
+  if (configured.is_absolute()) {
+    candidate = configured;
+  } else if (!project_root.empty()) {
+    candidate = std::filesystem::path(project_root) / configured;
+  } else {
+    return {};
   }
-  for (const std::filesystem::path& path : candidates) {
-    std::error_code error;
-    if (std::filesystem::is_regular_file(path, error)) {
-      return path.generic_string();
-    }
+  std::error_code error;
+  if (std::filesystem::is_regular_file(candidate, error)) {
+    return candidate.generic_string();
   }
   return {};
 }

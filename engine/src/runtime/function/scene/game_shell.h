@@ -77,6 +77,12 @@ class GameShell final {
   bool gameplayPaused() const {
     return m_screen != GameShellScreen::gameplay || m_hold;
   }
+  /// Live 3D backdrop animations (title menu, ending credits) advance even
+  /// while gameplay scripts stay paused. Pause menu freezes everything.
+  bool visualAnimationsActive() const {
+    return !m_cover && m_screen != GameShellScreen::pause &&
+           m_screen != GameShellScreen::settings;
+  }
   bool continueEnabled() const { return m_continue_enabled; }
   /// Game C# sets this. A hooked shell does not replace it from the save file.
   void setContinueEnabled(bool enabled) { m_continue_enabled = enabled; }

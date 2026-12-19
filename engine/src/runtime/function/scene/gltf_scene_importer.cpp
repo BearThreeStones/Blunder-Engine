@@ -785,15 +785,29 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
   eastl::unordered_map<eastl::string, eastl::shared_ptr<MeshAsset>> mesh_by_ref;
   eastl::unordered_map<eastl::string, eastl::string> stream_key_by_ref;
   eastl::unordered_map<eastl::string, bool> expand_hierarchy_by_ref;
+  auto endsWithInsensitive = [](const eastl::string& value, const char* suffix) {
+    const size_t suffix_len = std::strlen(suffix);
+    if (value.size() < suffix_len) {
+      return false;
+    }
+    const size_t start = value.size() - suffix_len;
+    for (size_t i = 0; i < suffix_len; ++i) {
+      char a = value[start + i];
+      char b = suffix[i];
+      if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+      if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+      if (a != b) return false;
+    }
+    return true;
+  };
   auto meshDescriptorRequestsExpand = [&](const eastl::string& ref) -> bool {
     if (auto it = expand_hierarchy_by_ref.find(ref);
         it != expand_hierarchy_by_ref.end()) {
       return it->second;
     }
     bool expand = false;
-    const size_t suffix_len = std::strlen(".mesh.yaml");
-    if (ref.size() >= suffix_len &&
-        std::strcmp(ref.c_str() + ref.size() - suffix_len, ".mesh.yaml") == 0) {
+    if (endsWithInsensitive(ref, ".mesh.yaml") ||
+        endsWithInsensitive(ref, ".mesh.asset")) {
       FileSystem* fs = g_runtime_global_context.m_file_system.get();
       if (fs != nullptr) {
         eastl::string yaml_text;

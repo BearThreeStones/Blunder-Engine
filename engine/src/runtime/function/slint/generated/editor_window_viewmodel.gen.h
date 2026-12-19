@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct MainEditorWindowViewModel {
-  static constexpr std::size_t k_property_count = 344;
-  static constexpr std::size_t k_two_way_count = 216;
+  static constexpr std::size_t k_property_count = 369;
+  static constexpr std::size_t k_two_way_count = 241;
   std::string window_title{"Blunder Editor"};
   std::string app_bar_wordmark{"Blunder Editor"};
   float viewport_origin_x{0.0f};
@@ -347,7 +347,32 @@ struct MainEditorWindowViewModel {
   bool import_mesh_dialog_visible{false};
   bool import_mesh_materials{true};
   bool import_mesh_animations{true};
+  bool import_mesh_expand_hierarchy{false};
   float import_mesh_scale{1.0f};
+  bool project_settings_dialog_visible{false};
+  std::string ps_font_file{""};
+  std::string ps_font_family{""};
+  std::string ps_reference_width{"3840"};
+  std::string ps_reference_height{"2160"};
+  std::string ps_default_font_size{"120"};
+  std::string ps_version_font_size{"92"};
+  std::string ps_credits_title_font_size{"240"};
+  std::string ps_pause_title_font_size{"240"};
+  std::string ps_settings_title_font_size{"180"};
+  std::string ps_settings_label_font_size{"96"};
+  std::string ps_group_credits_title_font_size{"22"};
+  std::string ps_group_credits_title_scale{"1.4"};
+  std::string ps_popup_menu_scale_divisor{"2160"};
+  std::string ps_menu_left_fraction{"0.068"};
+  std::string ps_menu_top_fraction{"0.4"};
+  std::string ps_menu_item_separation{"25"};
+  std::string ps_cursor_mode{"follow_mouse"};
+  std::string ps_menu_cursor_texture{""};
+  std::string ps_gameplay_cursor_texture{""};
+  std::string ps_stick_inner_deadzone{"0.08"};
+  std::string ps_stick_outer_deadzone{"0.75"};
+  std::string ps_mouse_sensitivity{"1.0"};
+  std::string ps_pan_smoothing{"5.0"};
   bool piercing_menu_visible{false};
   float piercing_menu_anchor_x{0.0f};
   float piercing_menu_anchor_y{0.0f};
@@ -2049,10 +2074,210 @@ struct MainEditorWindowBinding {
       }
     }
     {
+      const bool cur = ui.get_import_mesh_expand_hierarchy();
+      if (!UiBinding::sameScalar(cur, last.import_mesh_expand_hierarchy)) {
+        vm.import_mesh_expand_hierarchy = cur;
+        last.import_mesh_expand_hierarchy = cur;
+        changed = true;
+      }
+    }
+    {
       const float cur = ui.get_import_mesh_scale();
       if (!UiBinding::sameScalar(cur, last.import_mesh_scale)) {
         vm.import_mesh_scale = cur;
         last.import_mesh_scale = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_project_settings_dialog_visible();
+      if (!UiBinding::sameScalar(cur, last.project_settings_dialog_visible)) {
+        vm.project_settings_dialog_visible = cur;
+        last.project_settings_dialog_visible = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_font_file());
+      if (!UiBinding::sameScalar(cur, last.ps_font_file)) {
+        vm.ps_font_file = cur;
+        last.ps_font_file = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_font_family());
+      if (!UiBinding::sameScalar(cur, last.ps_font_family)) {
+        vm.ps_font_family = cur;
+        last.ps_font_family = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_reference_width());
+      if (!UiBinding::sameScalar(cur, last.ps_reference_width)) {
+        vm.ps_reference_width = cur;
+        last.ps_reference_width = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_reference_height());
+      if (!UiBinding::sameScalar(cur, last.ps_reference_height)) {
+        vm.ps_reference_height = cur;
+        last.ps_reference_height = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_default_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_default_font_size)) {
+        vm.ps_default_font_size = cur;
+        last.ps_default_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_version_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_version_font_size)) {
+        vm.ps_version_font_size = cur;
+        last.ps_version_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_credits_title_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_credits_title_font_size)) {
+        vm.ps_credits_title_font_size = cur;
+        last.ps_credits_title_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_pause_title_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_pause_title_font_size)) {
+        vm.ps_pause_title_font_size = cur;
+        last.ps_pause_title_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_settings_title_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_settings_title_font_size)) {
+        vm.ps_settings_title_font_size = cur;
+        last.ps_settings_title_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_settings_label_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_settings_label_font_size)) {
+        vm.ps_settings_label_font_size = cur;
+        last.ps_settings_label_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_group_credits_title_font_size());
+      if (!UiBinding::sameScalar(cur, last.ps_group_credits_title_font_size)) {
+        vm.ps_group_credits_title_font_size = cur;
+        last.ps_group_credits_title_font_size = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_group_credits_title_scale());
+      if (!UiBinding::sameScalar(cur, last.ps_group_credits_title_scale)) {
+        vm.ps_group_credits_title_scale = cur;
+        last.ps_group_credits_title_scale = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_popup_menu_scale_divisor());
+      if (!UiBinding::sameScalar(cur, last.ps_popup_menu_scale_divisor)) {
+        vm.ps_popup_menu_scale_divisor = cur;
+        last.ps_popup_menu_scale_divisor = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_menu_left_fraction());
+      if (!UiBinding::sameScalar(cur, last.ps_menu_left_fraction)) {
+        vm.ps_menu_left_fraction = cur;
+        last.ps_menu_left_fraction = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_menu_top_fraction());
+      if (!UiBinding::sameScalar(cur, last.ps_menu_top_fraction)) {
+        vm.ps_menu_top_fraction = cur;
+        last.ps_menu_top_fraction = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_menu_item_separation());
+      if (!UiBinding::sameScalar(cur, last.ps_menu_item_separation)) {
+        vm.ps_menu_item_separation = cur;
+        last.ps_menu_item_separation = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_cursor_mode());
+      if (!UiBinding::sameScalar(cur, last.ps_cursor_mode)) {
+        vm.ps_cursor_mode = cur;
+        last.ps_cursor_mode = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_menu_cursor_texture());
+      if (!UiBinding::sameScalar(cur, last.ps_menu_cursor_texture)) {
+        vm.ps_menu_cursor_texture = cur;
+        last.ps_menu_cursor_texture = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_gameplay_cursor_texture());
+      if (!UiBinding::sameScalar(cur, last.ps_gameplay_cursor_texture)) {
+        vm.ps_gameplay_cursor_texture = cur;
+        last.ps_gameplay_cursor_texture = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_stick_inner_deadzone());
+      if (!UiBinding::sameScalar(cur, last.ps_stick_inner_deadzone)) {
+        vm.ps_stick_inner_deadzone = cur;
+        last.ps_stick_inner_deadzone = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_stick_outer_deadzone());
+      if (!UiBinding::sameScalar(cur, last.ps_stick_outer_deadzone)) {
+        vm.ps_stick_outer_deadzone = cur;
+        last.ps_stick_outer_deadzone = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_mouse_sensitivity());
+      if (!UiBinding::sameScalar(cur, last.ps_mouse_sensitivity)) {
+        vm.ps_mouse_sensitivity = cur;
+        last.ps_mouse_sensitivity = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_ps_pan_smoothing());
+      if (!UiBinding::sameScalar(cur, last.ps_pan_smoothing)) {
+        vm.ps_pan_smoothing = cur;
+        last.ps_pan_smoothing = cur;
         changed = true;
       }
     }
@@ -3780,9 +4005,134 @@ struct MainEditorWindowBinding {
       last.import_mesh_animations = vm.import_mesh_animations;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.import_mesh_expand_hierarchy, last.import_mesh_expand_hierarchy)) {
+      ui.set_import_mesh_expand_hierarchy(vm.import_mesh_expand_hierarchy);
+      last.import_mesh_expand_hierarchy = vm.import_mesh_expand_hierarchy;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.import_mesh_scale, last.import_mesh_scale)) {
       ui.set_import_mesh_scale(vm.import_mesh_scale);
       last.import_mesh_scale = vm.import_mesh_scale;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.project_settings_dialog_visible, last.project_settings_dialog_visible)) {
+      ui.set_project_settings_dialog_visible(vm.project_settings_dialog_visible);
+      last.project_settings_dialog_visible = vm.project_settings_dialog_visible;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_font_file, last.ps_font_file)) {
+      ui.set_ps_font_file(UiBinding::toUiString(vm.ps_font_file));
+      last.ps_font_file = vm.ps_font_file;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_font_family, last.ps_font_family)) {
+      ui.set_ps_font_family(UiBinding::toUiString(vm.ps_font_family));
+      last.ps_font_family = vm.ps_font_family;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_reference_width, last.ps_reference_width)) {
+      ui.set_ps_reference_width(UiBinding::toUiString(vm.ps_reference_width));
+      last.ps_reference_width = vm.ps_reference_width;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_reference_height, last.ps_reference_height)) {
+      ui.set_ps_reference_height(UiBinding::toUiString(vm.ps_reference_height));
+      last.ps_reference_height = vm.ps_reference_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_default_font_size, last.ps_default_font_size)) {
+      ui.set_ps_default_font_size(UiBinding::toUiString(vm.ps_default_font_size));
+      last.ps_default_font_size = vm.ps_default_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_version_font_size, last.ps_version_font_size)) {
+      ui.set_ps_version_font_size(UiBinding::toUiString(vm.ps_version_font_size));
+      last.ps_version_font_size = vm.ps_version_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_credits_title_font_size, last.ps_credits_title_font_size)) {
+      ui.set_ps_credits_title_font_size(UiBinding::toUiString(vm.ps_credits_title_font_size));
+      last.ps_credits_title_font_size = vm.ps_credits_title_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_pause_title_font_size, last.ps_pause_title_font_size)) {
+      ui.set_ps_pause_title_font_size(UiBinding::toUiString(vm.ps_pause_title_font_size));
+      last.ps_pause_title_font_size = vm.ps_pause_title_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_settings_title_font_size, last.ps_settings_title_font_size)) {
+      ui.set_ps_settings_title_font_size(UiBinding::toUiString(vm.ps_settings_title_font_size));
+      last.ps_settings_title_font_size = vm.ps_settings_title_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_settings_label_font_size, last.ps_settings_label_font_size)) {
+      ui.set_ps_settings_label_font_size(UiBinding::toUiString(vm.ps_settings_label_font_size));
+      last.ps_settings_label_font_size = vm.ps_settings_label_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_group_credits_title_font_size, last.ps_group_credits_title_font_size)) {
+      ui.set_ps_group_credits_title_font_size(UiBinding::toUiString(vm.ps_group_credits_title_font_size));
+      last.ps_group_credits_title_font_size = vm.ps_group_credits_title_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_group_credits_title_scale, last.ps_group_credits_title_scale)) {
+      ui.set_ps_group_credits_title_scale(UiBinding::toUiString(vm.ps_group_credits_title_scale));
+      last.ps_group_credits_title_scale = vm.ps_group_credits_title_scale;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_popup_menu_scale_divisor, last.ps_popup_menu_scale_divisor)) {
+      ui.set_ps_popup_menu_scale_divisor(UiBinding::toUiString(vm.ps_popup_menu_scale_divisor));
+      last.ps_popup_menu_scale_divisor = vm.ps_popup_menu_scale_divisor;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_menu_left_fraction, last.ps_menu_left_fraction)) {
+      ui.set_ps_menu_left_fraction(UiBinding::toUiString(vm.ps_menu_left_fraction));
+      last.ps_menu_left_fraction = vm.ps_menu_left_fraction;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_menu_top_fraction, last.ps_menu_top_fraction)) {
+      ui.set_ps_menu_top_fraction(UiBinding::toUiString(vm.ps_menu_top_fraction));
+      last.ps_menu_top_fraction = vm.ps_menu_top_fraction;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_menu_item_separation, last.ps_menu_item_separation)) {
+      ui.set_ps_menu_item_separation(UiBinding::toUiString(vm.ps_menu_item_separation));
+      last.ps_menu_item_separation = vm.ps_menu_item_separation;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_cursor_mode, last.ps_cursor_mode)) {
+      ui.set_ps_cursor_mode(UiBinding::toUiString(vm.ps_cursor_mode));
+      last.ps_cursor_mode = vm.ps_cursor_mode;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_menu_cursor_texture, last.ps_menu_cursor_texture)) {
+      ui.set_ps_menu_cursor_texture(UiBinding::toUiString(vm.ps_menu_cursor_texture));
+      last.ps_menu_cursor_texture = vm.ps_menu_cursor_texture;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_gameplay_cursor_texture, last.ps_gameplay_cursor_texture)) {
+      ui.set_ps_gameplay_cursor_texture(UiBinding::toUiString(vm.ps_gameplay_cursor_texture));
+      last.ps_gameplay_cursor_texture = vm.ps_gameplay_cursor_texture;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_stick_inner_deadzone, last.ps_stick_inner_deadzone)) {
+      ui.set_ps_stick_inner_deadzone(UiBinding::toUiString(vm.ps_stick_inner_deadzone));
+      last.ps_stick_inner_deadzone = vm.ps_stick_inner_deadzone;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_stick_outer_deadzone, last.ps_stick_outer_deadzone)) {
+      ui.set_ps_stick_outer_deadzone(UiBinding::toUiString(vm.ps_stick_outer_deadzone));
+      last.ps_stick_outer_deadzone = vm.ps_stick_outer_deadzone;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_mouse_sensitivity, last.ps_mouse_sensitivity)) {
+      ui.set_ps_mouse_sensitivity(UiBinding::toUiString(vm.ps_mouse_sensitivity));
+      last.ps_mouse_sensitivity = vm.ps_mouse_sensitivity;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ps_pan_smoothing, last.ps_pan_smoothing)) {
+      ui.set_ps_pan_smoothing(UiBinding::toUiString(vm.ps_pan_smoothing));
+      last.ps_pan_smoothing = vm.ps_pan_smoothing;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.piercing_menu_visible, last.piercing_menu_visible)) {

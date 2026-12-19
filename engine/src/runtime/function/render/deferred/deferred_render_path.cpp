@@ -1103,26 +1103,17 @@ void DeferredRenderPath::createWorldLutResources(const eastl::string& lut_path) 
   // Locate project-relative 3D LUT strip (e.g. "Resources/Textures/lut.png")
   // configured on EnvironmentComponent; fall back to identity 33^3 LUT.
   eastl::vector<std::filesystem::path> candidates;
-  if (g_runtime_global_context.m_file_system) {
+  if (!lut_path.empty() && g_runtime_global_context.m_file_system) {
+    const std::filesystem::path configured(lut_path.c_str());
+    const std::filesystem::path resolved =
+        g_runtime_global_context.m_file_system->resolveContentPath(configured);
+    if (!resolved.empty()) {
+      candidates.push_back(resolved);
+    }
     const std::filesystem::path root =
         g_runtime_global_context.m_file_system->getProjectRoot();
-    if (!lut_path.empty()) {
-      const std::filesystem::path configured(lut_path.c_str());
-      if (configured.is_absolute()) {
-        candidates.push_back(configured);
-      } else if (!root.empty()) {
-        candidates.push_back(root / configured);
-      }
-      const std::filesystem::path resolved =
-          g_runtime_global_context.m_file_system->resolveContentPath(configured);
-      if (!resolved.empty()) {
-        candidates.push_back(resolved);
-      }
-    }
-    if (!root.empty()) {
-      candidates.push_back(root / "Resources" / "Textures" / "lut_world_01.png");
-      candidates.push_back(root / "Resources" / "lut_world_01.png");
-      candidates.push_back(root / "Assets" / "Textures" / "lut_world_01.png");
+    if (!configured.is_absolute() && !root.empty()) {
+      candidates.push_back(root / configured);
     }
   }
   m_loaded_lut_path = lut_path;
@@ -1886,13 +1877,15 @@ void DeferredRenderPath::uploadLightingUniforms(
   m_last_sdfgi_look_flag = 0.0f;
   if (frame_state.world_look_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
-    if (env.color_lut_path != m_loaded_lut_path && m_vk_context != nullptr) {
+    const eastl::string effective_lut_path =
+        env.lut_enabled ? env.color_lut_path : eastl::string{};
+    if (effective_lut_path != m_loaded_lut_path && m_vk_context != nullptr) {
       vkDeviceWaitIdle(m_vk_context->getDevice());
-      createWorldLutResources(env.color_lut_path);
+      createWorldLutResources(effective_lut_path);
       m_lighting_desc_slot = {~0u, ~0u};
     }
     const PaperLookGlobals& paper = frame_state.paper_look;
-    ubo.light_count.y = static_cast<float>(std::clamp(env.tonemap_mode, 0, 2));
+    ubo.light_count.y = static_cast<float>(std::clamp(env.tonemap_mode, 0, 3));
     ubo.paper_chocomel = glm::vec4(paper.chocomel_position, 1.0f);
     ubo.paper_pinda = glm::vec4(paper.pinda_position, 1.0f);
     ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);

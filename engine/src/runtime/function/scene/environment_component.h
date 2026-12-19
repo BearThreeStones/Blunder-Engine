@@ -45,9 +45,9 @@ struct EnvironmentComponent final {
   float ssao_power{3.32871f};
   float ssao_strength{0.77f};
 
-  /// 0 = Reinhard, 1 = AgX, 2 = ACES.
+  /// 0 = Reinhard, 1 = AgX, 2 = ACES, 3 = Linear.
   int tonemap_mode{1};
-  /// Project-relative path to a 3D LUT strip (e.g. "Resources/Textures/lut_world_01.png").
+  /// Project-relative path to a 3D LUT strip.
   eastl::string color_lut_path;
 };
 
@@ -70,7 +70,7 @@ inline void sanitizeEnvironmentComponent(EnvironmentComponent& env) {
   env.ssao_intensity = std::max(env.ssao_intensity, 0.0f);
   env.ssao_power = std::max(env.ssao_power, 0.01f);
   env.ssao_strength = std::clamp(env.ssao_strength, 0.0f, 1.0f);
-  env.tonemap_mode = std::clamp(env.tonemap_mode, 0, 2);
+  env.tonemap_mode = std::clamp(env.tonemap_mode, 0, 3);
 }
 
 inline bool environmentComponentsEqual(const EnvironmentComponent& a,

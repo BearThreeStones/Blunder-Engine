@@ -7,7 +7,16 @@ public static class LeashSim
 {
     public const float MaxLength = 6f;
     public const float LockingThreshold = 0.5f;
-    const float RibbonWidth = 0.03f;
+    static float s_configuredMaxLength = MaxLength;
+    static float s_configuredLockingThreshold = LockingThreshold;
+    static float s_ribbonWidth = 0.03f;
+    static float s_colorR = 1f;
+    static float s_colorG = 0.341333f;
+    static float s_colorB = 0.24f;
+    static string s_primaryGroup = "Chocomel";
+    static string s_handlerGroup = "Pinda";
+    static string s_pivotGroup = "LeashPivots";
+    static bool s_configSynced;
     const float StaminaMax = 10f;
     const float PullThreshold = 0.8f;
     const float StaminaDrain = 0.5f;
@@ -23,9 +32,6 @@ public static class LeashSim
     const float VisualStep = 0.1f;
     const float CatchUp = 2.5f;
     const float CatchRamp = 0.5f;
-    const float ColorR = 1f;
-    const float ColorG = 0.341333f;
-    const float ColorB = 0.24f;
 
     enum Side { Left, Right, Unclear }
 
@@ -67,8 +73,81 @@ public static class LeashSim
         s_fixedAnchor = false;
     }
 
+    public static void SyncFromSceneComponent()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        ObjectHandle? leash = ObjectHandle.Find("Leash");
+        if (leash == null)
+        {
+            return;
+        }
+
+        if (Native.blunder_leash_get_config(
+                leash.Id, out float maxLen, out float lockThresh, out float width,
+                out _, out float r, out float g, out float b, out bool enabled,
+                out bool startSecured, out string primaryGroup, out string handlerGroup,
+                out string pivotGroup, out string anchorEntity) != Native.Ok)
+        {
+            return;
+        }
+
+        if (!enabled)
+        {
+            return;
+        }
+
+        s_lineId = leash.Id;
+        if (maxLen > 0.05f) s_configuredMaxLength = maxLen;
+        if (lockThresh >= 0f) s_configuredLockingThreshold = lockThresh;
+        if (width > 0.001f) s_ribbonWidth = width;
+        s_colorR = r;
+        s_colorG = g;
+        s_colorB = b;
+        if (!string.IsNullOrEmpty(primaryGroup)) s_primaryGroup = primaryGroup;
+        if (!string.IsNullOrEmpty(handlerGroup)) s_handlerGroup = handlerGroup;
+        if (!string.IsNullOrEmpty(pivotGroup)) s_pivotGroup = pivotGroup;
+
+        if (!s_configSynced)
+        {
+            s_configSynced = true;
+            if (startSecured && !string.IsNullOrEmpty(anchorEntity))
+            {
+                ObjectHandle? anchor = ObjectHandle.Find(anchorEntity);
+                if (anchor != null)
+                {
+                    SetFixedAnchor(true, anchor.WorldPosition);
+                }
+            }
+        }
+    }
+
+    public static void UpdateRibbonVisualOnly()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        ObjectHandle? dog = WalkMotion.FirstInGroup(s_primaryGroup);
+        ObjectHandle? kid = WalkMotion.FirstInGroup(s_handlerGroup);
+        if (dog == null || (!s_fixedAnchor && kid == null))
+        {
+            return;
+        }
+
+        Vec3 dogPos = dog.WorldPosition;
+        Vec3 kidPos = s_fixedAnchor ? s_fixedAnchorPos : kid!.WorldPosition;
+        List<(ulong Id, Vec3 Position)> pivots = CollectPivots();
+        Wrap(kidPos, dogPos, pivots);
+        WriteLine(BuildVisual());
+    }
+
     public static float ActiveMaxLength =>
-        WalkDrive.HasSubmission ? WalkDrive.Current.LeashMax : MaxLength;
+        WalkDrive.HasSubmission ? WalkDrive.Current.LeashMax : s_configuredMaxLength;
 
     public static float PathLength { get; private set; }
     public static float Stamina => s_stamina;
@@ -98,8 +177,8 @@ public static class LeashSim
             return;
         }
 
-        ObjectHandle? dog = WalkMotion.FirstInGroup("Chocomel");
-        ObjectHandle? kid = WalkMotion.FirstInGroup("Pinda");
+        ObjectHandle? dog = WalkMotion.FirstInGroup(s_primaryGroup);
+        ObjectHandle? kid = WalkMotion.FirstInGroup(s_handlerGroup);
         if (dog == null || (!s_fixedAnchor && kid == null))
         {
             return;
@@ -144,11 +223,11 @@ public static class LeashSim
         Forces(
             kidPos, dogPos, dogMotion, commandMotion, deltaTime, terrain,
             ref handlerDelta, ref dogDelta);
-        Apply(kid, handlerDelta);
+        Apply(kid!, handlerDelta);
         Apply(dog, dogDelta);
         if (SimMath.Len3(handlerDelta) > 1e-6f || SimMath.Len3(dogDelta) > 1e-6f)
         {
-            Wrap(kid.WorldPosition, dog.WorldPosition, pivots);
+            Wrap(kid!.WorldPosition, dog.WorldPosition, pivots);
             WriteLine(BuildVisual());
         }
 
@@ -201,7 +280,7 @@ public static class LeashSim
     static List<(ulong Id, Vec3 Position)> CollectPivots()
     {
         List<(ulong, Vec3)> pivots = new();
-        foreach (ObjectHandle pivot in ObjectHandle.FindObjectsInGroup("LeashPivots"))
+        foreach (ObjectHandle pivot in ObjectHandle.FindObjectsInGroup(s_pivotGroup))
         {
             pivots.Add((pivot.Id, pivot.WorldPosition));
         }
@@ -689,7 +768,7 @@ public static class LeashSim
         fixed (float* ptr = xyz)
         {
             Native.blunder_line3d_set(
-                s_lineId, 0, 1, RibbonWidth, ColorR, ColorG, ColorB, 1f, visual.Count, ptr);
+                s_lineId, 0, 1, s_ribbonWidth, s_colorR, s_colorG, s_colorB, 1f, visual.Count, ptr);
         }
     }
 

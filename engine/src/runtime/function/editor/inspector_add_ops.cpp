@@ -58,6 +58,10 @@ bool parseInspectorUniqueKind(const eastl::string& name,
     out_kind = InspectorUniqueKind::CameraFollow;
     return true;
   }
+  if (name == "Leash") {
+    out_kind = InspectorUniqueKind::Leash;
+    return true;
+  }
   if (name == "Light") {
     out_kind = InspectorUniqueKind::Light;
     return true;
@@ -164,6 +168,16 @@ InspectorUniqueAddResult applyInspectorUniqueAdd(
     return result;
   }
 
+  if (kind == InspectorUniqueKind::Leash) {
+    if (scene.getLeash(entity_id) != nullptr) {
+      result.already_present = true;
+      return result;
+    }
+    scene.setLeash(entity_id, LeashComponent{});
+    result.created_leash = true;
+    return result;
+  }
+
   if (kind == InspectorUniqueKind::Collider) {
     if (scene.getCollider(entity_id) != nullptr) {
       result.already_present = true;
@@ -242,6 +256,9 @@ void undoInspectorUniqueAdd(SceneInstance& scene, EntityId entity_id,
   }
   if (created.created_camera_follow) {
     scene.clearCameraFollow(entity_id);
+  }
+  if (created.created_leash) {
+    scene.clearLeash(entity_id);
   }
   if (created.created_light) {
     scene.clearLight(entity_id);
@@ -331,6 +348,16 @@ bool applyInspectorUniqueRemove(AssetManager* /*asset_manager*/, SceneInstance& 
     return true;
   }
 
+  if (kind == InspectorUniqueKind::Leash) {
+    const LeashComponent* leash = scene.getLeash(entity_id);
+    if (leash == nullptr) {
+      return false;
+    }
+    out_snapshot.leash = *leash;
+    scene.clearLeash(entity_id);
+    return true;
+  }
+
   if (kind == InspectorUniqueKind::Collider) {
     const ColliderComponent* collider = scene.getCollider(entity_id);
     if (collider == nullptr) {
@@ -395,6 +422,10 @@ void undoInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene
   }
   if (kind == InspectorUniqueKind::CameraFollow) {
     scene.setCameraFollow(entity_id, snapshot.camera_follow);
+    return;
+  }
+  if (kind == InspectorUniqueKind::Leash) {
+    scene.setLeash(entity_id, snapshot.leash);
     return;
   }
   if (kind == InspectorUniqueKind::Light) {

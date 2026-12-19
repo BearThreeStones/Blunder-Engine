@@ -8,6 +8,7 @@ namespace Blunder {
 
 void GameplayInputState::reset() {
   m_current = {};
+  m_frame_id = 0;
   m_action_was_down = false;
   m_pad_x = 0.f;
   m_pad_y = 0.f;
@@ -42,6 +43,7 @@ void GameplayInputState::setLocomotion(float move_x, float move_y, float aim_x,
 }
 
 GameplayInputSnapshot GameplayInputState::sample(const GameplayInputKeys& keys) {
+  ++m_frame_id;
   const bool cine_suppressed = cineSegmentService().isGameplayInputSuppressed();
   // engine_player only. Editor process stays idle (player_host false) so
   // Edit-mode WASD can still fly. Do not require SDL focus: editor Play keeps

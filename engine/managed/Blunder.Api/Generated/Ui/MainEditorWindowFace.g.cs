@@ -361,20 +361,45 @@ public sealed class MainEditorWindowFace
         public const int ImportMeshDialogVisible = 331;
         public const int ImportMeshMaterials = 332;
         public const int ImportMeshAnimations = 333;
-        public const int ImportMeshScale = 334;
-        public const int PiercingMenuVisible = 335;
-        public const int PiercingMenuAnchorX = 336;
-        public const int PiercingMenuAnchorY = 337;
-        public const int ViewMenuVisible = 338;
-        public const int ViewMenuAnchorX = 339;
-        public const int ViewMenuAnchorY = 340;
-        public const int DockingVisible = 341;
-        public const int DockingCrossGuidesVisible = 342;
-        public const int DockingDragActive = 343;
+        public const int ImportMeshExpandHierarchy = 334;
+        public const int ImportMeshScale = 335;
+        public const int ProjectSettingsDialogVisible = 336;
+        public const int PsFontFile = 337;
+        public const int PsFontFamily = 338;
+        public const int PsReferenceWidth = 339;
+        public const int PsReferenceHeight = 340;
+        public const int PsDefaultFontSize = 341;
+        public const int PsVersionFontSize = 342;
+        public const int PsCreditsTitleFontSize = 343;
+        public const int PsPauseTitleFontSize = 344;
+        public const int PsSettingsTitleFontSize = 345;
+        public const int PsSettingsLabelFontSize = 346;
+        public const int PsGroupCreditsTitleFontSize = 347;
+        public const int PsGroupCreditsTitleScale = 348;
+        public const int PsPopupMenuScaleDivisor = 349;
+        public const int PsMenuLeftFraction = 350;
+        public const int PsMenuTopFraction = 351;
+        public const int PsMenuItemSeparation = 352;
+        public const int PsCursorMode = 353;
+        public const int PsMenuCursorTexture = 354;
+        public const int PsGameplayCursorTexture = 355;
+        public const int PsStickInnerDeadzone = 356;
+        public const int PsStickOuterDeadzone = 357;
+        public const int PsMouseSensitivity = 358;
+        public const int PsPanSmoothing = 359;
+        public const int PiercingMenuVisible = 360;
+        public const int PiercingMenuAnchorX = 361;
+        public const int PiercingMenuAnchorY = 362;
+        public const int ViewMenuVisible = 363;
+        public const int ViewMenuAnchorX = 364;
+        public const int ViewMenuAnchorY = 365;
+        public const int DockingVisible = 366;
+        public const int DockingCrossGuidesVisible = 367;
+        public const int DockingDragActive = 368;
     }
 
-    public const int FieldCount = 344;
-    public const int TwoWayFieldCount = 216;
+    public const int FieldCount = 369;
+    public const int TwoWayFieldCount = 241;
 
     public static bool IsTwoWay(int fieldIndex) => fieldIndex switch
     {
@@ -587,7 +612,32 @@ public sealed class MainEditorWindowFace
         Fields.ImportMeshDialogVisible => true,
         Fields.ImportMeshMaterials => true,
         Fields.ImportMeshAnimations => true,
+        Fields.ImportMeshExpandHierarchy => true,
         Fields.ImportMeshScale => true,
+        Fields.ProjectSettingsDialogVisible => true,
+        Fields.PsFontFile => true,
+        Fields.PsFontFamily => true,
+        Fields.PsReferenceWidth => true,
+        Fields.PsReferenceHeight => true,
+        Fields.PsDefaultFontSize => true,
+        Fields.PsVersionFontSize => true,
+        Fields.PsCreditsTitleFontSize => true,
+        Fields.PsPauseTitleFontSize => true,
+        Fields.PsSettingsTitleFontSize => true,
+        Fields.PsSettingsLabelFontSize => true,
+        Fields.PsGroupCreditsTitleFontSize => true,
+        Fields.PsGroupCreditsTitleScale => true,
+        Fields.PsPopupMenuScaleDivisor => true,
+        Fields.PsMenuLeftFraction => true,
+        Fields.PsMenuTopFraction => true,
+        Fields.PsMenuItemSeparation => true,
+        Fields.PsCursorMode => true,
+        Fields.PsMenuCursorTexture => true,
+        Fields.PsGameplayCursorTexture => true,
+        Fields.PsStickInnerDeadzone => true,
+        Fields.PsStickOuterDeadzone => true,
+        Fields.PsMouseSensitivity => true,
+        Fields.PsPanSmoothing => true,
         Fields.PiercingMenuVisible => true,
         Fields.PiercingMenuAnchorX => true,
         Fields.PiercingMenuAnchorY => true,
@@ -934,7 +984,32 @@ public sealed class MainEditorWindowFace
     private bool _importMeshDialogVisible = false;
     private bool _importMeshMaterials = true;
     private bool _importMeshAnimations = true;
+    private bool _importMeshExpandHierarchy = false;
     private float _importMeshScale = 1.0f;
+    private bool _projectSettingsDialogVisible = false;
+    private string _psFontFile = "";
+    private string _psFontFamily = "";
+    private string _psReferenceWidth = "3840";
+    private string _psReferenceHeight = "2160";
+    private string _psDefaultFontSize = "120";
+    private string _psVersionFontSize = "92";
+    private string _psCreditsTitleFontSize = "240";
+    private string _psPauseTitleFontSize = "240";
+    private string _psSettingsTitleFontSize = "180";
+    private string _psSettingsLabelFontSize = "96";
+    private string _psGroupCreditsTitleFontSize = "22";
+    private string _psGroupCreditsTitleScale = "1.4";
+    private string _psPopupMenuScaleDivisor = "2160";
+    private string _psMenuLeftFraction = "0.068";
+    private string _psMenuTopFraction = "0.4";
+    private string _psMenuItemSeparation = "25";
+    private string _psCursorMode = "follow_mouse";
+    private string _psMenuCursorTexture = "";
+    private string _psGameplayCursorTexture = "";
+    private string _psStickInnerDeadzone = "0.08";
+    private string _psStickOuterDeadzone = "0.75";
+    private string _psMouseSensitivity = "1.0";
+    private string _psPanSmoothing = "5.0";
     private bool _piercingMenuVisible = false;
     private float _piercingMenuAnchorX = 0.0f;
     private float _piercingMenuAnchorY = 0.0f;
@@ -5020,6 +5095,18 @@ public sealed class MainEditorWindowFace
         }
     }
 
+    public bool ImportMeshExpandHierarchy
+    {
+        get => _importMeshExpandHierarchy;
+        set
+        {
+            if (_importMeshExpandHierarchy == value) return;
+            _importMeshExpandHierarchy = value;
+            _blunderDirtyFlags[334] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
     public float ImportMeshScale
     {
         get => _importMeshScale;
@@ -5027,7 +5114,318 @@ public sealed class MainEditorWindowFace
         {
             if (_importMeshScale == value || (float.IsNaN(_importMeshScale) && float.IsNaN(value))) return;
             _importMeshScale = value;
-            _blunderDirtyFlags[334] = true;
+            _blunderDirtyFlags[335] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ProjectSettingsDialogVisible
+    {
+        get => _projectSettingsDialogVisible;
+        set
+        {
+            if (_projectSettingsDialogVisible == value) return;
+            _projectSettingsDialogVisible = value;
+            _blunderDirtyFlags[336] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsFontFile
+    {
+        get => _psFontFile;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psFontFile, value, System.StringComparison.Ordinal)) return;
+            _psFontFile = value;
+            _blunderDirtyFlags[337] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsFontFamily
+    {
+        get => _psFontFamily;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psFontFamily, value, System.StringComparison.Ordinal)) return;
+            _psFontFamily = value;
+            _blunderDirtyFlags[338] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsReferenceWidth
+    {
+        get => _psReferenceWidth;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psReferenceWidth, value, System.StringComparison.Ordinal)) return;
+            _psReferenceWidth = value;
+            _blunderDirtyFlags[339] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsReferenceHeight
+    {
+        get => _psReferenceHeight;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psReferenceHeight, value, System.StringComparison.Ordinal)) return;
+            _psReferenceHeight = value;
+            _blunderDirtyFlags[340] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsDefaultFontSize
+    {
+        get => _psDefaultFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psDefaultFontSize, value, System.StringComparison.Ordinal)) return;
+            _psDefaultFontSize = value;
+            _blunderDirtyFlags[341] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsVersionFontSize
+    {
+        get => _psVersionFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psVersionFontSize, value, System.StringComparison.Ordinal)) return;
+            _psVersionFontSize = value;
+            _blunderDirtyFlags[342] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsCreditsTitleFontSize
+    {
+        get => _psCreditsTitleFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psCreditsTitleFontSize, value, System.StringComparison.Ordinal)) return;
+            _psCreditsTitleFontSize = value;
+            _blunderDirtyFlags[343] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsPauseTitleFontSize
+    {
+        get => _psPauseTitleFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psPauseTitleFontSize, value, System.StringComparison.Ordinal)) return;
+            _psPauseTitleFontSize = value;
+            _blunderDirtyFlags[344] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsSettingsTitleFontSize
+    {
+        get => _psSettingsTitleFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psSettingsTitleFontSize, value, System.StringComparison.Ordinal)) return;
+            _psSettingsTitleFontSize = value;
+            _blunderDirtyFlags[345] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsSettingsLabelFontSize
+    {
+        get => _psSettingsLabelFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psSettingsLabelFontSize, value, System.StringComparison.Ordinal)) return;
+            _psSettingsLabelFontSize = value;
+            _blunderDirtyFlags[346] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsGroupCreditsTitleFontSize
+    {
+        get => _psGroupCreditsTitleFontSize;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psGroupCreditsTitleFontSize, value, System.StringComparison.Ordinal)) return;
+            _psGroupCreditsTitleFontSize = value;
+            _blunderDirtyFlags[347] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsGroupCreditsTitleScale
+    {
+        get => _psGroupCreditsTitleScale;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psGroupCreditsTitleScale, value, System.StringComparison.Ordinal)) return;
+            _psGroupCreditsTitleScale = value;
+            _blunderDirtyFlags[348] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsPopupMenuScaleDivisor
+    {
+        get => _psPopupMenuScaleDivisor;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psPopupMenuScaleDivisor, value, System.StringComparison.Ordinal)) return;
+            _psPopupMenuScaleDivisor = value;
+            _blunderDirtyFlags[349] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsMenuLeftFraction
+    {
+        get => _psMenuLeftFraction;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psMenuLeftFraction, value, System.StringComparison.Ordinal)) return;
+            _psMenuLeftFraction = value;
+            _blunderDirtyFlags[350] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsMenuTopFraction
+    {
+        get => _psMenuTopFraction;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psMenuTopFraction, value, System.StringComparison.Ordinal)) return;
+            _psMenuTopFraction = value;
+            _blunderDirtyFlags[351] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsMenuItemSeparation
+    {
+        get => _psMenuItemSeparation;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psMenuItemSeparation, value, System.StringComparison.Ordinal)) return;
+            _psMenuItemSeparation = value;
+            _blunderDirtyFlags[352] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsCursorMode
+    {
+        get => _psCursorMode;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psCursorMode, value, System.StringComparison.Ordinal)) return;
+            _psCursorMode = value;
+            _blunderDirtyFlags[353] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsMenuCursorTexture
+    {
+        get => _psMenuCursorTexture;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psMenuCursorTexture, value, System.StringComparison.Ordinal)) return;
+            _psMenuCursorTexture = value;
+            _blunderDirtyFlags[354] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsGameplayCursorTexture
+    {
+        get => _psGameplayCursorTexture;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psGameplayCursorTexture, value, System.StringComparison.Ordinal)) return;
+            _psGameplayCursorTexture = value;
+            _blunderDirtyFlags[355] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsStickInnerDeadzone
+    {
+        get => _psStickInnerDeadzone;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psStickInnerDeadzone, value, System.StringComparison.Ordinal)) return;
+            _psStickInnerDeadzone = value;
+            _blunderDirtyFlags[356] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsStickOuterDeadzone
+    {
+        get => _psStickOuterDeadzone;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psStickOuterDeadzone, value, System.StringComparison.Ordinal)) return;
+            _psStickOuterDeadzone = value;
+            _blunderDirtyFlags[357] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsMouseSensitivity
+    {
+        get => _psMouseSensitivity;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psMouseSensitivity, value, System.StringComparison.Ordinal)) return;
+            _psMouseSensitivity = value;
+            _blunderDirtyFlags[358] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsPanSmoothing
+    {
+        get => _psPanSmoothing;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psPanSmoothing, value, System.StringComparison.Ordinal)) return;
+            _psPanSmoothing = value;
+            _blunderDirtyFlags[359] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5039,7 +5437,7 @@ public sealed class MainEditorWindowFace
         {
             if (_piercingMenuVisible == value) return;
             _piercingMenuVisible = value;
-            _blunderDirtyFlags[335] = true;
+            _blunderDirtyFlags[360] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5051,7 +5449,7 @@ public sealed class MainEditorWindowFace
         {
             if (_piercingMenuAnchorX == value || (float.IsNaN(_piercingMenuAnchorX) && float.IsNaN(value))) return;
             _piercingMenuAnchorX = value;
-            _blunderDirtyFlags[336] = true;
+            _blunderDirtyFlags[361] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5063,7 +5461,7 @@ public sealed class MainEditorWindowFace
         {
             if (_piercingMenuAnchorY == value || (float.IsNaN(_piercingMenuAnchorY) && float.IsNaN(value))) return;
             _piercingMenuAnchorY = value;
-            _blunderDirtyFlags[337] = true;
+            _blunderDirtyFlags[362] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5075,7 +5473,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewMenuVisible == value) return;
             _viewMenuVisible = value;
-            _blunderDirtyFlags[338] = true;
+            _blunderDirtyFlags[363] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5087,7 +5485,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewMenuAnchorX == value || (float.IsNaN(_viewMenuAnchorX) && float.IsNaN(value))) return;
             _viewMenuAnchorX = value;
-            _blunderDirtyFlags[339] = true;
+            _blunderDirtyFlags[364] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5099,7 +5497,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewMenuAnchorY == value || (float.IsNaN(_viewMenuAnchorY) && float.IsNaN(value))) return;
             _viewMenuAnchorY = value;
-            _blunderDirtyFlags[340] = true;
+            _blunderDirtyFlags[365] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5111,7 +5509,7 @@ public sealed class MainEditorWindowFace
         {
             if (_dockingVisible == value) return;
             _dockingVisible = value;
-            _blunderDirtyFlags[341] = true;
+            _blunderDirtyFlags[366] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5123,7 +5521,7 @@ public sealed class MainEditorWindowFace
         {
             if (_dockingCrossGuidesVisible == value) return;
             _dockingCrossGuidesVisible = value;
-            _blunderDirtyFlags[342] = true;
+            _blunderDirtyFlags[367] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -5135,7 +5533,7 @@ public sealed class MainEditorWindowFace
         {
             if (_dockingDragActive == value) return;
             _dockingDragActive = value;
-            _blunderDirtyFlags[343] = true;
+            _blunderDirtyFlags[368] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7171,62 +7569,212 @@ public sealed class MainEditorWindowFace
         }
         if (_blunderDirtyFlags[334])
         {
-            transport.SetFloat(334, _importMeshScale);
+            transport.SetBool(334, _importMeshExpandHierarchy);
             _blunderDirtyFlags[334] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[335])
         {
-            transport.SetBool(335, _piercingMenuVisible);
+            transport.SetFloat(335, _importMeshScale);
             _blunderDirtyFlags[335] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[336])
         {
-            transport.SetFloat(336, _piercingMenuAnchorX);
+            transport.SetBool(336, _projectSettingsDialogVisible);
             _blunderDirtyFlags[336] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[337])
         {
-            transport.SetFloat(337, _piercingMenuAnchorY);
+            transport.SetString(337, _psFontFile);
             _blunderDirtyFlags[337] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[338])
         {
-            transport.SetBool(338, _viewMenuVisible);
+            transport.SetString(338, _psFontFamily);
             _blunderDirtyFlags[338] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[339])
         {
-            transport.SetFloat(339, _viewMenuAnchorX);
+            transport.SetString(339, _psReferenceWidth);
             _blunderDirtyFlags[339] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[340])
         {
-            transport.SetFloat(340, _viewMenuAnchorY);
+            transport.SetString(340, _psReferenceHeight);
             _blunderDirtyFlags[340] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[341])
         {
-            transport.SetBool(341, _dockingVisible);
+            transport.SetString(341, _psDefaultFontSize);
             _blunderDirtyFlags[341] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[342])
         {
-            transport.SetBool(342, _dockingCrossGuidesVisible);
+            transport.SetString(342, _psVersionFontSize);
             _blunderDirtyFlags[342] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[343])
         {
-            transport.SetBool(343, _dockingDragActive);
+            transport.SetString(343, _psCreditsTitleFontSize);
             _blunderDirtyFlags[343] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[344])
+        {
+            transport.SetString(344, _psPauseTitleFontSize);
+            _blunderDirtyFlags[344] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[345])
+        {
+            transport.SetString(345, _psSettingsTitleFontSize);
+            _blunderDirtyFlags[345] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[346])
+        {
+            transport.SetString(346, _psSettingsLabelFontSize);
+            _blunderDirtyFlags[346] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[347])
+        {
+            transport.SetString(347, _psGroupCreditsTitleFontSize);
+            _blunderDirtyFlags[347] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[348])
+        {
+            transport.SetString(348, _psGroupCreditsTitleScale);
+            _blunderDirtyFlags[348] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[349])
+        {
+            transport.SetString(349, _psPopupMenuScaleDivisor);
+            _blunderDirtyFlags[349] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[350])
+        {
+            transport.SetString(350, _psMenuLeftFraction);
+            _blunderDirtyFlags[350] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[351])
+        {
+            transport.SetString(351, _psMenuTopFraction);
+            _blunderDirtyFlags[351] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[352])
+        {
+            transport.SetString(352, _psMenuItemSeparation);
+            _blunderDirtyFlags[352] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[353])
+        {
+            transport.SetString(353, _psCursorMode);
+            _blunderDirtyFlags[353] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[354])
+        {
+            transport.SetString(354, _psMenuCursorTexture);
+            _blunderDirtyFlags[354] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[355])
+        {
+            transport.SetString(355, _psGameplayCursorTexture);
+            _blunderDirtyFlags[355] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[356])
+        {
+            transport.SetString(356, _psStickInnerDeadzone);
+            _blunderDirtyFlags[356] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[357])
+        {
+            transport.SetString(357, _psStickOuterDeadzone);
+            _blunderDirtyFlags[357] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[358])
+        {
+            transport.SetString(358, _psMouseSensitivity);
+            _blunderDirtyFlags[358] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[359])
+        {
+            transport.SetString(359, _psPanSmoothing);
+            _blunderDirtyFlags[359] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[360])
+        {
+            transport.SetBool(360, _piercingMenuVisible);
+            _blunderDirtyFlags[360] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[361])
+        {
+            transport.SetFloat(361, _piercingMenuAnchorX);
+            _blunderDirtyFlags[361] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[362])
+        {
+            transport.SetFloat(362, _piercingMenuAnchorY);
+            _blunderDirtyFlags[362] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[363])
+        {
+            transport.SetBool(363, _viewMenuVisible);
+            _blunderDirtyFlags[363] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[364])
+        {
+            transport.SetFloat(364, _viewMenuAnchorX);
+            _blunderDirtyFlags[364] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[365])
+        {
+            transport.SetFloat(365, _viewMenuAnchorY);
+            _blunderDirtyFlags[365] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[366])
+        {
+            transport.SetBool(366, _dockingVisible);
+            _blunderDirtyFlags[366] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[367])
+        {
+            transport.SetBool(367, _dockingCrossGuidesVisible);
+            _blunderDirtyFlags[367] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[368])
+        {
+            transport.SetBool(368, _dockingDragActive);
+            _blunderDirtyFlags[368] = false;
             pushed = true;
         }
         _blunderAnyDirty = false;
@@ -8281,39 +8829,164 @@ public sealed class MainEditorWindowFace
             _importMeshAnimations = v333;
             changed = true;
         }
-        if (source.TryGetFloat(334, out float v334) && !(_importMeshScale == v334 || (float.IsNaN(_importMeshScale) && float.IsNaN(v334))))
+        if (source.TryGetBool(334, out bool v334) && _importMeshExpandHierarchy != v334)
         {
-            _importMeshScale = v334;
+            _importMeshExpandHierarchy = v334;
             changed = true;
         }
-        if (source.TryGetBool(335, out bool v335) && _piercingMenuVisible != v335)
+        if (source.TryGetFloat(335, out float v335) && !(_importMeshScale == v335 || (float.IsNaN(_importMeshScale) && float.IsNaN(v335))))
         {
-            _piercingMenuVisible = v335;
+            _importMeshScale = v335;
             changed = true;
         }
-        if (source.TryGetFloat(336, out float v336) && !(_piercingMenuAnchorX == v336 || (float.IsNaN(_piercingMenuAnchorX) && float.IsNaN(v336))))
+        if (source.TryGetBool(336, out bool v336) && _projectSettingsDialogVisible != v336)
         {
-            _piercingMenuAnchorX = v336;
+            _projectSettingsDialogVisible = v336;
             changed = true;
         }
-        if (source.TryGetFloat(337, out float v337) && !(_piercingMenuAnchorY == v337 || (float.IsNaN(_piercingMenuAnchorY) && float.IsNaN(v337))))
+        if (source.TryGetString(337, out string v337) && !string.Equals(_psFontFile, v337 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _piercingMenuAnchorY = v337;
+            _psFontFile = v337 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(338, out bool v338) && _viewMenuVisible != v338)
+        if (source.TryGetString(338, out string v338) && !string.Equals(_psFontFamily, v338 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _viewMenuVisible = v338;
+            _psFontFamily = v338 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(339, out float v339) && !(_viewMenuAnchorX == v339 || (float.IsNaN(_viewMenuAnchorX) && float.IsNaN(v339))))
+        if (source.TryGetString(339, out string v339) && !string.Equals(_psReferenceWidth, v339 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _viewMenuAnchorX = v339;
+            _psReferenceWidth = v339 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(340, out float v340) && !(_viewMenuAnchorY == v340 || (float.IsNaN(_viewMenuAnchorY) && float.IsNaN(v340))))
+        if (source.TryGetString(340, out string v340) && !string.Equals(_psReferenceHeight, v340 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _viewMenuAnchorY = v340;
+            _psReferenceHeight = v340 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(341, out string v341) && !string.Equals(_psDefaultFontSize, v341 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psDefaultFontSize = v341 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(342, out string v342) && !string.Equals(_psVersionFontSize, v342 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psVersionFontSize = v342 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(343, out string v343) && !string.Equals(_psCreditsTitleFontSize, v343 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psCreditsTitleFontSize = v343 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(344, out string v344) && !string.Equals(_psPauseTitleFontSize, v344 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psPauseTitleFontSize = v344 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(345, out string v345) && !string.Equals(_psSettingsTitleFontSize, v345 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psSettingsTitleFontSize = v345 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(346, out string v346) && !string.Equals(_psSettingsLabelFontSize, v346 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psSettingsLabelFontSize = v346 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(347, out string v347) && !string.Equals(_psGroupCreditsTitleFontSize, v347 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psGroupCreditsTitleFontSize = v347 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(348, out string v348) && !string.Equals(_psGroupCreditsTitleScale, v348 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psGroupCreditsTitleScale = v348 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(349, out string v349) && !string.Equals(_psPopupMenuScaleDivisor, v349 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psPopupMenuScaleDivisor = v349 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(350, out string v350) && !string.Equals(_psMenuLeftFraction, v350 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psMenuLeftFraction = v350 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(351, out string v351) && !string.Equals(_psMenuTopFraction, v351 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psMenuTopFraction = v351 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(352, out string v352) && !string.Equals(_psMenuItemSeparation, v352 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psMenuItemSeparation = v352 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(353, out string v353) && !string.Equals(_psCursorMode, v353 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psCursorMode = v353 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(354, out string v354) && !string.Equals(_psMenuCursorTexture, v354 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psMenuCursorTexture = v354 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(355, out string v355) && !string.Equals(_psGameplayCursorTexture, v355 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psGameplayCursorTexture = v355 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(356, out string v356) && !string.Equals(_psStickInnerDeadzone, v356 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psStickInnerDeadzone = v356 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(357, out string v357) && !string.Equals(_psStickOuterDeadzone, v357 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psStickOuterDeadzone = v357 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(358, out string v358) && !string.Equals(_psMouseSensitivity, v358 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psMouseSensitivity = v358 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(359, out string v359) && !string.Equals(_psPanSmoothing, v359 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _psPanSmoothing = v359 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetBool(360, out bool v360) && _piercingMenuVisible != v360)
+        {
+            _piercingMenuVisible = v360;
+            changed = true;
+        }
+        if (source.TryGetFloat(361, out float v361) && !(_piercingMenuAnchorX == v361 || (float.IsNaN(_piercingMenuAnchorX) && float.IsNaN(v361))))
+        {
+            _piercingMenuAnchorX = v361;
+            changed = true;
+        }
+        if (source.TryGetFloat(362, out float v362) && !(_piercingMenuAnchorY == v362 || (float.IsNaN(_piercingMenuAnchorY) && float.IsNaN(v362))))
+        {
+            _piercingMenuAnchorY = v362;
+            changed = true;
+        }
+        if (source.TryGetBool(363, out bool v363) && _viewMenuVisible != v363)
+        {
+            _viewMenuVisible = v363;
+            changed = true;
+        }
+        if (source.TryGetFloat(364, out float v364) && !(_viewMenuAnchorX == v364 || (float.IsNaN(_viewMenuAnchorX) && float.IsNaN(v364))))
+        {
+            _viewMenuAnchorX = v364;
+            changed = true;
+        }
+        if (source.TryGetFloat(365, out float v365) && !(_viewMenuAnchorY == v365 || (float.IsNaN(_viewMenuAnchorY) && float.IsNaN(v365))))
+        {
+            _viewMenuAnchorY = v365;
             changed = true;
         }
         return changed;

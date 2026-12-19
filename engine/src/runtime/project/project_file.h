@@ -29,8 +29,11 @@ struct ProjectUiTheme {
   float menu_item_separation{18.0f};
   float text_color[4]{0.5139f, 0.4275f, 0.2824f, 1.0f};
   float hover_color[4]{0.9515f, 0.9170f, 0.8614f, 1.0f};
+  float pressed_color[4]{0.9515f, 0.9170f, 0.8614f, 1.0f};
   float outline_color[4]{0.16f, 0.1301f, 0.0784f, 1.0f};
+  float outline_size{0.0f};
   float shadow_color[4]{0.0f, 0.0f, 0.0f, 0.2353f};
+  float popup_bg_color[4]{0.7804f, 0.7490f, 0.7020f, 1.0f};
 };
 
 /// Project-level generic input and cursor mapping configuration.
@@ -38,6 +41,9 @@ struct ProjectUiTheme {
 struct ProjectInputSettings {
   /// "system" | "follow_mouse" | "virtual_stick" | "hidden"
   eastl::string cursor_mode{"follow_mouse"};
+  eastl::string menu_cursor_texture;
+  eastl::string gameplay_cursor_texture;
+  float cursor_size_px{0.0f};
   float virtual_stick_inner_deadzone{0.08f};
   float virtual_stick_outer_deadzone{0.75f};
   float mouse_sensitivity{1.0f};

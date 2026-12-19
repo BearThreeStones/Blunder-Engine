@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace Blunder {
 
 struct GameplayInputKeys {
@@ -55,10 +57,12 @@ class GameplayInputState {
   float aimX() const { return m_aim_x; }
   float aimY() const { return m_aim_y; }
   bool locomotionActive() const { return m_loco_active; }
+  uint64_t frameId() const { return m_frame_id; }
   void reset();
 
  private:
   GameplayInputSnapshot m_current{};
+  uint64_t m_frame_id{0};
   bool m_action_was_down{false};
   float m_pad_x{0.f};
   float m_pad_y{0.f};

@@ -130,12 +130,21 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
                  out_info.ui_theme.menu_item_separation);
       read_color4(theme, "text_color", out_info.ui_theme.text_color);
       read_color4(theme, "hover_color", out_info.ui_theme.hover_color);
+      read_color4(theme, "pressed_color", out_info.ui_theme.pressed_color);
       read_color4(theme, "outline_color", out_info.ui_theme.outline_color);
+      read_float(theme, "outline_size", out_info.ui_theme.outline_size);
       read_color4(theme, "shadow_color", out_info.ui_theme.shadow_color);
+      read_color4(theme, "popup_bg_color", out_info.ui_theme.popup_bg_color);
     }
 
     if (const YAML::Node input = doc["input_settings"]; input && input.IsMap()) {
       read_string(input, "cursor_mode", out_info.input_settings.cursor_mode);
+      read_string(input, "menu_cursor_texture",
+                  out_info.input_settings.menu_cursor_texture);
+      read_string(input, "gameplay_cursor_texture",
+                  out_info.input_settings.gameplay_cursor_texture);
+      read_float(input, "cursor_size_px",
+                 out_info.input_settings.cursor_size_px);
       read_float(input, "virtual_stick_inner_deadzone",
                  out_info.input_settings.virtual_stick_inner_deadzone);
       read_float(input, "virtual_stick_outer_deadzone",
@@ -218,25 +227,38 @@ bool writeProjectInfo(const ProjectInfo& info) {
             << info.ui_theme.menu_item_separation;
     emit_color4(emitter, "text_color", info.ui_theme.text_color);
     emit_color4(emitter, "hover_color", info.ui_theme.hover_color);
+    emit_color4(emitter, "pressed_color", info.ui_theme.pressed_color);
     emit_color4(emitter, "outline_color", info.ui_theme.outline_color);
+    emitter << YAML::Key << "outline_size" << YAML::Value
+            << info.ui_theme.outline_size;
     emit_color4(emitter, "shadow_color", info.ui_theme.shadow_color);
+    emit_color4(emitter, "popup_bg_color", info.ui_theme.popup_bg_color);
     emitter << YAML::EndMap;
   }
-  if (!info.input_settings.cursor_mode.empty() &&
-      info.input_settings.cursor_mode != "follow_mouse") {
-    emitter << YAML::Key << "input_settings" << YAML::Value << YAML::BeginMap;
-    emitter << YAML::Key << "cursor_mode" << YAML::Value
-            << info.input_settings.cursor_mode.c_str();
-    emitter << YAML::Key << "virtual_stick_inner_deadzone" << YAML::Value
-            << info.input_settings.virtual_stick_inner_deadzone;
-    emitter << YAML::Key << "virtual_stick_outer_deadzone" << YAML::Value
-            << info.input_settings.virtual_stick_outer_deadzone;
-    emitter << YAML::Key << "mouse_sensitivity" << YAML::Value
-            << info.input_settings.mouse_sensitivity;
-    emitter << YAML::Key << "pan_smoothing" << YAML::Value
-            << info.input_settings.pan_smoothing;
-    emitter << YAML::EndMap;
+  emitter << YAML::Key << "input_settings" << YAML::Value << YAML::BeginMap;
+  emitter << YAML::Key << "cursor_mode" << YAML::Value
+          << (info.input_settings.cursor_mode.empty()
+                  ? "follow_mouse"
+                  : info.input_settings.cursor_mode.c_str());
+  if (!info.input_settings.menu_cursor_texture.empty()) {
+    emitter << YAML::Key << "menu_cursor_texture" << YAML::Value
+            << info.input_settings.menu_cursor_texture.c_str();
   }
+  if (!info.input_settings.gameplay_cursor_texture.empty()) {
+    emitter << YAML::Key << "gameplay_cursor_texture" << YAML::Value
+            << info.input_settings.gameplay_cursor_texture.c_str();
+  }
+  emitter << YAML::Key << "cursor_size_px" << YAML::Value
+          << info.input_settings.cursor_size_px;
+  emitter << YAML::Key << "virtual_stick_inner_deadzone" << YAML::Value
+          << info.input_settings.virtual_stick_inner_deadzone;
+  emitter << YAML::Key << "virtual_stick_outer_deadzone" << YAML::Value
+          << info.input_settings.virtual_stick_outer_deadzone;
+  emitter << YAML::Key << "mouse_sensitivity" << YAML::Value
+          << info.input_settings.mouse_sensitivity;
+  emitter << YAML::Key << "pan_smoothing" << YAML::Value
+          << info.input_settings.pan_smoothing;
+  emitter << YAML::EndMap;
   emitter << YAML::EndMap;
   if (!emitter.good()) {
     return false;

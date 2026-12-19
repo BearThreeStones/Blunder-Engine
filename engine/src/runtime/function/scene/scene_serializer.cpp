@@ -1054,6 +1054,37 @@ bool parseCameraFollowObject(const char* object_start, const char* object_end,
   return true;
 }
 
+bool parseLeashObject(const char* object_start, const char* object_end,
+                      LeashComponent& out_leash) {
+  parseBoolField(object_start, object_end, "\"enabled\"", out_leash.enabled);
+  parseStringField(object_start, object_end, "\"primaryGroup\"",
+                   out_leash.primary_group);
+  if (out_leash.primary_group.empty()) {
+    parseStringField(object_start, object_end, "\"dogGroup\"",
+                     out_leash.primary_group);
+  }
+  parseStringField(object_start, object_end, "\"handlerGroup\"",
+                   out_leash.handler_group);
+  parseStringField(object_start, object_end, "\"pivotGroup\"",
+                   out_leash.pivot_group);
+  parseStringField(object_start, object_end, "\"securedAnchorEntity\"",
+                   out_leash.secured_anchor_entity);
+  parseFloatField(object_start, object_end, "\"maxLength\"",
+                  out_leash.max_length);
+  parseFloatField(object_start, object_end, "\"lockingThreshold\"",
+                  out_leash.locking_threshold);
+  parseFloatField(object_start, object_end, "\"ribbonWidth\"",
+                  out_leash.ribbon_width);
+  parseVec3Field(object_start, object_end, "\"color\"", out_leash.color,
+                 out_leash.color);
+  parseFloatField(object_start, object_end, "\"fixedHeight\"",
+                  out_leash.fixed_height);
+  parseBoolField(object_start, object_end, "\"startSecured\"",
+                 out_leash.start_secured);
+  sanitizeLeashComponent(out_leash);
+  return true;
+}
+
 bool parseLightObject(const char* object_start, const char* object_end,
                       LightComponent& out_light,
                       eastl::vector<eastl::string>& out_linking_names) {
@@ -1403,6 +1434,16 @@ bool parseEntityObject(const char* object_start, const char* object_end,
     out_entity.has_camera_follow = true;
     if (!parseCameraFollowObject(follow_content, follow_end,
                                  out_entity.camera_follow)) {
+      return false;
+    }
+  }
+
+  const char* leash_end = nullptr;
+  const char* leash_content =
+      findObjectAfterKeyBounded(object_start, object_end, "\"leash\"", &leash_end);
+  if (leash_content != nullptr) {
+    out_entity.has_leash = true;
+    if (!parseLeashObject(leash_content, leash_end, out_entity.leash)) {
       return false;
     }
   }
@@ -2248,7 +2289,7 @@ void appendCameraJson(eastl::string& out, const CameraComponent& camera) {
 
 void appendCameraFollowJson(eastl::string& out,
                             const CameraFollowComponent& follow) {
-  char buffer[256];
+  char buffer[1024];
   CameraFollowComponent s = follow;
   sanitizeCameraFollowComponent(s);
   out.append(",\n      \"cameraFollow\": {\n");
@@ -2285,9 +2326,38 @@ void appendCameraFollowJson(eastl::string& out,
   out.append("\n      }");
 }
 
+void appendLeashJson(eastl::string& out, const LeashComponent& leash) {
+  char buffer[512];
+  LeashComponent s = leash;
+  sanitizeLeashComponent(s);
+  out.append(",\n      \"leash\": {\n");
+  out.append("        \"enabled\": ");
+  out.append(s.enabled ? "true" : "false");
+  out.append(",\n        \"primaryGroup\": ");
+  appendJsonString(out, s.primary_group);
+  out.append(",\n        \"handlerGroup\": ");
+  appendJsonString(out, s.handler_group);
+  out.append(",\n        \"pivotGroup\": ");
+  appendJsonString(out, s.pivot_group);
+  out.append(",\n        \"securedAnchorEntity\": ");
+  appendJsonString(out, s.secured_anchor_entity);
+  std::snprintf(buffer, sizeof(buffer),
+                ",\n        \"maxLength\": %.6g,\n        \"lockingThreshold\": %.6g,\n"
+                "        \"ribbonWidth\": %.6g,\n        \"fixedHeight\": %.6g,\n"
+                "        \"startSecured\": %s,\n        \"color\": ",
+                static_cast<double>(s.max_length),
+                static_cast<double>(s.locking_threshold),
+                static_cast<double>(s.ribbon_width),
+                static_cast<double>(s.fixed_height),
+                s.start_secured ? "true" : "false");
+  out.append(buffer);
+  appendFloat3(out, s.color);
+  out.append("\n      }");
+}
+
 void appendLightJson(eastl::string& out, const LightComponent& light,
                      const eastl::vector<eastl::string>& linking_names) {
-  char buffer[160];
+  char buffer[512];
   out.append(",\n      \"light\": {\n");
   out.append("        \"type\": \"");
   out.append(lightTypeToJson(light.type));
@@ -2348,7 +2418,7 @@ void appendFogJson(eastl::string& out, const FogComponent& fog) {
 }
 
 void appendEnvironmentJson(eastl::string& out, const EnvironmentComponent& env) {
-  char buffer[256];
+  char buffer[1024];
   EnvironmentComponent s = env;
   sanitizeEnvironmentComponent(s);
   out.append(",\n      \"environment\": {\n");
@@ -2576,6 +2646,10 @@ void appendEntityJson(eastl::string& out, const SceneEntityDefinition& entity,
 
   if (entity.has_camera_follow) {
     appendCameraFollowJson(out, entity.camera_follow);
+  }
+
+  if (entity.has_leash) {
+    appendLeashJson(out, entity.leash);
   }
 
   if (entity.has_light) {
@@ -2903,6 +2977,15 @@ eastl::string cameraFollowCanon(const SceneEntityDefinition& entity) {
   return out;
 }
 
+eastl::string leashCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_leash) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendLeashJson(out, entity.leash);
+  return out;
+}
+
 eastl::string lightCanon(const SceneEntityDefinition& entity) {
   if (!entity.has_light) {
     return eastl::string();
@@ -3121,6 +3204,8 @@ bool writeIndexedScene(const SceneInstance& world, const SceneDocument& doc,
                         edits) ||
         !syncCanonField(doc, i, index, "cameraFollow", cameraFollowCanon(file_def),
                         cameraFollowCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "leash", leashCanon(file_def),
+                        leashCanon(live), edits) ||
         !syncCanonField(doc, i, index, "light", lightCanon(file_def), lightCanon(live),
                         edits) ||
         !syncCanonField(doc, i, index, "fog", fogCanon(file_def), fogCanon(live), edits) ||

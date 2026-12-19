@@ -9,12 +9,13 @@ namespace Blunder {
 
 /// Play Mode frame: Behaviour Ready/Tick → animation advance/sample → PoseApplied.
 inline void tickObjectAnimationPlayFrame(Object* object, float delta_time,
-                                          bool play_paused) {
+                                          bool play_paused,
+                                          bool advance_visual_animations = false) {
   if (object == nullptr) {
     return;
   }
   dispatchObjectLifecycle(object, delta_time, play_paused);
-  if (play_paused) {
+  if (play_paused && !advance_visual_animations) {
     return;
   }
   struct AdvanceScope {

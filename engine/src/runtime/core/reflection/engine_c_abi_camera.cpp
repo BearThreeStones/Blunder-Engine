@@ -9,6 +9,8 @@
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/leash_component.h"
+#include "runtime/platform/input/gameplay_input.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/world_content_component.h"
@@ -170,6 +172,62 @@ int blunder_camera_get_follow(BlunderObjectId id, float* out_floats_16,
   copyCString(follow->mode, out_mode, mode_cap);
   copyCString(follow->primary_group, out_primary_group, primary_cap);
   copyCString(follow->secondary_group, out_secondary_group, secondary_cap);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_leash_get_config(BlunderObjectId id, float* out_floats_7,
+                             int* out_flags_2, char* out_primary_group,
+                             int primary_cap, char* out_handler_group,
+                             int handler_cap, char* out_pivot_group,
+                             int pivot_cap, char* out_anchor_entity,
+                             int anchor_cap) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  SceneInstance* scene = sceneForObject(object);
+  if (scene == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const LeashComponent* leash = scene->getLeash(object->getEntityId());
+  if (leash == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  if (out_floats_7 != nullptr) {
+    out_floats_7[0] = leash->max_length;
+    out_floats_7[1] = leash->locking_threshold;
+    out_floats_7[2] = leash->ribbon_width;
+    out_floats_7[3] = leash->fixed_height;
+    out_floats_7[4] = leash->color.x;
+    out_floats_7[5] = leash->color.y;
+    out_floats_7[6] = leash->color.z;
+  }
+  if (out_flags_2 != nullptr) {
+    out_flags_2[0] = leash->enabled ? 1 : 0;
+    out_flags_2[1] = leash->start_secured ? 1 : 0;
+  }
+  copyCString(leash->primary_group, out_primary_group, primary_cap);
+  copyCString(leash->handler_group, out_handler_group, handler_cap);
+  copyCString(leash->pivot_group, out_pivot_group, pivot_cap);
+  copyCString(leash->secured_anchor_entity, out_anchor_entity, anchor_cap);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gameplay_input_get_frame_id(uint64_t* out_frame_id) {
+  if (out_frame_id == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_frame_id = gameplayInputState().frameId();
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gameplay_input_get_settings(float* out_floats_4,
+                                        char* out_cursor_mode, int mode_cap) {
+  const ProjectInputSettings& settings = GameShell::instance().inputSettings();
+  if (out_floats_4 != nullptr) {
+    out_floats_4[0] = settings.virtual_stick_inner_deadzone;
+    out_floats_4[1] = settings.virtual_stick_outer_deadzone;
+    out_floats_4[2] = settings.mouse_sensitivity;
+    out_floats_4[3] = settings.pan_smoothing;
+  }
+  copyCString(settings.cursor_mode, out_cursor_mode, mode_cap);
   return BLUNDER_ENGINE_OK;
 }
 

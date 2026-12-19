@@ -399,28 +399,31 @@ float3 tonemapAces(float3 x)
 float3 finalizeWorldDisplay(float3 linearColor)
 {
     float3 safe = max(linearColor, float3(0.0, 0.0, 0.0));
-    float3 mapped;
+    float3 display;
     int tonemapMode = int(round(ubo.lightCount.y));
     if (ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5)
     {
         if (tonemapMode == 0)
         {
-            mapped = tonemapReinhard(safe);
+            display = linearToSrgb(tonemapReinhard(safe));
         }
         else if (tonemapMode == 2)
         {
-            mapped = tonemapAces(safe);
+            display = linearToSrgb(tonemapAces(safe));
+        }
+        else if (tonemapMode == 3)
+        {
+            display = linearToSrgb(clamp(safe, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0)));
         }
         else
         {
-            mapped = tonemapAgx(safe);
+            display = linearToSrgb(tonemapAgx(safe));
         }
     }
     else
     {
-        mapped = tonemapReinhard(safe);
+        display = linearToSrgb(tonemapReinhard(safe));
     }
-    float3 display = linearToSrgb(mapped);
     if (ubo.glowLut.w > 0.5)
     {
         float3 graded = sampleWorldLut3D(display);

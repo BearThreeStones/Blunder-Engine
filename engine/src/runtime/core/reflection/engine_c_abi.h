@@ -447,6 +447,15 @@ BLUNDER_ENGINE_C_API int blunder_camera_get_follow(
     BlunderObjectId id, float* out_floats_16, int* out_flags_2, char* out_mode,
     int mode_cap, char* out_primary_group, int primary_cap,
     char* out_secondary_group, int secondary_cap);
+BLUNDER_ENGINE_C_API int blunder_leash_get_config(
+    BlunderObjectId id, float* out_floats_7, int* out_flags_2,
+    char* out_primary_group, int primary_cap, char* out_handler_group,
+    int handler_cap, char* out_pivot_group, int pivot_cap,
+    char* out_anchor_entity, int anchor_cap);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_frame_id(
+    uint64_t* out_frame_id);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_settings(
+    float* out_floats_4, char* out_cursor_mode, int mode_cap);
 BLUNDER_ENGINE_C_API int blunder_scene_create_object(
     const char* name, float x, float y, float z, float qx, float qy, float qz, float qw,
     float sx, float sy, float sz, BlunderObjectId* out_id);
@@ -953,6 +962,14 @@ typedef struct BlunderNativeAbi {
                            int* out_flags_2, char* out_mode, int mode_cap,
                            char* out_primary_group, int primary_cap,
                            char* out_secondary_group, int secondary_cap);
+  int (*leash_get_config)(BlunderObjectId id, float* out_floats_7,
+                          int* out_flags_2, char* out_primary_group,
+                          int primary_cap, char* out_handler_group,
+                          int handler_cap, char* out_pivot_group, int pivot_cap,
+                          char* out_anchor_entity, int anchor_cap);
+  int (*gameplay_input_get_frame_id)(uint64_t* out_frame_id);
+  int (*gameplay_input_get_settings)(float* out_floats_4,
+                                     char* out_cursor_mode, int mode_cap);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

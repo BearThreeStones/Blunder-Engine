@@ -4,6 +4,7 @@ import { EditorGlyphs } from "editor_icons.slint";
 import { BrowserTreeRow, BrowserGridRow, BrowserPathSegment } from "content_browser.slint";
 import { FilesystemHistoryHost, HistoryRow } from "history_panel.slint";
 import { ImportMeshDialog } from "import_mesh_dialog.slint";
+import { ProjectSettingsDialog } from "project_settings_dialog.slint";
 import { EngineOpenProgressDialog } from "engine_open_progress_dialog.slint";
 import { PlayDirtySceneDialog } from "play_dirty_scene_dialog.slint";
 import { OpenDirtySceneDialog } from "open_dirty_scene_dialog.slint";
@@ -595,9 +596,38 @@ export component MainEditorWindow inherits Window {
     in-out property <bool> import-mesh-dialog-visible: false;
     in-out property <bool> import-mesh-materials: true;
     in-out property <bool> import-mesh-animations: true;
+    in-out property <bool> import-mesh-expand-hierarchy: false;
     in-out property <float> import-mesh-scale: 1.0;
     callback import-mesh-confirmed();
     callback import-mesh-cancelled();
+
+    in-out property <bool> project-settings-dialog-visible: false;
+    in-out property <string> ps-font-file: "";
+    in-out property <string> ps-font-family: "";
+    in-out property <string> ps-reference-width: "3840";
+    in-out property <string> ps-reference-height: "2160";
+    in-out property <string> ps-default-font-size: "120";
+    in-out property <string> ps-version-font-size: "92";
+    in-out property <string> ps-credits-title-font-size: "240";
+    in-out property <string> ps-pause-title-font-size: "240";
+    in-out property <string> ps-settings-title-font-size: "180";
+    in-out property <string> ps-settings-label-font-size: "96";
+    in-out property <string> ps-group-credits-title-font-size: "22";
+    in-out property <string> ps-group-credits-title-scale: "1.4";
+    in-out property <string> ps-popup-menu-scale-divisor: "2160";
+    in-out property <string> ps-menu-left-fraction: "0.068";
+    in-out property <string> ps-menu-top-fraction: "0.4";
+    in-out property <string> ps-menu-item-separation: "25";
+    in-out property <string> ps-cursor-mode: "follow_mouse";
+    in-out property <string> ps-menu-cursor-texture: "";
+    in-out property <string> ps-gameplay-cursor-texture: "";
+    in-out property <string> ps-stick-inner-deadzone: "0.08";
+    in-out property <string> ps-stick-outer-deadzone: "0.75";
+    in-out property <string> ps-mouse-sensitivity: "1.0";
+    in-out property <string> ps-pan-smoothing: "5.0";
+    callback project-settings-opened();
+    callback project-settings-saved();
+    callback project-settings-cancelled();
 
     in-out property <bool> piercing-menu-visible: false;
     in-out property <length> piercing-menu-anchor-x: 0px;
@@ -796,6 +826,15 @@ export component MainEditorWindow inherits Window {
 
                     Rectangle {
                         horizontal-stretch: 1;
+                    }
+
+                    EditorButton {
+                        width: 112px;
+                        height: 22px;
+                        horizontal-stretch: 0;
+                        text: "Project Settings";
+                        ghost: true;
+                        clicked => { root.project-settings-opened(); }
                     }
 
                     view-menu-button := EditorButton {
@@ -2153,9 +2192,42 @@ export component MainEditorWindow inherits Window {
             show-dialog: root.import-mesh-dialog-visible;
             import-materials <=> root.import-mesh-materials;
             import-animations <=> root.import-mesh-animations;
+            import-expand-hierarchy <=> root.import-mesh-expand-hierarchy;
             import-scale <=> root.import-mesh-scale;
             confirmed => { root.import-mesh-confirmed(); }
             cancelled => { root.import-mesh-cancelled(); }
+        }
+
+        project_settings_dialog := ProjectSettingsDialog {
+            z: 3050;
+            width: parent.width;
+            height: parent.height;
+            show-dialog: root.project-settings-dialog-visible;
+            font-file <=> root.ps-font-file;
+            font-family <=> root.ps-font-family;
+            reference-width <=> root.ps-reference-width;
+            reference-height <=> root.ps-reference-height;
+            default-font-size <=> root.ps-default-font-size;
+            version-font-size <=> root.ps-version-font-size;
+            credits-title-font-size <=> root.ps-credits-title-font-size;
+            pause-title-font-size <=> root.ps-pause-title-font-size;
+            settings-title-font-size <=> root.ps-settings-title-font-size;
+            settings-label-font-size <=> root.ps-settings-label-font-size;
+            group-credits-title-font-size <=> root.ps-group-credits-title-font-size;
+            group-credits-title-scale <=> root.ps-group-credits-title-scale;
+            popup-menu-scale-divisor <=> root.ps-popup-menu-scale-divisor;
+            menu-left-fraction <=> root.ps-menu-left-fraction;
+            menu-top-fraction <=> root.ps-menu-top-fraction;
+            menu-item-separation <=> root.ps-menu-item-separation;
+            cursor-mode <=> root.ps-cursor-mode;
+            menu-cursor-texture <=> root.ps-menu-cursor-texture;
+            gameplay-cursor-texture <=> root.ps-gameplay-cursor-texture;
+            stick-inner-deadzone <=> root.ps-stick-inner-deadzone;
+            stick-outer-deadzone <=> root.ps-stick-outer-deadzone;
+            mouse-sensitivity <=> root.ps-mouse-sensitivity;
+            pan-smoothing <=> root.ps-pan-smoothing;
+            saved => { root.project-settings-saved(); }
+            cancelled => { root.project-settings-cancelled(); }
         }
 
         play_dirty_scene_dialog := PlayDirtySceneDialog {

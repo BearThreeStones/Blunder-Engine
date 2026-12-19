@@ -252,26 +252,23 @@ void DofPass::destroyDescriptorResources() {
 }
 
 void DofPass::createPipeline() {
-  const eastl::vector<SlangEntryPointDesc> entry_points = {
-      {"vertexMain", SLANG_STAGE_VERTEX},
-      {"fragmentMain", SLANG_STAGE_FRAGMENT},
-  };
-  SlangCompileResult compiled =
-      m_compiler->compile("dof.slang", entry_points);
-  if (!compiled.success) {
-    LOG_ERROR("[DofPass] Failed to compile dof.slang: {}",
-              compiled.error_message.c_str());
-    return;
-  }
+  VkDevice device = m_context->getDevice();
+  eastl::vector<VulkanShader::EntryPointSpec> entries;
+  entries.push_back(
+      {"vertexMain", VK_SHADER_STAGE_VERTEX_BIT, SLANG_STAGE_VERTEX});
+  entries.push_back(
+      {"fragmentMain", VK_SHADER_STAGE_FRAGMENT_BIT, SLANG_STAGE_FRAGMENT});
 
-  VulkanShader shader;
-  if (!shader.create(m_context->getDevice(), compiled)) {
-    LOG_ERROR("[DofPass] Failed to create shader modules for dof.slang");
+  auto stages = VulkanShader::loadFromSlang(
+      device, m_compiler, "engine/shaders/dof.slang", entries);
+  if (stages.empty()) {
+    LOG_ERROR("[DofPass] Failed to load shader stages for dof.slang");
     return;
   }
 
   eastl::vector<VkPipelineShaderStageCreateInfo> stage_infos;
-  for (const auto& stage : shader.getStages()) {
+  stage_infos.reserve(stages.size());
+  for (const VulkanShader::ShaderStage& stage : stages) {
     VkPipelineShaderStageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     info.stage = stage.stage_flags;
@@ -341,7 +338,9 @@ void DofPass::createPipeline() {
 
   const VkResult result =
       m_context->createGraphicsPipelines(1, &pipeline_info, &m_pipeline);
-  shader.destroy();
+  for (auto& stage : stages) {
+    VulkanShader::destroyShaderModule(device, &stage.module);
+  }
   if (result != VK_SUCCESS) {
     LOG_FATAL("[DofPass] createGraphicsPipelines failed: {}",
               static_cast<int>(result));

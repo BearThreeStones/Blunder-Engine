@@ -184,6 +184,25 @@ class SetCameraFollowComponentCommand final : public IEditorCommand {
   }
 };
 
+class SetLeashComponentCommand final : public IEditorCommand {
+ public:
+  SceneInstance* scene{nullptr};
+  EntityId entity_id{k_invalid_entity_id};
+  LeashComponent before_leash{};
+  LeashComponent after_leash{};
+
+  void undo() override { apply(before_leash); }
+  void redo() override { apply(after_leash); }
+
+ private:
+  void apply(const LeashComponent& leash) {
+    if (scene == nullptr || !isValid(entity_id)) {
+      return;
+    }
+    scene->setLeash(entity_id, leash);
+  }
+};
+
 class SetColliderComponentCommand final : public IEditorCommand {
  public:
   SceneInstance* scene{nullptr};
@@ -795,6 +814,21 @@ eastl::unique_ptr<IEditorCommand> makeSetCameraFollowComponentCommand(
   command->entity_id = entity_id;
   command->before_follow = before_follow;
   command->after_follow = after_follow;
+  command->selection_before = selection_before;
+  command->selection_after = selection_after;
+  stampPlayV1(*command, entity_id);
+  return command;
+}
+
+eastl::unique_ptr<IEditorCommand> makeSetLeashComponentCommand(
+    SceneInstance* scene, EntityId entity_id,
+    const LeashComponent& before_leash, const LeashComponent& after_leash,
+    SelectionSnapshot selection_before, SelectionSnapshot selection_after) {
+  auto command = eastl::make_unique<SetLeashComponentCommand>();
+  command->scene = scene;
+  command->entity_id = entity_id;
+  command->before_leash = before_leash;
+  command->after_leash = after_leash;
   command->selection_before = selection_before;
   command->selection_after = selection_after;
   stampPlayV1(*command, entity_id);

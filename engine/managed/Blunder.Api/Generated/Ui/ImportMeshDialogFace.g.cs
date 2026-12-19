@@ -30,16 +30,18 @@ public sealed class ImportMeshDialogFace
         public const int ShowDialog = 0;
         public const int ImportMaterials = 1;
         public const int ImportAnimations = 2;
-        public const int ImportScale = 3;
+        public const int ImportExpandHierarchy = 3;
+        public const int ImportScale = 4;
     }
 
-    public const int FieldCount = 4;
-    public const int TwoWayFieldCount = 3;
+    public const int FieldCount = 5;
+    public const int TwoWayFieldCount = 4;
 
     public static bool IsTwoWay(int fieldIndex) => fieldIndex switch
     {
         Fields.ImportMaterials => true,
         Fields.ImportAnimations => true,
+        Fields.ImportExpandHierarchy => true,
         Fields.ImportScale => true,
         _ => false,
     };
@@ -50,6 +52,7 @@ public sealed class ImportMeshDialogFace
     private bool _showDialog = false;
     private bool _importMaterials = true;
     private bool _importAnimations = true;
+    private bool _importExpandHierarchy = false;
     private float _importScale = 1.0f;
 
     public bool HasChanges => _blunderAnyDirty;
@@ -90,6 +93,18 @@ public sealed class ImportMeshDialogFace
         }
     }
 
+    public bool ImportExpandHierarchy
+    {
+        get => _importExpandHierarchy;
+        set
+        {
+            if (_importExpandHierarchy == value) return;
+            _importExpandHierarchy = value;
+            _blunderDirtyFlags[3] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
     public float ImportScale
     {
         get => _importScale;
@@ -97,7 +112,7 @@ public sealed class ImportMeshDialogFace
         {
             if (_importScale == value || (float.IsNaN(_importScale) && float.IsNaN(value))) return;
             _importScale = value;
-            _blunderDirtyFlags[3] = true;
+            _blunderDirtyFlags[4] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -147,8 +162,14 @@ public sealed class ImportMeshDialogFace
         }
         if (_blunderDirtyFlags[3])
         {
-            transport.SetFloat(3, _importScale);
+            transport.SetBool(3, _importExpandHierarchy);
             _blunderDirtyFlags[3] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[4])
+        {
+            transport.SetFloat(4, _importScale);
+            _blunderDirtyFlags[4] = false;
             pushed = true;
         }
         _blunderAnyDirty = false;
@@ -168,9 +189,14 @@ public sealed class ImportMeshDialogFace
             _importAnimations = v2;
             changed = true;
         }
-        if (source.TryGetFloat(3, out float v3) && !(_importScale == v3 || (float.IsNaN(_importScale) && float.IsNaN(v3))))
+        if (source.TryGetBool(3, out bool v3) && _importExpandHierarchy != v3)
         {
-            _importScale = v3;
+            _importExpandHierarchy = v3;
+            changed = true;
+        }
+        if (source.TryGetFloat(4, out float v4) && !(_importScale == v4 || (float.IsNaN(_importScale) && float.IsNaN(v4))))
+        {
+            _importScale = v4;
             changed = true;
         }
         return changed;
