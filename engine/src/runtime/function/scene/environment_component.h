@@ -1,12 +1,14 @@
 #pragma once
 
+#include <algorithm>
+
+#include "EASTL/string.h"
 #include "runtime/core/math/math_types.h"
 
 namespace Blunder {
 
-/// DogWalk WorldEnvironment Unique. SSAO / volumetric fog already have GPU
-/// passes; this Unique turns them on for this world and carries sky / glow /
-/// SSR / SDFGI / LUT parameters from world.tscn.
+/// Scene-authored WorldEnvironment component controlling procedural sky, glow,
+/// SSR, SDFGI, SSAO, tonemapping, and project-relative color grading LUT.
 struct EnvironmentComponent final {
   bool enabled{true};
   bool sky_enabled{true};
@@ -42,10 +44,63 @@ struct EnvironmentComponent final {
   float ssao_intensity{2.09f};
   float ssao_power{3.32871f};
   float ssao_strength{0.77f};
+
+  /// 0 = Reinhard, 1 = AgX, 2 = ACES, 3 = Linear.
+  int tonemap_mode{1};
+  /// Project-relative path to a 3D LUT strip.
+  eastl::string color_lut_path;
 };
+
+inline void sanitizeEnvironmentComponent(EnvironmentComponent& env) {
+  env.sky_curve = std::max(env.sky_curve, 1e-4f);
+  env.sky_energy = std::max(env.sky_energy, 0.0f);
+  env.background_energy = std::max(env.background_energy, 0.0f);
+  env.sun_angle_max = std::max(env.sun_angle_max, 0.0f);
+  env.sun_curve = std::max(env.sun_curve, 1e-4f);
+  env.glow_strength = std::max(env.glow_strength, 0.0f);
+  env.glow_bloom = std::max(env.glow_bloom, 0.0f);
+  env.glow_level3 = std::max(env.glow_level3, 0.0f);
+  env.ssr_max_steps = std::clamp(env.ssr_max_steps, 1, 256);
+  env.ssr_fade_in = std::max(env.ssr_fade_in, 0.0f);
+  env.ssr_fade_out = std::max(env.ssr_fade_out, 0.0f);
+  env.ssr_depth_tolerance = std::max(env.ssr_depth_tolerance, 1e-4f);
+  env.sdfgi_bounce_feedback = std::max(env.sdfgi_bounce_feedback, 0.0f);
+  env.sdfgi_min_cell_size = std::max(env.sdfgi_min_cell_size, 0.01f);
+  env.ssao_radius = std::max(env.ssao_radius, 0.01f);
+  env.ssao_intensity = std::max(env.ssao_intensity, 0.0f);
+  env.ssao_power = std::max(env.ssao_power, 0.01f);
+  env.ssao_strength = std::clamp(env.ssao_strength, 0.0f, 1.0f);
+  env.tonemap_mode = std::clamp(env.tonemap_mode, 0, 3);
+}
+
+inline bool environmentComponentsEqual(const EnvironmentComponent& a,
+                                       const EnvironmentComponent& b) {
+  return a.enabled == b.enabled && a.sky_enabled == b.sky_enabled &&
+         a.glow_enabled == b.glow_enabled && a.ssr_enabled == b.ssr_enabled &&
+         a.sdfgi_enabled == b.sdfgi_enabled && a.lut_enabled == b.lut_enabled &&
+         a.ssao_enabled == b.ssao_enabled && a.sky_top == b.sky_top &&
+         a.sky_horizon == b.sky_horizon && a.sky_curve == b.sky_curve &&
+         a.sky_energy == b.sky_energy &&
+         a.background_energy == b.background_energy &&
+         a.background_color == b.background_color &&
+         a.sun_angle_max == b.sun_angle_max && a.sun_curve == b.sun_curve &&
+         a.glow_strength == b.glow_strength && a.glow_bloom == b.glow_bloom &&
+         a.glow_level3 == b.glow_level3 && a.ssr_max_steps == b.ssr_max_steps &&
+         a.ssr_fade_in == b.ssr_fade_in && a.ssr_fade_out == b.ssr_fade_out &&
+         a.ssr_depth_tolerance == b.ssr_depth_tolerance &&
+         a.sdfgi_use_occlusion == b.sdfgi_use_occlusion &&
+         a.sdfgi_bounce_feedback == b.sdfgi_bounce_feedback &&
+         a.sdfgi_min_cell_size == b.sdfgi_min_cell_size &&
+         a.ssao_radius == b.ssao_radius &&
+         a.ssao_intensity == b.ssao_intensity &&
+         a.ssao_power == b.ssao_power && a.ssao_strength == b.ssao_strength &&
+         a.tonemap_mode == b.tonemap_mode &&
+         a.color_lut_path == b.color_lut_path;
+}
 
 inline EnvironmentComponent dogWalkWorldEnvironment() {
   EnvironmentComponent env;
+  env.color_lut_path = "Resources/Textures/lut_world_01.png";
   return env;
 }
 

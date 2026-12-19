@@ -124,7 +124,11 @@ std::vector<std::string> shellSettingsLabels(const ShellChromeState& state);
 const char* shellBubbleName(ShellBubble bubble);
 const char* shellDogWalkFontFileName();
 const char* shellDogWalkFontFamily();
-/// First existing original Dog Walk font file. Empty when this machine has none.
+/// Resolve a project-relative UI font file (or project-local fallback).
+/// Never probes hardcoded external machine paths.
+std::string resolveProjectUiFontPath(const std::string& project_root,
+                                     const std::string& configured_font_file);
+/// Project-local UI font lookup for the active project (empty when absent).
 std::string shellDogWalkFontPath();
 bool shellSettingAppliesNow(const char* key);
 float shellTextWidth(const char* utf8, float font_px);

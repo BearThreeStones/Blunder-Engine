@@ -386,12 +386,44 @@ float3 sampleWorldLut3D(float3 srgb)
     return lerp(col0, col1, fracB);
 }
 
+float3 tonemapAces(float3 x)
+{
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+}
+
 float3 finalizeWorldDisplay(float3 linearColor)
 {
     float3 safe = max(linearColor, float3(0.0, 0.0, 0.0));
-    float3 display = (ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5)
-                         ? linearToSrgb(tonemapAgx(safe))
-                         : linearToSrgb(tonemapReinhard(safe));
+    float3 display;
+    int tonemapMode = int(round(ubo.lightCount.y));
+    if (ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5)
+    {
+        if (tonemapMode == 0)
+        {
+            display = linearToSrgb(tonemapReinhard(safe));
+        }
+        else if (tonemapMode == 2)
+        {
+            display = linearToSrgb(tonemapAces(safe));
+        }
+        else if (tonemapMode == 3)
+        {
+            display = linearToSrgb(clamp(safe, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0)));
+        }
+        else
+        {
+            display = linearToSrgb(tonemapAgx(safe));
+        }
+    }
+    else
+    {
+        display = linearToSrgb(tonemapReinhard(safe));
+    }
     if (ubo.glowLut.w > 0.5)
     {
         float3 graded = sampleWorldLut3D(display);
@@ -667,42 +699,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float4 albedoAo = gbufferAlbedoAo.Load(pixel);
     float3 albedo = albedoAo.rgb;
     float ao = albedoAo.a;
-    float dofAmount = ubo.clusteredParams.z;
-    if (dofAmount > 0.0001)
-    {
-        float dist = length(worldPos - ubo.cameraPosition.xyz);
-        float nearDist = ubo.clusteredParams.w;
-        float nearCoc = saturate((nearDist - dist) / 2.2);
-        float farCoc = saturate((dist - (nearDist + 6.5)) / 8.0) * 0.85;
-        float coc = saturate(max(nearCoc, farCoc) * dofAmount);
-        if (coc > 0.0001)
-        {
-            int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
-            int r1 = max(2, int(round(coc * 5.0)));
-            int r2 = max(4, int(round(coc * 10.0)));
-            int2 taps[12] = {
-                int2(r1, 0), int2(-r1, 0), int2(0, r1), int2(0, -r1),
-                int2(r1, r1), int2(-r1, r1), int2(r1, -r1), int2(-r1, -r1),
-                int2(r2, 0), int2(-r2, 0), int2(0, r2), int2(0, -r2),
-            };
-            float4 acc = albedoAo;
-            float wSum = 1.0;
-            for (int t = 0; t < 12; ++t)
-            {
-                int2 sp = clamp(pixel.xy + taps[t], int2(0, 0), maxPx);
-                if (gbufferReceiver.Load(int3(sp, 0)) == kReceiverNoGeometry)
-                {
-                    continue;
-                }
-                acc += gbufferAlbedoAo.Load(int3(sp, 0));
-                wSum += 1.0;
-            }
-            float4 blurred = acc / wSum;
-            float blend = saturate(coc * 1.4);
-            albedo = lerp(albedo, blurred.rgb, blend);
-            ao = lerp(ao, blurred.a, blend);
-        }
-    }
+    // Post-process Depth-of-Field runs in dof.slang over final lit scene color.
     if ((receiver & kReceiverUnlitBit) != 0)
     {
         // Paper/unlit cards still need the same display transform as lit pixels.

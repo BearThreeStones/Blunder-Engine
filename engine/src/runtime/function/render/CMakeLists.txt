@@ -36,6 +36,8 @@ set(RENDER_SOURCES
     "function/render/shadow/local_shadow_math.h"
     "function/render/post/ssao_pass.cpp"
     "function/render/post/ssao_pass.h"
+    "function/render/post/dof_pass.cpp"
+    "function/render/post/dof_pass.h"
     "function/render/volumetric_fog_math.cpp"
     "function/render/volumetric_fog_math.h"
     "function/render/post/volumetric_fog_pass.cpp"

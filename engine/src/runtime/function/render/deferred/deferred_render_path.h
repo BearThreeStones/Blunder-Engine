@@ -231,7 +231,7 @@ class DeferredRenderPath final {
   void destroyPipelines();
   void createDescriptorResources();
   void destroyDescriptorResources();
-  void createWorldLutResources();
+  void createWorldLutResources(const eastl::string& lut_path = {});
   void destroyWorldLutResources();
   void createSdfgiFallbackResources();
   void destroySdfgiFallbackResources();
@@ -352,6 +352,7 @@ class DeferredRenderPath final {
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_vrs_mask_ubos;
   eastl::unique_ptr<VulkanTexture> m_world_lut_texture;
   VkSampler m_world_lut_sampler{VK_NULL_HANDLE};
+  eastl::string m_loaded_lut_path;
   VkImage m_sdfgi_fallback_image{VK_NULL_HANDLE};
   VmaAllocation m_sdfgi_fallback_allocation{VK_NULL_HANDLE};
   VkImageView m_sdfgi_fallback_view{VK_NULL_HANDLE};

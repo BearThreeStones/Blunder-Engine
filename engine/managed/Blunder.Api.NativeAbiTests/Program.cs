@@ -124,8 +124,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 189 * sizeof(nint),
-            "BlunderNativeAbi layout size is 189 pointers");
+            sizeof(BlunderNativeAbi) == 194 * sizeof(nint),
+            "BlunderNativeAbi layout size is 194 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -354,6 +354,11 @@ static unsafe class Program
         abi.gameplay_input_get_pan = &StubGetPan;
         abi.gameplay_input_get_pad = &StubGetPad;
         abi.gameplay_input_set_locomotion = &StubSetLocomotion;
+        abi.camera_get_view = &StubCameraGetView;
+        abi.camera_get_follow = &StubCameraGetFollow;
+        abi.leash_get_config = &StubLeashGetConfig;
+        abi.gameplay_input_get_frame_id = &StubGameplayInputGetFrameId;
+        abi.gameplay_input_get_settings = &StubGameplayInputGetSettings;
 
         Native.Register(in abi);
 
@@ -3242,6 +3247,60 @@ static unsafe class Program
         }
 
         outBuf[copy] = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetView(
+        ulong id, float* fov, float* nearClip, float* farClip,
+        int* dofEnabled, float* dofNear, float* dofTransition, float* dofAmount)
+    {
+        if (fov != null) *fov = 45f;
+        if (nearClip != null) *nearClip = 0.1f;
+        if (farClip != null) *farClip = 100f;
+        if (dofEnabled != null) *dofEnabled = 0;
+        if (dofNear != null) *dofNear = 5.25f;
+        if (dofTransition != null) *dofTransition = 2f;
+        if (dofAmount != null) *dofAmount = 0.55f;
+        return id != 0 ? Native.Ok : Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetFollow(
+        ulong id, float* floats16, int* flags2, byte* mode, int modeCap,
+        byte* primary, int primaryCap, byte* secondary, int secondaryCap)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLeashGetConfig(
+        ulong id, float* floats7, int* flags2,
+        byte* primary, int primaryCap, byte* handler, int handlerCap,
+        byte* pivot, int pivotCap, byte* anchor, int anchorCap)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameplayInputGetFrameId(ulong* outFrameId)
+    {
+        if (outFrameId != null) *outFrameId = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameplayInputGetSettings(
+        float* floats4, byte* cursorMode, int modeCap)
+    {
+        if (floats4 != null)
+        {
+            floats4[0] = 0.3f;
+            floats4[1] = 0.75f;
+            floats4[2] = 1.0f;
+            floats4[3] = 5.0f;
+        }
+        if (cursorMode != null && modeCap > 0) cursorMode[0] = 0;
         return Native.Ok;
     }
 }

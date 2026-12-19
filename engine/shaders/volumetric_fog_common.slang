@@ -24,6 +24,7 @@ struct VolumetricFogUniforms
     float4 gridZParams;       // xyz X/Y/S, w near
     float4 densityParams;     // x density, y falloff, z fogHeight, w local source radius
     float4 fogAlbedoG;        // rgb albedo, w g
+    float4 fogEmissionAmbient;// rgb emission*energy, w ambientInject
     float4 lightColor;        // rgb illuminance, w hasDirectional
     float4 lightDir;          // xyz world emit (-Z), w unused
     float4 gridSize;          // xyz counts, w unused

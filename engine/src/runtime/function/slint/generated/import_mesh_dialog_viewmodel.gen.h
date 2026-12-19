@@ -11,11 +11,12 @@
 namespace Blunder::UiGenerated {
 
 struct ImportMeshDialogViewModel {
-  static constexpr std::size_t k_property_count = 4;
-  static constexpr std::size_t k_two_way_count = 3;
+  static constexpr std::size_t k_property_count = 5;
+  static constexpr std::size_t k_two_way_count = 4;
   bool show_dialog{false};
   bool import_materials{true};
   bool import_animations{true};
+  bool import_expand_hierarchy{false};
   float import_scale{1.0f};
 
   bool operator==(const ImportMeshDialogViewModel&) const = default;
@@ -53,6 +54,14 @@ struct ImportMeshDialogBinding {
       }
     }
     {
+      const bool cur = ui.get_import_expand_hierarchy();
+      if (!UiBinding::sameScalar(cur, last.import_expand_hierarchy)) {
+        vm.import_expand_hierarchy = cur;
+        last.import_expand_hierarchy = cur;
+        changed = true;
+      }
+    }
+    {
       const float cur = ui.get_import_scale();
       if (!UiBinding::sameScalar(cur, last.import_scale)) {
         vm.import_scale = cur;
@@ -79,6 +88,11 @@ struct ImportMeshDialogBinding {
     if (!initialized || !UiBinding::sameScalar(vm.import_animations, last.import_animations)) {
       ui.set_import_animations(vm.import_animations);
       last.import_animations = vm.import_animations;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.import_expand_hierarchy, last.import_expand_hierarchy)) {
+      ui.set_import_expand_hierarchy(vm.import_expand_hierarchy);
+      last.import_expand_hierarchy = vm.import_expand_hierarchy;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.import_scale, last.import_scale)) {

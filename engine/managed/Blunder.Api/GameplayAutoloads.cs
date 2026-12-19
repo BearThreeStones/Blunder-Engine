@@ -7,6 +7,9 @@ namespace Blunder;
 public static class GameplayAutoloads
 {
     static bool s_ready;
+    static bool s_haveFrameId;
+    static ulong s_lastFrameId;
+    static bool s_inTick;
 
     public static void Ready()
     {
@@ -26,18 +29,62 @@ public static class GameplayAutoloads
 
     public static void Tick(float deltaTime, bool paused = false)
     {
+        // Guard against re-entrant or duplicate calls within the same engine
+        // frame (e.g. Behaviour.Tick + host tickGameplay), using the engine's
+        // monotonic input frame ID instead of a wall-clock heuristic.
+        if (s_inTick)
+        {
+            return;
+        }
+
+        if (Native.IsRegistered &&
+            Native.blunder_gameplay_input_get_frame_id(out ulong frameId) == Native.Ok &&
+            frameId != 0)
+        {
+            if (s_haveFrameId && frameId == s_lastFrameId)
+            {
+                return;
+            }
+
+            s_haveFrameId = true;
+            s_lastFrameId = frameId;
+        }
+
+        s_inTick = true;
+        try
+        {
+            TickCore(deltaTime, paused);
+        }
+        finally
+        {
+            s_inTick = false;
+        }
+    }
+
+    static void TickCore(float deltaTime, bool paused)
+    {
         Ready();
         GameSettings.SyncPendingReload();
         if (Native.IsRegistered)
         {
             PlaytestReadings.PollHotkeys();
         }
+        InputController.SyncSettingsFromNative();
         InputController.SampleFrame();
         InputController.TickPan(deltaTime);
+        LeashSim.SyncFromSceneComponent();
         if (!paused)
         {
             WalkMotion.Tick(deltaTime);
             LeashSim.Tick(deltaTime);
+        }
+        else if (Native.IsRegistered &&
+                 Native.blunder_shell_get_screen(out int screen) == Native.Ok &&
+                 screen == 0)
+        {
+            // Keep the visual leash ribbon live on the 3D title backdrop
+            // without running gameplay tether forces.
+            LeashSim.UpdateRibbonVisualOnly();
         }
         CameraRig.Tick(deltaTime, paused);
         WorldParade.Tick(deltaTime, paused);
@@ -77,6 +124,9 @@ public static class GameplayAutoloads
     public static void ResetForTests()
     {
         s_ready = false;
+        s_haveFrameId = false;
+        s_lastFrameId = 0;
+        s_inTick = false;
         PlaytestReadings.Reset();
         Launch.Reset();
         GameContext.Clear();

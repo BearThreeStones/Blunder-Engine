@@ -126,6 +126,9 @@ void applyMeshMaterialOverride(
   if (overlay.unlit.present) {
     material.setUnlit(overlay.unlit.value);
   }
+  if (overlay.double_sided.present) {
+    material.setDoubleSided(overlay.double_sided.value);
+  }
   if (overlay.base_color.present) {
     material.setBaseColorFactor(overlay.base_color.value);
   }

@@ -54,12 +54,24 @@ bool parseInspectorUniqueKind(const eastl::string& name,
     out_kind = InspectorUniqueKind::Camera;
     return true;
   }
+  if (name == "CameraFollow") {
+    out_kind = InspectorUniqueKind::CameraFollow;
+    return true;
+  }
+  if (name == "Leash") {
+    out_kind = InspectorUniqueKind::Leash;
+    return true;
+  }
   if (name == "Light") {
     out_kind = InspectorUniqueKind::Light;
     return true;
   }
   if (name == "Fog") {
     out_kind = InspectorUniqueKind::Fog;
+    return true;
+  }
+  if (name == "Environment") {
+    out_kind = InspectorUniqueKind::Environment;
     return true;
   }
   if (name == "Collider") {
@@ -133,6 +145,36 @@ InspectorUniqueAddResult applyInspectorUniqueAdd(
     }
     scene.setFog(entity_id, FogComponent{});
     result.created_fog = true;
+    return result;
+  }
+
+  if (kind == InspectorUniqueKind::Environment) {
+    if (scene.getEnvironment(entity_id) != nullptr) {
+      result.already_present = true;
+      return result;
+    }
+    scene.setEnvironment(entity_id, EnvironmentComponent{});
+    result.created_environment = true;
+    return result;
+  }
+
+  if (kind == InspectorUniqueKind::CameraFollow) {
+    if (scene.getCameraFollow(entity_id) != nullptr) {
+      result.already_present = true;
+      return result;
+    }
+    scene.setCameraFollow(entity_id, CameraFollowComponent{});
+    result.created_camera_follow = true;
+    return result;
+  }
+
+  if (kind == InspectorUniqueKind::Leash) {
+    if (scene.getLeash(entity_id) != nullptr) {
+      result.already_present = true;
+      return result;
+    }
+    scene.setLeash(entity_id, LeashComponent{});
+    result.created_leash = true;
     return result;
   }
 
@@ -212,11 +254,20 @@ void undoInspectorUniqueAdd(SceneInstance& scene, EntityId entity_id,
   if (created.created_camera) {
     scene.clearCamera(entity_id);
   }
+  if (created.created_camera_follow) {
+    scene.clearCameraFollow(entity_id);
+  }
+  if (created.created_leash) {
+    scene.clearLeash(entity_id);
+  }
   if (created.created_light) {
     scene.clearLight(entity_id);
   }
   if (created.created_fog) {
     scene.clearFog(entity_id);
+  }
+  if (created.created_environment) {
+    scene.clearEnvironment(entity_id);
   }
   if (created.created_collider) {
     scene.clearCollider(entity_id);
@@ -274,6 +325,36 @@ bool applyInspectorUniqueRemove(AssetManager* /*asset_manager*/, SceneInstance& 
     }
     out_snapshot.fog = *fog;
     scene.clearFog(entity_id);
+    return true;
+  }
+
+  if (kind == InspectorUniqueKind::Environment) {
+    const EnvironmentComponent* env = scene.getEnvironment(entity_id);
+    if (env == nullptr) {
+      return false;
+    }
+    out_snapshot.environment = *env;
+    scene.clearEnvironment(entity_id);
+    return true;
+  }
+
+  if (kind == InspectorUniqueKind::CameraFollow) {
+    const CameraFollowComponent* follow = scene.getCameraFollow(entity_id);
+    if (follow == nullptr) {
+      return false;
+    }
+    out_snapshot.camera_follow = *follow;
+    scene.clearCameraFollow(entity_id);
+    return true;
+  }
+
+  if (kind == InspectorUniqueKind::Leash) {
+    const LeashComponent* leash = scene.getLeash(entity_id);
+    if (leash == nullptr) {
+      return false;
+    }
+    out_snapshot.leash = *leash;
+    scene.clearLeash(entity_id);
     return true;
   }
 
@@ -339,13 +420,24 @@ void undoInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene
     scene.setCamera(entity_id, snapshot.camera);
     return;
   }
-
+  if (kind == InspectorUniqueKind::CameraFollow) {
+    scene.setCameraFollow(entity_id, snapshot.camera_follow);
+    return;
+  }
+  if (kind == InspectorUniqueKind::Leash) {
+    scene.setLeash(entity_id, snapshot.leash);
+    return;
+  }
   if (kind == InspectorUniqueKind::Light) {
     scene.setLight(entity_id, snapshot.light);
     return;
   }
   if (kind == InspectorUniqueKind::Fog) {
     scene.setFog(entity_id, snapshot.fog);
+    return;
+  }
+  if (kind == InspectorUniqueKind::Environment) {
+    scene.setEnvironment(entity_id, snapshot.environment);
     return;
   }
   if (kind == InspectorUniqueKind::Collider) {

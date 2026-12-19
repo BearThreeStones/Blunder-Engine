@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "EASTL/string.h"
+#include "runtime/project/project_file.h"
 
 namespace Blunder {
 
@@ -76,6 +77,12 @@ class GameShell final {
   bool gameplayPaused() const {
     return m_screen != GameShellScreen::gameplay || m_hold;
   }
+  /// Live 3D backdrop animations (title menu, ending credits) advance even
+  /// while gameplay scripts stay paused. Pause menu freezes everything.
+  bool visualAnimationsActive() const {
+    return !m_cover && m_screen != GameShellScreen::pause &&
+           m_screen != GameShellScreen::settings;
+  }
   bool continueEnabled() const { return m_continue_enabled; }
   /// Game C# sets this. A hooked shell does not replace it from the save file.
   void setContinueEnabled(bool enabled) { m_continue_enabled = enabled; }
@@ -103,6 +110,9 @@ class GameShell final {
   void resetSettingsPage(int tab);
   const GameShellSettings& settings() const { return m_settings; }
   GameShellSettings& settings() { return m_settings; }
+  const ProjectUiTheme& uiTheme() const { return m_ui_theme; }
+  const ProjectInputSettings& inputSettings() const { return m_input_settings; }
+  void reloadProjectConfig();
 
   const eastl::string& subtitle() const { return m_subtitle; }
   float subtitleAge() const { return m_subtitle_age; }
@@ -200,6 +210,8 @@ class GameShell final {
   bool m_focus_settings{false};
   bool m_support_noted{false};
   eastl::string m_support_url;
+  ProjectUiTheme m_ui_theme{};
+  ProjectInputSettings m_input_settings{};
 };
 
 }  // namespace Blunder

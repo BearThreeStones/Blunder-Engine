@@ -36,6 +36,7 @@ struct VolumetricFogUniformData {
   glm::vec4 grid_z_params{0.0f};
   glm::vec4 density_params{0.0f};
   glm::vec4 fog_albedo_g{1.0f, 1.0f, 1.0f, 0.2f};
+  glm::vec4 fog_emission_ambient{0.0f, 0.0f, 0.0f, 0.0f};
   glm::vec4 light_color{0.0f};
   glm::vec4 light_dir{0.0f, 0.0f, -1.0f, 0.0f};
   glm::vec4 grid_size{1.0f};
@@ -46,7 +47,7 @@ struct VolumetricFogUniformData {
 
 static_assert(sizeof(GpuSceneLight) == 80,
               "FogLocalLight / GpuSceneLight must stay 5 float4s");
-static_assert(sizeof(VolumetricFogUniformData) == 976,
+static_assert(sizeof(VolumetricFogUniformData) == 992,
               "VolumetricFogUniforms CPU/GPU size must match slang std140");
 static_assert(OffscreenRenderTarget::k_buffer_count == 2 &&
                   VulkanSync::k_max_frames_in_flight == 2,
@@ -924,6 +925,9 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
                 volumetricFogHeightFalloff(fog.fog.height_falloff, centimetre_world),
                 fog.world_height_z, volumetricFogLocalSourceRadius(centimetre_world));
   ubo.fog_albedo_g = glm::vec4(fog.fog.albedo, fog.fog.scattering_g);
+  ubo.fog_emission_ambient = glm::vec4(
+      fog.fog.emission * std::max(fog.fog.emission_energy, 0.0f),
+      std::max(fog.fog.ambient_inject, 0.0f));
   ubo.grid_size = glm::vec4(static_cast<float>(m_grid.x), static_cast<float>(m_grid.y),
                             static_cast<float>(m_grid.z), 0.0f);
   const float jitter_x = reuse_history ? (halton(frame_index + 1, 2) - 0.5f) : 0.0f;

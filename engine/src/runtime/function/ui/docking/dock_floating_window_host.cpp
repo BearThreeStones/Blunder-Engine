@@ -396,7 +396,55 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_camera_near(snapshot.inspector_camera_near);
       ui.set_inspector_camera_far(snapshot.inspector_camera_far);
       ui.set_inspector_camera_is_main(snapshot.inspector_camera_is_main);
+      ui.set_inspector_camera_dof_enabled(snapshot.inspector_camera_dof_enabled);
+      ui.set_inspector_camera_dof_near(snapshot.inspector_camera_dof_near);
+      ui.set_inspector_camera_dof_transition(snapshot.inspector_camera_dof_transition);
+      ui.set_inspector_camera_dof_amount(snapshot.inspector_camera_dof_amount);
       ui.set_inspector_camera_expanded(snapshot.inspector_camera_expanded);
+      ui.set_inspector_has_camera_follow(snapshot.inspector_has_camera_follow);
+      ui.set_inspector_follow_enabled(snapshot.inspector_follow_enabled);
+      ui.set_inspector_follow_mode(toSharedString(snapshot.inspector_follow_mode));
+      ui.set_inspector_follow_hybrid_blend(snapshot.inspector_follow_hybrid_blend);
+      ui.set_inspector_follow_smoothing(snapshot.inspector_follow_smoothing);
+      ui.set_inspector_follow_near_arm(snapshot.inspector_follow_near_arm);
+      ui.set_inspector_follow_far_arm(snapshot.inspector_follow_far_arm);
+      ui.set_inspector_follow_near_pitch(snapshot.inspector_follow_near_pitch);
+      ui.set_inspector_follow_far_pitch(snapshot.inspector_follow_far_pitch);
+      ui.set_inspector_follow_near_fov(snapshot.inspector_follow_near_fov);
+      ui.set_inspector_follow_far_fov(snapshot.inspector_follow_far_fov);
+      ui.set_inspector_follow_look_height(snapshot.inspector_follow_look_height);
+      ui.set_inspector_follow_zoom_threshold(snapshot.inspector_follow_zoom_threshold);
+      ui.set_inspector_follow_max_leash(snapshot.inspector_follow_max_leash);
+      ui.set_inspector_follow_close_share(snapshot.inspector_follow_close_share);
+      ui.set_inspector_follow_far_share(snapshot.inspector_follow_far_share);
+      ui.set_inspector_follow_pan_limit(snapshot.inspector_follow_pan_limit);
+      ui.set_inspector_follow_dof_enabled(snapshot.inspector_follow_dof_enabled);
+      ui.set_inspector_follow_dof_transition(snapshot.inspector_follow_dof_transition);
+      ui.set_inspector_follow_dof_amount(snapshot.inspector_follow_dof_amount);
+      ui.set_inspector_follow_primary_group(
+          toSharedString(snapshot.inspector_follow_primary_group));
+      ui.set_inspector_follow_secondary_group(
+          toSharedString(snapshot.inspector_follow_secondary_group));
+      ui.set_inspector_camera_follow_expanded(snapshot.inspector_camera_follow_expanded);
+      ui.set_inspector_has_leash(snapshot.inspector_has_leash);
+      ui.set_inspector_leash_enabled(snapshot.inspector_leash_enabled);
+      ui.set_inspector_leash_primary_group(
+          toSharedString(snapshot.inspector_leash_primary_group));
+      ui.set_inspector_leash_handler_group(
+          toSharedString(snapshot.inspector_leash_handler_group));
+      ui.set_inspector_leash_pivot_group(
+          toSharedString(snapshot.inspector_leash_pivot_group));
+      ui.set_inspector_leash_secured_anchor(
+          toSharedString(snapshot.inspector_leash_secured_anchor));
+      ui.set_inspector_leash_max_length(snapshot.inspector_leash_max_length);
+      ui.set_inspector_leash_locking_threshold(snapshot.inspector_leash_locking_threshold);
+      ui.set_inspector_leash_ribbon_width(snapshot.inspector_leash_ribbon_width);
+      ui.set_inspector_leash_color_r(snapshot.inspector_leash_color_r);
+      ui.set_inspector_leash_color_g(snapshot.inspector_leash_color_g);
+      ui.set_inspector_leash_color_b(snapshot.inspector_leash_color_b);
+      ui.set_inspector_leash_fixed_height(snapshot.inspector_leash_fixed_height);
+      ui.set_inspector_leash_start_secured(snapshot.inspector_leash_start_secured);
+      ui.set_inspector_leash_expanded(snapshot.inspector_leash_expanded);
       ui.set_inspector_has_light(snapshot.inspector_has_light);
       ui.set_inspector_light_type(snapshot.inspector_light_type);
       ui.set_inspector_light_color_r(snapshot.inspector_light_color_r);
@@ -404,6 +452,7 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_light_color_b(snapshot.inspector_light_color_b);
       ui.set_inspector_light_intensity(snapshot.inspector_light_intensity);
       ui.set_inspector_light_enabled(snapshot.inspector_light_enabled);
+      ui.set_inspector_light_negative(snapshot.inspector_light_negative);
       ui.set_inspector_light_contribution(snapshot.inspector_light_contribution);
       ui.set_inspector_light_range(snapshot.inspector_light_range);
       ui.set_inspector_light_inner_cone(snapshot.inspector_light_inner_cone);
@@ -423,7 +472,42 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_fog_albedo_g(snapshot.inspector_fog_albedo_g);
       ui.set_inspector_fog_albedo_b(snapshot.inspector_fog_albedo_b);
       ui.set_inspector_fog_g(snapshot.inspector_fog_g);
+      ui.set_inspector_fog_emission_r(snapshot.inspector_fog_emission_r);
+      ui.set_inspector_fog_emission_g(snapshot.inspector_fog_emission_g);
+      ui.set_inspector_fog_emission_b(snapshot.inspector_fog_emission_b);
+      ui.set_inspector_fog_emission_energy(snapshot.inspector_fog_emission_energy);
+      ui.set_inspector_fog_ambient_inject(snapshot.inspector_fog_ambient_inject);
       ui.set_inspector_fog_expanded(snapshot.inspector_fog_expanded);
+      ui.set_inspector_has_environment(snapshot.inspector_has_environment);
+      ui.set_inspector_env_enabled(snapshot.inspector_env_enabled);
+      ui.set_inspector_env_sky_enabled(snapshot.inspector_env_sky_enabled);
+      ui.set_inspector_env_ssao_enabled(snapshot.inspector_env_ssao_enabled);
+      ui.set_inspector_env_sdfgi_enabled(snapshot.inspector_env_sdfgi_enabled);
+      ui.set_inspector_env_glow_enabled(snapshot.inspector_env_glow_enabled);
+      ui.set_inspector_env_lut_enabled(snapshot.inspector_env_lut_enabled);
+      ui.set_inspector_env_tonemap_mode(snapshot.inspector_env_tonemap_mode);
+      ui.set_inspector_env_sky_top_r(snapshot.inspector_env_sky_top_r);
+      ui.set_inspector_env_sky_top_g(snapshot.inspector_env_sky_top_g);
+      ui.set_inspector_env_sky_top_b(snapshot.inspector_env_sky_top_b);
+      ui.set_inspector_env_sky_horizon_r(snapshot.inspector_env_sky_horizon_r);
+      ui.set_inspector_env_sky_horizon_g(snapshot.inspector_env_sky_horizon_g);
+      ui.set_inspector_env_sky_horizon_b(snapshot.inspector_env_sky_horizon_b);
+      ui.set_inspector_env_sky_curve(snapshot.inspector_env_sky_curve);
+      ui.set_inspector_env_sky_energy(snapshot.inspector_env_sky_energy);
+      ui.set_inspector_env_bg_color_r(snapshot.inspector_env_bg_color_r);
+      ui.set_inspector_env_bg_color_g(snapshot.inspector_env_bg_color_g);
+      ui.set_inspector_env_bg_color_b(snapshot.inspector_env_bg_color_b);
+      ui.set_inspector_env_bg_energy(snapshot.inspector_env_bg_energy);
+      ui.set_inspector_env_ssao_radius(snapshot.inspector_env_ssao_radius);
+      ui.set_inspector_env_ssao_intensity(snapshot.inspector_env_ssao_intensity);
+      ui.set_inspector_env_ssao_power(snapshot.inspector_env_ssao_power);
+      ui.set_inspector_env_ssao_strength(snapshot.inspector_env_ssao_strength);
+      ui.set_inspector_env_glow_strength(snapshot.inspector_env_glow_strength);
+      ui.set_inspector_env_glow_bloom(snapshot.inspector_env_glow_bloom);
+      ui.set_inspector_env_glow_level3(snapshot.inspector_env_glow_level3);
+      ui.set_inspector_env_color_lut_path(
+          toSharedString(snapshot.inspector_env_color_lut_path));
+      ui.set_inspector_environment_expanded(snapshot.inspector_environment_expanded);
       ui.set_inspector_has_collider(snapshot.inspector_has_collider);
       ui.set_inspector_collider_shape(snapshot.inspector_collider_shape);
       ui.set_inspector_collider_body(snapshot.inspector_collider_body);
@@ -475,7 +559,9 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_asset_intermediate_path(
           toSharedString(snapshot.inspector_asset_intermediate_path));
       ui.set_mesh_material_section_visible(snapshot.mesh_material_section_visible);
+      ui.set_mesh_expand_hierarchy(snapshot.mesh_expand_hierarchy);
       ui.set_mesh_material_unlit(snapshot.mesh_material_unlit);
+      ui.set_mesh_material_double_sided(snapshot.mesh_material_double_sided);
       ui.set_mesh_base_color_r(snapshot.mesh_base_color_r);
       ui.set_mesh_base_color_g(snapshot.mesh_base_color_g);
       ui.set_mesh_base_color_b(snapshot.mesh_base_color_b);
@@ -920,9 +1006,19 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_inspector_activated();
       }
     });
+    component->on_mesh_expand_hierarchy_toggled([this](bool checked) {
+      if (m_callbacks.on_mesh_expand_hierarchy_toggled) {
+        m_callbacks.on_mesh_expand_hierarchy_toggled(checked);
+      }
+    });
     component->on_mesh_material_unlit_toggled([this](bool checked) {
       if (m_callbacks.on_mesh_material_unlit_toggled) {
         m_callbacks.on_mesh_material_unlit_toggled(checked);
+      }
+    });
+    component->on_mesh_material_double_sided_toggled([this](bool checked) {
+      if (m_callbacks.on_mesh_material_double_sided_toggled) {
+        m_callbacks.on_mesh_material_double_sided_toggled(checked);
       }
     });
     component->on_mesh_material_scalar_committed(
@@ -1045,21 +1141,171 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
                 modifier_index, key, text, number, flag, commit);
           }
         });
-    component->on_inspector_camera_edited([this](bool commit) {
+    const auto syncInspectorBack = [this](const FloatingPanelWindow& ui) {
+      if (!m_callbacks.on_inspector_sync_from_float) {
+        return;
+      }
+      NativeFloatPanelSnapshot back{};
+      back.inspector_has_camera = ui.get_inspector_has_camera();
+      back.inspector_camera_fov = ui.get_inspector_camera_fov();
+      back.inspector_camera_near = ui.get_inspector_camera_near();
+      back.inspector_camera_far = ui.get_inspector_camera_far();
+      back.inspector_camera_is_main = ui.get_inspector_camera_is_main();
+      back.inspector_camera_dof_enabled = ui.get_inspector_camera_dof_enabled();
+      back.inspector_camera_dof_near = ui.get_inspector_camera_dof_near();
+      back.inspector_camera_dof_transition = ui.get_inspector_camera_dof_transition();
+      back.inspector_camera_dof_amount = ui.get_inspector_camera_dof_amount();
+      back.inspector_has_camera_follow = ui.get_inspector_has_camera_follow();
+      back.inspector_follow_enabled = ui.get_inspector_follow_enabled();
+      back.inspector_follow_mode = ui.get_inspector_follow_mode().data();
+      back.inspector_follow_hybrid_blend = ui.get_inspector_follow_hybrid_blend();
+      back.inspector_follow_smoothing = ui.get_inspector_follow_smoothing();
+      back.inspector_follow_near_arm = ui.get_inspector_follow_near_arm();
+      back.inspector_follow_far_arm = ui.get_inspector_follow_far_arm();
+      back.inspector_follow_near_pitch = ui.get_inspector_follow_near_pitch();
+      back.inspector_follow_far_pitch = ui.get_inspector_follow_far_pitch();
+      back.inspector_follow_near_fov = ui.get_inspector_follow_near_fov();
+      back.inspector_follow_far_fov = ui.get_inspector_follow_far_fov();
+      back.inspector_follow_look_height = ui.get_inspector_follow_look_height();
+      back.inspector_follow_zoom_threshold = ui.get_inspector_follow_zoom_threshold();
+      back.inspector_follow_max_leash = ui.get_inspector_follow_max_leash();
+      back.inspector_follow_close_share = ui.get_inspector_follow_close_share();
+      back.inspector_follow_far_share = ui.get_inspector_follow_far_share();
+      back.inspector_follow_pan_limit = ui.get_inspector_follow_pan_limit();
+      back.inspector_follow_dof_enabled = ui.get_inspector_follow_dof_enabled();
+      back.inspector_follow_dof_transition = ui.get_inspector_follow_dof_transition();
+      back.inspector_follow_dof_amount = ui.get_inspector_follow_dof_amount();
+      back.inspector_follow_primary_group = ui.get_inspector_follow_primary_group().data();
+      back.inspector_follow_secondary_group =
+          ui.get_inspector_follow_secondary_group().data();
+      back.inspector_has_leash = ui.get_inspector_has_leash();
+      back.inspector_leash_enabled = ui.get_inspector_leash_enabled();
+      back.inspector_leash_primary_group = ui.get_inspector_leash_primary_group().data();
+      back.inspector_leash_handler_group = ui.get_inspector_leash_handler_group().data();
+      back.inspector_leash_pivot_group = ui.get_inspector_leash_pivot_group().data();
+      back.inspector_leash_secured_anchor = ui.get_inspector_leash_secured_anchor().data();
+      back.inspector_leash_max_length = ui.get_inspector_leash_max_length();
+      back.inspector_leash_locking_threshold = ui.get_inspector_leash_locking_threshold();
+      back.inspector_leash_ribbon_width = ui.get_inspector_leash_ribbon_width();
+      back.inspector_leash_color_r = ui.get_inspector_leash_color_r();
+      back.inspector_leash_color_g = ui.get_inspector_leash_color_g();
+      back.inspector_leash_color_b = ui.get_inspector_leash_color_b();
+      back.inspector_leash_fixed_height = ui.get_inspector_leash_fixed_height();
+      back.inspector_leash_start_secured = ui.get_inspector_leash_start_secured();
+      back.inspector_has_light = ui.get_inspector_has_light();
+      back.inspector_light_type = ui.get_inspector_light_type();
+      back.inspector_light_color_r = ui.get_inspector_light_color_r();
+      back.inspector_light_color_g = ui.get_inspector_light_color_g();
+      back.inspector_light_color_b = ui.get_inspector_light_color_b();
+      back.inspector_light_intensity = ui.get_inspector_light_intensity();
+      back.inspector_light_enabled = ui.get_inspector_light_enabled();
+      back.inspector_light_negative = ui.get_inspector_light_negative();
+      back.inspector_light_contribution = ui.get_inspector_light_contribution();
+      back.inspector_light_range = ui.get_inspector_light_range();
+      back.inspector_light_inner_cone = ui.get_inspector_light_inner_cone();
+      back.inspector_light_outer_cone = ui.get_inspector_light_outer_cone();
+      back.inspector_light_width = ui.get_inspector_light_width();
+      back.inspector_light_height = ui.get_inspector_light_height();
+      back.inspector_light_linking_text = ui.get_inspector_light_linking_text().data();
+      back.inspector_has_fog = ui.get_inspector_has_fog();
+      back.inspector_fog_enabled = ui.get_inspector_fog_enabled();
+      back.inspector_fog_volumetric_enabled = ui.get_inspector_fog_volumetric_enabled();
+      back.inspector_fog_density = ui.get_inspector_fog_density();
+      back.inspector_fog_height_falloff = ui.get_inspector_fog_height_falloff();
+      back.inspector_fog_view_distance = ui.get_inspector_fog_view_distance();
+      back.inspector_fog_albedo_r = ui.get_inspector_fog_albedo_r();
+      back.inspector_fog_albedo_g = ui.get_inspector_fog_albedo_g();
+      back.inspector_fog_albedo_b = ui.get_inspector_fog_albedo_b();
+      back.inspector_fog_g = ui.get_inspector_fog_g();
+      back.inspector_fog_emission_r = ui.get_inspector_fog_emission_r();
+      back.inspector_fog_emission_g = ui.get_inspector_fog_emission_g();
+      back.inspector_fog_emission_b = ui.get_inspector_fog_emission_b();
+      back.inspector_fog_emission_energy = ui.get_inspector_fog_emission_energy();
+      back.inspector_fog_ambient_inject = ui.get_inspector_fog_ambient_inject();
+      back.inspector_has_environment = ui.get_inspector_has_environment();
+      back.inspector_env_enabled = ui.get_inspector_env_enabled();
+      back.inspector_env_sky_enabled = ui.get_inspector_env_sky_enabled();
+      back.inspector_env_ssao_enabled = ui.get_inspector_env_ssao_enabled();
+      back.inspector_env_sdfgi_enabled = ui.get_inspector_env_sdfgi_enabled();
+      back.inspector_env_glow_enabled = ui.get_inspector_env_glow_enabled();
+      back.inspector_env_lut_enabled = ui.get_inspector_env_lut_enabled();
+      back.inspector_env_tonemap_mode = ui.get_inspector_env_tonemap_mode();
+      back.inspector_env_sky_top_r = ui.get_inspector_env_sky_top_r();
+      back.inspector_env_sky_top_g = ui.get_inspector_env_sky_top_g();
+      back.inspector_env_sky_top_b = ui.get_inspector_env_sky_top_b();
+      back.inspector_env_sky_horizon_r = ui.get_inspector_env_sky_horizon_r();
+      back.inspector_env_sky_horizon_g = ui.get_inspector_env_sky_horizon_g();
+      back.inspector_env_sky_horizon_b = ui.get_inspector_env_sky_horizon_b();
+      back.inspector_env_sky_curve = ui.get_inspector_env_sky_curve();
+      back.inspector_env_sky_energy = ui.get_inspector_env_sky_energy();
+      back.inspector_env_bg_color_r = ui.get_inspector_env_bg_color_r();
+      back.inspector_env_bg_color_g = ui.get_inspector_env_bg_color_g();
+      back.inspector_env_bg_color_b = ui.get_inspector_env_bg_color_b();
+      back.inspector_env_bg_energy = ui.get_inspector_env_bg_energy();
+      back.inspector_env_ssao_radius = ui.get_inspector_env_ssao_radius();
+      back.inspector_env_ssao_intensity = ui.get_inspector_env_ssao_intensity();
+      back.inspector_env_ssao_power = ui.get_inspector_env_ssao_power();
+      back.inspector_env_ssao_strength = ui.get_inspector_env_ssao_strength();
+      back.inspector_env_glow_strength = ui.get_inspector_env_glow_strength();
+      back.inspector_env_glow_bloom = ui.get_inspector_env_glow_bloom();
+      back.inspector_env_glow_level3 = ui.get_inspector_env_glow_level3();
+      back.inspector_env_color_lut_path = ui.get_inspector_env_color_lut_path().data();
+      back.mesh_expand_hierarchy = ui.get_mesh_expand_hierarchy();
+      back.mesh_material_unlit = ui.get_mesh_material_unlit();
+      back.mesh_material_double_sided = ui.get_mesh_material_double_sided();
+      m_callbacks.on_inspector_sync_from_float(back);
+    };
+    slint::ComponentWeakHandle<FloatingPanelWindow> weak_ui(component);
+    component->on_inspector_camera_edited([this, weak_ui, syncInspectorBack](bool commit) {
+      if (auto locked = weak_ui.lock()) {
+        syncInspectorBack(*(*locked));
+      }
       if (m_callbacks.on_inspector_camera_edited) {
         m_callbacks.on_inspector_camera_edited(commit);
       }
     });
-    component->on_inspector_light_edited([this](bool commit) {
+    component->on_inspector_camera_follow_edited(
+        [this, weak_ui, syncInspectorBack](bool commit) {
+          if (auto locked = weak_ui.lock()) {
+            syncInspectorBack(*(*locked));
+          }
+          if (m_callbacks.on_inspector_camera_follow_edited) {
+            m_callbacks.on_inspector_camera_follow_edited(commit);
+          }
+        });
+    component->on_inspector_leash_edited([this, weak_ui, syncInspectorBack](bool commit) {
+      if (auto locked = weak_ui.lock()) {
+        syncInspectorBack(*(*locked));
+      }
+      if (m_callbacks.on_inspector_leash_edited) {
+        m_callbacks.on_inspector_leash_edited(commit);
+      }
+    });
+    component->on_inspector_light_edited([this, weak_ui, syncInspectorBack](bool commit) {
+      if (auto locked = weak_ui.lock()) {
+        syncInspectorBack(*(*locked));
+      }
       if (m_callbacks.on_inspector_light_edited) {
         m_callbacks.on_inspector_light_edited(commit);
       }
     });
-    component->on_inspector_fog_edited([this](bool commit) {
+    component->on_inspector_fog_edited([this, weak_ui, syncInspectorBack](bool commit) {
+      if (auto locked = weak_ui.lock()) {
+        syncInspectorBack(*(*locked));
+      }
       if (m_callbacks.on_inspector_fog_edited) {
         m_callbacks.on_inspector_fog_edited(commit);
       }
     });
+    component->on_inspector_environment_edited(
+        [this, weak_ui, syncInspectorBack](bool commit) {
+          if (auto locked = weak_ui.lock()) {
+            syncInspectorBack(*(*locked));
+          }
+          if (m_callbacks.on_inspector_environment_edited) {
+            m_callbacks.on_inspector_environment_edited(commit);
+          }
+        });
     component->on_inspector_collider_edited([this](bool commit) {
       if (m_callbacks.on_inspector_collider_edited) {
         m_callbacks.on_inspector_collider_edited(commit);

@@ -5,24 +5,31 @@ component ShellButton inherits Rectangle {
     in property <string> label: "";
     in property <bool> enabled: true;
     in property <bool> focused: false;
-    /// Plain text on the title: no fill, no border, left aligned.
+    /// Plain text on menus: no fill, no border.
     in property <bool> plain: false;
+    in property <bool> align-left: false;
+    in property <length> font-px: 16px;
+    in property <string> font-fam: "";
+    in property <color> text-col: #836d48;
+    in property <color> hover-col: #f3eadc;
+    in property <color> dim-col: #836d4880;
     callback clicked();
     width: 240px;
     height: 36px;
     horizontal-stretch: 0;
     vertical-stretch: 0;
-    background: root.plain ? transparent : (root.enabled ? #2b2b2b : #1c1c1c);
+    background: root.plain ? transparent : (root.enabled ? #2b2b2b88 : #1c1c1c88);
     border-radius: root.plain ? 0px : 4px;
     border-width: root.plain ? 0px : (root.focused ? 2px : 1px);
-    border-color: root.focused ? #f4e6c3 : #5a5a5a;
+    border-color: root.focused ? root.hover-col : #5a5a5a;
     Text {
         text: root.label;
         color: root.plain
-            ? (!root.enabled ? #836d4880 : (root.focused || touch.has-hover) ? #f3eadc : #836d48)
-            : (root.enabled ? #f0f0f0 : #777777);
-        font-size: root.plain ? root.height * 0.72 : 16px;
-        horizontal-alignment: root.plain ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
+            ? (!root.enabled ? root.dim-col : (root.focused || touch.has-hover) ? root.hover-col : root.text-col)
+            : (root.enabled ? ((root.focused || touch.has-hover) ? root.hover-col : root.text-col) : #777777);
+        font-family: root.font-fam;
+        font-size: root.font-px;
+        horizontal-alignment: (root.plain && root.align-left) ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
         vertical-alignment: center;
         width: 100%;
         height: 100%;
@@ -36,9 +43,13 @@ component ShellButton inherits Rectangle {
 component VolumeRow inherits Rectangle {
     in property <string> label: "";
     in-out property <float> value: 1.0;
+    in property <string> font-fam: "";
+    in property <length> font-px: 14px;
+    in property <color> text-col: #f3eadc;
+    in property <color> hover-col: #f3eadc;
     callback changed();
-    width: 258px;
-    height: 36px;
+    width: max(320px, root.font-px * 12);
+    height: max(36px, root.font-px * 1.3);
     horizontal-stretch: 0;
     vertical-stretch: 0;
     background: transparent;
@@ -51,16 +62,22 @@ component VolumeRow inherits Rectangle {
         cross-axis-alignment: center;
 
         Text {
-            width: 90px;
+            width: max(120px, root.font-px * 5.2);
             horizontal-stretch: 0;
             text: root.label;
-            color: #dddddd;
-            font-size: 14px;
+            color: root.text-col;
+            font-family: root.font-fam;
+            font-size: root.font-px;
             vertical-alignment: center;
         }
         ShellButton {
-            width: 36px;
-            height: 28px;
+            width: max(36px, root.font-px * 1.2);
+            height: max(28px, root.font-px * 1.15);
+            plain: true;
+            font-fam: root.font-fam;
+            font-px: root.font-px;
+            text-col: root.text-col;
+            hover-col: root.hover-col;
             label: "-";
             clicked => {
                 root.value = max(0.0, root.value - 0.1);
@@ -68,21 +85,81 @@ component VolumeRow inherits Rectangle {
             }
         }
         Text {
-            width: 60px;
+            width: max(68px, root.font-px * 2.4);
             horizontal-stretch: 0;
-            text: "\{root.value}";
-            color: #f0f0f0;
-            font-size: 14px;
+            text: "\{Math.round(root.value * 100)}%";
+            color: root.hover-col;
+            font-family: root.font-fam;
+            font-size: root.font-px;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
         ShellButton {
-            width: 36px;
-            height: 28px;
+            width: max(36px, root.font-px * 1.2);
+            height: max(28px, root.font-px * 1.15);
+            plain: true;
+            font-fam: root.font-fam;
+            font-px: root.font-px;
+            text-col: root.text-col;
+            hover-col: root.hover-col;
             label: "+";
             clicked => {
                 root.value = min(1.0, root.value + 0.1);
                 root.changed();
+            }
+        }
+    }
+}
+
+component ShellOptionPopup inherits Rectangle {
+    in property <[string]> options: [];
+    in property <string> font-fam: "";
+    in property <length> font-px: 18px;
+    in property <color> bg-col: #c7bfb3;
+    in property <color> text-col: #292114;
+    in property <color> hover-col: #f3eadc;
+    callback picked(string);
+    callback dismissed();
+
+    width: 100%;
+    height: 100%;
+    background: #00000044;
+    z: 18;
+
+    TouchArea {
+        clicked => { root.dismissed(); }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: max(260px, root.font-px * 9);
+        height: max(48px, root.options.length * max(36px, root.font-px * 1.45) + 16px);
+        background: root.bg-col;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.text-col;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 2px;
+            for opt in root.options: Rectangle {
+                height: max(32px, root.font-px * 1.35);
+                background: opt-touch.has-hover ? #836d4866 : transparent;
+                border-radius: 4px;
+                Text {
+                    text: opt;
+                    color: opt-touch.has-hover ? root.hover-col : root.text-col;
+                    font-family: root.font-fam;
+                    font-size: root.font-px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: 100%;
+                    height: 100%;
+                }
+                opt-touch := TouchArea {
+                    clicked => { root.picked(opt); }
+                }
             }
         }
     }
@@ -94,7 +171,28 @@ export component PlayerHudWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 720px;
     background: #383838;
-    default-font-family: "Chocotini";
+    default-font-family: root.ui-font-family;
+
+    in property <string> ui-font-family: "";
+    in property <float> ui-ref-width: 3840.0;
+    in property <float> ui-ref-height: 2160.0;
+    in property <float> ui-default-font-size: 120.0;
+    in property <float> ui-version-font-size: 92.0;
+    in property <float> ui-credits-title-font-size: 240.0;
+    in property <float> ui-pause-title-font-size: 240.0;
+    in property <float> ui-settings-title-font-size: 180.0;
+    in property <float> ui-settings-label-font-size: 96.0;
+    in property <float> ui-group-credits-font-size: 22.0;
+    in property <float> ui-group-credits-scale: 1.4;
+    in property <float> ui-popup-menu-scale-divisor: 2160.0;
+    in property <float> ui-menu-left-fraction: 0.068;
+    in property <float> ui-menu-top-fraction: 0.40;
+    in property <float> ui-menu-separation: 25.0;
+    in property <color> ui-text-color: #836d48;
+    in property <color> ui-hover-color: #f3eadc;
+    in property <color> ui-outline-color: #292114;
+    in property <color> ui-popup-bg-color: #c7bfb3;
+    private property <int> open-option-popup: 0;
 
     in property <image> viewport-image;
     in property <bool> viewport-image-ready: false;
@@ -193,10 +291,20 @@ export component PlayerHudWindow inherits Window {
 
     in property <length> hud-box-height: 110px;
 
-    // Title column matches presentShellChrome: 1.1% from the left, top near 53%.
-    property <length> title-item-h: min(72px, max(36px, root.height * 0.068));
-    property <length> title-item-w: max(240px, root.width * 0.2);
-    property <length> title-gap: max(6px, root.height * 0.012);
+    // Dynamic UI theme typography scaled from project reference canvas (e.g. 3840x2160).
+    property <float> ui-height-scale: (root.height / 1px) / max(root.ui-ref-height, 1.0);
+    property <float> ui-scale: max(0.1, min((root.width / 1px) / max(root.ui-ref-width, 1.0), root.ui-height-scale));
+    property <length> title-font-px: max(12px, root.ui-default-font-size * root.ui-scale * 1px);
+    property <length> version-font-px: max(10px, root.ui-version-font-size * root.ui-scale * 1px);
+    property <length> credits-title-font-px: max(18px, root.ui-credits-title-font-size * root.ui-scale * 1px);
+    property <length> pause-title-font-px: max(18px, root.ui-pause-title-font-size * root.ui-scale * 1px);
+    property <length> settings-title-font-px: max(16px, root.ui-settings-title-font-size * root.ui-scale * 1px);
+    property <length> settings-label-font-px: max(12px, root.ui-settings-label-font-size * root.ui-scale * 1px);
+    property <length> group-credits-font-px: max(10px, root.ui-group-credits-font-size * root.ui-group-credits-scale * root.ui-scale * 1px);
+    property <length> popup-menu-font-px: max(12px, root.ui-default-font-size * ((root.height / 1px) / max(root.ui-popup-menu-scale-divisor, 1.0)) * 1px);
+    property <length> title-item-h: max(28px, root.title-font-px * 1.18);
+    property <length> title-item-w: max(260px, root.width * 0.28);
+    property <length> title-gap: max(4px, root.ui-menu-separation * root.ui-scale * 1px);
     property <length> title-col-h: root.title-item-h * 5 + root.title-gap * 4;
     property <string> window-word: root.settings-window-mode == "FULLSCREEN" ? root.tr-window-fullscreen : root.settings-window-mode == "BORDERLESS" ? root.tr-window-borderless : root.tr-window-windowed;
     property <string> pause-quit-text: root.shell-can-save && root.shell-pause-quit-label == root.tr-quit ? root.tr-save-and-quit : root.shell-pause-quit-label;
@@ -215,6 +323,13 @@ export component PlayerHudWindow inherits Window {
             source: root.viewport-image;
             image-fit: fill;
             visible: root.viewport-image-ready;
+            z: 0;
+        }
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: root.shell-cursor-visible ? MouseCursor.none : MouseCursor.default;
             z: 0;
         }
 
@@ -272,8 +387,8 @@ export component PlayerHudWindow inherits Window {
             z: 4;
 
             player-hud__title-col := FlexboxLayout {
-                x: parent.width * 0.011;
-                y: min(parent.height * 0.533, parent.height - root.title-col-h - 8px);
+                x: parent.width * root.ui-menu-left-fraction;
+                y: min(parent.height * root.ui-menu-top-fraction, parent.height - root.title-col-h - 8px);
                 width: root.title-item-w;
                 height: root.title-col-h;
                 flex-direction: column;
@@ -284,6 +399,11 @@ export component PlayerHudWindow inherits Window {
 
                 ShellButton {
                     plain: true;
+                    align-left: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-continue;
@@ -293,6 +413,11 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    align-left: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-new-game;
@@ -301,6 +426,11 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    align-left: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-settings;
@@ -309,6 +439,11 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    align-left: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     width: 100%;
                     height: root.title-item-h;
                     label: "Credits";
@@ -317,6 +452,11 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    align-left: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-quit;
@@ -329,7 +469,7 @@ export component PlayerHudWindow inherits Window {
         if root.shell-pause-visible: Rectangle {
             width: 100%;
             height: 100%;
-            background: #00000099;
+            background: #00000066;
             z: 10;
 
             player-hud__pause-col := FlexboxLayout {
@@ -339,46 +479,89 @@ export component PlayerHudWindow inherits Window {
                 flex-wrap: no-wrap;
                 alignment: center;
                 cross-axis-alignment: center;
-                spacing: 10px;
+                spacing: max(6px, root.title-gap);
 
                 Text {
-                    width: 240px;
-                    height: 40px;
+                    width: max(360px, root.pause-title-font-px * 6);
+                    height: max(48px, root.pause-title-font-px * 1.25);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-paused;
-                    color: #f4e6c3;
-                    font-size: 28px;
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.pause-title-font-px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-continue;
                     focused: root.shell-focus == 1;
                     clicked => { root.resume-clicked(); }
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-save;
                     focused: root.shell-focus == 2;
                     clicked => { root.save-game-clicked(); }
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-load;
                     enabled: root.shell-continue-enabled;
                     focused: root.shell-focus == 3;
                     clicked => { root.load-game-clicked(); }
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-quit-to-menu;
                     focused: root.shell-focus == 4;
                     clicked => { root.quit-to-menu-clicked(); }
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-settings;
                     focused: root.shell-focus == 5;
                     clicked => { root.open-settings-clicked(); }
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.pause-quit-text;
                     focused: root.shell-focus == 6;
                     clicked => { root.save-clicked(); }
@@ -389,7 +572,7 @@ export component PlayerHudWindow inherits Window {
         if root.shell-settings-visible: Rectangle {
             width: 100%;
             height: 100%;
-            background: #000000bb;
+            background: #00000088;
             z: 11;
 
             player-hud__settings-col := FlexboxLayout {
@@ -399,59 +582,90 @@ export component PlayerHudWindow inherits Window {
                 flex-wrap: no-wrap;
                 alignment: center;
                 cross-axis-alignment: center;
-                spacing: 10px;
+                spacing: max(6px, root.title-gap);
 
                 Text {
-                    width: 258px;
-                    height: 40px;
+                    width: max(320px, root.settings-title-font-px * 6);
+                    height: max(44px, root.settings-title-font-px * 1.25);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-settings;
-                    color: #f4e6c3;
-                    font-size: 28px;
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.settings-title-font-px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 player-hud__settings-tabs := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: 464px;
-                    height: 36px;
+                    width: max(464px, root.title-font-px * 19);
+                    height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: 8px;
-                    alignment: start;
+                    spacing: 12px;
+                    alignment: center;
                     cross-axis-alignment: center;
 
                     ShellButton {
-                        width: 110px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.settings-tab == 0 ? root.ui-hover-color : root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(110px, root.title-font-px * 4.4);
+                        height: root.title-item-h;
                         label: "General";
-                        focused: root.shell-focus == 1;
+                        focused: root.shell-focus == 1 || root.settings-tab == 0;
                         clicked => { root.settings-tab = 0; }
                     }
                     ShellButton {
-                        width: 110px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.settings-tab == 1 ? root.ui-hover-color : root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(110px, root.title-font-px * 4.4);
+                        height: root.title-item-h;
                         label: "Graphics";
-                        focused: root.shell-focus == 2;
+                        focused: root.shell-focus == 2 || root.settings-tab == 1;
                         clicked => { root.settings-tab = 1; }
                     }
                     ShellButton {
-                        width: 110px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.settings-tab == 2 ? root.ui-hover-color : root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(110px, root.title-font-px * 4.4);
+                        height: root.title-item-h;
                         label: "Sounds";
-                        focused: root.shell-focus == 3;
+                        focused: root.shell-focus == 3 || root.settings-tab == 2;
                         clicked => { root.settings-tab = 2; }
                     }
                     ShellButton {
-                        width: 110px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.settings-tab == 3 ? root.ui-hover-color : root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(110px, root.title-font-px * 4.4);
+                        height: root.title-item-h;
                         label: "Controls";
-                        focused: root.shell-focus == 4;
+                        focused: root.shell-focus == 4 || root.settings-tab == 3;
                         clicked => { root.settings-tab = 3; }
                     }
                 }
 
                 if root.settings-tab == 0: ShellButton {
-                    width: 240px;
-                    label: "\{root.tr-auto-save} \{root.settings-auto-save ? root.tr-on : root.tr-off}";
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: max(300px, root.title-font-px * 10);
+                    height: root.title-item-h;
+                    label: "\{root.tr-auto-save}: \{root.settings-auto-save ? root.tr-on : root.tr-off}";
                     clicked => {
                         root.settings-auto-save = !root.settings-auto-save;
                         root.settings-live-clicked();
@@ -461,107 +675,119 @@ export component PlayerHudWindow inherits Window {
                 if root.settings-tab == 1: player-hud__window-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: 360px;
-                    height: 36px;
+                    width: max(380px, root.title-font-px * 14);
+                    height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: 8px;
-                    alignment: start;
+                    spacing: 12px;
+                    alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: 168px;
+                        width: max(168px, root.title-font-px * 6.5);
                         horizontal-stretch: 0;
                         text: root.tr-window-mode;
-                        color: #dddddd;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 184px;
-                        label: root.window-word;
-                        clicked => {
-                            if (root.settings-window-mode == "WINDOWED") {
-                                root.settings-window-mode = "BORDERLESS";
-                            } else if (root.settings-window-mode == "BORDERLESS") {
-                                root.settings-window-mode = "FULLSCREEN";
-                            } else {
-                                root.settings-window-mode = "WINDOWED";
-                            }
-                            root.settings-live-clicked();
-                        }
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-hover-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(184px, root.title-font-px * 7.0);
+                        height: root.title-item-h;
+                        label: "\{root.window-word} ▾";
+                        clicked => { root.open-option-popup = 1; }
                     }
                 }
                 if root.settings-tab == 1: player-hud__resolution-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: 360px;
-                    height: 36px;
+                    width: max(380px, root.title-font-px * 14);
+                    height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: 8px;
-                    alignment: start;
+                    spacing: 12px;
+                    alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: 168px;
+                        width: max(168px, root.title-font-px * 6.5);
                         horizontal-stretch: 0;
                         text: root.tr-resolution;
-                        color: #dddddd;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 184px;
-                        label: "\{root.settings-resolution-x} x \{root.settings-resolution-y}";
-                        clicked => {
-                            if (root.settings-resolution-x == 1280) {
-                                root.settings-resolution-x = 1600;
-                                root.settings-resolution-y = 900;
-                            } else if (root.settings-resolution-x == 1600) {
-                                root.settings-resolution-x = 1920;
-                                root.settings-resolution-y = 1080;
-                            } else {
-                                root.settings-resolution-x = 1280;
-                                root.settings-resolution-y = 720;
-                            }
-                            root.settings-live-clicked();
-                        }
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-hover-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(184px, root.title-font-px * 7.0);
+                        height: root.title-item-h;
+                        label: "\{root.settings-resolution-x} x \{root.settings-resolution-y} ▾";
+                        clicked => { root.open-option-popup = 2; }
                     }
                 }
                 if root.settings-tab == 1: player-hud__shadow-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: 360px;
-                    height: 36px;
+                    width: max(380px, root.title-font-px * 14);
+                    height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: 8px;
-                    alignment: start;
+                    spacing: 12px;
+                    alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: 168px;
+                        width: max(168px, root.title-font-px * 6.5);
                         horizontal-stretch: 0;
                         text: "Shadow Quality";
-                        color: #dddddd;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 184px;
-                        label: root.settings-shadow == "LOW" ? "LOW" : "DEFAULT";
-                        clicked => {
-                            root.settings-shadow = root.settings-shadow == "LOW" ? "DEFAULT" : "LOW";
-                            root.settings-live-clicked();
-                        }
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-hover-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(184px, root.title-font-px * 7.0);
+                        height: root.title-item-h;
+                        label: root.settings-shadow == "LOW" ? "LOW ▾" : "DEFAULT ▾";
+                        clicked => { root.open-option-popup = 3; }
                     }
                 }
                 if root.settings-tab == 1: ShellButton {
-                    width: 240px;
-                    label: "\{root.tr-dof} \{root.settings-dof ? root.tr-on : root.tr-off}";
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: max(300px, root.title-font-px * 10);
+                    height: root.title-item-h;
+                    label: "\{root.tr-dof}: \{root.settings-dof ? root.tr-on : root.tr-off}";
                     clicked => {
                         root.settings-dof = !root.settings-dof;
                         root.settings-live-clicked();
                     }
                 }
                 if root.settings-tab == 1: ShellButton {
-                    width: 240px;
-                    label: root.settings-ss-aa ? "Anti-Aliasing On" : "Anti-Aliasing Off";
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: max(300px, root.title-font-px * 10);
+                    height: root.title-item-h;
+                    label: root.settings-ss-aa ? "Anti-Aliasing: On" : "Anti-Aliasing: Off";
                     clicked => {
                         root.settings-ss-aa = !root.settings-ss-aa;
                         root.settings-live-clicked();
@@ -570,32 +796,58 @@ export component PlayerHudWindow inherits Window {
 
                 if root.settings-tab == 2: VolumeRow {
                     label: root.tr-vol-master;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     value <=> root.settings-master-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
                     label: root.tr-vol-music;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     value <=> root.settings-music-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
                     label: root.tr-vol-ambience;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     value <=> root.settings-ambience-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
                     label: root.tr-vol-sfx;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     value <=> root.settings-sfx-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: VolumeRow {
                     label: root.tr-vol-ui;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
                     value <=> root.settings-ui-volume;
                     changed => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 2: ShellButton {
-                    width: 240px;
-                    label: root.settings-bass-cut ? "Cut Bass On" : "Cut Bass Off";
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: max(300px, root.title-font-px * 10);
+                    height: root.title-item-h;
+                    label: root.settings-bass-cut ? "Cut Bass: On" : "Cut Bass: Off";
                     clicked => {
                         root.settings-bass-cut = !root.settings-bass-cut;
                         root.settings-live-clicked();
@@ -604,23 +856,30 @@ export component PlayerHudWindow inherits Window {
                 if root.settings-tab == 2: player-hud__freq-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: 258px;
-                    height: 36px;
+                    width: max(320px, root.title-font-px * 12);
+                    height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     spacing: 8px;
-                    alignment: start;
+                    alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: 90px;
+                        width: max(120px, root.title-font-px * 5.2);
                         horizontal-stretch: 0;
                         text: "Cut Freq";
-                        color: #dddddd;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 36px;
-                        height: 28px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(36px, root.title-font-px * 1.2);
+                        height: root.title-item-h;
                         label: "-";
                         clicked => {
                             root.settings-bass-freq = max(20.0, root.settings-bass-freq - 10);
@@ -628,16 +887,23 @@ export component PlayerHudWindow inherits Window {
                         }
                     }
                     Text {
-                        width: 60px;
+                        width: max(68px, root.title-font-px * 2.4);
                         horizontal-stretch: 0;
-                        text: "\{root.settings-bass-freq}";
-                        color: #f0f0f0;
+                        text: "\{Math.round(root.settings-bass-freq)}";
+                        color: root.ui-hover-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 36px;
-                        height: 28px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(36px, root.title-font-px * 1.2);
+                        height: root.title-item-h;
                         label: "+";
                         clicked => {
                             root.settings-bass-freq = min(200.0, root.settings-bass-freq + 10);
@@ -646,8 +912,14 @@ export component PlayerHudWindow inherits Window {
                     }
                 }
                 if root.settings-tab == 2: ShellButton {
-                    width: 240px;
-                    label: root.settings-mono ? "Mono On" : "Mono Off";
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: max(300px, root.title-font-px * 10);
+                    height: root.title-item-h;
+                    label: root.settings-mono ? "Mono: On" : "Mono: Off";
                     clicked => {
                         root.settings-mono = !root.settings-mono;
                         root.settings-live-clicked();
@@ -655,52 +927,68 @@ export component PlayerHudWindow inherits Window {
                 }
 
                 if root.settings-tab == 3: Text {
-                    width: 240px;
-                    height: 28px;
+                    width: max(300px, root.settings-label-font-px * 10);
+                    height: max(28px, root.settings-label-font-px * 1.3);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    text: "Move";
-                    color: #dddddd;
+                    text: "Move — Mouse / Controller";
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.settings-label-font-px;
+                    horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 if root.settings-tab == 3: Text {
-                    width: 240px;
-                    height: 28px;
+                    width: max(300px, root.settings-label-font-px * 10);
+                    height: max(28px, root.settings-label-font-px * 1.3);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    text: "Pause";
-                    color: #dddddd;
+                    text: "Pause — Esc";
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.settings-label-font-px;
+                    horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 if root.settings-tab == 3: Text {
-                    width: 240px;
-                    height: 28px;
+                    width: max(300px, root.settings-label-font-px * 10);
+                    height: max(28px, root.settings-label-font-px * 1.3);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    text: "Bark / Interact";
-                    color: #dddddd;
+                    text: "Bark / Interact — Left Click";
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.settings-label-font-px;
+                    horizontal-alignment: center;
                     vertical-alignment: center;
                 }
                 if root.settings-tab == 3: player-hud__mouse-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: 360px;
-                    height: 36px;
+                    width: max(380px, root.title-font-px * 14);
+                    height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     spacing: 8px;
-                    alignment: start;
+                    alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: 190px;
+                        width: max(190px, root.title-font-px * 8.0);
                         horizontal-stretch: 0;
                         text: "Mouse Sensitivity";
-                        color: #dddddd;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 36px;
-                        height: 28px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(36px, root.title-font-px * 1.2);
+                        height: root.title-item-h;
                         label: "-";
                         clicked => {
                             root.settings-mouse-sensitivity = max(0.1, root.settings-mouse-sensitivity - 0.1);
@@ -708,16 +996,23 @@ export component PlayerHudWindow inherits Window {
                         }
                     }
                     Text {
-                        width: 48px;
+                        width: max(64px, root.title-font-px * 2.2);
                         horizontal-stretch: 0;
-                        text: "\{root.settings-mouse-sensitivity}";
-                        color: #f0f0f0;
+                        text: "\{Math.round(root.settings-mouse-sensitivity * 10) / 10}";
+                        color: root.ui-hover-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
                     ShellButton {
-                        width: 36px;
-                        height: 28px;
+                        plain: true;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: max(36px, root.title-font-px * 1.2);
+                        height: root.title-item-h;
                         label: "+";
                         clicked => {
                             root.settings-mouse-sensitivity = min(3.0, root.settings-mouse-sensitivity + 0.1);
@@ -727,12 +1022,27 @@ export component PlayerHudWindow inherits Window {
                 }
 
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-reset;
                     clicked => { root.reset-settings-clicked(); }
                 }
                 ShellButton {
+                    plain: true;
+                    font-fam: root.ui-font-family;
+                    font-px: root.title-font-px;
+                    text-col: root.ui-text-color;
+                    hover-col: root.ui-hover-color;
+                    width: root.title-item-w;
+                    height: root.title-item-h;
                     label: root.tr-back;
                     clicked => {
+                        root.open-option-popup = 0;
                         root.apply-settings-clicked();
                         root.close-settings-clicked();
                     }
@@ -740,20 +1050,98 @@ export component PlayerHudWindow inherits Window {
             }
         }
 
+        if root.shell-settings-visible && root.open-option-popup == 1: ShellOptionPopup {
+            options: [root.tr-window-windowed, root.tr-window-borderless, root.tr-window-fullscreen];
+            font-fam: root.ui-font-family;
+            font-px: root.popup-menu-font-px;
+            bg-col: root.ui-popup-bg-color;
+            text-col: root.ui-outline-color;
+            hover-col: root.ui-hover-color;
+            dismissed => { root.open-option-popup = 0; }
+            picked(choice) => {
+                if (choice == root.tr-window-fullscreen) {
+                    root.settings-window-mode = "FULLSCREEN";
+                } else if (choice == root.tr-window-borderless) {
+                    root.settings-window-mode = "BORDERLESS";
+                } else {
+                    root.settings-window-mode = "WINDOWED";
+                }
+                root.open-option-popup = 0;
+                root.settings-live-clicked();
+            }
+        }
+
+        if root.shell-settings-visible && root.open-option-popup == 2: ShellOptionPopup {
+            options: ["1280 x 720", "1600 x 900", "1920 x 1080"];
+            font-fam: root.ui-font-family;
+            font-px: root.popup-menu-font-px;
+            bg-col: root.ui-popup-bg-color;
+            text-col: root.ui-outline-color;
+            hover-col: root.ui-hover-color;
+            dismissed => { root.open-option-popup = 0; }
+            picked(choice) => {
+                if (choice == "1600 x 900") {
+                    root.settings-resolution-x = 1600;
+                    root.settings-resolution-y = 900;
+                } else if (choice == "1920 x 1080") {
+                    root.settings-resolution-x = 1920;
+                    root.settings-resolution-y = 1080;
+                } else {
+                    root.settings-resolution-x = 1280;
+                    root.settings-resolution-y = 720;
+                }
+                root.open-option-popup = 0;
+                root.settings-live-clicked();
+            }
+        }
+
+        if root.shell-settings-visible && root.open-option-popup == 3: ShellOptionPopup {
+            options: ["DEFAULT", "LOW"];
+            font-fam: root.ui-font-family;
+            font-px: root.popup-menu-font-px;
+            bg-col: root.ui-popup-bg-color;
+            text-col: root.ui-outline-color;
+            hover-col: root.ui-hover-color;
+            dismissed => { root.open-option-popup = 0; }
+            picked(choice) => {
+                root.settings-shadow = choice;
+                root.open-option-popup = 0;
+                root.settings-live-clicked();
+            }
+        }
+
         if root.shell-body-visible: Rectangle {
             width: 100%;
             height: 100%;
-            background: #000000cc;
+            background: transparent;
             z: 8;
-            Text {
-                text: root.shell-body;
-                color: #f4e6c3;
-                font-size: 22px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                wrap: word-wrap;
-                width: parent.width - 80px;
-                height: 100%;
+            VerticalLayout {
+                alignment: center;
+                spacing: max(6px, root.title-gap);
+                padding: 40px;
+                Text {
+                    text: "Credits";
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.credits-title-font-px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "TEAM";
+                    color: root.ui-text-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.group-credits-font-px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.shell-body;
+                    color: root.ui-hover-color;
+                    font-family: root.ui-font-family;
+                    font-size: root.title-font-px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
             }
         }
 
@@ -804,12 +1192,12 @@ export component PlayerHudWindow inherits Window {
         }
 
         if root.shell-cursor-visible: Rectangle {
-            x: root.shell-cursor-x * 1px - 6px;
-            y: root.shell-cursor-y * 1px - 6px;
             width: root.shell-cursor-frame == 0 ? 16px : 12px + root.shell-cursor-frame * 3px;
             height: root.shell-cursor-frame == 0 ? 16px : 12px + root.shell-cursor-frame * 3px;
+            x: root.shell-cursor-x * 1px - self.width / 2;
+            y: root.shell-cursor-y * 1px - self.height / 2;
             background: root.shell-cursor-frame == 0 ? #f4e6c3 : #d7a15a;
-            border-radius: root.shell-cursor-frame == 0 ? 8px : 2px;
+            border-radius: self.width / 2;
             z: 20;
         }
     }

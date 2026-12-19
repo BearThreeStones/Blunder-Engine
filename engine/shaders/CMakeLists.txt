@@ -16,6 +16,8 @@ set(SHADER_CANDIDATES
     shadow_depth_skinned.slang
     ssao_generate.slang
     ssao_apply.slang
+    dof.slang
+    display_transform.slang
     volumetric_fog_common.slang
     volumetric_fog_density.slang
     volumetric_fog_scatter.slang

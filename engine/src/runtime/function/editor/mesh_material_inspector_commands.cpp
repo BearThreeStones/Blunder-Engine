@@ -32,7 +32,11 @@ class MeshMaterialOverrideCommand final : public IEditorCommand {
       return;
     }
     if (asset_manager != nullptr) {
-      asset_manager->refreshMeshMaterialOverride(descriptor_virtual_path);
+      if (before.import.expand_hierarchy != after.import.expand_hierarchy) {
+        asset_manager->invalidateMeshCache(descriptor_virtual_path);
+      } else {
+        asset_manager->refreshMeshMaterialOverride(descriptor_virtual_path);
+      }
     }
     if (mesh_preview != nullptr) {
       mesh_preview->markDirty();

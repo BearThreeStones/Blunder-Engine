@@ -1,6 +1,7 @@
 #include "runtime/function/slint/generated/ui_bindings.gen.h"
 #include "runtime/function/slint/slint_binding_generator.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +29,25 @@ std::string readText(const std::filesystem::path& path) {
 }
 
 struct FakePlayerHudUi {
+  std::string ui_font_family{""};
+  float ui_ref_width{3840.0f};
+  float ui_ref_height{2160.0f};
+  float ui_default_font_size{120.0f};
+  float ui_version_font_size{92.0f};
+  float ui_credits_title_font_size{240.0f};
+  float ui_pause_title_font_size{240.0f};
+  float ui_settings_title_font_size{180.0f};
+  float ui_settings_label_font_size{96.0f};
+  float ui_group_credits_font_size{22.0f};
+  float ui_group_credits_scale{1.4f};
+  float ui_popup_menu_scale_divisor{2160.0f};
+  float ui_menu_left_fraction{0.068f};
+  float ui_menu_top_fraction{0.4f};
+  float ui_menu_separation{25.0f};
+  std::uint32_t ui_text_color{0xFF836D48u};
+  std::uint32_t ui_hover_color{0xFFF3EADCu};
+  std::uint32_t ui_outline_color{0xFF292114u};
+  std::uint32_t ui_popup_bg_color{0xFFC7BFB3u};
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
   int hud_fps{0};
@@ -126,6 +146,25 @@ struct FakePlayerHudUi {
   bool get_settings_mono() const { return settings_mono; }
   float get_settings_mouse_sensitivity() const { return settings_mouse_sensitivity; }
 
+  void set_ui_font_family(std::string_view v) { ui_font_family = v; ++set_calls; }
+  void set_ui_ref_width(float v) { ui_ref_width = v; ++set_calls; }
+  void set_ui_ref_height(float v) { ui_ref_height = v; ++set_calls; }
+  void set_ui_default_font_size(float v) { ui_default_font_size = v; ++set_calls; }
+  void set_ui_version_font_size(float v) { ui_version_font_size = v; ++set_calls; }
+  void set_ui_credits_title_font_size(float v) { ui_credits_title_font_size = v; ++set_calls; }
+  void set_ui_pause_title_font_size(float v) { ui_pause_title_font_size = v; ++set_calls; }
+  void set_ui_settings_title_font_size(float v) { ui_settings_title_font_size = v; ++set_calls; }
+  void set_ui_settings_label_font_size(float v) { ui_settings_label_font_size = v; ++set_calls; }
+  void set_ui_group_credits_font_size(float v) { ui_group_credits_font_size = v; ++set_calls; }
+  void set_ui_group_credits_scale(float v) { ui_group_credits_scale = v; ++set_calls; }
+  void set_ui_popup_menu_scale_divisor(float v) { ui_popup_menu_scale_divisor = v; ++set_calls; }
+  void set_ui_menu_left_fraction(float v) { ui_menu_left_fraction = v; ++set_calls; }
+  void set_ui_menu_top_fraction(float v) { ui_menu_top_fraction = v; ++set_calls; }
+  void set_ui_menu_separation(float v) { ui_menu_separation = v; ++set_calls; }
+  void set_ui_text_color(std::uint32_t v) { ui_text_color = v; ++set_calls; }
+  void set_ui_hover_color(std::uint32_t v) { ui_hover_color = v; ++set_calls; }
+  void set_ui_outline_color(std::uint32_t v) { ui_outline_color = v; ++set_calls; }
+  void set_ui_popup_bg_color(std::uint32_t v) { ui_popup_bg_color = v; ++set_calls; }
   void set_viewport_image_ready(bool v) { viewport_image_ready = v; ++set_calls; }
   void set_frame_timing_hud_visible(bool v) { frame_timing_hud_visible = v; ++set_calls; }
   void set_hud_fps(int v) { hud_fps = v; ++set_calls; }

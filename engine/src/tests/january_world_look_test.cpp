@@ -12,6 +12,7 @@
 #include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/particle_draw.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/project/project_file.h"
 
 #include "EASTL/shared_ptr.h"
 
@@ -679,9 +680,87 @@ int main() {
                   reinhard_srgb_pos != std::string::npos &&
                       body.find("linearToSrgb(linearToSrgb(") ==
                           std::string::npos);
+      expect_true("finalizeWorldDisplay encodes ACES directly to sRGB",
+                  body.find("linearToSrgb(tonemapAces(") != std::string::npos);
+      expect_true("finalizeWorldDisplay supports Linear display mode",
+                  body.find("linearToSrgb(clamp(safe, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0)))") !=
+                      std::string::npos);
       expect_true("finalizeWorldDisplay keeps lookFlags range unchanged",
                   body.find("ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5") !=
                       std::string::npos);
+    }
+
+    // ProjectInfo YAML round-trip for ProjectUiTheme (all 7 sizes + PopupMenu
+    // divisor + colors) and ProjectInputSettings including follow_mouse mode.
+    {
+      const std::filesystem::path tmp =
+          std::filesystem::temp_directory_path() / "blunder_project_theme_rt_test";
+      std::filesystem::remove_all(tmp);
+      std::filesystem::create_directories(tmp);
+      ProjectInfo out;
+      out.name = "ThemeTest";
+      out.root = tmp;
+      out.ui_theme.font_file = "Resources/Fonts/test.otf";
+      out.ui_theme.font_family = "TestFont";
+      out.ui_theme.reference_width = 3840.0f;
+      out.ui_theme.reference_height = 2160.0f;
+      out.ui_theme.default_font_size = 120.0f;
+      out.ui_theme.version_font_size = 92.0f;
+      out.ui_theme.credits_title_font_size = 240.0f;
+      out.ui_theme.pause_title_font_size = 240.0f;
+      out.ui_theme.settings_title_font_size = 180.0f;
+      out.ui_theme.settings_label_font_size = 96.0f;
+      out.ui_theme.group_credits_title_font_size = 22.0f;
+      out.ui_theme.group_credits_title_scale = 1.4f;
+      out.ui_theme.popup_menu_scale_divisor = 2160.0f;
+      out.ui_theme.text_color[0] = 0.51f;
+      out.ui_theme.text_color[1] = 0.42f;
+      out.ui_theme.text_color[2] = 0.28f;
+      out.ui_theme.popup_bg_color[0] = 0.78f;
+      out.input_settings.cursor_mode = "follow_mouse";
+      out.input_settings.menu_cursor_texture = "Resources/UI/menu.png";
+      out.input_settings.gameplay_cursor_texture = "Resources/UI/play.png";
+      out.input_settings.virtual_stick_inner_deadzone = 0.12f;
+      out.input_settings.virtual_stick_outer_deadzone = 0.82f;
+      out.input_settings.mouse_sensitivity = 1.35f;
+      out.input_settings.pan_smoothing = 6.5f;
+
+      expect_true("writeProjectInfo succeeds", writeProjectInfo(out));
+      ProjectInfo in;
+      expect_true("readProjectFile succeeds", readProjectFile(tmp, in));
+      expect_true("ui_theme font_file round-trips",
+                  in.ui_theme.font_file == "Resources/Fonts/test.otf");
+      expect_true("ui_theme font_family round-trips",
+                  in.ui_theme.font_family == "TestFont");
+      expect_near("ui_theme default_font_size", in.ui_theme.default_font_size, 120.0f);
+      expect_near("ui_theme version_font_size", in.ui_theme.version_font_size, 92.0f);
+      expect_near("ui_theme credits_title_font_size",
+                  in.ui_theme.credits_title_font_size, 240.0f);
+      expect_near("ui_theme pause_title_font_size",
+                  in.ui_theme.pause_title_font_size, 240.0f);
+      expect_near("ui_theme settings_title_font_size",
+                  in.ui_theme.settings_title_font_size, 180.0f);
+      expect_near("ui_theme settings_label_font_size",
+                  in.ui_theme.settings_label_font_size, 96.0f);
+      expect_near("ui_theme group_credits_title_font_size",
+                  in.ui_theme.group_credits_title_font_size, 22.0f);
+      expect_near("ui_theme group_credits_title_scale",
+                  in.ui_theme.group_credits_title_scale, 1.4f);
+      expect_near("ui_theme popup_menu_scale_divisor",
+                  in.ui_theme.popup_menu_scale_divisor, 2160.0f);
+      expect_near("ui_theme text_color r", in.ui_theme.text_color[0], 0.51f);
+      expect_near("ui_theme popup_bg_color r", in.ui_theme.popup_bg_color[0], 0.78f);
+      expect_true("input_settings follow_mouse persisted",
+                  in.input_settings.cursor_mode == "follow_mouse");
+      expect_near("input_settings inner deadzone persisted in follow_mouse",
+                  in.input_settings.virtual_stick_inner_deadzone, 0.12f);
+      expect_near("input_settings outer deadzone persisted in follow_mouse",
+                  in.input_settings.virtual_stick_outer_deadzone, 0.82f);
+      expect_near("input_settings mouse sensitivity persisted in follow_mouse",
+                  in.input_settings.mouse_sensitivity, 1.35f);
+      expect_near("input_settings pan smoothing persisted in follow_mouse",
+                  in.input_settings.pan_smoothing, 6.5f);
+      std::filesystem::remove_all(tmp);
     }
 
     SlangCompiler compiler;

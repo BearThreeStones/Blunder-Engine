@@ -42,12 +42,13 @@ void main(uint3 id : SV_DispatchThreadID)
     float3 viewDir = normalize(ubo.cameraPosFar.xyz - worldPos);
     float g = ubo.fogAlbedoG.w;
     float shadowFactor = 1.0;
-    float3 inScatter = 0.0.xxx;
+    float3 inScatter = ubo.fogEmissionAmbient.rgb * extinction +
+                       scattering * (ubo.fogEmissionAmbient.w * 0.25);
     if (ubo.lightColor.w > 0.5)
     {
         float3 lightL = -normalize(ubo.lightDir.xyz);
         float phase = henyeyGreenstein(dot(viewDir, lightL), g);
-        inScatter = ubo.lightColor.rgb * scattering * phase * shadowFactor;
+        inScatter += ubo.lightColor.rgb * scattering * phase * shadowFactor;
     }
 
     uint localCount = min(uint(ubo.localLightCount.x), kMaxVolumetricFogLocalLights);

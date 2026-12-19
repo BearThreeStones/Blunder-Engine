@@ -45,6 +45,7 @@
 #include "runtime/resource/asset_cook/asset_compiler_service.h"
 #include "runtime/resource/asset_registry/asset_registry.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/project/project_file.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
@@ -120,6 +121,7 @@
 #include "runtime/function/ui/docking/dock_widget.h"
 #include "runtime/function/ui/docking/dock_node.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/project/project_file.h"
 
 // Shared-Vulkan Skia helpers exist only on the Windows fork build. Linux Cloud
 // and Merge CI use the official C++ SDK tarball (cmake/slint_linux.cmake).
@@ -1357,8 +1359,14 @@ void SlintSystem::bindEditorWindowCallbacks() {
     tickInspectorMeshPreview();
   });
   component.on_inspector_activated([this]() { onInspectorActivated(); });
+  component.on_mesh_expand_hierarchy_toggled([this](bool checked) {
+    commitMeshExpandHierarchy(checked);
+  });
   component.on_mesh_material_unlit_toggled([this](bool checked) {
     commitMeshMaterialUnlit(checked);
+  });
+  component.on_mesh_material_double_sided_toggled([this](bool checked) {
+    commitMeshMaterialDoubleSided(checked);
   });
   component.on_mesh_material_scalar_committed(
       [this](int field, float a, float b, float c, float d, bool commit) {
@@ -1558,8 +1566,14 @@ void SlintSystem::bindEditorWindowCallbacks() {
                                                 commit);
       });
   component.on_inspector_camera_edited([this](bool commit) { applyInspectorCamera(commit); });
+  component.on_inspector_camera_follow_edited(
+      [this](bool commit) { applyInspectorCameraFollow(commit); });
+  component.on_inspector_leash_edited(
+      [this](bool commit) { applyInspectorLeash(commit); });
   component.on_inspector_light_edited([this](bool commit) { applyInspectorLight(commit); });
   component.on_inspector_fog_edited([this](bool commit) { applyInspectorFog(commit); });
+  component.on_inspector_environment_edited(
+      [this](bool commit) { applyInspectorEnvironment(commit); });
   component.on_inspector_collider_edited(
       [this](bool commit) { applyInspectorCollider(commit); });
   component.on_inspector_character_controller_edited(
@@ -1772,6 +1786,132 @@ void SlintSystem::bindEditorWindowCallbacks() {
     m_pending_mesh_import_paths.clear();
     if (m_window_component) {
       m_window_component->operator->()->set_import_mesh_dialog_visible(false);
+    }
+  });
+  component.on_project_settings_opened([this]() {
+    if (!m_window_component) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    ProjectInfo info{};
+    if (g_runtime_global_context.m_file_system) {
+      const std::filesystem::path root =
+          g_runtime_global_context.m_file_system->getProjectRoot();
+      if (!root.empty()) {
+        readProjectFile(root, info);
+      }
+    }
+    auto fmt = [](float v) {
+      char buf[32]{};
+      std::snprintf(buf, sizeof(buf), "%.4g", static_cast<double>(v));
+      return slint::SharedString(buf);
+    };
+    ui.set_ps_font_file(slint::SharedString(info.ui_theme.font_file.c_str()));
+    ui.set_ps_font_family(slint::SharedString(info.ui_theme.font_family.c_str()));
+    ui.set_ps_reference_width(fmt(info.ui_theme.reference_width));
+    ui.set_ps_reference_height(fmt(info.ui_theme.reference_height));
+    ui.set_ps_default_font_size(fmt(info.ui_theme.default_font_size));
+    ui.set_ps_version_font_size(fmt(info.ui_theme.version_font_size));
+    ui.set_ps_credits_title_font_size(fmt(info.ui_theme.credits_title_font_size));
+    ui.set_ps_pause_title_font_size(fmt(info.ui_theme.pause_title_font_size));
+    ui.set_ps_settings_title_font_size(fmt(info.ui_theme.settings_title_font_size));
+    ui.set_ps_settings_label_font_size(fmt(info.ui_theme.settings_label_font_size));
+    ui.set_ps_group_credits_title_font_size(
+        fmt(info.ui_theme.group_credits_title_font_size));
+    ui.set_ps_group_credits_title_scale(
+        fmt(info.ui_theme.group_credits_title_scale));
+    ui.set_ps_popup_menu_scale_divisor(fmt(info.ui_theme.popup_menu_scale_divisor));
+    ui.set_ps_menu_left_fraction(fmt(info.ui_theme.menu_left_fraction));
+    ui.set_ps_menu_top_fraction(fmt(info.ui_theme.menu_top_fraction));
+    ui.set_ps_menu_item_separation(fmt(info.ui_theme.menu_item_separation));
+    ui.set_ps_cursor_mode(slint::SharedString(
+        info.input_settings.cursor_mode.empty()
+            ? "follow_mouse"
+            : info.input_settings.cursor_mode.c_str()));
+    ui.set_ps_menu_cursor_texture(
+        slint::SharedString(info.input_settings.menu_cursor_texture.c_str()));
+    ui.set_ps_gameplay_cursor_texture(
+        slint::SharedString(info.input_settings.gameplay_cursor_texture.c_str()));
+    ui.set_ps_stick_inner_deadzone(
+        fmt(info.input_settings.virtual_stick_inner_deadzone));
+    ui.set_ps_stick_outer_deadzone(
+        fmt(info.input_settings.virtual_stick_outer_deadzone));
+    ui.set_ps_mouse_sensitivity(fmt(info.input_settings.mouse_sensitivity));
+    ui.set_ps_pan_smoothing(fmt(info.input_settings.pan_smoothing));
+    ui.set_project_settings_dialog_visible(true);
+  });
+  component.on_project_settings_saved([this]() {
+    if (!m_window_component || !g_runtime_global_context.m_file_system) {
+      return;
+    }
+    auto& ui = *m_window_component->operator->();
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    ProjectInfo info{};
+    if (root.empty() || !readProjectFile(root, info)) {
+      ui.set_project_settings_dialog_visible(false);
+      return;
+    }
+    auto parse_float = [](const slint::SharedString& s, float fallback) {
+      char* end = nullptr;
+      const float v = std::strtof(s.data(), &end);
+      return (end != s.data() && std::isfinite(v)) ? v : fallback;
+    };
+    info.ui_theme.font_file = ui.get_ps_font_file().data();
+    info.ui_theme.font_family = ui.get_ps_font_family().data();
+    info.ui_theme.reference_width =
+        parse_float(ui.get_ps_reference_width(), info.ui_theme.reference_width);
+    info.ui_theme.reference_height =
+        parse_float(ui.get_ps_reference_height(), info.ui_theme.reference_height);
+    info.ui_theme.default_font_size =
+        parse_float(ui.get_ps_default_font_size(), info.ui_theme.default_font_size);
+    info.ui_theme.version_font_size =
+        parse_float(ui.get_ps_version_font_size(), info.ui_theme.version_font_size);
+    info.ui_theme.credits_title_font_size = parse_float(
+        ui.get_ps_credits_title_font_size(), info.ui_theme.credits_title_font_size);
+    info.ui_theme.pause_title_font_size = parse_float(
+        ui.get_ps_pause_title_font_size(), info.ui_theme.pause_title_font_size);
+    info.ui_theme.settings_title_font_size = parse_float(
+        ui.get_ps_settings_title_font_size(), info.ui_theme.settings_title_font_size);
+    info.ui_theme.settings_label_font_size = parse_float(
+        ui.get_ps_settings_label_font_size(), info.ui_theme.settings_label_font_size);
+    info.ui_theme.group_credits_title_font_size =
+        parse_float(ui.get_ps_group_credits_title_font_size(),
+                    info.ui_theme.group_credits_title_font_size);
+    info.ui_theme.group_credits_title_scale =
+        parse_float(ui.get_ps_group_credits_title_scale(),
+                    info.ui_theme.group_credits_title_scale);
+    info.ui_theme.popup_menu_scale_divisor = parse_float(
+        ui.get_ps_popup_menu_scale_divisor(), info.ui_theme.popup_menu_scale_divisor);
+    info.ui_theme.menu_left_fraction =
+        parse_float(ui.get_ps_menu_left_fraction(), info.ui_theme.menu_left_fraction);
+    info.ui_theme.menu_top_fraction =
+        parse_float(ui.get_ps_menu_top_fraction(), info.ui_theme.menu_top_fraction);
+    info.ui_theme.menu_item_separation = parse_float(
+        ui.get_ps_menu_item_separation(), info.ui_theme.menu_item_separation);
+    info.input_settings.cursor_mode = ui.get_ps_cursor_mode().data();
+    info.input_settings.menu_cursor_texture =
+        ui.get_ps_menu_cursor_texture().data();
+    info.input_settings.gameplay_cursor_texture =
+        ui.get_ps_gameplay_cursor_texture().data();
+    info.input_settings.virtual_stick_inner_deadzone = parse_float(
+        ui.get_ps_stick_inner_deadzone(),
+        info.input_settings.virtual_stick_inner_deadzone);
+    info.input_settings.virtual_stick_outer_deadzone = parse_float(
+        ui.get_ps_stick_outer_deadzone(),
+        info.input_settings.virtual_stick_outer_deadzone);
+    info.input_settings.mouse_sensitivity = parse_float(
+        ui.get_ps_mouse_sensitivity(), info.input_settings.mouse_sensitivity);
+    info.input_settings.pan_smoothing =
+        parse_float(ui.get_ps_pan_smoothing(), info.input_settings.pan_smoothing);
+    if (writeProjectInfo(info)) {
+      GameShell::instance().reloadProjectConfig();
+    }
+    ui.set_project_settings_dialog_visible(false);
+  });
+  component.on_project_settings_cancelled([this]() {
+    if (m_window_component) {
+      m_window_component->operator->()->set_project_settings_dialog_visible(false);
     }
   });
   component.on_piercing_entity_selected([this](const int entity_id) {
@@ -2163,16 +2303,23 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
-      const std::string dogwalk_font = shellDogWalkFontPath();
-      if (!dogwalk_font.empty()) {
+      GameShell::instance().reloadProjectConfig();
+      std::string project_root_str;
+      if (g_runtime_global_context.m_file_system) {
+        project_root_str =
+            g_runtime_global_context.m_file_system->getProjectRoot().generic_string();
+      }
+      const ProjectUiTheme& ui_theme = GameShell::instance().uiTheme();
+      const std::string configured_font = resolveProjectUiFontPath(
+          project_root_str, std::string(ui_theme.font_file.c_str()));
+      if (!configured_font.empty()) {
         if (std::optional<slint::SharedString> font_error =
                 component->window().window_handle().register_font_from_path(
-                    slint::SharedString(dogwalk_font.c_str()))) {
-          LOG_WARN("[SlintSystem] Dog Walk font {} failed: {}", dogwalk_font,
+                    slint::SharedString(configured_font.c_str()))) {
+          LOG_WARN("[SlintSystem] Project UI font {} failed: {}", configured_font,
                    font_error->data());
         } else {
-          LOG_INFO("[SlintSystem] Dog Walk font {} ({})", shellDogWalkFontFileName(),
-                   dogwalk_font);
+          LOG_INFO("[SlintSystem] Registered project UI font {}", configured_font);
         }
       }
       auto note_or = [](GameShellCommand command, auto fallback) {
@@ -3317,11 +3464,51 @@ void SlintSystem::syncGameShell() {
     chrome.return_focus_settings = shell.returnFocusSettings();
     chrome.bubble = static_cast<ShellBubble>(shell.bubble());
     const ShellChromeView presented = presentShellChrome(chrome, 1280.0f, 720.0f);
+    const ProjectUiTheme& ui_theme = shell.uiTheme();
+    const ProjectInputSettings& input_cfg = shell.inputSettings();
+    auto pack_argb = [](const float c[4]) -> std::uint32_t {
+      auto ch = [](float v) -> std::uint32_t {
+        const float clamped = std::clamp(v, 0.0f, 1.0f);
+        return static_cast<std::uint32_t>(std::lround(clamped * 255.0f));
+      };
+      return (ch(c[3]) << 24u) | (ch(c[0]) << 16u) | (ch(c[1]) << 8u) | ch(c[2]);
+    };
+    m_player_hud_vm.ui_font_family =
+        std::string(ui_theme.font_family.c_str());
+    m_player_hud_vm.ui_ref_width =
+        ui_theme.reference_width > 1.0f ? ui_theme.reference_width : 3840.0f;
+    m_player_hud_vm.ui_ref_height =
+        ui_theme.reference_height > 1.0f ? ui_theme.reference_height : 2160.0f;
+    m_player_hud_vm.ui_default_font_size = ui_theme.default_font_size;
+    m_player_hud_vm.ui_version_font_size = ui_theme.version_font_size;
+    m_player_hud_vm.ui_credits_title_font_size = ui_theme.credits_title_font_size;
+    m_player_hud_vm.ui_pause_title_font_size = ui_theme.pause_title_font_size;
+    m_player_hud_vm.ui_settings_title_font_size = ui_theme.settings_title_font_size;
+    m_player_hud_vm.ui_settings_label_font_size = ui_theme.settings_label_font_size;
+    m_player_hud_vm.ui_group_credits_font_size =
+        ui_theme.group_credits_title_font_size;
+    m_player_hud_vm.ui_group_credits_scale = ui_theme.group_credits_title_scale;
+    m_player_hud_vm.ui_popup_menu_scale_divisor =
+        ui_theme.popup_menu_scale_divisor > 1.0f
+            ? ui_theme.popup_menu_scale_divisor
+            : 2160.0f;
+    m_player_hud_vm.ui_menu_left_fraction = ui_theme.menu_left_fraction;
+    m_player_hud_vm.ui_menu_top_fraction = ui_theme.menu_top_fraction;
+    m_player_hud_vm.ui_menu_separation = ui_theme.menu_item_separation;
+    m_player_hud_vm.ui_text_color = pack_argb(ui_theme.text_color);
+    m_player_hud_vm.ui_hover_color = pack_argb(ui_theme.hover_color);
+    m_player_hud_vm.ui_outline_color = pack_argb(ui_theme.outline_color);
+    m_player_hud_vm.ui_popup_bg_color = pack_argb(ui_theme.popup_bg_color);
+
     m_player_hud_vm.shell_wordmark_visible = presented.wordmark_visible;
     m_player_hud_vm.shell_wordmark_rise = shell.wordmarkRise();
     m_player_hud_vm.shell_bubble_visible = presented.bubble != ShellBubble::none;
     m_player_hud_vm.shell_bubble_text = presented.bubble_name;
-    m_player_hud_vm.shell_cursor_visible = presented.cursor_visible;
+    const bool gameplay_screen = chrome.screen == ShellChromeScreen::gameplay;
+    const bool show_custom_cursor =
+        gameplay_screen && presented.cursor_visible &&
+        input_cfg.cursor_mode != "system" && input_cfg.cursor_mode != "hidden";
+    m_player_hud_vm.shell_cursor_visible = show_custom_cursor;
     m_player_hud_vm.shell_focus = presented.focus_slot;
     if (!shell.settingsVisible()) {
       copyShellSettingsToHud(shell.settings(), m_player_hud_vm);
@@ -4227,6 +4414,10 @@ void SlintSystem::pushMeshMaterialInspectorFields() {
   const bool unlit =
       overlay.unlit.present ? overlay.unlit.value
                             : (material ? material->isUnlit() : false);
+  const bool double_sided =
+      overlay.double_sided.present ? overlay.double_sided.value
+                                   : (material ? material->isDoubleSided() : false);
+  const bool expand_hierarchy = descriptor.import.expand_hierarchy;
 
   const auto base_slot =
       slotName(overlay.base_color_texture,
@@ -4242,7 +4433,9 @@ void SlintSystem::pushMeshMaterialInspectorFields() {
   try {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     ui->set_mesh_material_section_visible(true);
+    ui->set_mesh_expand_hierarchy(expand_hierarchy);
     ui->set_mesh_material_unlit(unlit);
+    ui->set_mesh_material_double_sided(double_sided);
     ui->set_mesh_base_color_r(base_color.r);
     ui->set_mesh_base_color_g(base_color.g);
     ui->set_mesh_base_color_b(base_color.b);
@@ -4299,6 +4492,32 @@ void SlintSystem::commitMeshMaterialPatch(
   pushMeshMaterialInspectorFields();
 }
 
+void SlintSystem::commitMeshExpandHierarchy(bool expand_hierarchy) {
+  onInspectorActivated();
+  m_inspector_mesh_material_edit_open = false;
+  FileSystem* file_system = g_runtime_global_context.m_file_system.get();
+  MeshAssetDescriptor before{};
+  if (!loadMeshAssetDescriptor(m_inspector_asset_virtual_path, file_system,
+                               before)) {
+    return;
+  }
+  MeshAssetDescriptor after = before;
+  after.import.expand_hierarchy = expand_hierarchy;
+  if (before.import.expand_hierarchy == after.import.expand_hierarchy) {
+    return;
+  }
+  auto command = makeMeshMaterialOverrideCommand(
+      file_system, g_runtime_global_context.m_asset_manager.get(),
+      &m_inspector_mesh_preview, m_inspector_asset_virtual_path, before,
+      after, eastl::string("Edit Mesh Expand Hierarchy"));
+  if (!command) {
+    return;
+  }
+  command->redo();
+  pushGlobalCommand(eastl::move(command));
+  pushMeshMaterialInspectorFields();
+}
+
 void SlintSystem::commitMeshMaterialUnlit(bool unlit) {
   onInspectorActivated();
   m_inspector_mesh_material_edit_open = false;
@@ -4311,6 +4530,20 @@ void SlintSystem::commitMeshMaterialUnlit(bool unlit) {
   after.material_override.unlit.present = true;
   after.material_override.unlit.value = unlit;
   commitMeshMaterialPatch(eastl::move(after), "Edit Mesh Unlit");
+}
+
+void SlintSystem::commitMeshMaterialDoubleSided(bool double_sided) {
+  onInspectorActivated();
+  m_inspector_mesh_material_edit_open = false;
+  MeshAssetDescriptor after{};
+  if (!loadMeshAssetDescriptor(m_inspector_asset_virtual_path,
+                               g_runtime_global_context.m_file_system.get(),
+                               after)) {
+    return;
+  }
+  after.material_override.double_sided.present = true;
+  after.material_override.double_sided.value = double_sided;
+  commitMeshMaterialPatch(eastl::move(after), "Edit Mesh Two-Sided");
 }
 
 void SlintSystem::applyMeshMaterialScalar(int field, float a, float b, float c,
@@ -4392,6 +4625,31 @@ void SlintSystem::applyInspectorColorHex(int target,
         ui->set_inspector_fog_albedo_g(g);
         ui->set_inspector_fog_albedo_b(b);
         break;
+      case 6:
+        ui->set_inspector_fog_emission_r(r);
+        ui->set_inspector_fog_emission_g(g);
+        ui->set_inspector_fog_emission_b(b);
+        break;
+      case 7:
+        ui->set_inspector_env_sky_top_r(r);
+        ui->set_inspector_env_sky_top_g(g);
+        ui->set_inspector_env_sky_top_b(b);
+        break;
+      case 8:
+        ui->set_inspector_env_sky_horizon_r(r);
+        ui->set_inspector_env_sky_horizon_g(g);
+        ui->set_inspector_env_sky_horizon_b(b);
+        break;
+      case 9:
+        ui->set_inspector_env_bg_color_r(r);
+        ui->set_inspector_env_bg_color_g(g);
+        ui->set_inspector_env_bg_color_b(b);
+        break;
+      case 10:
+        ui->set_inspector_leash_color_r(r);
+        ui->set_inspector_leash_color_g(g);
+        ui->set_inspector_leash_color_b(b);
+        break;
       default:
         return;
     }
@@ -4402,8 +4660,16 @@ void SlintSystem::applyInspectorColorHex(int target,
     applyInspectorLight(true);
     return;
   }
-  if (target == 5) {
+  if (target == 5 || target == 6) {
     applyInspectorFog(true);
+    return;
+  }
+  if (target == 7 || target == 8 || target == 9) {
+    applyInspectorEnvironment(true);
+    return;
+  }
+  if (target == 10) {
+    applyInspectorLeash(true);
     return;
   }
   const int field = target == 1 ? 0 : (target == 2 ? 3 : (target == 3 ? 4 : 5));
@@ -4616,8 +4882,11 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorBehavioursFromSelection();
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
+      syncInspectorCameraFollowFromSelection();
+      syncInspectorLeashFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -4642,8 +4911,11 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorBehavioursFromSelection();
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
+      syncInspectorCameraFollowFromSelection();
+      syncInspectorLeashFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -4793,8 +5065,11 @@ void SlintSystem::syncInspectorFromSelection() {
     syncInspectorBehavioursFromSelection();
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
+    syncInspectorCameraFollowFromSelection();
+    syncInspectorLeashFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -5475,12 +5750,15 @@ void sanitizeLightComponent(LightComponent& light) {
 bool camerasEqual(const CameraComponent& a, const CameraComponent& b) {
   return a.vertical_fov_degrees == b.vertical_fov_degrees &&
          a.near_clip == b.near_clip && a.far_clip == b.far_clip &&
-         a.is_main == b.is_main;
+         a.is_main == b.is_main && a.dof_enabled == b.dof_enabled &&
+         a.dof_near_distance == b.dof_near_distance &&
+         a.dof_transition == b.dof_transition && a.dof_amount == b.dof_amount;
 }
 
 bool lightsEqual(const LightComponent& a, const LightComponent& b) {
   if (a.type != b.type || a.color != b.color || a.intensity != b.intensity ||
-      a.enabled != b.enabled || a.contribution != b.contribution ||
+      a.enabled != b.enabled || a.negative != b.negative ||
+      a.contribution != b.contribution ||
       a.range != b.range || a.inner_cone_degrees != b.inner_cone_degrees ||
       a.outer_cone_degrees != b.outer_cone_degrees || a.width != b.width ||
       a.height != b.height || a.linking.size() != b.linking.size()) {
@@ -5652,6 +5930,10 @@ void SlintSystem::syncInspectorCameraFromSelection() {
       ui->set_inspector_camera_near(camera->near_clip);
       ui->set_inspector_camera_far(camera->far_clip);
       ui->set_inspector_camera_is_main(camera->is_main);
+      ui->set_inspector_camera_dof_enabled(camera->dof_enabled);
+      ui->set_inspector_camera_dof_near(camera->dof_near_distance);
+      ui->set_inspector_camera_dof_transition(camera->dof_transition);
+      ui->set_inspector_camera_dof_amount(camera->dof_amount);
     } else {
       ui->set_inspector_has_camera(false);
     }
@@ -5694,6 +5976,10 @@ void SlintSystem::applyInspectorCamera(bool commit) {
     after.near_clip = ui->get_inspector_camera_near();
     after.far_clip = ui->get_inspector_camera_far();
     after.is_main = ui->get_inspector_camera_is_main();
+    after.dof_enabled = ui->get_inspector_camera_dof_enabled();
+    after.dof_near_distance = std::max(ui->get_inspector_camera_dof_near(), 0.0f);
+    after.dof_transition = std::max(ui->get_inspector_camera_dof_transition(), 0.01f);
+    after.dof_amount = std::clamp(ui->get_inspector_camera_dof_amount(), 0.0f, 1.0f);
     if (camerasEqual(existing, after) && !m_inspector_camera_edit_open) {
       return;
     }
@@ -5772,6 +6058,7 @@ void SlintSystem::syncInspectorLightFromSelection() {
       ui->set_inspector_light_color_b(light->color.b);
       ui->set_inspector_light_intensity(light->intensity);
       ui->set_inspector_light_enabled(light->enabled);
+      ui->set_inspector_light_negative(light->negative);
       ui->set_inspector_light_contribution(lightContributionToUi(light->contribution));
       ui->set_inspector_light_range(light->range);
       ui->set_inspector_light_inner_cone(light->inner_cone_degrees);
@@ -5824,6 +6111,7 @@ void SlintSystem::applyInspectorLight(bool commit) {
                        ui->get_inspector_light_color_b());
     after.intensity = ui->get_inspector_light_intensity();
     after.enabled = ui->get_inspector_light_enabled();
+    after.negative = ui->get_inspector_light_negative();
     after.contribution =
         lightContributionFromUi(ui->get_inspector_light_contribution());
     after.range = ui->get_inspector_light_range();
@@ -5913,6 +6201,11 @@ void SlintSystem::syncInspectorFogFromSelection() {
       ui->set_inspector_fog_albedo_g(fog->albedo.g);
       ui->set_inspector_fog_albedo_b(fog->albedo.b);
       ui->set_inspector_fog_g(fog->scattering_g);
+      ui->set_inspector_fog_emission_r(fog->emission.r);
+      ui->set_inspector_fog_emission_g(fog->emission.g);
+      ui->set_inspector_fog_emission_b(fog->emission.b);
+      ui->set_inspector_fog_emission_energy(fog->emission_energy);
+      ui->set_inspector_fog_ambient_inject(fog->ambient_inject);
     } else {
       ui->set_inspector_has_fog(false);
     }
@@ -5959,6 +6252,11 @@ void SlintSystem::applyInspectorFog(bool commit) {
     after.albedo = Vec3(ui->get_inspector_fog_albedo_r(), ui->get_inspector_fog_albedo_g(),
                         ui->get_inspector_fog_albedo_b());
     after.scattering_g = ui->get_inspector_fog_g();
+    after.emission = Vec3(ui->get_inspector_fog_emission_r(),
+                          ui->get_inspector_fog_emission_g(),
+                          ui->get_inspector_fog_emission_b());
+    after.emission_energy = ui->get_inspector_fog_emission_energy();
+    after.ambient_inject = ui->get_inspector_fog_ambient_inject();
     sanitizeFogComponent(after);
     if (fogComponentsEqual(existing, after) && !m_inspector_fog_edit_open) {
       return;
@@ -5994,6 +6292,417 @@ void SlintSystem::applyInspectorFog(bool commit) {
     LOG_ERROR("[SlintSystem::applyInspectorFog] {}", e.what());
   } catch (...) {
     LOG_ERROR("[SlintSystem::applyInspectorFog] unknown exception");
+  }
+}
+
+void SlintSystem::syncInspectorEnvironmentFromSelection() {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene =
+      services->scene ? services->scene->getActiveInstance() : nullptr;
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    auto& ui = *m_window_component;
+    if (!selection || !scene || !selection->hasSelection()) {
+      ui->set_inspector_has_environment(false);
+      return;
+    }
+    const eastl::vector<EntityId> ids = selection->getSelectedIds();
+    if (ids.size() != 1) {
+      ui->set_inspector_has_environment(false);
+      return;
+    }
+    if (const EnvironmentComponent* env = scene->getEnvironment(ids[0])) {
+      ui->set_inspector_has_environment(true);
+      ui->set_inspector_env_enabled(env->enabled);
+      ui->set_inspector_env_sky_enabled(env->sky_enabled);
+      ui->set_inspector_env_ssao_enabled(env->ssao_enabled);
+      ui->set_inspector_env_sdfgi_enabled(env->sdfgi_enabled);
+      ui->set_inspector_env_glow_enabled(env->glow_enabled);
+      ui->set_inspector_env_lut_enabled(env->lut_enabled);
+      ui->set_inspector_env_tonemap_mode(env->tonemap_mode);
+      ui->set_inspector_env_sky_top_r(env->sky_top.r);
+      ui->set_inspector_env_sky_top_g(env->sky_top.g);
+      ui->set_inspector_env_sky_top_b(env->sky_top.b);
+      ui->set_inspector_env_sky_horizon_r(env->sky_horizon.r);
+      ui->set_inspector_env_sky_horizon_g(env->sky_horizon.g);
+      ui->set_inspector_env_sky_horizon_b(env->sky_horizon.b);
+      ui->set_inspector_env_sky_curve(env->sky_curve);
+      ui->set_inspector_env_sky_energy(env->sky_energy);
+      ui->set_inspector_env_bg_color_r(env->background_color.r);
+      ui->set_inspector_env_bg_color_g(env->background_color.g);
+      ui->set_inspector_env_bg_color_b(env->background_color.b);
+      ui->set_inspector_env_bg_energy(env->background_energy);
+      ui->set_inspector_env_ssao_radius(env->ssao_radius);
+      ui->set_inspector_env_ssao_intensity(env->ssao_intensity);
+      ui->set_inspector_env_ssao_power(env->ssao_power);
+      ui->set_inspector_env_ssao_strength(env->ssao_strength);
+      ui->set_inspector_env_glow_strength(env->glow_strength);
+      ui->set_inspector_env_glow_bloom(env->glow_bloom);
+      ui->set_inspector_env_glow_level3(env->glow_level3);
+      ui->set_inspector_env_color_lut_path(
+          slint::SharedString(env->color_lut_path.c_str()));
+    } else {
+      ui->set_inspector_has_environment(false);
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::syncInspectorEnvironmentFromSelection] {}", e.what());
+  }
+}
+
+void SlintSystem::applyInspectorEnvironment(bool commit) {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const EntityId entity_id = ids[0];
+  const EnvironmentComponent* existing_env = scene->getEnvironment(entity_id);
+  if (existing_env == nullptr) {
+    return;
+  }
+  try {
+    const auto& ui = *m_window_component;
+    const EnvironmentComponent existing = *existing_env;
+    EnvironmentComponent after = existing;
+    after.enabled = ui->get_inspector_env_enabled();
+    after.sky_enabled = ui->get_inspector_env_sky_enabled();
+    after.ssao_enabled = ui->get_inspector_env_ssao_enabled();
+    after.sdfgi_enabled = ui->get_inspector_env_sdfgi_enabled();
+    after.glow_enabled = ui->get_inspector_env_glow_enabled();
+    after.lut_enabled = ui->get_inspector_env_lut_enabled();
+    after.tonemap_mode = ui->get_inspector_env_tonemap_mode();
+    after.sky_top = Vec3(ui->get_inspector_env_sky_top_r(),
+                         ui->get_inspector_env_sky_top_g(),
+                         ui->get_inspector_env_sky_top_b());
+    after.sky_horizon = Vec3(ui->get_inspector_env_sky_horizon_r(),
+                             ui->get_inspector_env_sky_horizon_g(),
+                             ui->get_inspector_env_sky_horizon_b());
+    after.sky_curve = ui->get_inspector_env_sky_curve();
+    after.sky_energy = ui->get_inspector_env_sky_energy();
+    after.background_color = Vec3(ui->get_inspector_env_bg_color_r(),
+                                  ui->get_inspector_env_bg_color_g(),
+                                  ui->get_inspector_env_bg_color_b());
+    after.background_energy = ui->get_inspector_env_bg_energy();
+    after.ssao_radius = ui->get_inspector_env_ssao_radius();
+    after.ssao_intensity = ui->get_inspector_env_ssao_intensity();
+    after.ssao_power = ui->get_inspector_env_ssao_power();
+    after.ssao_strength = ui->get_inspector_env_ssao_strength();
+    after.glow_strength = ui->get_inspector_env_glow_strength();
+    after.glow_bloom = ui->get_inspector_env_glow_bloom();
+    after.glow_level3 = ui->get_inspector_env_glow_level3();
+    after.color_lut_path = eastl::string(ui->get_inspector_env_color_lut_path().data());
+    sanitizeEnvironmentComponent(after);
+    if (environmentComponentsEqual(existing, after) && !m_inspector_environment_edit_open) {
+      return;
+    }
+    if (!commit) {
+      if (!m_inspector_environment_edit_open) {
+        m_inspector_environment_edit_before = existing;
+        m_inspector_environment_edit_open = true;
+      }
+      if (!environmentComponentsEqual(existing, after)) {
+        scene->setEnvironment(entity_id, after);
+        notifyViewportAfterInspectorLightEdit(services->render_system.get(), this);
+      }
+      return;
+    }
+    const EnvironmentComponent command_before =
+        m_inspector_environment_edit_open ? m_inspector_environment_edit_before : existing;
+    m_inspector_environment_edit_open = false;
+    if (environmentComponentsEqual(command_before, after)) {
+      return;
+    }
+    scene->setEnvironment(entity_id, after);
+    pushDocumentCommand(makeSetEnvironmentComponentCommand(
+        scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
+        SelectionSnapshot{entity_id}));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    notifyViewportAfterInspectorLightEdit(services->render_system.get(), this);
+    syncInspectorEnvironmentFromSelection();
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::applyInspectorEnvironment] {}", e.what());
+  }
+}
+
+void SlintSystem::syncInspectorCameraFollowFromSelection() {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene =
+      services->scene ? services->scene->getActiveInstance() : nullptr;
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    auto& ui = *m_window_component;
+    if (!selection || !scene || !selection->hasSelection()) {
+      ui->set_inspector_has_camera_follow(false);
+      return;
+    }
+    const eastl::vector<EntityId> ids = selection->getSelectedIds();
+    if (ids.size() != 1) {
+      ui->set_inspector_has_camera_follow(false);
+      return;
+    }
+    if (const CameraFollowComponent* follow = scene->getCameraFollow(ids[0])) {
+      ui->set_inspector_has_camera_follow(true);
+      ui->set_inspector_follow_enabled(follow->enabled);
+      ui->set_inspector_follow_mode(slint::SharedString(follow->mode.c_str()));
+      ui->set_inspector_follow_hybrid_blend(follow->hybrid_blend);
+      ui->set_inspector_follow_smoothing(follow->smoothing);
+      ui->set_inspector_follow_near_arm(follow->near_arm_length);
+      ui->set_inspector_follow_far_arm(follow->far_arm_length);
+      ui->set_inspector_follow_near_pitch(follow->near_pitch_degrees);
+      ui->set_inspector_follow_far_pitch(follow->far_pitch_degrees);
+      ui->set_inspector_follow_near_fov(follow->near_fov);
+      ui->set_inspector_follow_far_fov(follow->far_fov);
+      ui->set_inspector_follow_look_height(follow->look_height);
+      ui->set_inspector_follow_zoom_threshold(follow->zoom_out_threshold);
+      ui->set_inspector_follow_max_leash(follow->max_leash_length);
+      ui->set_inspector_follow_close_share(follow->close_share);
+      ui->set_inspector_follow_far_share(follow->far_share);
+      ui->set_inspector_follow_pan_limit(follow->pan_limit);
+      ui->set_inspector_follow_dof_enabled(follow->dof_enabled);
+      ui->set_inspector_follow_dof_transition(follow->dof_transition);
+      ui->set_inspector_follow_dof_amount(follow->dof_amount);
+      ui->set_inspector_follow_primary_group(
+          slint::SharedString(follow->primary_group.c_str()));
+      ui->set_inspector_follow_secondary_group(
+          slint::SharedString(follow->secondary_group.c_str()));
+    } else {
+      ui->set_inspector_has_camera_follow(false);
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::syncInspectorCameraFollowFromSelection] {}", e.what());
+  }
+}
+
+void SlintSystem::applyInspectorCameraFollow(bool commit) {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const EntityId entity_id = ids[0];
+  const CameraFollowComponent* existing_follow = scene->getCameraFollow(entity_id);
+  if (existing_follow == nullptr) {
+    return;
+  }
+  try {
+    const auto& ui = *m_window_component;
+    const CameraFollowComponent existing = *existing_follow;
+    CameraFollowComponent after = existing;
+    after.enabled = ui->get_inspector_follow_enabled();
+    after.mode = eastl::string(ui->get_inspector_follow_mode().data());
+    after.hybrid_blend = ui->get_inspector_follow_hybrid_blend();
+    after.smoothing = ui->get_inspector_follow_smoothing();
+    after.near_arm_length = ui->get_inspector_follow_near_arm();
+    after.far_arm_length = ui->get_inspector_follow_far_arm();
+    after.near_pitch_degrees = ui->get_inspector_follow_near_pitch();
+    after.far_pitch_degrees = ui->get_inspector_follow_far_pitch();
+    after.near_fov = ui->get_inspector_follow_near_fov();
+    after.far_fov = ui->get_inspector_follow_far_fov();
+    after.look_height = ui->get_inspector_follow_look_height();
+    after.zoom_out_threshold = ui->get_inspector_follow_zoom_threshold();
+    after.max_leash_length = ui->get_inspector_follow_max_leash();
+    after.close_share = ui->get_inspector_follow_close_share();
+    after.far_share = ui->get_inspector_follow_far_share();
+    after.pan_limit = ui->get_inspector_follow_pan_limit();
+    after.dof_enabled = ui->get_inspector_follow_dof_enabled();
+    after.dof_transition = ui->get_inspector_follow_dof_transition();
+    after.dof_amount = ui->get_inspector_follow_dof_amount();
+    after.primary_group = eastl::string(ui->get_inspector_follow_primary_group().data());
+    after.secondary_group =
+        eastl::string(ui->get_inspector_follow_secondary_group().data());
+    sanitizeCameraFollowComponent(after);
+    if (cameraFollowComponentsEqual(existing, after) &&
+        !m_inspector_camera_follow_edit_open) {
+      return;
+    }
+    if (!commit) {
+      if (!m_inspector_camera_follow_edit_open) {
+        m_inspector_camera_follow_edit_before = existing;
+        m_inspector_camera_follow_edit_open = true;
+      }
+      if (!cameraFollowComponentsEqual(existing, after)) {
+        scene->setCameraFollow(entity_id, after);
+      }
+      return;
+    }
+    const CameraFollowComponent command_before =
+        m_inspector_camera_follow_edit_open ? m_inspector_camera_follow_edit_before
+                                            : existing;
+    m_inspector_camera_follow_edit_open = false;
+    if (cameraFollowComponentsEqual(command_before, after)) {
+      return;
+    }
+    scene->setCameraFollow(entity_id, after);
+    pushDocumentCommand(makeSetCameraFollowComponentCommand(
+        scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
+        SelectionSnapshot{entity_id}));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    syncInspectorCameraFollowFromSelection();
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::applyInspectorCameraFollow] {}", e.what());
+  }
+}
+
+void SlintSystem::syncInspectorLeashFromSelection() {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene =
+      services->scene ? services->scene->getActiveInstance() : nullptr;
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    auto& ui = *m_window_component;
+    if (!selection || !scene || !selection->hasSelection()) {
+      ui->set_inspector_has_leash(false);
+      return;
+    }
+    const eastl::vector<EntityId> ids = selection->getSelectedIds();
+    if (ids.size() != 1) {
+      ui->set_inspector_has_leash(false);
+      return;
+    }
+    if (const LeashComponent* leash = scene->getLeash(ids[0])) {
+      ui->set_inspector_has_leash(true);
+      ui->set_inspector_leash_enabled(leash->enabled);
+      ui->set_inspector_leash_primary_group(
+          slint::SharedString(leash->primary_group.c_str()));
+      ui->set_inspector_leash_handler_group(
+          slint::SharedString(leash->handler_group.c_str()));
+      ui->set_inspector_leash_pivot_group(
+          slint::SharedString(leash->pivot_group.c_str()));
+      ui->set_inspector_leash_secured_anchor(
+          slint::SharedString(leash->secured_anchor_entity.c_str()));
+      ui->set_inspector_leash_max_length(leash->max_length);
+      ui->set_inspector_leash_locking_threshold(leash->locking_threshold);
+      ui->set_inspector_leash_ribbon_width(leash->ribbon_width);
+      ui->set_inspector_leash_color_r(leash->color.r);
+      ui->set_inspector_leash_color_g(leash->color.g);
+      ui->set_inspector_leash_color_b(leash->color.b);
+      ui->set_inspector_leash_fixed_height(leash->fixed_height);
+      ui->set_inspector_leash_start_secured(leash->start_secured);
+    } else {
+      ui->set_inspector_has_leash(false);
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::syncInspectorLeashFromSelection] {}", e.what());
+  }
+}
+
+void SlintSystem::applyInspectorLeash(bool commit) {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const EntityId entity_id = ids[0];
+  const LeashComponent* existing_leash = scene->getLeash(entity_id);
+  if (existing_leash == nullptr) {
+    return;
+  }
+  try {
+    const auto& ui = *m_window_component;
+    const LeashComponent existing = *existing_leash;
+    LeashComponent after = existing;
+    after.enabled = ui->get_inspector_leash_enabled();
+    after.primary_group = eastl::string(ui->get_inspector_leash_primary_group().data());
+    after.handler_group = eastl::string(ui->get_inspector_leash_handler_group().data());
+    after.pivot_group = eastl::string(ui->get_inspector_leash_pivot_group().data());
+    after.secured_anchor_entity =
+        eastl::string(ui->get_inspector_leash_secured_anchor().data());
+    after.max_length = ui->get_inspector_leash_max_length();
+    after.locking_threshold = ui->get_inspector_leash_locking_threshold();
+    after.ribbon_width = ui->get_inspector_leash_ribbon_width();
+    after.color = Vec3(ui->get_inspector_leash_color_r(),
+                       ui->get_inspector_leash_color_g(),
+                       ui->get_inspector_leash_color_b());
+    after.fixed_height = ui->get_inspector_leash_fixed_height();
+    after.start_secured = ui->get_inspector_leash_start_secured();
+    sanitizeLeashComponent(after);
+    if (leashComponentsEqual(existing, after) && !m_inspector_leash_edit_open) {
+      return;
+    }
+    if (!commit) {
+      if (!m_inspector_leash_edit_open) {
+        m_inspector_leash_edit_before = existing;
+        m_inspector_leash_edit_open = true;
+      }
+      if (!leashComponentsEqual(existing, after)) {
+        scene->setLeash(entity_id, after);
+      }
+      return;
+    }
+    const LeashComponent command_before =
+        m_inspector_leash_edit_open ? m_inspector_leash_edit_before : existing;
+    m_inspector_leash_edit_open = false;
+    if (leashComponentsEqual(command_before, after)) {
+      return;
+    }
+    scene->setLeash(entity_id, after);
+    pushDocumentCommand(makeSetLeashComponentCommand(
+        scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
+        SelectionSnapshot{entity_id}));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    syncInspectorLeashFromSelection();
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::applyInspectorLeash] {}", e.what());
   }
 }
 
@@ -6348,9 +7057,10 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     }
     const bool created_anything =
         result.created_object || result.created_skeleton || result.created_player ||
-        result.created_tree || result.created_camera || result.created_light ||
-        result.created_fog || result.created_collider ||
-        result.created_character_controller;
+        result.created_tree || result.created_camera ||
+        result.created_camera_follow || result.created_light ||
+        result.created_fog || result.created_environment ||
+        result.created_collider || result.created_character_controller;
     if (!created_anything) {
       return;
     }
@@ -6360,8 +7070,11 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     syncInspectorBehavioursFromSelection();
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
+    syncInspectorCameraFollowFromSelection();
+    syncInspectorLeashFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -6574,8 +7287,11 @@ void SlintSystem::applyInspectorRemoveUniqueAttachment(const eastl::string& kind
     syncInspectorBehavioursFromSelection();
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
+    syncInspectorCameraFollowFromSelection();
+    syncInspectorLeashFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -8269,6 +8985,7 @@ void SlintSystem::showImportMeshDialogForPendingPaths() {
   m_window_component->operator->()->set_import_mesh_dialog_visible(true);
   m_window_component->operator->()->set_import_mesh_materials(true);
   m_window_component->operator->()->set_import_mesh_animations(true);
+  m_window_component->operator->()->set_import_mesh_expand_hierarchy(false);
   m_window_component->operator->()->set_import_mesh_scale(1.0f);
 }
 
@@ -8444,6 +9161,8 @@ void SlintSystem::completePendingMeshImport() {
   settings.materials = m_window_component->operator->()->get_import_mesh_materials();
   settings.animations =
       m_window_component->operator->()->get_import_mesh_animations();
+  settings.expand_hierarchy =
+      m_window_component->operator->()->get_import_mesh_expand_hierarchy();
   settings.scale = m_window_component->operator->()->get_import_mesh_scale();
 
   const eastl::string target_folder = services->content_browser->selectedFolder();
@@ -10588,7 +11307,61 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
         snapshot.inspector_camera_near = main.get_inspector_camera_near();
         snapshot.inspector_camera_far = main.get_inspector_camera_far();
         snapshot.inspector_camera_is_main = main.get_inspector_camera_is_main();
+        snapshot.inspector_camera_dof_enabled = main.get_inspector_camera_dof_enabled();
+        snapshot.inspector_camera_dof_near = main.get_inspector_camera_dof_near();
+        snapshot.inspector_camera_dof_transition =
+            main.get_inspector_camera_dof_transition();
+        snapshot.inspector_camera_dof_amount = main.get_inspector_camera_dof_amount();
         snapshot.inspector_camera_expanded = main.get_inspector_camera_expanded();
+        snapshot.inspector_has_camera_follow = main.get_inspector_has_camera_follow();
+        snapshot.inspector_follow_enabled = main.get_inspector_follow_enabled();
+        snapshot.inspector_follow_mode = main.get_inspector_follow_mode().data();
+        snapshot.inspector_follow_hybrid_blend =
+            main.get_inspector_follow_hybrid_blend();
+        snapshot.inspector_follow_smoothing = main.get_inspector_follow_smoothing();
+        snapshot.inspector_follow_near_arm = main.get_inspector_follow_near_arm();
+        snapshot.inspector_follow_far_arm = main.get_inspector_follow_far_arm();
+        snapshot.inspector_follow_near_pitch = main.get_inspector_follow_near_pitch();
+        snapshot.inspector_follow_far_pitch = main.get_inspector_follow_far_pitch();
+        snapshot.inspector_follow_near_fov = main.get_inspector_follow_near_fov();
+        snapshot.inspector_follow_far_fov = main.get_inspector_follow_far_fov();
+        snapshot.inspector_follow_look_height = main.get_inspector_follow_look_height();
+        snapshot.inspector_follow_zoom_threshold =
+            main.get_inspector_follow_zoom_threshold();
+        snapshot.inspector_follow_max_leash = main.get_inspector_follow_max_leash();
+        snapshot.inspector_follow_close_share = main.get_inspector_follow_close_share();
+        snapshot.inspector_follow_far_share = main.get_inspector_follow_far_share();
+        snapshot.inspector_follow_pan_limit = main.get_inspector_follow_pan_limit();
+        snapshot.inspector_follow_dof_enabled = main.get_inspector_follow_dof_enabled();
+        snapshot.inspector_follow_dof_transition =
+            main.get_inspector_follow_dof_transition();
+        snapshot.inspector_follow_dof_amount = main.get_inspector_follow_dof_amount();
+        snapshot.inspector_follow_primary_group =
+            main.get_inspector_follow_primary_group().data();
+        snapshot.inspector_follow_secondary_group =
+            main.get_inspector_follow_secondary_group().data();
+        snapshot.inspector_camera_follow_expanded =
+            main.get_inspector_camera_follow_expanded();
+        snapshot.inspector_has_leash = main.get_inspector_has_leash();
+        snapshot.inspector_leash_enabled = main.get_inspector_leash_enabled();
+        snapshot.inspector_leash_primary_group =
+            main.get_inspector_leash_primary_group().data();
+        snapshot.inspector_leash_handler_group =
+            main.get_inspector_leash_handler_group().data();
+        snapshot.inspector_leash_pivot_group =
+            main.get_inspector_leash_pivot_group().data();
+        snapshot.inspector_leash_secured_anchor =
+            main.get_inspector_leash_secured_anchor().data();
+        snapshot.inspector_leash_max_length = main.get_inspector_leash_max_length();
+        snapshot.inspector_leash_locking_threshold =
+            main.get_inspector_leash_locking_threshold();
+        snapshot.inspector_leash_ribbon_width = main.get_inspector_leash_ribbon_width();
+        snapshot.inspector_leash_color_r = main.get_inspector_leash_color_r();
+        snapshot.inspector_leash_color_g = main.get_inspector_leash_color_g();
+        snapshot.inspector_leash_color_b = main.get_inspector_leash_color_b();
+        snapshot.inspector_leash_fixed_height = main.get_inspector_leash_fixed_height();
+        snapshot.inspector_leash_start_secured = main.get_inspector_leash_start_secured();
+        snapshot.inspector_leash_expanded = main.get_inspector_leash_expanded();
         snapshot.inspector_has_light = main.get_inspector_has_light();
         snapshot.inspector_light_type = main.get_inspector_light_type();
         snapshot.inspector_light_color_r = main.get_inspector_light_color_r();
@@ -10596,6 +11369,7 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
         snapshot.inspector_light_color_b = main.get_inspector_light_color_b();
         snapshot.inspector_light_intensity = main.get_inspector_light_intensity();
         snapshot.inspector_light_enabled = main.get_inspector_light_enabled();
+        snapshot.inspector_light_negative = main.get_inspector_light_negative();
         snapshot.inspector_light_contribution = main.get_inspector_light_contribution();
         snapshot.inspector_light_range = main.get_inspector_light_range();
         snapshot.inspector_light_inner_cone = main.get_inspector_light_inner_cone();
@@ -10616,7 +11390,43 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
         snapshot.inspector_fog_albedo_g = main.get_inspector_fog_albedo_g();
         snapshot.inspector_fog_albedo_b = main.get_inspector_fog_albedo_b();
         snapshot.inspector_fog_g = main.get_inspector_fog_g();
+        snapshot.inspector_fog_emission_r = main.get_inspector_fog_emission_r();
+        snapshot.inspector_fog_emission_g = main.get_inspector_fog_emission_g();
+        snapshot.inspector_fog_emission_b = main.get_inspector_fog_emission_b();
+        snapshot.inspector_fog_emission_energy = main.get_inspector_fog_emission_energy();
+        snapshot.inspector_fog_ambient_inject = main.get_inspector_fog_ambient_inject();
         snapshot.inspector_fog_expanded = main.get_inspector_fog_expanded();
+        snapshot.inspector_has_environment = main.get_inspector_has_environment();
+        snapshot.inspector_env_enabled = main.get_inspector_env_enabled();
+        snapshot.inspector_env_sky_enabled = main.get_inspector_env_sky_enabled();
+        snapshot.inspector_env_ssao_enabled = main.get_inspector_env_ssao_enabled();
+        snapshot.inspector_env_sdfgi_enabled = main.get_inspector_env_sdfgi_enabled();
+        snapshot.inspector_env_glow_enabled = main.get_inspector_env_glow_enabled();
+        snapshot.inspector_env_lut_enabled = main.get_inspector_env_lut_enabled();
+        snapshot.inspector_env_tonemap_mode = main.get_inspector_env_tonemap_mode();
+        snapshot.inspector_env_sky_top_r = main.get_inspector_env_sky_top_r();
+        snapshot.inspector_env_sky_top_g = main.get_inspector_env_sky_top_g();
+        snapshot.inspector_env_sky_top_b = main.get_inspector_env_sky_top_b();
+        snapshot.inspector_env_sky_horizon_r = main.get_inspector_env_sky_horizon_r();
+        snapshot.inspector_env_sky_horizon_g = main.get_inspector_env_sky_horizon_g();
+        snapshot.inspector_env_sky_horizon_b = main.get_inspector_env_sky_horizon_b();
+        snapshot.inspector_env_sky_curve = main.get_inspector_env_sky_curve();
+        snapshot.inspector_env_sky_energy = main.get_inspector_env_sky_energy();
+        snapshot.inspector_env_bg_color_r = main.get_inspector_env_bg_color_r();
+        snapshot.inspector_env_bg_color_g = main.get_inspector_env_bg_color_g();
+        snapshot.inspector_env_bg_color_b = main.get_inspector_env_bg_color_b();
+        snapshot.inspector_env_bg_energy = main.get_inspector_env_bg_energy();
+        snapshot.inspector_env_ssao_radius = main.get_inspector_env_ssao_radius();
+        snapshot.inspector_env_ssao_intensity = main.get_inspector_env_ssao_intensity();
+        snapshot.inspector_env_ssao_power = main.get_inspector_env_ssao_power();
+        snapshot.inspector_env_ssao_strength = main.get_inspector_env_ssao_strength();
+        snapshot.inspector_env_glow_strength = main.get_inspector_env_glow_strength();
+        snapshot.inspector_env_glow_bloom = main.get_inspector_env_glow_bloom();
+        snapshot.inspector_env_glow_level3 = main.get_inspector_env_glow_level3();
+        snapshot.inspector_env_color_lut_path =
+            main.get_inspector_env_color_lut_path().data();
+        snapshot.inspector_environment_expanded =
+            main.get_inspector_environment_expanded();
         snapshot.inspector_has_collider = main.get_inspector_has_collider();
         snapshot.inspector_collider_shape = main.get_inspector_collider_shape();
         snapshot.inspector_collider_body = main.get_inspector_collider_body();
@@ -10675,7 +11485,9 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
             main.get_inspector_asset_intermediate_path().data();
         snapshot.mesh_material_section_visible =
             main.get_mesh_material_section_visible();
+        snapshot.mesh_expand_hierarchy = main.get_mesh_expand_hierarchy();
         snapshot.mesh_material_unlit = main.get_mesh_material_unlit();
+        snapshot.mesh_material_double_sided = main.get_mesh_material_double_sided();
         snapshot.mesh_base_color_r = main.get_mesh_base_color_r();
         snapshot.mesh_base_color_g = main.get_mesh_base_color_g();
         snapshot.mesh_base_color_b = main.get_mesh_base_color_b();
@@ -10970,8 +11782,14 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     commitInspectorActiveCheckbox(services->scene->getActiveInstance());
   };
   callbacks.on_inspector_activated = [this]() { onInspectorActivated(); };
+  callbacks.on_mesh_expand_hierarchy_toggled = [this](bool checked) {
+    commitMeshExpandHierarchy(checked);
+  };
   callbacks.on_mesh_material_unlit_toggled = [this](bool checked) {
     commitMeshMaterialUnlit(checked);
+  };
+  callbacks.on_mesh_material_double_sided_toggled = [this](bool checked) {
+    commitMeshMaterialDoubleSided(checked);
   };
   callbacks.on_mesh_material_scalar_committed =
       [this](int field, float a, float b, float c, float d, bool commit) {
@@ -11139,9 +11957,133 @@ void SlintSystem::wireNativeFloatingCallbacks() {
                                                 eastl::string(text.data()), number, flag,
                                                 commit);
       };
+  callbacks.on_inspector_sync_from_float = [this](const NativeFloatPanelSnapshot& back) {
+    if (!m_window_component) {
+      return;
+    }
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    auto& main = *(*m_window_component);
+    main.set_inspector_camera_fov(back.inspector_camera_fov);
+    main.set_inspector_camera_near(back.inspector_camera_near);
+    main.set_inspector_camera_far(back.inspector_camera_far);
+    main.set_inspector_camera_is_main(back.inspector_camera_is_main);
+    main.set_inspector_camera_dof_enabled(back.inspector_camera_dof_enabled);
+    main.set_inspector_camera_dof_near(back.inspector_camera_dof_near);
+    main.set_inspector_camera_dof_transition(back.inspector_camera_dof_transition);
+    main.set_inspector_camera_dof_amount(back.inspector_camera_dof_amount);
+    main.set_inspector_follow_enabled(back.inspector_follow_enabled);
+    main.set_inspector_follow_mode(slint::SharedString(back.inspector_follow_mode.c_str()));
+    main.set_inspector_follow_hybrid_blend(back.inspector_follow_hybrid_blend);
+    main.set_inspector_follow_smoothing(back.inspector_follow_smoothing);
+    main.set_inspector_follow_near_arm(back.inspector_follow_near_arm);
+    main.set_inspector_follow_far_arm(back.inspector_follow_far_arm);
+    main.set_inspector_follow_near_pitch(back.inspector_follow_near_pitch);
+    main.set_inspector_follow_far_pitch(back.inspector_follow_far_pitch);
+    main.set_inspector_follow_near_fov(back.inspector_follow_near_fov);
+    main.set_inspector_follow_far_fov(back.inspector_follow_far_fov);
+    main.set_inspector_follow_look_height(back.inspector_follow_look_height);
+    main.set_inspector_follow_zoom_threshold(back.inspector_follow_zoom_threshold);
+    main.set_inspector_follow_max_leash(back.inspector_follow_max_leash);
+    main.set_inspector_follow_close_share(back.inspector_follow_close_share);
+    main.set_inspector_follow_far_share(back.inspector_follow_far_share);
+    main.set_inspector_follow_pan_limit(back.inspector_follow_pan_limit);
+    main.set_inspector_follow_dof_enabled(back.inspector_follow_dof_enabled);
+    main.set_inspector_follow_dof_transition(back.inspector_follow_dof_transition);
+    main.set_inspector_follow_dof_amount(back.inspector_follow_dof_amount);
+    main.set_inspector_follow_primary_group(
+        slint::SharedString(back.inspector_follow_primary_group.c_str()));
+    main.set_inspector_follow_secondary_group(
+        slint::SharedString(back.inspector_follow_secondary_group.c_str()));
+    main.set_inspector_leash_enabled(back.inspector_leash_enabled);
+    main.set_inspector_leash_primary_group(
+        slint::SharedString(back.inspector_leash_primary_group.c_str()));
+    main.set_inspector_leash_handler_group(
+        slint::SharedString(back.inspector_leash_handler_group.c_str()));
+    main.set_inspector_leash_pivot_group(
+        slint::SharedString(back.inspector_leash_pivot_group.c_str()));
+    main.set_inspector_leash_secured_anchor(
+        slint::SharedString(back.inspector_leash_secured_anchor.c_str()));
+    main.set_inspector_leash_max_length(back.inspector_leash_max_length);
+    main.set_inspector_leash_locking_threshold(back.inspector_leash_locking_threshold);
+    main.set_inspector_leash_ribbon_width(back.inspector_leash_ribbon_width);
+    main.set_inspector_leash_color_r(back.inspector_leash_color_r);
+    main.set_inspector_leash_color_g(back.inspector_leash_color_g);
+    main.set_inspector_leash_color_b(back.inspector_leash_color_b);
+    main.set_inspector_leash_fixed_height(back.inspector_leash_fixed_height);
+    main.set_inspector_leash_start_secured(back.inspector_leash_start_secured);
+    main.set_inspector_light_type(back.inspector_light_type);
+    main.set_inspector_light_color_r(back.inspector_light_color_r);
+    main.set_inspector_light_color_g(back.inspector_light_color_g);
+    main.set_inspector_light_color_b(back.inspector_light_color_b);
+    main.set_inspector_light_intensity(back.inspector_light_intensity);
+    main.set_inspector_light_enabled(back.inspector_light_enabled);
+    main.set_inspector_light_negative(back.inspector_light_negative);
+    main.set_inspector_light_contribution(back.inspector_light_contribution);
+    main.set_inspector_light_range(back.inspector_light_range);
+    main.set_inspector_light_inner_cone(back.inspector_light_inner_cone);
+    main.set_inspector_light_outer_cone(back.inspector_light_outer_cone);
+    main.set_inspector_light_width(back.inspector_light_width);
+    main.set_inspector_light_height(back.inspector_light_height);
+    main.set_inspector_light_linking_text(
+        slint::SharedString(back.inspector_light_linking_text.c_str()));
+    main.set_inspector_fog_enabled(back.inspector_fog_enabled);
+    main.set_inspector_fog_volumetric_enabled(back.inspector_fog_volumetric_enabled);
+    main.set_inspector_fog_density(back.inspector_fog_density);
+    main.set_inspector_fog_height_falloff(back.inspector_fog_height_falloff);
+    main.set_inspector_fog_view_distance(back.inspector_fog_view_distance);
+    main.set_inspector_fog_albedo_r(back.inspector_fog_albedo_r);
+    main.set_inspector_fog_albedo_g(back.inspector_fog_albedo_g);
+    main.set_inspector_fog_albedo_b(back.inspector_fog_albedo_b);
+    main.set_inspector_fog_g(back.inspector_fog_g);
+    main.set_inspector_fog_emission_r(back.inspector_fog_emission_r);
+    main.set_inspector_fog_emission_g(back.inspector_fog_emission_g);
+    main.set_inspector_fog_emission_b(back.inspector_fog_emission_b);
+    main.set_inspector_fog_emission_energy(back.inspector_fog_emission_energy);
+    main.set_inspector_fog_ambient_inject(back.inspector_fog_ambient_inject);
+    main.set_inspector_env_enabled(back.inspector_env_enabled);
+    main.set_inspector_env_sky_enabled(back.inspector_env_sky_enabled);
+    main.set_inspector_env_ssao_enabled(back.inspector_env_ssao_enabled);
+    main.set_inspector_env_sdfgi_enabled(back.inspector_env_sdfgi_enabled);
+    main.set_inspector_env_glow_enabled(back.inspector_env_glow_enabled);
+    main.set_inspector_env_lut_enabled(back.inspector_env_lut_enabled);
+    main.set_inspector_env_tonemap_mode(back.inspector_env_tonemap_mode);
+    main.set_inspector_env_sky_top_r(back.inspector_env_sky_top_r);
+    main.set_inspector_env_sky_top_g(back.inspector_env_sky_top_g);
+    main.set_inspector_env_sky_top_b(back.inspector_env_sky_top_b);
+    main.set_inspector_env_sky_horizon_r(back.inspector_env_sky_horizon_r);
+    main.set_inspector_env_sky_horizon_g(back.inspector_env_sky_horizon_g);
+    main.set_inspector_env_sky_horizon_b(back.inspector_env_sky_horizon_b);
+    main.set_inspector_env_sky_curve(back.inspector_env_sky_curve);
+    main.set_inspector_env_sky_energy(back.inspector_env_sky_energy);
+    main.set_inspector_env_bg_color_r(back.inspector_env_bg_color_r);
+    main.set_inspector_env_bg_color_g(back.inspector_env_bg_color_g);
+    main.set_inspector_env_bg_color_b(back.inspector_env_bg_color_b);
+    main.set_inspector_env_bg_energy(back.inspector_env_bg_energy);
+    main.set_inspector_env_ssao_radius(back.inspector_env_ssao_radius);
+    main.set_inspector_env_ssao_intensity(back.inspector_env_ssao_intensity);
+    main.set_inspector_env_ssao_power(back.inspector_env_ssao_power);
+    main.set_inspector_env_ssao_strength(back.inspector_env_ssao_strength);
+    main.set_inspector_env_glow_strength(back.inspector_env_glow_strength);
+    main.set_inspector_env_glow_bloom(back.inspector_env_glow_bloom);
+    main.set_inspector_env_glow_level3(back.inspector_env_glow_level3);
+    main.set_inspector_env_color_lut_path(
+        slint::SharedString(back.inspector_env_color_lut_path.c_str()));
+    main.set_mesh_expand_hierarchy(back.mesh_expand_hierarchy);
+    main.set_mesh_material_unlit(back.mesh_material_unlit);
+    main.set_mesh_material_double_sided(back.mesh_material_double_sided);
+  };
   callbacks.on_inspector_camera_edited = [this](bool commit) { applyInspectorCamera(commit); };
+  callbacks.on_inspector_camera_follow_edited = [this](bool commit) {
+    applyInspectorCameraFollow(commit);
+  };
+  callbacks.on_inspector_leash_edited = [this](bool commit) {
+    applyInspectorLeash(commit);
+  };
   callbacks.on_inspector_light_edited = [this](bool commit) { applyInspectorLight(commit); };
   callbacks.on_inspector_fog_edited = [this](bool commit) { applyInspectorFog(commit); };
+  callbacks.on_inspector_environment_edited = [this](bool commit) {
+    applyInspectorEnvironment(commit);
+  };
   callbacks.on_inspector_collider_edited = [this](bool commit) {
     applyInspectorCollider(commit);
   };
