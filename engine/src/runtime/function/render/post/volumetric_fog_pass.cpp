@@ -945,9 +945,20 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
       glm::vec4(volumetricFogDensity(fog.fog.density, centimetre_world),
                 volumetricFogHeightFalloff(fog.fog.height_falloff, centimetre_world),
                 fog.world_height_z, volumetricFogLocalSourceRadius(centimetre_world));
-  ubo.fog_albedo_g = glm::vec4(fog.fog.albedo, fog.fog.scattering_g);
+  auto srgb_to_linear = [](float c) -> float {
+    c = std::clamp(c, 0.0f, 1.0f);
+    return (c <= 0.04045f) ? (c / 12.92f)
+                           : std::pow((c + 0.055f) / 1.055f, 2.4f);
+  };
+  const glm::vec3 fog_albedo_lin(srgb_to_linear(fog.fog.albedo.r),
+                                 srgb_to_linear(fog.fog.albedo.g),
+                                 srgb_to_linear(fog.fog.albedo.b));
+  const glm::vec3 fog_emission_lin(srgb_to_linear(fog.fog.emission.r),
+                                   srgb_to_linear(fog.fog.emission.g),
+                                   srgb_to_linear(fog.fog.emission.b));
+  ubo.fog_albedo_g = glm::vec4(fog_albedo_lin, fog.fog.scattering_g);
   ubo.fog_emission_ambient = glm::vec4(
-      fog.fog.emission * std::max(fog.fog.emission_energy, 0.0f),
+      fog_emission_lin * std::max(fog.fog.emission_energy, 0.0f),
       std::max(fog.fog.ambient_inject, 0.0f));
   const bool hdr_mode =
       display != nullptr && display->hdr_scene_view != VK_NULL_HANDLE;

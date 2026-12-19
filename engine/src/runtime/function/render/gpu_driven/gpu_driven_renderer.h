@@ -132,7 +132,7 @@ class GpuDrivenRenderer final {
   static constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
   static constexpr uint32_t k_shadow_page_slots = 640u;
   static constexpr uint32_t k_max_hiz_mips = 12u;
-  static constexpr uint32_t k_max_mesh_batches = 512u;
+  static constexpr uint32_t k_max_mesh_batches = 1024u;
 
   struct MeshBatch {
     GpuMesh* mesh{nullptr};

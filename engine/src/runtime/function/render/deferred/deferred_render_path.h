@@ -141,13 +141,13 @@ class DeferredRenderPath final {
   static constexpr uint32_t k_max_receiver_slots =
       ForwardRenderPath::k_max_opaque_draws;
   static constexpr uint32_t k_gbuffer_plane_count = 3;
-  /// R16_UINT receiver clear: no opaque geometry wrote this pixel.
-  static constexpr uint32_t k_receiver_no_geometry = 0xFFFFu;
+  /// R32_UINT receiver clear: no opaque geometry wrote this pixel.
+  static constexpr uint32_t k_receiver_no_geometry = 0xFFFFFFFFu;
   static constexpr VkFormat k_albedo_ao_format = VK_FORMAT_R8G8B8A8_UNORM;
   static constexpr VkFormat k_normal_metal_rough_format =
       VK_FORMAT_R8G8B8A8_UNORM;
-  /// Preferred receiver format. Runtime may fall back to R32_UINT.
-  static constexpr VkFormat k_receiver_format = VK_FORMAT_R16_UINT;
+  /// Preferred receiver format (supports >16k GPU-driven instances + flag bits).
+  static constexpr VkFormat k_receiver_format = VK_FORMAT_R32_UINT;
 
   DeferredRenderPath() = default;
   ~DeferredRenderPath();

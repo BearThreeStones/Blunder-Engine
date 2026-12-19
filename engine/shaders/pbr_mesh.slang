@@ -166,9 +166,9 @@ void taskMain(uint3 dtid : SV_DispatchThreadID)
         DispatchMesh(0, 1, 1, payload);
         return;
     }
-    if (n > 16128u)
+    if (n > 32768u)
     {
-        n = 16128u;
+        n = 32768u;
     }
     DispatchMesh(n, 1, 1, payload);
 }

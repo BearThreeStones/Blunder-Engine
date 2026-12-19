@@ -36,9 +36,9 @@ Texture2D<float4> bindlessTextures[];
 [[vk::binding(1, 1)]]
 SamplerState bindlessSamplers[];
 
-static const uint kReceiverSlotMask = 0x3FFFu;
-static const uint kReceiverUnlitBit = 0x4000u;
-static const uint kReceiverTwoSidedBit = 0x8000u;
+static const uint kReceiverSlotMask = 0x3FFFFFFFu;
+static const uint kReceiverUnlitBit = 0x40000000u;
+static const uint kReceiverTwoSidedBit = 0x80000000u;
 
 struct VertexInput
 {

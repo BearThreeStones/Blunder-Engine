@@ -737,84 +737,87 @@ export component PlayerHudWindow inherits Window {
             background: transparent;
             z: 4;
 
-            player-hud__title-col := FlexboxLayout {
+            player-hud__title-col := Rectangle {
                 x: root.ui-menu-align-center
                     ? (parent.width * root.ui-menu-center-x-fraction - root.title-item-w / 2)
                     : (parent.width * root.ui-menu-left-fraction);
                 y: min(parent.height * root.ui-menu-top-fraction, parent.height - root.title-col-h - 8px);
                 width: root.title-item-w;
                 height: root.title-col-h;
-                flex-direction: column;
-                flex-wrap: no-wrap;
-                alignment: start;
-                cross-axis-alignment: stretch;
-                spacing: root.title-gap;
+                background: transparent;
 
-                ShellButton {
-                    plain: true;
-                    align-left: !root.ui-menu-align-center;
-                    font-fam: root.ui-font-family;
-                    font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
-                    hover-col: root.ui-hover-color;
+                VerticalLayout {
                     width: 100%;
-                    height: root.title-item-h;
-                    label: root.tr-continue;
-                    enabled: root.shell-continue-enabled;
-                    focused: root.shell-focus == 0;
-                    clicked => { root.continue-clicked(); }
-                }
-                ShellButton {
-                    plain: true;
-                    align-left: !root.ui-menu-align-center;
-                    font-fam: root.ui-font-family;
-                    font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
-                    hover-col: root.ui-hover-color;
-                    width: 100%;
-                    height: root.title-item-h;
-                    label: root.tr-new-game;
-                    focused: root.shell-focus == 1;
-                    clicked => { root.new-game-clicked(); }
-                }
-                ShellButton {
-                    plain: true;
-                    align-left: !root.ui-menu-align-center;
-                    font-fam: root.ui-font-family;
-                    font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
-                    hover-col: root.ui-hover-color;
-                    width: 100%;
-                    height: root.title-item-h;
-                    label: root.tr-settings;
-                    focused: root.shell-focus == 2;
-                    clicked => { root.open-settings-clicked(); }
-                }
-                ShellButton {
-                    plain: true;
-                    align-left: !root.ui-menu-align-center;
-                    font-fam: root.ui-font-family;
-                    font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
-                    hover-col: root.ui-hover-color;
-                    width: 100%;
-                    height: root.title-item-h;
-                    label: "Credits";
-                    focused: root.shell-focus == 3;
-                    clicked => { root.credits-clicked(); }
-                }
-                ShellButton {
-                    plain: true;
-                    align-left: !root.ui-menu-align-center;
-                    font-fam: root.ui-font-family;
-                    font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
-                    hover-col: root.ui-hover-color;
-                    width: 100%;
-                    height: root.title-item-h;
-                    label: root.tr-quit;
-                    focused: root.shell-focus == 4;
-                    clicked => { root.quit-clicked(); }
+                    height: 100%;
+                    padding: 0px;
+                    spacing: root.title-gap;
+
+                    ShellButton {
+                        plain: true;
+                        align-left: !root.ui-menu-align-center;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: root.title-item-w;
+                        height: root.title-item-h;
+                        label: root.tr-continue;
+                        enabled: root.shell-continue-enabled;
+                        focused: root.shell-focus == 0;
+                        clicked => { root.continue-clicked(); }
+                    }
+                    ShellButton {
+                        plain: true;
+                        align-left: !root.ui-menu-align-center;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: root.title-item-w;
+                        height: root.title-item-h;
+                        label: root.tr-new-game;
+                        focused: root.shell-focus == 1;
+                        clicked => { root.new-game-clicked(); }
+                    }
+                    ShellButton {
+                        plain: true;
+                        align-left: !root.ui-menu-align-center;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: root.title-item-w;
+                        height: root.title-item-h;
+                        label: root.tr-settings;
+                        focused: root.shell-focus == 2;
+                        clicked => { root.open-settings-clicked(); }
+                    }
+                    ShellButton {
+                        plain: true;
+                        align-left: !root.ui-menu-align-center;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: root.title-item-w;
+                        height: root.title-item-h;
+                        label: "Credits";
+                        focused: root.shell-focus == 3;
+                        clicked => { root.credits-clicked(); }
+                    }
+                    ShellButton {
+                        plain: true;
+                        align-left: !root.ui-menu-align-center;
+                        font-fam: root.ui-font-family;
+                        font-px: root.title-font-px;
+                        text-col: root.ui-text-color;
+                        hover-col: root.ui-hover-color;
+                        width: root.title-item-w;
+                        height: root.title-item-h;
+                        label: root.tr-quit;
+                        focused: root.shell-focus == 4;
+                        clicked => { root.quit-clicked(); }
+                    }
                 }
             }
         }

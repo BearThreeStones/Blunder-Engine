@@ -63,7 +63,9 @@ float3 tonemapAgx(float3 color)
     val = (val + 12.47393) / (4.026069 + 12.47393);
     val = agxDefaultContrastApprox(val);
     val = mul(agxMatInv, val);
-    return saturate(val);
+    // AgX contrast polynomial outputs gamma-2.2 display space; linearize so the
+    // caller's single linearToSrgb() encodes once instead of double-gamma.
+    return pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2));
 }
 
 float3 tonemapAces(float3 x)

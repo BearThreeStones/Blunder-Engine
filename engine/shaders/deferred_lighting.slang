@@ -22,11 +22,11 @@ struct GpuSceneLight
 };
 
 static const uint kMaxDeferredLights = 32;
-static const uint kMaxReceiverSlots = 16384;
-static const uint kReceiverSlotMask = 0x3FFFu;
-static const uint kReceiverUnlitBit = 0x4000u;
-static const uint kReceiverTwoSidedBit = 0x8000u;
-static const uint kReceiverNoGeometry = 0xFFFFu;
+static const uint kMaxReceiverSlots = 33024;
+static const uint kReceiverSlotMask = 0x3FFFFFFFu;
+static const uint kReceiverUnlitBit = 0x40000000u;
+static const uint kReceiverTwoSidedBit = 0x80000000u;
+static const uint kReceiverNoGeometry = 0xFFFFFFFFu;
 static const uint kClusteredMaskWords = 8;
 
 struct DeferredLightingUniformData
@@ -267,7 +267,10 @@ float3 shadePbrLight(float3 L, float3 radiance, float3 normal, float3 viewDir,
     float g = geometrySmith(ndotv, ndotl, roughness);
     float3 f = fresnelSchlick(hdotv, f0);
     float3 specular = (d * g * f) / max(4.0 * ndotv * ndotl, 0.001);
-    float3 diffuse = (1.0 - f) * (1.0 - metallic) * albedo / 3.14159265;
+    float3 diffuseScale = (ubo.lookFlags.x > 0.5)
+                              ? float3(1.0, 1.0, 1.0)
+                              : float3(1.0 / 3.14159265, 1.0 / 3.14159265, 1.0 / 3.14159265);
+    float3 diffuse = (1.0 - f) * (1.0 - metallic) * albedo * diffuseScale;
     return (diffuse + specular) * radiance * ndotl * ao;
 }
 
@@ -365,7 +368,9 @@ float3 tonemapAgx(float3 color)
     val = (val + 12.47393) / (4.026069 + 12.47393);
     val = agxDefaultContrastApprox(val);
     val = mul(agxMatInv, val);
-    return saturate(val);
+    // AgX contrast polynomial outputs gamma-2.2 display space; linearize so the
+    // caller's single linearToSrgb() encodes once instead of double-gamma.
+    return pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2));
 }
 
 // Trilinear sample of DogWalk's real 33x33x33 3D LUT strip (`lut_world_01.png`,
@@ -838,9 +843,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     color *= occluder;
     if (ubo.lookFlags.z >= 1.5)
     {
-        // Probes store irradiance E = PI * avg(L_i); Lambertian outgoing
-        // radiance is albedo * E / PI.
-        color += albedo * (sampleSdfgiProbeIrradiance(worldPos) / kSdfgiProbeLambertPi);
+        // Probes store irradiance E = PI * avg(L_i). When world-look uses
+        // Godot's unscaled Lambertian diffuse (diffuseScale = 1.0), keep the
+        // same convention here so direct sun and cool sky ambient stay balanced.
+        float sdfgiScale = (ubo.lookFlags.x > 0.5) ? 1.0 : (1.0 / kSdfgiProbeLambertPi);
+        color += albedo * (sampleSdfgiProbeIrradiance(worldPos) * sdfgiScale);
     }
     else if (ubo.lookFlags.z > 0.5)
     {

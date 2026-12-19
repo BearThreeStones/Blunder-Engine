@@ -56,9 +56,9 @@ Texture2D<float4> bindlessTextures[];
 [[vk::binding(1, 1)]]
 SamplerState bindlessSamplers[];
 
-static const uint kReceiverSlotMask = 0x3FFFu;
-static const uint kReceiverUnlitBit = 0x4000u;
-static const uint kReceiverTwoSidedBit = 0x8000u;
+static const uint kReceiverSlotMask = 0x3FFFFFFFu;
+static const uint kReceiverUnlitBit = 0x40000000u;
+static const uint kReceiverTwoSidedBit = 0x80000000u;
 
 struct VertexOutput
 {
@@ -136,9 +136,9 @@ void taskMain(uint3 dtid : SV_DispatchThreadID)
         DispatchMesh(0, 1, 1, payload);
         return;
     }
-    if (n > 16128u)
+    if (n > 32768u)
     {
-        n = 16128u;
+        n = 32768u;
     }
     DispatchMesh(n, 1, 1, payload);
 }

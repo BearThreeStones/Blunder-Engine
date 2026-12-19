@@ -1064,26 +1064,48 @@ void MeshShadowSystem::stampCameraPages() {
       }
     }
   }
-  // Visible frustum: looking down the courtyard the floor is 8–16 m ahead of
-  // the eye, outside the 7x7 at level 6. Unproject a screen grid so those
-  // receivers are marked this frame instead of waiting on GPU page-mark lag.
-  const float zs[] = {0.0f, 0.12f, 0.28f, 0.5f, 0.75f, 0.96f};
-  const float nys[] = {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f};
-  const float nxs[] = {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f};
-  for (float z : zs) {
-    for (float y : nys) {
-      for (float x : nxs) {
-        const glm::vec4 clip(x, y, z, 1.0f);
-        const glm::vec4 world4 = m_inv_view_projection * clip;
-        if (std::abs(world4.w) < 1e-6f) {
-          continue;
+  // Visible frustum: march rays in world-space distance instead of fixed NDC
+  // depths. With near=0.1/far=100, z_ndc=0.96 stops at ~2.4 m from the camera,
+  // leaving the entire foreground (10-30 m out) unmapped at level 6 so it
+  // falls straight through to the coarsest fallback level (32 m pages) and
+  // creates a sharp clipmap boundary across the middle of the frame.
+  const float ray_dists[] = {2.0f,  5.0f,  8.0f,  11.0f, 14.0f, 17.0f,
+                             20.0f, 24.0f, 28.0f, 34.0f, 42.0f, 52.0f};
+  constexpr int k_nx = 9;
+  constexpr int k_ny = 7;
+  for (int iy = 0; iy < k_ny; ++iy) {
+    const float y = -1.0f + 2.0f * (static_cast<float>(iy) /
+                                    static_cast<float>(k_ny - 1));
+    for (int ix = 0; ix < k_nx; ++ix) {
+      const float x = -1.0f + 2.0f * (static_cast<float>(ix) /
+                                      static_cast<float>(k_nx - 1));
+      const glm::vec4 near4 = m_inv_view_projection * glm::vec4(x, y, 0.0f, 1.0f);
+      const glm::vec4 far4 = m_inv_view_projection * glm::vec4(x, y, 1.0f, 1.0f);
+      if (std::abs(near4.w) < 1e-6f || std::abs(far4.w) < 1e-6f) {
+        continue;
+      }
+      const glm::vec3 near_pt = glm::vec3(near4) / near4.w;
+      const glm::vec3 far_pt = glm::vec3(far4) / far4.w;
+      const glm::vec3 ray = far_pt - near_pt;
+      const float ray_len = glm::length(ray);
+      if (ray_len < 1e-4f) {
+        continue;
+      }
+      const glm::vec3 dir = ray / ray_len;
+      for (float d : ray_dists) {
+        if (d > ray_len) {
+          break;
         }
-        const glm::vec3 world = glm::vec3(world4) / world4.w;
+        const glm::vec3 world = near_pt + dir * d;
         const float dist = glm::length(world - m_camera);
+        // Select clipmap level by world distance so foreground stays crisp at
+        // the finest level without overflowing the physical page pool on wide
+        // outdoor views.
         uint32_t level = k_vsm_first_level;
-        while (level < k_vsm_last_level &&
-               dist > vsmClipmapRadius(level) * 0.5f) {
+        float max_dist = 28.0f;
+        while (level < k_vsm_last_level && dist > max_dist) {
           ++level;
+          max_dist *= 2.0f;
         }
         stamp_level(world, level);
       }

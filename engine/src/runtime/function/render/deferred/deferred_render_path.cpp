@@ -195,7 +195,7 @@ void fillGpuSkinPalette(const eastl::vector<glm::mat4>& joint_matrices,
 }
 
 VkFormat pickDeferredReceiverFormat(VkPhysicalDevice physical_device) {
-  const VkFormat candidates[] = {VK_FORMAT_R16_UINT, VK_FORMAT_R32_UINT};
+  const VkFormat candidates[] = {VK_FORMAT_R32_UINT, VK_FORMAT_R16_UINT};
   const VkFormatFeatureFlags needed =
       VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
       VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
