@@ -249,7 +249,8 @@ internal static unsafe class Native
         abi.camera_cycle_debug_override != null &&
         abi.camera_get_debug_override != null &&
         abi.shell_play_video != null &&
-        abi.shell_stop_video != null;
+        abi.shell_stop_video != null &&
+        abi.shell_set_world_prompt != null;
 
     static void EnsureRegistered()
     {
@@ -2572,6 +2573,22 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.shell_stop_video();
+    }
+
+    public static int blunder_shell_set_world_prompt(
+        int slot, int visible, string? texturePath, float wx, float wy, float wz, float sizePx)
+    {
+        EnsureRegistered();
+        if (string.IsNullOrEmpty(texturePath))
+        {
+            return s_abi.shell_set_world_prompt(slot, visible, null, wx, wy, wz, sizePx);
+        }
+
+        byte[] utf8 = ToUtf8(texturePath);
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_set_world_prompt(slot, visible, ptr, wx, wy, wz, sizePx);
+        }
     }
 
     static string DecodeCString(byte[] bytes)

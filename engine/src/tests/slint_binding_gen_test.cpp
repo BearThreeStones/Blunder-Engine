@@ -42,12 +42,15 @@ struct FakePlayerHudUi {
   float ui_group_credits_scale{1.4f};
   float ui_popup_menu_scale_divisor{2160.0f};
   float ui_menu_left_fraction{0.068f};
+  float ui_menu_center_x_fraction{0.0f};
+  bool ui_menu_align_center{false};
   float ui_menu_top_fraction{0.4f};
   float ui_menu_separation{25.0f};
   std::uint32_t ui_text_color{0xFF836D48u};
   std::uint32_t ui_hover_color{0xFFF3EADCu};
   std::uint32_t ui_outline_color{0xFF292114u};
-  std::uint32_t ui_popup_bg_color{0xFFC7BFB3u};
+  std::uint32_t ui_popup_bg_color{0xFF434343u};
+  std::uint32_t ui_pause_scrim_color{0x96C7BFB3u};
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
   int hud_fps{0};
@@ -159,12 +162,15 @@ struct FakePlayerHudUi {
   void set_ui_group_credits_scale(float v) { ui_group_credits_scale = v; ++set_calls; }
   void set_ui_popup_menu_scale_divisor(float v) { ui_popup_menu_scale_divisor = v; ++set_calls; }
   void set_ui_menu_left_fraction(float v) { ui_menu_left_fraction = v; ++set_calls; }
+  void set_ui_menu_center_x_fraction(float v) { ui_menu_center_x_fraction = v; ++set_calls; }
+  void set_ui_menu_align_center(bool v) { ui_menu_align_center = v; ++set_calls; }
   void set_ui_menu_top_fraction(float v) { ui_menu_top_fraction = v; ++set_calls; }
   void set_ui_menu_separation(float v) { ui_menu_separation = v; ++set_calls; }
   void set_ui_text_color(std::uint32_t v) { ui_text_color = v; ++set_calls; }
   void set_ui_hover_color(std::uint32_t v) { ui_hover_color = v; ++set_calls; }
   void set_ui_outline_color(std::uint32_t v) { ui_outline_color = v; ++set_calls; }
   void set_ui_popup_bg_color(std::uint32_t v) { ui_popup_bg_color = v; ++set_calls; }
+  void set_ui_pause_scrim_color(std::uint32_t v) { ui_pause_scrim_color = v; ++set_calls; }
   void set_viewport_image_ready(bool v) { viewport_image_ready = v; ++set_calls; }
   void set_frame_timing_hud_visible(bool v) { frame_timing_hud_visible = v; ++set_calls; }
   void set_hud_fps(int v) { hud_fps = v; ++set_calls; }

@@ -2080,6 +2080,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->camera_get_debug_override = &blunder_camera_get_debug_override;
   out->shell_play_video = &blunder_shell_play_video;
   out->shell_stop_video = &blunder_shell_stop_video;
+  out->shell_set_world_prompt = &blunder_shell_set_world_prompt;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2428,6 +2429,7 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_camera_get_debug_override");
   BLUNDER_NATIVE_ABI_LOAD(shell_play_video, "blunder_shell_play_video");
   BLUNDER_NATIVE_ABI_LOAD(shell_stop_video, "blunder_shell_stop_video");
+  BLUNDER_NATIVE_ABI_LOAD(shell_set_world_prompt, "blunder_shell_set_world_prompt");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

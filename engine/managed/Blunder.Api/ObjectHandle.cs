@@ -10,6 +10,8 @@ public sealed class ObjectHandle
     const string ObjectClass = "Object";
     const string PositionProperty = "position";
     const string RotationProperty = "rotation";
+    const string ScaleProperty = "scale";
+    const string EnabledProperty = "enabled";
 
     static readonly Dictionary<ulong, ObjectHandle> s_byId = new();
 
@@ -82,6 +84,41 @@ public sealed class ObjectHandle
         set =>
             Native.blunder_object_set_quat_property(
                 Id, ObjectClass, RotationProperty, value.X, value.Y, value.Z, value.W);
+    }
+
+    public Vec3 Scale
+    {
+        get
+        {
+            if (Native.blunder_object_get_vec3_property(
+                    Id, ObjectClass, ScaleProperty, out float x, out float y, out float z) !=
+                Native.Ok)
+            {
+                return new Vec3(1f, 1f, 1f);
+            }
+
+            return new Vec3(x, y, z);
+        }
+        set =>
+            Native.blunder_object_set_vec3_property(
+                Id, ObjectClass, ScaleProperty, value.X, value.Y, value.Z);
+    }
+
+    public bool Enabled
+    {
+        get
+        {
+            if (Native.blunder_object_get_bool_property(
+                    Id, ObjectClass, EnabledProperty, out int value) != Native.Ok)
+            {
+                return true;
+            }
+
+            return value != 0;
+        }
+        set =>
+            Native.blunder_object_set_bool_property(
+                Id, ObjectClass, EnabledProperty, value ? 1 : 0);
     }
 
     /// <summary>

@@ -235,6 +235,37 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   } else {
     m_cursor_frame = 0;
   }
+  if (in_gameplay) {
+    float dir_x = mag_x;
+    float dir_y = mag_y;
+    if (stick_cursor) {
+      dir_x = gameplayInputState().aimX();
+      dir_y = gameplayInputState().aimY();
+    } else if (std::fabs(dir_x) + std::fabs(dir_y) < 0.01f &&
+               window_w > 0 && window_h > 0) {
+      dir_x = m_cursor_x - static_cast<float>(window_w) * 0.5f;
+      dir_y = m_cursor_y - static_cast<float>(window_h) * 0.5f;
+    }
+    const float dir_len = std::sqrt(dir_x * dir_x + dir_y * dir_y);
+    if (dir_len > 1e-3f) {
+      m_cursor_angle_rad = std::atan2(dir_y, dir_x) + 1.5707963f;
+    }
+    const float seq_mag =
+        mag > 0.01f
+            ? mag
+            : (window_w > 0 && window_h > 0
+                   ? glm::clamp(dir_len /
+                                    (static_cast<float>(
+                                         window_w < window_h ? window_w : window_h) *
+                                     0.5f),
+                                0.0f, 1.0f)
+                   : 0.0f);
+    m_cursor_seq_frame =
+        glm::clamp(static_cast<int>(std::ceil(seq_mag * 7.0f)), 0, 7);
+  } else {
+    m_cursor_seq_frame = 0;
+    m_cursor_angle_rad = 0.0f;
+  }
   if (m_wordmark_rising) {
     m_wordmark_rise = glm::clamp(m_wordmark_rise + delta_time, 0.0f, 1.0f);
   } else {
@@ -304,6 +335,7 @@ void GameShell::newGame() {
   m_hold = false;
   m_fade = 0.0f;
   m_body.clear();
+  clearWorldPrompts();
   m_cover = false;
   m_focus_settings = false;
   m_wordmark_visible = true;
@@ -411,6 +443,7 @@ void GameShell::quitToMenu() {
   m_hold = false;
   m_fade = 0.0f;
   m_body.clear();
+  clearWorldPrompts();
   m_cover = false;
   m_walked = false;
   m_wordmark_visible = true;
@@ -705,6 +738,26 @@ void GameShell::stopVideo() {
   m_video_path.clear();
   m_video_loop = false;
   ++m_video_generation;
+}
+
+void GameShell::setWorldPrompt(int slot, bool visible, const char* texture_path,
+                               float wx, float wy, float wz, float size_px) {
+  if (slot < 0 || slot >= kMaxWorldPrompts) {
+    return;
+  }
+  WorldPrompt& p = m_world_prompts[slot];
+  p.visible = visible && texture_path != nullptr && texture_path[0] != '\0';
+  p.texture_path = p.visible ? texture_path : "";
+  p.world_x = wx;
+  p.world_y = wy;
+  p.world_z = wz;
+  p.size_px = size_px > 4.0f ? size_px : 96.0f;
+}
+
+void GameShell::clearWorldPrompts() {
+  for (int i = 0; i < kMaxWorldPrompts; ++i) {
+    m_world_prompts[i] = WorldPrompt{};
+  }
 }
 
 void GameShell::applyWindowSettings() {

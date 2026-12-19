@@ -3528,12 +3528,21 @@ void SlintSystem::syncGameShell() {
     };
     struct CachedUiImages {
       std::string backdrop_k, tab_sel_k, tab_cyc_k, cb_e_k, cb_c_k;
+      std::string tog_on_k, tog_off_k, sld_b_k, sld_f_k, sld_h_k;
       std::string dd_bg_k, dd_hov_k, key_back_k, key_rst_k, ctrl_k, gcur_k;
       slint::Image backdrop, tab_sel, tab_cyc, cb_e, cb_c;
+      slint::Image tog_on, tog_off, sld_b, sld_f, sld_h;
       slint::Image dd_bg, dd_hov, key_back, key_rst, ctrl, gcur;
+      slint::Image gcur_seq[8];
+      bool has_gcur_seq[8]{};
       bool has_backdrop{false}, has_tab_sel{false}, has_tab_cyc{false};
       bool has_cb_e{false}, has_cb_c{false}, has_dd_bg{false}, has_dd_hov{false};
+      bool has_tog_on{false}, has_tog_off{false};
+      bool has_sld_b{false}, has_sld_f{false}, has_sld_h{false};
       bool has_key_back{false}, has_key_rst{false}, has_ctrl{false}, has_gcur{false};
+      std::string prompt_k[GameShell::kMaxWorldPrompts];
+      slint::Image prompt_img[GameShell::kMaxWorldPrompts];
+      bool has_prompt[GameShell::kMaxWorldPrompts]{};
       std::string menu_cursor_key;
       bool menu_cursor_loaded{false};
       bool applied_menu_cursor{false};
@@ -3544,12 +3553,43 @@ void SlintSystem::syncGameShell() {
     try_load_img(ui_theme.tab_cycle_texture, s_ui_imgs.tab_cyc, s_ui_imgs.tab_cyc_k, s_ui_imgs.has_tab_cyc);
     try_load_img(ui_theme.checkbox_empty_texture, s_ui_imgs.cb_e, s_ui_imgs.cb_e_k, s_ui_imgs.has_cb_e);
     try_load_img(ui_theme.checkbox_checked_texture, s_ui_imgs.cb_c, s_ui_imgs.cb_c_k, s_ui_imgs.has_cb_c);
+    try_load_img(ui_theme.toggle_on_texture, s_ui_imgs.tog_on, s_ui_imgs.tog_on_k, s_ui_imgs.has_tog_on);
+    try_load_img(ui_theme.toggle_off_texture, s_ui_imgs.tog_off, s_ui_imgs.tog_off_k, s_ui_imgs.has_tog_off);
+    try_load_img(ui_theme.slider_base_texture, s_ui_imgs.sld_b, s_ui_imgs.sld_b_k, s_ui_imgs.has_sld_b);
+    try_load_img(ui_theme.slider_filled_texture, s_ui_imgs.sld_f, s_ui_imgs.sld_f_k, s_ui_imgs.has_sld_f);
+    try_load_img(ui_theme.slider_handle_texture, s_ui_imgs.sld_h, s_ui_imgs.sld_h_k, s_ui_imgs.has_sld_h);
     try_load_img(ui_theme.dropdown_bg_texture, s_ui_imgs.dd_bg, s_ui_imgs.dd_bg_k, s_ui_imgs.has_dd_bg);
     try_load_img(ui_theme.dropdown_hover_texture, s_ui_imgs.dd_hov, s_ui_imgs.dd_hov_k, s_ui_imgs.has_dd_hov);
     try_load_img(ui_theme.keycap_back_texture, s_ui_imgs.key_back, s_ui_imgs.key_back_k, s_ui_imgs.has_key_back);
     try_load_img(ui_theme.keycap_reset_texture, s_ui_imgs.key_rst, s_ui_imgs.key_rst_k, s_ui_imgs.has_key_rst);
     try_load_img(ui_theme.controls_diagram_texture, s_ui_imgs.ctrl, s_ui_imgs.ctrl_k, s_ui_imgs.has_ctrl);
+    const std::string prev_gcur_k = s_ui_imgs.gcur_k;
     try_load_img(input_cfg.gameplay_cursor_texture, s_ui_imgs.gcur, s_ui_imgs.gcur_k, s_ui_imgs.has_gcur);
+    if (s_ui_imgs.gcur_k != prev_gcur_k) {
+      for (int i = 0; i < 8; ++i) {
+        s_ui_imgs.has_gcur_seq[i] = false;
+      }
+      // Generic sibling frame sequence discovery: "<dir>/<prefix>_0..7.png".
+      const std::filesystem::path abs_gc = resolve_asset_abs(input_cfg.gameplay_cursor_texture);
+      if (!abs_gc.empty()) {
+        const std::string stem = abs_gc.stem().string();
+        const std::string ext = abs_gc.extension().string();
+        const size_t us = stem.rfind('_');
+        if (us != std::string::npos && us + 1 < stem.size() &&
+            std::isdigit(static_cast<unsigned char>(stem[us + 1]))) {
+          const std::string prefix = stem.substr(0, us + 1);
+          std::error_code ec;
+          for (int i = 0; i < 8; ++i) {
+            const std::filesystem::path frame_path =
+                abs_gc.parent_path() / (prefix + std::to_string(i) + ext);
+            if (std::filesystem::is_regular_file(frame_path, ec)) {
+              s_ui_imgs.gcur_seq[i] = slint::Image::load_from_path(frame_path.string().c_str());
+              s_ui_imgs.has_gcur_seq[i] = true;
+            }
+          }
+        }
+      }
+    }
 
     if (s_ui_imgs.has_backdrop) ui.set_ui_settings_backdrop(s_ui_imgs.backdrop);
     ui.set_ui_has_settings_backdrop(s_ui_imgs.has_backdrop);
@@ -3561,6 +3601,16 @@ void SlintSystem::syncGameShell() {
     ui.set_ui_has_checkbox_empty(s_ui_imgs.has_cb_e);
     if (s_ui_imgs.has_cb_c) ui.set_ui_checkbox_checked(s_ui_imgs.cb_c);
     ui.set_ui_has_checkbox_checked(s_ui_imgs.has_cb_c);
+    if (s_ui_imgs.has_tog_on) ui.set_ui_toggle_on(s_ui_imgs.tog_on);
+    ui.set_ui_has_toggle_on(s_ui_imgs.has_tog_on);
+    if (s_ui_imgs.has_tog_off) ui.set_ui_toggle_off(s_ui_imgs.tog_off);
+    ui.set_ui_has_toggle_off(s_ui_imgs.has_tog_off);
+    if (s_ui_imgs.has_sld_b) ui.set_ui_slider_base(s_ui_imgs.sld_b);
+    ui.set_ui_has_slider_base(s_ui_imgs.has_sld_b);
+    if (s_ui_imgs.has_sld_f) ui.set_ui_slider_fill(s_ui_imgs.sld_f);
+    ui.set_ui_has_slider_fill(s_ui_imgs.has_sld_f);
+    if (s_ui_imgs.has_sld_h) ui.set_ui_slider_handle(s_ui_imgs.sld_h);
+    ui.set_ui_has_slider_handle(s_ui_imgs.has_sld_h);
     if (s_ui_imgs.has_dd_bg) ui.set_ui_dropdown_bg(s_ui_imgs.dd_bg);
     ui.set_ui_has_dropdown_bg(s_ui_imgs.has_dd_bg);
     if (s_ui_imgs.has_dd_hov) ui.set_ui_dropdown_hover(s_ui_imgs.dd_hov);
@@ -3571,8 +3621,103 @@ void SlintSystem::syncGameShell() {
     ui.set_ui_has_keycap_reset(s_ui_imgs.has_key_rst);
     if (s_ui_imgs.has_ctrl) ui.set_ui_controls_diagram(s_ui_imgs.ctrl);
     ui.set_ui_has_controls_diagram(s_ui_imgs.has_ctrl);
-    if (s_ui_imgs.has_gcur) ui.set_shell_gameplay_cursor_image(s_ui_imgs.gcur);
-    ui.set_shell_has_gameplay_cursor_image(s_ui_imgs.has_gcur);
+    const int seq_idx = std::clamp(shell.cursorSequenceFrame(), 0, 7);
+    if (s_ui_imgs.has_gcur_seq[seq_idx]) {
+      ui.set_shell_gameplay_cursor_image(s_ui_imgs.gcur_seq[seq_idx]);
+      ui.set_shell_has_gameplay_cursor_image(true);
+    } else {
+      if (s_ui_imgs.has_gcur) ui.set_shell_gameplay_cursor_image(s_ui_imgs.gcur);
+      ui.set_shell_has_gameplay_cursor_image(s_ui_imgs.has_gcur);
+    }
+    ui.set_shell_cursor_angle_rad(shell.cursorAngleRad());
+    ui.set_shell_settings_from_pause(shell.settingsFromPause());
+
+    // Project generic world-space diegetic prompt billboards through active play camera.
+    {
+      const bool prompts_allowed =
+          chrome.screen == ShellChromeScreen::gameplay && !shell.coverVisible() &&
+          !shell.videoActive();
+      bool has_cam = false;
+      ResolvedPlayCamera play_cam{};
+      float log_w = 1280.0f;
+      float log_h = 720.0f;
+      if (prompts_allowed && g_runtime_global_context.m_scene_system) {
+        if (SceneInstance* scene =
+                g_runtime_global_context.m_scene_system->getActiveInstance()) {
+          const slint::PhysicalSize win_px = ui.window().size();
+          const float scale = std::max(0.5f, ui.window().scale_factor());
+          if (win_px.width > 0 && win_px.height > 0) {
+            log_w = static_cast<float>(win_px.width) / scale;
+            log_h = static_cast<float>(win_px.height) / scale;
+          }
+          play_cam = resolvePlayCameraFromScene(
+              *scene, log_w / std::max(1.0f, log_h));
+          has_cam = play_cam.ok;
+        }
+      }
+      auto project_prompt = [&](int slot, float& out_x, float& out_y,
+                                float& out_size) -> bool {
+        const GameShell::WorldPrompt& p = shell.worldPrompt(slot);
+        if (!prompts_allowed || !has_cam || !p.visible) {
+          return false;
+        }
+        try_load_img(p.texture_path, s_ui_imgs.prompt_img[slot],
+                     s_ui_imgs.prompt_k[slot], s_ui_imgs.has_prompt[slot]);
+        if (!s_ui_imgs.has_prompt[slot]) {
+          return false;
+        }
+        const Vec4 clip = play_cam.projection * play_cam.view *
+                          Vec4(p.world_x, p.world_y, p.world_z, 1.0f);
+        if (clip.w <= 0.05f) {
+          return false;
+        }
+        const Vec3 ndc = Vec3(clip) / clip.w;
+        if (ndc.x < -1.2f || ndc.x > 1.2f || ndc.y < -1.2f || ndc.y > 1.2f) {
+          return false;
+        }
+        out_x = (ndc.x * 0.5f + 0.5f) * log_w;
+        out_y = (ndc.y * 0.5f + 0.5f) * log_h;
+        out_size = p.size_px;
+        return true;
+      };
+      float px = 0.0f, py = 0.0f, ps = 88.0f;
+      if (project_prompt(0, px, py, ps)) {
+        ui.set_shell_prompt_0_image(s_ui_imgs.prompt_img[0]);
+        ui.set_shell_prompt_0_x(px);
+        ui.set_shell_prompt_0_y(py);
+        ui.set_shell_prompt_0_size(ps);
+        ui.set_shell_prompt_0_visible(true);
+      } else {
+        ui.set_shell_prompt_0_visible(false);
+      }
+      if (project_prompt(1, px, py, ps)) {
+        ui.set_shell_prompt_1_image(s_ui_imgs.prompt_img[1]);
+        ui.set_shell_prompt_1_x(px);
+        ui.set_shell_prompt_1_y(py);
+        ui.set_shell_prompt_1_size(ps);
+        ui.set_shell_prompt_1_visible(true);
+      } else {
+        ui.set_shell_prompt_1_visible(false);
+      }
+      if (project_prompt(2, px, py, ps)) {
+        ui.set_shell_prompt_2_image(s_ui_imgs.prompt_img[2]);
+        ui.set_shell_prompt_2_x(px);
+        ui.set_shell_prompt_2_y(py);
+        ui.set_shell_prompt_2_size(ps);
+        ui.set_shell_prompt_2_visible(true);
+      } else {
+        ui.set_shell_prompt_2_visible(false);
+      }
+      if (project_prompt(3, px, py, ps)) {
+        ui.set_shell_prompt_3_image(s_ui_imgs.prompt_img[3]);
+        ui.set_shell_prompt_3_x(px);
+        ui.set_shell_prompt_3_y(py);
+        ui.set_shell_prompt_3_size(ps);
+        ui.set_shell_prompt_3_visible(true);
+      } else {
+        ui.set_shell_prompt_3_visible(false);
+      }
+    }
 
     // Generic video frame playback (Credits / Cutscenes).
     static VideoDecoder s_video_decoder;
@@ -12726,7 +12871,18 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
             cancelContentBrowserDrag();
             break;
           }
-          if (!event.key.repeat && event.key.key == SDLK_F2) {
+          if (!event.key.repeat && event.key.key == SDLK_BACKSPACE &&
+            m_player_hud_mode && m_player_hud_component &&
+            GameShell::instance().settingsVisible()) {
+          auto& ui = *m_player_hud_component->operator->();
+          m_player_hud_binding.pull(ui, m_player_hud_vm);
+          GameShell::instance().resetSettingsPage(m_player_hud_vm.settings_tab);
+          copyShellSettingsToHud(GameShell::instance().settings(),
+                                 m_player_hud_vm);
+          m_player_hud_binding.push(m_player_hud_vm, ui);
+          break;
+        }
+        if (!event.key.repeat && event.key.key == SDLK_F2) {
             requestBrowserInlineRename();
           }
           const slint::SharedString text = mapKeycode(event.key.key);
@@ -13447,6 +13603,17 @@ void SlintSystem::processEvent(const SDL_Event& event) {
         if (!event.key.repeat && event.key.key == SDLK_ESCAPE &&
             isContentBrowserDragActive()) {
           cancelContentBrowserDrag();
+          break;
+        }
+        if (!event.key.repeat && event.key.key == SDLK_BACKSPACE &&
+            m_player_hud_mode && m_player_hud_component &&
+            GameShell::instance().settingsVisible()) {
+          auto& ui = *m_player_hud_component->operator->();
+          m_player_hud_binding.pull(ui, m_player_hud_vm);
+          GameShell::instance().resetSettingsPage(m_player_hud_vm.settings_tab);
+          copyShellSettingsToHud(GameShell::instance().settings(),
+                                 m_player_hud_vm);
+          m_player_hud_binding.push(m_player_hud_vm, ui);
           break;
         }
         if (!event.key.repeat && event.key.key == SDLK_F2) {

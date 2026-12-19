@@ -286,6 +286,7 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<int*, byte*, int, float*, int> camera_get_debug_override;
     public delegate* unmanaged[Cdecl]<byte*, int, int> shell_play_video;
     public delegate* unmanaged[Cdecl]<int> shell_stop_video;
+    public delegate* unmanaged[Cdecl]<int, int, byte*, float, float, float, float, int> shell_set_world_prompt;
 }
 
 /// <summary>

@@ -610,6 +610,9 @@ BLUNDER_ENGINE_C_API int blunder_camera_get_debug_override(
 BLUNDER_ENGINE_C_API int blunder_shell_play_video(const char* virtual_path,
                                                   int loop);
 BLUNDER_ENGINE_C_API int blunder_shell_stop_video(void);
+BLUNDER_ENGINE_C_API int blunder_shell_set_world_prompt(
+    int slot, int visible, const char* texture_path,
+    float wx, float wy, float wz, float size_px);
 
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
@@ -989,6 +992,9 @@ typedef struct BlunderNativeAbi {
                                    int name_cap, float* out_fov_degrees);
   int (*shell_play_video)(const char* virtual_path, int loop);
   int (*shell_stop_video)(void);
+  int (*shell_set_world_prompt)(int slot, int visible,
+                                const char* texture_path,
+                                float wx, float wy, float wz, float size_px);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

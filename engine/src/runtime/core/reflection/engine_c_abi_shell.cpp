@@ -126,6 +126,15 @@ int blunder_shell_stop_video(void) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_shell_set_world_prompt(int slot, int visible,
+                                   const char* texture_path,
+                                   float wx, float wy, float wz,
+                                   float size_px) {
+  Blunder::GameShell::instance().setWorldPrompt(
+      slot, visible != 0, texture_path, wx, wy, wz, size_px);
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_shell_set_flag(int kind, int value) {
   using Blunder::GameShell;
   GameShell& shell = GameShell::instance();

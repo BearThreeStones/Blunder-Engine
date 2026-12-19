@@ -148,6 +148,21 @@ public static class PlayShell
 
     public static void StopVideo() => Native.blunder_shell_stop_video();
 
+    public static void SetWorldPrompt(
+        int slot, bool visible, string? texturePath, Vec3 worldPos, float sizePx = 88f)
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        Native.blunder_shell_set_world_prompt(
+            slot, visible ? 1 : 0, texturePath, worldPos.X, worldPos.Y, worldPos.Z, sizePx);
+    }
+
+    public static void ClearWorldPrompt(int slot) =>
+        SetWorldPrompt(slot, false, null, default, 0f);
+
     /// <summary>
     /// Freezes behaviour tick on the player. Does not lock the editor fly camera.
     /// </summary>

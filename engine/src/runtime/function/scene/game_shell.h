@@ -72,6 +72,10 @@ class GameShell final {
   }
   bool pauseVisible() const { return m_screen == GameShellScreen::pause; }
   bool settingsVisible() const { return m_screen == GameShellScreen::settings; }
+  bool settingsFromPause() const {
+    return m_screen == GameShellScreen::settings &&
+           m_settings_return == GameShellScreen::pause;
+  }
   /// Logos, credits, and an explicit hold freeze the simulation. The editor
   /// fly camera is a different host and is never locked from here.
   bool gameplayPaused() const {
@@ -123,6 +127,24 @@ class GameShell final {
   float cursorX() const { return m_cursor_x; }
   float cursorY() const { return m_cursor_y; }
   int cursorFrame() const { return m_cursor_frame; }
+  int cursorSequenceFrame() const { return m_cursor_seq_frame; }
+  float cursorAngleRad() const { return m_cursor_angle_rad; }
+
+  struct WorldPrompt {
+    bool visible{false};
+    eastl::string texture_path;
+    float world_x{0.0f};
+    float world_y{0.0f};
+    float world_z{0.0f};
+    float size_px{96.0f};
+  };
+  static constexpr int kMaxWorldPrompts = 4;
+  void setWorldPrompt(int slot, bool visible, const char* texture_path,
+                      float wx, float wy, float wz, float size_px);
+  void clearWorldPrompts();
+  const WorldPrompt& worldPrompt(int slot) const {
+    return m_world_prompts[(slot >= 0 && slot < kMaxWorldPrompts) ? slot : 0];
+  }
 
   void newGame();
   void continueGame();
@@ -197,7 +219,10 @@ class GameShell final {
   float m_cursor_x{0.0f};
   float m_cursor_y{0.0f};
   int m_cursor_frame{0};
+  int m_cursor_seq_frame{0};
+  float m_cursor_angle_rad{0.0f};
   float m_cursor_anim_time{0.0f};
+  WorldPrompt m_world_prompts[kMaxWorldPrompts]{};
   bool m_ending{false};
   float m_ending_blend{0.0f};
   bool m_hold{false};
