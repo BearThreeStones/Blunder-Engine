@@ -44,9 +44,19 @@ ByteAddressBuffer meshletVertices;
 [[vk::binding(5, 0)]]
 ByteAddressBuffer meshletTriangles;
 
+[[vk::binding(0, 1)]]
+Texture2D<float4> bindlessTextures[];
+
+[[vk::binding(1, 1)]]
+SamplerState bindlessSamplers[];
+
 struct VertexOutput
 {
     float4 sv_position : SV_Position;
+    [[vk::location(0)]]
+    float2 uv;
+    [[vk::location(1)]]
+    nointerpolation uint instanceId;
 };
 
 struct PrimitiveOutput
@@ -57,6 +67,11 @@ struct PrimitiveOutput
 float3 loadPosition(uint vertexIndex)
 {
     return asfloat(vertexBytes.Load3(vertexIndex * kMeshVertexStride));
+}
+
+float2 loadUv(uint vertexIndex)
+{
+    return asfloat(vertexBytes.Load2(vertexIndex * kMeshVertexStride + kMeshVertexUvOffset));
 }
 
 uint loadMeshletVertex(uint offset)
@@ -124,13 +139,16 @@ void meshMain(uint gtid : SV_GroupThreadID, uint3 gid : SV_GroupID,
         triCount = 124u;
     }
     SetMeshOutputCounts(vertCount, triCount);
-    GpuDrivenInstanceGpu inst = instances[compactIds[payload.compactFirst + gid.x]];
+    uint instIndex = compactIds[payload.compactFirst + gid.x];
+    GpuDrivenInstanceGpu inst = instances[instIndex];
     if (gtid < vertCount)
     {
         uint index = loadMeshletVertex(meshlet.vertexOffset + gtid);
         float3 pos = loadPosition(index);
         float4 worldPos = mul(inst.world, float4(pos, 1.0));
         verts[gtid].sv_position = mul(faceViewProjection(0), worldPos);
+        verts[gtid].uv = loadUv(index);
+        verts[gtid].instanceId = instIndex;
     }
     if (gtid < triCount)
     {
@@ -161,13 +179,16 @@ void meshMainLayered(uint gtid : SV_GroupThreadID, uint3 gid : SV_GroupID,
         triCount = 124u;
     }
     SetMeshOutputCounts(vertCount, triCount);
-    GpuDrivenInstanceGpu inst = instances[compactIds[payload.compactFirst + gid.x]];
+    uint instIndex = compactIds[payload.compactFirst + gid.x];
+    GpuDrivenInstanceGpu inst = instances[instIndex];
     if (gtid < vertCount)
     {
         uint index = loadMeshletVertex(meshlet.vertexOffset + gtid);
         float3 pos = loadPosition(index);
         float4 worldPos = mul(inst.world, float4(pos, 1.0));
         verts[gtid].sv_position = mul(faceViewProjection(payload.layer), worldPos);
+        verts[gtid].uv = loadUv(index);
+        verts[gtid].instanceId = instIndex;
     }
     if (gtid < triCount)
     {
@@ -179,6 +200,16 @@ void meshMainLayered(uint gtid : SV_GroupThreadID, uint3 gid : SV_GroupID,
 }
 
 [shader("fragment")]
-void fragmentMain()
+void fragmentMain(VertexOutput input)
 {
+    GpuDrivenInstanceGpu inst = instances[input.instanceId];
+    if (inst.metallicRoughnessFactors.w > 0.5 &&
+        inst.metallicRoughnessFactors.w < 1.5 &&
+        inst.materialFlags.y > 0.5)
+    {
+        uint i = NonUniformResourceIndex(inst.bindlessTextureIndices.x);
+        float alpha = bindlessTextures[i].Sample(bindlessSamplers[i], input.uv).a *
+                      inst.baseColorFactor.a;
+        clip(alpha - inst.metallicRoughnessFactors.z);
+    }
 }

@@ -87,6 +87,25 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
         }
       }
     };
+    auto read_bool = [](const YAML::Node& map, const char* key, bool& out) {
+      const YAML::Node n = map[key];
+      if (n && n.IsScalar()) {
+        try {
+          out = n.as<bool>();
+        } catch (const YAML::Exception&) {
+        }
+      }
+    };
+    auto read_int2 = [](const YAML::Node& map, const char* key, int out[2]) {
+      const YAML::Node n = map[key];
+      if (n && n.IsSequence() && n.size() >= 2) {
+        try {
+          out[0] = n[0].as<int>();
+          out[1] = n[1].as<int>();
+        } catch (const YAML::Exception&) {
+        }
+      }
+    };
     auto read_color4 = [](const YAML::Node& map, const char* key, float out[4]) {
       const YAML::Node n = map[key];
       if (n && n.IsSequence() && n.size() >= 3) {
@@ -124,8 +143,14 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
                  out_info.ui_theme.popup_menu_scale_divisor);
       read_float(theme, "menu_left_fraction",
                  out_info.ui_theme.menu_left_fraction);
+      read_float(theme, "menu_center_x_fraction",
+                 out_info.ui_theme.menu_center_x_fraction);
       read_float(theme, "menu_top_fraction",
                  out_info.ui_theme.menu_top_fraction);
+      read_float(theme, "menu_bottom_fraction",
+                 out_info.ui_theme.menu_bottom_fraction);
+      read_bool(theme, "menu_align_center",
+                out_info.ui_theme.menu_align_center);
       read_float(theme, "menu_item_separation",
                  out_info.ui_theme.menu_item_separation);
       read_color4(theme, "text_color", out_info.ui_theme.text_color);
@@ -135,6 +160,39 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
       read_float(theme, "outline_size", out_info.ui_theme.outline_size);
       read_color4(theme, "shadow_color", out_info.ui_theme.shadow_color);
       read_color4(theme, "popup_bg_color", out_info.ui_theme.popup_bg_color);
+      read_color4(theme, "pause_scrim_color",
+                  out_info.ui_theme.pause_scrim_color);
+      read_string(theme, "settings_backdrop_texture",
+                  out_info.ui_theme.settings_backdrop_texture);
+      read_string(theme, "tab_selection_texture",
+                  out_info.ui_theme.tab_selection_texture);
+      read_string(theme, "tab_cycle_texture",
+                  out_info.ui_theme.tab_cycle_texture);
+      read_string(theme, "checkbox_empty_texture",
+                  out_info.ui_theme.checkbox_empty_texture);
+      read_string(theme, "checkbox_checked_texture",
+                  out_info.ui_theme.checkbox_checked_texture);
+      read_string(theme, "toggle_on_texture",
+                  out_info.ui_theme.toggle_on_texture);
+      read_string(theme, "toggle_off_texture",
+                  out_info.ui_theme.toggle_off_texture);
+      read_string(theme, "slider_base_texture",
+                  out_info.ui_theme.slider_base_texture);
+      read_string(theme, "slider_filled_texture",
+                  out_info.ui_theme.slider_filled_texture);
+      read_string(theme, "slider_handle_texture",
+                  out_info.ui_theme.slider_handle_texture);
+      read_string(theme, "dropdown_bg_texture",
+                  out_info.ui_theme.dropdown_bg_texture);
+      read_string(theme, "dropdown_hover_texture",
+                  out_info.ui_theme.dropdown_hover_texture);
+      read_string(theme, "keycap_back_texture",
+                  out_info.ui_theme.keycap_back_texture);
+      read_string(theme, "keycap_reset_texture",
+                  out_info.ui_theme.keycap_reset_texture);
+      read_string(theme, "controls_diagram_texture",
+                  out_info.ui_theme.controls_diagram_texture);
+      read_string(theme, "credits_video", out_info.ui_theme.credits_video);
     }
 
     if (const YAML::Node input = doc["input_settings"]; input && input.IsMap()) {
@@ -143,6 +201,12 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
                   out_info.input_settings.menu_cursor_texture);
       read_string(input, "gameplay_cursor_texture",
                   out_info.input_settings.gameplay_cursor_texture);
+      if (out_info.input_settings.gameplay_cursor_texture.empty()) {
+        read_string(input, "game_cursor_texture",
+                    out_info.input_settings.gameplay_cursor_texture);
+      }
+      read_int2(input, "menu_cursor_hotspot",
+                out_info.input_settings.menu_cursor_hotspot);
       read_float(input, "cursor_size_px",
                  out_info.input_settings.cursor_size_px);
       read_float(input, "virtual_stick_inner_deadzone",
@@ -221,8 +285,14 @@ bool writeProjectInfo(const ProjectInfo& info) {
             << info.ui_theme.popup_menu_scale_divisor;
     emitter << YAML::Key << "menu_left_fraction" << YAML::Value
             << info.ui_theme.menu_left_fraction;
+    emitter << YAML::Key << "menu_center_x_fraction" << YAML::Value
+            << info.ui_theme.menu_center_x_fraction;
     emitter << YAML::Key << "menu_top_fraction" << YAML::Value
             << info.ui_theme.menu_top_fraction;
+    emitter << YAML::Key << "menu_bottom_fraction" << YAML::Value
+            << info.ui_theme.menu_bottom_fraction;
+    emitter << YAML::Key << "menu_align_center" << YAML::Value
+            << info.ui_theme.menu_align_center;
     emitter << YAML::Key << "menu_item_separation" << YAML::Value
             << info.ui_theme.menu_item_separation;
     emit_color4(emitter, "text_color", info.ui_theme.text_color);
@@ -233,6 +303,34 @@ bool writeProjectInfo(const ProjectInfo& info) {
             << info.ui_theme.outline_size;
     emit_color4(emitter, "shadow_color", info.ui_theme.shadow_color);
     emit_color4(emitter, "popup_bg_color", info.ui_theme.popup_bg_color);
+    emit_color4(emitter, "pause_scrim_color",
+                info.ui_theme.pause_scrim_color);
+    auto emit_opt_str = [&](const char* key, const eastl::string& v) {
+      if (!v.empty()) {
+        emitter << YAML::Key << key << YAML::Value << v.c_str();
+      }
+    };
+    emit_opt_str("settings_backdrop_texture",
+                 info.ui_theme.settings_backdrop_texture);
+    emit_opt_str("tab_selection_texture", info.ui_theme.tab_selection_texture);
+    emit_opt_str("tab_cycle_texture", info.ui_theme.tab_cycle_texture);
+    emit_opt_str("checkbox_empty_texture",
+                 info.ui_theme.checkbox_empty_texture);
+    emit_opt_str("checkbox_checked_texture",
+                 info.ui_theme.checkbox_checked_texture);
+    emit_opt_str("toggle_on_texture", info.ui_theme.toggle_on_texture);
+    emit_opt_str("toggle_off_texture", info.ui_theme.toggle_off_texture);
+    emit_opt_str("slider_base_texture", info.ui_theme.slider_base_texture);
+    emit_opt_str("slider_filled_texture", info.ui_theme.slider_filled_texture);
+    emit_opt_str("slider_handle_texture", info.ui_theme.slider_handle_texture);
+    emit_opt_str("dropdown_bg_texture", info.ui_theme.dropdown_bg_texture);
+    emit_opt_str("dropdown_hover_texture",
+                 info.ui_theme.dropdown_hover_texture);
+    emit_opt_str("keycap_back_texture", info.ui_theme.keycap_back_texture);
+    emit_opt_str("keycap_reset_texture", info.ui_theme.keycap_reset_texture);
+    emit_opt_str("controls_diagram_texture",
+                 info.ui_theme.controls_diagram_texture);
+    emit_opt_str("credits_video", info.ui_theme.credits_video);
     emitter << YAML::EndMap;
   }
   emitter << YAML::Key << "input_settings" << YAML::Value << YAML::BeginMap;
@@ -248,6 +346,9 @@ bool writeProjectInfo(const ProjectInfo& info) {
     emitter << YAML::Key << "gameplay_cursor_texture" << YAML::Value
             << info.input_settings.gameplay_cursor_texture.c_str();
   }
+  emitter << YAML::Key << "menu_cursor_hotspot" << YAML::Value << YAML::Flow
+          << YAML::BeginSeq << info.input_settings.menu_cursor_hotspot[0]
+          << info.input_settings.menu_cursor_hotspot[1] << YAML::EndSeq;
   emitter << YAML::Key << "cursor_size_px" << YAML::Value
           << info.input_settings.cursor_size_px;
   emitter << YAML::Key << "virtual_stick_inner_deadzone" << YAML::Value

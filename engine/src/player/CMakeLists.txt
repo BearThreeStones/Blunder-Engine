@@ -81,6 +81,9 @@ add_custom_command(TARGET engine_player POST_BUILD
 )
 
 # nethost.dll must sit beside the player for DotNetHost (Task 2+).
+if(TARGET blunder_scripts_catalog)
+    add_dependencies(engine_player blunder_scripts_catalog)
+endif()
 if(WIN32 AND BLUNDER_HAS_NETHOST AND EXISTS "${BLUNDER_NETHOST_DIR}/nethost.dll")
     add_custom_command(TARGET engine_player POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

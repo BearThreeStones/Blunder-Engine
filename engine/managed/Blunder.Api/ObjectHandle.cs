@@ -291,6 +291,28 @@ public sealed class ObjectHandle
     public AnimationTree EnsureAnimationTree() =>
         _animationTree ??= new AnimationTree(this);
 
+    /// <summary>
+    /// Looks up the world-space pose of a named bone on this object's skeleton.
+    /// </summary>
+    public bool TryGetBoneWorldPose(string boneName, out Vec3 position, out Quat rotation)
+    {
+        if (Native.IsRegistered &&
+            !string.IsNullOrEmpty(boneName) &&
+            Native.blunder_object_get_bone_world_transform(
+                Id, boneName,
+                out float px, out float py, out float pz,
+                out float rx, out float ry, out float rz, out float rw) == Native.Ok)
+        {
+            position = new Vec3(px, py, pz);
+            rotation = new Quat(rx, ry, rz, rw);
+            return true;
+        }
+
+        position = default;
+        rotation = Quat.Identity;
+        return false;
+    }
+
     public CharacterController? CharacterController
     {
         get

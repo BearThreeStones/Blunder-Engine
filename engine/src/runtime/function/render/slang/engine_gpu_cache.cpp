@@ -422,6 +422,106 @@ bool decodeProgram(const eastl::vector<uint8_t>& payload,
   return true;
 }
 
+std::filesystem::path meshBytecodePath(const uint8_t source_sha256[32],
+                                       const char* slang_tag,
+                                       const char* spirv_profile,
+                                       const char* task_entry,
+                                       const char* mesh_entry,
+                                       const char* fragment_entry) {
+  char hex[65];
+  hex32(source_sha256, hex);
+  uint8_t ident[32];
+  hashCompileIdentity(slang_tag, spirv_profile, ident);
+  char ident_hex[65];
+  hex32(ident, ident_hex);
+  std::filesystem::path name(hex);
+  name += "_";
+  name += ident_hex;
+  name += "_mesh_";
+  name += (task_entry != nullptr ? task_entry : "");
+  name += "_";
+  name += (mesh_entry != nullptr ? mesh_entry : "");
+  name += "_";
+  name += (fragment_entry != nullptr ? fragment_entry : "");
+  name += ".bin";
+  return bytecodeDir() / name;
+}
+
+eastl::vector<uint8_t> encodeMeshProgram(const uint8_t source_sha256[32],
+                                         const char* slang_tag,
+                                         const char* spirv_profile,
+                                         const char* task_entry,
+                                         const char* mesh_entry,
+                                         const char* fragment_entry,
+                                         const CachedMeshProgram& program) {
+  eastl::vector<uint8_t> payload;
+  appendString(payload, slang_tag);
+  appendString(payload, spirv_profile);
+  appendBytes(payload, source_sha256, 32);
+  appendString(payload, task_entry);
+  appendString(payload, mesh_entry);
+  appendString(payload, fragment_entry);
+  appendU32(payload, static_cast<uint32_t>(program.task_spirv.size()));
+  appendBytes(payload, program.task_spirv.data(), program.task_spirv.size());
+  appendU32(payload, static_cast<uint32_t>(program.mesh_spirv.size()));
+  appendBytes(payload, program.mesh_spirv.data(), program.mesh_spirv.size());
+  appendU32(payload, static_cast<uint32_t>(program.fragment_spirv.size()));
+  appendBytes(payload, program.fragment_spirv.data(),
+              program.fragment_spirv.size());
+  appendLayout(payload, program.layout);
+  return wrapPayload(payload);
+}
+
+bool decodeMeshProgram(const eastl::vector<uint8_t>& payload,
+                       const uint8_t source_sha256[32], const char* slang_tag,
+                       const char* spirv_profile, const char* task_entry,
+                       const char* mesh_entry, const char* fragment_entry,
+                       CachedMeshProgram* out) {
+  const uint8_t* cursor = payload.data();
+  const uint8_t* end = payload.data() + payload.size();
+  eastl::vector<char> tag;
+  eastl::vector<char> profile;
+  eastl::vector<char> ts;
+  eastl::vector<char> ms;
+  eastl::vector<char> fs;
+  uint8_t stored_hash[32];
+  if (!readString(cursor, end, &tag) || !stringsEqual(tag, slang_tag) ||
+      !readString(cursor, end, &profile) ||
+      !stringsEqual(profile, spirv_profile) ||
+      !readBytes(cursor, end, 32, stored_hash) ||
+      std::memcmp(stored_hash, source_sha256, 32) != 0 ||
+      !readString(cursor, end, &ts) || !stringsEqual(ts, task_entry) ||
+      !readString(cursor, end, &ms) || !stringsEqual(ms, mesh_entry) ||
+      !readString(cursor, end, &fs) || !stringsEqual(fs, fragment_entry)) {
+    return false;
+  }
+  uint32_t ts_size = 0;
+  uint32_t ms_size = 0;
+  uint32_t fs_size = 0;
+  if (!readU32(cursor, end, &ts_size) || (ts_size % 4u) != 0u ||
+      cursor + ts_size > end) {
+    return false;
+  }
+  out->task_spirv.assign(cursor, cursor + ts_size);
+  cursor += ts_size;
+  if (!readU32(cursor, end, &ms_size) || (ms_size % 4u) != 0u ||
+      cursor + ms_size > end) {
+    return false;
+  }
+  out->mesh_spirv.assign(cursor, cursor + ms_size);
+  cursor += ms_size;
+  if (!readU32(cursor, end, &fs_size) || (fs_size % 4u) != 0u ||
+      cursor + fs_size > end) {
+    return false;
+  }
+  out->fragment_spirv.assign(cursor, cursor + fs_size);
+  cursor += fs_size;
+  if (!readLayout(cursor, end, &out->layout) || cursor != end) {
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 std::filesystem::path defaultEngineGpuCacheDirectory() {
@@ -502,6 +602,44 @@ void tryStoreShaderBytecode(const uint8_t source_sha256[32],
   program.vertex_spirv = shader.spirv;
   tryStoreGraphicsBytecode(source_sha256, slang_tag, spirv_profile, entry_point,
                            "", program);
+}
+
+bool tryLoadMeshBytecode(const uint8_t source_sha256[32], const char* slang_tag,
+                         const char* spirv_profile, const char* task_entry,
+                         const char* mesh_entry, const char* fragment_entry,
+                         CachedMeshProgram* out) {
+  const std::filesystem::path path =
+      meshBytecodePath(source_sha256, slang_tag, spirv_profile, task_entry,
+                       mesh_entry, fragment_entry);
+  eastl::vector<uint8_t> file;
+  if (!readWholeFile(path, &file)) {
+    return false;
+  }
+  eastl::vector<uint8_t> payload;
+  if (!unwrapPayload(file, &payload)) {
+    LOG_WARN("[EngineGpuCache] discarding corrupt bytecode '{}'",
+             path.string());
+    deleteIfExists(path);
+    return false;
+  }
+  return decodeMeshProgram(payload, source_sha256, slang_tag, spirv_profile,
+                           task_entry, mesh_entry, fragment_entry, out);
+}
+
+void tryStoreMeshBytecode(const uint8_t source_sha256[32],
+                          const char* slang_tag, const char* spirv_profile,
+                          const char* task_entry, const char* mesh_entry,
+                          const char* fragment_entry,
+                          const CachedMeshProgram& program) {
+  const eastl::vector<uint8_t> file = encodeMeshProgram(
+      source_sha256, slang_tag, spirv_profile, task_entry, mesh_entry,
+      fragment_entry, program);
+  const std::filesystem::path path =
+      meshBytecodePath(source_sha256, slang_tag, spirv_profile, task_entry,
+                       mesh_entry, fragment_entry);
+  if (!writeAtomic(path, file)) {
+    LOG_WARN("[EngineGpuCache] bytecode write skipped for '{}'", path.string());
+  }
 }
 
 eastl::vector<uint8_t> tryLoadPipelineCacheBlob(const uint8_t uuid[16],

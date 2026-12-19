@@ -15,7 +15,8 @@ bool meshShadowDrawIsOpaqueCaster(const GpuDrivenDraw& draw) {
   if (draw.gpu_mesh == nullptr || !draw.gpu_mesh->hasMeshlets()) {
     return false;
   }
-  if (draw.alpha_mode != cgltf_alpha_mode_opaque) {
+  if (draw.alpha_mode != cgltf_alpha_mode_opaque &&
+      draw.alpha_mode != cgltf_alpha_mode_mask) {
     return false;
   }
   return true;

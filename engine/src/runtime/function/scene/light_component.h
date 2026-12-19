@@ -32,6 +32,9 @@ struct LightComponent final {
   float outer_cone_degrees{45.0f};
   float width{1.0f};
   float height{1.0f};
+  /// Godot `light_volumetric_fog_energy`. Multiplier for light scatter in
+  /// volumetric fog (0 disables fog contribution from this light).
+  float volumetric_fog_energy{1.0f};
   /// Godot `light_negative`. Inspector intensity stays >= 0; this inverts
   /// evaluated radiance.
   bool negative{false};

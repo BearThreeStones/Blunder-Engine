@@ -11,7 +11,7 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 96;
+  static constexpr std::size_t k_property_count = 99;
   static constexpr std::size_t k_two_way_count = 18;
   std::string ui_font_family{""};
   float ui_ref_width{3840.0f};
@@ -26,12 +26,15 @@ struct PlayerHudWindowViewModel {
   float ui_group_credits_scale{1.4f};
   float ui_popup_menu_scale_divisor{2160.0f};
   float ui_menu_left_fraction{0.068f};
+  float ui_menu_center_x_fraction{0.0f};
+  bool ui_menu_align_center{false};
   float ui_menu_top_fraction{0.4f};
   float ui_menu_separation{25.0f};
   std::uint32_t ui_text_color{0xFF836D48u};
   std::uint32_t ui_hover_color{0xFFF3EADCu};
   std::uint32_t ui_outline_color{0xFF292114u};
-  std::uint32_t ui_popup_bg_color{0xFFC7BFB3u};
+  std::uint32_t ui_popup_bg_color{0xFF434343u};
+  std::uint32_t ui_pause_scrim_color{0x96C7BFB3u};
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
   int hud_fps{0};
@@ -343,6 +346,16 @@ struct PlayerHudWindowBinding {
       last.ui_menu_left_fraction = vm.ui_menu_left_fraction;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_menu_center_x_fraction, last.ui_menu_center_x_fraction)) {
+      ui.set_ui_menu_center_x_fraction(vm.ui_menu_center_x_fraction);
+      last.ui_menu_center_x_fraction = vm.ui_menu_center_x_fraction;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_menu_align_center, last.ui_menu_align_center)) {
+      ui.set_ui_menu_align_center(vm.ui_menu_align_center);
+      last.ui_menu_align_center = vm.ui_menu_align_center;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.ui_menu_top_fraction, last.ui_menu_top_fraction)) {
       ui.set_ui_menu_top_fraction(vm.ui_menu_top_fraction);
       last.ui_menu_top_fraction = vm.ui_menu_top_fraction;
@@ -371,6 +384,11 @@ struct PlayerHudWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.ui_popup_bg_color, last.ui_popup_bg_color)) {
       ui.set_ui_popup_bg_color(UiBinding::toUiColor(vm.ui_popup_bg_color));
       last.ui_popup_bg_color = vm.ui_popup_bg_color;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_pause_scrim_color, last.ui_pause_scrim_color)) {
+      ui.set_ui_pause_scrim_color(UiBinding::toUiColor(vm.ui_pause_scrim_color));
+      last.ui_pause_scrim_color = vm.ui_pause_scrim_color;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.viewport_image_ready, last.viewport_image_ready)) {

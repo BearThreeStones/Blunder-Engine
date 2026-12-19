@@ -1423,7 +1423,7 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
     const uint32_t batch_index = static_cast<uint32_t>(m_batches.size() - 1u);
     const uint32_t skip_cone_bit =
         draw.double_sided ? k_gpu_driven_flag_skip_cone : 0u;
-    const uint32_t not_caster_bit = draw.alpha_mode != cgltf_alpha_mode_opaque
+    const uint32_t not_caster_bit = draw.alpha_mode == cgltf_alpha_mode_blend
                                         ? k_gpu_driven_flag_not_shadow_caster
                                         : 0u;
     for (const GpuMeshletGpuRecord& rec : records) {

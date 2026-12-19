@@ -73,6 +73,32 @@ rhi::GraphicsPipelineDesc makeDebugDrawDesc(rhi::CompareOp depth_compare) {
   return desc;
 }
 
+struct Line3DRibbonUniformData {
+  glm::mat4 view_proj{1.0f};
+  glm::vec4 camera_pos{0.0f};
+};
+
+static_assert(sizeof(Line3DRibbonUniformData) == 80u,
+              "Line3DRibbonUniformData must match line3d_ribbon.slang std140");
+
+rhi::GraphicsPipelineDesc makeRibbonDesc() {
+  rhi::GraphicsPipelineDesc desc{};
+  desc.shader_path = "engine/shaders/line3d_ribbon.slang";
+  desc.enable_vertex_input = false;
+  desc.topology = rhi::PrimitiveTopology::TriangleList;
+  desc.cull_mode = rhi::CullMode::None;
+  desc.enable_blend = true;
+  desc.enable_depth_test = true;
+  desc.enable_depth_write = false;
+  desc.depth_compare_op = rhi::CompareOp::LessOrEqual;
+  desc.expected_descriptor_binding_count = 2;
+  desc.expected_descriptor_bindings[0] = 0;
+  desc.expected_descriptor_bindings[1] = 1;
+  desc.expected_descriptor_kinds[0] = ShaderDescriptorKind::UniformBuffer;
+  desc.expected_descriptor_kinds[1] = ShaderDescriptorKind::StorageBuffer;
+  return desc;
+}
+
 }  // namespace
 
 DebugDrawOverlay::~DebugDrawOverlay() {
@@ -100,10 +126,16 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
   m_front_pipeline->initializeWithRenderPass(
       render_pass, makeDebugDrawDesc(rhi::CompareOp::LessOrEqual));
 
+  m_ribbon_pipeline = eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
+  m_ribbon_pipeline->bind(m_vk_context, compiler);
+  m_ribbon_pipeline->initializeWithRenderPass(render_pass, makeRibbonDesc());
+
   const uint32_t frames = VulkanSync::k_max_frames_in_flight;
   m_uniform_xray.resize(frames);
   m_uniform_front.resize(frames);
+  m_uniform_ribbon.resize(frames);
   m_storage_buffers.resize(frames);
+  m_ribbon_buffers.resize(frames);
   for (uint32_t i = 0; i < frames; ++i) {
     m_uniform_xray[i] = eastl::make_unique<VulkanBuffer>();
     m_uniform_xray[i]->create(m_vk_allocator, sizeof(DebugDrawUniformData),
@@ -113,26 +145,36 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
     m_uniform_front[i]->create(m_vk_allocator, sizeof(DebugDrawUniformData),
                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                VMA_MEMORY_USAGE_CPU_TO_GPU);
+    m_uniform_ribbon[i] = eastl::make_unique<VulkanBuffer>();
+    m_uniform_ribbon[i]->create(m_vk_allocator, sizeof(Line3DRibbonUniformData),
+                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                VMA_MEMORY_USAGE_CPU_TO_GPU);
     m_storage_buffers[i] = eastl::make_unique<VulkanBuffer>();
     m_storage_buffers[i]->create(
         m_vk_allocator,
         static_cast<VkDeviceSize>(k_min_storage_commands *
                                   sizeof(GizmoLineCommand)),
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+    m_ribbon_buffers[i] = eastl::make_unique<VulkanBuffer>();
+    m_ribbon_buffers[i]->create(
+        m_vk_allocator,
+        static_cast<VkDeviceSize>(k_min_storage_commands *
+                                  sizeof(Line3DRibbonSegment)),
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
   }
 
   VkDevice device = m_vk_context->getDevice();
   VkDescriptorPoolSize pool_sizes[2]{};
   pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-  pool_sizes[0].descriptorCount = frames * 2u;
+  pool_sizes[0].descriptorCount = frames * 3u;
   pool_sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  pool_sizes[1].descriptorCount = frames * 2u;
+  pool_sizes[1].descriptorCount = frames * 3u;
 
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool_info.poolSizeCount = 2;
   pool_info.pPoolSizes = pool_sizes;
-  pool_info.maxSets = frames * 2u;
+  pool_info.maxSets = frames * 3u;
   VkDescriptorPool pool = VK_NULL_HANDLE;
   const VkResult pool_result =
       vkCreateDescriptorPool(device, &pool_info, nullptr, &pool);
@@ -144,14 +186,14 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
 
   const VkDescriptorSetLayout layout =
       m_front_pipeline->nativePipeline()->getDescriptorSetLayout();
-  eastl::vector<VkDescriptorSetLayout> layouts(frames * 2u, layout);
+  eastl::vector<VkDescriptorSetLayout> layouts(frames * 3u, layout);
   VkDescriptorSetAllocateInfo alloc_info{};
   alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
   alloc_info.descriptorPool = pool;
-  alloc_info.descriptorSetCount = frames * 2u;
+  alloc_info.descriptorSetCount = frames * 3u;
   alloc_info.pSetLayouts = layouts.data();
 
-  eastl::vector<VkDescriptorSet> sets(frames * 2u);
+  eastl::vector<VkDescriptorSet> sets(frames * 3u);
   const VkResult set_result =
       vkAllocateDescriptorSets(device, &alloc_info, sets.data());
   if (set_result != VK_SUCCESS) {
@@ -160,10 +202,13 @@ void DebugDrawOverlay::initialize(const OverlayResources& res,
   }
   m_sets_xray.resize(frames);
   m_sets_front.resize(frames);
+  m_sets_ribbon.resize(frames);
   for (uint32_t i = 0; i < frames; ++i) {
     m_sets_xray[i] = reinterpret_cast<uintptr_t>(sets[i]);
     m_sets_front[i] = reinterpret_cast<uintptr_t>(sets[frames + i]);
+    m_sets_ribbon[i] = reinterpret_cast<uintptr_t>(sets[frames * 2u + i]);
     updateFrameDescriptors(i);
+    updateRibbonDescriptors(i);
   }
 }
 
@@ -183,13 +228,20 @@ void DebugDrawOverlay::shutdown() {
   };
   destroy_bufs(m_uniform_xray);
   destroy_bufs(m_uniform_front);
+  destroy_bufs(m_uniform_ribbon);
   destroy_bufs(m_storage_buffers);
+  destroy_bufs(m_ribbon_buffers);
   m_sets_xray.clear();
   m_sets_front.clear();
+  m_sets_ribbon.clear();
   if (m_descriptor_pool != 0) {
     vkDestroyDescriptorPool(
         device, reinterpret_cast<VkDescriptorPool>(m_descriptor_pool), nullptr);
     m_descriptor_pool = 0;
+  }
+  if (m_ribbon_pipeline) {
+    m_ribbon_pipeline->shutdown();
+    m_ribbon_pipeline.reset();
   }
   if (m_xray_pipeline) {
     m_xray_pipeline->shutdown();
@@ -251,6 +303,51 @@ void DebugDrawOverlay::ensureStorageCapacity(uint32_t frame_slot,
   updateFrameDescriptors(frame_slot);
 }
 
+void DebugDrawOverlay::updateRibbonDescriptors(uint32_t frame_slot) {
+  const VkDescriptorSet set =
+      reinterpret_cast<VkDescriptorSet>(m_sets_ribbon[frame_slot]);
+  VkDescriptorBufferInfo ubo_info{};
+  ubo_info.buffer = m_uniform_ribbon[frame_slot]->getBuffer();
+  ubo_info.offset = 0;
+  ubo_info.range = sizeof(Line3DRibbonUniformData);
+  VkDescriptorBufferInfo ssbo_info{};
+  ssbo_info.buffer = m_ribbon_buffers[frame_slot]->getBuffer();
+  ssbo_info.offset = 0;
+  ssbo_info.range = m_ribbon_buffers[frame_slot]->getSize();
+  VkWriteDescriptorSet writes[2]{};
+  writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  writes[0].dstSet = set;
+  writes[0].dstBinding = 0;
+  writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  writes[0].descriptorCount = 1;
+  writes[0].pBufferInfo = &ubo_info;
+  writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  writes[1].dstSet = set;
+  writes[1].dstBinding = 1;
+  writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+  writes[1].descriptorCount = 1;
+  writes[1].pBufferInfo = &ssbo_info;
+  vkUpdateDescriptorSets(m_vk_context->getDevice(), 2, writes, 0, nullptr);
+}
+
+void DebugDrawOverlay::ensureRibbonCapacity(uint32_t frame_slot,
+                                            uint32_t segment_count) {
+  const uint32_t needed = std::max(segment_count, 1u);
+  const VkDeviceSize bytes =
+      static_cast<VkDeviceSize>(needed * sizeof(Line3DRibbonSegment));
+  if (m_ribbon_buffers[frame_slot] &&
+      m_ribbon_buffers[frame_slot]->getSize() >= bytes) {
+    return;
+  }
+  const uint32_t cap = nextPow2(needed);
+  m_ribbon_buffers[frame_slot]->destroy();
+  m_ribbon_buffers[frame_slot]->create(
+      m_vk_allocator,
+      static_cast<VkDeviceSize>(cap * sizeof(Line3DRibbonSegment)),
+      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+  updateRibbonDescriptors(frame_slot);
+}
+
 DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
                                            const OverlayState& state) {
   DebugDrawBatchStats stats{};
@@ -258,15 +355,41 @@ DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
     return stats;
   }
 
-  m_stream.clear();
-  DebugDraw::expandLines(m_stream, state);
-  stats.command_count = m_stream.size();
-  if (stats.command_count == 0u) {
-    return stats;
-  }
-
   const uint32_t frames = VulkanSync::k_max_frames_in_flight;
   const uint32_t frame_slot = state.frame_index % frames;
+
+  // Depth-tested 3D camera-facing world-space ribbons (Line3DComponent).
+  const uint32_t ribbon_count = DebugDraw::ribbonCount();
+  if (ribbon_count > 0u && m_ribbon_pipeline != nullptr) {
+    ensureRibbonCapacity(frame_slot, ribbon_count);
+    m_ribbon_buffers[frame_slot]->upload(
+        DebugDraw::ribbonData(),
+        static_cast<VkDeviceSize>(ribbon_count * sizeof(Line3DRibbonSegment)));
+    Line3DRibbonUniformData r_ubo{};
+    r_ubo.view_proj = state.projection * state.view;
+    r_ubo.camera_pos =
+        glm::vec4(state.camera_position, static_cast<float>(ribbon_count));
+    m_uniform_ribbon[frame_slot]->upload(&r_ubo, sizeof(r_ubo));
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      m_ribbon_pipeline->nativePipeline()->getGraphicsPipeline());
+    const VkDescriptorSet ribbon_set =
+        reinterpret_cast<VkDescriptorSet>(m_sets_ribbon[frame_slot]);
+    vkCmdBindDescriptorSets(
+        cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        m_ribbon_pipeline->nativePipeline()->getPipelineLayout(), 0, 1,
+        &ribbon_set, 0, nullptr);
+    vkCmdDraw(cmd, 6u, ribbon_count, 0u, 0u);
+    stats.draw_calls += 1;
+    stats.command_count += ribbon_count;
+  }
+
+  m_stream.clear();
+  DebugDraw::expandLines(m_stream, state);
+  const uint32_t line_count = m_stream.size();
+  if (line_count == 0u) {
+    return stats;
+  }
+  stats.command_count += line_count;
 
   DebugDrawUniformData uniform{};
   uniform.view = state.view;
@@ -276,12 +399,12 @@ DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
       std::max(static_cast<float>(state.viewport_width), 1.0f);
   uniform.viewport_height_px =
       std::max(static_cast<float>(state.viewport_height), 1.0f);
-  uniform.command_count = static_cast<float>(stats.command_count);
+  uniform.command_count = static_cast<float>(line_count);
 
-  ensureStorageCapacity(frame_slot, stats.command_count);
+  ensureStorageCapacity(frame_slot, line_count);
   m_storage_buffers[frame_slot]->upload(
       m_stream.commands().data(),
-      static_cast<VkDeviceSize>(stats.command_count * sizeof(GizmoLineCommand)));
+      static_cast<VkDeviceSize>(line_count * sizeof(GizmoLineCommand)));
 
   uniform.alpha_mul = DebugDraw::k_xray_alpha;
   m_uniform_xray[frame_slot]->upload(&uniform, sizeof(uniform));
@@ -297,11 +420,11 @@ DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipeline.nativePipeline()->getPipelineLayout(), 0,
                             1, &descriptor_set, 0, nullptr);
-    vkCmdDraw(cmd, k_gizmo_line_batch_verts, stats.command_count, 0, 0);
+    vkCmdDraw(cmd, k_gizmo_line_batch_verts, line_count, 0, 0);
   };
 
   bind_draw(*m_front_pipeline, m_sets_front[frame_slot]);
-  stats.draw_calls = 1;
+  stats.draw_calls += 1;
   return stats;
 }
 

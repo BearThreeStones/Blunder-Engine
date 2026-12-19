@@ -158,7 +158,7 @@ float3 reconstructWorldPos(float2 uv, float depth)
 
 float sampleShadowPCF(float3 worldPos)
 {
-    if (ubo.shadowParams.y < 0.5 || ubo.shadowSampling.vsmParams.w > 0.5)
+    if (ubo.shadowParams.y < 0.5)
     {
         return 1.0;
     }
@@ -167,6 +167,11 @@ float sampleShadowPCF(float3 worldPos)
     float3 ndc = lightClip.xyz / lightClip.w;
     float2 uv = ndc.xy * 0.5 + 0.5;
     uv.y = 1.0 - uv.y;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 ||
+        ndc.z < 0.0 || ndc.z > 1.0)
+    {
+        return 1.0;
+    }
     float refDepth = ndc.z - ubo.shadowParams.x;
 
     float texel = ubo.shadowParams.z;
@@ -399,6 +404,10 @@ float3 tonemapAces(float3 x)
 float3 finalizeWorldDisplay(float3 linearColor)
 {
     float3 safe = max(linearColor, float3(0.0, 0.0, 0.0));
+    if (ubo.lightCount.z > 0.5)
+    {
+        return safe;
+    }
     float3 display;
     int tonemapMode = int(round(ubo.lightCount.y));
     if (ubo.lookFlags.x > 0.5 || ubo.glowLut.w > 0.5)
@@ -481,7 +490,7 @@ float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
         float dist = sqrt(distSq);
         float3 dirToN = toNeighbor / dist;
         float w = saturate(dot(normal, dirToN) + 0.35) * saturate(1.0 - dist / 9.375);
-        float3 sAlb = gbufferAlbedoAo.Load(int3(sp, 0)).rgb;
+        float3 sAlb = srgbToLinear(gbufferAlbedoAo.Load(int3(sp, 0)).rgb);
         localBounce += sAlb * w;
         localWeight += w;
     }
@@ -632,7 +641,7 @@ float3 traceSsr(float3 worldPos, float3 normal, float3 viewDir, uint depthWidth,
             fade *= saturate(ubo.ssrParams.z);
             float ndotv = saturate(dot(normal, viewDir));
             float fresnel = 0.08 + 0.92 * pow(1.0 - ndotv, 4.0);
-            hit = gbufferAlbedoAo.Load(int3(pixel, 0)).rgb * fade * fresnel;
+            hit = srgbToLinear(gbufferAlbedoAo.Load(int3(pixel, 0)).rgb) * fade * fresnel;
             break;
         }
     }
@@ -697,7 +706,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float3 worldPos = reconstructWorldPos(uv, depth);
 
     float4 albedoAo = gbufferAlbedoAo.Load(pixel);
-    float3 albedo = albedoAo.rgb;
+    float3 albedo = srgbToLinear(albedoAo.rgb);
     float ao = albedoAo.a;
     // Post-process Depth-of-Field runs in dof.slang over final lit scene color.
     if ((receiver & kReceiverUnlitBit) != 0)

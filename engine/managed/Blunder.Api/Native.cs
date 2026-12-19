@@ -244,7 +244,12 @@ internal static unsafe class Native
         abi.camera_get_follow != null &&
         abi.leash_get_config != null &&
         abi.gameplay_input_get_frame_id != null &&
-        abi.gameplay_input_get_settings != null;
+        abi.gameplay_input_get_settings != null &&
+        abi.object_get_bone_world_transform != null &&
+        abi.camera_cycle_debug_override != null &&
+        abi.camera_get_debug_override != null &&
+        abi.shell_play_video != null &&
+        abi.shell_stop_video != null;
 
     static void EnsureRegistered()
     {
@@ -2496,6 +2501,77 @@ internal static unsafe class Native
         panSmoothing = floats[3];
         cursorMode = DecodeCString(modeBuf);
         return rc;
+    }
+
+    public static int blunder_object_get_bone_world_transform(
+        ulong id, string boneName, out float px, out float py, out float pz,
+        out float rx, out float ry, out float rz, out float rw)
+    {
+        EnsureRegistered();
+        float* pos = stackalloc float[3];
+        float* rot = stackalloc float[4];
+        byte[] nameBuf = ToUtf8(boneName);
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.object_get_bone_world_transform(id, nPtr, pos, rot);
+        }
+
+        px = pos[0]; py = pos[1]; pz = pos[2];
+        rx = rot[0]; ry = rot[1]; rz = rot[2]; rw = rot[3];
+        return rc;
+    }
+
+    public static int blunder_camera_cycle_debug_override(
+        out string cameraName, out float fovDegrees)
+    {
+        EnsureRegistered();
+        byte[] nameBuf = new byte[128];
+        float fov = 45f;
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.camera_cycle_debug_override(nPtr, nameBuf.Length, &fov);
+        }
+
+        cameraName = DecodeCString(nameBuf);
+        fovDegrees = fov;
+        return rc;
+    }
+
+    public static int blunder_camera_get_debug_override(
+        out int active, out string cameraName, out float fovDegrees)
+    {
+        EnsureRegistered();
+        int act = 0;
+        byte[] nameBuf = new byte[128];
+        float fov = 0f;
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.camera_get_debug_override(&act, nPtr, nameBuf.Length, &fov);
+        }
+
+        active = act;
+        cameraName = DecodeCString(nameBuf);
+        fovDegrees = fov;
+        return rc;
+    }
+
+    public static int blunder_shell_play_video(string virtualPath, int loop)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(virtualPath);
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_play_video(ptr, loop);
+        }
+    }
+
+    public static int blunder_shell_stop_video()
+    {
+        EnsureRegistered();
+        return s_abi.shell_stop_video();
     }
 
     static string DecodeCString(byte[] bytes)

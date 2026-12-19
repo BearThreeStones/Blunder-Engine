@@ -119,6 +119,9 @@ endif()
 if(TARGET blunder_script_host)
     add_dependencies(engine_editor blunder_script_host)
 endif()
+if(TARGET blunder_scripts_catalog)
+    add_dependencies(engine_editor blunder_scripts_catalog)
+endif()
 
 # nethost.dll must sit beside the editor for DotNetHost (linked via nethost.lib).
 if(WIN32 AND BLUNDER_HAS_NETHOST AND EXISTS "${BLUNDER_NETHOST_DIR}/nethost.dll")

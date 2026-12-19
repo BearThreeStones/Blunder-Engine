@@ -116,6 +116,9 @@ public static class PlaytestReadings
             kidSpeed = MeasureHorizontalSpeed(ref s_kidSample, kid.Id, kidPos, deltaTime);
         }
 
+        string camInfo = CameraRig.TryGetDebugOverrideInfo(out string camName, out float camFov)
+            ? $" cam:{camName}({camFov:F0})"
+            : "";
         return Format(
             terrain,
             dogSpeed,
@@ -128,7 +131,7 @@ public static class PlaytestReadings
             LeashSim.SnappedPivots,
             CameraRig.Mode,
             GameSettings.Dof,
-            CameraRig.Magnet);
+            CameraRig.Magnet) + camInfo;
     }
 
     public static void PollHotkeys()
@@ -148,7 +151,7 @@ public static class PlaytestReadings
 
         if (focused && f7 && !s_wasF7)
         {
-            GameSettings.Dof = !GameSettings.Dof;
+            CameraRig.CycleDebugCamera();
         }
 
         s_wasF6 = f6;

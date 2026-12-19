@@ -143,7 +143,7 @@ public static class LeashSim
         Vec3 kidPos = s_fixedAnchor ? s_fixedAnchorPos : kid!.WorldPosition;
         List<(ulong Id, Vec3 Position)> pivots = CollectPivots();
         Wrap(kidPos, dogPos, pivots);
-        WriteLine(BuildVisual());
+        WriteLine(BuildVisualWithEndpoints(dog, kid));
     }
 
     public static float ActiveMaxLength =>
@@ -189,7 +189,7 @@ public static class LeashSim
         Vec3 dogMotion = s_ready ? SimMath.Sub(dogPos, s_prevDog) : default;
         List<(ulong Id, Vec3 Position)> pivots = CollectPivots();
         Wrap(kidPos, dogPos, pivots);
-        List<Vec3> visual = BuildVisual();
+        List<Vec3> visual = BuildVisualWithEndpoints(dog, kid);
         WriteLine(visual);
 
         if (deltaTime <= 0f)
@@ -204,7 +204,7 @@ public static class LeashSim
             {
                 HoldDog(dog, fixedMax);
                 Wrap(kidPos, dog.WorldPosition, pivots);
-                WriteLine(BuildVisual());
+                WriteLine(BuildVisualWithEndpoints(dog, kid));
             }
 
             return;
@@ -228,7 +228,7 @@ public static class LeashSim
         if (SimMath.Len3(handlerDelta) > 1e-6f || SimMath.Len3(dogDelta) > 1e-6f)
         {
             Wrap(kid!.WorldPosition, dog.WorldPosition, pivots);
-            WriteLine(BuildVisual());
+            WriteLine(BuildVisualWithEndpoints(dog, kid));
         }
 
         float maxLength = ActiveMaxLength;
@@ -236,7 +236,7 @@ public static class LeashSim
         {
             HoldDog(dog, maxLength);
             Wrap(kid.WorldPosition, dog.WorldPosition, pivots);
-            WriteLine(BuildVisual());
+            WriteLine(BuildVisualWithEndpoints(dog, kid));
         }
     }
 
@@ -509,6 +509,73 @@ public static class LeashSim
         }
 
         return -1;
+    }
+
+    static List<Vec3> BuildVisualWithEndpoints(ObjectHandle dog, ObjectHandle? kid)
+    {
+        List<Vec3> dense = BuildVisual();
+        if (dense.Count < 2)
+        {
+            return dense;
+        }
+
+        // Resolve anatomical bone endpoints (falling back cleanly to world positions).
+        Vec3 startPos = dense[0];
+        if (s_fixedAnchor)
+        {
+            startPos = s_fixedAnchorPos;
+            if (startPos.Z < 0.05f)
+            {
+                startPos = new Vec3(startPos.X, startPos.Y, startPos.Z + 0.17f);
+            }
+        }
+        else if (kid != null)
+        {
+            if (kid.TryGetBoneWorldPose("leash_handle", out Vec3 handPos, out _))
+            {
+                startPos = handPos;
+            }
+            else
+            {
+                startPos = new Vec3(startPos.X, startPos.Y, startPos.Z + 0.55f);
+            }
+        }
+
+        Vec3 endPos = dense[^1];
+        if (dog.TryGetBoneWorldPose("collar_pivot", out Vec3 collarPos, out _))
+        {
+            endPos = collarPos;
+        }
+        else
+        {
+            endPos = new Vec3(endPos.X, endPos.Y, endPos.Z + 0.32f);
+        }
+
+        dense[0] = startPos;
+        dense[^1] = endPos;
+
+        float totalLen = Polyline(dense);
+        float maxLen = MathF.Max(ActiveMaxLength, 0.5f);
+        float ratio = Math.Clamp(totalLen / (maxLen * 0.85f), 0f, 1f);
+        float sagFactor = 2.5f + ((0.001f - 2.5f) * ratio);
+        float baseZ = MathF.Min(startPos.Z, endPos.Z) - 0.15f;
+        float floorZ = MathF.Max(baseZ, 0.05f);
+
+        // Interpolate Z between endpoints and apply Godot parabolic catenary droop.
+        float accum = 0f;
+        for (int i = 1; i + 1 < dense.Count; ++i)
+        {
+            Vec3 prev = dense[i - 1];
+            Vec3 cur = dense[i];
+            accum += SimMath.Len2(SimMath.Sub2(SimMath.Ground(cur), SimMath.Ground(prev)));
+            float t = totalLen > 1e-4f ? Math.Clamp(accum / totalLen, 0f, 1f) : 0.5f;
+            float linearZ = startPos.Z + ((endPos.Z - startPos.Z) * t);
+            float droop = 4f * t * (1f - t) * sagFactor * 0.18f;
+            float saggedZ = MathF.Max(linearZ - droop, floorZ);
+            dense[i] = new Vec3(cur.X, cur.Y, saggedZ);
+        }
+
+        return dense;
     }
 
     static List<Vec3> BuildVisual()

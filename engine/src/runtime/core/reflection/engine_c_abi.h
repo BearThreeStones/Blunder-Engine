@@ -600,6 +600,16 @@ BLUNDER_ENGINE_C_API int blunder_play_set_paused(int paused);
 BLUNDER_ENGINE_C_API int blunder_audio_play(const char* key, int bus, float x,
                                             float y, float z, int spatial,
                                             int loop);
+BLUNDER_ENGINE_C_API int blunder_object_get_bone_world_transform(
+    BlunderObjectId id, const char* bone_name, float* out_pos_3,
+    float* out_rot_4);
+BLUNDER_ENGINE_C_API int blunder_camera_cycle_debug_override(
+    char* out_name, int name_cap, float* out_fov_degrees);
+BLUNDER_ENGINE_C_API int blunder_camera_get_debug_override(
+    int* out_active, char* out_name, int name_cap, float* out_fov_degrees);
+BLUNDER_ENGINE_C_API int blunder_shell_play_video(const char* virtual_path,
+                                                  int loop);
+BLUNDER_ENGINE_C_API int blunder_shell_stop_video(void);
 
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
@@ -970,6 +980,15 @@ typedef struct BlunderNativeAbi {
   int (*gameplay_input_get_frame_id)(uint64_t* out_frame_id);
   int (*gameplay_input_get_settings)(float* out_floats_4,
                                      char* out_cursor_mode, int mode_cap);
+  int (*object_get_bone_world_transform)(BlunderObjectId id,
+                                         const char* bone_name,
+                                         float* out_pos_3, float* out_rot_4);
+  int (*camera_cycle_debug_override)(char* out_name, int name_cap,
+                                     float* out_fov_degrees);
+  int (*camera_get_debug_override)(int* out_active, char* out_name,
+                                   int name_cap, float* out_fov_degrees);
+  int (*shell_play_video)(const char* virtual_path, int loop);
+  int (*shell_stop_video)(void);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

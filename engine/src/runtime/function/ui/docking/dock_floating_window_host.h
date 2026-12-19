@@ -247,6 +247,7 @@ struct NativeFloatPanelSnapshot {
   float inspector_light_outer_cone{45.0f};
   float inspector_light_width{1.0f};
   float inspector_light_height{1.0f};
+  float inspector_light_volumetric_fog_energy{1.0f};
   eastl::string inspector_light_linking_text;
   bool inspector_light_expanded{true};
   bool inspector_has_fog{false};

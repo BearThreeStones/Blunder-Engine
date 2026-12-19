@@ -160,8 +160,330 @@ const char* slangBuildTag(slang::IGlobalSession* session) {
   return tag;
 }
 
-void hashSourceBytes(const eastl::string& source, uint8_t out[32]) {
-  sha256(source.data(), source.size(), out);
+void appendU64Le(eastl::vector<uint8_t>& out, uint64_t value) {
+  for (int i = 0; i < 8; ++i) {
+    out.push_back(static_cast<uint8_t>((value >> (i * 8)) & 0xffu));
+  }
+}
+
+void appendHashBytes(eastl::vector<uint8_t>& out, const void* data,
+                     size_t size) {
+  if (size == 0 || data == nullptr) {
+    return;
+  }
+  const size_t old = out.size();
+  out.resize(old + size);
+  std::memcpy(out.data() + old, data, size);
+}
+
+eastl::string stripSlangComments(const eastl::string& src) {
+  eastl::string out;
+  out.reserve(src.size());
+  size_t i = 0;
+  const size_t n = src.size();
+  while (i < n) {
+    const char c = src[i];
+    if (c == '/' && i + 1 < n && src[i + 1] == '/') {
+      i += 2;
+      while (i < n && src[i] != '\n') {
+        ++i;
+      }
+      continue;
+    }
+    if (c == '/' && i + 1 < n && src[i + 1] == '*') {
+      i += 2;
+      while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/')) {
+        if (src[i] == '\n') {
+          out.push_back('\n');
+        }
+        ++i;
+      }
+      i = (i + 1 < n) ? (i + 2) : n;
+      continue;
+    }
+    out.push_back(c);
+    ++i;
+  }
+  return out;
+}
+
+bool isIdentChar(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || c == '_';
+}
+
+struct SlangDependency {
+  eastl::string raw;
+  bool is_module_import{false};
+};
+
+void collectSlangDependencies(const eastl::string& src,
+                              eastl::vector<SlangDependency>& out_deps) {
+  const eastl::string clean = stripSlangComments(src);
+  const size_t n = clean.size();
+  size_t i = 0;
+  while (i < n) {
+    while (i < n && (clean[i] == ' ' || clean[i] == '\t' || clean[i] == '\r')) {
+      ++i;
+    }
+    if (i >= n) {
+      break;
+    }
+    if (clean[i] == '\n') {
+      ++i;
+      continue;
+    }
+    if (clean[i] == '#') {
+      ++i;
+      while (i < n && (clean[i] == ' ' || clean[i] == '\t')) {
+        ++i;
+      }
+      const size_t kw_start = i;
+      while (i < n && isIdentChar(clean[i])) {
+        ++i;
+      }
+      const eastl::string kw(clean.data() + kw_start, i - kw_start);
+      if (kw == "include") {
+        while (i < n && (clean[i] == ' ' || clean[i] == '\t')) {
+          ++i;
+        }
+        if (i < n && (clean[i] == '"' || clean[i] == '<')) {
+          const char close = (clean[i] == '"') ? '"' : '>';
+          ++i;
+          const size_t path_start = i;
+          while (i < n && clean[i] != close && clean[i] != '\n') {
+            ++i;
+          }
+          if (i < n && clean[i] == close && i > path_start) {
+            SlangDependency dep;
+            dep.raw.assign(clean.data() + path_start, i - path_start);
+            dep.is_module_import = false;
+            out_deps.push_back(dep);
+          }
+        }
+      }
+      while (i < n && clean[i] != '\n') {
+        ++i;
+      }
+      continue;
+    }
+
+    // Handle optional qualifiers before `import` or `__include`
+    size_t line_end = i;
+    while (line_end < n && clean[line_end] != '\n') {
+      ++line_end;
+    }
+    size_t pos = i;
+    while (pos < line_end) {
+      while (pos < line_end &&
+             (clean[pos] == ' ' || clean[pos] == '\t' || clean[pos] == '\r')) {
+        ++pos;
+      }
+      if (pos >= line_end) {
+        break;
+      }
+      const size_t tok_start = pos;
+      if (isIdentChar(clean[pos])) {
+        while (pos < line_end && isIdentChar(clean[pos])) {
+          ++pos;
+        }
+        const eastl::string tok(clean.data() + tok_start, pos - tok_start);
+        if (tok == "public" || tok == "internal" || tok == "private" ||
+            tok == "exported") {
+          continue;
+        }
+        if (tok == "import" || tok == "__include") {
+          while (pos < line_end &&
+                 (clean[pos] == ' ' || clean[pos] == '\t')) {
+            ++pos;
+          }
+          if (pos < line_end && clean[pos] == '"') {
+            ++pos;
+            const size_t path_start = pos;
+            while (pos < line_end && clean[pos] != '"') {
+              ++pos;
+            }
+            if (pos < line_end && clean[pos] == '"' && pos > path_start) {
+              SlangDependency dep;
+              dep.raw.assign(clean.data() + path_start, pos - path_start);
+              dep.is_module_import = false;
+              out_deps.push_back(dep);
+            }
+          } else {
+            const size_t mod_start = pos;
+            while (pos < line_end &&
+                   (isIdentChar(clean[pos]) || clean[pos] == '.')) {
+              ++pos;
+            }
+            if (pos > mod_start) {
+              size_t check = pos;
+              while (check < line_end &&
+                     (clean[check] == ' ' || clean[check] == '\t' ||
+                      clean[check] == '\r')) {
+                ++check;
+              }
+              if (check < line_end && clean[check] == ';') {
+                SlangDependency dep;
+                dep.raw.assign(clean.data() + mod_start, pos - mod_start);
+                dep.is_module_import = true;
+                out_deps.push_back(dep);
+              }
+            }
+          }
+        }
+      }
+      break;
+    }
+    i = (line_end < n) ? (line_end + 1) : n;
+  }
+}
+
+bool tryReadFileBytes(const std::filesystem::path& path,
+                      eastl::string* out_bytes) {
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  if (!file.is_open()) {
+    return false;
+  }
+  const auto file_size = file.tellg();
+  if (file_size < 0) {
+    return false;
+  }
+  out_bytes->resize(static_cast<size_t>(file_size));
+  if (file_size == 0) {
+    return true;
+  }
+  file.seekg(0);
+  file.read(out_bytes->data(), file_size);
+  return static_cast<bool>(file);
+}
+
+std::filesystem::path canonicalKeyPath(const std::filesystem::path& p) {
+  std::error_code ec;
+  std::filesystem::path canon = std::filesystem::weakly_canonical(p, ec);
+  if (ec) {
+    return p.lexically_normal();
+  }
+  return canon.lexically_normal();
+}
+
+bool resolveSlangDependency(const SlangDependency& dep,
+                            const std::filesystem::path& current_dir,
+                            const std::filesystem::path& root_dir,
+                            std::filesystem::path* out_resolved,
+                            eastl::string* out_bytes) {
+  namespace fs = std::filesystem;
+  const fs::path search_dirs[2] = {current_dir, root_dir};
+  const int dir_count = (current_dir == root_dir) ? 1 : 2;
+  for (int d = 0; d < dir_count; ++d) {
+    if (!dep.is_module_import) {
+      const fs::path candidate = search_dirs[d] / dep.raw.c_str();
+      if (tryReadFileBytes(candidate, out_bytes)) {
+        *out_resolved = canonicalKeyPath(candidate);
+        return true;
+      }
+    } else {
+      eastl::string slash_name = dep.raw;
+      for (char& ch : slash_name) {
+        if (ch == '.') {
+          ch = '/';
+        }
+      }
+      slash_name += ".slang";
+      const fs::path candidate_a = search_dirs[d] / slash_name.c_str();
+      if (tryReadFileBytes(candidate_a, out_bytes)) {
+        *out_resolved = canonicalKeyPath(candidate_a);
+        return true;
+      }
+      eastl::string dotted_name = dep.raw;
+      dotted_name += ".slang";
+      const fs::path candidate_b = search_dirs[d] / dotted_name.c_str();
+      if (tryReadFileBytes(candidate_b, out_bytes)) {
+        *out_resolved = canonicalKeyPath(candidate_b);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool visitedContains(const eastl::vector<eastl::string>& visited,
+                     const eastl::string& key) {
+  for (const eastl::string& v : visited) {
+    if (v == key) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool scanSlangDependenciesRecursive(const eastl::string& code,
+                                    const std::filesystem::path& current_dir,
+                                    const std::filesystem::path& root_dir,
+                                    eastl::vector<eastl::string>& visited,
+                                    eastl::vector<uint8_t>& hash_buffer) {
+  eastl::vector<SlangDependency> deps;
+  collectSlangDependencies(code, deps);
+  for (const SlangDependency& dep : deps) {
+    std::filesystem::path resolved;
+    eastl::string bytes;
+    if (!resolveSlangDependency(dep, current_dir, root_dir, &resolved, &bytes)) {
+      LOG_WARN(
+          "[SlangCompiler] unresolved shader dependency '{}' while hashing; "
+          "bypassing bytecode cache",
+          dep.raw.c_str());
+      return false;
+    }
+    const eastl::string canon_key = pathToUtf8(resolved);
+    if (visitedContains(visited, canon_key)) {
+      continue;
+    }
+    visited.push_back(canon_key);
+
+    std::error_code ec;
+    std::filesystem::path rel = std::filesystem::relative(resolved, root_dir, ec);
+    const eastl::string rel_key =
+        ec ? pathToUtf8(resolved.filename()) : pathToUtf8(rel);
+
+    hash_buffer.push_back(0);
+    appendHashBytes(hash_buffer, rel_key.data(), rel_key.size());
+    hash_buffer.push_back(0);
+    appendU64Le(hash_buffer, static_cast<uint64_t>(bytes.size()));
+    appendHashBytes(hash_buffer, bytes.data(), bytes.size());
+
+    if (!scanSlangDependenciesRecursive(bytes, resolved.parent_path(), root_dir,
+                                        visited, hash_buffer)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool computeTransitiveSlangSourceHash(const SlangFile& root_file,
+                                      uint8_t out_hash[32]) {
+  const std::filesystem::path root_path =
+      canonicalKeyPath(std::filesystem::path(root_file.resolved.c_str()));
+  const std::filesystem::path root_dir =
+      canonicalKeyPath(std::filesystem::path(root_file.directory.c_str()));
+  const eastl::string root_canon = pathToUtf8(root_path);
+  const eastl::string root_name = pathToUtf8(root_path.filename());
+
+  eastl::vector<eastl::string> visited;
+  visited.push_back(root_canon);
+
+  eastl::vector<uint8_t> hash_buffer;
+  hash_buffer.reserve(root_file.code.size() + 4096);
+  appendHashBytes(hash_buffer, root_name.data(), root_name.size());
+  hash_buffer.push_back(0);
+  appendU64Le(hash_buffer, static_cast<uint64_t>(root_file.code.size()));
+  appendHashBytes(hash_buffer, root_file.code.data(), root_file.code.size());
+
+  if (!scanSlangDependenciesRecursive(root_file.code, root_dir, root_dir,
+                                      visited, hash_buffer)) {
+    return false;
+  }
+
+  sha256(hash_buffer.data(), hash_buffer.size(), out_hash);
+  return true;
 }
 
 bool isDescriptorParameter(slang::VariableLayoutReflection* var) {
@@ -385,11 +707,13 @@ SlangCompiler::ShaderResult SlangCompiler::compileShader(
   const SlangFile slang_file = loadSlangFile(source_path);
 
   m_last_bytecode_hit = false;
-  uint8_t source_hash[32];
-  hashSourceBytes(slang_file.code, source_hash);
+  uint8_t source_hash[32]{};
+  const bool cache_key_valid =
+      computeTransitiveSlangSourceHash(slang_file, source_hash);
   const char* slang_tag = slangBuildTag(m_global_session);
   CachedShaderSpirv cached;
-  if (tryLoadShaderBytecode(source_hash, slang_tag, k_spirv_profile_name,
+  if (cache_key_valid &&
+      tryLoadShaderBytecode(source_hash, slang_tag, k_spirv_profile_name,
                             entry_point, &cached)) {
     m_last_bytecode_hit = true;
     ShaderResult shader_result;
@@ -477,10 +801,12 @@ SlangCompiler::ShaderResult SlangCompiler::compileShader(
 
   ShaderResult shader_result =
       copyEntryPointSpirv(linked_program, 0, entry_point);
-  CachedShaderSpirv stored;
-  stored.spirv = shader_result.spirv_code;
-  tryStoreShaderBytecode(source_hash, slang_tag, k_spirv_profile_name,
-                         entry_point, stored);
+  if (cache_key_valid) {
+    CachedShaderSpirv stored;
+    stored.spirv = shader_result.spirv_code;
+    tryStoreShaderBytecode(source_hash, slang_tag, k_spirv_profile_name,
+                           entry_point, stored);
+  }
   LOG_INFO("[SlangCompiler] compiled '{}' entry '{}' -> {} bytes SPIR-V",
            source_path, entry_point, shader_result.spirv_code.size());
   return shader_result;
@@ -497,11 +823,13 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
   const SlangFile slang_file = loadSlangFile(source_path);
 
   m_last_bytecode_hit = false;
-  uint8_t source_hash[32];
-  hashSourceBytes(slang_file.code, source_hash);
+  uint8_t source_hash[32]{};
+  const bool cache_key_valid =
+      computeTransitiveSlangSourceHash(slang_file, source_hash);
   const char* slang_tag = slangBuildTag(m_global_session);
   CachedGraphicsProgram cached;
-  if (tryLoadGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
+  if (cache_key_valid &&
+      tryLoadGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
                               vertex_entry, fragment_entry, &cached)) {
     m_last_bytecode_hit = true;
     GraphicsProgramResult program;
@@ -617,12 +945,14 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
   program.vertex = copyEntryPointSpirv(linked_program, 0, vertex_entry);
   program.fragment = copyEntryPointSpirv(linked_program, 1, fragment_entry);
 
-  CachedGraphicsProgram stored;
-  stored.vertex_spirv = program.vertex.spirv_code;
-  stored.fragment_spirv = program.fragment.spirv_code;
-  stored.layout = program.layout;
-  tryStoreGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
-                           vertex_entry, fragment_entry, stored);
+  if (cache_key_valid) {
+    CachedGraphicsProgram stored;
+    stored.vertex_spirv = program.vertex.spirv_code;
+    stored.fragment_spirv = program.fragment.spirv_code;
+    stored.layout = program.layout;
+    tryStoreGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
+                             vertex_entry, fragment_entry, stored);
+  }
 
   LOG_INFO(
       "[SlangCompiler] compiled graphics '{}' VS {} bytes FS {} bytes, {} "
@@ -641,11 +971,13 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
   const SlangFile slang_file = loadSlangFile(source_path);
 
   m_last_bytecode_hit = false;
-  uint8_t source_hash[32];
-  hashSourceBytes(slang_file.code, source_hash);
+  uint8_t source_hash[32]{};
+  const bool cache_key_valid =
+      computeTransitiveSlangSourceHash(slang_file, source_hash);
   const char* slang_tag = slangBuildTag(m_global_session);
   CachedGraphicsProgram cached;
-  if (tryLoadGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
+  if (cache_key_valid &&
+      tryLoadGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
                               entry_point, "__compute__", &cached) &&
       cached.fragment_spirv.empty()) {
     m_last_bytecode_hit = true;
@@ -744,11 +1076,13 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
   program.layout = extractShaderResourceLayout(linked_program);
   program.compute = copyEntryPointSpirv(linked_program, 0, entry_point);
 
-  CachedGraphicsProgram stored;
-  stored.vertex_spirv = program.compute.spirv_code;
-  stored.layout = program.layout;
-  tryStoreGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
-                           entry_point, "__compute__", stored);
+  if (cache_key_valid) {
+    CachedGraphicsProgram stored;
+    stored.vertex_spirv = program.compute.spirv_code;
+    stored.layout = program.layout;
+    tryStoreGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
+                             entry_point, "__compute__", stored);
+  }
 
   LOG_INFO(
       "[SlangCompiler] compiled compute '{}' {} bytes, {} descriptor bindings",
@@ -767,6 +1101,36 @@ SlangCompiler::MeshProgramResult SlangCompiler::compileMeshProgram(
 
   const SlangFile slang_file = loadSlangFile(source_path);
   m_last_bytecode_hit = false;
+
+  uint8_t source_hash[32]{};
+  const bool cache_key_valid =
+      computeTransitiveSlangSourceHash(slang_file, source_hash);
+  const char* slang_tag = slangBuildTag(m_global_session);
+  CachedMeshProgram cached;
+  if (cache_key_valid &&
+      tryLoadMeshBytecode(source_hash, slang_tag, k_spirv_profile_name,
+                          task_entry, mesh_entry, fragment_entry, &cached)) {
+    m_last_bytecode_hit = true;
+    MeshProgramResult program;
+    program.task.entry_point_name =
+        eastl::string(task_entry, std::strlen(task_entry));
+    program.task.spirv_code = cached.task_spirv;
+    program.mesh.entry_point_name =
+        eastl::string(mesh_entry, std::strlen(mesh_entry));
+    program.mesh.spirv_code = cached.mesh_spirv;
+    program.fragment.entry_point_name =
+        eastl::string(fragment_entry, std::strlen(fragment_entry));
+    program.fragment.spirv_code = cached.fragment_spirv;
+    program.layout = cached.layout;
+    LOG_INFO(
+        "[SlangCompiler] bytecode cache hit mesh '{}' task {} mesh {} FS {} "
+        "bytes, {} descriptor bindings",
+        source_path, program.task.spirv_code.size(),
+        program.mesh.spirv_code.size(), program.fragment.spirv_code.size(),
+        program.layout.count);
+    return program;
+  }
+  LOG_INFO("[SlangCompiler] bytecode cache miss mesh '{}'", source_path);
 
   slang::TargetDesc target_desc{};
   target_desc.format = SLANG_SPIRV;
@@ -861,6 +1225,15 @@ SlangCompiler::MeshProgramResult SlangCompiler::compileMeshProgram(
   program.task = copyEntryPointSpirv(linked_program, 0, task_entry);
   program.mesh = copyEntryPointSpirv(linked_program, 1, mesh_entry);
   program.fragment = copyEntryPointSpirv(linked_program, 2, fragment_entry);
+  if (cache_key_valid) {
+    CachedMeshProgram stored;
+    stored.task_spirv = program.task.spirv_code;
+    stored.mesh_spirv = program.mesh.spirv_code;
+    stored.fragment_spirv = program.fragment.spirv_code;
+    stored.layout = program.layout;
+    tryStoreMeshBytecode(source_hash, slang_tag, k_spirv_profile_name,
+                         task_entry, mesh_entry, fragment_entry, stored);
+  }
   LOG_INFO(
       "[SlangCompiler] compiled mesh '{}' task {} mesh {} FS {} bytes, {} "
       "descriptor bindings",

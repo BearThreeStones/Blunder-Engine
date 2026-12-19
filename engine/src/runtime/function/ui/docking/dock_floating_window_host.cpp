@@ -459,6 +459,7 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_light_outer_cone(snapshot.inspector_light_outer_cone);
       ui.set_inspector_light_width(snapshot.inspector_light_width);
       ui.set_inspector_light_height(snapshot.inspector_light_height);
+      ui.set_inspector_light_volumetric_fog_energy(snapshot.inspector_light_volumetric_fog_energy);
       ui.set_inspector_light_linking_text(
           toSharedString(snapshot.inspector_light_linking_text));
       ui.set_inspector_light_expanded(snapshot.inspector_light_expanded);
@@ -1206,6 +1207,7 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
       back.inspector_light_outer_cone = ui.get_inspector_light_outer_cone();
       back.inspector_light_width = ui.get_inspector_light_width();
       back.inspector_light_height = ui.get_inspector_light_height();
+      back.inspector_light_volumetric_fog_energy = ui.get_inspector_light_volumetric_fog_energy();
       back.inspector_light_linking_text = ui.get_inspector_light_linking_text().data();
       back.inspector_has_fog = ui.get_inspector_has_fog();
       back.inspector_fog_enabled = ui.get_inspector_fog_enabled();

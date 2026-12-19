@@ -191,6 +191,20 @@ class DeferredRenderPath final {
                           SecondaryStream stream = SecondaryStream::viewport,
                           bool draw_overlays = true);
 
+  /// Records the LOAD overlay + blend-transparent pass after an external
+  /// fog composite pass when `frame_state.defer_display_to_fog` was true.
+  void recordPostLightingPass(VkCommandBuffer command_buffer,
+                              const ForwardFrameState& frame_state,
+                              const ForwardOpaqueDraw* transparent_draws,
+                              uint32_t transparent_draw_count,
+                              uint32_t frame_index,
+                              SecondaryStream stream = SecondaryStream::viewport,
+                              bool draw_overlays = true);
+
+  VkImageView hdrSceneView(uint32_t frame_index) const;
+  VkImageView worldLutView() const;
+  VkSampler worldLutSampler() const { return m_world_lut_sampler; }
+
   VkRenderPass gbufferRenderPass() const { return m_gbuffer_render_pass; }
   VkRenderPass lightingRenderPass() const { return m_lighting_render_pass; }
 
@@ -216,6 +230,10 @@ class DeferredRenderPath final {
     VkImageView views[k_gbuffer_plane_count]{};
     VkFramebuffer gbuffer_framebuffer{VK_NULL_HANDLE};
     VkFramebuffer lighting_framebuffer{VK_NULL_HANDLE};
+    VkImage hdr_color_image{VK_NULL_HANDLE};
+    VmaAllocation hdr_color_allocation{VK_NULL_HANDLE};
+    VkImageView hdr_color_view{VK_NULL_HANDLE};
+    VkFramebuffer lighting_hdr_framebuffer{VK_NULL_HANDLE};
     VkImage rate_image{VK_NULL_HANDLE};
     VmaAllocation rate_allocation{VK_NULL_HANDLE};
     VkImageView rate_view{VK_NULL_HANDLE};
@@ -285,6 +303,7 @@ class DeferredRenderPath final {
   VkRenderPass m_gbuffer_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_gbuffer_load_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_lighting_hdr_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_vrs_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_rate_mask_render_pass{VK_NULL_HANDLE};
   eastl::array<GBufferSlot, OffscreenRenderTarget::k_buffer_count> m_slots{};
@@ -297,6 +316,8 @@ class DeferredRenderPath final {
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
       m_skinned_gbuffer_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_lighting_pipeline;
+  eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
+      m_lighting_hdr_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
       m_lighting_vrs_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_rate_mask_pipeline;

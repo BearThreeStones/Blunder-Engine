@@ -516,7 +516,8 @@ inline ResolvedPlayCamera resolvePlayCameraFromScene(const SceneInstance& scene,
               [](const PlayCameraResolveInput& a, const PlayCameraResolveInput& b) {
                 return a.entity_id < b.entity_id;
               });
-  return resolvePlayCamera(cams.data(), cams.size(), aspect);
+  return resolvePlayCamera(cams.data(), cams.size(), aspect,
+                           getDebugCameraOverrideEntityId());
 }
 
 }  // namespace Blunder

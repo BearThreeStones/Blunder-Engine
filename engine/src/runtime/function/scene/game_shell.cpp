@@ -311,7 +311,9 @@ void GameShell::newGame() {
   m_wordmark_rise = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
+  if (!flowOwned()) {
+    showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
+  }
 }
 
 void GameShell::continueGame() {
@@ -322,7 +324,9 @@ void GameShell::continueGame() {
   writePendingContinue();
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
+  if (!flowOwned()) {
+    showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
+  }
 }
 
 void GameShell::openSettings() {
@@ -689,13 +693,30 @@ void GameShell::writeSettingsFile() const {
   writeFile(settingsPath(), body);
 }
 
+void GameShell::playVideo(const char* virtual_path, bool loop) {
+  m_video_path = virtual_path != nullptr ? virtual_path : "";
+  m_video_loop = loop;
+  m_video_active = !m_video_path.empty();
+  ++m_video_generation;
+}
+
+void GameShell::stopVideo() {
+  m_video_active = false;
+  m_video_path.clear();
+  m_video_loop = false;
+  ++m_video_generation;
+}
+
 void GameShell::applyWindowSettings() {
   WindowSystem* windows = g_runtime_global_context.m_window_system.get();
   if (windows == nullptr) {
     return;
   }
-  // Resolution is remembered and does not resize the picture.
-  windows->applyGameShellWindow(m_settings.window_mode.c_str(), 0, 0);
+  const bool windowed = m_settings.window_mode == "WINDOWED";
+  windows->applyGameShellWindow(
+      m_settings.window_mode.c_str(),
+      windowed ? m_settings.resolution_x : 0,
+      windowed ? m_settings.resolution_y : 0);
 }
 
 void GameShell::applyCameraSettings() const {

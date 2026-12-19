@@ -17,6 +17,7 @@
 #include "runtime/function/render/shadow/local_shadow_math.h"
 #include "runtime/function/render/slang/shader_resource_layout.h"
 #include "runtime/function/render/slang/slang_compiler.h"
+#include "runtime/function/render/vulkan/bindless_texture_table.h"
 #include "runtime/function/render/vulkan/vulkan_allocator.h"
 #include "runtime/function/render/vulkan/vulkan_buffer.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
@@ -580,14 +581,15 @@ void MeshShadowSystem::createPipelines() {
 
   const auto mesh_program =
       m_compiler->compileMeshProgram("engine/shaders/shadow_mesh.slang");
-  uint32_t mesh_bindings[] = {0, 1, 2, 3, 4, 5, 6, 7};
-  uint32_t mesh_sets[] = {0, 0, 0, 0, 0, 0, 0, 0};
+  uint32_t mesh_bindings[] = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1};
+  uint32_t mesh_sets[] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1};
   ShaderDescriptorKind mesh_kinds[] = {
       ShaderDescriptorKind::UniformBuffer,    ShaderDescriptorKind::StorageBuffer,
       ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer,
       ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer,
-      ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer};
-  if (!shaderResourceBindingsMatch(mesh_program.layout, mesh_bindings, 8, mesh_sets,
+      ShaderDescriptorKind::StorageBuffer,    ShaderDescriptorKind::StorageBuffer,
+      ShaderDescriptorKind::SampledImage,     ShaderDescriptorKind::Sampler};
+  if (!shaderResourceBindingsMatch(mesh_program.layout, mesh_bindings, 10, mesh_sets,
                                    mesh_kinds)) {
     LOG_FATAL("[MeshShadowSystem] shadow_mesh.slang layout mismatch");
   }
@@ -613,10 +615,13 @@ void MeshShadowSystem::createPipelines() {
   mesh_layout_info.pBindings = mesh_lb.data();
   vkCreateDescriptorSetLayout(m_context->getDevice(), &mesh_layout_info, nullptr,
                               &m_mesh_layout);
+  VkDescriptorSetLayout mesh_set_layouts[2] = {
+      m_mesh_layout,
+      m_context->bindlessTextureTable().descriptorSetLayout()};
   VkPipelineLayoutCreateInfo mesh_pipe_info{};
   mesh_pipe_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-  mesh_pipe_info.setLayoutCount = 1;
-  mesh_pipe_info.pSetLayouts = &m_mesh_layout;
+  mesh_pipe_info.setLayoutCount = 2;
+  mesh_pipe_info.pSetLayouts = mesh_set_layouts;
   vkCreatePipelineLayout(m_context->getDevice(), &mesh_pipe_info, nullptr,
                          &m_mesh_pipe_layout);
 
@@ -1501,6 +1506,9 @@ void MeshShadowSystem::recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb,
     }
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
                             0, 1, &m_mesh_sets[set_base + i], 1, &dyn);
+    VkDescriptorSet bindless_set = m_context->bindlessTextureTable().descriptorSet();
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
+                            1, 1, &bindless_set, 0, nullptr);
     gpu_driven->recordShadowMeshTaskDraw(cmd, m_record_frame, i, batch.meshlet_count);
   }
   vkCmdEndRenderPass(cmd);

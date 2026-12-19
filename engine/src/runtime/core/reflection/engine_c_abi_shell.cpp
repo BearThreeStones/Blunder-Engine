@@ -116,6 +116,16 @@ int blunder_shell_quit(void) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_shell_play_video(const char* virtual_path, int loop) {
+  Blunder::GameShell::instance().playVideo(virtual_path, loop != 0);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_stop_video(void) {
+  Blunder::GameShell::instance().stopVideo();
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_shell_set_flag(int kind, int value) {
   using Blunder::GameShell;
   GameShell& shell = GameShell::instance();

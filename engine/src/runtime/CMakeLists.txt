@@ -331,6 +331,8 @@ add_library(engine_runtime STATIC
     "function/audio/dogwalk_audio_data.cpp"
     "function/audio/dogwalk_audio.h"
     "function/audio/dogwalk_audio.cpp"
+    "function/media/video_decoder.h"
+    "function/media/video_decoder.cpp"
     "function/scene/game_shell.h"
     "function/scene/game_shell.cpp"
     "function/scene/localization.h"
@@ -582,6 +584,9 @@ else()
     message(STATUS "[Blunder] BLUNDER_PROJECT_ROOT omitted (packaged / empty)")
 endif()
 
+if(WIN32)
+    target_link_libraries(engine_runtime PRIVATE mfplat mfreadwrite mfuuid ole32)
+endif()
 if(BLUNDER_RENDER_BACKEND STREQUAL "d3d12")
     target_compile_definitions(engine_runtime PRIVATE BLUNDER_RENDER_BACKEND_D3D12=1)
 else()

@@ -224,7 +224,7 @@ bool OverlaySystem::hasActiveOutline() const {
 }
 
 bool OverlaySystem::hasActiveDebugDraw() const {
-  if (DebugDraw::commandCount() == 0u) {
+  if (DebugDraw::commandCount() == 0u && DebugDraw::ribbonCount() == 0u) {
     return false;
   }
   return debugDrawVisible(g_runtime_global_context.hostMode(),

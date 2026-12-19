@@ -4,6 +4,7 @@
 // the same Matrix Palette SSBO as pbr_skinned.slang (binding 1 here because the
 // G-buffer set 0 has no shadow map).
 
+#include "display_transform.slang"
 #include "vertex_color.slang"
 #include "gpu_skin_palette.slang"
 
@@ -144,7 +145,9 @@ GBufferOutput fragmentMain(VertexOutput input)
     float4 sampledMr = sampleBindless(ubo.bindlessTextureIndices.y, input.uv);
     float4 sampledNormal = sampleBindless(ubo.bindlessTextureIndices.z, input.uv);
     float4 sampledAo = sampleBindless(ubo.bindlessTextureIndices.w, input.uv);
-    float4 baseSample = ubo.materialFlags.y > 0.5 ? sampledAlbedo : float4(1.0, 1.0, 1.0, 1.0);
+    float4 baseSample = ubo.materialFlags.y > 0.5
+                            ? float4(srgbToLinear(sampledAlbedo.rgb), sampledAlbedo.a)
+                            : float4(1.0, 1.0, 1.0, 1.0);
     float3 albedo = applyVertexColorToAlbedo(
         baseSample.rgb * ubo.baseColorFactor.rgb, input.color,
         ubo.materialFlags.y, ubo.materialFlags.z);
@@ -190,7 +193,7 @@ GBufferOutput fragmentMain(VertexOutput input)
     }
 
     GBufferOutput output;
-    output.albedoAo = float4(saturate(albedo), saturate(ao));
+    output.albedoAo = float4(linearToSrgb(saturate(albedo)), saturate(ao));
     output.normalMetalRough =
         float4(encodeOctNormal(normal), saturate(metallic), saturate(roughness));
     output.receiver = receiver;

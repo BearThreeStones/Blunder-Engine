@@ -171,6 +171,7 @@ struct MainEditorWindowViewModel {
   float inspector_light_outer_cone{45.0f};
   float inspector_light_width{1.0f};
   float inspector_light_height{1.0f};
+  float inspector_light_volumetric_fog_energy{1.0f};
   std::string inspector_light_linking_text{""};
   bool inspector_light_expanded{true};
   bool inspector_has_fog{false};
@@ -1423,6 +1424,14 @@ struct MainEditorWindowBinding {
       if (!UiBinding::sameScalar(cur, last.inspector_light_height)) {
         vm.inspector_light_height = cur;
         last.inspector_light_height = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_inspector_light_volumetric_fog_energy();
+      if (!UiBinding::sameScalar(cur, last.inspector_light_volumetric_fog_energy)) {
+        vm.inspector_light_volumetric_fog_energy = cur;
+        last.inspector_light_volumetric_fog_energy = cur;
         changed = true;
       }
     }
@@ -3556,6 +3565,11 @@ struct MainEditorWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.inspector_light_height, last.inspector_light_height)) {
       ui.set_inspector_light_height(vm.inspector_light_height);
       last.inspector_light_height = vm.inspector_light_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.inspector_light_volumetric_fog_energy, last.inspector_light_volumetric_fog_energy)) {
+      ui.set_inspector_light_volumetric_fog_energy(vm.inspector_light_volumetric_fog_energy);
+      last.inspector_light_volumetric_fog_energy = vm.inspector_light_volumetric_fog_energy;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.inspector_light_linking_text, last.inspector_light_linking_text)) {

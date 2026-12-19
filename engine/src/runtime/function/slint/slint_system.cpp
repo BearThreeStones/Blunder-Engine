@@ -47,6 +47,8 @@
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/project/project_file.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/media/video_decoder.h"
+#include "runtime/function/script/scripts_builder.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/tracy_instrument.h"
 #include "runtime/function/ui/docking/dock_types.h"
@@ -3493,12 +3495,120 @@ void SlintSystem::syncGameShell() {
             ? ui_theme.popup_menu_scale_divisor
             : 2160.0f;
     m_player_hud_vm.ui_menu_left_fraction = ui_theme.menu_left_fraction;
+    m_player_hud_vm.ui_menu_center_x_fraction = ui_theme.menu_center_x_fraction;
+    m_player_hud_vm.ui_menu_align_center = ui_theme.menu_align_center;
     m_player_hud_vm.ui_menu_top_fraction = ui_theme.menu_top_fraction;
     m_player_hud_vm.ui_menu_separation = ui_theme.menu_item_separation;
     m_player_hud_vm.ui_text_color = pack_argb(ui_theme.text_color);
     m_player_hud_vm.ui_hover_color = pack_argb(ui_theme.hover_color);
     m_player_hud_vm.ui_outline_color = pack_argb(ui_theme.outline_color);
     m_player_hud_vm.ui_popup_bg_color = pack_argb(ui_theme.popup_bg_color);
+    m_player_hud_vm.ui_pause_scrim_color = pack_argb(ui_theme.pause_scrim_color);
+
+    // Cache optional project-configured UI skin textures once per path.
+    auto resolve_asset_abs = [](const eastl::string& rel) -> std::filesystem::path {
+      if (rel.empty() || !g_runtime_global_context.m_file_system) {
+        return {};
+      }
+      return g_runtime_global_context.m_file_system->resolveContentPath(
+          std::filesystem::path(rel.c_str()));
+    };
+    auto try_load_img = [&](const eastl::string& rel, slint::Image& cached_img,
+                            std::string& cached_key, bool& has_img) {
+      const std::string key(rel.c_str());
+      if (key == cached_key) return;
+      cached_key = key;
+      has_img = false;
+      const std::filesystem::path abs = resolve_asset_abs(rel);
+      std::error_code ec;
+      if (!abs.empty() && std::filesystem::is_regular_file(abs, ec)) {
+        cached_img = slint::Image::load_from_path(abs.string().c_str());
+        has_img = true;
+      }
+    };
+    struct CachedUiImages {
+      std::string backdrop_k, tab_sel_k, tab_cyc_k, cb_e_k, cb_c_k;
+      std::string dd_bg_k, dd_hov_k, key_back_k, key_rst_k, ctrl_k, gcur_k;
+      slint::Image backdrop, tab_sel, tab_cyc, cb_e, cb_c;
+      slint::Image dd_bg, dd_hov, key_back, key_rst, ctrl, gcur;
+      bool has_backdrop{false}, has_tab_sel{false}, has_tab_cyc{false};
+      bool has_cb_e{false}, has_cb_c{false}, has_dd_bg{false}, has_dd_hov{false};
+      bool has_key_back{false}, has_key_rst{false}, has_ctrl{false}, has_gcur{false};
+      std::string menu_cursor_key;
+      bool menu_cursor_loaded{false};
+      bool applied_menu_cursor{false};
+    };
+    static CachedUiImages s_ui_imgs;
+    try_load_img(ui_theme.settings_backdrop_texture, s_ui_imgs.backdrop, s_ui_imgs.backdrop_k, s_ui_imgs.has_backdrop);
+    try_load_img(ui_theme.tab_selection_texture, s_ui_imgs.tab_sel, s_ui_imgs.tab_sel_k, s_ui_imgs.has_tab_sel);
+    try_load_img(ui_theme.tab_cycle_texture, s_ui_imgs.tab_cyc, s_ui_imgs.tab_cyc_k, s_ui_imgs.has_tab_cyc);
+    try_load_img(ui_theme.checkbox_empty_texture, s_ui_imgs.cb_e, s_ui_imgs.cb_e_k, s_ui_imgs.has_cb_e);
+    try_load_img(ui_theme.checkbox_checked_texture, s_ui_imgs.cb_c, s_ui_imgs.cb_c_k, s_ui_imgs.has_cb_c);
+    try_load_img(ui_theme.dropdown_bg_texture, s_ui_imgs.dd_bg, s_ui_imgs.dd_bg_k, s_ui_imgs.has_dd_bg);
+    try_load_img(ui_theme.dropdown_hover_texture, s_ui_imgs.dd_hov, s_ui_imgs.dd_hov_k, s_ui_imgs.has_dd_hov);
+    try_load_img(ui_theme.keycap_back_texture, s_ui_imgs.key_back, s_ui_imgs.key_back_k, s_ui_imgs.has_key_back);
+    try_load_img(ui_theme.keycap_reset_texture, s_ui_imgs.key_rst, s_ui_imgs.key_rst_k, s_ui_imgs.has_key_rst);
+    try_load_img(ui_theme.controls_diagram_texture, s_ui_imgs.ctrl, s_ui_imgs.ctrl_k, s_ui_imgs.has_ctrl);
+    try_load_img(input_cfg.gameplay_cursor_texture, s_ui_imgs.gcur, s_ui_imgs.gcur_k, s_ui_imgs.has_gcur);
+
+    if (s_ui_imgs.has_backdrop) ui.set_ui_settings_backdrop(s_ui_imgs.backdrop);
+    ui.set_ui_has_settings_backdrop(s_ui_imgs.has_backdrop);
+    if (s_ui_imgs.has_tab_sel) ui.set_ui_tab_selection(s_ui_imgs.tab_sel);
+    ui.set_ui_has_tab_selection(s_ui_imgs.has_tab_sel);
+    if (s_ui_imgs.has_tab_cyc) ui.set_ui_tab_cycle(s_ui_imgs.tab_cyc);
+    ui.set_ui_has_tab_cycle(s_ui_imgs.has_tab_cyc);
+    if (s_ui_imgs.has_cb_e) ui.set_ui_checkbox_empty(s_ui_imgs.cb_e);
+    ui.set_ui_has_checkbox_empty(s_ui_imgs.has_cb_e);
+    if (s_ui_imgs.has_cb_c) ui.set_ui_checkbox_checked(s_ui_imgs.cb_c);
+    ui.set_ui_has_checkbox_checked(s_ui_imgs.has_cb_c);
+    if (s_ui_imgs.has_dd_bg) ui.set_ui_dropdown_bg(s_ui_imgs.dd_bg);
+    ui.set_ui_has_dropdown_bg(s_ui_imgs.has_dd_bg);
+    if (s_ui_imgs.has_dd_hov) ui.set_ui_dropdown_hover(s_ui_imgs.dd_hov);
+    ui.set_ui_has_dropdown_hover(s_ui_imgs.has_dd_hov);
+    if (s_ui_imgs.has_key_back) ui.set_ui_keycap_back(s_ui_imgs.key_back);
+    ui.set_ui_has_keycap_back(s_ui_imgs.has_key_back);
+    if (s_ui_imgs.has_key_rst) ui.set_ui_keycap_reset(s_ui_imgs.key_rst);
+    ui.set_ui_has_keycap_reset(s_ui_imgs.has_key_rst);
+    if (s_ui_imgs.has_ctrl) ui.set_ui_controls_diagram(s_ui_imgs.ctrl);
+    ui.set_ui_has_controls_diagram(s_ui_imgs.has_ctrl);
+    if (s_ui_imgs.has_gcur) ui.set_shell_gameplay_cursor_image(s_ui_imgs.gcur);
+    ui.set_shell_has_gameplay_cursor_image(s_ui_imgs.has_gcur);
+
+    // Generic video frame playback (Credits / Cutscenes).
+    static VideoDecoder s_video_decoder;
+    static uint32_t s_video_gen = 0;
+    static std::chrono::steady_clock::time_point s_video_prev_time{};
+    static eastl::vector<uint8_t> s_video_rgba;
+    const bool video_on = shell.videoActive();
+    if (s_video_gen != shell.videoGeneration()) {
+      s_video_gen = shell.videoGeneration();
+      s_video_decoder.close();
+      s_video_prev_time = std::chrono::steady_clock::now();
+      if (video_on) {
+        const std::filesystem::path abs_video =
+            resolve_asset_abs(shell.videoPath());
+        if (!abs_video.empty()) {
+          s_video_decoder.open(abs_video, shell.videoLoop());
+        }
+      }
+    }
+    bool video_updated = false;
+    if (video_on && s_video_decoder.isOpen()) {
+      const auto now = std::chrono::steady_clock::now();
+      const float dt = std::chrono::duration<float>(now - s_video_prev_time).count();
+      s_video_prev_time = now;
+      if (s_video_decoder.advance(std::clamp(dt, 0.0f, 0.1f), s_video_rgba) &&
+          s_video_decoder.width() > 0 && s_video_decoder.height() > 0) {
+        slint::SharedPixelBuffer<slint::Rgba8Pixel> pix(
+            s_video_decoder.width(), s_video_decoder.height());
+        std::memcpy(pix.begin(), s_video_rgba.data(),
+                    static_cast<size_t>(s_video_decoder.width()) *
+                        static_cast<size_t>(s_video_decoder.height()) * 4u);
+        ui.set_shell_video_frame(slint::Image(pix));
+        video_updated = true;
+      }
+    }
+    ui.set_shell_video_active(video_on && s_video_decoder.isOpen());
 
     m_player_hud_vm.shell_wordmark_visible = presented.wordmark_visible;
     m_player_hud_vm.shell_wordmark_rise = shell.wordmarkRise();
@@ -3509,15 +3619,36 @@ void SlintSystem::syncGameShell() {
         gameplay_screen && presented.cursor_visible &&
         input_cfg.cursor_mode != "system" && input_cfg.cursor_mode != "hidden";
     m_player_hud_vm.shell_cursor_visible = show_custom_cursor;
+    // Preserve strict single OS cursor on menus (never draw Slint dot alongside OS cursor).
+    if (WindowSystem* windows = g_runtime_global_context.m_window_system.get()) {
+      if (!show_custom_cursor && !input_cfg.menu_cursor_texture.empty()) {
+        const std::string cur_key(input_cfg.menu_cursor_texture.c_str());
+        if (!s_ui_imgs.applied_menu_cursor || s_ui_imgs.menu_cursor_key != cur_key) {
+          s_ui_imgs.menu_cursor_key = cur_key;
+          const std::filesystem::path abs_cur =
+              resolve_asset_abs(input_cfg.menu_cursor_texture);
+          s_ui_imgs.menu_cursor_loaded =
+              !abs_cur.empty() &&
+              windows->setCustomCursorFromFile(
+                  abs_cur.string().c_str(),
+                  input_cfg.menu_cursor_hotspot[0],
+                  input_cfg.menu_cursor_hotspot[1]);
+          s_ui_imgs.applied_menu_cursor = true;
+        }
+      } else if (s_ui_imgs.applied_menu_cursor && show_custom_cursor) {
+        windows->clearSystemCursor();
+        s_ui_imgs.applied_menu_cursor = false;
+      }
+    }
     m_player_hud_vm.shell_focus = presented.focus_slot;
     if (!shell.settingsVisible()) {
       copyShellSettingsToHud(shell.settings(), m_player_hud_vm);
     }
     const bool pushed = m_player_hud_binding.push(m_player_hud_vm, ui);
-    if (pushed &&
+    if ((pushed || video_updated) &&
         (shell.startVisible() || shell.pauseVisible() || shell.settingsVisible() ||
          shell.subtitleVisible() || shell.coverVisible() || shell.bodyVisible() ||
-         shell.fade() > 0.001f)) {
+         shell.videoActive() || shell.fade() > 0.001f)) {
       markFullSkiaRefresh();
     }
   } catch (const std::exception& e) {
@@ -3833,9 +3964,15 @@ bool loadInspectorBehaviourCatalog(eastl::vector<BehaviourCatalogType>& out) {
   if (!g_runtime_global_context.m_file_system) {
     return false;
   }
+  const std::filesystem::path project_root =
+      g_runtime_global_context.m_file_system->getProjectRoot();
+  static std::filesystem::path s_last_catalog_refresh_root;
+  if (s_last_catalog_refresh_root != project_root) {
+    s_last_catalog_refresh_root = project_root;
+    ensureProjectBehaviourCatalog(project_root);
+  }
   const std::filesystem::path catalog_path =
-      g_runtime_global_context.m_file_system->getProjectRoot() / ".blunder" /
-      "behaviour_catalog.json";
+      project_root / ".blunder" / "behaviour_catalog.json";
   eastl::string error;
   if (!loadBehaviourTypeCatalog(catalog_path, out, error)) {
     return false;
@@ -5742,6 +5879,7 @@ void sanitizeLightComponent(LightComponent& light) {
   light.range = std::max(light.range, 1e-3f);
   light.width = std::max(light.width, 1e-3f);
   light.height = std::max(light.height, 1e-3f);
+  light.volumetric_fog_energy = std::max(light.volumetric_fog_energy, 0.0f);
   light.outer_cone_degrees = glm::clamp(light.outer_cone_degrees, 0.001f, 90.0f);
   light.inner_cone_degrees =
       glm::clamp(light.inner_cone_degrees, 0.0f, light.outer_cone_degrees - 0.001f);
@@ -6065,6 +6203,7 @@ void SlintSystem::syncInspectorLightFromSelection() {
       ui->set_inspector_light_outer_cone(light->outer_cone_degrees);
       ui->set_inspector_light_width(light->width);
       ui->set_inspector_light_height(light->height);
+      ui->set_inspector_light_volumetric_fog_energy(light->volumetric_fog_energy);
       ui->set_inspector_light_linking_text(
           slint::SharedString(formatLightLinkingText(*scene, *light).c_str()));
     } else {
@@ -6119,6 +6258,7 @@ void SlintSystem::applyInspectorLight(bool commit) {
     after.outer_cone_degrees = ui->get_inspector_light_outer_cone();
     after.width = ui->get_inspector_light_width();
     after.height = ui->get_inspector_light_height();
+    after.volumetric_fog_energy = ui->get_inspector_light_volumetric_fog_energy();
     parseLightLinkingText(*scene, eastl::string(ui->get_inspector_light_linking_text().data()),
                           after.linking);
     sanitizeLightComponent(after);
@@ -11376,6 +11516,7 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
         snapshot.inspector_light_outer_cone = main.get_inspector_light_outer_cone();
         snapshot.inspector_light_width = main.get_inspector_light_width();
         snapshot.inspector_light_height = main.get_inspector_light_height();
+        snapshot.inspector_light_volumetric_fog_energy = main.get_inspector_light_volumetric_fog_energy();
         snapshot.inspector_light_linking_text =
             main.get_inspector_light_linking_text().data();
         snapshot.inspector_light_expanded = main.get_inspector_light_expanded();
@@ -12024,6 +12165,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     main.set_inspector_light_outer_cone(back.inspector_light_outer_cone);
     main.set_inspector_light_width(back.inspector_light_width);
     main.set_inspector_light_height(back.inspector_light_height);
+    main.set_inspector_light_volumetric_fog_energy(back.inspector_light_volumetric_fog_energy);
     main.set_inspector_light_linking_text(
         slint::SharedString(back.inspector_light_linking_text.c_str()));
     main.set_inspector_fog_enabled(back.inspector_fog_enabled);

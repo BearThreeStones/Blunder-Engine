@@ -54,19 +54,45 @@ inline Mat4 cameraWorldToView(const Mat4& world) {
   return view;
 }
 
-/// Prefer is_main; else first entry in array order. Empty → ok=false.
-inline ResolvedPlayCamera resolvePlayCamera(const PlayCameraResolveInput* cameras,
-                                            size_t count, float aspect) {
+/// Global debug camera override (e.g. F7 camera cycle). When valid and active
+/// in the scene, `resolvePlayCameraFromScene` prefers this camera over `is_main`.
+inline EntityId& debugCameraOverrideSlot() {
+  static EntityId s_override = k_invalid_entity_id;
+  return s_override;
+}
+inline void setDebugCameraOverrideEntityId(EntityId id) {
+  debugCameraOverrideSlot() = id;
+}
+inline EntityId getDebugCameraOverrideEntityId() {
+  return debugCameraOverrideSlot();
+}
+
+/// Prefer override (if valid and present); else is_main; else first entry in
+/// array order. Empty → ok=false.
+inline ResolvedPlayCamera resolvePlayCamera(
+    const PlayCameraResolveInput* cameras, size_t count, float aspect,
+    EntityId override_id = k_invalid_entity_id) {
   ResolvedPlayCamera result{};
   if (cameras == nullptr || count == 0) {
     return result;
   }
 
-  const PlayCameraResolveInput* chosen = &cameras[0];
-  for (size_t i = 0; i < count; ++i) {
-    if (cameras[i].camera.is_main) {
-      chosen = &cameras[i];
-      break;
+  const PlayCameraResolveInput* chosen = nullptr;
+  if (isValid(override_id)) {
+    for (size_t i = 0; i < count; ++i) {
+      if (cameras[i].entity_id == override_id) {
+        chosen = &cameras[i];
+        break;
+      }
+    }
+  }
+  if (chosen == nullptr) {
+    chosen = &cameras[0];
+    for (size_t i = 0; i < count; ++i) {
+      if (cameras[i].camera.is_main) {
+        chosen = &cameras[i];
+        break;
+      }
     }
   }
 

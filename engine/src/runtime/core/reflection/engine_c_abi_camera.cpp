@@ -2,6 +2,7 @@
 
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
+#include "runtime/core/object/skeleton.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/camera_component.h"
@@ -10,12 +11,17 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/play_camera_resolve.h"
 #include "runtime/platform/input/gameplay_input.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/function/scene/world_content_component.h"
 
+#include "EASTL/sort.h"
+#include "EASTL/vector.h"
+
 #include <glm/gtc/matrix_inverse.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 
@@ -310,4 +316,130 @@ int blunder_game_shell_command(int op, float dt) {
     return BLUNDER_ENGINE_OK;
   }
   return BLUNDER_ENGINE_ERROR;
+}
+
+int blunder_object_get_bone_world_transform(BlunderObjectId id,
+                                            const char* bone_name,
+                                            float* out_pos_3,
+                                            float* out_rot_4) {
+  if (bone_name == nullptr || bone_name[0] == '\0') {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  SceneInstance* scene = sceneForObject(object);
+  if (scene == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  Skeleton* skeleton = object->getSkeleton();
+  if (skeleton == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const int bone_index = skeleton->findBoneIndex(eastl::string(bone_name));
+  if (bone_index < 0) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const Mat4 obj_world = scene->getWorldMatrix(object->getEntityId());
+  const Mat4 bone_local =
+      skeleton->getBoneGlobalPoseMatrix(static_cast<size_t>(bone_index));
+  const Mat4 bone_world = obj_world * bone_local;
+  if (out_pos_3 != nullptr) {
+    out_pos_3[0] = bone_world[3].x;
+    out_pos_3[1] = bone_world[3].y;
+    out_pos_3[2] = bone_world[3].z;
+  }
+  if (out_rot_4 != nullptr) {
+    const Vec3 sx_v(bone_world[0]);
+    const Vec3 sy_v(bone_world[1]);
+    const Vec3 sz_v(bone_world[2]);
+    const float sx = std::max(glm::length(sx_v), 1e-6f);
+    const float sy = std::max(glm::length(sy_v), 1e-6f);
+    const float sz = std::max(glm::length(sz_v), 1e-6f);
+    const Mat3 rot_m(sx_v / sx, sy_v / sy, sz_v / sz);
+    const Quat q = glm::normalize(glm::quat_cast(rot_m));
+    out_rot_4[0] = q.x;
+    out_rot_4[1] = q.y;
+    out_rot_4[2] = q.z;
+    out_rot_4[3] = q.w;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_camera_cycle_debug_override(char* out_name, int name_cap,
+                                        float* out_fov_degrees) {
+  SceneInstance* scene = activeScene();
+  if (scene == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  eastl::vector<EntityId> cams;
+  scene->forEachCamera([&](EntityId entity_id, const CameraComponent&) {
+    if (scene->isActiveInHierarchy(entity_id)) {
+      cams.push_back(entity_id);
+    }
+  });
+  if (cams.empty()) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  eastl::sort(cams.begin(), cams.end());
+  const EntityId current = getDebugCameraOverrideEntityId();
+  size_t next_idx = 0;
+  bool found = false;
+  if (isValid(current)) {
+    for (size_t i = 0; i < cams.size(); ++i) {
+      if (cams[i] == current) {
+        next_idx = (i + 1) % cams.size();
+        found = true;
+        break;
+      }
+    }
+  }
+  if (!found) {
+    // Advance past the currently active `is_main` camera on first F7 press.
+    for (size_t i = 0; i < cams.size(); ++i) {
+      if (const CameraComponent* c = scene->getCamera(cams[i]);
+          c != nullptr && c->is_main) {
+        next_idx = (i + 1) % cams.size();
+        break;
+      }
+    }
+  }
+  const EntityId chosen = cams[next_idx];
+  setDebugCameraOverrideEntityId(chosen);
+  if (const Entity* entity = scene->getEntity(chosen)) {
+    copyCString(entity->getName(), out_name, name_cap);
+  } else {
+    copyCString(eastl::string(), out_name, name_cap);
+  }
+  if (out_fov_degrees != nullptr) {
+    const CameraComponent* c = scene->getCamera(chosen);
+    *out_fov_degrees = c != nullptr ? c->vertical_fov_degrees : 45.0f;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_camera_get_debug_override(int* out_active, char* out_name,
+                                      int name_cap, float* out_fov_degrees) {
+  const EntityId id = getDebugCameraOverrideEntityId();
+  SceneInstance* scene = activeScene();
+  const bool active = isValid(id) && scene != nullptr &&
+                      scene->isActiveInHierarchy(id) &&
+                      scene->getCamera(id) != nullptr;
+  if (out_active != nullptr) {
+    *out_active = active ? 1 : 0;
+  }
+  if (active) {
+    if (const Entity* entity = scene->getEntity(id)) {
+      copyCString(entity->getName(), out_name, name_cap);
+    } else {
+      copyCString(eastl::string(), out_name, name_cap);
+    }
+    if (out_fov_degrees != nullptr) {
+      *out_fov_degrees = scene->getCamera(id)->vertical_fov_degrees;
+    }
+  } else {
+    copyCString(eastl::string(), out_name, name_cap);
+    if (out_fov_degrees != nullptr) {
+      *out_fov_degrees = 0.0f;
+    }
+  }
+  return BLUNDER_ENGINE_OK;
 }

@@ -173,6 +173,13 @@ class GameShell final {
   void setQuitLabel(const char* text);
   const eastl::string& quitLabel() const { return m_quit_label; }
 
+  void playVideo(const char* virtual_path, bool loop);
+  void stopVideo();
+  bool videoActive() const { return m_video_active; }
+  const eastl::string& videoPath() const { return m_video_path; }
+  bool videoLoop() const { return m_video_loop; }
+  uint32_t videoGeneration() const { return m_video_generation; }
+
  private:
   void loadSettingsFile();
   void writeSettingsFile() const;
@@ -212,6 +219,10 @@ class GameShell final {
   eastl::string m_support_url;
   ProjectUiTheme m_ui_theme{};
   ProjectInputSettings m_input_settings{};
+  bool m_video_active{false};
+  bool m_video_loop{false};
+  eastl::string m_video_path;
+  uint32_t m_video_generation{0};
 };
 
 }  // namespace Blunder

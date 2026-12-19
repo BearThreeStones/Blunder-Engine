@@ -962,12 +962,12 @@ void ForwardRenderPath::recordShadowPass(
                                descriptor_frame);
   }
   const bool vsm = m_mesh_shadows != nullptr && m_mesh_shadows->vsmEnabled();
-  if (!vsm && m_shadow_map != nullptr && frame_state.shadows_enabled) {
+  if (m_shadow_map != nullptr && frame_state.shadows_enabled) {
     ASSERT(m_vk_context);
     SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
     ASSERT(pool.isAllocated());
 
-    if (gpu_driven != nullptr) {
+    if (!vsm && gpu_driven != nullptr) {
       gpu_driven->recordShadowCull(command_buffer, descriptor_frame, frame_state);
     }
 
@@ -978,7 +978,7 @@ void ForwardRenderPath::recordShadowPass(
         m_shadow_map->getRenderPass(), m_shadow_map->getFramebuffer());
     drawShadowOpaqueList(shadow_secondary, frame_state, opaque_draws,
                          opaque_draw_count, descriptor_frame);
-    if (gpu_driven != nullptr) {
+    if (!vsm && gpu_driven != nullptr) {
       gpu_driven->recordShadowIndirect(shadow_secondary, descriptor_frame,
                                        frame_state);
     }

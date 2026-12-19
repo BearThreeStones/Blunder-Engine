@@ -87,14 +87,15 @@ void drawLine3Ds(SceneInstance& scene) {
       return;
     }
     const Vec4 color = line.color;
-    const float width_px = line.width > 1.0f ? line.width : 3.0f;
+    const float width_m =
+        (line.width > 0.001f && line.width < 1.0f) ? line.width : 0.03f;
     for (size_t i = 0; i + 1 < line.points.size(); ++i) {
       const Vec3& a = line.points[i];
       const Vec3& b = line.points[i + 1];
       if (glm::length(a - b) <= 1e-4f) {
         continue;
       }
-      DebugDraw::line(a, b, color, 0.0f, width_px);
+      DebugDraw::ribbonSegment(a, b, color, width_m);
       any = true;
     }
   });

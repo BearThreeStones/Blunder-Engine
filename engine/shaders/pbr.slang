@@ -7,6 +7,7 @@ struct GpuSceneLight
     float4 axisX;
 };
 
+#include "display_transform.slang"
 #include "shadow_sampling_ubo.slang"
 #include "vertex_color.slang"
 
@@ -290,7 +291,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float4 sampledMr = sampleBindless(ubo.bindlessTextureIndices.y, input.uv);
     float4 sampledNormal = sampleBindless(ubo.bindlessTextureIndices.z, input.uv);
     float4 sampledAo = sampleBindless(ubo.bindlessTextureIndices.w, input.uv);
-    float4 baseSample = ubo.materialFlags.y > 0.5 ? sampledAlbedo : float4(1.0, 1.0, 1.0, 1.0);
+    float4 baseSample = ubo.materialFlags.y > 0.5
+                            ? float4(srgbToLinear(sampledAlbedo.rgb), sampledAlbedo.a)
+                            : float4(1.0, 1.0, 1.0, 1.0);
     float3 albedo = applyVertexColorToAlbedo(
         baseSample.rgb * ubo.baseColorFactor.rgb, input.color,
         ubo.materialFlags.y, ubo.materialFlags.z);

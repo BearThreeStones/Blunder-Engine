@@ -2411,7 +2411,19 @@ void RenderSystem::recordViewportGraph(
     builder.read(pass, color, FrameGraphUsage::Sampled);
   };
 
+  ActiveFog active_fog{};
+  if (frame_state.lighting_scene != nullptr) {
+    active_fog = pickActiveFog(*frame_state.lighting_scene);
+  }
+  const bool run_volumetric_fog =
+      m_volumetric_fog_pass &&
+      shouldApplyVolumetricFog(g_runtime_global_context.hostMode(),
+                               isValid(active_fog.entity_id));
   const bool use_deferred = m_deferred_path != nullptr;
+  ForwardFrameState lighting_frame_state = frame_state;
+  lighting_frame_state.defer_display_to_fog =
+      use_deferred && run_volumetric_fog &&
+      m_deferred_path->hdrSceneView(frame_index) != VK_NULL_HANDLE;
   if (use_deferred) {
     const FrameGraphPassHandle gbuffer = builder.addPass("viewport.gbuffer");
     builder.write(gbuffer, depth, FrameGraphUsage::DepthAttachment);
@@ -2421,7 +2433,7 @@ void RenderSystem::recordViewportGraph(
                        GpuTimestampZone::viewport_gbuffer);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.gbuffer");
       m_deferred_path->recordGBufferPass(
-          command_buffer, frame_state, opaque_draws, opaque_draw_count,
+          command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
           frame_index, m_gpu_driven_renderer.get(), m_gpu_driven_draws.data(),
           static_cast<uint32_t>(m_gpu_driven_draws.size()),
           SecondaryStream::viewport);
@@ -2437,7 +2449,7 @@ void RenderSystem::recordViewportGraph(
                        GpuTimestampZone::viewport_lighting);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.lighting");
       m_deferred_path->recordLightingPass(
-          command_buffer, frame_state, opaque_draws, opaque_draw_count,
+          command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
           transparent_draws, transparent_draw_count, frame_index,
           m_gpu_driven_renderer.get(), SecondaryStream::viewport,
           /*draw_overlays=*/!host_is_player);
@@ -2492,13 +2504,7 @@ void RenderSystem::recordViewportGraph(
     });
   }
 
-  ActiveFog active_fog{};
-  if (frame_state.lighting_scene != nullptr) {
-    active_fog = pickActiveFog(*frame_state.lighting_scene);
-  }
-  if (m_volumetric_fog_pass &&
-      shouldApplyVolumetricFog(g_runtime_global_context.hostMode(),
-                               isValid(active_fog.entity_id))) {
+  if (run_volumetric_fog) {
     const FrameGraphPassHandle fog_pass = builder.addPass("viewport.volumetric_fog");
     color_handshake(fog_pass);
     builder.read(fog_pass, depth, FrameGraphUsage::Sampled);
@@ -2507,8 +2513,30 @@ void RenderSystem::recordViewportGraph(
                        GpuTimestampZone::viewport_volumetric_fog);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer,
                            "viewport.volumetric_fog");
-      m_volumetric_fog_pass->apply(command_buffer, offscreen, frame_state, active_fog,
-                                   frame_index);
+      VolumetricFogDisplayParams display{};
+      if (lighting_frame_state.defer_display_to_fog) {
+        display.hdr_scene_view = m_deferred_path->hdrSceneView(frame_index);
+        display.world_lut_view = m_deferred_path->worldLutView();
+        display.world_lut_sampler = m_deferred_path->worldLutSampler();
+        display.look_enabled = lighting_frame_state.world_look_enabled;
+        display.tonemap_mode = lighting_frame_state.world_look_enabled
+                                   ? std::clamp(lighting_frame_state.world_environment.tonemap_mode, 0, 3)
+                                   : 0;
+        display.lut_strength = (lighting_frame_state.world_look_enabled &&
+                                lighting_frame_state.world_environment.lut_enabled)
+                                   ? 1.0f
+                                   : 0.0f;
+      }
+      m_volumetric_fog_pass->apply(
+          command_buffer, offscreen, lighting_frame_state, active_fog,
+          frame_index,
+          lighting_frame_state.defer_display_to_fog ? &display : nullptr);
+      if (lighting_frame_state.defer_display_to_fog) {
+        m_deferred_path->recordPostLightingPass(
+            command_buffer, lighting_frame_state, transparent_draws,
+            transparent_draw_count, frame_index, SecondaryStream::viewport,
+            /*draw_overlays=*/!host_is_player);
+      }
     });
   }
   if (m_dof_pass && frame_state.dof_enabled && frame_state.dof_amount > 0.001f) {
@@ -3038,10 +3066,13 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
         [&](EntityId id, const LightComponent& light) {
           const uint32_t intensity_bits =
               *reinterpret_cast<const uint32_t*>(&light.intensity);
+          const uint32_t fog_energy_bits =
+              *reinterpret_cast<const uint32_t*>(&light.volumetric_fog_energy);
           light_fingerprint ^= static_cast<uint64_t>(id) ^
                                (light.enabled ? 1ull : 0ull) ^
                                (static_cast<uint64_t>(light.type) << 32) ^
-                               intensity_bits;
+                               intensity_bits ^
+                               (static_cast<uint64_t>(fog_energy_bits) << 16);
           light_fingerprint *= 1099511628211ull;
         });
   }

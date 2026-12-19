@@ -153,6 +153,7 @@ struct InspectorPanelViewModel {
   float light_outer_cone{45.0f};
   float light_width{1.0f};
   float light_height{1.0f};
+  float light_volumetric_fog_energy{1.0f};
   std::string light_linking_text{""};
   bool light_expanded{true};
   bool has_fog{false};
@@ -1081,6 +1082,14 @@ struct InspectorPanelBinding {
       if (!UiBinding::sameScalar(cur, last.light_height)) {
         vm.light_height = cur;
         last.light_height = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_light_volumetric_fog_energy();
+      if (!UiBinding::sameScalar(cur, last.light_volumetric_fog_energy)) {
+        vm.light_volumetric_fog_energy = cur;
+        last.light_volumetric_fog_energy = cur;
         changed = true;
       }
     }
@@ -2340,6 +2349,11 @@ struct InspectorPanelBinding {
     if (!initialized || !UiBinding::sameScalar(vm.light_height, last.light_height)) {
       ui.set_light_height(vm.light_height);
       last.light_height = vm.light_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.light_volumetric_fog_energy, last.light_volumetric_fog_energy)) {
+      ui.set_light_volumetric_fog_energy(vm.light_volumetric_fog_energy);
+      last.light_volumetric_fog_energy = vm.light_volumetric_fog_energy;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.light_linking_text, last.light_linking_text)) {

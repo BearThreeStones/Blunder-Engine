@@ -1,3 +1,4 @@
+#include "display_transform.slang"
 #include "gpu_driven_common.slang"
 #include "vertex_color.slang"
 
@@ -233,7 +234,9 @@ GBufferOutput fragmentMain(VertexOutput input)
     float4 sampledMr = sampleBindless(inst.bindlessTextureIndices.y, input.uv);
     float4 sampledNormal = sampleBindless(inst.bindlessTextureIndices.z, input.uv);
     float4 sampledAo = sampleBindless(inst.bindlessTextureIndices.w, input.uv);
-    float4 baseSample = inst.materialFlags.y > 0.5 ? sampledAlbedo : float4(1.0, 1.0, 1.0, 1.0);
+    float4 baseSample = inst.materialFlags.y > 0.5
+                            ? float4(srgbToLinear(sampledAlbedo.rgb), sampledAlbedo.a)
+                            : float4(1.0, 1.0, 1.0, 1.0);
     float3 albedo = applyVertexColorToAlbedo(
         baseSample.rgb * inst.baseColorFactor.rgb, input.color,
         inst.materialFlags.y, inst.materialFlags.z);
@@ -278,7 +281,7 @@ GBufferOutput fragmentMain(VertexOutput input)
     }
 
     GBufferOutput output;
-    output.albedoAo = float4(saturate(albedo), saturate(ao));
+    output.albedoAo = float4(linearToSrgb(saturate(albedo)), saturate(ao));
     output.normalMetalRough =
         float4(encodeOctNormal(normal), saturate(metallic), saturate(roughness));
     output.receiver = receiver;

@@ -174,8 +174,9 @@ float sampleLightShadowTerm(GpuSceneLight light, float3 worldPos, float directio
     {
         if (vsmParams.w > 0.5)
         {
-            return sampleVsmPages(worldPos, vsmLightView, vsmOriginLevels, vsmParams,
-                                  vsmPages, pageTable, samp);
+            float vsmShadow = sampleVsmPages(worldPos, vsmLightView, vsmOriginLevels, vsmParams,
+                                             vsmPages, pageTable, samp);
+            return min(vsmShadow, directional);
         }
         return directional;
     }

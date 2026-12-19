@@ -25,7 +25,10 @@ struct ProjectUiTheme {
   float group_credits_title_scale{1.4f};
   float popup_menu_scale_divisor{2160.0f};
   float menu_left_fraction{0.011f};
+  float menu_center_x_fraction{0.0f};
   float menu_top_fraction{0.533f};
+  float menu_bottom_fraction{0.85f};
+  bool menu_align_center{false};
   float menu_item_separation{18.0f};
   float text_color[4]{0.5139f, 0.4275f, 0.2824f, 1.0f};
   float hover_color[4]{0.9515f, 0.9170f, 0.8614f, 1.0f};
@@ -33,7 +36,25 @@ struct ProjectUiTheme {
   float outline_color[4]{0.16f, 0.1301f, 0.0784f, 1.0f};
   float outline_size{0.0f};
   float shadow_color[4]{0.0f, 0.0f, 0.0f, 0.2353f};
-  float popup_bg_color[4]{0.7804f, 0.7490f, 0.7020f, 1.0f};
+  float popup_bg_color[4]{0.2627f, 0.2627f, 0.2627f, 1.0f};
+  float pause_scrim_color[4]{0.78f, 0.7488f, 0.702f, 0.5882f};
+  // Optional project-configured UI skin textures and cutscene/credits video.
+  eastl::string settings_backdrop_texture;
+  eastl::string tab_selection_texture;
+  eastl::string tab_cycle_texture;
+  eastl::string checkbox_empty_texture;
+  eastl::string checkbox_checked_texture;
+  eastl::string toggle_on_texture;
+  eastl::string toggle_off_texture;
+  eastl::string slider_base_texture;
+  eastl::string slider_filled_texture;
+  eastl::string slider_handle_texture;
+  eastl::string dropdown_bg_texture;
+  eastl::string dropdown_hover_texture;
+  eastl::string keycap_back_texture;
+  eastl::string keycap_reset_texture;
+  eastl::string controls_diagram_texture;
+  eastl::string credits_video;
 };
 
 /// Project-level generic input and cursor mapping configuration.
@@ -43,6 +64,7 @@ struct ProjectInputSettings {
   eastl::string cursor_mode{"follow_mouse"};
   eastl::string menu_cursor_texture;
   eastl::string gameplay_cursor_texture;
+  int menu_cursor_hotspot[2]{0, 0};
   float cursor_size_px{0.0f};
   float virtual_stick_inner_deadzone{0.08f};
   float virtual_stick_outer_deadzone{0.75f};

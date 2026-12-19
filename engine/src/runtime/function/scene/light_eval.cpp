@@ -188,6 +188,7 @@ void fillEvaluatedLight(EntityId entity_id, const LightComponent& light,
   out_light.outer_cone_degrees = light.outer_cone_degrees;
   out_light.width = light.width;
   out_light.height = light.height;
+  out_light.volumetric_fog_energy = light.volumetric_fog_energy;
 }
 
 size_t gatherLightsForMesh(const SceneInstance& scene, EntityId mesh_id,

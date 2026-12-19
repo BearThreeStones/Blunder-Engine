@@ -2074,6 +2074,12 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->leash_get_config = &blunder_leash_get_config;
   out->gameplay_input_get_frame_id = &blunder_gameplay_input_get_frame_id;
   out->gameplay_input_get_settings = &blunder_gameplay_input_get_settings;
+  out->object_get_bone_world_transform =
+      &blunder_object_get_bone_world_transform;
+  out->camera_cycle_debug_override = &blunder_camera_cycle_debug_override;
+  out->camera_get_debug_override = &blunder_camera_get_debug_override;
+  out->shell_play_video = &blunder_shell_play_video;
+  out->shell_stop_video = &blunder_shell_stop_video;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2414,6 +2420,14 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_gameplay_input_get_frame_id");
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_settings,
                           "blunder_gameplay_input_get_settings");
+  BLUNDER_NATIVE_ABI_LOAD(object_get_bone_world_transform,
+                          "blunder_object_get_bone_world_transform");
+  BLUNDER_NATIVE_ABI_LOAD(camera_cycle_debug_override,
+                          "blunder_camera_cycle_debug_override");
+  BLUNDER_NATIVE_ABI_LOAD(camera_get_debug_override,
+                          "blunder_camera_get_debug_override");
+  BLUNDER_NATIVE_ABI_LOAD(shell_play_video, "blunder_shell_play_video");
+  BLUNDER_NATIVE_ABI_LOAD(shell_stop_video, "blunder_shell_stop_video");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

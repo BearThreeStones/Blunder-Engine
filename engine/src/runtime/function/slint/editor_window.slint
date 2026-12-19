@@ -284,6 +284,7 @@ export component MainEditorWindow inherits Window {
     in-out property <float> inspector-light-outer-cone: 45.0;
     in-out property <float> inspector-light-width: 1.0;
     in-out property <float> inspector-light-height: 1.0;
+    in-out property <float> inspector-light-volumetric-fog-energy: 1.0;
     in-out property <string> inspector-light-linking-text: "";
     in-out property <bool> inspector-light-expanded: true;
 
@@ -1305,6 +1306,7 @@ export component MainEditorWindow inherits Window {
                         light-outer-cone <=> root.inspector-light-outer-cone;
                         light-width <=> root.inspector-light-width;
                         light-height <=> root.inspector-light-height;
+                        light-volumetric-fog-energy <=> root.inspector-light-volumetric-fog-energy;
                         light-linking-text <=> root.inspector-light-linking-text;
                         light-expanded <=> root.inspector-light-expanded;
                         light-edited(commit) => { root.inspector-light-edited(commit); }
@@ -2117,6 +2119,7 @@ export component MainEditorWindow inherits Window {
                         light-outer-cone <=> root.inspector-light-outer-cone;
                         light-width <=> root.inspector-light-width;
                         light-height <=> root.inspector-light-height;
+                        light-volumetric-fog-energy <=> root.inspector-light-volumetric-fog-energy;
                         light-linking-text <=> root.inspector-light-linking-text;
                         light-expanded <=> root.inspector-light-expanded;
                         light-edited(commit) => { root.inspector-light-edited(commit); }

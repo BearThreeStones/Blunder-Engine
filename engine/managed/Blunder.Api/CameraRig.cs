@@ -145,6 +145,98 @@ public static class CameraRig
         return true;
     }
 
+    public static bool IsDebugOverrideActive
+    {
+        get
+        {
+            if (!Native.IsRegistered)
+            {
+                return false;
+            }
+
+            return Native.blunder_camera_get_debug_override(out int active, out _, out _) ==
+                       Native.Ok &&
+                   active != 0;
+        }
+    }
+
+    public static bool TryGetDebugOverrideInfo(out string name, out float fovDegrees)
+    {
+        name = "";
+        fovDegrees = 0f;
+        if (!Native.IsRegistered)
+        {
+            return false;
+        }
+
+        return Native.blunder_camera_get_debug_override(out int active, out name, out fovDegrees) ==
+                   Native.Ok &&
+               active != 0;
+    }
+
+    public static void CycleDebugCamera()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        if (Native.blunder_camera_cycle_debug_override(out string name, out _) == Native.Ok)
+        {
+            ObjectHandle? camera = ResolveCamera();
+            if (camera != null && string.Equals(camera.Name, name, StringComparison.Ordinal))
+            {
+                // Ensure the follow rig immediately evaluates a live pose on Main Camera.
+                ForceEvaluateFollowPose(camera);
+            }
+        }
+    }
+
+    public static void SeedFromCurrentCameraPose(ObjectHandle? camera)
+    {
+        if (camera == null)
+        {
+            s_lagReady = false;
+            return;
+        }
+
+        ObjectHandle? primary = Resolve(PrimaryId, PrimaryGroup);
+        if (primary == null)
+        {
+            s_lagReady = false;
+            return;
+        }
+
+        s_lagLook = primary.WorldPosition;
+        s_lagZoom = 0.25f;
+        s_lagReady = true;
+    }
+
+    static void ForceEvaluateFollowPose(ObjectHandle camera)
+    {
+        ObjectHandle? primary = Resolve(PrimaryId, PrimaryGroup);
+        if (primary == null)
+        {
+            return;
+        }
+
+        ObjectHandle? secondary = string.IsNullOrEmpty(SecondaryGroup) && SecondaryId == 0
+            ? null
+            : Resolve(SecondaryId, SecondaryGroup);
+        Vec3 primaryPos = primary.WorldPosition;
+        Vec3 secondaryPos = secondary?.WorldPosition ?? default;
+        float leash = secondary == null ? 0f : SimMath.Len3(SimMath.Sub(primaryPos, secondaryPos));
+        float zoom = SimMath.Remap(leash, ZoomOutThreshold, MaxLeashLength, 0f, 1f);
+        Vec3 look = secondary == null
+            ? primaryPos
+            : SimMath.Lerp(secondaryPos, primaryPos, CloseShare + ((FarShare - CloseShare) * zoom));
+        EvaluatePose(look, zoom, Mode, PanX, PanY, out Vec3 eye, out Vec3 aim, out float fov, out float dofNear);
+        camera.Position = eye;
+        camera.Rotation = SimMath.LookNegZ(eye, aim);
+        Native.blunder_camera_set_view(
+            camera.Id, fov, 0.1f, 100f, DofEnabled ? 1 : 0, dofNear, DofTransition, DofAmount);
+    }
+
     public static void Tick(float deltaTime, bool paused)
     {
         if (!Native.IsRegistered || paused)
@@ -165,7 +257,12 @@ public static class CameraRig
 
         DofEnabled = GameSettings.Dof;
 
-        if (ShellScreen() == 0)
+        bool followOverride =
+            camera != null &&
+            TryGetDebugOverrideInfo(out string overrideName, out _) &&
+            string.Equals(camera.Name, overrideName, StringComparison.Ordinal);
+
+        if (ShellScreen() == 0 && !followOverride)
         {
             return;
         }

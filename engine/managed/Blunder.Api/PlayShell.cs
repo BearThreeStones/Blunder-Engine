@@ -143,6 +143,11 @@ public static class PlayShell
 
     public static void Quit() => Native.blunder_shell_quit();
 
+    public static bool PlayVideo(string virtualPath, bool loop = false) =>
+        Native.blunder_shell_play_video(virtualPath, loop ? 1 : 0) == Native.Ok;
+
+    public static void StopVideo() => Native.blunder_shell_stop_video();
+
     /// <summary>
     /// Freezes behaviour tick on the player. Does not lock the editor fly camera.
     /// </summary>

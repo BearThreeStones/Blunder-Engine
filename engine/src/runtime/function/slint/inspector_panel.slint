@@ -267,6 +267,7 @@ export component InspectorPanel inherits Rectangle {
     in-out property <float> light-outer-cone: 45.0;
     in-out property <float> light-width: 1.0;
     in-out property <float> light-height: 1.0;
+    in-out property <float> light-volumetric-fog-energy: 1.0;
     in-out property <string> light-linking-text: "";
     in-out property <bool> light-expanded: true;
     callback light-edited(bool);
@@ -2870,6 +2871,13 @@ export component InspectorPanel inherits Rectangle {
                         if root.light-type == 3: InspectorScalarRow {
                             label: "Height";
                             value <=> root.light-height;
+                            reset-value: 1.0;
+                            live-edited => { root.light-edited(false); }
+                            committed => { root.light-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Volumetric Fog Energy";
+                            value <=> root.light-volumetric-fog-energy;
                             reset-value: 1.0;
                             live-edited => { root.light-edited(false); }
                             committed => { root.light-edited(true); }

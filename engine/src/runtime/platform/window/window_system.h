@@ -62,6 +62,8 @@ class WindowSystem final {
   void pumpStartupForeground();
   void setFocusMode(bool mode);
   void setSystemCursor(SDL_SystemCursor cursor);
+  bool setCustomCursorFromFile(const char* file_path, int hotspot_x,
+                               int hotspot_y);
   void clearSystemCursor();
   /// Player shell: WINDOWED / BORDERLESS / FULLSCREEN. Editor does not call.
   void applyGameShellWindow(const char* window_mode, int width, int height);

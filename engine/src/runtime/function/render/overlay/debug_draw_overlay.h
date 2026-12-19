@@ -41,18 +41,24 @@ class DebugDrawOverlay final {
 
  private:
   void ensureStorageCapacity(uint32_t frame_slot, uint32_t command_count);
+  void ensureRibbonCapacity(uint32_t frame_slot, uint32_t segment_count);
   void updateFrameDescriptors(uint32_t frame_slot);
+  void updateRibbonDescriptors(uint32_t frame_slot);
 
   VulkanContext* m_vk_context{nullptr};
   VulkanAllocator* m_vk_allocator{nullptr};
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_xray_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_front_pipeline;
+  eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_ribbon_pipeline;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_uniform_xray;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_uniform_front;
+  eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_uniform_ribbon;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_storage_buffers;
+  eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_ribbon_buffers;
   uintptr_t m_descriptor_pool{0};
   eastl::vector<uintptr_t> m_sets_xray;
   eastl::vector<uintptr_t> m_sets_front;
+  eastl::vector<uintptr_t> m_sets_ribbon;
   GizmoLineCommandStream m_stream;
 };
 
