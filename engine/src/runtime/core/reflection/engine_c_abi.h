@@ -435,6 +435,18 @@ BLUNDER_ENGINE_C_API int blunder_camera_set_view(BlunderObjectId id, float fov_d
                                                  float near_clip, float far_clip,
                                                  int dof_enabled, float dof_near,
                                                  float dof_transition, float dof_amount);
+BLUNDER_ENGINE_C_API int blunder_camera_get_view(BlunderObjectId id,
+                                                 float* out_fov_degrees,
+                                                 float* out_near_clip,
+                                                 float* out_far_clip,
+                                                 int* out_dof_enabled,
+                                                 float* out_dof_near,
+                                                 float* out_dof_transition,
+                                                 float* out_dof_amount);
+BLUNDER_ENGINE_C_API int blunder_camera_get_follow(
+    BlunderObjectId id, float* out_floats_16, int* out_flags_2, char* out_mode,
+    int mode_cap, char* out_primary_group, int primary_cap,
+    char* out_secondary_group, int secondary_cap);
 BLUNDER_ENGINE_C_API int blunder_scene_create_object(
     const char* name, float x, float y, float z, float qx, float qy, float qz, float qw,
     float sx, float sy, float sz, BlunderObjectId* out_id);
@@ -933,6 +945,14 @@ typedef struct BlunderNativeAbi {
   int (*gameplay_input_get_pad)(float* out_x, float* out_y, int* out_active);
   int (*gameplay_input_set_locomotion)(float move_x, float move_y, float aim_x,
                                        float aim_y, int active);
+  int (*camera_get_view)(BlunderObjectId id, float* out_fov_degrees,
+                         float* out_near_clip, float* out_far_clip,
+                         int* out_dof_enabled, float* out_dof_near,
+                         float* out_dof_transition, float* out_dof_amount);
+  int (*camera_get_follow)(BlunderObjectId id, float* out_floats_16,
+                           int* out_flags_2, char* out_mode, int mode_cap,
+                           char* out_primary_group, int primary_cap,
+                           char* out_secondary_group, int secondary_cap);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

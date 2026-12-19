@@ -239,7 +239,9 @@ internal static unsafe class Native
         abi.gameplay_input_get_mouse_delta != null &&
         abi.gameplay_input_get_pan != null &&
         abi.gameplay_input_get_pad != null &&
-        abi.gameplay_input_set_locomotion != null;
+        abi.gameplay_input_set_locomotion != null &&
+        abi.camera_get_view != null &&
+        abi.camera_get_follow != null;
 
     static void EnsureRegistered()
     {
@@ -1529,6 +1531,72 @@ internal static unsafe class Native
         EnsureRegistered();
         return s_abi.camera_set_view(
             id, fovDegrees, nearClip, farClip, dofEnabled, dofNear, dofTransition, dofAmount);
+    }
+
+    public static int blunder_camera_get_view(
+        ulong id, out float fovDegrees, out float nearClip, out float farClip,
+        out int dofEnabled, out float dofNear, out float dofTransition, out float dofAmount)
+    {
+        EnsureRegistered();
+        float f = 45f, n = 0.1f, fa = 100f, dn = 5.25f, dt = 2f, da = 0.55f;
+        int de = 0;
+        int rc = s_abi.camera_get_view(id, &f, &n, &fa, &de, &dn, &dt, &da);
+        fovDegrees = f;
+        nearClip = n;
+        farClip = fa;
+        dofEnabled = de;
+        dofNear = dn;
+        dofTransition = dt;
+        dofAmount = da;
+        return rc;
+    }
+
+    public static int blunder_camera_get_follow(
+        ulong id,
+        Span<float> floats16,
+        Span<int> flags2,
+        out string mode,
+        out string primaryGroup,
+        out string secondaryGroup)
+    {
+        EnsureRegistered();
+        mode = "follow";
+        primaryGroup = string.Empty;
+        secondaryGroup = string.Empty;
+        if (floats16.Length < 16 || flags2.Length < 2)
+        {
+            return Error;
+        }
+
+        byte[] modeBuf = new byte[64];
+        byte[] priBuf = new byte[128];
+        byte[] secBuf = new byte[128];
+        int rc;
+        fixed (float* fp = floats16)
+        fixed (int* ip = flags2)
+        fixed (byte* mp = modeBuf)
+        fixed (byte* pp = priBuf)
+        fixed (byte* sp = secBuf)
+        {
+            rc = s_abi.camera_get_follow(
+                id, fp, ip, mp, modeBuf.Length, pp, priBuf.Length, sp, secBuf.Length);
+        }
+
+        if (rc == Ok)
+        {
+            mode = FromUtf8(modeBuf);
+            primaryGroup = FromUtf8(priBuf);
+            secondaryGroup = FromUtf8(secBuf);
+        }
+
+        return rc;
+    }
+
+    static string FromUtf8(byte[] bytes)
+    {
+        int len = Array.IndexOf(bytes, (byte)0);
+        if (len < 0) len = bytes.Length;
+        return len == 0 ? string.Empty : Encoding.UTF8.GetString(bytes, 0, len);
     }
 
     public static int blunder_scene_create_object(

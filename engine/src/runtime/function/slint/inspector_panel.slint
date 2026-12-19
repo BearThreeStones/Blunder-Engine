@@ -200,8 +200,25 @@ export component InspectorPanel inherits Rectangle {
     in-out property <float> camera-near: 0.1;
     in-out property <float> camera-far: 1000.0;
     in-out property <bool> camera-is-main: false;
+    in-out property <bool> camera-dof-enabled: false;
+    in-out property <float> camera-dof-near: 5.25;
+    in-out property <float> camera-dof-transition: 2.0;
+    in-out property <float> camera-dof-amount: 0.55;
     in-out property <bool> camera-expanded: true;
     callback camera-edited(bool);
+
+    in property <bool> has-camera-follow: false;
+    in-out property <bool> follow-enabled: true;
+    in-out property <float> follow-smoothing: 3.0;
+    in-out property <float> follow-near-arm: 8.625;
+    in-out property <float> follow-far-arm: 12.9375;
+    in-out property <float> follow-near-fov: 42.0;
+    in-out property <float> follow-far-fov: 38.0;
+    in-out property <float> follow-pan-limit: 2.0;
+    in-out property <string> follow-primary-group: "";
+    in-out property <string> follow-secondary-group: "";
+    in-out property <bool> camera-follow-expanded: true;
+    callback camera-follow-edited(bool);
 
     in property <bool> has-light: false;
     in-out property <int> light-type: 0;
@@ -210,6 +227,7 @@ export component InspectorPanel inherits Rectangle {
     in-out property <float> light-comp-color-b: 1.0;
     in-out property <float> light-intensity: 1.0;
     in-out property <bool> light-enabled: true;
+    in-out property <bool> light-negative: false;
     in-out property <int> light-contribution: 0;
     in-out property <float> light-range: 10.0;
     in-out property <float> light-inner-cone: 0.0;
@@ -230,8 +248,24 @@ export component InspectorPanel inherits Rectangle {
     in-out property <float> fog-albedo-g: 1.0;
     in-out property <float> fog-albedo-b: 1.0;
     in-out property <float> fog-g: 0.2;
+    in-out property <float> fog-emission-energy: 0.0;
+    in-out property <float> fog-ambient-inject: 0.0;
     in-out property <bool> fog-expanded: true;
     callback fog-edited(bool);
+
+    in property <bool> has-environment: false;
+    in-out property <bool> env-enabled: true;
+    in-out property <bool> env-sky-enabled: true;
+    in-out property <bool> env-ssao-enabled: true;
+    in-out property <bool> env-sdfgi-enabled: true;
+    in-out property <bool> env-glow-enabled: true;
+    in-out property <bool> env-lut-enabled: true;
+    in-out property <int> env-tonemap-mode: 1;
+    in-out property <float> env-sky-energy: 5.0;
+    in-out property <float> env-ssao-strength: 0.77;
+    in-out property <string> env-color-lut-path: "";
+    in-out property <bool> environment-expanded: true;
+    callback environment-edited(bool);
 
     in property <bool> has-collider: false;
     in-out property <int> collider-shape: 0;
@@ -1175,6 +1209,82 @@ export component InspectorPanel inherits Rectangle {
                                             clicked => {
                                                 if !root.has-fog {
                                                     root.add-unique-attachment("Fog");
+                                                    add-menu-popup.close();
+                                                }
+                                            }
+                                        }
+                                    }
+                                    unique-environment-row := Rectangle {
+                                        height: 22px;
+                                        background: unique-env-touch.has-hover && !root.has-environment ? EditorTheme.button-hover : transparent;
+                                        border-radius: 2px;
+                                        FlexboxLayout {
+                                            flex-direction: row;
+                                            flex-wrap: no-wrap;
+                                            alignment: stretch;
+                                            width: 100%;
+                                            height: 100%;
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 6px;
+                                            EditorIconFogVolume {
+                                                icon-size: 14px;
+                                                icon-color: root.has-environment ? EditorTheme.muted : EditorTheme.default-text;
+                                            }
+                                            Text {
+                                                vertical-alignment: center;
+                                                text: "Environment";
+                                                color: root.has-environment ? EditorTheme.muted : EditorTheme.default-text;
+                                                font-size: 11px;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        unique-env-touch := TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            mouse-cursor: root.has-environment ? default : pointer;
+                                            clicked => {
+                                                if !root.has-environment {
+                                                    root.add-unique-attachment("Environment");
+                                                    add-menu-popup.close();
+                                                }
+                                            }
+                                        }
+                                    }
+                                    unique-camera-follow-row := Rectangle {
+                                        height: 22px;
+                                        background: unique-follow-touch.has-hover && !root.has-camera-follow ? EditorTheme.button-hover : transparent;
+                                        border-radius: 2px;
+                                        FlexboxLayout {
+                                            flex-direction: row;
+                                            flex-wrap: no-wrap;
+                                            alignment: stretch;
+                                            width: 100%;
+                                            height: 100%;
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 6px;
+                                            EditorIconCamera3D {
+                                                icon-size: 14px;
+                                                icon-color: root.has-camera-follow ? EditorTheme.muted : EditorTheme.default-text;
+                                            }
+                                            Text {
+                                                vertical-alignment: center;
+                                                text: "Camera Follow";
+                                                color: root.has-camera-follow ? EditorTheme.muted : EditorTheme.default-text;
+                                                font-size: 11px;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        unique-follow-touch := TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            mouse-cursor: root.has-camera-follow ? default : pointer;
+                                            clicked => {
+                                                if !root.has-camera-follow {
+                                                    root.add-unique-attachment("CameraFollow");
                                                     add-menu-popup.close();
                                                 }
                                             }
@@ -2165,6 +2275,133 @@ export component InspectorPanel inherits Rectangle {
                                 root.camera-edited(true);
                             }
                         }
+                        EditorToggle {
+                            text: "Depth of Field";
+                            checked: root.camera-dof-enabled;
+                            toggled => {
+                                root.camera-dof-enabled = self.checked;
+                                root.camera-edited(true);
+                            }
+                        }
+                        InspectorScalarRow {
+                            label: "DoF Near";
+                            value <=> root.camera-dof-near;
+                            reset-value: 5.25;
+                            live-edited => { root.camera-edited(false); }
+                            committed => { root.camera-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "DoF Transition";
+                            value <=> root.camera-dof-transition;
+                            reset-value: 2.0;
+                            live-edited => { root.camera-edited(false); }
+                            committed => { root.camera-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "DoF Amount";
+                            value <=> root.camera-dof-amount;
+                            reset-value: 0.55;
+                            live-edited => { root.camera-edited(false); }
+                            committed => { root.camera-edited(true); }
+                        }
+                    }
+                }
+
+                if root.has-camera-follow: Rectangle { background: EditorTheme.hairline; height: 1px; }
+
+                if root.has-camera-follow: EditorFoldout {
+                    title: "Camera Follow";
+                    icon: EditorGlyphs.camera;
+                    expanded <=> root.camera-follow-expanded;
+                    EditorButton {
+                        text: "Remove";
+                        clicked => { root.remove-unique-attachment("CameraFollow"); }
+                    }
+                }
+
+                if root.has-camera-follow && root.camera-follow-expanded: FlexboxLayout {
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
+                    spacing: 6px;
+                    if root.has-selection && !root.multi-edit-visible && root.has-camera-follow: FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        alignment: stretch;
+                        spacing: 6px;
+                        EditorToggle {
+                            text: "Enabled";
+                            checked: root.follow-enabled;
+                            toggled => { root.follow-enabled = self.checked; root.camera-follow-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Smoothing";
+                            value <=> root.follow-smoothing;
+                            reset-value: 3.0;
+                            live-edited => { root.camera-follow-edited(false); }
+                            committed => { root.camera-follow-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Near Arm";
+                            value <=> root.follow-near-arm;
+                            reset-value: 8.625;
+                            live-edited => { root.camera-follow-edited(false); }
+                            committed => { root.camera-follow-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Far Arm";
+                            value <=> root.follow-far-arm;
+                            reset-value: 12.9375;
+                            live-edited => { root.camera-follow-edited(false); }
+                            committed => { root.camera-follow-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Near FOV";
+                            value <=> root.follow-near-fov;
+                            reset-value: 42.0;
+                            live-edited => { root.camera-follow-edited(false); }
+                            committed => { root.camera-follow-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Far FOV";
+                            value <=> root.follow-far-fov;
+                            reset-value: 38.0;
+                            live-edited => { root.camera-follow-edited(false); }
+                            committed => { root.camera-follow-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Pan Limit";
+                            value <=> root.follow-pan-limit;
+                            reset-value: 2.0;
+                            live-edited => { root.camera-follow-edited(false); }
+                            committed => { root.camera-follow-edited(true); }
+                        }
+                        FlexboxLayout {
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
+                            spacing: 6px;
+                            Text { text: "Primary Group"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
+                            EditorCompactField {
+                                horizontal-stretch: 1;
+                                text: root.follow-primary-group;
+                                accepted => { root.follow-primary-group = self.text; root.camera-follow-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.follow-primary-group = self.text; root.camera-follow-edited(true); } }
+                            }
+                        }
+                        FlexboxLayout {
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
+                            spacing: 6px;
+                            Text { text: "Secondary Group"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
+                            EditorCompactField {
+                                horizontal-stretch: 1;
+                                text: root.follow-secondary-group;
+                                accepted => { root.follow-secondary-group = self.text; root.camera-follow-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.follow-secondary-group = self.text; root.camera-follow-edited(true); } }
+                            }
+                        }
                     }
                 }
 
@@ -2239,6 +2476,11 @@ export component InspectorPanel inherits Rectangle {
                             text: "Enabled";
                             checked: root.light-enabled;
                             toggled => { root.light-enabled = self.checked; root.light-edited(true); }
+                        }
+                        EditorToggle {
+                            text: "Negative";
+                            checked: root.light-negative;
+                            toggled => { root.light-negative = self.checked; root.light-edited(true); }
                         }
                         FlexboxLayout {
                             flex-direction: row;
@@ -2391,6 +2633,123 @@ export component InspectorPanel inherits Rectangle {
                             reset-value: 0.2;
                             live-edited => { root.fog-edited(false); }
                             committed => { root.fog-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Emission energy";
+                            value <=> root.fog-emission-energy;
+                            reset-value: 0.0;
+                            live-edited => { root.fog-edited(false); }
+                            committed => { root.fog-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "Ambient inject";
+                            value <=> root.fog-ambient-inject;
+                            reset-value: 0.0;
+                            live-edited => { root.fog-edited(false); }
+                            committed => { root.fog-edited(true); }
+                        }
+                    }
+                }
+
+                if root.has-environment: Rectangle { background: EditorTheme.hairline; height: 1px; }
+
+                if root.has-environment: EditorFoldout {
+                    title: "Environment";
+                    icon: EditorGlyphs.fog;
+                    expanded <=> root.environment-expanded;
+                    EditorButton {
+                        text: "Remove";
+                        clicked => { root.remove-unique-attachment("Environment"); }
+                    }
+                }
+
+                if root.has-environment && root.environment-expanded: FlexboxLayout {
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    alignment: stretch;
+                    spacing: 6px;
+                    if root.has-selection && !root.multi-edit-visible && root.has-environment: FlexboxLayout {
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        alignment: stretch;
+                        spacing: 6px;
+                        EditorToggle {
+                            text: "Enabled";
+                            checked: root.env-enabled;
+                            toggled => { root.env-enabled = self.checked; root.environment-edited(true); }
+                        }
+                        EditorToggle {
+                            text: "Sky";
+                            checked: root.env-sky-enabled;
+                            toggled => { root.env-sky-enabled = self.checked; root.environment-edited(true); }
+                        }
+                        EditorToggle {
+                            text: "SSAO";
+                            checked: root.env-ssao-enabled;
+                            toggled => { root.env-ssao-enabled = self.checked; root.environment-edited(true); }
+                        }
+                        EditorToggle {
+                            text: "SDFGI";
+                            checked: root.env-sdfgi-enabled;
+                            toggled => { root.env-sdfgi-enabled = self.checked; root.environment-edited(true); }
+                        }
+                        EditorToggle {
+                            text: "Glow";
+                            checked: root.env-glow-enabled;
+                            toggled => { root.env-glow-enabled = self.checked; root.environment-edited(true); }
+                        }
+                        EditorToggle {
+                            text: "Color LUT";
+                            checked: root.env-lut-enabled;
+                            toggled => { root.env-lut-enabled = self.checked; root.environment-edited(true); }
+                        }
+                        FlexboxLayout {
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
+                            spacing: 6px;
+                            Text { text: "Tonemap"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.env-tonemap-mode = root.env-tonemap-mode >= 2 ? 0 : root.env-tonemap-mode + 1;
+                                    root.environment-edited(true);
+                                }
+                                Text {
+                                    text: root.env-tonemap-mode == 0 ? "Reinhard" : (root.env-tonemap-mode == 2 ? "ACES" : "AgX");
+                                    color: EditorTheme.default-text;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        InspectorScalarRow {
+                            label: "Sky Energy";
+                            value <=> root.env-sky-energy;
+                            reset-value: 5.0;
+                            live-edited => { root.environment-edited(false); }
+                            committed => { root.environment-edited(true); }
+                        }
+                        InspectorScalarRow {
+                            label: "SSAO Strength";
+                            value <=> root.env-ssao-strength;
+                            reset-value: 0.77;
+                            live-edited => { root.environment-edited(false); }
+                            committed => { root.environment-edited(true); }
+                        }
+                        FlexboxLayout {
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
+                            spacing: 6px;
+                            Text { text: "LUT Path"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
+                            EditorCompactField {
+                                horizontal-stretch: 1;
+                                text: root.env-color-lut-path;
+                                placeholder-text: "Resources/Textures/lut.png";
+                                accepted => { root.env-color-lut-path = self.text; root.environment-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.env-color-lut-path = self.text; root.environment-edited(true); } }
+                            }
                         }
                     }
                 }

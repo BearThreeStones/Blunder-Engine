@@ -11,8 +11,17 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 77;
+  static constexpr std::size_t k_property_count = 86;
   static constexpr std::size_t k_two_way_count = 18;
+  std::string ui_font_family{"Chocotini"};
+  float ui_ref_height{2160.0f};
+  float ui_default_font_size{120.0f};
+  float ui_pause_title_font_size{240.0f};
+  float ui_settings_title_font_size{180.0f};
+  float ui_settings_label_font_size{96.0f};
+  float ui_menu_left_fraction{0.011f};
+  float ui_menu_top_fraction{0.533f};
+  float ui_menu_separation{18.0f};
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
   int hud_fps{0};
@@ -259,6 +268,51 @@ struct PlayerHudWindowBinding {
   template <typename Ui>
   bool push(const PlayerHudWindowViewModel& vm, Ui& ui) {
     bool changed = false;
+    if (!initialized || !UiBinding::sameScalar(vm.ui_font_family, last.ui_font_family)) {
+      ui.set_ui_font_family(UiBinding::toUiString(vm.ui_font_family));
+      last.ui_font_family = vm.ui_font_family;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_ref_height, last.ui_ref_height)) {
+      ui.set_ui_ref_height(vm.ui_ref_height);
+      last.ui_ref_height = vm.ui_ref_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_default_font_size, last.ui_default_font_size)) {
+      ui.set_ui_default_font_size(vm.ui_default_font_size);
+      last.ui_default_font_size = vm.ui_default_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_pause_title_font_size, last.ui_pause_title_font_size)) {
+      ui.set_ui_pause_title_font_size(vm.ui_pause_title_font_size);
+      last.ui_pause_title_font_size = vm.ui_pause_title_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_settings_title_font_size, last.ui_settings_title_font_size)) {
+      ui.set_ui_settings_title_font_size(vm.ui_settings_title_font_size);
+      last.ui_settings_title_font_size = vm.ui_settings_title_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_settings_label_font_size, last.ui_settings_label_font_size)) {
+      ui.set_ui_settings_label_font_size(vm.ui_settings_label_font_size);
+      last.ui_settings_label_font_size = vm.ui_settings_label_font_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_menu_left_fraction, last.ui_menu_left_fraction)) {
+      ui.set_ui_menu_left_fraction(vm.ui_menu_left_fraction);
+      last.ui_menu_left_fraction = vm.ui_menu_left_fraction;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_menu_top_fraction, last.ui_menu_top_fraction)) {
+      ui.set_ui_menu_top_fraction(vm.ui_menu_top_fraction);
+      last.ui_menu_top_fraction = vm.ui_menu_top_fraction;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_menu_separation, last.ui_menu_separation)) {
+      ui.set_ui_menu_separation(vm.ui_menu_separation);
+      last.ui_menu_separation = vm.ui_menu_separation;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.viewport_image_ready, last.viewport_image_ready)) {
       ui.set_viewport_image_ready(vm.viewport_image_ready);
       last.viewport_image_ready = vm.viewport_image_ready;

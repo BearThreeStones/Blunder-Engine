@@ -24,7 +24,9 @@
 #include "runtime/function/render/blinn_phong_editor_settings.h"
 #include "runtime/resource/asset/asset_descriptor.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/entity_id.h"
+#include "runtime/function/scene/environment_component.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/fog_component.h"
 #include "runtime/function/scene/collider_component.h"
@@ -340,8 +342,10 @@ class SlintSystem final : public IEditorUiPresentation {
   void applyAnimationPreviewClipChoice(const slint::SharedString& name);
   void applyInspectorAddBehaviour(const eastl::string& clr_type);
   void applyInspectorCamera(bool commit);
+  void applyInspectorCameraFollow(bool commit);
   void applyInspectorLight(bool commit);
   void applyInspectorFog(bool commit);
+  void applyInspectorEnvironment(bool commit);
   void applyInspectorCollider(bool commit);
   void applyInspectorCharacterController(bool commit);
   void applyInspectorGroups();
@@ -407,8 +411,10 @@ class SlintSystem final : public IEditorUiPresentation {
                                     const eastl::string& display);
   void applyInspectorRemoveClipRow(int entry_index);
   void syncInspectorCameraFromSelection();
+  void syncInspectorCameraFollowFromSelection();
   void syncInspectorLightFromSelection();
   void syncInspectorFogFromSelection();
+  void syncInspectorEnvironmentFromSelection();
   void syncInspectorColliderFromSelection();
   void syncInspectorCharacterControllerFromSelection();
   void syncInspectorGroupsFromSelection();
@@ -815,10 +821,14 @@ class SlintSystem final : public IEditorUiPresentation {
   int m_inspector_last_edited_field{-1};
   bool m_inspector_camera_edit_open{false};
   CameraComponent m_inspector_camera_edit_before{};
+  bool m_inspector_camera_follow_edit_open{false};
+  CameraFollowComponent m_inspector_camera_follow_edit_before{};
   bool m_inspector_light_edit_open{false};
   LightComponent m_inspector_light_edit_before{};
   bool m_inspector_fog_edit_open{false};
   FogComponent m_inspector_fog_edit_before{};
+  bool m_inspector_environment_edit_open{false};
+  EnvironmentComponent m_inspector_environment_edit_before{};
   bool m_inspector_collider_edit_open{false};
   ColliderComponent m_inspector_collider_edit_before{};
   bool m_inspector_cct_edit_open{false};

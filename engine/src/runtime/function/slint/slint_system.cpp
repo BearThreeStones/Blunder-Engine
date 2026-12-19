@@ -1558,8 +1558,12 @@ void SlintSystem::bindEditorWindowCallbacks() {
                                                 commit);
       });
   component.on_inspector_camera_edited([this](bool commit) { applyInspectorCamera(commit); });
+  component.on_inspector_camera_follow_edited(
+      [this](bool commit) { applyInspectorCameraFollow(commit); });
   component.on_inspector_light_edited([this](bool commit) { applyInspectorLight(commit); });
   component.on_inspector_fog_edited([this](bool commit) { applyInspectorFog(commit); });
+  component.on_inspector_environment_edited(
+      [this](bool commit) { applyInspectorEnvironment(commit); });
   component.on_inspector_collider_edited(
       [this](bool commit) { applyInspectorCollider(commit); });
   component.on_inspector_character_controller_edited(
@@ -2163,16 +2167,23 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
       auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
-      const std::string dogwalk_font = shellDogWalkFontPath();
-      if (!dogwalk_font.empty()) {
+      GameShell::instance().reloadProjectConfig();
+      std::string project_root_str;
+      if (g_runtime_global_context.m_file_system) {
+        project_root_str =
+            g_runtime_global_context.m_file_system->getProjectRoot().generic_string();
+      }
+      const ProjectUiTheme& ui_theme = GameShell::instance().uiTheme();
+      const std::string configured_font = resolveProjectUiFontPath(
+          project_root_str, std::string(ui_theme.font_file.c_str()));
+      if (!configured_font.empty()) {
         if (std::optional<slint::SharedString> font_error =
                 component->window().window_handle().register_font_from_path(
-                    slint::SharedString(dogwalk_font.c_str()))) {
-          LOG_WARN("[SlintSystem] Dog Walk font {} failed: {}", dogwalk_font,
+                    slint::SharedString(configured_font.c_str()))) {
+          LOG_WARN("[SlintSystem] Project UI font {} failed: {}", configured_font,
                    font_error->data());
         } else {
-          LOG_INFO("[SlintSystem] Dog Walk font {} ({})", shellDogWalkFontFileName(),
-                   dogwalk_font);
+          LOG_INFO("[SlintSystem] Registered project UI font {}", configured_font);
         }
       }
       auto note_or = [](GameShellCommand command, auto fallback) {
@@ -3317,11 +3328,30 @@ void SlintSystem::syncGameShell() {
     chrome.return_focus_settings = shell.returnFocusSettings();
     chrome.bubble = static_cast<ShellBubble>(shell.bubble());
     const ShellChromeView presented = presentShellChrome(chrome, 1280.0f, 720.0f);
+    const ProjectUiTheme& ui_theme = shell.uiTheme();
+    const ProjectInputSettings& input_cfg = shell.inputSettings();
+    m_player_hud_vm.ui_font_family =
+        ui_theme.font_family.empty() ? shellDogWalkFontFamily()
+                                     : std::string(ui_theme.font_family.c_str());
+    m_player_hud_vm.ui_ref_height =
+        ui_theme.reference_height > 1.0f ? ui_theme.reference_height : 2160.0f;
+    m_player_hud_vm.ui_default_font_size = ui_theme.default_font_size;
+    m_player_hud_vm.ui_pause_title_font_size = ui_theme.pause_title_font_size;
+    m_player_hud_vm.ui_settings_title_font_size = ui_theme.settings_title_font_size;
+    m_player_hud_vm.ui_settings_label_font_size = ui_theme.settings_label_font_size;
+    m_player_hud_vm.ui_menu_left_fraction = ui_theme.menu_left_fraction;
+    m_player_hud_vm.ui_menu_top_fraction = ui_theme.menu_top_fraction;
+    m_player_hud_vm.ui_menu_separation = ui_theme.menu_item_separation;
+
     m_player_hud_vm.shell_wordmark_visible = presented.wordmark_visible;
     m_player_hud_vm.shell_wordmark_rise = shell.wordmarkRise();
     m_player_hud_vm.shell_bubble_visible = presented.bubble != ShellBubble::none;
     m_player_hud_vm.shell_bubble_text = presented.bubble_name;
-    m_player_hud_vm.shell_cursor_visible = presented.cursor_visible;
+    const bool gameplay_screen = chrome.screen == ShellChromeScreen::gameplay;
+    const bool show_custom_cursor =
+        gameplay_screen && presented.cursor_visible &&
+        input_cfg.cursor_mode != "system" && input_cfg.cursor_mode != "hidden";
+    m_player_hud_vm.shell_cursor_visible = show_custom_cursor;
     m_player_hud_vm.shell_focus = presented.focus_slot;
     if (!shell.settingsVisible()) {
       copyShellSettingsToHud(shell.settings(), m_player_hud_vm);
@@ -4616,8 +4646,10 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorBehavioursFromSelection();
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
+      syncInspectorCameraFollowFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -4642,8 +4674,10 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorBehavioursFromSelection();
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
+      syncInspectorCameraFollowFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -4793,8 +4827,10 @@ void SlintSystem::syncInspectorFromSelection() {
     syncInspectorBehavioursFromSelection();
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
+    syncInspectorCameraFollowFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -5475,12 +5511,15 @@ void sanitizeLightComponent(LightComponent& light) {
 bool camerasEqual(const CameraComponent& a, const CameraComponent& b) {
   return a.vertical_fov_degrees == b.vertical_fov_degrees &&
          a.near_clip == b.near_clip && a.far_clip == b.far_clip &&
-         a.is_main == b.is_main;
+         a.is_main == b.is_main && a.dof_enabled == b.dof_enabled &&
+         a.dof_near_distance == b.dof_near_distance &&
+         a.dof_transition == b.dof_transition && a.dof_amount == b.dof_amount;
 }
 
 bool lightsEqual(const LightComponent& a, const LightComponent& b) {
   if (a.type != b.type || a.color != b.color || a.intensity != b.intensity ||
-      a.enabled != b.enabled || a.contribution != b.contribution ||
+      a.enabled != b.enabled || a.negative != b.negative ||
+      a.contribution != b.contribution ||
       a.range != b.range || a.inner_cone_degrees != b.inner_cone_degrees ||
       a.outer_cone_degrees != b.outer_cone_degrees || a.width != b.width ||
       a.height != b.height || a.linking.size() != b.linking.size()) {
@@ -5652,6 +5691,10 @@ void SlintSystem::syncInspectorCameraFromSelection() {
       ui->set_inspector_camera_near(camera->near_clip);
       ui->set_inspector_camera_far(camera->far_clip);
       ui->set_inspector_camera_is_main(camera->is_main);
+      ui->set_inspector_camera_dof_enabled(camera->dof_enabled);
+      ui->set_inspector_camera_dof_near(camera->dof_near_distance);
+      ui->set_inspector_camera_dof_transition(camera->dof_transition);
+      ui->set_inspector_camera_dof_amount(camera->dof_amount);
     } else {
       ui->set_inspector_has_camera(false);
     }
@@ -5694,6 +5737,10 @@ void SlintSystem::applyInspectorCamera(bool commit) {
     after.near_clip = ui->get_inspector_camera_near();
     after.far_clip = ui->get_inspector_camera_far();
     after.is_main = ui->get_inspector_camera_is_main();
+    after.dof_enabled = ui->get_inspector_camera_dof_enabled();
+    after.dof_near_distance = std::max(ui->get_inspector_camera_dof_near(), 0.0f);
+    after.dof_transition = std::max(ui->get_inspector_camera_dof_transition(), 0.01f);
+    after.dof_amount = std::clamp(ui->get_inspector_camera_dof_amount(), 0.0f, 1.0f);
     if (camerasEqual(existing, after) && !m_inspector_camera_edit_open) {
       return;
     }
@@ -5772,6 +5819,7 @@ void SlintSystem::syncInspectorLightFromSelection() {
       ui->set_inspector_light_color_b(light->color.b);
       ui->set_inspector_light_intensity(light->intensity);
       ui->set_inspector_light_enabled(light->enabled);
+      ui->set_inspector_light_negative(light->negative);
       ui->set_inspector_light_contribution(lightContributionToUi(light->contribution));
       ui->set_inspector_light_range(light->range);
       ui->set_inspector_light_inner_cone(light->inner_cone_degrees);
@@ -5824,6 +5872,7 @@ void SlintSystem::applyInspectorLight(bool commit) {
                        ui->get_inspector_light_color_b());
     after.intensity = ui->get_inspector_light_intensity();
     after.enabled = ui->get_inspector_light_enabled();
+    after.negative = ui->get_inspector_light_negative();
     after.contribution =
         lightContributionFromUi(ui->get_inspector_light_contribution());
     after.range = ui->get_inspector_light_range();
@@ -5913,6 +5962,8 @@ void SlintSystem::syncInspectorFogFromSelection() {
       ui->set_inspector_fog_albedo_g(fog->albedo.g);
       ui->set_inspector_fog_albedo_b(fog->albedo.b);
       ui->set_inspector_fog_g(fog->scattering_g);
+      ui->set_inspector_fog_emission_energy(fog->emission_energy);
+      ui->set_inspector_fog_ambient_inject(fog->ambient_inject);
     } else {
       ui->set_inspector_has_fog(false);
     }
@@ -5959,6 +6010,8 @@ void SlintSystem::applyInspectorFog(bool commit) {
     after.albedo = Vec3(ui->get_inspector_fog_albedo_r(), ui->get_inspector_fog_albedo_g(),
                         ui->get_inspector_fog_albedo_b());
     after.scattering_g = ui->get_inspector_fog_g();
+    after.emission_energy = ui->get_inspector_fog_emission_energy();
+    after.ambient_inject = ui->get_inspector_fog_ambient_inject();
     sanitizeFogComponent(after);
     if (fogComponentsEqual(existing, after) && !m_inspector_fog_edit_open) {
       return;
@@ -5994,6 +6047,236 @@ void SlintSystem::applyInspectorFog(bool commit) {
     LOG_ERROR("[SlintSystem::applyInspectorFog] {}", e.what());
   } catch (...) {
     LOG_ERROR("[SlintSystem::applyInspectorFog] unknown exception");
+  }
+}
+
+void SlintSystem::syncInspectorEnvironmentFromSelection() {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene =
+      services->scene ? services->scene->getActiveInstance() : nullptr;
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    auto& ui = *m_window_component;
+    if (!selection || !scene || !selection->hasSelection()) {
+      ui->set_inspector_has_environment(false);
+      return;
+    }
+    const eastl::vector<EntityId> ids = selection->getSelectedIds();
+    if (ids.size() != 1) {
+      ui->set_inspector_has_environment(false);
+      return;
+    }
+    if (const EnvironmentComponent* env = scene->getEnvironment(ids[0])) {
+      ui->set_inspector_has_environment(true);
+      ui->set_inspector_env_enabled(env->enabled);
+      ui->set_inspector_env_sky_enabled(env->sky_enabled);
+      ui->set_inspector_env_ssao_enabled(env->ssao_enabled);
+      ui->set_inspector_env_sdfgi_enabled(env->sdfgi_enabled);
+      ui->set_inspector_env_glow_enabled(env->glow_enabled);
+      ui->set_inspector_env_lut_enabled(env->lut_enabled);
+      ui->set_inspector_env_tonemap_mode(env->tonemap_mode);
+      ui->set_inspector_env_sky_energy(env->sky_energy);
+      ui->set_inspector_env_ssao_strength(env->ssao_strength);
+      ui->set_inspector_env_color_lut_path(
+          slint::SharedString(env->color_lut_path.c_str()));
+    } else {
+      ui->set_inspector_has_environment(false);
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::syncInspectorEnvironmentFromSelection] {}", e.what());
+  }
+}
+
+void SlintSystem::applyInspectorEnvironment(bool commit) {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const EntityId entity_id = ids[0];
+  const EnvironmentComponent* existing_env = scene->getEnvironment(entity_id);
+  if (existing_env == nullptr) {
+    return;
+  }
+  try {
+    const auto& ui = *m_window_component;
+    const EnvironmentComponent existing = *existing_env;
+    EnvironmentComponent after = existing;
+    after.enabled = ui->get_inspector_env_enabled();
+    after.sky_enabled = ui->get_inspector_env_sky_enabled();
+    after.ssao_enabled = ui->get_inspector_env_ssao_enabled();
+    after.sdfgi_enabled = ui->get_inspector_env_sdfgi_enabled();
+    after.glow_enabled = ui->get_inspector_env_glow_enabled();
+    after.lut_enabled = ui->get_inspector_env_lut_enabled();
+    after.tonemap_mode = ui->get_inspector_env_tonemap_mode();
+    after.sky_energy = ui->get_inspector_env_sky_energy();
+    after.ssao_strength = ui->get_inspector_env_ssao_strength();
+    after.color_lut_path = eastl::string(ui->get_inspector_env_color_lut_path().data());
+    sanitizeEnvironmentComponent(after);
+    if (environmentComponentsEqual(existing, after) && !m_inspector_environment_edit_open) {
+      return;
+    }
+    if (!commit) {
+      if (!m_inspector_environment_edit_open) {
+        m_inspector_environment_edit_before = existing;
+        m_inspector_environment_edit_open = true;
+      }
+      if (!environmentComponentsEqual(existing, after)) {
+        scene->setEnvironment(entity_id, after);
+        notifyViewportAfterInspectorLightEdit(services->render_system.get(), this);
+      }
+      return;
+    }
+    const EnvironmentComponent command_before =
+        m_inspector_environment_edit_open ? m_inspector_environment_edit_before : existing;
+    m_inspector_environment_edit_open = false;
+    if (environmentComponentsEqual(command_before, after)) {
+      return;
+    }
+    scene->setEnvironment(entity_id, after);
+    pushDocumentCommand(makeSetEnvironmentComponentCommand(
+        scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
+        SelectionSnapshot{entity_id}));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    notifyViewportAfterInspectorLightEdit(services->render_system.get(), this);
+    syncInspectorEnvironmentFromSelection();
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::applyInspectorEnvironment] {}", e.what());
+  }
+}
+
+void SlintSystem::syncInspectorCameraFollowFromSelection() {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene =
+      services->scene ? services->scene->getActiveInstance() : nullptr;
+  try {
+    ScopedDispatchGuard guard(m_slint_dispatch_depth);
+    auto& ui = *m_window_component;
+    if (!selection || !scene || !selection->hasSelection()) {
+      ui->set_inspector_has_camera_follow(false);
+      return;
+    }
+    const eastl::vector<EntityId> ids = selection->getSelectedIds();
+    if (ids.size() != 1) {
+      ui->set_inspector_has_camera_follow(false);
+      return;
+    }
+    if (const CameraFollowComponent* follow = scene->getCameraFollow(ids[0])) {
+      ui->set_inspector_has_camera_follow(true);
+      ui->set_inspector_follow_enabled(follow->enabled);
+      ui->set_inspector_follow_smoothing(follow->smoothing);
+      ui->set_inspector_follow_near_arm(follow->near_arm_length);
+      ui->set_inspector_follow_far_arm(follow->far_arm_length);
+      ui->set_inspector_follow_near_fov(follow->near_fov);
+      ui->set_inspector_follow_far_fov(follow->far_fov);
+      ui->set_inspector_follow_pan_limit(follow->pan_limit);
+      ui->set_inspector_follow_primary_group(
+          slint::SharedString(follow->primary_group.c_str()));
+      ui->set_inspector_follow_secondary_group(
+          slint::SharedString(follow->secondary_group.c_str()));
+    } else {
+      ui->set_inspector_has_camera_follow(false);
+    }
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::syncInspectorCameraFollowFromSelection] {}", e.what());
+  }
+}
+
+void SlintSystem::applyInspectorCameraFollow(bool commit) {
+  if (!m_window_component || m_applying_inspector_sync) {
+    return;
+  }
+  const auto services = lockServices();
+  if (!services || !services->selection || !services->scene) {
+    return;
+  }
+  EditorSelectionSystem* selection = services->selection.get();
+  SceneInstance* scene = services->scene->getActiveInstance();
+  if (selection == nullptr || scene == nullptr || !selection->hasSelection()) {
+    return;
+  }
+  const eastl::vector<EntityId> ids = selection->getSelectedIds();
+  if (ids.size() != 1) {
+    return;
+  }
+  const EntityId entity_id = ids[0];
+  const CameraFollowComponent* existing_follow = scene->getCameraFollow(entity_id);
+  if (existing_follow == nullptr) {
+    return;
+  }
+  try {
+    const auto& ui = *m_window_component;
+    const CameraFollowComponent existing = *existing_follow;
+    CameraFollowComponent after = existing;
+    after.enabled = ui->get_inspector_follow_enabled();
+    after.smoothing = ui->get_inspector_follow_smoothing();
+    after.near_arm_length = ui->get_inspector_follow_near_arm();
+    after.far_arm_length = ui->get_inspector_follow_far_arm();
+    after.near_fov = ui->get_inspector_follow_near_fov();
+    after.far_fov = ui->get_inspector_follow_far_fov();
+    after.pan_limit = ui->get_inspector_follow_pan_limit();
+    after.primary_group = eastl::string(ui->get_inspector_follow_primary_group().data());
+    after.secondary_group =
+        eastl::string(ui->get_inspector_follow_secondary_group().data());
+    sanitizeCameraFollowComponent(after);
+    if (cameraFollowComponentsEqual(existing, after) &&
+        !m_inspector_camera_follow_edit_open) {
+      return;
+    }
+    if (!commit) {
+      if (!m_inspector_camera_follow_edit_open) {
+        m_inspector_camera_follow_edit_before = existing;
+        m_inspector_camera_follow_edit_open = true;
+      }
+      if (!cameraFollowComponentsEqual(existing, after)) {
+        scene->setCameraFollow(entity_id, after);
+      }
+      return;
+    }
+    const CameraFollowComponent command_before =
+        m_inspector_camera_follow_edit_open ? m_inspector_camera_follow_edit_before
+                                            : existing;
+    m_inspector_camera_follow_edit_open = false;
+    if (cameraFollowComponentsEqual(command_before, after)) {
+      return;
+    }
+    scene->setCameraFollow(entity_id, after);
+    pushDocumentCommand(makeSetCameraFollowComponentCommand(
+        scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
+        SelectionSnapshot{entity_id}));
+    if (services->editor_scene_edit) {
+      services->editor_scene_edit->markDirty();
+    }
+    syncInspectorCameraFollowFromSelection();
+  } catch (const std::exception& e) {
+    LOG_ERROR("[SlintSystem::applyInspectorCameraFollow] {}", e.what());
   }
 }
 
@@ -6348,9 +6631,10 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     }
     const bool created_anything =
         result.created_object || result.created_skeleton || result.created_player ||
-        result.created_tree || result.created_camera || result.created_light ||
-        result.created_fog || result.created_collider ||
-        result.created_character_controller;
+        result.created_tree || result.created_camera ||
+        result.created_camera_follow || result.created_light ||
+        result.created_fog || result.created_environment ||
+        result.created_collider || result.created_character_controller;
     if (!created_anything) {
       return;
     }
@@ -6360,8 +6644,10 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     syncInspectorBehavioursFromSelection();
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
+    syncInspectorCameraFollowFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -6574,8 +6860,10 @@ void SlintSystem::applyInspectorRemoveUniqueAttachment(const eastl::string& kind
     syncInspectorBehavioursFromSelection();
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
+    syncInspectorCameraFollowFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
+      syncInspectorEnvironmentFromSelection();
       syncInspectorColliderFromSelection();
       syncInspectorCharacterControllerFromSelection();
       syncInspectorGroupsFromSelection();
@@ -11140,8 +11428,14 @@ void SlintSystem::wireNativeFloatingCallbacks() {
                                                 commit);
       };
   callbacks.on_inspector_camera_edited = [this](bool commit) { applyInspectorCamera(commit); };
+  callbacks.on_inspector_camera_follow_edited = [this](bool commit) {
+    applyInspectorCameraFollow(commit);
+  };
   callbacks.on_inspector_light_edited = [this](bool commit) { applyInspectorLight(commit); };
   callbacks.on_inspector_fog_edited = [this](bool commit) { applyInspectorFog(commit); };
+  callbacks.on_inspector_environment_edited = [this](bool commit) {
+    applyInspectorEnvironment(commit);
+  };
   callbacks.on_inspector_collider_edited = [this](bool commit) {
     applyInspectorCollider(commit);
   };

@@ -30,6 +30,7 @@
 #include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/platform/file_system/file_system.h"
 #include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
@@ -147,6 +148,7 @@ void GameShell::onPlayerBoot() {
     return;
   }
   m_booted = true;
+  reloadProjectConfig();
   ensureDir(saveDirectory());
   loadSettingsFile();
   applyWindowSettings();
@@ -177,6 +179,20 @@ void GameShell::onPlayerBoot() {
   }
 }
 
+void GameShell::reloadProjectConfig() {
+  m_ui_theme = ProjectUiTheme{};
+  m_input_settings = ProjectInputSettings{};
+  if (g_runtime_global_context.m_file_system) {
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    ProjectInfo info{};
+    if (!root.empty() && readProjectFile(root, info)) {
+      m_ui_theme = eastl::move(info.ui_theme);
+      m_input_settings = eastl::move(info.input_settings);
+    }
+  }
+}
+
 void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
                      float move_x, float move_y, float cursor_x, float cursor_y,
                      uint32_t window_w, uint32_t window_h) {
@@ -188,8 +204,10 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
     m_continue_enabled = saveExists();
   }
   m_cursor_anim_time += delta_time;
-  const bool stick_cursor = m_screen == GameShellScreen::gameplay && !m_cover &&
-                            gameplayInputState().locomotionActive();
+  const bool in_gameplay = m_screen == GameShellScreen::gameplay && !m_cover;
+  const bool stick_cursor =
+      in_gameplay && m_input_settings.cursor_mode == "virtual_stick" &&
+      gameplayInputState().locomotionActive();
   float mag_x = move_x;
   float mag_y = move_y;
   if (stick_cursor) {
@@ -202,13 +220,17 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
     mag_x = gameplayInputState().locomotionX();
     mag_y = gameplayInputState().locomotionY();
   } else {
+    // Always keep cursor coordinates aligned 1:1 with the real OS cursor.
     m_cursor_x = cursor_x;
     m_cursor_y = cursor_y;
+    if (in_gameplay && gameplayInputState().locomotionActive()) {
+      mag_x = gameplayInputState().locomotionX();
+      mag_y = gameplayInputState().locomotionY();
+    }
   }
   const float mag = glm::clamp(std::sqrt(mag_x * mag_x + mag_y * mag_y),
                                0.0f, 1.0f);
-  if ((m_walked || stick_cursor) && m_screen == GameShellScreen::gameplay &&
-      !m_cover) {
+  if ((m_walked || gameplayInputState().locomotionActive()) && in_gameplay) {
     m_cursor_frame = mag < 0.15f ? 1 : (mag < 0.45f ? 2 : 3);
   } else {
     m_cursor_frame = 0;

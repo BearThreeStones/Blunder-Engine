@@ -745,20 +745,40 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
 #endif
       float cursor_x = 0.0f;
       float cursor_y = 0.0f;
+      bool cursor_in_client = false;
       if (keys.player_host) {
         const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&cursor_x, &cursor_y);
         keys.mouse_left = (buttons & SDL_BUTTON_LMASK) != 0;
 #if defined(_WIN32)
         keys.mouse_left =
             keys.mouse_left || ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+        if (g_runtime_global_context.m_window_system) {
+          HWND hwnd = static_cast<HWND>(
+              g_runtime_global_context.m_window_system->getNativeWin32Hwnd());
+          if (hwnd != nullptr) {
+            POINT pt{};
+            RECT rc{};
+            if (GetCursorPos(&pt) && GetClientRect(hwnd, &rc)) {
+              POINT client_pt = pt;
+              if (ScreenToClient(hwnd, &client_pt)) {
+                cursor_in_client = PtInRect(&rc, client_pt) != 0;
+                const float scale = std::max(
+                    g_runtime_global_context.m_window_system->getDisplayScale(),
+                    0.5f);
+                cursor_x = static_cast<float>(client_pt.x) / scale;
+                cursor_y = static_cast<float>(client_pt.y) / scale;
+              }
+            }
+          }
+        }
 #endif
       }
       const GameplayInputSnapshot snap = gameplayInputState().sample(keys);
       if (keys.player_host) {
         float mouse_dx = 0.0f;
         float mouse_dy = 0.0f;
-        // Relative deltas only. Do not call SDL_SetWindowRelativeMouseMode,
-        // clip, capture, or SetCapture: those freeze HWND composition on Win32.
+        // Relative deltas only. Never call SDL_SetWindowRelativeMouseMode,
+        // ClipCursor, or SetCapture.
         SDL_GetRelativeMouseState(&mouse_dx, &mouse_dy);
 #if defined(_WIN32)
         {
@@ -766,8 +786,8 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           static POINT s_prev_cursor_pt{};
           POINT cur_pt{};
           if (GetCursorPos(&cur_pt)) {
-            if (s_have_cursor_pt && keys.focused && mouse_dx == 0.0f &&
-                mouse_dy == 0.0f) {
+            if (s_have_cursor_pt && (keys.focused || cursor_in_client) &&
+                mouse_dx == 0.0f && mouse_dy == 0.0f) {
               mouse_dx = static_cast<float>(cur_pt.x - s_prev_cursor_pt.x);
               mouse_dy = static_cast<float>(cur_pt.y - s_prev_cursor_pt.y);
             }

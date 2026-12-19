@@ -108,70 +108,100 @@ public sealed class InspectorPanelFace
         public const int CameraNear = 78;
         public const int CameraFar = 79;
         public const int CameraIsMain = 80;
-        public const int CameraExpanded = 81;
-        public const int HasLight = 82;
-        public const int LightType = 83;
-        public const int LightCompColorR = 84;
-        public const int LightCompColorG = 85;
-        public const int LightCompColorB = 86;
-        public const int LightIntensity = 87;
-        public const int LightEnabled = 88;
-        public const int LightContribution = 89;
-        public const int LightRange = 90;
-        public const int LightInnerCone = 91;
-        public const int LightOuterCone = 92;
-        public const int LightWidth = 93;
-        public const int LightHeight = 94;
-        public const int LightLinkingText = 95;
-        public const int LightExpanded = 96;
-        public const int HasFog = 97;
-        public const int FogEnabled = 98;
-        public const int FogVolumetricEnabled = 99;
-        public const int FogDensity = 100;
-        public const int FogHeightFalloff = 101;
-        public const int FogViewDistance = 102;
-        public const int FogAlbedoR = 103;
-        public const int FogAlbedoG = 104;
-        public const int FogAlbedoB = 105;
-        public const int FogG = 106;
-        public const int FogExpanded = 107;
-        public const int HasCollider = 108;
-        public const int ColliderShape = 109;
-        public const int ColliderBody = 110;
-        public const int ColliderLayer = 111;
-        public const int ColliderMask = 112;
-        public const int ColliderBoxX = 113;
-        public const int ColliderBoxY = 114;
-        public const int ColliderBoxZ = 115;
-        public const int ColliderSphereRadius = 116;
-        public const int ColliderCapsuleRadius = 117;
-        public const int ColliderCapsuleHeight = 118;
-        public const int ColliderExpanded = 119;
-        public const int HasCharacterController = 120;
-        public const int CctRadius = 121;
-        public const int CctHeight = 122;
-        public const int CctSlopeLimit = 123;
-        public const int CctStepHeight = 124;
-        public const int CctSnap = 125;
-        public const int CctSkin = 126;
-        public const int CctMask = 127;
-        public const int CharacterControllerExpanded = 128;
-        public const int GroupsText = 129;
-        public const int AddMenuEnabled = 130;
-        public const int HasSkeleton = 131;
-        public const int HasAnimationTree = 132;
-        public const int RemoveSkeletonEnabled = 133;
-        public const int SkeletonExpanded = 134;
-        public const int AnimationTreeExpanded = 135;
-        public const int HasAnimationPlayer = 136;
-        public const int AnimationPlayerExpanded = 137;
-        public const int ClipPickerOpen = 138;
-        public const int ClipPickerTargetIndex = 139;
-        public const int AnimTreeCanvasOpenEnabled = 140;
+        public const int CameraDofEnabled = 81;
+        public const int CameraDofNear = 82;
+        public const int CameraDofTransition = 83;
+        public const int CameraDofAmount = 84;
+        public const int CameraExpanded = 85;
+        public const int HasCameraFollow = 86;
+        public const int FollowEnabled = 87;
+        public const int FollowSmoothing = 88;
+        public const int FollowNearArm = 89;
+        public const int FollowFarArm = 90;
+        public const int FollowNearFov = 91;
+        public const int FollowFarFov = 92;
+        public const int FollowPanLimit = 93;
+        public const int FollowPrimaryGroup = 94;
+        public const int FollowSecondaryGroup = 95;
+        public const int CameraFollowExpanded = 96;
+        public const int HasLight = 97;
+        public const int LightType = 98;
+        public const int LightCompColorR = 99;
+        public const int LightCompColorG = 100;
+        public const int LightCompColorB = 101;
+        public const int LightIntensity = 102;
+        public const int LightEnabled = 103;
+        public const int LightNegative = 104;
+        public const int LightContribution = 105;
+        public const int LightRange = 106;
+        public const int LightInnerCone = 107;
+        public const int LightOuterCone = 108;
+        public const int LightWidth = 109;
+        public const int LightHeight = 110;
+        public const int LightLinkingText = 111;
+        public const int LightExpanded = 112;
+        public const int HasFog = 113;
+        public const int FogEnabled = 114;
+        public const int FogVolumetricEnabled = 115;
+        public const int FogDensity = 116;
+        public const int FogHeightFalloff = 117;
+        public const int FogViewDistance = 118;
+        public const int FogAlbedoR = 119;
+        public const int FogAlbedoG = 120;
+        public const int FogAlbedoB = 121;
+        public const int FogG = 122;
+        public const int FogEmissionEnergy = 123;
+        public const int FogAmbientInject = 124;
+        public const int FogExpanded = 125;
+        public const int HasEnvironment = 126;
+        public const int EnvEnabled = 127;
+        public const int EnvSkyEnabled = 128;
+        public const int EnvSsaoEnabled = 129;
+        public const int EnvSdfgiEnabled = 130;
+        public const int EnvGlowEnabled = 131;
+        public const int EnvLutEnabled = 132;
+        public const int EnvTonemapMode = 133;
+        public const int EnvSkyEnergy = 134;
+        public const int EnvSsaoStrength = 135;
+        public const int EnvColorLutPath = 136;
+        public const int EnvironmentExpanded = 137;
+        public const int HasCollider = 138;
+        public const int ColliderShape = 139;
+        public const int ColliderBody = 140;
+        public const int ColliderLayer = 141;
+        public const int ColliderMask = 142;
+        public const int ColliderBoxX = 143;
+        public const int ColliderBoxY = 144;
+        public const int ColliderBoxZ = 145;
+        public const int ColliderSphereRadius = 146;
+        public const int ColliderCapsuleRadius = 147;
+        public const int ColliderCapsuleHeight = 148;
+        public const int ColliderExpanded = 149;
+        public const int HasCharacterController = 150;
+        public const int CctRadius = 151;
+        public const int CctHeight = 152;
+        public const int CctSlopeLimit = 153;
+        public const int CctStepHeight = 154;
+        public const int CctSnap = 155;
+        public const int CctSkin = 156;
+        public const int CctMask = 157;
+        public const int CharacterControllerExpanded = 158;
+        public const int GroupsText = 159;
+        public const int AddMenuEnabled = 160;
+        public const int HasSkeleton = 161;
+        public const int HasAnimationTree = 162;
+        public const int RemoveSkeletonEnabled = 163;
+        public const int SkeletonExpanded = 164;
+        public const int AnimationTreeExpanded = 165;
+        public const int HasAnimationPlayer = 166;
+        public const int AnimationPlayerExpanded = 167;
+        public const int ClipPickerOpen = 168;
+        public const int ClipPickerTargetIndex = 169;
+        public const int AnimTreeCanvasOpenEnabled = 170;
     }
 
-    public const int FieldCount = 141;
-    public const int TwoWayFieldCount = 97;
+    public const int FieldCount = 171;
+    public const int TwoWayFieldCount = 125;
 
     public static bool IsTwoWay(int fieldIndex) => fieldIndex switch
     {
@@ -223,13 +253,28 @@ public sealed class InspectorPanelFace
         Fields.CameraNear => true,
         Fields.CameraFar => true,
         Fields.CameraIsMain => true,
+        Fields.CameraDofEnabled => true,
+        Fields.CameraDofNear => true,
+        Fields.CameraDofTransition => true,
+        Fields.CameraDofAmount => true,
         Fields.CameraExpanded => true,
+        Fields.FollowEnabled => true,
+        Fields.FollowSmoothing => true,
+        Fields.FollowNearArm => true,
+        Fields.FollowFarArm => true,
+        Fields.FollowNearFov => true,
+        Fields.FollowFarFov => true,
+        Fields.FollowPanLimit => true,
+        Fields.FollowPrimaryGroup => true,
+        Fields.FollowSecondaryGroup => true,
+        Fields.CameraFollowExpanded => true,
         Fields.LightType => true,
         Fields.LightCompColorR => true,
         Fields.LightCompColorG => true,
         Fields.LightCompColorB => true,
         Fields.LightIntensity => true,
         Fields.LightEnabled => true,
+        Fields.LightNegative => true,
         Fields.LightContribution => true,
         Fields.LightRange => true,
         Fields.LightInnerCone => true,
@@ -247,7 +292,20 @@ public sealed class InspectorPanelFace
         Fields.FogAlbedoG => true,
         Fields.FogAlbedoB => true,
         Fields.FogG => true,
+        Fields.FogEmissionEnergy => true,
+        Fields.FogAmbientInject => true,
         Fields.FogExpanded => true,
+        Fields.EnvEnabled => true,
+        Fields.EnvSkyEnabled => true,
+        Fields.EnvSsaoEnabled => true,
+        Fields.EnvSdfgiEnabled => true,
+        Fields.EnvGlowEnabled => true,
+        Fields.EnvLutEnabled => true,
+        Fields.EnvTonemapMode => true,
+        Fields.EnvSkyEnergy => true,
+        Fields.EnvSsaoStrength => true,
+        Fields.EnvColorLutPath => true,
+        Fields.EnvironmentExpanded => true,
         Fields.ColliderShape => true,
         Fields.ColliderBody => true,
         Fields.ColliderLayer => true,
@@ -359,7 +417,22 @@ public sealed class InspectorPanelFace
     private float _cameraNear = 0.1f;
     private float _cameraFar = 1000.0f;
     private bool _cameraIsMain = false;
+    private bool _cameraDofEnabled = false;
+    private float _cameraDofNear = 5.25f;
+    private float _cameraDofTransition = 2.0f;
+    private float _cameraDofAmount = 0.55f;
     private bool _cameraExpanded = true;
+    private bool _hasCameraFollow = false;
+    private bool _followEnabled = true;
+    private float _followSmoothing = 3.0f;
+    private float _followNearArm = 8.625f;
+    private float _followFarArm = 12.9375f;
+    private float _followNearFov = 42.0f;
+    private float _followFarFov = 38.0f;
+    private float _followPanLimit = 2.0f;
+    private string _followPrimaryGroup = "";
+    private string _followSecondaryGroup = "";
+    private bool _cameraFollowExpanded = true;
     private bool _hasLight = false;
     private int _lightType = 0;
     private float _lightCompColorR = 1.0f;
@@ -367,6 +440,7 @@ public sealed class InspectorPanelFace
     private float _lightCompColorB = 1.0f;
     private float _lightIntensity = 1.0f;
     private bool _lightEnabled = true;
+    private bool _lightNegative = false;
     private int _lightContribution = 0;
     private float _lightRange = 10.0f;
     private float _lightInnerCone = 0.0f;
@@ -385,7 +459,21 @@ public sealed class InspectorPanelFace
     private float _fogAlbedoG = 1.0f;
     private float _fogAlbedoB = 1.0f;
     private float _fogG = 0.2f;
+    private float _fogEmissionEnergy = 0.0f;
+    private float _fogAmbientInject = 0.0f;
     private bool _fogExpanded = true;
+    private bool _hasEnvironment = false;
+    private bool _envEnabled = true;
+    private bool _envSkyEnabled = true;
+    private bool _envSsaoEnabled = true;
+    private bool _envSdfgiEnabled = true;
+    private bool _envGlowEnabled = true;
+    private bool _envLutEnabled = true;
+    private int _envTonemapMode = 1;
+    private float _envSkyEnergy = 5.0f;
+    private float _envSsaoStrength = 0.77f;
+    private string _envColorLutPath = "";
+    private bool _environmentExpanded = true;
     private bool _hasCollider = false;
     private int _colliderShape = 0;
     private int _colliderBody = 0;
@@ -1404,6 +1492,54 @@ public sealed class InspectorPanelFace
         }
     }
 
+    public bool CameraDofEnabled
+    {
+        get => _cameraDofEnabled;
+        set
+        {
+            if (_cameraDofEnabled == value) return;
+            _cameraDofEnabled = value;
+            _blunderDirtyFlags[81] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float CameraDofNear
+    {
+        get => _cameraDofNear;
+        set
+        {
+            if (_cameraDofNear == value || (float.IsNaN(_cameraDofNear) && float.IsNaN(value))) return;
+            _cameraDofNear = value;
+            _blunderDirtyFlags[82] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float CameraDofTransition
+    {
+        get => _cameraDofTransition;
+        set
+        {
+            if (_cameraDofTransition == value || (float.IsNaN(_cameraDofTransition) && float.IsNaN(value))) return;
+            _cameraDofTransition = value;
+            _blunderDirtyFlags[83] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float CameraDofAmount
+    {
+        get => _cameraDofAmount;
+        set
+        {
+            if (_cameraDofAmount == value || (float.IsNaN(_cameraDofAmount) && float.IsNaN(value))) return;
+            _cameraDofAmount = value;
+            _blunderDirtyFlags[84] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
     public bool CameraExpanded
     {
         get => _cameraExpanded;
@@ -1411,7 +1547,141 @@ public sealed class InspectorPanelFace
         {
             if (_cameraExpanded == value) return;
             _cameraExpanded = value;
-            _blunderDirtyFlags[81] = true;
+            _blunderDirtyFlags[85] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool HasCameraFollow
+    {
+        get => _hasCameraFollow;
+        set
+        {
+            if (_hasCameraFollow == value) return;
+            _hasCameraFollow = value;
+            _blunderDirtyFlags[86] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool FollowEnabled
+    {
+        get => _followEnabled;
+        set
+        {
+            if (_followEnabled == value) return;
+            _followEnabled = value;
+            _blunderDirtyFlags[87] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FollowSmoothing
+    {
+        get => _followSmoothing;
+        set
+        {
+            if (_followSmoothing == value || (float.IsNaN(_followSmoothing) && float.IsNaN(value))) return;
+            _followSmoothing = value;
+            _blunderDirtyFlags[88] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FollowNearArm
+    {
+        get => _followNearArm;
+        set
+        {
+            if (_followNearArm == value || (float.IsNaN(_followNearArm) && float.IsNaN(value))) return;
+            _followNearArm = value;
+            _blunderDirtyFlags[89] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FollowFarArm
+    {
+        get => _followFarArm;
+        set
+        {
+            if (_followFarArm == value || (float.IsNaN(_followFarArm) && float.IsNaN(value))) return;
+            _followFarArm = value;
+            _blunderDirtyFlags[90] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FollowNearFov
+    {
+        get => _followNearFov;
+        set
+        {
+            if (_followNearFov == value || (float.IsNaN(_followNearFov) && float.IsNaN(value))) return;
+            _followNearFov = value;
+            _blunderDirtyFlags[91] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FollowFarFov
+    {
+        get => _followFarFov;
+        set
+        {
+            if (_followFarFov == value || (float.IsNaN(_followFarFov) && float.IsNaN(value))) return;
+            _followFarFov = value;
+            _blunderDirtyFlags[92] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FollowPanLimit
+    {
+        get => _followPanLimit;
+        set
+        {
+            if (_followPanLimit == value || (float.IsNaN(_followPanLimit) && float.IsNaN(value))) return;
+            _followPanLimit = value;
+            _blunderDirtyFlags[93] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string FollowPrimaryGroup
+    {
+        get => _followPrimaryGroup;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_followPrimaryGroup, value, System.StringComparison.Ordinal)) return;
+            _followPrimaryGroup = value;
+            _blunderDirtyFlags[94] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string FollowSecondaryGroup
+    {
+        get => _followSecondaryGroup;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_followSecondaryGroup, value, System.StringComparison.Ordinal)) return;
+            _followSecondaryGroup = value;
+            _blunderDirtyFlags[95] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool CameraFollowExpanded
+    {
+        get => _cameraFollowExpanded;
+        set
+        {
+            if (_cameraFollowExpanded == value) return;
+            _cameraFollowExpanded = value;
+            _blunderDirtyFlags[96] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1423,7 +1693,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasLight == value) return;
             _hasLight = value;
-            _blunderDirtyFlags[82] = true;
+            _blunderDirtyFlags[97] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1435,7 +1705,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightType == value) return;
             _lightType = value;
-            _blunderDirtyFlags[83] = true;
+            _blunderDirtyFlags[98] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1447,7 +1717,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightCompColorR == value || (float.IsNaN(_lightCompColorR) && float.IsNaN(value))) return;
             _lightCompColorR = value;
-            _blunderDirtyFlags[84] = true;
+            _blunderDirtyFlags[99] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1459,7 +1729,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightCompColorG == value || (float.IsNaN(_lightCompColorG) && float.IsNaN(value))) return;
             _lightCompColorG = value;
-            _blunderDirtyFlags[85] = true;
+            _blunderDirtyFlags[100] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1471,7 +1741,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightCompColorB == value || (float.IsNaN(_lightCompColorB) && float.IsNaN(value))) return;
             _lightCompColorB = value;
-            _blunderDirtyFlags[86] = true;
+            _blunderDirtyFlags[101] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1483,7 +1753,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightIntensity == value || (float.IsNaN(_lightIntensity) && float.IsNaN(value))) return;
             _lightIntensity = value;
-            _blunderDirtyFlags[87] = true;
+            _blunderDirtyFlags[102] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1495,7 +1765,19 @@ public sealed class InspectorPanelFace
         {
             if (_lightEnabled == value) return;
             _lightEnabled = value;
-            _blunderDirtyFlags[88] = true;
+            _blunderDirtyFlags[103] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool LightNegative
+    {
+        get => _lightNegative;
+        set
+        {
+            if (_lightNegative == value) return;
+            _lightNegative = value;
+            _blunderDirtyFlags[104] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1507,7 +1789,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightContribution == value) return;
             _lightContribution = value;
-            _blunderDirtyFlags[89] = true;
+            _blunderDirtyFlags[105] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1519,7 +1801,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightRange == value || (float.IsNaN(_lightRange) && float.IsNaN(value))) return;
             _lightRange = value;
-            _blunderDirtyFlags[90] = true;
+            _blunderDirtyFlags[106] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1531,7 +1813,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightInnerCone == value || (float.IsNaN(_lightInnerCone) && float.IsNaN(value))) return;
             _lightInnerCone = value;
-            _blunderDirtyFlags[91] = true;
+            _blunderDirtyFlags[107] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1543,7 +1825,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightOuterCone == value || (float.IsNaN(_lightOuterCone) && float.IsNaN(value))) return;
             _lightOuterCone = value;
-            _blunderDirtyFlags[92] = true;
+            _blunderDirtyFlags[108] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1555,7 +1837,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightWidth == value || (float.IsNaN(_lightWidth) && float.IsNaN(value))) return;
             _lightWidth = value;
-            _blunderDirtyFlags[93] = true;
+            _blunderDirtyFlags[109] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1567,7 +1849,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightHeight == value || (float.IsNaN(_lightHeight) && float.IsNaN(value))) return;
             _lightHeight = value;
-            _blunderDirtyFlags[94] = true;
+            _blunderDirtyFlags[110] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1580,7 +1862,7 @@ public sealed class InspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_lightLinkingText, value, System.StringComparison.Ordinal)) return;
             _lightLinkingText = value;
-            _blunderDirtyFlags[95] = true;
+            _blunderDirtyFlags[111] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1592,7 +1874,7 @@ public sealed class InspectorPanelFace
         {
             if (_lightExpanded == value) return;
             _lightExpanded = value;
-            _blunderDirtyFlags[96] = true;
+            _blunderDirtyFlags[112] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1604,7 +1886,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasFog == value) return;
             _hasFog = value;
-            _blunderDirtyFlags[97] = true;
+            _blunderDirtyFlags[113] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1616,7 +1898,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogEnabled == value) return;
             _fogEnabled = value;
-            _blunderDirtyFlags[98] = true;
+            _blunderDirtyFlags[114] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1628,7 +1910,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogVolumetricEnabled == value) return;
             _fogVolumetricEnabled = value;
-            _blunderDirtyFlags[99] = true;
+            _blunderDirtyFlags[115] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1640,7 +1922,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogDensity == value || (float.IsNaN(_fogDensity) && float.IsNaN(value))) return;
             _fogDensity = value;
-            _blunderDirtyFlags[100] = true;
+            _blunderDirtyFlags[116] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1652,7 +1934,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogHeightFalloff == value || (float.IsNaN(_fogHeightFalloff) && float.IsNaN(value))) return;
             _fogHeightFalloff = value;
-            _blunderDirtyFlags[101] = true;
+            _blunderDirtyFlags[117] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1664,7 +1946,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogViewDistance == value || (float.IsNaN(_fogViewDistance) && float.IsNaN(value))) return;
             _fogViewDistance = value;
-            _blunderDirtyFlags[102] = true;
+            _blunderDirtyFlags[118] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1676,7 +1958,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogAlbedoR == value || (float.IsNaN(_fogAlbedoR) && float.IsNaN(value))) return;
             _fogAlbedoR = value;
-            _blunderDirtyFlags[103] = true;
+            _blunderDirtyFlags[119] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1688,7 +1970,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogAlbedoG == value || (float.IsNaN(_fogAlbedoG) && float.IsNaN(value))) return;
             _fogAlbedoG = value;
-            _blunderDirtyFlags[104] = true;
+            _blunderDirtyFlags[120] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1700,7 +1982,7 @@ public sealed class InspectorPanelFace
         {
             if (_fogAlbedoB == value || (float.IsNaN(_fogAlbedoB) && float.IsNaN(value))) return;
             _fogAlbedoB = value;
-            _blunderDirtyFlags[105] = true;
+            _blunderDirtyFlags[121] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1712,7 +1994,31 @@ public sealed class InspectorPanelFace
         {
             if (_fogG == value || (float.IsNaN(_fogG) && float.IsNaN(value))) return;
             _fogG = value;
-            _blunderDirtyFlags[106] = true;
+            _blunderDirtyFlags[122] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FogEmissionEnergy
+    {
+        get => _fogEmissionEnergy;
+        set
+        {
+            if (_fogEmissionEnergy == value || (float.IsNaN(_fogEmissionEnergy) && float.IsNaN(value))) return;
+            _fogEmissionEnergy = value;
+            _blunderDirtyFlags[123] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float FogAmbientInject
+    {
+        get => _fogAmbientInject;
+        set
+        {
+            if (_fogAmbientInject == value || (float.IsNaN(_fogAmbientInject) && float.IsNaN(value))) return;
+            _fogAmbientInject = value;
+            _blunderDirtyFlags[124] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1724,7 +2030,152 @@ public sealed class InspectorPanelFace
         {
             if (_fogExpanded == value) return;
             _fogExpanded = value;
-            _blunderDirtyFlags[107] = true;
+            _blunderDirtyFlags[125] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool HasEnvironment
+    {
+        get => _hasEnvironment;
+        set
+        {
+            if (_hasEnvironment == value) return;
+            _hasEnvironment = value;
+            _blunderDirtyFlags[126] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvEnabled
+    {
+        get => _envEnabled;
+        set
+        {
+            if (_envEnabled == value) return;
+            _envEnabled = value;
+            _blunderDirtyFlags[127] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvSkyEnabled
+    {
+        get => _envSkyEnabled;
+        set
+        {
+            if (_envSkyEnabled == value) return;
+            _envSkyEnabled = value;
+            _blunderDirtyFlags[128] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvSsaoEnabled
+    {
+        get => _envSsaoEnabled;
+        set
+        {
+            if (_envSsaoEnabled == value) return;
+            _envSsaoEnabled = value;
+            _blunderDirtyFlags[129] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvSdfgiEnabled
+    {
+        get => _envSdfgiEnabled;
+        set
+        {
+            if (_envSdfgiEnabled == value) return;
+            _envSdfgiEnabled = value;
+            _blunderDirtyFlags[130] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvGlowEnabled
+    {
+        get => _envGlowEnabled;
+        set
+        {
+            if (_envGlowEnabled == value) return;
+            _envGlowEnabled = value;
+            _blunderDirtyFlags[131] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvLutEnabled
+    {
+        get => _envLutEnabled;
+        set
+        {
+            if (_envLutEnabled == value) return;
+            _envLutEnabled = value;
+            _blunderDirtyFlags[132] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public int EnvTonemapMode
+    {
+        get => _envTonemapMode;
+        set
+        {
+            if (_envTonemapMode == value) return;
+            _envTonemapMode = value;
+            _blunderDirtyFlags[133] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float EnvSkyEnergy
+    {
+        get => _envSkyEnergy;
+        set
+        {
+            if (_envSkyEnergy == value || (float.IsNaN(_envSkyEnergy) && float.IsNaN(value))) return;
+            _envSkyEnergy = value;
+            _blunderDirtyFlags[134] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float EnvSsaoStrength
+    {
+        get => _envSsaoStrength;
+        set
+        {
+            if (_envSsaoStrength == value || (float.IsNaN(_envSsaoStrength) && float.IsNaN(value))) return;
+            _envSsaoStrength = value;
+            _blunderDirtyFlags[135] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string EnvColorLutPath
+    {
+        get => _envColorLutPath;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_envColorLutPath, value, System.StringComparison.Ordinal)) return;
+            _envColorLutPath = value;
+            _blunderDirtyFlags[136] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool EnvironmentExpanded
+    {
+        get => _environmentExpanded;
+        set
+        {
+            if (_environmentExpanded == value) return;
+            _environmentExpanded = value;
+            _blunderDirtyFlags[137] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1736,7 +2187,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasCollider == value) return;
             _hasCollider = value;
-            _blunderDirtyFlags[108] = true;
+            _blunderDirtyFlags[138] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1748,7 +2199,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderShape == value) return;
             _colliderShape = value;
-            _blunderDirtyFlags[109] = true;
+            _blunderDirtyFlags[139] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1760,7 +2211,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderBody == value) return;
             _colliderBody = value;
-            _blunderDirtyFlags[110] = true;
+            _blunderDirtyFlags[140] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1772,7 +2223,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderLayer == value || (float.IsNaN(_colliderLayer) && float.IsNaN(value))) return;
             _colliderLayer = value;
-            _blunderDirtyFlags[111] = true;
+            _blunderDirtyFlags[141] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1784,7 +2235,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderMask == value || (float.IsNaN(_colliderMask) && float.IsNaN(value))) return;
             _colliderMask = value;
-            _blunderDirtyFlags[112] = true;
+            _blunderDirtyFlags[142] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1796,7 +2247,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderBoxX == value || (float.IsNaN(_colliderBoxX) && float.IsNaN(value))) return;
             _colliderBoxX = value;
-            _blunderDirtyFlags[113] = true;
+            _blunderDirtyFlags[143] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1808,7 +2259,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderBoxY == value || (float.IsNaN(_colliderBoxY) && float.IsNaN(value))) return;
             _colliderBoxY = value;
-            _blunderDirtyFlags[114] = true;
+            _blunderDirtyFlags[144] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1820,7 +2271,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderBoxZ == value || (float.IsNaN(_colliderBoxZ) && float.IsNaN(value))) return;
             _colliderBoxZ = value;
-            _blunderDirtyFlags[115] = true;
+            _blunderDirtyFlags[145] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1832,7 +2283,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderSphereRadius == value || (float.IsNaN(_colliderSphereRadius) && float.IsNaN(value))) return;
             _colliderSphereRadius = value;
-            _blunderDirtyFlags[116] = true;
+            _blunderDirtyFlags[146] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1844,7 +2295,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderCapsuleRadius == value || (float.IsNaN(_colliderCapsuleRadius) && float.IsNaN(value))) return;
             _colliderCapsuleRadius = value;
-            _blunderDirtyFlags[117] = true;
+            _blunderDirtyFlags[147] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1856,7 +2307,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderCapsuleHeight == value || (float.IsNaN(_colliderCapsuleHeight) && float.IsNaN(value))) return;
             _colliderCapsuleHeight = value;
-            _blunderDirtyFlags[118] = true;
+            _blunderDirtyFlags[148] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1868,7 +2319,7 @@ public sealed class InspectorPanelFace
         {
             if (_colliderExpanded == value) return;
             _colliderExpanded = value;
-            _blunderDirtyFlags[119] = true;
+            _blunderDirtyFlags[149] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1880,7 +2331,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasCharacterController == value) return;
             _hasCharacterController = value;
-            _blunderDirtyFlags[120] = true;
+            _blunderDirtyFlags[150] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1892,7 +2343,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctRadius == value || (float.IsNaN(_cctRadius) && float.IsNaN(value))) return;
             _cctRadius = value;
-            _blunderDirtyFlags[121] = true;
+            _blunderDirtyFlags[151] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1904,7 +2355,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctHeight == value || (float.IsNaN(_cctHeight) && float.IsNaN(value))) return;
             _cctHeight = value;
-            _blunderDirtyFlags[122] = true;
+            _blunderDirtyFlags[152] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1916,7 +2367,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctSlopeLimit == value || (float.IsNaN(_cctSlopeLimit) && float.IsNaN(value))) return;
             _cctSlopeLimit = value;
-            _blunderDirtyFlags[123] = true;
+            _blunderDirtyFlags[153] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1928,7 +2379,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctStepHeight == value || (float.IsNaN(_cctStepHeight) && float.IsNaN(value))) return;
             _cctStepHeight = value;
-            _blunderDirtyFlags[124] = true;
+            _blunderDirtyFlags[154] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1940,7 +2391,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctSnap == value || (float.IsNaN(_cctSnap) && float.IsNaN(value))) return;
             _cctSnap = value;
-            _blunderDirtyFlags[125] = true;
+            _blunderDirtyFlags[155] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1952,7 +2403,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctSkin == value || (float.IsNaN(_cctSkin) && float.IsNaN(value))) return;
             _cctSkin = value;
-            _blunderDirtyFlags[126] = true;
+            _blunderDirtyFlags[156] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1964,7 +2415,7 @@ public sealed class InspectorPanelFace
         {
             if (_cctMask == value || (float.IsNaN(_cctMask) && float.IsNaN(value))) return;
             _cctMask = value;
-            _blunderDirtyFlags[127] = true;
+            _blunderDirtyFlags[157] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1976,7 +2427,7 @@ public sealed class InspectorPanelFace
         {
             if (_characterControllerExpanded == value) return;
             _characterControllerExpanded = value;
-            _blunderDirtyFlags[128] = true;
+            _blunderDirtyFlags[158] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -1989,7 +2440,7 @@ public sealed class InspectorPanelFace
             value ??= string.Empty;
             if (string.Equals(_groupsText, value, System.StringComparison.Ordinal)) return;
             _groupsText = value;
-            _blunderDirtyFlags[129] = true;
+            _blunderDirtyFlags[159] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2001,7 +2452,7 @@ public sealed class InspectorPanelFace
         {
             if (_addMenuEnabled == value) return;
             _addMenuEnabled = value;
-            _blunderDirtyFlags[130] = true;
+            _blunderDirtyFlags[160] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2013,7 +2464,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasSkeleton == value) return;
             _hasSkeleton = value;
-            _blunderDirtyFlags[131] = true;
+            _blunderDirtyFlags[161] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2025,7 +2476,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasAnimationTree == value) return;
             _hasAnimationTree = value;
-            _blunderDirtyFlags[132] = true;
+            _blunderDirtyFlags[162] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2037,7 +2488,7 @@ public sealed class InspectorPanelFace
         {
             if (_removeSkeletonEnabled == value) return;
             _removeSkeletonEnabled = value;
-            _blunderDirtyFlags[133] = true;
+            _blunderDirtyFlags[163] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2049,7 +2500,7 @@ public sealed class InspectorPanelFace
         {
             if (_skeletonExpanded == value) return;
             _skeletonExpanded = value;
-            _blunderDirtyFlags[134] = true;
+            _blunderDirtyFlags[164] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2061,7 +2512,7 @@ public sealed class InspectorPanelFace
         {
             if (_animationTreeExpanded == value) return;
             _animationTreeExpanded = value;
-            _blunderDirtyFlags[135] = true;
+            _blunderDirtyFlags[165] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2073,7 +2524,7 @@ public sealed class InspectorPanelFace
         {
             if (_hasAnimationPlayer == value) return;
             _hasAnimationPlayer = value;
-            _blunderDirtyFlags[136] = true;
+            _blunderDirtyFlags[166] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2085,7 +2536,7 @@ public sealed class InspectorPanelFace
         {
             if (_animationPlayerExpanded == value) return;
             _animationPlayerExpanded = value;
-            _blunderDirtyFlags[137] = true;
+            _blunderDirtyFlags[167] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2097,7 +2548,7 @@ public sealed class InspectorPanelFace
         {
             if (_clipPickerOpen == value) return;
             _clipPickerOpen = value;
-            _blunderDirtyFlags[138] = true;
+            _blunderDirtyFlags[168] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2109,7 +2560,7 @@ public sealed class InspectorPanelFace
         {
             if (_clipPickerTargetIndex == value) return;
             _clipPickerTargetIndex = value;
-            _blunderDirtyFlags[139] = true;
+            _blunderDirtyFlags[169] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2121,7 +2572,7 @@ public sealed class InspectorPanelFace
         {
             if (_animTreeCanvasOpenEnabled == value) return;
             _animTreeCanvasOpenEnabled = value;
-            _blunderDirtyFlags[140] = true;
+            _blunderDirtyFlags[170] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -2639,362 +3090,542 @@ public sealed class InspectorPanelFace
         }
         if (_blunderDirtyFlags[81])
         {
-            transport.SetBool(81, _cameraExpanded);
+            transport.SetBool(81, _cameraDofEnabled);
             _blunderDirtyFlags[81] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[82])
         {
-            transport.SetBool(82, _hasLight);
+            transport.SetFloat(82, _cameraDofNear);
             _blunderDirtyFlags[82] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[83])
         {
-            transport.SetInt(83, _lightType);
+            transport.SetFloat(83, _cameraDofTransition);
             _blunderDirtyFlags[83] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[84])
         {
-            transport.SetFloat(84, _lightCompColorR);
+            transport.SetFloat(84, _cameraDofAmount);
             _blunderDirtyFlags[84] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[85])
         {
-            transport.SetFloat(85, _lightCompColorG);
+            transport.SetBool(85, _cameraExpanded);
             _blunderDirtyFlags[85] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[86])
         {
-            transport.SetFloat(86, _lightCompColorB);
+            transport.SetBool(86, _hasCameraFollow);
             _blunderDirtyFlags[86] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[87])
         {
-            transport.SetFloat(87, _lightIntensity);
+            transport.SetBool(87, _followEnabled);
             _blunderDirtyFlags[87] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[88])
         {
-            transport.SetBool(88, _lightEnabled);
+            transport.SetFloat(88, _followSmoothing);
             _blunderDirtyFlags[88] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[89])
         {
-            transport.SetInt(89, _lightContribution);
+            transport.SetFloat(89, _followNearArm);
             _blunderDirtyFlags[89] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[90])
         {
-            transport.SetFloat(90, _lightRange);
+            transport.SetFloat(90, _followFarArm);
             _blunderDirtyFlags[90] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[91])
         {
-            transport.SetFloat(91, _lightInnerCone);
+            transport.SetFloat(91, _followNearFov);
             _blunderDirtyFlags[91] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[92])
         {
-            transport.SetFloat(92, _lightOuterCone);
+            transport.SetFloat(92, _followFarFov);
             _blunderDirtyFlags[92] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[93])
         {
-            transport.SetFloat(93, _lightWidth);
+            transport.SetFloat(93, _followPanLimit);
             _blunderDirtyFlags[93] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[94])
         {
-            transport.SetFloat(94, _lightHeight);
+            transport.SetString(94, _followPrimaryGroup);
             _blunderDirtyFlags[94] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[95])
         {
-            transport.SetString(95, _lightLinkingText);
+            transport.SetString(95, _followSecondaryGroup);
             _blunderDirtyFlags[95] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[96])
         {
-            transport.SetBool(96, _lightExpanded);
+            transport.SetBool(96, _cameraFollowExpanded);
             _blunderDirtyFlags[96] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[97])
         {
-            transport.SetBool(97, _hasFog);
+            transport.SetBool(97, _hasLight);
             _blunderDirtyFlags[97] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[98])
         {
-            transport.SetBool(98, _fogEnabled);
+            transport.SetInt(98, _lightType);
             _blunderDirtyFlags[98] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[99])
         {
-            transport.SetBool(99, _fogVolumetricEnabled);
+            transport.SetFloat(99, _lightCompColorR);
             _blunderDirtyFlags[99] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[100])
         {
-            transport.SetFloat(100, _fogDensity);
+            transport.SetFloat(100, _lightCompColorG);
             _blunderDirtyFlags[100] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[101])
         {
-            transport.SetFloat(101, _fogHeightFalloff);
+            transport.SetFloat(101, _lightCompColorB);
             _blunderDirtyFlags[101] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[102])
         {
-            transport.SetFloat(102, _fogViewDistance);
+            transport.SetFloat(102, _lightIntensity);
             _blunderDirtyFlags[102] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[103])
         {
-            transport.SetFloat(103, _fogAlbedoR);
+            transport.SetBool(103, _lightEnabled);
             _blunderDirtyFlags[103] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[104])
         {
-            transport.SetFloat(104, _fogAlbedoG);
+            transport.SetBool(104, _lightNegative);
             _blunderDirtyFlags[104] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[105])
         {
-            transport.SetFloat(105, _fogAlbedoB);
+            transport.SetInt(105, _lightContribution);
             _blunderDirtyFlags[105] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[106])
         {
-            transport.SetFloat(106, _fogG);
+            transport.SetFloat(106, _lightRange);
             _blunderDirtyFlags[106] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[107])
         {
-            transport.SetBool(107, _fogExpanded);
+            transport.SetFloat(107, _lightInnerCone);
             _blunderDirtyFlags[107] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[108])
         {
-            transport.SetBool(108, _hasCollider);
+            transport.SetFloat(108, _lightOuterCone);
             _blunderDirtyFlags[108] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[109])
         {
-            transport.SetInt(109, _colliderShape);
+            transport.SetFloat(109, _lightWidth);
             _blunderDirtyFlags[109] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[110])
         {
-            transport.SetInt(110, _colliderBody);
+            transport.SetFloat(110, _lightHeight);
             _blunderDirtyFlags[110] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[111])
         {
-            transport.SetFloat(111, _colliderLayer);
+            transport.SetString(111, _lightLinkingText);
             _blunderDirtyFlags[111] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[112])
         {
-            transport.SetFloat(112, _colliderMask);
+            transport.SetBool(112, _lightExpanded);
             _blunderDirtyFlags[112] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[113])
         {
-            transport.SetFloat(113, _colliderBoxX);
+            transport.SetBool(113, _hasFog);
             _blunderDirtyFlags[113] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[114])
         {
-            transport.SetFloat(114, _colliderBoxY);
+            transport.SetBool(114, _fogEnabled);
             _blunderDirtyFlags[114] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[115])
         {
-            transport.SetFloat(115, _colliderBoxZ);
+            transport.SetBool(115, _fogVolumetricEnabled);
             _blunderDirtyFlags[115] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[116])
         {
-            transport.SetFloat(116, _colliderSphereRadius);
+            transport.SetFloat(116, _fogDensity);
             _blunderDirtyFlags[116] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[117])
         {
-            transport.SetFloat(117, _colliderCapsuleRadius);
+            transport.SetFloat(117, _fogHeightFalloff);
             _blunderDirtyFlags[117] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[118])
         {
-            transport.SetFloat(118, _colliderCapsuleHeight);
+            transport.SetFloat(118, _fogViewDistance);
             _blunderDirtyFlags[118] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[119])
         {
-            transport.SetBool(119, _colliderExpanded);
+            transport.SetFloat(119, _fogAlbedoR);
             _blunderDirtyFlags[119] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[120])
         {
-            transport.SetBool(120, _hasCharacterController);
+            transport.SetFloat(120, _fogAlbedoG);
             _blunderDirtyFlags[120] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[121])
         {
-            transport.SetFloat(121, _cctRadius);
+            transport.SetFloat(121, _fogAlbedoB);
             _blunderDirtyFlags[121] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[122])
         {
-            transport.SetFloat(122, _cctHeight);
+            transport.SetFloat(122, _fogG);
             _blunderDirtyFlags[122] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[123])
         {
-            transport.SetFloat(123, _cctSlopeLimit);
+            transport.SetFloat(123, _fogEmissionEnergy);
             _blunderDirtyFlags[123] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[124])
         {
-            transport.SetFloat(124, _cctStepHeight);
+            transport.SetFloat(124, _fogAmbientInject);
             _blunderDirtyFlags[124] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[125])
         {
-            transport.SetFloat(125, _cctSnap);
+            transport.SetBool(125, _fogExpanded);
             _blunderDirtyFlags[125] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[126])
         {
-            transport.SetFloat(126, _cctSkin);
+            transport.SetBool(126, _hasEnvironment);
             _blunderDirtyFlags[126] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[127])
         {
-            transport.SetFloat(127, _cctMask);
+            transport.SetBool(127, _envEnabled);
             _blunderDirtyFlags[127] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[128])
         {
-            transport.SetBool(128, _characterControllerExpanded);
+            transport.SetBool(128, _envSkyEnabled);
             _blunderDirtyFlags[128] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[129])
         {
-            transport.SetString(129, _groupsText);
+            transport.SetBool(129, _envSsaoEnabled);
             _blunderDirtyFlags[129] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[130])
         {
-            transport.SetBool(130, _addMenuEnabled);
+            transport.SetBool(130, _envSdfgiEnabled);
             _blunderDirtyFlags[130] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[131])
         {
-            transport.SetBool(131, _hasSkeleton);
+            transport.SetBool(131, _envGlowEnabled);
             _blunderDirtyFlags[131] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[132])
         {
-            transport.SetBool(132, _hasAnimationTree);
+            transport.SetBool(132, _envLutEnabled);
             _blunderDirtyFlags[132] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[133])
         {
-            transport.SetBool(133, _removeSkeletonEnabled);
+            transport.SetInt(133, _envTonemapMode);
             _blunderDirtyFlags[133] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[134])
         {
-            transport.SetBool(134, _skeletonExpanded);
+            transport.SetFloat(134, _envSkyEnergy);
             _blunderDirtyFlags[134] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[135])
         {
-            transport.SetBool(135, _animationTreeExpanded);
+            transport.SetFloat(135, _envSsaoStrength);
             _blunderDirtyFlags[135] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[136])
         {
-            transport.SetBool(136, _hasAnimationPlayer);
+            transport.SetString(136, _envColorLutPath);
             _blunderDirtyFlags[136] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[137])
         {
-            transport.SetBool(137, _animationPlayerExpanded);
+            transport.SetBool(137, _environmentExpanded);
             _blunderDirtyFlags[137] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[138])
         {
-            transport.SetBool(138, _clipPickerOpen);
+            transport.SetBool(138, _hasCollider);
             _blunderDirtyFlags[138] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[139])
         {
-            transport.SetInt(139, _clipPickerTargetIndex);
+            transport.SetInt(139, _colliderShape);
             _blunderDirtyFlags[139] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[140])
         {
-            transport.SetBool(140, _animTreeCanvasOpenEnabled);
+            transport.SetInt(140, _colliderBody);
             _blunderDirtyFlags[140] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[141])
+        {
+            transport.SetFloat(141, _colliderLayer);
+            _blunderDirtyFlags[141] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[142])
+        {
+            transport.SetFloat(142, _colliderMask);
+            _blunderDirtyFlags[142] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[143])
+        {
+            transport.SetFloat(143, _colliderBoxX);
+            _blunderDirtyFlags[143] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[144])
+        {
+            transport.SetFloat(144, _colliderBoxY);
+            _blunderDirtyFlags[144] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[145])
+        {
+            transport.SetFloat(145, _colliderBoxZ);
+            _blunderDirtyFlags[145] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[146])
+        {
+            transport.SetFloat(146, _colliderSphereRadius);
+            _blunderDirtyFlags[146] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[147])
+        {
+            transport.SetFloat(147, _colliderCapsuleRadius);
+            _blunderDirtyFlags[147] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[148])
+        {
+            transport.SetFloat(148, _colliderCapsuleHeight);
+            _blunderDirtyFlags[148] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[149])
+        {
+            transport.SetBool(149, _colliderExpanded);
+            _blunderDirtyFlags[149] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[150])
+        {
+            transport.SetBool(150, _hasCharacterController);
+            _blunderDirtyFlags[150] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[151])
+        {
+            transport.SetFloat(151, _cctRadius);
+            _blunderDirtyFlags[151] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[152])
+        {
+            transport.SetFloat(152, _cctHeight);
+            _blunderDirtyFlags[152] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[153])
+        {
+            transport.SetFloat(153, _cctSlopeLimit);
+            _blunderDirtyFlags[153] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[154])
+        {
+            transport.SetFloat(154, _cctStepHeight);
+            _blunderDirtyFlags[154] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[155])
+        {
+            transport.SetFloat(155, _cctSnap);
+            _blunderDirtyFlags[155] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[156])
+        {
+            transport.SetFloat(156, _cctSkin);
+            _blunderDirtyFlags[156] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[157])
+        {
+            transport.SetFloat(157, _cctMask);
+            _blunderDirtyFlags[157] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[158])
+        {
+            transport.SetBool(158, _characterControllerExpanded);
+            _blunderDirtyFlags[158] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[159])
+        {
+            transport.SetString(159, _groupsText);
+            _blunderDirtyFlags[159] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[160])
+        {
+            transport.SetBool(160, _addMenuEnabled);
+            _blunderDirtyFlags[160] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[161])
+        {
+            transport.SetBool(161, _hasSkeleton);
+            _blunderDirtyFlags[161] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[162])
+        {
+            transport.SetBool(162, _hasAnimationTree);
+            _blunderDirtyFlags[162] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[163])
+        {
+            transport.SetBool(163, _removeSkeletonEnabled);
+            _blunderDirtyFlags[163] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[164])
+        {
+            transport.SetBool(164, _skeletonExpanded);
+            _blunderDirtyFlags[164] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[165])
+        {
+            transport.SetBool(165, _animationTreeExpanded);
+            _blunderDirtyFlags[165] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[166])
+        {
+            transport.SetBool(166, _hasAnimationPlayer);
+            _blunderDirtyFlags[166] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[167])
+        {
+            transport.SetBool(167, _animationPlayerExpanded);
+            _blunderDirtyFlags[167] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[168])
+        {
+            transport.SetBool(168, _clipPickerOpen);
+            _blunderDirtyFlags[168] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[169])
+        {
+            transport.SetInt(169, _clipPickerTargetIndex);
+            _blunderDirtyFlags[169] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[170])
+        {
+            transport.SetBool(170, _animTreeCanvasOpenEnabled);
+            _blunderDirtyFlags[170] = false;
             pushed = true;
         }
         _blunderAnyDirty = false;
@@ -3244,249 +3875,389 @@ public sealed class InspectorPanelFace
             _cameraIsMain = v80;
             changed = true;
         }
-        if (source.TryGetBool(81, out bool v81) && _cameraExpanded != v81)
+        if (source.TryGetBool(81, out bool v81) && _cameraDofEnabled != v81)
         {
-            _cameraExpanded = v81;
+            _cameraDofEnabled = v81;
             changed = true;
         }
-        if (source.TryGetInt(83, out int v83) && _lightType != v83)
+        if (source.TryGetFloat(82, out float v82) && !(_cameraDofNear == v82 || (float.IsNaN(_cameraDofNear) && float.IsNaN(v82))))
         {
-            _lightType = v83;
+            _cameraDofNear = v82;
             changed = true;
         }
-        if (source.TryGetFloat(84, out float v84) && !(_lightCompColorR == v84 || (float.IsNaN(_lightCompColorR) && float.IsNaN(v84))))
+        if (source.TryGetFloat(83, out float v83) && !(_cameraDofTransition == v83 || (float.IsNaN(_cameraDofTransition) && float.IsNaN(v83))))
         {
-            _lightCompColorR = v84;
+            _cameraDofTransition = v83;
             changed = true;
         }
-        if (source.TryGetFloat(85, out float v85) && !(_lightCompColorG == v85 || (float.IsNaN(_lightCompColorG) && float.IsNaN(v85))))
+        if (source.TryGetFloat(84, out float v84) && !(_cameraDofAmount == v84 || (float.IsNaN(_cameraDofAmount) && float.IsNaN(v84))))
         {
-            _lightCompColorG = v85;
+            _cameraDofAmount = v84;
             changed = true;
         }
-        if (source.TryGetFloat(86, out float v86) && !(_lightCompColorB == v86 || (float.IsNaN(_lightCompColorB) && float.IsNaN(v86))))
+        if (source.TryGetBool(85, out bool v85) && _cameraExpanded != v85)
         {
-            _lightCompColorB = v86;
+            _cameraExpanded = v85;
             changed = true;
         }
-        if (source.TryGetFloat(87, out float v87) && !(_lightIntensity == v87 || (float.IsNaN(_lightIntensity) && float.IsNaN(v87))))
+        if (source.TryGetBool(87, out bool v87) && _followEnabled != v87)
         {
-            _lightIntensity = v87;
+            _followEnabled = v87;
             changed = true;
         }
-        if (source.TryGetBool(88, out bool v88) && _lightEnabled != v88)
+        if (source.TryGetFloat(88, out float v88) && !(_followSmoothing == v88 || (float.IsNaN(_followSmoothing) && float.IsNaN(v88))))
         {
-            _lightEnabled = v88;
+            _followSmoothing = v88;
             changed = true;
         }
-        if (source.TryGetInt(89, out int v89) && _lightContribution != v89)
+        if (source.TryGetFloat(89, out float v89) && !(_followNearArm == v89 || (float.IsNaN(_followNearArm) && float.IsNaN(v89))))
         {
-            _lightContribution = v89;
+            _followNearArm = v89;
             changed = true;
         }
-        if (source.TryGetFloat(90, out float v90) && !(_lightRange == v90 || (float.IsNaN(_lightRange) && float.IsNaN(v90))))
+        if (source.TryGetFloat(90, out float v90) && !(_followFarArm == v90 || (float.IsNaN(_followFarArm) && float.IsNaN(v90))))
         {
-            _lightRange = v90;
+            _followFarArm = v90;
             changed = true;
         }
-        if (source.TryGetFloat(91, out float v91) && !(_lightInnerCone == v91 || (float.IsNaN(_lightInnerCone) && float.IsNaN(v91))))
+        if (source.TryGetFloat(91, out float v91) && !(_followNearFov == v91 || (float.IsNaN(_followNearFov) && float.IsNaN(v91))))
         {
-            _lightInnerCone = v91;
+            _followNearFov = v91;
             changed = true;
         }
-        if (source.TryGetFloat(92, out float v92) && !(_lightOuterCone == v92 || (float.IsNaN(_lightOuterCone) && float.IsNaN(v92))))
+        if (source.TryGetFloat(92, out float v92) && !(_followFarFov == v92 || (float.IsNaN(_followFarFov) && float.IsNaN(v92))))
         {
-            _lightOuterCone = v92;
+            _followFarFov = v92;
             changed = true;
         }
-        if (source.TryGetFloat(93, out float v93) && !(_lightWidth == v93 || (float.IsNaN(_lightWidth) && float.IsNaN(v93))))
+        if (source.TryGetFloat(93, out float v93) && !(_followPanLimit == v93 || (float.IsNaN(_followPanLimit) && float.IsNaN(v93))))
         {
-            _lightWidth = v93;
+            _followPanLimit = v93;
             changed = true;
         }
-        if (source.TryGetFloat(94, out float v94) && !(_lightHeight == v94 || (float.IsNaN(_lightHeight) && float.IsNaN(v94))))
+        if (source.TryGetString(94, out string v94) && !string.Equals(_followPrimaryGroup, v94 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _lightHeight = v94;
+            _followPrimaryGroup = v94 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(95, out string v95) && !string.Equals(_lightLinkingText, v95 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(95, out string v95) && !string.Equals(_followSecondaryGroup, v95 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _lightLinkingText = v95 ?? string.Empty;
+            _followSecondaryGroup = v95 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(96, out bool v96) && _lightExpanded != v96)
+        if (source.TryGetBool(96, out bool v96) && _cameraFollowExpanded != v96)
         {
-            _lightExpanded = v96;
+            _cameraFollowExpanded = v96;
             changed = true;
         }
-        if (source.TryGetBool(98, out bool v98) && _fogEnabled != v98)
+        if (source.TryGetInt(98, out int v98) && _lightType != v98)
         {
-            _fogEnabled = v98;
+            _lightType = v98;
             changed = true;
         }
-        if (source.TryGetBool(99, out bool v99) && _fogVolumetricEnabled != v99)
+        if (source.TryGetFloat(99, out float v99) && !(_lightCompColorR == v99 || (float.IsNaN(_lightCompColorR) && float.IsNaN(v99))))
         {
-            _fogVolumetricEnabled = v99;
+            _lightCompColorR = v99;
             changed = true;
         }
-        if (source.TryGetFloat(100, out float v100) && !(_fogDensity == v100 || (float.IsNaN(_fogDensity) && float.IsNaN(v100))))
+        if (source.TryGetFloat(100, out float v100) && !(_lightCompColorG == v100 || (float.IsNaN(_lightCompColorG) && float.IsNaN(v100))))
         {
-            _fogDensity = v100;
+            _lightCompColorG = v100;
             changed = true;
         }
-        if (source.TryGetFloat(101, out float v101) && !(_fogHeightFalloff == v101 || (float.IsNaN(_fogHeightFalloff) && float.IsNaN(v101))))
+        if (source.TryGetFloat(101, out float v101) && !(_lightCompColorB == v101 || (float.IsNaN(_lightCompColorB) && float.IsNaN(v101))))
         {
-            _fogHeightFalloff = v101;
+            _lightCompColorB = v101;
             changed = true;
         }
-        if (source.TryGetFloat(102, out float v102) && !(_fogViewDistance == v102 || (float.IsNaN(_fogViewDistance) && float.IsNaN(v102))))
+        if (source.TryGetFloat(102, out float v102) && !(_lightIntensity == v102 || (float.IsNaN(_lightIntensity) && float.IsNaN(v102))))
         {
-            _fogViewDistance = v102;
+            _lightIntensity = v102;
             changed = true;
         }
-        if (source.TryGetFloat(103, out float v103) && !(_fogAlbedoR == v103 || (float.IsNaN(_fogAlbedoR) && float.IsNaN(v103))))
+        if (source.TryGetBool(103, out bool v103) && _lightEnabled != v103)
         {
-            _fogAlbedoR = v103;
+            _lightEnabled = v103;
             changed = true;
         }
-        if (source.TryGetFloat(104, out float v104) && !(_fogAlbedoG == v104 || (float.IsNaN(_fogAlbedoG) && float.IsNaN(v104))))
+        if (source.TryGetBool(104, out bool v104) && _lightNegative != v104)
         {
-            _fogAlbedoG = v104;
+            _lightNegative = v104;
             changed = true;
         }
-        if (source.TryGetFloat(105, out float v105) && !(_fogAlbedoB == v105 || (float.IsNaN(_fogAlbedoB) && float.IsNaN(v105))))
+        if (source.TryGetInt(105, out int v105) && _lightContribution != v105)
         {
-            _fogAlbedoB = v105;
+            _lightContribution = v105;
             changed = true;
         }
-        if (source.TryGetFloat(106, out float v106) && !(_fogG == v106 || (float.IsNaN(_fogG) && float.IsNaN(v106))))
+        if (source.TryGetFloat(106, out float v106) && !(_lightRange == v106 || (float.IsNaN(_lightRange) && float.IsNaN(v106))))
         {
-            _fogG = v106;
+            _lightRange = v106;
             changed = true;
         }
-        if (source.TryGetBool(107, out bool v107) && _fogExpanded != v107)
+        if (source.TryGetFloat(107, out float v107) && !(_lightInnerCone == v107 || (float.IsNaN(_lightInnerCone) && float.IsNaN(v107))))
         {
-            _fogExpanded = v107;
+            _lightInnerCone = v107;
             changed = true;
         }
-        if (source.TryGetInt(109, out int v109) && _colliderShape != v109)
+        if (source.TryGetFloat(108, out float v108) && !(_lightOuterCone == v108 || (float.IsNaN(_lightOuterCone) && float.IsNaN(v108))))
         {
-            _colliderShape = v109;
+            _lightOuterCone = v108;
             changed = true;
         }
-        if (source.TryGetInt(110, out int v110) && _colliderBody != v110)
+        if (source.TryGetFloat(109, out float v109) && !(_lightWidth == v109 || (float.IsNaN(_lightWidth) && float.IsNaN(v109))))
         {
-            _colliderBody = v110;
+            _lightWidth = v109;
             changed = true;
         }
-        if (source.TryGetFloat(111, out float v111) && !(_colliderLayer == v111 || (float.IsNaN(_colliderLayer) && float.IsNaN(v111))))
+        if (source.TryGetFloat(110, out float v110) && !(_lightHeight == v110 || (float.IsNaN(_lightHeight) && float.IsNaN(v110))))
         {
-            _colliderLayer = v111;
+            _lightHeight = v110;
             changed = true;
         }
-        if (source.TryGetFloat(112, out float v112) && !(_colliderMask == v112 || (float.IsNaN(_colliderMask) && float.IsNaN(v112))))
+        if (source.TryGetString(111, out string v111) && !string.Equals(_lightLinkingText, v111 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _colliderMask = v112;
+            _lightLinkingText = v111 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(113, out float v113) && !(_colliderBoxX == v113 || (float.IsNaN(_colliderBoxX) && float.IsNaN(v113))))
+        if (source.TryGetBool(112, out bool v112) && _lightExpanded != v112)
         {
-            _colliderBoxX = v113;
+            _lightExpanded = v112;
             changed = true;
         }
-        if (source.TryGetFloat(114, out float v114) && !(_colliderBoxY == v114 || (float.IsNaN(_colliderBoxY) && float.IsNaN(v114))))
+        if (source.TryGetBool(114, out bool v114) && _fogEnabled != v114)
         {
-            _colliderBoxY = v114;
+            _fogEnabled = v114;
             changed = true;
         }
-        if (source.TryGetFloat(115, out float v115) && !(_colliderBoxZ == v115 || (float.IsNaN(_colliderBoxZ) && float.IsNaN(v115))))
+        if (source.TryGetBool(115, out bool v115) && _fogVolumetricEnabled != v115)
         {
-            _colliderBoxZ = v115;
+            _fogVolumetricEnabled = v115;
             changed = true;
         }
-        if (source.TryGetFloat(116, out float v116) && !(_colliderSphereRadius == v116 || (float.IsNaN(_colliderSphereRadius) && float.IsNaN(v116))))
+        if (source.TryGetFloat(116, out float v116) && !(_fogDensity == v116 || (float.IsNaN(_fogDensity) && float.IsNaN(v116))))
         {
-            _colliderSphereRadius = v116;
+            _fogDensity = v116;
             changed = true;
         }
-        if (source.TryGetFloat(117, out float v117) && !(_colliderCapsuleRadius == v117 || (float.IsNaN(_colliderCapsuleRadius) && float.IsNaN(v117))))
+        if (source.TryGetFloat(117, out float v117) && !(_fogHeightFalloff == v117 || (float.IsNaN(_fogHeightFalloff) && float.IsNaN(v117))))
         {
-            _colliderCapsuleRadius = v117;
+            _fogHeightFalloff = v117;
             changed = true;
         }
-        if (source.TryGetFloat(118, out float v118) && !(_colliderCapsuleHeight == v118 || (float.IsNaN(_colliderCapsuleHeight) && float.IsNaN(v118))))
+        if (source.TryGetFloat(118, out float v118) && !(_fogViewDistance == v118 || (float.IsNaN(_fogViewDistance) && float.IsNaN(v118))))
         {
-            _colliderCapsuleHeight = v118;
+            _fogViewDistance = v118;
             changed = true;
         }
-        if (source.TryGetBool(119, out bool v119) && _colliderExpanded != v119)
+        if (source.TryGetFloat(119, out float v119) && !(_fogAlbedoR == v119 || (float.IsNaN(_fogAlbedoR) && float.IsNaN(v119))))
         {
-            _colliderExpanded = v119;
+            _fogAlbedoR = v119;
             changed = true;
         }
-        if (source.TryGetFloat(121, out float v121) && !(_cctRadius == v121 || (float.IsNaN(_cctRadius) && float.IsNaN(v121))))
+        if (source.TryGetFloat(120, out float v120) && !(_fogAlbedoG == v120 || (float.IsNaN(_fogAlbedoG) && float.IsNaN(v120))))
         {
-            _cctRadius = v121;
+            _fogAlbedoG = v120;
             changed = true;
         }
-        if (source.TryGetFloat(122, out float v122) && !(_cctHeight == v122 || (float.IsNaN(_cctHeight) && float.IsNaN(v122))))
+        if (source.TryGetFloat(121, out float v121) && !(_fogAlbedoB == v121 || (float.IsNaN(_fogAlbedoB) && float.IsNaN(v121))))
         {
-            _cctHeight = v122;
+            _fogAlbedoB = v121;
             changed = true;
         }
-        if (source.TryGetFloat(123, out float v123) && !(_cctSlopeLimit == v123 || (float.IsNaN(_cctSlopeLimit) && float.IsNaN(v123))))
+        if (source.TryGetFloat(122, out float v122) && !(_fogG == v122 || (float.IsNaN(_fogG) && float.IsNaN(v122))))
         {
-            _cctSlopeLimit = v123;
+            _fogG = v122;
             changed = true;
         }
-        if (source.TryGetFloat(124, out float v124) && !(_cctStepHeight == v124 || (float.IsNaN(_cctStepHeight) && float.IsNaN(v124))))
+        if (source.TryGetFloat(123, out float v123) && !(_fogEmissionEnergy == v123 || (float.IsNaN(_fogEmissionEnergy) && float.IsNaN(v123))))
         {
-            _cctStepHeight = v124;
+            _fogEmissionEnergy = v123;
             changed = true;
         }
-        if (source.TryGetFloat(125, out float v125) && !(_cctSnap == v125 || (float.IsNaN(_cctSnap) && float.IsNaN(v125))))
+        if (source.TryGetFloat(124, out float v124) && !(_fogAmbientInject == v124 || (float.IsNaN(_fogAmbientInject) && float.IsNaN(v124))))
         {
-            _cctSnap = v125;
+            _fogAmbientInject = v124;
             changed = true;
         }
-        if (source.TryGetFloat(126, out float v126) && !(_cctSkin == v126 || (float.IsNaN(_cctSkin) && float.IsNaN(v126))))
+        if (source.TryGetBool(125, out bool v125) && _fogExpanded != v125)
         {
-            _cctSkin = v126;
+            _fogExpanded = v125;
             changed = true;
         }
-        if (source.TryGetFloat(127, out float v127) && !(_cctMask == v127 || (float.IsNaN(_cctMask) && float.IsNaN(v127))))
+        if (source.TryGetBool(127, out bool v127) && _envEnabled != v127)
         {
-            _cctMask = v127;
+            _envEnabled = v127;
             changed = true;
         }
-        if (source.TryGetBool(128, out bool v128) && _characterControllerExpanded != v128)
+        if (source.TryGetBool(128, out bool v128) && _envSkyEnabled != v128)
         {
-            _characterControllerExpanded = v128;
+            _envSkyEnabled = v128;
             changed = true;
         }
-        if (source.TryGetString(129, out string v129) && !string.Equals(_groupsText, v129 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetBool(129, out bool v129) && _envSsaoEnabled != v129)
         {
-            _groupsText = v129 ?? string.Empty;
+            _envSsaoEnabled = v129;
             changed = true;
         }
-        if (source.TryGetBool(134, out bool v134) && _skeletonExpanded != v134)
+        if (source.TryGetBool(130, out bool v130) && _envSdfgiEnabled != v130)
         {
-            _skeletonExpanded = v134;
+            _envSdfgiEnabled = v130;
             changed = true;
         }
-        if (source.TryGetBool(135, out bool v135) && _animationTreeExpanded != v135)
+        if (source.TryGetBool(131, out bool v131) && _envGlowEnabled != v131)
         {
-            _animationTreeExpanded = v135;
+            _envGlowEnabled = v131;
             changed = true;
         }
-        if (source.TryGetBool(137, out bool v137) && _animationPlayerExpanded != v137)
+        if (source.TryGetBool(132, out bool v132) && _envLutEnabled != v132)
         {
-            _animationPlayerExpanded = v137;
+            _envLutEnabled = v132;
             changed = true;
         }
-        if (source.TryGetBool(138, out bool v138) && _clipPickerOpen != v138)
+        if (source.TryGetInt(133, out int v133) && _envTonemapMode != v133)
         {
-            _clipPickerOpen = v138;
+            _envTonemapMode = v133;
+            changed = true;
+        }
+        if (source.TryGetFloat(134, out float v134) && !(_envSkyEnergy == v134 || (float.IsNaN(_envSkyEnergy) && float.IsNaN(v134))))
+        {
+            _envSkyEnergy = v134;
+            changed = true;
+        }
+        if (source.TryGetFloat(135, out float v135) && !(_envSsaoStrength == v135 || (float.IsNaN(_envSsaoStrength) && float.IsNaN(v135))))
+        {
+            _envSsaoStrength = v135;
+            changed = true;
+        }
+        if (source.TryGetString(136, out string v136) && !string.Equals(_envColorLutPath, v136 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _envColorLutPath = v136 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetBool(137, out bool v137) && _environmentExpanded != v137)
+        {
+            _environmentExpanded = v137;
+            changed = true;
+        }
+        if (source.TryGetInt(139, out int v139) && _colliderShape != v139)
+        {
+            _colliderShape = v139;
+            changed = true;
+        }
+        if (source.TryGetInt(140, out int v140) && _colliderBody != v140)
+        {
+            _colliderBody = v140;
+            changed = true;
+        }
+        if (source.TryGetFloat(141, out float v141) && !(_colliderLayer == v141 || (float.IsNaN(_colliderLayer) && float.IsNaN(v141))))
+        {
+            _colliderLayer = v141;
+            changed = true;
+        }
+        if (source.TryGetFloat(142, out float v142) && !(_colliderMask == v142 || (float.IsNaN(_colliderMask) && float.IsNaN(v142))))
+        {
+            _colliderMask = v142;
+            changed = true;
+        }
+        if (source.TryGetFloat(143, out float v143) && !(_colliderBoxX == v143 || (float.IsNaN(_colliderBoxX) && float.IsNaN(v143))))
+        {
+            _colliderBoxX = v143;
+            changed = true;
+        }
+        if (source.TryGetFloat(144, out float v144) && !(_colliderBoxY == v144 || (float.IsNaN(_colliderBoxY) && float.IsNaN(v144))))
+        {
+            _colliderBoxY = v144;
+            changed = true;
+        }
+        if (source.TryGetFloat(145, out float v145) && !(_colliderBoxZ == v145 || (float.IsNaN(_colliderBoxZ) && float.IsNaN(v145))))
+        {
+            _colliderBoxZ = v145;
+            changed = true;
+        }
+        if (source.TryGetFloat(146, out float v146) && !(_colliderSphereRadius == v146 || (float.IsNaN(_colliderSphereRadius) && float.IsNaN(v146))))
+        {
+            _colliderSphereRadius = v146;
+            changed = true;
+        }
+        if (source.TryGetFloat(147, out float v147) && !(_colliderCapsuleRadius == v147 || (float.IsNaN(_colliderCapsuleRadius) && float.IsNaN(v147))))
+        {
+            _colliderCapsuleRadius = v147;
+            changed = true;
+        }
+        if (source.TryGetFloat(148, out float v148) && !(_colliderCapsuleHeight == v148 || (float.IsNaN(_colliderCapsuleHeight) && float.IsNaN(v148))))
+        {
+            _colliderCapsuleHeight = v148;
+            changed = true;
+        }
+        if (source.TryGetBool(149, out bool v149) && _colliderExpanded != v149)
+        {
+            _colliderExpanded = v149;
+            changed = true;
+        }
+        if (source.TryGetFloat(151, out float v151) && !(_cctRadius == v151 || (float.IsNaN(_cctRadius) && float.IsNaN(v151))))
+        {
+            _cctRadius = v151;
+            changed = true;
+        }
+        if (source.TryGetFloat(152, out float v152) && !(_cctHeight == v152 || (float.IsNaN(_cctHeight) && float.IsNaN(v152))))
+        {
+            _cctHeight = v152;
+            changed = true;
+        }
+        if (source.TryGetFloat(153, out float v153) && !(_cctSlopeLimit == v153 || (float.IsNaN(_cctSlopeLimit) && float.IsNaN(v153))))
+        {
+            _cctSlopeLimit = v153;
+            changed = true;
+        }
+        if (source.TryGetFloat(154, out float v154) && !(_cctStepHeight == v154 || (float.IsNaN(_cctStepHeight) && float.IsNaN(v154))))
+        {
+            _cctStepHeight = v154;
+            changed = true;
+        }
+        if (source.TryGetFloat(155, out float v155) && !(_cctSnap == v155 || (float.IsNaN(_cctSnap) && float.IsNaN(v155))))
+        {
+            _cctSnap = v155;
+            changed = true;
+        }
+        if (source.TryGetFloat(156, out float v156) && !(_cctSkin == v156 || (float.IsNaN(_cctSkin) && float.IsNaN(v156))))
+        {
+            _cctSkin = v156;
+            changed = true;
+        }
+        if (source.TryGetFloat(157, out float v157) && !(_cctMask == v157 || (float.IsNaN(_cctMask) && float.IsNaN(v157))))
+        {
+            _cctMask = v157;
+            changed = true;
+        }
+        if (source.TryGetBool(158, out bool v158) && _characterControllerExpanded != v158)
+        {
+            _characterControllerExpanded = v158;
+            changed = true;
+        }
+        if (source.TryGetString(159, out string v159) && !string.Equals(_groupsText, v159 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _groupsText = v159 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetBool(164, out bool v164) && _skeletonExpanded != v164)
+        {
+            _skeletonExpanded = v164;
+            changed = true;
+        }
+        if (source.TryGetBool(165, out bool v165) && _animationTreeExpanded != v165)
+        {
+            _animationTreeExpanded = v165;
+            changed = true;
+        }
+        if (source.TryGetBool(167, out bool v167) && _animationPlayerExpanded != v167)
+        {
+            _animationPlayerExpanded = v167;
+            changed = true;
+        }
+        if (source.TryGetBool(168, out bool v168) && _clipPickerOpen != v168)
+        {
+            _clipPickerOpen = v168;
             changed = true;
         }
         return changed;

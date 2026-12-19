@@ -66,6 +66,85 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
     }
     out_info.name = name.c_str();
     out_info.root = normalized;
+    out_info.ui_theme = ProjectUiTheme{};
+    out_info.input_settings = ProjectInputSettings{};
+
+    auto read_float = [](const YAML::Node& map, const char* key, float& out) {
+      const YAML::Node n = map[key];
+      if (n && n.IsScalar()) {
+        try {
+          out = n.as<float>();
+        } catch (const YAML::Exception&) {
+        }
+      }
+    };
+    auto read_string = [](const YAML::Node& map, const char* key, eastl::string& out) {
+      const YAML::Node n = map[key];
+      if (n && n.IsScalar()) {
+        try {
+          out = n.as<std::string>().c_str();
+        } catch (const YAML::Exception&) {
+        }
+      }
+    };
+    auto read_color4 = [](const YAML::Node& map, const char* key, float out[4]) {
+      const YAML::Node n = map[key];
+      if (n && n.IsSequence() && n.size() >= 3) {
+        try {
+          out[0] = n[0].as<float>();
+          out[1] = n[1].as<float>();
+          out[2] = n[2].as<float>();
+          out[3] = n.size() >= 4 ? n[3].as<float>() : 1.0f;
+        } catch (const YAML::Exception&) {
+        }
+      }
+    };
+
+    if (const YAML::Node theme = doc["ui_theme"]; theme && theme.IsMap()) {
+      read_string(theme, "font_file", out_info.ui_theme.font_file);
+      read_string(theme, "font_family", out_info.ui_theme.font_family);
+      read_float(theme, "reference_width", out_info.ui_theme.reference_width);
+      read_float(theme, "reference_height", out_info.ui_theme.reference_height);
+      read_float(theme, "ui_scale", out_info.ui_theme.ui_scale);
+      read_float(theme, "default_font_size", out_info.ui_theme.default_font_size);
+      read_float(theme, "version_font_size", out_info.ui_theme.version_font_size);
+      read_float(theme, "credits_title_font_size",
+                 out_info.ui_theme.credits_title_font_size);
+      read_float(theme, "pause_title_font_size",
+                 out_info.ui_theme.pause_title_font_size);
+      read_float(theme, "settings_title_font_size",
+                 out_info.ui_theme.settings_title_font_size);
+      read_float(theme, "settings_label_font_size",
+                 out_info.ui_theme.settings_label_font_size);
+      read_float(theme, "group_credits_title_font_size",
+                 out_info.ui_theme.group_credits_title_font_size);
+      read_float(theme, "group_credits_title_scale",
+                 out_info.ui_theme.group_credits_title_scale);
+      read_float(theme, "popup_menu_scale_divisor",
+                 out_info.ui_theme.popup_menu_scale_divisor);
+      read_float(theme, "menu_left_fraction",
+                 out_info.ui_theme.menu_left_fraction);
+      read_float(theme, "menu_top_fraction",
+                 out_info.ui_theme.menu_top_fraction);
+      read_float(theme, "menu_item_separation",
+                 out_info.ui_theme.menu_item_separation);
+      read_color4(theme, "text_color", out_info.ui_theme.text_color);
+      read_color4(theme, "hover_color", out_info.ui_theme.hover_color);
+      read_color4(theme, "outline_color", out_info.ui_theme.outline_color);
+      read_color4(theme, "shadow_color", out_info.ui_theme.shadow_color);
+    }
+
+    if (const YAML::Node input = doc["input_settings"]; input && input.IsMap()) {
+      read_string(input, "cursor_mode", out_info.input_settings.cursor_mode);
+      read_float(input, "virtual_stick_inner_deadzone",
+                 out_info.input_settings.virtual_stick_inner_deadzone);
+      read_float(input, "virtual_stick_outer_deadzone",
+                 out_info.input_settings.virtual_stick_outer_deadzone);
+      read_float(input, "mouse_sensitivity",
+                 out_info.input_settings.mouse_sensitivity);
+      read_float(input, "pan_smoothing",
+                 out_info.input_settings.pan_smoothing);
+    }
     return true;
   } catch (const YAML::Exception&) {
     return false;
@@ -73,25 +152,97 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
 }
 
 bool writeProjectFile(const fs::path& root, const eastl::string& name) {
-  if (name.empty()) {
+  ProjectInfo info;
+  info.root = root;
+  info.name = name;
+  return writeProjectInfo(info);
+}
+
+bool writeProjectInfo(const ProjectInfo& info) {
+  if (info.name.empty()) {
     return false;
   }
 
   std::error_code ec;
-  fs::create_directories(root, ec);
+  fs::create_directories(info.root, ec);
   if (ec) {
     return false;
   }
 
+  auto emit_color4 = [](YAML::Emitter& em, const char* key, const float c[4]) {
+    em << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginSeq
+       << c[0] << c[1] << c[2] << c[3] << YAML::EndSeq;
+  };
+
   YAML::Emitter emitter;
   emitter << YAML::BeginMap;
-  emitter << YAML::Key << "name" << YAML::Value << name.c_str();
+  emitter << YAML::Key << "name" << YAML::Value << info.name.c_str();
+  if (!info.ui_theme.font_file.empty() || !info.ui_theme.font_family.empty()) {
+    emitter << YAML::Key << "ui_theme" << YAML::Value << YAML::BeginMap;
+    if (!info.ui_theme.font_file.empty()) {
+      emitter << YAML::Key << "font_file" << YAML::Value
+              << info.ui_theme.font_file.c_str();
+    }
+    if (!info.ui_theme.font_family.empty()) {
+      emitter << YAML::Key << "font_family" << YAML::Value
+              << info.ui_theme.font_family.c_str();
+    }
+    emitter << YAML::Key << "reference_width" << YAML::Value
+            << info.ui_theme.reference_width;
+    emitter << YAML::Key << "reference_height" << YAML::Value
+            << info.ui_theme.reference_height;
+    emitter << YAML::Key << "ui_scale" << YAML::Value << info.ui_theme.ui_scale;
+    emitter << YAML::Key << "default_font_size" << YAML::Value
+            << info.ui_theme.default_font_size;
+    emitter << YAML::Key << "version_font_size" << YAML::Value
+            << info.ui_theme.version_font_size;
+    emitter << YAML::Key << "credits_title_font_size" << YAML::Value
+            << info.ui_theme.credits_title_font_size;
+    emitter << YAML::Key << "pause_title_font_size" << YAML::Value
+            << info.ui_theme.pause_title_font_size;
+    emitter << YAML::Key << "settings_title_font_size" << YAML::Value
+            << info.ui_theme.settings_title_font_size;
+    emitter << YAML::Key << "settings_label_font_size" << YAML::Value
+            << info.ui_theme.settings_label_font_size;
+    emitter << YAML::Key << "group_credits_title_font_size" << YAML::Value
+            << info.ui_theme.group_credits_title_font_size;
+    emitter << YAML::Key << "group_credits_title_scale" << YAML::Value
+            << info.ui_theme.group_credits_title_scale;
+    emitter << YAML::Key << "popup_menu_scale_divisor" << YAML::Value
+            << info.ui_theme.popup_menu_scale_divisor;
+    emitter << YAML::Key << "menu_left_fraction" << YAML::Value
+            << info.ui_theme.menu_left_fraction;
+    emitter << YAML::Key << "menu_top_fraction" << YAML::Value
+            << info.ui_theme.menu_top_fraction;
+    emitter << YAML::Key << "menu_item_separation" << YAML::Value
+            << info.ui_theme.menu_item_separation;
+    emit_color4(emitter, "text_color", info.ui_theme.text_color);
+    emit_color4(emitter, "hover_color", info.ui_theme.hover_color);
+    emit_color4(emitter, "outline_color", info.ui_theme.outline_color);
+    emit_color4(emitter, "shadow_color", info.ui_theme.shadow_color);
+    emitter << YAML::EndMap;
+  }
+  if (!info.input_settings.cursor_mode.empty() &&
+      info.input_settings.cursor_mode != "follow_mouse") {
+    emitter << YAML::Key << "input_settings" << YAML::Value << YAML::BeginMap;
+    emitter << YAML::Key << "cursor_mode" << YAML::Value
+            << info.input_settings.cursor_mode.c_str();
+    emitter << YAML::Key << "virtual_stick_inner_deadzone" << YAML::Value
+            << info.input_settings.virtual_stick_inner_deadzone;
+    emitter << YAML::Key << "virtual_stick_outer_deadzone" << YAML::Value
+            << info.input_settings.virtual_stick_outer_deadzone;
+    emitter << YAML::Key << "mouse_sensitivity" << YAML::Value
+            << info.input_settings.mouse_sensitivity;
+    emitter << YAML::Key << "pan_smoothing" << YAML::Value
+            << info.input_settings.pan_smoothing;
+    emitter << YAML::EndMap;
+  }
   emitter << YAML::EndMap;
   if (!emitter.good()) {
     return false;
   }
 
-  const fs::path file = projectFilePath(root);
+  const fs::path file = projectFilePath(info.root);
   std::ofstream stream(file, std::ios::trunc);
   if (!stream) {
     return false;

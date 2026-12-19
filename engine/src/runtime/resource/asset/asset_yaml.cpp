@@ -375,6 +375,8 @@ bool AssetYaml::parseMeshDescriptor(const eastl::string& yaml_text,
                       out_descriptor.import.mesh_index);
       readUInt32Field(import, "primitiveIndex", 0,
                       out_descriptor.import.primitive_index);
+      readBoolField(import, "expandHierarchy", false,
+                    out_descriptor.import.expand_hierarchy);
     }
     return true;
   } catch (const YAML::Exception& exception) {
@@ -457,6 +459,9 @@ eastl::string AssetYaml::serializeMeshDescriptor(
             << descriptor.import.mesh_index;
     emitter << YAML::Key << "primitiveIndex" << YAML::Value
             << descriptor.import.primitive_index;
+  }
+  if (descriptor.import.expand_hierarchy) {
+    emitter << YAML::Key << "expandHierarchy" << YAML::Value << true;
   }
   emitter << YAML::EndMap;
   serializeMaterialOverride(emitter, descriptor.material_override);

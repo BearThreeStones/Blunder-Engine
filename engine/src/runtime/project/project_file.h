@@ -8,9 +8,47 @@ namespace Blunder {
 
 inline constexpr const char* k_project_file_name = "project.blunder";
 
+/// Project-level generic UI theme configuration (font, typography scale, colors, menu layout).
+struct ProjectUiTheme {
+  eastl::string font_file;
+  eastl::string font_family;
+  float reference_width{3840.0f};
+  float reference_height{2160.0f};
+  float ui_scale{0.5f};
+  float default_font_size{120.0f};
+  float version_font_size{92.0f};
+  float credits_title_font_size{240.0f};
+  float pause_title_font_size{240.0f};
+  float settings_title_font_size{180.0f};
+  float settings_label_font_size{96.0f};
+  float group_credits_title_font_size{22.0f};
+  float group_credits_title_scale{1.4f};
+  float popup_menu_scale_divisor{2160.0f};
+  float menu_left_fraction{0.011f};
+  float menu_top_fraction{0.533f};
+  float menu_item_separation{18.0f};
+  float text_color[4]{0.5139f, 0.4275f, 0.2824f, 1.0f};
+  float hover_color[4]{0.9515f, 0.9170f, 0.8614f, 1.0f};
+  float outline_color[4]{0.16f, 0.1301f, 0.0784f, 1.0f};
+  float shadow_color[4]{0.0f, 0.0f, 0.0f, 0.2353f};
+};
+
+/// Project-level generic input and cursor mapping configuration.
+/// Never enables clip-cursor or relative mouse mode.
+struct ProjectInputSettings {
+  /// "system" | "follow_mouse" | "virtual_stick" | "hidden"
+  eastl::string cursor_mode{"follow_mouse"};
+  float virtual_stick_inner_deadzone{0.08f};
+  float virtual_stick_outer_deadzone{0.75f};
+  float mouse_sensitivity{1.0f};
+  float pan_smoothing{5.0f};
+};
+
 struct ProjectInfo {
   eastl::string name;
   std::filesystem::path root;
+  ProjectUiTheme ui_theme{};
+  ProjectInputSettings input_settings{};
 };
 
 /// True when `root` contains a readable Project File.
@@ -21,5 +59,7 @@ bool readProjectFile(const std::filesystem::path& path, ProjectInfo& out_info);
 
 bool writeProjectFile(const std::filesystem::path& root,
                       const eastl::string& name);
+
+bool writeProjectInfo(const ProjectInfo& info);
 
 }  // namespace Blunder

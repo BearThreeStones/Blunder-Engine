@@ -7,6 +7,7 @@ component ShellButton inherits Rectangle {
     in property <bool> focused: false;
     /// Plain text on the title: no fill, no border, left aligned.
     in property <bool> plain: false;
+    in property <length> font-px: 16px;
     callback clicked();
     width: 240px;
     height: 36px;
@@ -21,7 +22,7 @@ component ShellButton inherits Rectangle {
         color: root.plain
             ? (!root.enabled ? #836d4880 : (root.focused || touch.has-hover) ? #f3eadc : #836d48)
             : (root.enabled ? #f0f0f0 : #777777);
-        font-size: root.plain ? root.height * 0.72 : 16px;
+        font-size: root.font-px;
         horizontal-alignment: root.plain ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
         vertical-alignment: center;
         width: 100%;
@@ -94,7 +95,17 @@ export component PlayerHudWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 720px;
     background: #383838;
-    default-font-family: "Chocotini";
+    default-font-family: root.ui-font-family;
+
+    in property <string> ui-font-family: "Chocotini";
+    in property <float> ui-ref-height: 2160.0;
+    in property <float> ui-default-font-size: 120.0;
+    in property <float> ui-pause-title-font-size: 240.0;
+    in property <float> ui-settings-title-font-size: 180.0;
+    in property <float> ui-settings-label-font-size: 96.0;
+    in property <float> ui-menu-left-fraction: 0.011;
+    in property <float> ui-menu-top-fraction: 0.533;
+    in property <float> ui-menu-separation: 18.0;
 
     in property <image> viewport-image;
     in property <bool> viewport-image-ready: false;
@@ -193,10 +204,15 @@ export component PlayerHudWindow inherits Window {
 
     in property <length> hud-box-height: 110px;
 
-    // Title column matches presentShellChrome: 1.1% from the left, top near 53%.
-    property <length> title-item-h: min(72px, max(36px, root.height * 0.068));
-    property <length> title-item-w: max(240px, root.width * 0.2);
-    property <length> title-gap: max(6px, root.height * 0.012);
+    // Dynamic UI theme typography scaled from project reference height (e.g. 2160).
+    property <float> ui-height-scale: (root.height / 1px) / max(root.ui-ref-height, 1.0);
+    property <length> title-font-px: max(22px, root.ui-default-font-size * root.ui-height-scale * 1px);
+    property <length> pause-title-font-px: max(28px, root.ui-pause-title-font-size * root.ui-height-scale * 1px);
+    property <length> settings-title-font-px: max(24px, root.ui-settings-title-font-size * root.ui-height-scale * 1px);
+    property <length> settings-label-font-px: max(14px, root.ui-settings-label-font-size * root.ui-height-scale * 1px);
+    property <length> title-item-h: max(36px, root.title-font-px * 1.18);
+    property <length> title-item-w: max(260px, root.width * 0.24);
+    property <length> title-gap: max(4px, root.ui-menu-separation * root.ui-height-scale * 1px);
     property <length> title-col-h: root.title-item-h * 5 + root.title-gap * 4;
     property <string> window-word: root.settings-window-mode == "FULLSCREEN" ? root.tr-window-fullscreen : root.settings-window-mode == "BORDERLESS" ? root.tr-window-borderless : root.tr-window-windowed;
     property <string> pause-quit-text: root.shell-can-save && root.shell-pause-quit-label == root.tr-quit ? root.tr-save-and-quit : root.shell-pause-quit-label;
@@ -272,8 +288,8 @@ export component PlayerHudWindow inherits Window {
             z: 4;
 
             player-hud__title-col := FlexboxLayout {
-                x: parent.width * 0.011;
-                y: min(parent.height * 0.533, parent.height - root.title-col-h - 8px);
+                x: parent.width * root.ui-menu-left-fraction;
+                y: min(parent.height * root.ui-menu-top-fraction, parent.height - root.title-col-h - 8px);
                 width: root.title-item-w;
                 height: root.title-col-h;
                 flex-direction: column;
@@ -284,6 +300,7 @@ export component PlayerHudWindow inherits Window {
 
                 ShellButton {
                     plain: true;
+                    font-px: root.title-font-px;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-continue;
@@ -293,6 +310,7 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    font-px: root.title-font-px;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-new-game;
@@ -301,6 +319,7 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    font-px: root.title-font-px;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-settings;
@@ -309,6 +328,7 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    font-px: root.title-font-px;
                     width: 100%;
                     height: root.title-item-h;
                     label: "Credits";
@@ -317,6 +337,7 @@ export component PlayerHudWindow inherits Window {
                 }
                 ShellButton {
                     plain: true;
+                    font-px: root.title-font-px;
                     width: 100%;
                     height: root.title-item-h;
                     label: root.tr-quit;
@@ -342,13 +363,13 @@ export component PlayerHudWindow inherits Window {
                 spacing: 10px;
 
                 Text {
-                    width: 240px;
-                    height: 40px;
+                    width: 360px;
+                    height: max(48px, root.pause-title-font-px * 1.25);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-paused;
                     color: #f4e6c3;
-                    font-size: 28px;
+                    font-size: root.pause-title-font-px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -402,13 +423,13 @@ export component PlayerHudWindow inherits Window {
                 spacing: 10px;
 
                 Text {
-                    width: 258px;
-                    height: 40px;
+                    width: 320px;
+                    height: max(44px, root.settings-title-font-px * 1.25);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-settings;
                     color: #f4e6c3;
-                    font-size: 28px;
+                    font-size: root.settings-title-font-px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -804,12 +825,12 @@ export component PlayerHudWindow inherits Window {
         }
 
         if root.shell-cursor-visible: Rectangle {
-            x: root.shell-cursor-x * 1px - 6px;
-            y: root.shell-cursor-y * 1px - 6px;
             width: root.shell-cursor-frame == 0 ? 16px : 12px + root.shell-cursor-frame * 3px;
             height: root.shell-cursor-frame == 0 ? 16px : 12px + root.shell-cursor-frame * 3px;
+            x: root.shell-cursor-x * 1px - self.width / 2;
+            y: root.shell-cursor-y * 1px - self.height / 2;
             background: root.shell-cursor-frame == 0 ? #f4e6c3 : #d7a15a;
-            border-radius: root.shell-cursor-frame == 0 ? 8px : 2px;
+            border-radius: self.width / 2;
             z: 20;
         }
     }

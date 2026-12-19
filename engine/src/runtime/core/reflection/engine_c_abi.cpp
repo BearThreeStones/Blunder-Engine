@@ -2069,6 +2069,8 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->gameplay_input_get_pan = &blunder_gameplay_input_get_pan;
   out->gameplay_input_get_pad = &blunder_gameplay_input_get_pad;
   out->gameplay_input_set_locomotion = &blunder_gameplay_input_set_locomotion;
+  out->camera_get_view = &blunder_camera_get_view;
+  out->camera_get_follow = &blunder_camera_get_follow;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2402,6 +2404,8 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_gameplay_input_get_pad");
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_set_locomotion,
                           "blunder_gameplay_input_set_locomotion");
+  BLUNDER_NATIVE_ABI_LOAD(camera_get_view, "blunder_camera_get_view");
+  BLUNDER_NATIVE_ABI_LOAD(camera_get_follow, "blunder_camera_get_follow");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

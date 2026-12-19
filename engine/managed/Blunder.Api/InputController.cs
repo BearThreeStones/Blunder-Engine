@@ -35,6 +35,7 @@ public static class InputController
 
     public static float InnerDeadzone { get; set; } = DefaultInnerDeadzone;
     public static float OuterDeadzone { get; set; } = DefaultOuterDeadzone;
+    public static float PanSmoothing { get; set; } = 5f;
     public static Vec2 MovementVector { get; private set; }
 
     /// <summary>Pre-deadzone mouse stick, limited to the outer deadzone. Places the move cursor.</summary>
@@ -122,7 +123,7 @@ public static class InputController
     public static void TickPan(float deltaTime)
     {
         Vec2 keys = Input.GetPan();
-        float weight = Math.Clamp(deltaTime, 0f, 1f);
+        float weight = Math.Clamp(deltaTime * MathF.Max(PanSmoothing, 0.1f), 0f, 1f);
         s_pan = new Vec2(
             s_pan.X + (keys.X - s_pan.X) * weight,
             s_pan.Y + (keys.Y - s_pan.Y) * weight);

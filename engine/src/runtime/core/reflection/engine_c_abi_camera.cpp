@@ -5,6 +5,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/game_shell.h"
@@ -89,6 +90,86 @@ int blunder_camera_set_view(BlunderObjectId id, float fov_degrees, float near_cl
   camera->dof_near_distance = std::max(dof_near, 0.0f);
   camera->dof_transition = std::max(dof_transition, 1e-3f);
   camera->dof_amount = std::clamp(dof_amount, 0.0f, 1.0f);
+  return BLUNDER_ENGINE_OK;
+}
+
+namespace {
+
+void copyCString(const eastl::string& src, char* dst, int cap) {
+  if (dst == nullptr || cap <= 0) {
+    return;
+  }
+  const size_t n = std::min(src.size(), static_cast<size_t>(cap - 1));
+  if (n > 0) {
+    std::memcpy(dst, src.data(), n);
+  }
+  dst[n] = '\0';
+}
+
+}  // namespace
+
+int blunder_camera_get_view(BlunderObjectId id, float* out_fov_degrees,
+                            float* out_near_clip, float* out_far_clip,
+                            int* out_dof_enabled, float* out_dof_near,
+                            float* out_dof_transition, float* out_dof_amount) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  SceneInstance* scene = sceneForObject(object);
+  if (scene == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const CameraComponent* camera = scene->getCamera(object->getEntityId());
+  if (camera == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  if (out_fov_degrees != nullptr) *out_fov_degrees = camera->vertical_fov_degrees;
+  if (out_near_clip != nullptr) *out_near_clip = camera->near_clip;
+  if (out_far_clip != nullptr) *out_far_clip = camera->far_clip;
+  if (out_dof_enabled != nullptr) *out_dof_enabled = camera->dof_enabled ? 1 : 0;
+  if (out_dof_near != nullptr) *out_dof_near = camera->dof_near_distance;
+  if (out_dof_transition != nullptr) *out_dof_transition = camera->dof_transition;
+  if (out_dof_amount != nullptr) *out_dof_amount = camera->dof_amount;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_camera_get_follow(BlunderObjectId id, float* out_floats_16,
+                              int* out_flags_2, char* out_mode, int mode_cap,
+                              char* out_primary_group, int primary_cap,
+                              char* out_secondary_group, int secondary_cap) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  SceneInstance* scene = sceneForObject(object);
+  if (scene == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const CameraFollowComponent* follow =
+      scene->getCameraFollow(object->getEntityId());
+  if (follow == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  if (out_floats_16 != nullptr) {
+    out_floats_16[0] = follow->hybrid_blend;
+    out_floats_16[1] = follow->smoothing;
+    out_floats_16[2] = follow->near_arm_length;
+    out_floats_16[3] = follow->far_arm_length;
+    out_floats_16[4] = follow->near_pitch_degrees;
+    out_floats_16[5] = follow->far_pitch_degrees;
+    out_floats_16[6] = follow->near_fov;
+    out_floats_16[7] = follow->far_fov;
+    out_floats_16[8] = follow->look_height;
+    out_floats_16[9] = follow->zoom_out_threshold;
+    out_floats_16[10] = follow->max_leash_length;
+    out_floats_16[11] = follow->close_share;
+    out_floats_16[12] = follow->far_share;
+    out_floats_16[13] = follow->pan_limit;
+    out_floats_16[14] = follow->dof_transition;
+    out_floats_16[15] = follow->dof_amount;
+  }
+  if (out_flags_2 != nullptr) {
+    out_flags_2[0] = follow->enabled ? 1 : 0;
+    out_flags_2[1] = follow->dof_enabled ? 1 : 0;
+  }
+  copyCString(follow->mode, out_mode, mode_cap);
+  copyCString(follow->primary_group, out_primary_group, primary_cap);
+  copyCString(follow->secondary_group, out_secondary_group, secondary_cap);
   return BLUNDER_ENGINE_OK;
 }
 

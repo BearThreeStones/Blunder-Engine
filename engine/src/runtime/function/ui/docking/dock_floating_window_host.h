@@ -387,8 +387,10 @@ class DockFloatingWindowHost final {
                        bool)>
         on_inspector_commit_skeleton_modifier_field;
     std::function<void(bool)> on_inspector_camera_edited;
+    std::function<void(bool)> on_inspector_camera_follow_edited;
     std::function<void(bool)> on_inspector_light_edited;
     std::function<void(bool)> on_inspector_fog_edited;
+    std::function<void(bool)> on_inspector_environment_edited;
     std::function<void(bool)> on_inspector_collider_edited;
     std::function<void(bool)> on_inspector_character_controller_edited;
     std::function<void()> on_inspector_groups_edited;

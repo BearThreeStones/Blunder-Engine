@@ -26,6 +26,7 @@
 #include "runtime/function/render/player_authorship_input.h"
 #include "runtime/function/render/overlay/overlay_system.h"
 #include "runtime/function/render/post/ssao_pass.h"
+#include "runtime/function/render/post/dof_pass.h"
 #include "runtime/function/render/post/volumetric_fog_pass.h"
 #include "runtime/function/render/sdfgi/sdfgi_cascade_pass.h"
 #include "runtime/function/render/volumetric_fog_math.h"
@@ -701,6 +702,11 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_volumetric_fog_pass = eastl::make_unique<VolumetricFogPass>();
   m_volumetric_fog_pass->initialize(vkCtx(this), vkAlloc(this),
                                     vkBackend(this)->nativeSlangCompiler());
+
+  m_dof_pass = eastl::make_unique<DofPass>();
+  m_dof_pass->initialize(vkCtx(this), vkAlloc(this),
+                         vkBackend(this)->nativeSlangCompiler());
+  m_dof_pass->resize(offscreen_desc.width, offscreen_desc.height);
 
   m_gpu_driven_renderer = eastl::make_unique<GpuDrivenRenderer>();
   m_gpu_driven_renderer->initialize(
@@ -1872,6 +1878,9 @@ void RenderSystem::applyDeferredOffscreenResize() {
     if (m_ssao_pass) {
       m_ssao_pass->resize(width, height);
     }
+    if (m_dof_pass) {
+      m_dof_pass->resize(width, height);
+    }
     if (m_gpu_driven_renderer) {
       m_gpu_driven_renderer->resizeHiZ(width, height);
     }
@@ -2024,6 +2033,11 @@ void RenderSystem::shutdown() {
   if (m_volumetric_fog_pass) {
     m_volumetric_fog_pass->shutdown();
     m_volumetric_fog_pass.reset();
+  }
+
+  if (m_dof_pass) {
+    m_dof_pass->shutdown();
+    m_dof_pass.reset();
   }
 
   if (m_deferred_path) {
@@ -2495,6 +2509,14 @@ void RenderSystem::recordViewportGraph(
                            "viewport.volumetric_fog");
       m_volumetric_fog_pass->apply(command_buffer, offscreen, frame_state, active_fog,
                                    frame_index);
+    });
+  }
+  if (m_dof_pass && frame_state.dof_enabled && frame_state.dof_amount > 0.001f) {
+    const FrameGraphPassHandle dof_pass = builder.addPass("viewport.dof");
+    color_handshake(dof_pass);
+    builder.read(dof_pass, depth, FrameGraphUsage::Sampled);
+    builder.setExecute(dof_pass, [&](IFrameGraphRecorder&) {
+      m_dof_pass->apply(command_buffer, offscreen, frame_state, frame_index);
     });
   }
   const bool run_sdfgi_cascade =
@@ -3025,11 +3047,15 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   }
   const bool lights_changed =
       light_fingerprint != m_recorded_light_fingerprint;
+  const bool dof_changed =
+      frame_state.dof_enabled != m_last_rendered_dof_enabled ||
+      std::fabs(frame_state.dof_amount - m_last_rendered_dof_amount) > 1e-4f ||
+      std::fabs(frame_state.dof_near_distance - m_last_rendered_dof_near) > 1e-3f;
   const bool world_still = !textures_dirty && !m_force_viewport_render &&
                            !viewport_target_changed && !camera_changed &&
                            !scene_changed && !heatmap_changed &&
                            !vrs_mask_changed && !sdfgi_debug_changed &&
-                           !m_pose_dirty && !lights_changed;
+                           !m_pose_dirty && !lights_changed && !dof_changed;
   if (world_still) {
     m_pose_dirty = false;
     phases.flag("skip", 1);
@@ -3249,6 +3275,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   m_last_rendered_viewport_generation = m_viewport_render_generation;
   m_last_rendered_froxel_heatmap = frame_state.shading.froxel_occupancy_heatmap;
   m_last_rendered_vrs_rate_mask = frame_state.shading.vrs_rate_mask;
+  m_last_rendered_dof_enabled = frame_state.dof_enabled;
+  m_last_rendered_dof_amount = frame_state.dof_amount;
+  m_last_rendered_dof_near = frame_state.dof_near_distance;
   m_last_rendered_sdfgi_slice_debug = m_sdfgi_slice_debug;
   m_last_rendered_scene_instance = active_scene;
   m_force_viewport_render = false;

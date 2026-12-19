@@ -354,6 +354,8 @@ static unsafe class Program
         abi.gameplay_input_get_pan = &StubGetPan;
         abi.gameplay_input_get_pad = &StubGetPad;
         abi.gameplay_input_set_locomotion = &StubSetLocomotion;
+        abi.camera_get_view = &StubCameraGetView;
+        abi.camera_get_follow = &StubCameraGetFollow;
 
         Native.Register(in abi);
 
@@ -3243,5 +3245,28 @@ static unsafe class Program
 
         outBuf[copy] = 0;
         return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetView(
+        ulong id, float* fov, float* nearClip, float* farClip,
+        int* dofEnabled, float* dofNear, float* dofTransition, float* dofAmount)
+    {
+        if (fov != null) *fov = 45f;
+        if (nearClip != null) *nearClip = 0.1f;
+        if (farClip != null) *farClip = 100f;
+        if (dofEnabled != null) *dofEnabled = 0;
+        if (dofNear != null) *dofNear = 5.25f;
+        if (dofTransition != null) *dofTransition = 2f;
+        if (dofAmount != null) *dofAmount = 0.55f;
+        return id != 0 ? Native.Ok : Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetFollow(
+        ulong id, float* floats16, int* flags2, byte* mode, int modeCap,
+        byte* primary, int primaryCap, byte* secondary, int secondaryCap)
+    {
+        return Native.Error;
     }
 }

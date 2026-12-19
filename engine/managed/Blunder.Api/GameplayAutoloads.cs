@@ -7,6 +7,8 @@ namespace Blunder;
 public static class GameplayAutoloads
 {
     static bool s_ready;
+    static long s_lastTickTimestamp;
+    static bool s_inTick;
 
     public static void Ready()
     {
@@ -25,6 +27,38 @@ public static class GameplayAutoloads
     }
 
     public static void Tick(float deltaTime, bool paused = false)
+    {
+        // Guard against re-entrant or duplicate calls within the same engine
+        // frame (e.g. Behaviour.Tick + host tickGameplay), which would double
+        // mouse deltas and drop one-frame ActionPressed edges.
+        if (s_inTick)
+        {
+            return;
+        }
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (s_lastTickTimestamp != 0 && deltaTime > 0f)
+        {
+            double elapsedMs = (now - s_lastTickTimestamp) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (elapsedMs < 1.5)
+            {
+                return;
+            }
+        }
+
+        s_lastTickTimestamp = now;
+        s_inTick = true;
+        try
+        {
+            TickCore(deltaTime, paused);
+        }
+        finally
+        {
+            s_inTick = false;
+        }
+    }
+
+    static void TickCore(float deltaTime, bool paused)
     {
         Ready();
         GameSettings.SyncPendingReload();
@@ -77,6 +111,8 @@ public static class GameplayAutoloads
     public static void ResetForTests()
     {
         s_ready = false;
+        s_lastTickTimestamp = 0;
+        s_inTick = false;
         PlaytestReadings.Reset();
         Launch.Reset();
         GameContext.Clear();

@@ -784,6 +784,32 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
   eastl::unordered_map<eastl::string, GltfImportDocument> open_documents;
   eastl::unordered_map<eastl::string, eastl::shared_ptr<MeshAsset>> mesh_by_ref;
   eastl::unordered_map<eastl::string, eastl::string> stream_key_by_ref;
+  eastl::unordered_map<eastl::string, bool> expand_hierarchy_by_ref;
+  auto meshDescriptorRequestsExpand = [&](const eastl::string& ref) -> bool {
+    if (auto it = expand_hierarchy_by_ref.find(ref);
+        it != expand_hierarchy_by_ref.end()) {
+      return it->second;
+    }
+    bool expand = false;
+    const size_t suffix_len = std::strlen(".mesh.yaml");
+    if (ref.size() >= suffix_len &&
+        std::strcmp(ref.c_str() + ref.size() - suffix_len, ".mesh.yaml") == 0) {
+      FileSystem* fs = g_runtime_global_context.m_file_system.get();
+      if (fs != nullptr) {
+        eastl::string yaml_text;
+        const std::filesystem::path abs =
+            fs->resolveContentPath(std::filesystem::path(ref.c_str()));
+        if (!abs.empty() && fs->readText(abs, yaml_text)) {
+          MeshAssetDescriptor descriptor{};
+          if (AssetYaml::parseMeshDescriptor(yaml_text, descriptor)) {
+            expand = descriptor.import.expand_hierarchy;
+          }
+        }
+      }
+    }
+    expand_hierarchy_by_ref[ref] = expand;
+    return expand;
+  };
   size_t mesh_asset_binds = 0;
   size_t gltf_imports = 0;
   size_t stream_enqueues = 0;
@@ -841,8 +867,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
     // Flattened Scene Assets stamp a Mesh Asset GUID on each instance entity.
     // Re-importing the source glTF graph under every copy walks/ticks the
     // whole document ~N times (SE-world: ~10k) and never leaves AppInit.
-    if (meshRefLooksLikeAsset(mesh_virtual_path) ||
-        meshRefLooksLikeAsset(mesh_ref)) {
+    // Meshes whose descriptor explicitly sets `import.expandHierarchy: true`
+    // expand the full multi-mesh glTF hierarchy under the entity instead.
+    if (!meshDescriptorRequestsExpand(mesh_ref) &&
+        (meshRefLooksLikeAsset(mesh_virtual_path) ||
+         meshRefLooksLikeAsset(mesh_ref))) {
       if (mesh_loader != nullptr) {
         eastl::string stream_key;
         if (enqueueUniqueMesh(asset_manager, mesh_loader, mesh_virtual_path,

@@ -19,6 +19,10 @@ struct MeshImportSettings {
   /// the historical "first triangle primitive in the file" bind.
   uint32_t mesh_index{0};
   uint32_t primitive_index{0};
+  /// When true, scene instantiation expands the full multi-mesh glTF node
+  /// hierarchy (all meshes, skins, materials) under the entity instead of
+  /// binding only a single mesh primitive.
+  bool expand_hierarchy{false};
 };
 
 struct TextureImportSettings {

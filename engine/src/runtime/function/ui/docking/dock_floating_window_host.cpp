@@ -1050,6 +1050,11 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_inspector_camera_edited(commit);
       }
     });
+    component->on_inspector_camera_follow_edited([this](bool commit) {
+      if (m_callbacks.on_inspector_camera_follow_edited) {
+        m_callbacks.on_inspector_camera_follow_edited(commit);
+      }
+    });
     component->on_inspector_light_edited([this](bool commit) {
       if (m_callbacks.on_inspector_light_edited) {
         m_callbacks.on_inspector_light_edited(commit);
@@ -1058,6 +1063,11 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
     component->on_inspector_fog_edited([this](bool commit) {
       if (m_callbacks.on_inspector_fog_edited) {
         m_callbacks.on_inspector_fog_edited(commit);
+      }
+    });
+    component->on_inspector_environment_edited([this](bool commit) {
+      if (m_callbacks.on_inspector_environment_edited) {
+        m_callbacks.on_inspector_environment_edited(commit);
       }
     });
     component->on_inspector_collider_edited([this](bool commit) {

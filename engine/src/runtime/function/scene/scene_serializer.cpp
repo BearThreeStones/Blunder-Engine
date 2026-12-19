@@ -1010,6 +1010,50 @@ bool parseCameraObject(const char* object_start, const char* object_end,
 }
 
 
+bool parseCameraFollowObject(const char* object_start, const char* object_end,
+                             CameraFollowComponent& out_follow) {
+  parseBoolField(object_start, object_end, "\"enabled\"", out_follow.enabled);
+  parseFloatField(object_start, object_end, "\"hybridBlend\"",
+                  out_follow.hybrid_blend);
+  parseFloatField(object_start, object_end, "\"smoothing\"",
+                  out_follow.smoothing);
+  parseFloatField(object_start, object_end, "\"nearArmLength\"",
+                  out_follow.near_arm_length);
+  parseFloatField(object_start, object_end, "\"farArmLength\"",
+                  out_follow.far_arm_length);
+  parseFloatField(object_start, object_end, "\"nearPitchDegrees\"",
+                  out_follow.near_pitch_degrees);
+  parseFloatField(object_start, object_end, "\"farPitchDegrees\"",
+                  out_follow.far_pitch_degrees);
+  parseFloatField(object_start, object_end, "\"nearFov\"", out_follow.near_fov);
+  parseFloatField(object_start, object_end, "\"farFov\"", out_follow.far_fov);
+  parseFloatField(object_start, object_end, "\"lookHeight\"",
+                  out_follow.look_height);
+  parseFloatField(object_start, object_end, "\"zoomOutThreshold\"",
+                  out_follow.zoom_out_threshold);
+  parseFloatField(object_start, object_end, "\"maxLeashLength\"",
+                  out_follow.max_leash_length);
+  parseFloatField(object_start, object_end, "\"closeShare\"",
+                  out_follow.close_share);
+  parseFloatField(object_start, object_end, "\"farShare\"",
+                  out_follow.far_share);
+  parseFloatField(object_start, object_end, "\"panLimit\"",
+                  out_follow.pan_limit);
+  parseBoolField(object_start, object_end, "\"dofEnabled\"",
+                 out_follow.dof_enabled);
+  parseFloatField(object_start, object_end, "\"dofTransition\"",
+                  out_follow.dof_transition);
+  parseFloatField(object_start, object_end, "\"dofAmount\"",
+                  out_follow.dof_amount);
+  parseStringField(object_start, object_end, "\"mode\"", out_follow.mode);
+  parseStringField(object_start, object_end, "\"primaryGroup\"",
+                   out_follow.primary_group);
+  parseStringField(object_start, object_end, "\"secondaryGroup\"",
+                   out_follow.secondary_group);
+  sanitizeCameraFollowComponent(out_follow);
+  return true;
+}
+
 bool parseLightObject(const char* object_start, const char* object_end,
                       LightComponent& out_light,
                       eastl::vector<eastl::string>& out_linking_names) {
@@ -1042,6 +1086,7 @@ bool parseLightObject(const char* object_start, const char* object_end,
                   out_light.outer_cone_degrees);
   parseFloatField(object_start, object_end, "\"width\"", out_light.width);
   parseFloatField(object_start, object_end, "\"height\"", out_light.height);
+  parseBoolField(object_start, object_end, "\"negative\"", out_light.negative);
   parseStringArrayField(object_start, object_end, "\"linking\"",
                         out_linking_names);
   return true;
@@ -1060,7 +1105,69 @@ bool parseFogObject(const char* object_start, const char* object_end,
   parseVec3Field(object_start, object_end, "\"albedo\"", out_fog.albedo,
                  Vec3(1.0f, 1.0f, 1.0f));
   parseFloatField(object_start, object_end, "\"g\"", out_fog.scattering_g);
+  parseVec3Field(object_start, object_end, "\"emission\"", out_fog.emission,
+                 Vec3(0.0f, 0.0f, 0.0f));
+  parseFloatField(object_start, object_end, "\"emissionEnergy\"",
+                  out_fog.emission_energy);
+  parseFloatField(object_start, object_end, "\"ambientInject\"",
+                  out_fog.ambient_inject);
   sanitizeFogComponent(out_fog);
+  return true;
+}
+
+bool parseEnvironmentObject(const char* object_start, const char* object_end,
+                            EnvironmentComponent& out_env) {
+  parseBoolField(object_start, object_end, "\"enabled\"", out_env.enabled);
+  parseBoolField(object_start, object_end, "\"skyEnabled\"", out_env.sky_enabled);
+  parseBoolField(object_start, object_end, "\"glowEnabled\"", out_env.glow_enabled);
+  parseBoolField(object_start, object_end, "\"ssrEnabled\"", out_env.ssr_enabled);
+  parseBoolField(object_start, object_end, "\"sdfgiEnabled\"", out_env.sdfgi_enabled);
+  parseBoolField(object_start, object_end, "\"lutEnabled\"", out_env.lut_enabled);
+  parseBoolField(object_start, object_end, "\"ssaoEnabled\"", out_env.ssao_enabled);
+  parseVec3Field(object_start, object_end, "\"skyTop\"", out_env.sky_top,
+                 out_env.sky_top);
+  parseVec3Field(object_start, object_end, "\"skyHorizon\"", out_env.sky_horizon,
+                 out_env.sky_horizon);
+  parseFloatField(object_start, object_end, "\"skyCurve\"", out_env.sky_curve);
+  parseFloatField(object_start, object_end, "\"skyEnergy\"", out_env.sky_energy);
+  parseFloatField(object_start, object_end, "\"backgroundEnergy\"",
+                  out_env.background_energy);
+  parseVec3Field(object_start, object_end, "\"backgroundColor\"",
+                 out_env.background_color, out_env.background_color);
+  parseFloatField(object_start, object_end, "\"sunAngleMax\"",
+                  out_env.sun_angle_max);
+  parseFloatField(object_start, object_end, "\"sunCurve\"", out_env.sun_curve);
+  parseFloatField(object_start, object_end, "\"glowStrength\"",
+                  out_env.glow_strength);
+  parseFloatField(object_start, object_end, "\"glowBloom\"", out_env.glow_bloom);
+  parseFloatField(object_start, object_end, "\"glowLevel3\"", out_env.glow_level3);
+  uint64_t ssr_steps = static_cast<uint64_t>(out_env.ssr_max_steps);
+  if (parseUint64Field(object_start, object_end, "\"ssrMaxSteps\"", ssr_steps)) {
+    out_env.ssr_max_steps = static_cast<int>(ssr_steps);
+  }
+  parseFloatField(object_start, object_end, "\"ssrFadeIn\"", out_env.ssr_fade_in);
+  parseFloatField(object_start, object_end, "\"ssrFadeOut\"", out_env.ssr_fade_out);
+  parseFloatField(object_start, object_end, "\"ssrDepthTolerance\"",
+                  out_env.ssr_depth_tolerance);
+  parseBoolField(object_start, object_end, "\"sdfgiUseOcclusion\"",
+                 out_env.sdfgi_use_occlusion);
+  parseFloatField(object_start, object_end, "\"sdfgiBounceFeedback\"",
+                  out_env.sdfgi_bounce_feedback);
+  parseFloatField(object_start, object_end, "\"sdfgiMinCellSize\"",
+                  out_env.sdfgi_min_cell_size);
+  parseFloatField(object_start, object_end, "\"ssaoRadius\"", out_env.ssao_radius);
+  parseFloatField(object_start, object_end, "\"ssaoIntensity\"",
+                  out_env.ssao_intensity);
+  parseFloatField(object_start, object_end, "\"ssaoPower\"", out_env.ssao_power);
+  parseFloatField(object_start, object_end, "\"ssaoStrength\"",
+                  out_env.ssao_strength);
+  uint64_t tonemap_mode = static_cast<uint64_t>(out_env.tonemap_mode);
+  if (parseUint64Field(object_start, object_end, "\"tonemapMode\"", tonemap_mode)) {
+    out_env.tonemap_mode = static_cast<int>(tonemap_mode);
+  }
+  parseStringField(object_start, object_end, "\"colorLutPath\"",
+                   out_env.color_lut_path);
+  sanitizeEnvironmentComponent(out_env);
   return true;
 }
 
@@ -1289,6 +1396,17 @@ bool parseEntityObject(const char* object_start, const char* object_end,
     }
   }
 
+  const char* follow_end = nullptr;
+  const char* follow_content = findObjectAfterKeyBounded(
+      object_start, object_end, "\"cameraFollow\"", &follow_end);
+  if (follow_content != nullptr) {
+    out_entity.has_camera_follow = true;
+    if (!parseCameraFollowObject(follow_content, follow_end,
+                                 out_entity.camera_follow)) {
+      return false;
+    }
+  }
+
   const char* light_end = nullptr;
   const char* light_content =
       findObjectAfterKeyBounded(object_start, object_end, "\"light\"", &light_end);
@@ -1306,6 +1424,16 @@ bool parseEntityObject(const char* object_start, const char* object_end,
   if (fog_content != nullptr) {
     out_entity.has_fog = true;
     if (!parseFogObject(fog_content, fog_end, out_entity.fog)) {
+      return false;
+    }
+  }
+
+  const char* env_end = nullptr;
+  const char* env_content = findObjectAfterKeyBounded(
+      object_start, object_end, "\"environment\"", &env_end);
+  if (env_content != nullptr) {
+    out_entity.has_environment = true;
+    if (!parseEnvironmentObject(env_content, env_end, out_entity.environment)) {
       return false;
     }
   }
@@ -2118,6 +2246,45 @@ void appendCameraJson(eastl::string& out, const CameraComponent& camera) {
 }
 
 
+void appendCameraFollowJson(eastl::string& out,
+                            const CameraFollowComponent& follow) {
+  char buffer[256];
+  CameraFollowComponent s = follow;
+  sanitizeCameraFollowComponent(s);
+  out.append(",\n      \"cameraFollow\": {\n");
+  out.append("        \"enabled\": ");
+  out.append(s.enabled ? "true" : "false");
+  std::snprintf(
+      buffer, sizeof(buffer),
+      ",\n        \"hybridBlend\": %.6g,\n        \"smoothing\": %.6g,\n"
+      "        \"nearArmLength\": %.6g,\n        \"farArmLength\": %.6g,\n"
+      "        \"nearPitchDegrees\": %.6g,\n        \"farPitchDegrees\": %.6g,\n"
+      "        \"nearFov\": %.6g,\n        \"farFov\": %.6g,\n"
+      "        \"lookHeight\": %.6g,\n        \"zoomOutThreshold\": %.6g,\n"
+      "        \"maxLeashLength\": %.6g,\n        \"closeShare\": %.6g,\n"
+      "        \"farShare\": %.6g,\n        \"panLimit\": %.6g,\n"
+      "        \"dofEnabled\": %s,\n        \"dofTransition\": %.6g,\n"
+      "        \"dofAmount\": %.6g,\n        \"mode\": ",
+      static_cast<double>(s.hybrid_blend), static_cast<double>(s.smoothing),
+      static_cast<double>(s.near_arm_length),
+      static_cast<double>(s.far_arm_length),
+      static_cast<double>(s.near_pitch_degrees),
+      static_cast<double>(s.far_pitch_degrees), static_cast<double>(s.near_fov),
+      static_cast<double>(s.far_fov), static_cast<double>(s.look_height),
+      static_cast<double>(s.zoom_out_threshold),
+      static_cast<double>(s.max_leash_length),
+      static_cast<double>(s.close_share), static_cast<double>(s.far_share),
+      static_cast<double>(s.pan_limit), s.dof_enabled ? "true" : "false",
+      static_cast<double>(s.dof_transition), static_cast<double>(s.dof_amount));
+  out.append(buffer);
+  appendJsonString(out, s.mode);
+  out.append(",\n        \"primaryGroup\": ");
+  appendJsonString(out, s.primary_group);
+  out.append(",\n        \"secondaryGroup\": ");
+  appendJsonString(out, s.secondary_group);
+  out.append("\n      }");
+}
+
 void appendLightJson(eastl::string& out, const LightComponent& light,
                      const eastl::vector<eastl::string>& linking_names) {
   char buffer[160];
@@ -2136,12 +2303,13 @@ void appendLightJson(eastl::string& out, const LightComponent& light,
   std::snprintf(buffer, sizeof(buffer),
                 "\",\n        \"range\": %.6g,\n        \"innerConeDegrees\": %.6g,\n"
                 "        \"outerConeDegrees\": %.6g,\n        \"width\": %.6g,\n"
-                "        \"height\": %.6g,\n        \"linking\": [\n",
+                "        \"height\": %.6g,\n        \"negative\": %s,\n        \"linking\": [\n",
                 static_cast<double>(light.range),
                 static_cast<double>(light.inner_cone_degrees),
                 static_cast<double>(light.outer_cone_degrees),
                 static_cast<double>(light.width),
-                static_cast<double>(light.height));
+                static_cast<double>(light.height),
+                light.negative ? "true" : "false");
   out.append(buffer);
   for (size_t i = 0; i < linking_names.size(); ++i) {
     out.append("          ");
@@ -2168,9 +2336,72 @@ void appendFogJson(eastl::string& out, const FogComponent& fog) {
                 static_cast<double>(sanitized.view_distance));
   out.append(buffer);
   appendFloat3(out, sanitized.albedo);
-  std::snprintf(buffer, sizeof(buffer), ",\n        \"g\": %.6g\n      }",
+  std::snprintf(buffer, sizeof(buffer), ",\n        \"g\": %.6g,\n        \"emission\": ",
                 static_cast<double>(sanitized.scattering_g));
   out.append(buffer);
+  appendFloat3(out, sanitized.emission);
+  std::snprintf(buffer, sizeof(buffer),
+                ",\n        \"emissionEnergy\": %.6g,\n        \"ambientInject\": %.6g\n      }",
+                static_cast<double>(sanitized.emission_energy),
+                static_cast<double>(sanitized.ambient_inject));
+  out.append(buffer);
+}
+
+void appendEnvironmentJson(eastl::string& out, const EnvironmentComponent& env) {
+  char buffer[256];
+  EnvironmentComponent s = env;
+  sanitizeEnvironmentComponent(s);
+  out.append(",\n      \"environment\": {\n");
+  out.append("        \"enabled\": ");
+  out.append(s.enabled ? "true" : "false");
+  out.append(",\n        \"skyEnabled\": ");
+  out.append(s.sky_enabled ? "true" : "false");
+  out.append(",\n        \"glowEnabled\": ");
+  out.append(s.glow_enabled ? "true" : "false");
+  out.append(",\n        \"ssrEnabled\": ");
+  out.append(s.ssr_enabled ? "true" : "false");
+  out.append(",\n        \"sdfgiEnabled\": ");
+  out.append(s.sdfgi_enabled ? "true" : "false");
+  out.append(",\n        \"lutEnabled\": ");
+  out.append(s.lut_enabled ? "true" : "false");
+  out.append(",\n        \"ssaoEnabled\": ");
+  out.append(s.ssao_enabled ? "true" : "false");
+  out.append(",\n        \"skyTop\": ");
+  appendFloat3(out, s.sky_top);
+  out.append(",\n        \"skyHorizon\": ");
+  appendFloat3(out, s.sky_horizon);
+  std::snprintf(buffer, sizeof(buffer),
+                ",\n        \"skyCurve\": %.6g,\n        \"skyEnergy\": %.6g,\n"
+                "        \"backgroundEnergy\": %.6g,\n        \"backgroundColor\": ",
+                static_cast<double>(s.sky_curve), static_cast<double>(s.sky_energy),
+                static_cast<double>(s.background_energy));
+  out.append(buffer);
+  appendFloat3(out, s.background_color);
+  std::snprintf(buffer, sizeof(buffer),
+                ",\n        \"sunAngleMax\": %.6g,\n        \"sunCurve\": %.6g,\n"
+                "        \"glowStrength\": %.6g,\n        \"glowBloom\": %.6g,\n"
+                "        \"glowLevel3\": %.6g,\n        \"ssrMaxSteps\": %d,\n"
+                "        \"ssrFadeIn\": %.6g,\n        \"ssrFadeOut\": %.6g,\n"
+                "        \"ssrDepthTolerance\": %.6g,\n        \"sdfgiUseOcclusion\": %s,\n"
+                "        \"sdfgiBounceFeedback\": %.6g,\n        \"sdfgiMinCellSize\": %.6g,\n"
+                "        \"ssaoRadius\": %.6g,\n        \"ssaoIntensity\": %.6g,\n"
+                "        \"ssaoPower\": %.6g,\n        \"ssaoStrength\": %.6g,\n"
+                "        \"tonemapMode\": %d,\n        \"colorLutPath\": ",
+                static_cast<double>(s.sun_angle_max), static_cast<double>(s.sun_curve),
+                static_cast<double>(s.glow_strength), static_cast<double>(s.glow_bloom),
+                static_cast<double>(s.glow_level3), s.ssr_max_steps,
+                static_cast<double>(s.ssr_fade_in), static_cast<double>(s.ssr_fade_out),
+                static_cast<double>(s.ssr_depth_tolerance),
+                s.sdfgi_use_occlusion ? "true" : "false",
+                static_cast<double>(s.sdfgi_bounce_feedback),
+                static_cast<double>(s.sdfgi_min_cell_size),
+                static_cast<double>(s.ssao_radius),
+                static_cast<double>(s.ssao_intensity),
+                static_cast<double>(s.ssao_power),
+                static_cast<double>(s.ssao_strength), s.tonemap_mode);
+  out.append(buffer);
+  appendJsonString(out, s.color_lut_path);
+  out.append("\n      }");
 }
 
 void appendColliderJson(eastl::string& out, const ColliderComponent& collider) {
@@ -2343,12 +2574,20 @@ void appendEntityJson(eastl::string& out, const SceneEntityDefinition& entity,
     appendCameraJson(out, entity.camera);
   }
 
+  if (entity.has_camera_follow) {
+    appendCameraFollowJson(out, entity.camera_follow);
+  }
+
   if (entity.has_light) {
     appendLightJson(out, entity.light, entity.light_linking_names);
   }
 
   if (entity.has_fog) {
     appendFogJson(out, entity.fog);
+  }
+
+  if (entity.has_environment) {
+    appendEnvironmentJson(out, entity.environment);
   }
 
   if (!entity.groups.empty()) {
@@ -2655,6 +2894,15 @@ eastl::string cameraCanon(const SceneEntityDefinition& entity) {
   return out;
 }
 
+eastl::string cameraFollowCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_camera_follow) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendCameraFollowJson(out, entity.camera_follow);
+  return out;
+}
+
 eastl::string lightCanon(const SceneEntityDefinition& entity) {
   if (!entity.has_light) {
     return eastl::string();
@@ -2670,6 +2918,15 @@ eastl::string fogCanon(const SceneEntityDefinition& entity) {
   }
   eastl::string out;
   appendFogJson(out, entity.fog);
+  return out;
+}
+
+eastl::string environmentCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_environment) {
+    return eastl::string();
+  }
+  eastl::string out;
+  appendEnvironmentJson(out, entity.environment);
   return out;
 }
 
@@ -2862,9 +3119,13 @@ bool writeIndexedScene(const SceneInstance& world, const SceneDocument& doc,
         !patchHasSkeleton(doc, i, index, file_def.has_skeleton, live.has_skeleton, edits) ||
         !syncCanonField(doc, i, index, "camera", cameraCanon(file_def), cameraCanon(live),
                         edits) ||
+        !syncCanonField(doc, i, index, "cameraFollow", cameraFollowCanon(file_def),
+                        cameraFollowCanon(live), edits) ||
         !syncCanonField(doc, i, index, "light", lightCanon(file_def), lightCanon(live),
                         edits) ||
         !syncCanonField(doc, i, index, "fog", fogCanon(file_def), fogCanon(live), edits) ||
+        !syncCanonField(doc, i, index, "environment", environmentCanon(file_def),
+                        environmentCanon(live), edits) ||
         !syncCanonField(doc, i, index, "collider", colliderCanon(file_def),
                         colliderCanon(live), edits) ||
         !syncCanonField(doc, i, index, "characterController",

@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "EASTL/string.h"
+#include "runtime/project/project_file.h"
 
 namespace Blunder {
 
@@ -103,6 +104,9 @@ class GameShell final {
   void resetSettingsPage(int tab);
   const GameShellSettings& settings() const { return m_settings; }
   GameShellSettings& settings() { return m_settings; }
+  const ProjectUiTheme& uiTheme() const { return m_ui_theme; }
+  const ProjectInputSettings& inputSettings() const { return m_input_settings; }
+  void reloadProjectConfig();
 
   const eastl::string& subtitle() const { return m_subtitle; }
   float subtitleAge() const { return m_subtitle_age; }
@@ -200,6 +204,8 @@ class GameShell final {
   bool m_focus_settings{false};
   bool m_support_noted{false};
   eastl::string m_support_url;
+  ProjectUiTheme m_ui_theme{};
+  ProjectInputSettings m_input_settings{};
 };
 
 }  // namespace Blunder

@@ -46,6 +46,26 @@ public static class LeashSim
     static bool s_limit;
     static bool s_fallen;
     static ulong s_lineId;
+    static bool s_fixedAnchor;
+    static Vec3 s_fixedAnchorPos;
+
+    public static bool IsFixedAnchor => s_fixedAnchor;
+    public static Vec3 FixedAnchorPosition => s_fixedAnchorPos;
+
+    /// <summary>
+    /// Secures the leash handler end to a fixed world anchor (e.g. a post or
+    /// prop ring) instead of a moving handler character.
+    /// </summary>
+    public static void SetFixedAnchor(bool secured, Vec3 anchorPosition)
+    {
+        s_fixedAnchor = secured;
+        s_fixedAnchorPos = anchorPosition;
+    }
+
+    public static void ClearFixedAnchor()
+    {
+        s_fixedAnchor = false;
+    }
 
     public static float ActiveMaxLength =>
         WalkDrive.HasSubmission ? WalkDrive.Current.LeashMax : MaxLength;
@@ -80,13 +100,13 @@ public static class LeashSim
 
         ObjectHandle? dog = WalkMotion.FirstInGroup("Chocomel");
         ObjectHandle? kid = WalkMotion.FirstInGroup("Pinda");
-        if (dog == null || kid == null)
+        if (dog == null || (!s_fixedAnchor && kid == null))
         {
             return;
         }
 
         Vec3 dogPos = dog.WorldPosition;
-        Vec3 kidPos = kid.WorldPosition;
+        Vec3 kidPos = s_fixedAnchor ? s_fixedAnchorPos : kid!.WorldPosition;
         Vec3 dogMotion = s_ready ? SimMath.Sub(dogPos, s_prevDog) : default;
         List<(ulong Id, Vec3 Position)> pivots = CollectPivots();
         Wrap(kidPos, dogPos, pivots);
@@ -95,6 +115,19 @@ public static class LeashSim
 
         if (deltaTime <= 0f)
         {
+            return;
+        }
+
+        if (s_fixedAnchor)
+        {
+            float fixedMax = ActiveMaxLength;
+            for (int hold = 0; hold < 4 && PathLength > fixedMax + 1e-3f; ++hold)
+            {
+                HoldDog(dog, fixedMax);
+                Wrap(kidPos, dog.WorldPosition, pivots);
+                WriteLine(BuildVisual());
+            }
+
             return;
         }
 

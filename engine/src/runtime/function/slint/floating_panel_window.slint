@@ -124,7 +124,22 @@ export component FloatingPanelWindow inherits Window {
     in-out property <float> inspector-camera-near: 0.1;
     in-out property <float> inspector-camera-far: 1000.0;
     in-out property <bool> inspector-camera-is-main: false;
+    in-out property <bool> inspector-camera-dof-enabled: false;
+    in-out property <float> inspector-camera-dof-near: 5.25;
+    in-out property <float> inspector-camera-dof-transition: 2.0;
+    in-out property <float> inspector-camera-dof-amount: 0.55;
     in-out property <bool> inspector-camera-expanded: true;
+    in property <bool> inspector-has-camera-follow: false;
+    in-out property <bool> inspector-follow-enabled: true;
+    in-out property <float> inspector-follow-smoothing: 3.0;
+    in-out property <float> inspector-follow-near-arm: 8.625;
+    in-out property <float> inspector-follow-far-arm: 12.9375;
+    in-out property <float> inspector-follow-near-fov: 42.0;
+    in-out property <float> inspector-follow-far-fov: 38.0;
+    in-out property <float> inspector-follow-pan-limit: 2.0;
+    in-out property <string> inspector-follow-primary-group: "";
+    in-out property <string> inspector-follow-secondary-group: "";
+    in-out property <bool> inspector-camera-follow-expanded: true;
     in property <bool> inspector-has-light: false;
     in-out property <int> inspector-light-type: 0;
     in-out property <float> inspector-light-color-r: 1.0;
@@ -132,6 +147,7 @@ export component FloatingPanelWindow inherits Window {
     in-out property <float> inspector-light-color-b: 1.0;
     in-out property <float> inspector-light-intensity: 1.0;
     in-out property <bool> inspector-light-enabled: true;
+    in-out property <bool> inspector-light-negative: false;
     in-out property <int> inspector-light-contribution: 0;
     in-out property <float> inspector-light-range: 10.0;
     in-out property <float> inspector-light-inner-cone: 0.0;
@@ -150,7 +166,21 @@ export component FloatingPanelWindow inherits Window {
     in-out property <float> inspector-fog-albedo-g: 1.0;
     in-out property <float> inspector-fog-albedo-b: 1.0;
     in-out property <float> inspector-fog-g: 0.2;
+    in-out property <float> inspector-fog-emission-energy: 0.0;
+    in-out property <float> inspector-fog-ambient-inject: 0.0;
     in-out property <bool> inspector-fog-expanded: true;
+    in property <bool> inspector-has-environment: false;
+    in-out property <bool> inspector-env-enabled: true;
+    in-out property <bool> inspector-env-sky-enabled: true;
+    in-out property <bool> inspector-env-ssao-enabled: true;
+    in-out property <bool> inspector-env-sdfgi-enabled: true;
+    in-out property <bool> inspector-env-glow-enabled: true;
+    in-out property <bool> inspector-env-lut-enabled: true;
+    in-out property <int> inspector-env-tonemap-mode: 1;
+    in-out property <float> inspector-env-sky-energy: 5.0;
+    in-out property <float> inspector-env-ssao-strength: 0.77;
+    in-out property <string> inspector-env-color-lut-path: "";
+    in-out property <bool> inspector-environment-expanded: true;
     in property <bool> inspector-has-collider: false;
     in-out property <int> inspector-collider-shape: 0;
     in-out property <int> inspector-collider-body: 0;
@@ -295,6 +325,8 @@ export component FloatingPanelWindow inherits Window {
     callback inspector-camera-edited(bool);
     callback inspector-light-edited(bool);
     callback inspector-fog-edited(bool);
+    callback inspector-environment-edited(bool);
+    callback inspector-camera-follow-edited(bool);
     callback inspector-collider-edited(bool);
     callback inspector-character-controller-edited(bool);
     callback inspector-groups-edited();
@@ -555,8 +587,24 @@ export component FloatingPanelWindow inherits Window {
                 camera-near <=> root.inspector-camera-near;
                 camera-far <=> root.inspector-camera-far;
                 camera-is-main <=> root.inspector-camera-is-main;
+                camera-dof-enabled <=> root.inspector-camera-dof-enabled;
+                camera-dof-near <=> root.inspector-camera-dof-near;
+                camera-dof-transition <=> root.inspector-camera-dof-transition;
+                camera-dof-amount <=> root.inspector-camera-dof-amount;
                 camera-expanded <=> root.inspector-camera-expanded;
                 camera-edited(commit) => { root.inspector-camera-edited(commit); }
+                has-camera-follow: root.inspector-has-camera-follow;
+                follow-enabled <=> root.inspector-follow-enabled;
+                follow-smoothing <=> root.inspector-follow-smoothing;
+                follow-near-arm <=> root.inspector-follow-near-arm;
+                follow-far-arm <=> root.inspector-follow-far-arm;
+                follow-near-fov <=> root.inspector-follow-near-fov;
+                follow-far-fov <=> root.inspector-follow-far-fov;
+                follow-pan-limit <=> root.inspector-follow-pan-limit;
+                follow-primary-group <=> root.inspector-follow-primary-group;
+                follow-secondary-group <=> root.inspector-follow-secondary-group;
+                camera-follow-expanded <=> root.inspector-camera-follow-expanded;
+                camera-follow-edited(commit) => { root.inspector-camera-follow-edited(commit); }
                 has-light: root.inspector-has-light;
                 light-type <=> root.inspector-light-type;
                 light-comp-color-r <=> root.inspector-light-color-r;
@@ -564,6 +612,7 @@ export component FloatingPanelWindow inherits Window {
                 light-comp-color-b <=> root.inspector-light-color-b;
                 light-intensity <=> root.inspector-light-intensity;
                 light-enabled <=> root.inspector-light-enabled;
+                light-negative <=> root.inspector-light-negative;
                 light-contribution <=> root.inspector-light-contribution;
                 light-range <=> root.inspector-light-range;
                 light-inner-cone <=> root.inspector-light-inner-cone;
@@ -583,8 +632,23 @@ export component FloatingPanelWindow inherits Window {
                 fog-albedo-g <=> root.inspector-fog-albedo-g;
                 fog-albedo-b <=> root.inspector-fog-albedo-b;
                 fog-g <=> root.inspector-fog-g;
+                fog-emission-energy <=> root.inspector-fog-emission-energy;
+                fog-ambient-inject <=> root.inspector-fog-ambient-inject;
                 fog-expanded <=> root.inspector-fog-expanded;
                 fog-edited(commit) => { root.inspector-fog-edited(commit); }
+                has-environment: root.inspector-has-environment;
+                env-enabled <=> root.inspector-env-enabled;
+                env-sky-enabled <=> root.inspector-env-sky-enabled;
+                env-ssao-enabled <=> root.inspector-env-ssao-enabled;
+                env-sdfgi-enabled <=> root.inspector-env-sdfgi-enabled;
+                env-glow-enabled <=> root.inspector-env-glow-enabled;
+                env-lut-enabled <=> root.inspector-env-lut-enabled;
+                env-tonemap-mode <=> root.inspector-env-tonemap-mode;
+                env-sky-energy <=> root.inspector-env-sky-energy;
+                env-ssao-strength <=> root.inspector-env-ssao-strength;
+                env-color-lut-path <=> root.inspector-env-color-lut-path;
+                environment-expanded <=> root.inspector-environment-expanded;
+                environment-edited(commit) => { root.inspector-environment-edited(commit); }
                 has-collider: root.inspector-has-collider;
                 collider-shape <=> root.inspector-collider-shape;
                 collider-body <=> root.inspector-collider-body;
