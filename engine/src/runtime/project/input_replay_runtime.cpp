@@ -3,13 +3,18 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
+#include <utility>
 
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
+#include <glm/trigonometric.hpp>
 #include <stb_image_write.h>
 
 #if defined(_WIN32)
