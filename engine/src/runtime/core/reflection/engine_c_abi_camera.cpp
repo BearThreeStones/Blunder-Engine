@@ -364,6 +364,52 @@ int blunder_object_get_bone_world_transform(BlunderObjectId id,
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_object_get_bone_world_rest_transform(BlunderObjectId id,
+                                                 const char* bone_name,
+                                                 float* out_pos_3,
+                                                 float* out_rot_4) {
+  if (bone_name == nullptr || bone_name[0] == '\0') {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  SceneInstance* scene = sceneForObject(object);
+  if (scene == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  Skeleton* skeleton = object->getSkeleton();
+  if (skeleton == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const int bone_index = skeleton->findBoneIndex(eastl::string(bone_name));
+  if (bone_index < 0) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const Mat4 obj_world = scene->getWorldMatrix(object->getEntityId());
+  const Mat4 bone_local =
+      skeleton->getBoneGlobalRestMatrix(static_cast<size_t>(bone_index));
+  const Mat4 bone_world = obj_world * bone_local;
+  if (out_pos_3 != nullptr) {
+    out_pos_3[0] = bone_world[3].x;
+    out_pos_3[1] = bone_world[3].y;
+    out_pos_3[2] = bone_world[3].z;
+  }
+  if (out_rot_4 != nullptr) {
+    const Vec3 sx_v(bone_world[0]);
+    const Vec3 sy_v(bone_world[1]);
+    const Vec3 sz_v(bone_world[2]);
+    const float sx = std::max(glm::length(sx_v), 1e-6f);
+    const float sy = std::max(glm::length(sy_v), 1e-6f);
+    const float sz = std::max(glm::length(sz_v), 1e-6f);
+    const Mat3 rot_m(sx_v / sx, sy_v / sy, sz_v / sz);
+    const Quat q = glm::normalize(glm::quat_cast(rot_m));
+    out_rot_4[0] = q.x;
+    out_rot_4[1] = q.y;
+    out_rot_4[2] = q.z;
+    out_rot_4[3] = q.w;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_camera_cycle_debug_override(char* out_name, int name_cap,
                                         float* out_fov_degrees) {
   SceneInstance* scene = activeScene();

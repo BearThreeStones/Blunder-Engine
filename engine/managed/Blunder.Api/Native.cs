@@ -250,7 +250,8 @@ internal static unsafe class Native
         abi.camera_get_debug_override != null &&
         abi.shell_play_video != null &&
         abi.shell_stop_video != null &&
-        abi.shell_set_world_prompt != null;
+        abi.shell_set_world_prompt != null &&
+        abi.object_get_bone_world_rest_transform != null;
 
     static void EnsureRegistered()
     {
@@ -2516,6 +2517,25 @@ internal static unsafe class Native
         fixed (byte* nPtr = nameBuf)
         {
             rc = s_abi.object_get_bone_world_transform(id, nPtr, pos, rot);
+        }
+
+        px = pos[0]; py = pos[1]; pz = pos[2];
+        rx = rot[0]; ry = rot[1]; rz = rot[2]; rw = rot[3];
+        return rc;
+    }
+
+    public static int blunder_object_get_bone_world_rest_transform(
+        ulong id, string boneName, out float px, out float py, out float pz,
+        out float rx, out float ry, out float rz, out float rw)
+    {
+        EnsureRegistered();
+        float* pos = stackalloc float[3];
+        float* rot = stackalloc float[4];
+        byte[] nameBuf = ToUtf8(boneName);
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.object_get_bone_world_rest_transform(id, nPtr, pos, rot);
         }
 
         px = pos[0]; py = pos[1]; pz = pos[2];

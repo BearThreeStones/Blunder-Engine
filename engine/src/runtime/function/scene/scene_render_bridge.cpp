@@ -366,8 +366,7 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
             if (cursor != entity_id) {
               if (Object* obj = scene_instance->findBoundObject(cursor)) {
                 if (Skeleton* skel = obj->getSkeleton();
-                    skel != nullptr && skel->getBoneCount() > 0 &&
-                    (obj->hasAnimationPlayer() || obj->hasAnimationTree())) {
+                    skel != nullptr && skel->getBoneCount() > 0) {
                   host_id = cursor;
                   host_skeleton = skel;
                   break;

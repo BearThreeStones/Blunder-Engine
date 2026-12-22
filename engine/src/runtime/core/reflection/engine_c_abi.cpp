@@ -2081,6 +2081,8 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->shell_play_video = &blunder_shell_play_video;
   out->shell_stop_video = &blunder_shell_stop_video;
   out->shell_set_world_prompt = &blunder_shell_set_world_prompt;
+  out->object_get_bone_world_rest_transform =
+      &blunder_object_get_bone_world_rest_transform;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2430,6 +2432,8 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(shell_play_video, "blunder_shell_play_video");
   BLUNDER_NATIVE_ABI_LOAD(shell_stop_video, "blunder_shell_stop_video");
   BLUNDER_NATIVE_ABI_LOAD(shell_set_world_prompt, "blunder_shell_set_world_prompt");
+  BLUNDER_NATIVE_ABI_LOAD(object_get_bone_world_rest_transform,
+                          "blunder_object_get_bone_world_rest_transform");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

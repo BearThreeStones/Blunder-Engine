@@ -11,8 +11,8 @@ public static class LeashSim
     static float s_configuredLockingThreshold = LockingThreshold;
     static float s_ribbonWidth = 0.03f;
     static float s_colorR = 1f;
-    static float s_colorG = 0.341333f;
-    static float s_colorB = 0.24f;
+    static float s_colorG = 0.2082f;
+    static float s_colorB = 0.132f;
     static string s_primaryGroup = "Chocomel";
     static string s_handlerGroup = "Pinda";
     static string s_pivotGroup = "LeashPivots";

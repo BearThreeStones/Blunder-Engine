@@ -12,11 +12,14 @@ struct GltfMaterialExtras {
   float roughness{1.0f};
   bool has_paper_color{false};
   float paper_color[3]{1.0f, 1.0f, 1.0f};
+  bool has_albedo_color{false};
+  float albedo_color[4]{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 /// Reads `material_info.metallic` / `material_info.roughness` /
-/// `material_info.paper_color`, then top-level `metallic` / `roughness` /
-/// `paper_color`. Does not match `metallicFactor`.
+/// `material_info.paper_color` / `material_info.albedo_color`, then top-level
+/// `metallic` / `roughness` / `paper_color` / `albedo_color`. Does not match
+/// `metallicFactor`.
 bool parseGltfMaterialExtrasJson(const char* json, size_t length,
                                  GltfMaterialExtras& out);
 

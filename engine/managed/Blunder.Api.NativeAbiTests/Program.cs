@@ -124,8 +124,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 194 * sizeof(nint),
-            "BlunderNativeAbi layout size is 194 pointers");
+            sizeof(BlunderNativeAbi) == 201 * sizeof(nint),
+            "BlunderNativeAbi layout size is 201 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -359,6 +359,13 @@ static unsafe class Program
         abi.leash_get_config = &StubLeashGetConfig;
         abi.gameplay_input_get_frame_id = &StubGameplayInputGetFrameId;
         abi.gameplay_input_get_settings = &StubGameplayInputGetSettings;
+        abi.object_get_bone_world_transform = &StubObjectGetBoneWorldTransform;
+        abi.camera_cycle_debug_override = &StubCameraCycleDebugOverride;
+        abi.camera_get_debug_override = &StubCameraGetDebugOverride;
+        abi.shell_play_video = &StubShellPlayVideo;
+        abi.shell_stop_video = &StubShellStopVideo;
+        abi.shell_set_world_prompt = &StubShellSetWorldPrompt;
+        abi.object_get_bone_world_rest_transform = &StubObjectGetBoneWorldTransform;
 
         Native.Register(in abi);
 
@@ -3303,4 +3310,37 @@ static unsafe class Program
         if (cursorMode != null && modeCap > 0) cursorMode[0] = 0;
         return Native.Ok;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubObjectGetBoneWorldTransform(
+        ulong id, byte* boneName, float* pos3, float* rot4)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraCycleDebugOverride(
+        byte* name, int nameCap, float* fovDegrees)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetDebugOverride(
+        int* active, byte* name, int nameCap, float* fovDegrees)
+    {
+        if (active != null) *active = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellPlayVideo(byte* path, int loop) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellStopVideo() => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetWorldPrompt(
+        int slot, int visible, byte* tex, float wx, float wy, float wz, float sizePx)
+        => Native.Ok;
 }

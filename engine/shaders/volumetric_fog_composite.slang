@@ -39,33 +39,34 @@ float3 agxDefaultContrastApprox(float3 x)
 {
     float3 x2 = x * x;
     float3 x4 = x2 * x2;
-    return +15.5 * x4 * x2
-           - 40.14 * x4 * x
-           + 31.96 * x4
-           - 6.868 * x2 * x
-           + 0.4298 * x2
-           + 0.1191 * x
-           - 0.00232;
+    return 0.021 * x
+           + 4.0111 * x2
+           - 25.682 * x2 * x
+           + 70.359 * x4
+           - 74.778 * x4 * x
+           + 27.069 * x4 * x2;
 }
 
 float3 tonemapAgx(float3 color)
 {
-    const float3x3 agxMat = float3x3(
-        0.842479062253094, 0.0784335999999992, 0.0792237451477643,
-        0.0423282422610123, 0.878468636469772, 0.0791661274605434,
-        0.0423756549057051, 0.0784336, 0.879142973793104);
-    const float3x3 agxMatInv = float3x3(
-        1.19687900512017, -0.0980208811401368, -0.0990297440797205,
-        -0.0528968517574562, 1.15190312990417, -0.0989611768448433,
-        -0.0529716355144438, -0.0980434501171241, 1.15107367264116);
-    float3 val = mul(agxMat, max(color, float3(1e-6, 1e-6, 1e-6)));
-    val = clamp(log2(val), -12.47393, 4.026069);
-    val = (val + 12.47393) / (4.026069 + 12.47393);
+    const float3x3 srgbToRec2020AgxInset = float3x3(
+        0.54490813676363087053, 0.37377945959812267119, 0.081384976686407536266,
+        0.14044005884001287035, 0.75410959864013760045, 0.10543358536857773485,
+        0.088827411851915368603, 0.17887712465043811023, 0.73224999956948382528);
+    const float3x3 agxOutsetRec2020ToSrgb = float3x3(
+        1.9645509602733325934, -0.85585845117807513559, -0.10886710826831608324,
+        -0.29932243390911083839, 1.3264510741502356555, -0.027084020983874825605,
+        -0.16436833806080403409, -0.23822464068860595117, 1.402665347143271889);
+    const float minEv = -12.4739311883324;
+    const float maxEv = 4.02606881166759;
+    float3 val = max(color, float3(2e-10, 2e-10, 2e-10));
+    val = mul(srgbToRec2020AgxInset, val);
+    val = clamp(log2(val), minEv, maxEv);
+    val = (val - minEv) / (maxEv - minEv);
     val = agxDefaultContrastApprox(val);
-    val = mul(agxMatInv, val);
-    // AgX contrast polynomial outputs gamma-2.2 display space; linearize so the
-    // caller's single linearToSrgb() encodes once instead of double-gamma.
-    return pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2));
+    val = pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.4, 2.4, 2.4));
+    val = mul(agxOutsetRec2020ToSrgb, val);
+    return max(val, float3(0.0, 0.0, 0.0));
 }
 
 float3 tonemapAces(float3 x)

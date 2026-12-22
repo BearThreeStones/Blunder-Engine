@@ -1,4 +1,7 @@
 #include "runtime/core/log/log_system.h"
+#include "runtime/core/object/object.h"
+#include "runtime/core/object/skeleton.h"
+#include "runtime/core/object/skeleton_spring_bone_modifier.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
@@ -210,6 +213,72 @@ int main() {
     }
     expect_true("non-consuming log retains hat after consume", log_hat);
     expect_true("non-consuming log retains face after consume", log_face);
+  }
+
+  {
+    // Skeleton driven solely by SkeletonSpringBoneModifier (no AnimationPlayer
+    // or AnimationTree) must sync cleanly via bone-attached child meshes, and
+    // blunder_object_get_bone_world_rest_transform must preserve the rest pose
+    // while blunder_object_get_bone_world_transform reflects the live pose.
+    SceneInstance scene;
+    const EntityId host = scene.createEntity(
+        "SpringHost", Vec3(1.0f, 2.0f, 3.0f), glm::identity<Quat>(), Vec3(1.0f));
+    const EntityId bone_node = scene.createEntity(
+        "LogoTip", Vec3(0.0f, 1.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f),
+        host);
+    const EntityId attached_mesh = scene.createEntity(
+        "LogoMesh", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), bone_node);
+    MeshRendererComponent renderer{};
+    renderer.mesh = makeUnitMesh();
+    scene.setMeshRenderer(attached_mesh, eastl::move(renderer));
+
+    Object* host_obj = scene.ensureBoundObject(host);
+    expect_true("spring host bound object exists", host_obj != nullptr);
+    if (host_obj != nullptr) {
+      expect_true("spring host has no AnimationPlayer",
+                  !host_obj->hasAnimationPlayer());
+      expect_true("spring host has no AnimationTree",
+                  !host_obj->hasAnimationTree());
+      Skeleton* skel = host_obj->ensureSkeleton();
+      const int root_idx = skel->addBone("Logo", -1);
+      const int tip_idx = skel->addBone("LogoTip", root_idx);
+      BoneTransform tip_rest{};
+      tip_rest.translation = Vec3(0.0f, 1.0f, 0.0f);
+      skel->setBoneRestLocal(static_cast<size_t>(tip_idx), tip_rest);
+      skel->resetPoseToRest();
+
+      SkeletonSpringBoneModifier* spring =
+          host_obj->addSkeletonSpringBoneModifier();
+      spring->setRootBoneName("Logo");
+      spring->setEndBoneName("LogoTip");
+      spring->setStiffness(0.0f);
+      spring->setDrag(0.0f);
+      spring->setGravity(Vec3(0.0f, 0.0f, -30.0f));
+
+      scene.tick(0.0f);
+      RenderSystem render;
+      syncSceneToRender(&render, &scene);
+      const uint32_t initial_rebuilds = render.meshDrawListRebuildCount();
+
+      spring->setDeltaTime(1.0f / 30.0f);
+      for (int i = 0; i < 20; ++i) {
+        spring->apply(*skel);
+      }
+      skel->rebuildPoseBuffers();
+      syncSceneToRender(&render, &scene);
+      expect_eq_u32("spring bone pose update patches without rebuild",
+                    render.meshDrawListRebuildCount(), initial_rebuilds);
+
+      const Mat4 host_world = scene.getWorldMatrix(host);
+      const Mat4 rest_world =
+          host_world * skel->getBoneGlobalRestMatrix(static_cast<size_t>(tip_idx));
+      const Mat4 live_world =
+          host_world * skel->getBoneGlobalPoseMatrix(static_cast<size_t>(tip_idx));
+      expect_true("rest bone z stays at host z",
+                  rest_world[3].z > 2.99f && rest_world[3].z < 3.01f);
+      expect_true("live bone z sagged under spring gravity",
+                  live_world[3].z < rest_world[3].z - 0.02f);
+    }
   }
 
   g_runtime_global_context.m_logger_system.reset();

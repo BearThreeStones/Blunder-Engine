@@ -166,10 +166,6 @@ GBufferOutput fragmentMain(VertexOutput input)
             metallic *= sampledMr.b;
         }
     }
-    if (inst.materialFlags.z > 0.5)
-    {
-        metallic = 0.0;
-    }
 
     float ao = inst.pbrTextureFlags.z > 0.5 ? sampledAo.r : 1.0;
     float3 normal = getNormalFromMap(input, inst, sampledNormal);

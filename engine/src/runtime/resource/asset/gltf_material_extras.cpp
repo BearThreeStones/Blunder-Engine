@@ -102,6 +102,80 @@ bool parseVec3ArrayAfterQuotedKey(const char* begin, const char* end,
   return false;
 }
 
+bool parseVec4OrVec3ArrayAfterQuotedKey(const char* begin, const char* end,
+                                         const char* key, float out[4]) {
+  if (begin == nullptr || end == nullptr || key == nullptr || out == nullptr ||
+      begin >= end) {
+    return false;
+  }
+  const size_t key_len = std::strlen(key);
+  const char* p = begin;
+  while (p < end) {
+    const size_t remaining = static_cast<size_t>(end - p);
+    if (remaining < key_len) {
+      return false;
+    }
+    const char* found = std::strstr(p, key);
+    if (found == nullptr || found >= end) {
+      return false;
+    }
+    p = found + key_len;
+    p = skipWs(p, end);
+    if (p >= end || *p != ':') {
+      continue;
+    }
+    ++p;
+    p = skipWs(p, end);
+    if (p >= end || *p != '[') {
+      continue;
+    }
+    ++p;
+    float parsed[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    bool ok = true;
+    for (int i = 0; i < 3; ++i) {
+      p = skipWs(p, end);
+      if (p >= end) {
+        ok = false;
+        break;
+      }
+      char* num_end = nullptr;
+      const float value = std::strtof(p, &num_end);
+      if (num_end == p || num_end > end) {
+        ok = false;
+        break;
+      }
+      parsed[i] = value;
+      p = num_end;
+      p = skipWs(p, end);
+      if (i < 2) {
+        if (p >= end || *p != ',') {
+          ok = false;
+          break;
+        }
+        ++p;
+      }
+    }
+    if (ok) {
+      p = skipWs(p, end);
+      if (p < end && *p == ',') {
+        ++p;
+        p = skipWs(p, end);
+        char* num_end = nullptr;
+        const float alpha = std::strtof(p, &num_end);
+        if (num_end != p && num_end <= end) {
+          parsed[3] = alpha;
+        }
+      }
+      out[0] = parsed[0];
+      out[1] = parsed[1];
+      out[2] = parsed[2];
+      out[3] = parsed[3];
+      return true;
+    }
+  }
+  return false;
+}
+
 bool parseFloatAfterQuotedKey(const char* begin, const char* end, const char* key,
                               float& out) {
   if (begin == nullptr || end == nullptr || key == nullptr || begin >= end) {
@@ -202,7 +276,26 @@ bool parseGltfMaterialExtrasJson(const char* json, size_t length,
     out.paper_color[1] = paper[1];
     out.paper_color[2] = paper[2];
   }
-  return out.has_metallic || out.has_roughness || out.has_paper_color;
+
+  float albedo[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  if (has_info) {
+    out.has_albedo_color =
+        parseVec4OrVec3ArrayAfterQuotedKey(info_begin, info_end,
+                                           "\"albedo_color\"", albedo);
+  }
+  if (!out.has_albedo_color) {
+    out.has_albedo_color =
+        parseVec4OrVec3ArrayAfterQuotedKey(json, end, "\"albedo_color\"",
+                                           albedo);
+  }
+  if (out.has_albedo_color) {
+    out.albedo_color[0] = albedo[0];
+    out.albedo_color[1] = albedo[1];
+    out.albedo_color[2] = albedo[2];
+    out.albedo_color[3] = albedo[3];
+  }
+  return out.has_metallic || out.has_roughness || out.has_paper_color ||
+         out.has_albedo_color;
 }
 
 bool metallicRoughnessUriIsRoughnessOnly(const char* uri) {

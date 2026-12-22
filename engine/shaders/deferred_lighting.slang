@@ -339,38 +339,42 @@ float3 proceduralSky(float3 dir)
                              activeSunDir(), 1.0);
 }
 
-// Godot 4.3+ AgX filmic tonemapper (`tonemap_mode = 4` in world.tscn).
+// Godot 4.4 Rec.2020 AgX filmic tonemapper (`tonemap_mode = 4` in world.tscn).
+// Matrices are transposed from GLSL column-major `mat3` in Godot's tonemap.glsl
+// to Slang row-major `float3x3` for `mul(M, color)`.
 float3 agxDefaultContrastApprox(float3 x)
 {
     float3 x2 = x * x;
     float3 x4 = x2 * x2;
-    return +15.5 * x4 * x2
-           - 40.14 * x4 * x
-           + 31.96 * x4
-           - 6.868 * x2 * x
-           + 0.4298 * x2
-           + 0.1191 * x
-           - 0.00232;
+    return 0.021 * x
+           + 4.0111 * x2
+           - 25.682 * x2 * x
+           + 70.359 * x4
+           - 74.778 * x4 * x
+           + 27.069 * x4 * x2;
 }
 
 float3 tonemapAgx(float3 color)
 {
-    const float3x3 agxMat = float3x3(
-        0.842479062253094, 0.0784335999999992, 0.0792237451477643,
-        0.0423282422610123, 0.878468636469772, 0.0791661274605434,
-        0.0423756549057051, 0.0784336, 0.879142973793104);
-    const float3x3 agxMatInv = float3x3(
-        1.19687900512017, -0.0980208811401368, -0.0990297440797205,
-        -0.0528968517574562, 1.15190312990417, -0.0989611768448433,
-        -0.0529716355144438, -0.0980434501171241, 1.15107367264116);
-    float3 val = mul(agxMat, max(color, float3(1e-6, 1e-6, 1e-6)));
-    val = clamp(log2(val), -12.47393, 4.026069);
-    val = (val + 12.47393) / (4.026069 + 12.47393);
+    const float3x3 srgbToRec2020AgxInset = float3x3(
+        0.54490813676363087053, 0.37377945959812267119, 0.081384976686407536266,
+        0.14044005884001287035, 0.75410959864013760045, 0.10543358536857773485,
+        0.088827411851915368603, 0.17887712465043811023, 0.73224999956948382528);
+    const float3x3 agxOutsetRec2020ToSrgb = float3x3(
+        1.9645509602733325934, -0.85585845117807513559, -0.10886710826831608324,
+        -0.29932243390911083839, 1.3264510741502356555, -0.027084020983874825605,
+        -0.16436833806080403409, -0.23822464068860595117, 1.402665347143271889);
+    const float minEv = -12.4739311883324;
+    const float maxEv = 4.02606881166759;
+    float3 val = max(color, float3(2e-10, 2e-10, 2e-10));
+    val = mul(srgbToRec2020AgxInset, val);
+    val = clamp(log2(val), minEv, maxEv);
+    val = (val - minEv) / (maxEv - minEv);
     val = agxDefaultContrastApprox(val);
-    val = mul(agxMatInv, val);
-    // AgX contrast polynomial outputs gamma-2.2 display space; linearize so the
-    // caller's single linearToSrgb() encodes once instead of double-gamma.
-    return pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2));
+    // Convert back to linear before applying the outset matrix (Godot 4.4 AgX).
+    val = pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.4, 2.4, 2.4));
+    val = mul(agxOutsetRec2020ToSrgb, val);
+    return max(val, float3(0.0, 0.0, 0.0));
 }
 
 // Trilinear sample of DogWalk's real 33x33x33 3D LUT strip (`lut_world_01.png`,
@@ -603,8 +607,8 @@ float paperWearAt(float3 worldPos)
     {
         return 0.0;
     }
-    float d0 = length(worldPos.xy - ubo.paperChocomel.xy);
-    float d1 = length(worldPos.xy - ubo.paperPinda.xy);
+    float d0 = length(worldPos - ubo.paperChocomel.xyz);
+    float d1 = length(worldPos - ubo.paperPinda.xyz);
     return saturate(1.0 - min(d0, d1) / 2.0);
 }
 
@@ -733,20 +737,12 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float3 viewDir = normalize(ubo.cameraPosition.xyz - worldPos);
     if (ubo.paperChocomel.w > 0.5)
     {
-        // Port of Godot paper-default.gdshader look: paper fiber grain,
-        // chocomel_position / pinda_position proximity wear, roughness lift,
-        // and subtle matte paper card edge rim on non-metallic surfaces.
+        // Keep subtle paper fiber/proximity roughness micro-variation without
+        // globally bleaching albedo on materials authored with wear_strength = 0.
         float wear = paperWearAt(worldPos);
         float grain = paperFiberNoise(worldPos);
         float wearMask = saturate(wear * (0.75 + 0.5 * grain));
-        float grainTint = (grain - 0.5) * 0.08;
-        float3 paperColor = float3(0.95, 0.93, 0.87);
-        albedo = saturate(albedo + grainTint);
-        albedo = lerp(albedo, paperColor, wearMask * 0.28);
-        roughness = clamp(roughness + wearMask * 0.25 + grain * 0.08, 0.04, 1.0);
-        float ndotvRim = twoSided ? abs(dot(normal, viewDir)) : saturate(dot(normal, viewDir));
-        float edgeRim = pow(1.0 - ndotvRim, 3.5) * (1.0 - metallic) * 0.12;
-        albedo = lerp(albedo, paperColor, edgeRim);
+        roughness = clamp(roughness + wearMask * 0.15 + grain * 0.04, 0.04, 1.0);
     }
     float shadow = sampleShadowPCF(worldPos);
 
@@ -843,10 +839,10 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     color *= occluder;
     if (ubo.lookFlags.z >= 1.5)
     {
-        // Probes store irradiance E = PI * avg(L_i). When world-look uses
-        // Godot's unscaled Lambertian diffuse (diffuseScale = 1.0), keep the
-        // same convention here so direct sun and cool sky ambient stay balanced.
-        float sdfgiScale = (ubo.lookFlags.x > 0.5) ? 1.0 : (1.0 / kSdfgiProbeLambertPi);
+        // Probes store irradiance E = PI * avg(L_i); divide by PI so sky GI
+        // stays balanced with direct directional lighting instead of washing
+        // elevated surfaces (e.g. hanging props) toward pale blue-gray.
+        float sdfgiScale = 1.0 / kSdfgiProbeLambertPi;
         color += albedo * (sampleSdfgiProbeIrradiance(worldPos) * sdfgiScale);
     }
     else if (ubo.lookFlags.z > 0.5)

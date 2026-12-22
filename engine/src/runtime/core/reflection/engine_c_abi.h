@@ -603,6 +603,9 @@ BLUNDER_ENGINE_C_API int blunder_audio_play(const char* key, int bus, float x,
 BLUNDER_ENGINE_C_API int blunder_object_get_bone_world_transform(
     BlunderObjectId id, const char* bone_name, float* out_pos_3,
     float* out_rot_4);
+BLUNDER_ENGINE_C_API int blunder_object_get_bone_world_rest_transform(
+    BlunderObjectId id, const char* bone_name, float* out_pos_3,
+    float* out_rot_4);
 BLUNDER_ENGINE_C_API int blunder_camera_cycle_debug_override(
     char* out_name, int name_cap, float* out_fov_degrees);
 BLUNDER_ENGINE_C_API int blunder_camera_get_debug_override(
@@ -995,6 +998,10 @@ typedef struct BlunderNativeAbi {
   int (*shell_set_world_prompt)(int slot, int visible,
                                 const char* texture_path,
                                 float wx, float wy, float wz, float size_px);
+  int (*object_get_bone_world_rest_transform)(BlunderObjectId id,
+                                              const char* bone_name,
+                                              float* out_pos_3,
+                                              float* out_rot_4);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).
