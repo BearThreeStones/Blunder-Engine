@@ -56,6 +56,16 @@ foreach ($line in $envDump) {
     [Environment]::SetEnvironmentVariable($name, $value, "Process")
 }
 
+# Default sccache worktree base directory (process-level only).
+# cmake --build --preset does not reliably retain CMakePresets.json environment entries.
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($env:SCCACHE_BASEDIRS)) {
+    $env:SCCACHE_BASEDIRS = $repoRoot
+}
+if ([string]::IsNullOrWhiteSpace($env:SCCACHE_BASEDIRS_GIT_ROOT)) {
+    $env:SCCACHE_BASEDIRS_GIT_ROOT = "true"
+}
+
 # Resolve shared non-C: cache root (process-level only).
 # Precedence: explicit env overrides (SCCACHE_DIR / BLUNDER_DEPS_CACHE_DIR / SCCACHE_BIN /
 # BLUNDER_WT_CACHE), then the first existing of E:\wt\cache and D:\wt\cache. Never defaults to C:.
@@ -96,15 +106,12 @@ if (-not [string]::IsNullOrWhiteSpace($cacheRoot)) {
         }
     }
 
-    if ($explicitCacheRoot -or (Test-Path $cacheRoot)) {
+    if (($explicitCacheRoot -or (Test-Path $cacheRoot)) -and ($cacheRoot -notmatch '^[Cc]:')) {
         if ([string]::IsNullOrWhiteSpace($env:SCCACHE_DIR)) {
             $env:SCCACHE_DIR = Join-Path $cacheRoot "sccache"
         }
         if ([string]::IsNullOrWhiteSpace($env:SCCACHE_CACHE_SIZE)) {
             $env:SCCACHE_CACHE_SIZE = "20G"
-        }
-        if ([string]::IsNullOrWhiteSpace($env:SCCACHE_BASEDIRS_GIT_ROOT)) {
-            $env:SCCACHE_BASEDIRS_GIT_ROOT = "true"
         }
         if ([string]::IsNullOrWhiteSpace($env:BLUNDER_DEPS_CACHE_DIR)) {
             $env:BLUNDER_DEPS_CACHE_DIR = Join-Path $cacheRoot "deps"

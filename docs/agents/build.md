@@ -62,8 +62,8 @@ Switching between `vs2026-*` and `ninja-*` in the same worktree is safe: `CMakeL
 Under Ninja, `cmake/compiler.cmake` auto-detects `sccache` (`BLUNDER_USE_SCCACHE=AUTO` | `ON` | `OFF`), wires `CMAKE_C_COMPILER_LAUNCHER` / `CMAKE_CXX_COMPILER_LAUNCHER`, sets `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` (`/Z7`) for Debug & RelWithDebInfo, and disables PCH (`BLUNDER_DISABLE_PCH_WITH_SCCACHE=ON`) so MSVC translation units are cacheable across worktrees and PCH virtual-memory reservations (root cause of `C3859`) are eliminated.
 
 - **Never place caches on `C:`.** Use a non-`C:` shared cache root. Discovery prefers explicit env overrides (`SCCACHE_DIR`, `BLUNDER_DEPS_CACHE_DIR`, `SCCACHE_BIN`, or a single `BLUNDER_WT_CACHE` root), otherwise uses the first existing of `E:\wt\cache` and `D:\wt\cache`, and never defaults onto `C:`.
-- `scripts/vs2026-env.ps1` prepends `SCCACHE_BIN` (if set) and `<cacheRoot>\bin` (if present) to `PATH`, and sets `SCCACHE_DIR`, `SCCACHE_CACHE_SIZE` (`20G`), `SCCACHE_BASEDIRS_GIT_ROOT=true`, and `BLUNDER_DEPS_CACHE_DIR` at **process level only** when those variables are unset.
-- `ninja-base` sets `SCCACHE_BASEDIRS_GIT_ROOT=true` and `SCCACHE_BASEDIRS=${sourceDir}` so different Git worktrees share cache keys.
+- `scripts/vs2026-env.ps1` prepends `SCCACHE_BIN` (if set) and `<cacheRoot>\bin` (if present) to `PATH`, sets `SCCACHE_BASEDIRS` to the current worktree root (parent of `scripts/`) and `SCCACHE_BASEDIRS_GIT_ROOT=true`, and applies `SCCACHE_DIR`, `SCCACHE_CACHE_SIZE` (`20G`), and `BLUNDER_DEPS_CACHE_DIR` whenever a non-`C:` cache root (including `E:\wt\cache` and `D:\wt\cache`) is resolved — all at **process level only** when those variables are unset.
+- `ninja-base` sets `SCCACHE_BASEDIRS_GIT_ROOT=true` and `SCCACHE_BASEDIRS=${sourceDir}` for `cmake --preset`, but `cmake --build --preset` does not reliably retain `CMakePresets.json` environment entries. Always run both configure and build commands through `scripts/vs2026-env.ps1` so different Git worktrees reliably share cache keys with `SCCACHE_BASEDIRS` set to the current worktree.
 - Debug `.pdb` files for executables are still produced by `link.exe /DEBUG` from `/Z7` `.obj` files.
 - Check cache hit stats with:
   ```powershell
@@ -122,8 +122,8 @@ Get-CimInstance Win32_OperatingSystem | Select-Object `
 
 ```powershell
 # Ninja fallback
-cmake --build --preset ninja-debug -j 2 --target engine_editor
-cmake --build --preset ninja-debug -j 1 --target engine_editor
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/vs2026-env.ps1 -- cmake --build --preset ninja-debug -j 2 --target engine_editor
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/vs2026-env.ps1 -- cmake --build --preset ninja-debug -j 1 --target engine_editor
 
 # Visual Studio fallback: single-worker compile + single MSBuild node
 cmake --preset vs2026-debug -DBLUNDER_CL_MP_COUNT=1
