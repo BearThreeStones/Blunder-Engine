@@ -456,6 +456,11 @@ void RuntimeGlobalContext::startSystems(
       window_create_info.width = m_locked_render_width;
       window_create_info.height = m_locked_render_height;
     }
+    if (m_has_startup_window_pos) {
+      window_create_info.has_position = true;
+      window_create_info.pos_x = m_startup_window_pos_x;
+      window_create_info.pos_y = m_startup_window_pos_y;
+    }
     m_window_system->initialize(window_create_info);
     if (m_locked_render_width > 0 && m_locked_render_height > 0) {
       m_window_system->setLockedClientSize(m_locked_render_width,
@@ -704,8 +709,9 @@ void RuntimeGlobalContext::shutdownSystems() {
     m_input_system.reset();
   }
 
-  m_window_system.reset();
+  // Tear down SDL audio streams before WindowSystem::shutdown() calls SDL_Quit().
   AudioSystem::instance().shutdown();
+  m_window_system.reset();
 
   if (m_headless_sdl_owned) {
     SDL_Quit();

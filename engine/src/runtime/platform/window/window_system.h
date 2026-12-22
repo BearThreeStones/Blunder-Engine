@@ -15,6 +15,9 @@ struct WindowCreateInfo {
   int height{720};
   const char* title{"Blunder"};
   bool is_fullscreen{false};
+  bool has_position{false};
+  int pos_x{0};
+  int pos_y{0};
 };
 
 class WindowSystem final {

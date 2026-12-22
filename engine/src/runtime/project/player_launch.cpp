@@ -113,6 +113,28 @@ std::string toLowerAscii(std::string s) {
   return s;
 }
 
+bool parsePositionString(const std::string& text, int& out_x, int& out_y) {
+  const size_t sep = text.find(',');
+  if (sep == std::string::npos || sep == 0 || sep + 1 >= text.size()) {
+    return false;
+  }
+  const std::string xs = text.substr(0, sep);
+  const std::string ys = text.substr(sep + 1);
+  char* end_x = nullptr;
+  char* end_y = nullptr;
+  const long x = std::strtol(xs.c_str(), &end_x, 10);
+  const long y = std::strtol(ys.c_str(), &end_y, 10);
+  if (end_x != xs.c_str() + xs.size() || end_y != ys.c_str() + ys.size()) {
+    return false;
+  }
+  if (x < -32768 || x > 32768 || y < -32768 || y > 32768) {
+    return false;
+  }
+  out_x = static_cast<int>(x);
+  out_y = static_cast<int>(y);
+  return true;
+}
+
 bool isValidCaptureSource(const std::string& source) {
   const std::string lower = toLowerAscii(source);
   return lower == "auto" || lower == "offscreen" || lower == "window";
@@ -130,6 +152,9 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
   std::string replay_out;
   int resolution_w = 0;
   int resolution_h = 0;
+  bool has_position = false;
+  int pos_x = 0;
+  int pos_y = 0;
   float replay_fixed_dt = 0.0f;
   std::string replay_capture_source = "auto";
   std::string save_dir;
@@ -190,6 +215,22 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
                         "'. Expected <W>x<H> (e.g. 1280x720).";
         return options;
       }
+      continue;
+    }
+    if (std::strcmp(arg, "--position") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error = "Missing value for --position <X>,<Y>.";
+        return options;
+      }
+      const std::string pos_str = argv[++i];
+      if (!parsePositionString(pos_str, pos_x, pos_y)) {
+        options.ok = false;
+        options.error = "Invalid --position '" + pos_str +
+                        "'. Expected <X>,<Y> (e.g. 1180,100).";
+        return options;
+      }
+      has_position = true;
       continue;
     }
     if (std::strcmp(arg, "--replay-fixed-dt") == 0) {
@@ -321,6 +362,18 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
     return options;
   }
 
+  if (!has_position) {
+    if (const char* env = std::getenv("BLUNDER_PLAYER_POSITION");
+        env != nullptr && env[0] != '\0') {
+      if (!parsePositionString(env, pos_x, pos_y)) {
+        options.ok = false;
+        options.error = std::string("Invalid BLUNDER_PLAYER_POSITION '") + env +
+                        "'. Expected <X>,<Y>.";
+        return options;
+      }
+      has_position = true;
+    }
+  }
   options.ok = true;
   options.project_root = std::move(project_root);
   options.scene = std::move(scene);
@@ -330,6 +383,9 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
   options.replay_out = std::move(replay_out);
   options.resolution_w = resolution_w;
   options.resolution_h = resolution_h;
+  options.has_position = has_position;
+  options.pos_x = pos_x;
+  options.pos_y = pos_y;
   options.replay_fixed_dt = replay_fixed_dt;
   options.replay_capture_source = std::move(replay_capture_source);
   options.save_dir = std::move(save_dir);

@@ -216,6 +216,28 @@ int main() {
     expect_true("replay-script without replay-out rejected", !opts.ok);
   }
 
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--position", "1180,100"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("position parsed ok", opts.ok && opts.has_position &&
+                                          opts.pos_x == 1180 &&
+                                          opts.pos_y == 100);
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--position", "bad"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("bad position rejected", !opts.ok);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

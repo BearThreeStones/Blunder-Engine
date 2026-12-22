@@ -175,6 +175,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     if (g_replay) {
       g_engine->setInputReplayRuntime(g_replay.get());
     }
+    if (g_launch.has_position) {
+      Blunder::g_runtime_global_context.setStartupWindowPosition(
+          g_launch.pos_x, g_launch.pos_y);
+    }
     g_engine->startEngine(g_launch.project_root, Blunder::EngineHostMode::Player,
                           eastl::string(g_launch.scene.c_str()),
                           g_launch.headless, launch_w, launch_h);

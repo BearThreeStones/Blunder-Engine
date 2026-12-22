@@ -15,6 +15,9 @@ struct PlayerLaunch {
   std::string replay_out;
   int resolution_w{0};
   int resolution_h{0};
+  bool has_position{false};
+  int pos_x{0};
+  int pos_y{0};
   float replay_fixed_dt{0.0f};
   std::string replay_capture_source{"auto"};
   std::string save_dir;

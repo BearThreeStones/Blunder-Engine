@@ -57,6 +57,9 @@ void WindowSystem::initialize(WindowCreateInfo create_info) {
     LOG_FATAL("[WindowSystem::initialize] failed to create SDL window: {}",
               SDL_GetError());
   }
+  if (create_info.has_position && !create_info.is_fullscreen) {
+    SDL_SetWindowPosition(m_window, create_info.pos_x, create_info.pos_y);
+  }
 
   if (!SDL_GetWindowSize(m_window, &m_width, &m_height)) {
     LOG_FATAL("[WindowSystem::initialize] failed to get SDL window size: {}",

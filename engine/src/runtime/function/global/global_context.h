@@ -74,6 +74,11 @@ class RuntimeGlobalContext {
     m_locked_render_width = width;
     m_locked_render_height = height;
   }
+  void setStartupWindowPosition(int x, int y) {
+    m_has_startup_window_pos = true;
+    m_startup_window_pos_x = x;
+    m_startup_window_pos_y = y;
+  }
 
   /// Headless Player Stop / process-exit path (no OS window to close).
   void requestQuit() { m_quit_requested = true; }
@@ -178,6 +183,9 @@ class RuntimeGlobalContext {
   bool m_headless{false};
   int m_locked_render_width{0};
   int m_locked_render_height{0};
+  bool m_has_startup_window_pos{false};
+  int m_startup_window_pos_x{0};
+  int m_startup_window_pos_y{0};
   bool m_headless_sdl_owned{false};
   bool m_quit_requested{false};
   bool m_play_paused{false};

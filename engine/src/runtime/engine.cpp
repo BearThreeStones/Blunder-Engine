@@ -355,6 +355,9 @@ void BlunderEngine::onEvent(Event& e) {
 
 void BlunderEngine::shutdownEngine() {
   LOG_INFO("engine shutdown");
+#if defined(_WIN32)
+  SDL_SetWindowsMessageHook(nullptr, nullptr);
+#endif
 
   g_runtime_global_context.shutdownSystems();
 }
