@@ -16,6 +16,8 @@ public static class PlaytestReadings
     const float MaxMeasuredSpeed = 20f;
     const int VkF6 = 0x75;
     const int VkF7 = 0x76;
+    const int SdlScancodeF6 = 63;
+    const int SdlScancodeF7 = 64;
 
     internal struct SpeedSample
     {
@@ -136,14 +138,26 @@ public static class PlaytestReadings
 
     public static void PollHotkeys()
     {
-        if (!OperatingSystem.IsWindows())
+        bool focused;
+        bool f6;
+        bool f7;
+        if (Input.TryGetVirtualKeyDown(SdlScancodeF6, out bool vf6))
         {
-            return;
+            focused = true;
+            f6 = vf6;
+            _ = Input.TryGetVirtualKeyDown(SdlScancodeF7, out f7);
+        }
+        else
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+            focused = IsCurrentProcessWindowFocused();
+            f6 = (GetAsyncKeyState(VkF6) & 0x8000) != 0;
+            f7 = (GetAsyncKeyState(VkF7) & 0x8000) != 0;
         }
 
-        bool focused = IsCurrentProcessWindowFocused();
-        bool f6 = (GetAsyncKeyState(VkF6) & 0x8000) != 0;
-        bool f7 = (GetAsyncKeyState(VkF7) & 0x8000) != 0;
         if (focused && f6 && !s_wasF6)
         {
             CameraRig.Mode = CycleCameraMode(CameraRig.Mode);

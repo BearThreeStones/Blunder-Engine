@@ -124,8 +124,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 201 * sizeof(nint),
-            "BlunderNativeAbi layout size is 201 pointers");
+            sizeof(BlunderNativeAbi) == 202 * sizeof(nint),
+            "BlunderNativeAbi layout size is 202 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -366,6 +366,7 @@ static unsafe class Program
         abi.shell_stop_video = &StubShellStopVideo;
         abi.shell_set_world_prompt = &StubShellSetWorldPrompt;
         abi.object_get_bone_world_rest_transform = &StubObjectGetBoneWorldTransform;
+        abi.gameplay_input_is_key_down = &StubIsKeyDown;
 
         Native.Register(in abi);
 
@@ -2561,6 +2562,14 @@ static unsafe class Program
     static int StubPlaySetPaused(int paused)
     {
         _ = paused;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubIsKeyDown(int sdlScancode, int* outDown, int* outVirtualActive)
+    {
+        if (outDown != null) *outDown = 0;
+        if (outVirtualActive != null) *outVirtualActive = 0;
         return Native.Ok;
     }
 

@@ -18,6 +18,30 @@ void GameplayInputState::reset() {
   m_aim_x = 0.f;
   m_aim_y = 0.f;
   m_loco_active = false;
+  m_virtual_keys_active = false;
+  m_virtual_keys.fill(false);
+}
+
+void GameplayInputState::setVirtualKeysActive(bool active) {
+  m_virtual_keys_active = active;
+}
+
+void GameplayInputState::setVirtualKeyState(int sdl_scancode, bool down) {
+  if (sdl_scancode < 0 ||
+      static_cast<size_t>(sdl_scancode) >= m_virtual_keys.size()) {
+    return;
+  }
+  m_virtual_keys[static_cast<size_t>(sdl_scancode)] = down;
+}
+
+void GameplayInputState::clearVirtualKeys() { m_virtual_keys.fill(false); }
+
+bool GameplayInputState::isVirtualKeyDown(int sdl_scancode) const {
+  if (sdl_scancode < 0 ||
+      static_cast<size_t>(sdl_scancode) >= m_virtual_keys.size()) {
+    return false;
+  }
+  return m_virtual_keys[static_cast<size_t>(sdl_scancode)];
 }
 
 void GameplayInputState::setMouseDelta(float x, float y) {

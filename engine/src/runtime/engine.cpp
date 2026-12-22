@@ -40,6 +40,7 @@
 #include "runtime/resource/asset_registry/asset_registry.h"
 #include "runtime/function/editor/editor_scene_edit_system.h"
 #include "runtime/project/editor_session_restore.h"
+#include "runtime/project/input_replay_runtime.h"
 #include "runtime/function/ui/active_scene_display.h"
 #include "runtime/function/ui/engine_open_progress.h"
 #include "runtime/function/editor/animation_preview_controller.h"
@@ -284,9 +285,10 @@ void BlunderEngine::startEngine(const std::filesystem::path& project_root,
 
 void BlunderEngine::startEngine(const std::filesystem::path& project_root,
                                 EngineHostMode host_mode,
-                                const eastl::string& play_scene, bool headless) {
+                                const eastl::string& play_scene, bool headless,
+                                int window_width, int window_height) {
   g_runtime_global_context.startSystems(project_root, host_mode, play_scene,
-                                        headless);
+                                        headless, window_width, window_height);
   if (g_runtime_global_context.isQuitRequested()) {
     LOG_INFO("engine start aborted (window closed during Startup cover)");
     return;
@@ -705,16 +707,26 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           g_runtime_global_context.hostMode() == EngineHostMode::Player;
       keys.paused = g_runtime_global_context.isPlayPaused();
       keys.focused = false;
-      if (g_runtime_global_context.m_window_system) {
+      const bool replay_active =
+          keys.player_host && m_input_replay != nullptr &&
+          m_input_replay->isActive() && m_count_player_smoke;
+      ReplayFrameInput replay_input{};
+      if (replay_active) {
+        m_input_replay->beginFrame(
+            delta_time, this, g_runtime_global_context.m_window_system.get(),
+            g_runtime_global_context.isHeadless(), replay_input);
+        keys = replay_input.keys;
+      }
+      int key_count = 0;
+      const bool* kb = replay_active ? nullptr : SDL_GetKeyboardState(&key_count);
+      if (!replay_active && g_runtime_global_context.m_window_system) {
         if (keys.player_host) {
           g_runtime_global_context.m_window_system->pumpStartupForeground();
         }
         keys.focused =
             g_runtime_global_context.m_window_system->hasInputFocus();
       }
-      int key_count = 0;
-      const bool* kb = SDL_GetKeyboardState(&key_count);
-      if (kb != nullptr) {
+      if (!replay_active && kb != nullptr) {
         keys.w = kb[SDL_SCANCODE_W];
         keys.a = kb[SDL_SCANCODE_A];
         keys.s = kb[SDL_SCANCODE_S];
@@ -729,7 +741,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       // SDL keyboard state tracks the focused window. Poll OS keys in
       // engine_player even when the editor still has focus (Play / project
       // manager). Editor process does not enter this branch (player_host false).
-      if (keys.player_host) {
+      if (keys.player_host && !replay_active) {
         auto async_down = [](int vk) -> bool {
           return (GetAsyncKeyState(vk) & 0x8000) != 0;
         };
@@ -744,10 +756,10 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
         keys.space = keys.space || async_down(VK_SPACE);
       }
 #endif
-      float cursor_x = 0.0f;
-      float cursor_y = 0.0f;
-      bool cursor_in_client = false;
-      if (keys.player_host) {
+      float cursor_x = replay_active ? replay_input.cursor_x : 0.0f;
+      float cursor_y = replay_active ? replay_input.cursor_y : 0.0f;
+      bool cursor_in_client = replay_active;
+      if (keys.player_host && !replay_active) {
         const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&cursor_x, &cursor_y);
         keys.mouse_left = (buttons & SDL_BUTTON_LMASK) != 0;
 #if defined(_WIN32)
@@ -777,41 +789,45 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
       }
       const GameplayInputSnapshot snap = gameplayInputState().sample(keys);
       if (keys.player_host) {
-        float mouse_dx = 0.0f;
-        float mouse_dy = 0.0f;
-        // Relative deltas only. Never call SDL_SetWindowRelativeMouseMode,
-        // ClipCursor, or SetCapture.
-        SDL_GetRelativeMouseState(&mouse_dx, &mouse_dy);
+        float mouse_dx = replay_active ? replay_input.mouse_dx : 0.0f;
+        float mouse_dy = replay_active ? replay_input.mouse_dy : 0.0f;
+        if (!replay_active) {
+          // Relative deltas only. Never call SDL_SetWindowRelativeMouseMode,
+          // ClipCursor, or SetCapture.
+          SDL_GetRelativeMouseState(&mouse_dx, &mouse_dy);
 #if defined(_WIN32)
-        {
-          static bool s_have_cursor_pt = false;
-          static POINT s_prev_cursor_pt{};
-          POINT cur_pt{};
-          if (GetCursorPos(&cur_pt)) {
-            if (s_have_cursor_pt && (keys.focused || cursor_in_client) &&
-                mouse_dx == 0.0f && mouse_dy == 0.0f) {
-              mouse_dx = static_cast<float>(cur_pt.x - s_prev_cursor_pt.x);
-              mouse_dy = static_cast<float>(cur_pt.y - s_prev_cursor_pt.y);
+          {
+            static bool s_have_cursor_pt = false;
+            static POINT s_prev_cursor_pt{};
+            POINT cur_pt{};
+            if (GetCursorPos(&cur_pt)) {
+              if (s_have_cursor_pt && (keys.focused || cursor_in_client) &&
+                  mouse_dx == 0.0f && mouse_dy == 0.0f) {
+                mouse_dx = static_cast<float>(cur_pt.x - s_prev_cursor_pt.x);
+                mouse_dy = static_cast<float>(cur_pt.y - s_prev_cursor_pt.y);
+              }
+              s_prev_cursor_pt = cur_pt;
+              s_have_cursor_pt = true;
             }
-            s_prev_cursor_pt = cur_pt;
-            s_have_cursor_pt = true;
           }
-        }
 #endif
+        }
         gameplayInputState().setMouseDelta(mouse_dx, mouse_dy);
         float pad_x = 0.0f;
         float pad_y = 0.0f;
         bool pad_active = false;
-        pollGameplayPad(pad_x, pad_y, pad_active);
+        if (!replay_active) {
+          pollGameplayPad(pad_x, pad_y, pad_active);
+        }
         gameplayInputState().setPad(pad_x, pad_y, pad_active);
       } else {
         gameplayInputState().setMouseDelta(0.0f, 0.0f);
         gameplayInputState().setPad(0.0f, 0.0f, false);
       }
       if (keys.player_host) {
-        uint32_t window_w = 1;
-        uint32_t window_h = 1;
-        if (g_runtime_global_context.m_window_system) {
+        uint32_t window_w = replay_active ? replay_input.viewport_w : 1u;
+        uint32_t window_h = replay_active ? replay_input.viewport_h : 1u;
+        if (!replay_active && g_runtime_global_context.m_window_system) {
           eastl::array<int, 2> size =
               g_runtime_global_context.m_window_system->getLogicalWindowSize();
           if (size[0] <= 0 || size[1] <= 0) {
@@ -821,10 +837,15 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           window_h = static_cast<uint32_t>(size[1] > 0 ? size[1] : 1);
         }
         static bool s_esc_was_down = false;
-        bool esc_down = kb != nullptr && kb[SDL_SCANCODE_ESCAPE];
+        bool esc_down = false;
+        if (replay_active) {
+          esc_down = replay_input.esc_down;
+        } else {
+          esc_down = kb != nullptr && kb[SDL_SCANCODE_ESCAPE];
 #if defined(_WIN32)
-        esc_down = esc_down || ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0);
+          esc_down = esc_down || ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0);
 #endif
+        }
         const bool esc_pressed = esc_down && !s_esc_was_down;
         s_esc_was_down = esc_down;
         GameShell::instance().tick(delta_time, true, esc_pressed, snap.move_x,
@@ -1245,6 +1266,23 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
     timing->endTick(getFPS());
   }
 
+  if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
+      m_count_player_smoke && m_input_replay != nullptr &&
+      m_input_replay->isActive()) {
+    SceneInstance* scene =
+        g_runtime_global_context.m_scene_system
+            ? g_runtime_global_context.m_scene_system->getActiveInstance()
+            : nullptr;
+    m_input_replay->endFrame(scene,
+                             g_runtime_global_context.m_window_system.get(),
+                             g_runtime_global_context.isHeadless());
+    if (m_input_replay->isFinished()) {
+      LOG_INFO("[BlunderEngine] Input replay completed cleanly");
+      dumpPlayerProfilerIfRequested();
+      return false;
+    }
+  }
+
   // Smoke / automated exit: BLUNDER_PLAYER_MAX_FRAMES=N leaves after N frames
   // without requiring a GUI close (proves Player loop stays up past init).
   if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
@@ -1323,6 +1361,12 @@ bool BlunderEngine::rendererTick(float delta_time) {
           g_runtime_global_context.m_window_system->getDrawableSize();
       target_w = static_cast<uint32_t>(drawable[0] > 0 ? drawable[0] : 1);
       target_h = static_cast<uint32_t>(drawable[1] > 0 ? drawable[1] : 1);
+    } else if (g_runtime_global_context.lockedRenderWidth() > 0 &&
+               g_runtime_global_context.lockedRenderHeight() > 0) {
+      target_w =
+          static_cast<uint32_t>(g_runtime_global_context.lockedRenderWidth());
+      target_h =
+          static_cast<uint32_t>(g_runtime_global_context.lockedRenderHeight());
     } else {
       const SceneStillExtent cap = captureStillExtent();
       target_w = cap.width;

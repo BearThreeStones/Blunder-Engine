@@ -251,7 +251,8 @@ internal static unsafe class Native
         abi.shell_play_video != null &&
         abi.shell_stop_video != null &&
         abi.shell_set_world_prompt != null &&
-        abi.object_get_bone_world_rest_transform != null;
+        abi.object_get_bone_world_rest_transform != null &&
+        abi.gameplay_input_is_key_down != null;
 
     static void EnsureRegistered()
     {
@@ -502,6 +503,13 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.gameplay_input_set_locomotion(moveX, moveY, aimX, aimY, active);
+    }
+
+    public static int blunder_gameplay_input_is_key_down(
+        int sdlScancode, int* outDown, int* outVirtualActive)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_is_key_down(sdlScancode, outDown, outVirtualActive);
     }
 
     public static int blunder_gameplay_input_get_move(float* outX, float* outY)

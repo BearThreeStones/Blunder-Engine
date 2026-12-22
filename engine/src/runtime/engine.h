@@ -18,6 +18,7 @@ extern bool g_is_editor_mode;
 extern eastl::unordered_set<eastl::string> g_editor_tick_component_types;
 
 class Layer;
+class InputReplayRuntime;
 
 class BlunderEngine {
   // friend class BlunderEditor;
@@ -30,8 +31,13 @@ class BlunderEngine {
                    EngineHostMode host_mode = EngineHostMode::Editor);
   void startEngine(const std::filesystem::path& project_root,
                    EngineHostMode host_mode, const eastl::string& play_scene,
-                   bool headless = false);
+                   bool headless = false, int window_width = 0,
+                   int window_height = 0);
   void shutdownEngine();
+  void setInputReplayRuntime(InputReplayRuntime* replay) {
+    m_input_replay = replay;
+  }
+  InputReplayRuntime* inputReplayRuntime() const { return m_input_replay; }
 
   /// Windowed Editor uses Editor Session restore for the Live scene unless
   /// `--scene` (`play_scene`) is set. Headless / CLI / MCP skip restore.
@@ -88,6 +94,7 @@ class BlunderEngine {
   bool m_player_first_frames_ready{false};
   bool m_count_player_smoke{true};
   int m_player_smoke_frames{0};
+  InputReplayRuntime* m_input_replay{nullptr};
 };
 
 }  // namespace Blunder

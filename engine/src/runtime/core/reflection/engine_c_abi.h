@@ -98,6 +98,8 @@ BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_pad(float* out_x,
                                                         int* out_active);
 BLUNDER_ENGINE_C_API int blunder_gameplay_input_set_locomotion(
     float move_x, float move_y, float aim_x, float aim_y, int active);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_is_key_down(
+    int sdl_scancode, int* out_down, int* out_virtual_active);
 
 typedef uint32_t BlunderMessageId;
 
@@ -1002,6 +1004,8 @@ typedef struct BlunderNativeAbi {
                                               const char* bone_name,
                                               float* out_pos_3,
                                               float* out_rot_4);
+  int (*gameplay_input_is_key_down)(int sdl_scancode, int* out_down,
+                                      int* out_virtual_active);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

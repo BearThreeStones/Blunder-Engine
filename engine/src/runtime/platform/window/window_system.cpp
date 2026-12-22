@@ -726,9 +726,34 @@ void WindowSystem::handleDropEvent(const SDL_Event& event) {
   LOG_INFO("[WindowSystem] drop event: {}", event.drop.data);
 }
 
+void WindowSystem::setLockedClientSize(int width, int height) {
+  if (width > 0 && height > 0) {
+    m_locked_client_w = width;
+    m_locked_client_h = height;
+    if (m_window) {
+      SDL_SetWindowFullscreen(m_window, false);
+      SDL_SetWindowBordered(m_window, true);
+      SDL_SetWindowSize(m_window, width, height);
+      refreshWindowPixelSize();
+    }
+  }
+}
+
+void WindowSystem::clearLockedClientSize() {
+  m_locked_client_w = 0;
+  m_locked_client_h = 0;
+}
+
 void WindowSystem::applyGameShellWindow(const char* window_mode, int width,
                                         int height) {
   if (!m_window) {
+    return;
+  }
+  if (hasLockedClientSize()) {
+    SDL_SetWindowFullscreen(m_window, false);
+    SDL_SetWindowBordered(m_window, true);
+    SDL_SetWindowSize(m_window, m_locked_client_w, m_locked_client_h);
+    refreshWindowPixelSize();
     return;
   }
   const char* mode = window_mode != nullptr ? window_mode : "WINDOWED";

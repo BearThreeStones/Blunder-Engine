@@ -61,12 +61,19 @@ class RuntimeGlobalContext {
   void startSystems(
       const std::filesystem::path& project_root = std::filesystem::path{},
       EngineHostMode host_mode = EngineHostMode::Editor,
-      const eastl::string& play_scene = {}, bool headless = false);
+      const eastl::string& play_scene = {}, bool headless = false,
+      int window_width = 0, int window_height = 0);
   // destroy all global systems
   void shutdownSystems();
 
   EngineHostMode hostMode() const { return m_host_mode; }
   bool isHeadless() const { return m_headless; }
+  int lockedRenderWidth() const { return m_locked_render_width; }
+  int lockedRenderHeight() const { return m_locked_render_height; }
+  void setLockedRenderSize(int width, int height) {
+    m_locked_render_width = width;
+    m_locked_render_height = height;
+  }
 
   /// Headless Player Stop / process-exit path (no OS window to close).
   void requestQuit() { m_quit_requested = true; }
@@ -169,6 +176,8 @@ class RuntimeGlobalContext {
  private:
   EngineHostMode m_host_mode{EngineHostMode::Editor};
   bool m_headless{false};
+  int m_locked_render_width{0};
+  int m_locked_render_height{0};
   bool m_headless_sdl_owned{false};
   bool m_quit_requested{false};
   bool m_play_paused{false};

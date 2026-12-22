@@ -473,6 +473,18 @@ int blunder_gameplay_input_set_locomotion(float move_x, float move_y, float aim_
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_gameplay_input_is_key_down(int sdl_scancode, int* out_down,
+                                       int* out_virtual_active) {
+  if (out_down == nullptr || out_virtual_active == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const GameplayInputState& state = gameplayInputState();
+  const bool active = state.virtualKeysActive();
+  *out_virtual_active = active ? 1 : 0;
+  *out_down = active && state.isVirtualKeyDown(sdl_scancode) ? 1 : 0;
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_message_register(const char* name, BlunderMessageId* out_id) {
   if (out_id == nullptr) {
     return BLUNDER_ENGINE_ERROR;
@@ -2083,6 +2095,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->shell_set_world_prompt = &blunder_shell_set_world_prompt;
   out->object_get_bone_world_rest_transform =
       &blunder_object_get_bone_world_rest_transform;
+  out->gameplay_input_is_key_down = &blunder_gameplay_input_is_key_down;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2434,6 +2447,8 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(shell_set_world_prompt, "blunder_shell_set_world_prompt");
   BLUNDER_NATIVE_ABI_LOAD(object_get_bone_world_rest_transform,
                           "blunder_object_get_bone_world_rest_transform");
+  BLUNDER_NATIVE_ABI_LOAD(gameplay_input_is_key_down,
+                          "blunder_gameplay_input_is_key_down");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

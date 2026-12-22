@@ -1584,6 +1584,22 @@ endif()
 add_test(NAME player_launch_test
          COMMAND player_launch_test)
 
+add_executable(input_replay_test
+    "input_replay_test.cpp"
+    "../runtime/project/input_replay.cpp"
+)
+
+target_include_directories(input_replay_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(input_replay_test PRIVATE /Zc:preprocessor)
+endif()
+
+add_test(NAME input_replay_test
+         COMMAND input_replay_test)
+
 add_executable(editor_launch_test
     "editor_launch_test.cpp"
 )

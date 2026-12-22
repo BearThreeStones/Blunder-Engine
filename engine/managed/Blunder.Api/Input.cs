@@ -70,4 +70,22 @@ public static unsafe class Input
         }
         return pressed != 0;
     }
+
+    /// <summary>
+    /// Queries virtual replayed key state by SDL scancode. Returns <c>true</c>
+    /// when a deterministic replay stream owns keyboard input.
+    /// </summary>
+    public static bool TryGetVirtualKeyDown(int sdlScancode, out bool down)
+    {
+        int rawDown = 0;
+        int virtualActive = 0;
+        if (Native.blunder_gameplay_input_is_key_down(
+                sdlScancode, &rawDown, &virtualActive) != Native.Ok)
+        {
+            down = false;
+            return false;
+        }
+        down = rawDown != 0;
+        return virtualActive != 0;
+    }
 }

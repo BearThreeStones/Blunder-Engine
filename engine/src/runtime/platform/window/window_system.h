@@ -67,6 +67,15 @@ class WindowSystem final {
   void clearSystemCursor();
   /// Player shell: WINDOWED / BORDERLESS / FULLSCREEN. Editor does not call.
   void applyGameShellWindow(const char* window_mode, int width, int height);
+  /// Lock client pixel dimensions (e.g. deterministic replay). Prevents
+  /// GameShell settings from resizing or switching to borderless/fullscreen.
+  void setLockedClientSize(int width, int height);
+  void clearLockedClientSize();
+  bool hasLockedClientSize() const {
+    return m_locked_client_w > 0 && m_locked_client_h > 0;
+  }
+  int lockedClientWidth() const { return m_locked_client_w; }
+  int lockedClientHeight() const { return m_locked_client_h; }
 
   bool createVulkanSurface(VkInstance instance, VkSurfaceKHR* surface) const;
   eastl::array<const char*, 16> getRequiredVulkanExtensions(
@@ -107,6 +116,8 @@ class WindowSystem final {
   int m_height{0};
   int m_client_pixel_w{0};
   int m_client_pixel_h{0};
+  int m_locked_client_w{0};
+  int m_locked_client_h{0};
   bool m_should_close{false};
   bool m_is_focus_mode{false};
   bool m_resize_notify_pending{false};

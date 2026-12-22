@@ -1,6 +1,10 @@
 #include "runtime/project/player_launch.h"
 #include "runtime/project/project_root_cli.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -77,6 +81,43 @@ bool loadPlayerSidecar(const std::filesystem::path& exe_dir,
   return true;
 }
 
+bool parseResolutionString(const std::string& text, int& out_w, int& out_h) {
+  const size_t sep = text.find_first_of("xX");
+  if (sep == std::string::npos || sep == 0 || sep + 1 >= text.size()) {
+    return false;
+  }
+  const std::string w_str = text.substr(0, sep);
+  const std::string h_str = text.substr(sep + 1);
+  auto all_digits = [](const std::string& s) {
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {
+      return c >= '0' && c <= '9';
+    });
+  };
+  if (!all_digits(w_str) || !all_digits(h_str)) {
+    return false;
+  }
+  const long w = std::strtol(w_str.c_str(), nullptr, 10);
+  const long h = std::strtol(h_str.c_str(), nullptr, 10);
+  if (w < 16 || h < 16 || w > 16384 || h > 16384) {
+    return false;
+  }
+  out_w = static_cast<int>(w);
+  out_h = static_cast<int>(h);
+  return true;
+}
+
+std::string toLowerAscii(std::string s) {
+  for (char& c : s) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return s;
+}
+
+bool isValidCaptureSource(const std::string& source) {
+  const std::string lower = toLowerAscii(source);
+  return lower == "auto" || lower == "offscreen" || lower == "window";
+}
+
 }  // namespace
 
 PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
@@ -85,6 +126,13 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
   std::string scene;
   std::string play_ipc;
   bool headless = false;
+  std::string replay_script;
+  std::string replay_out;
+  int resolution_w = 0;
+  int resolution_h = 0;
+  float replay_fixed_dt = 0.0f;
+  std::string replay_capture_source = "auto";
+  std::string save_dir;
 
   for (int i = 1; i < argc; ++i) {
     const char* arg = argv[i];
@@ -111,6 +159,84 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
       headless = true;
       continue;
     }
+    if (std::strcmp(arg, "--replay-script") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error = "Missing value for --replay-script <path>.";
+        return options;
+      }
+      replay_script = argv[++i];
+      continue;
+    }
+    if (std::strcmp(arg, "--replay-out") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error = "Missing value for --replay-out <dir>.";
+        return options;
+      }
+      replay_out = argv[++i];
+      continue;
+    }
+    if (std::strcmp(arg, "--resolution") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error = "Missing value for --resolution <W>x<H>.";
+        return options;
+      }
+      const std::string res_str = argv[++i];
+      if (!parseResolutionString(res_str, resolution_w, resolution_h)) {
+        options.ok = false;
+        options.error = "Invalid --resolution '" + res_str +
+                        "'. Expected <W>x<H> (e.g. 1280x720).";
+        return options;
+      }
+      continue;
+    }
+    if (std::strcmp(arg, "--replay-fixed-dt") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error = "Missing value for --replay-fixed-dt <seconds>.";
+        return options;
+      }
+      const std::string dt_str = argv[++i];
+      char* endptr = nullptr;
+      const double val = std::strtod(dt_str.c_str(), &endptr);
+      if (endptr != dt_str.c_str() + dt_str.size() || !std::isfinite(val) ||
+          val <= 0.0 || val > 1.0) {
+        options.ok = false;
+        options.error = "Invalid --replay-fixed-dt '" + dt_str +
+                        "'. Expected a positive number in (0, 1].";
+        return options;
+      }
+      replay_fixed_dt = static_cast<float>(val);
+      continue;
+    }
+    if (std::strcmp(arg, "--replay-capture-source") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error =
+            "Missing value for --replay-capture-source <auto|offscreen|window>.";
+        return options;
+      }
+      replay_capture_source = toLowerAscii(argv[++i]);
+      if (!isValidCaptureSource(replay_capture_source)) {
+        options.ok = false;
+        options.error = "Invalid --replay-capture-source '" +
+                        replay_capture_source +
+                        "'. Expected auto, offscreen, or window.";
+        return options;
+      }
+      continue;
+    }
+    if (std::strcmp(arg, "--save-dir") == 0) {
+      if (i + 1 >= argc || argv[i + 1] == nullptr) {
+        options.ok = false;
+        options.error = "Missing value for --save-dir <dir>.";
+        return options;
+      }
+      save_dir = argv[++i];
+      continue;
+    }
     if (std::strcmp(arg, "--mcp") == 0 ||
         std::strcmp(arg, "--mcp-attach") == 0) {
       options.ok = false;
@@ -118,6 +244,43 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
           "engine_player does not host CLI or MCP. Use engine_editor.";
       return options;
     }
+  }
+
+  if (replay_script.empty()) {
+    if (const char* env = std::getenv("BLUNDER_REPLAY_SCRIPT");
+        env != nullptr && env[0] != '\0') {
+      replay_script = env;
+    }
+  }
+  if (replay_out.empty()) {
+    if (const char* env = std::getenv("BLUNDER_REPLAY_OUT");
+        env != nullptr && env[0] != '\0') {
+      replay_out = env;
+    }
+  }
+  if (resolution_w == 0 && resolution_h == 0) {
+    if (const char* env = std::getenv("BLUNDER_PLAYER_RESOLUTION");
+        env != nullptr && env[0] != '\0') {
+      if (!parseResolutionString(env, resolution_w, resolution_h)) {
+        options.ok = false;
+        options.error = std::string("Invalid BLUNDER_PLAYER_RESOLUTION '") +
+                        env + "'. Expected <W>x<H>.";
+        return options;
+      }
+    }
+  }
+  if (save_dir.empty()) {
+    if (const char* env = std::getenv("BLUNDER_SAVE_DIR");
+        env != nullptr && env[0] != '\0') {
+      save_dir = env;
+    }
+  }
+
+  if (!replay_script.empty() && replay_out.empty()) {
+    options.ok = false;
+    options.error =
+        "Missing --replay-out <dir> when --replay-script is specified.";
+    return options;
   }
 
   if (project_root.empty()) {
@@ -163,6 +326,13 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
   options.scene = std::move(scene);
   options.play_ipc = std::move(play_ipc);
   options.headless = headless;
+  options.replay_script = std::move(replay_script);
+  options.replay_out = std::move(replay_out);
+  options.resolution_w = resolution_w;
+  options.resolution_h = resolution_h;
+  options.replay_fixed_dt = replay_fixed_dt;
+  options.replay_capture_source = std::move(replay_capture_source);
+  options.save_dir = std::move(save_dir);
   return options;
 }
 

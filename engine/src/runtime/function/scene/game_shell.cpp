@@ -762,7 +762,7 @@ void GameShell::clearWorldPrompts() {
 
 void GameShell::applyWindowSettings() {
   WindowSystem* windows = g_runtime_global_context.m_window_system.get();
-  if (windows == nullptr) {
+  if (windows == nullptr || windows->hasLockedClientSize()) {
     return;
   }
   const bool windowed = m_settings.window_mode == "WINDOWED";
