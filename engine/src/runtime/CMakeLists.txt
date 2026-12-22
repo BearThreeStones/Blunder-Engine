@@ -512,6 +512,26 @@ target_precompile_headers(engine_runtime
         pch.h
 )
 
+# When PCH is disabled (e.g. Ninja + sccache), keep implicit pch.h declarations
+# working without editing runtime sources by force-including the relative header
+# on every non-SKIP_PRECOMPILE_HEADERS C++ TU (sccache caches /FI cleanly).
+if(MSVC AND CMAKE_DISABLE_PRECOMPILE_HEADERS)
+    get_target_property(_blunder_rt_sources engine_runtime SOURCES)
+    foreach(_blunder_rt_src IN LISTS _blunder_rt_sources)
+        if(_blunder_rt_src MATCHES "\\.(cpp|cxx|cc)$")
+            get_source_file_property(_blunder_skip_pch "${_blunder_rt_src}" SKIP_PRECOMPILE_HEADERS)
+            if(NOT _blunder_skip_pch)
+                set_property(SOURCE "${_blunder_rt_src}" APPEND PROPERTY
+                    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:/FIruntime/pch.h>"
+                )
+            endif()
+        endif()
+    endforeach()
+    unset(_blunder_rt_sources)
+    unset(_blunder_rt_src)
+    unset(_blunder_skip_pch)
+endif()
+
 # Tell EASTL to skip its default allocator implementations;
 # we provide our own in core/memory/eastl_allocator.cpp.
 # Applied to the EASTL target directly so the define is active when
@@ -566,10 +586,6 @@ option(BLUNDER_PACKAGED_BUILD
 if(NOT DEFINED BLUNDER_DEFAULT_PROJECT_ROOT OR BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     set(BLUNDER_DEFAULT_PROJECT_ROOT "E:/Blunder Projects/Test")
 endif()
-target_compile_definitions(engine_runtime
-    PRIVATE
-        "BLUNDER_SLINT_UI_DIR=R\"(${CMAKE_CURRENT_SOURCE_DIR}/function/slint)\""
-)
 
 if(NOT BLUNDER_PACKAGED_BUILD AND NOT BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     target_compile_definitions(engine_runtime

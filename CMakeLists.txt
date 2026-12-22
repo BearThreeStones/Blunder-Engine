@@ -8,7 +8,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.0")
 endif()
 
 project(BlunderEngine
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 # ---------- C++ 标准配置 ----------
@@ -25,44 +25,64 @@ set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.cmake_deps" CACHE PATH "Director
 set(BLUNDER_DEFAULT_PROJECT_ROOT "E:/Blunder Projects/Test" CACHE PATH
     "Debug BLUNDER_PROJECT_ROOT for engine_editor (no --project-root)")
 
-if(DEFINED CMAKE_GENERATOR_INSTANCE AND NOT CMAKE_GENERATOR_INSTANCE STREQUAL "")
-    file(TO_CMAKE_PATH "${CMAKE_GENERATOR_INSTANCE}" _blunder_generator_instance)
-    file(GLOB _blunder_fetchcontent_caches
-        "${FETCHCONTENT_BASE_DIR}/*-subbuild/CMakeCache.txt"
-    )
+file(GLOB _blunder_fetchcontent_caches
+    "${FETCHCONTENT_BASE_DIR}/*-subbuild/CMakeCache.txt"
+)
 
-    foreach(_blunder_fetchcontent_cache IN LISTS _blunder_fetchcontent_caches)
+foreach(_blunder_fetchcontent_cache IN LISTS _blunder_fetchcontent_caches)
+    set(_blunder_stale_reason "")
+
+    file(STRINGS "${_blunder_fetchcontent_cache}" _blunder_cached_gen_line
+        REGEX "^CMAKE_GENERATOR:INTERNAL="
+        LIMIT_COUNT 1
+    )
+    if(_blunder_cached_gen_line)
+        string(REPLACE "CMAKE_GENERATOR:INTERNAL=" ""
+            _blunder_cached_generator
+            "${_blunder_cached_gen_line}"
+        )
+        if(NOT _blunder_cached_generator STREQUAL CMAKE_GENERATOR)
+            set(_blunder_stale_reason
+                "generator ${_blunder_cached_generator} (current: ${CMAKE_GENERATOR})")
+        endif()
+    endif()
+
+    if(NOT _blunder_stale_reason
+       AND DEFINED CMAKE_GENERATOR_INSTANCE
+       AND NOT CMAKE_GENERATOR_INSTANCE STREQUAL "")
+        file(TO_CMAKE_PATH "${CMAKE_GENERATOR_INSTANCE}" _blunder_generator_instance)
         file(STRINGS "${_blunder_fetchcontent_cache}" _blunder_cached_generator_line
             REGEX "^CMAKE_GENERATOR_INSTANCE:INTERNAL="
             LIMIT_COUNT 1
         )
-
-        if(NOT _blunder_cached_generator_line)
-            continue()
+        if(_blunder_cached_generator_line)
+            string(REPLACE "CMAKE_GENERATOR_INSTANCE:INTERNAL=" ""
+                _blunder_cached_generator_instance
+                "${_blunder_cached_generator_line}"
+            )
+            file(TO_CMAKE_PATH "${_blunder_cached_generator_instance}" _blunder_cached_generator_instance)
+            if(NOT _blunder_cached_generator_instance STREQUAL _blunder_generator_instance)
+                set(_blunder_stale_reason
+                    "generator instance ${_blunder_cached_generator_instance}")
+            endif()
         endif()
+    endif()
 
-        string(REPLACE "CMAKE_GENERATOR_INSTANCE:INTERNAL=" ""
-            _blunder_cached_generator_instance
-            "${_blunder_cached_generator_line}"
-        )
-        file(TO_CMAKE_PATH "${_blunder_cached_generator_instance}" _blunder_cached_generator_instance)
+    if(NOT _blunder_stale_reason)
+        continue()
+    endif()
 
-        if(_blunder_cached_generator_instance STREQUAL _blunder_generator_instance)
-            continue()
-        endif()
+    get_filename_component(_blunder_subbuild_dir "${_blunder_fetchcontent_cache}" DIRECTORY)
+    get_filename_component(_blunder_subbuild_name "${_blunder_subbuild_dir}" NAME)
+    string(REGEX REPLACE "-subbuild$" "" _blunder_dependency_name "${_blunder_subbuild_name}")
+    set(_blunder_build_dir "${FETCHCONTENT_BASE_DIR}/${_blunder_dependency_name}-build")
 
-        get_filename_component(_blunder_subbuild_dir "${_blunder_fetchcontent_cache}" DIRECTORY)
-        get_filename_component(_blunder_subbuild_name "${_blunder_subbuild_dir}" NAME)
-        string(REGEX REPLACE "-subbuild$" "" _blunder_dependency_name "${_blunder_subbuild_name}")
-        set(_blunder_build_dir "${FETCHCONTENT_BASE_DIR}/${_blunder_dependency_name}-build")
-
-        message(STATUS
-            "[FetchContent] Removing stale ${_blunder_dependency_name} subbuild cached for generator instance "
-            "${_blunder_cached_generator_instance}"
-        )
-        file(REMOVE_RECURSE "${_blunder_subbuild_dir}" "${_blunder_build_dir}")
-    endforeach()
-endif()
+    message(STATUS
+        "[FetchContent] Removing stale ${_blunder_dependency_name} subbuild cached for "
+        "${_blunder_stale_reason}"
+    )
+    file(REMOVE_RECURSE "${_blunder_subbuild_dir}" "${_blunder_build_dir}")
+endforeach()
 
 include(cmake/compiler.cmake)
 include(cmake/blunder_outputs.cmake)

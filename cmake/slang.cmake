@@ -25,7 +25,27 @@ set(_slang_url "https://github.com/shader-slang/slang/releases/download/v${SLANG
 set(_slang_root "${FETCHCONTENT_BASE_DIR}/slang_sdk-src")
 set(_slang_has_local_sdk FALSE)
 
-if(EXISTS "${_slang_root}/bin/slang.dll"
+set(_blunder_deps_cache "")
+if(DEFINED BLUNDER_DEPS_CACHE_DIR AND NOT BLUNDER_DEPS_CACHE_DIR STREQUAL "")
+  set(_blunder_deps_cache "${BLUNDER_DEPS_CACHE_DIR}")
+elseif(DEFINED ENV{BLUNDER_DEPS_CACHE_DIR} AND NOT "$ENV{BLUNDER_DEPS_CACHE_DIR}" STREQUAL "")
+  set(_blunder_deps_cache "$ENV{BLUNDER_DEPS_CACHE_DIR}")
+endif()
+
+if(_blunder_deps_cache)
+  set(_slang_shared_root "${_blunder_deps_cache}/slang_sdk-${SLANG_VERSION}")
+  if(EXISTS "${_slang_shared_root}/bin/slang.dll"
+     AND EXISTS "${_slang_shared_root}/lib/slang.lib"
+     AND EXISTS "${_slang_shared_root}/include/slang.h"
+     AND EXISTS "${_slang_shared_root}/bin/slang-standard-module-${SLANG_VERSION}")
+    set(_slang_root "${_slang_shared_root}")
+    set(_slang_has_local_sdk TRUE)
+    message(STATUS "[Slang] Reusing shared deps cache SDK: ${_slang_root}")
+  endif()
+endif()
+
+if(NOT _slang_has_local_sdk
+   AND EXISTS "${_slang_root}/bin/slang.dll"
    AND EXISTS "${_slang_root}/lib/slang.lib"
    AND EXISTS "${_slang_root}/include/slang.h"
    AND EXISTS "${_slang_root}/bin/slang-standard-module-${SLANG_VERSION}")

@@ -15,7 +15,7 @@
 4. **Slint comes from the fork submodule.** Branch `blunder/v1.19.1` on `BearThreeStones/slint`. Rebuild `slint_cpp` after submodule changes; follow fork maintenance steps.  
    → [docs/agents/slint-fork.md](agents/slint-fork.md)
 
-5. **Build truth lives in CMake presets.** Use preset names and binary dirs from `CMakePresets.json` (`vs2026-debug`, `vs2026-release`). Documented commands in `build.md` must stay aligned.  
+5. **Build truth lives in CMake presets.** Use preset names and binary dirs from `CMakePresets.json`: `ninja-debug`, `ninja-release` (default fast CLI/worktree builds) and `vs2026-debug`, `vs2026-release` (Visual Studio IDE / F5 / Merge CI). Documented commands in `build.md` must stay aligned.  
    → [CMakePresets.json](../CMakePresets.json), [docs/agents/build.md](agents/build.md)
 
 6. **Match existing code style before editing.** Naming, includes, formatting, and namespace conventions are fixed — read them first.  

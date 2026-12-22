@@ -7,13 +7,13 @@ If this session is Failure promotion (`/promote`), do that RED then GREEN cycle 
 ## Steps
 
 1. Read [docs/agents/common-tasks.md](docs/agents/common-tasks.md) for task-specific extras.
-2. Build. If no existing test name under `engine/src/tests/` contains a distinctive stem from the edited basename, this `engine_editor` build is the Completion evidence:
+2. Build (default fast Windows preset `ninja-debug`; run via `scripts/vs2026-env.ps1` or Developer PowerShell; `vs2026-debug` also still works). If no existing test name under `engine/src/tests/` contains a distinctive stem from the edited basename, this `engine_editor` build is the Completion evidence:
    ```powershell
-   cmake --build build/vs2026-debug --config Debug --target engine_editor
+   cmake --build --preset ninja-debug --target engine_editor
    ```
 3. If a test name contains a stem from the edited files, run it (compiling the `*_test` target is not a Test run):
    ```powershell
-   ctest --test-dir build/vs2026-debug -C Debug -R "<stem>" --output-on-failure
+   ctest --test-dir build/ninja-debug/engine/src/tests -R "<stem>" --output-on-failure
    ```
    Prefer `ctest --output-on-failure` so the Agent environment can observe success. See [docs/agents/testing.md](docs/agents/testing.md).
 4. If meshes, textures, or import pipeline changed: re-cook per [CONTENT_LAYOUT.md](CONTENT_LAYOUT.md) or run `asset_compiler --force`.
