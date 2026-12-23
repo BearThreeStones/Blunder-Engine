@@ -174,6 +174,7 @@ struct FakePlayerHudUi {
   void set_ui_popup_bg_color(std::uint32_t v) { ui_popup_bg_color = v; ++set_calls; }
   void set_ui_pause_scrim_color(std::uint32_t v) { ui_pause_scrim_color = v; ++set_calls; }
   void set_ui_has_settings_backdrop(bool) { ++set_calls; }
+  void set_ui_settings_backdrop_left_bleed(float) { ++set_calls; }
   void set_ui_has_tab_selection(bool) { ++set_calls; }
   void set_ui_has_tab_cycle(bool) { ++set_calls; }
   void set_ui_has_checkbox_empty(bool) { ++set_calls; }

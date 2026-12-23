@@ -427,8 +427,9 @@ int main() {
     env.background_energy = 0.5f;
     env.sky_cover_opacity = 0.15f;
     const glm::vec3 rad_cover = computeProceduralSkyFogAmbientRadiance(env);
-    const float expected_add = 0.15f * env.sky_energy * env.background_energy;
-    expect_true("sky fog ambient adds sky_cover uniformly",
+    const float sky_cover_lin = std::pow((0.15f + 0.055f) / 1.055f, 2.4f);
+    const float expected_add = sky_cover_lin * env.sky_energy * env.background_energy;
+    expect_true("sky fog ambient adds sRGB-decoded sky_cover uniformly",
                 float_near(rad_cover.x - rad_a.x, expected_add) &&
                     float_near(rad_cover.y - rad_a.y, expected_add) &&
                     float_near(rad_cover.z - rad_a.z, expected_add));

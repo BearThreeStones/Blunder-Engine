@@ -840,11 +840,10 @@ float4 fragmentMain(VertexOutput input) : SV_Target
                                roughness, ao, twoSided);
     }
 
-    // Negative spot lights (Godot light_negative) subtract radiance; clamp
-    // before ambient / GI / tonemapping so Reinhard c/(c+1) never blows up.
-    color = max(color, float3(0.0, 0.0, 0.0));
+    // Accumulate ambient and indirect/sky radiance before applying shadow-only
+    // occluders and clamping negative lights (Godot 4.4 `light_negative`),
+    // matching `scene_forward_clustered.glsl` + `tonemap.glsl`.
     color += albedo * ubo.ambientColor.rgb * ao;
-    color *= occluder;
     if (ubo.lookFlags.z >= 1.5)
     {
         // Probes store irradiance E = PI * avg(L_i); divide by PI so sky GI
@@ -872,6 +871,8 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             color += f0 * skyIrradiance * specScale * ubo.ambientColor.w * ao;
         }
     }
+    color *= occluder;
+    color = max(color, float3(0.0, 0.0, 0.0));
     if (ubo.lookFlags.y > 0.5 && roughness < 0.45)
     {
         color += traceSsr(worldPos, normal, viewDir, depthWidth, depthHeight) *

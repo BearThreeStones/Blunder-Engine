@@ -72,23 +72,25 @@ float3 proceduralSkyRadiance(float3 dir, float4 skyTopEnergy, float4 skyHorizonC
     float3 col = lerp(skyHorizonLin, skyTopLin, t);
 
     // Additive cloud layer matching Godot 4.4 ProceduralSkyMaterial sky_cover
-    // (`sky_material.cpp`: `sky += sky_cover * sky_energy`).
+    // (`sky_material.cpp`: `source_color` sRGB-to-linear decode, then
+    // `sky += sky_cover * sky_energy`).
     if (skyCoverOpacity > 0.0 && d.z > 0.02)
     {
         float2 skyUv = d.xy / (d.z + 0.35);
         float cloud = paperNoise3(float3(skyUv * 1.4, 0.25));
         float wisp = smoothstep(0.42, 0.72, cloud) * saturate(d.z * 2.5);
-        col += float3(1.0, 1.0, 1.0) * (saturate(skyCoverOpacity) * lerp(0.5, 2.0, wisp));
+        float cover = saturate(skyCoverOpacity);
+        float coverLin = skySrgbToLinear(float3(cover, cover, cover)).r;
+        col += float3(1.0, 1.0, 1.0) * (coverLin * lerp(0.5, 2.0, wisp));
     }
 
-    // Angular sun disc and warm atmospheric halo from sun_angle_max / sun_curve.
+    // Angular sun disc bounded inside sun_angle_max (matching Godot 4.4
+    // `sky_material.cpp`; no broad atmospheric halo outside sun_angle_max).
     float cosTheta = saturate(dot(d, sunDir));
     float angleRad = max(skySun.x, 0.5) * 0.01745329;
     float sunCos = cos(angleRad);
     float sunDisc = smoothstep(sunCos, min(sunCos + 0.012, 0.9999), cosTheta);
-    float sunHalo = pow(cosTheta, lerp(4.0, 24.0, saturate(skySun.y)));
-    col += float3(1.0, 0.93, 0.72) *
-           (sunDisc * 0.45 * sunDiscWeight + sunHalo * 0.14 * max(skySun.y, 0.05));
+    col += float3(1.0, 0.93, 0.72) * (sunDisc * 0.45 * sunDiscWeight);
     return col * energy;
 }
 
@@ -129,16 +131,15 @@ float3 proceduralSkyBaseRadiance(float3 dir, float4 skyTopEnergy,
     float3 col = lerp(skyHorizonLin, skyTopLin, t);
 
     // Match Godot 4.4 ProceduralSkyMaterial additive sky_cover across the upper
-    // hemisphere (`sky_material.cpp`: `sky += sky_cover * sky_energy`).
+    // hemisphere (`sky_material.cpp`: `source_color` sRGB-to-linear decode,
+    // then `sky += sky_cover * sky_energy`). No broad sun halo in diffuse
+    // irradiance because Godot bounds sun radiance inside sun_angle_max.
     if (skyCoverOpacity > 0.0)
     {
         float cover = saturate(skyCoverOpacity);
-        col += float3(cover, cover, cover);
+        col += skySrgbToLinear(float3(cover, cover, cover));
     }
 
-    float cosTheta = saturate(dot(d, sunDir));
-    float sunHalo = pow(cosTheta, lerp(4.0, 24.0, saturate(skySun.y)));
-    col += float3(1.0, 0.93, 0.72) * (sunHalo * 0.14 * max(skySun.y, 0.05));
     return col * energy;
 }
 

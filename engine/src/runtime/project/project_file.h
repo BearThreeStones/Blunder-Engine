@@ -40,6 +40,7 @@ struct ProjectUiTheme {
   float pause_scrim_color[4]{0.78f, 0.7488f, 0.702f, 0.5882f};
   // Optional project-configured UI skin textures and cutscene/credits video.
   eastl::string settings_backdrop_texture;
+  float settings_backdrop_left_bleed_fraction{0.0f};
   eastl::string tab_selection_texture;
   eastl::string tab_cycle_texture;
   eastl::string checkbox_empty_texture;

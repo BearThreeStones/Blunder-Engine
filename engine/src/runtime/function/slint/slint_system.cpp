@@ -3527,6 +3527,8 @@ void SlintSystem::syncGameShell() {
     m_player_hud_vm.ui_outline_color = pack_argb(ui_theme.outline_color);
     m_player_hud_vm.ui_popup_bg_color = pack_argb(ui_theme.popup_bg_color);
     m_player_hud_vm.ui_pause_scrim_color = pack_argb(ui_theme.pause_scrim_color);
+    m_player_hud_vm.ui_settings_backdrop_left_bleed =
+        std::clamp(ui_theme.settings_backdrop_left_bleed_fraction, 0.0f, 0.5f);
 
     // Cache optional project-configured UI skin textures once per path.
     auto resolve_asset_abs = [](const eastl::string& rel) -> std::filesystem::path {

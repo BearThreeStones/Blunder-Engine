@@ -493,6 +493,7 @@ export component PlayerHudWindow inherits Window {
     in property <color> ui-pause-scrim-color: #c7bfb396;
     in property <image> ui-settings-backdrop;
     in property <bool> ui-has-settings-backdrop: false;
+    in property <float> ui-settings-backdrop-left-bleed: 0.0;
     in property <image> ui-tab-selection;
     in property <bool> ui-has-tab-selection: false;
     in property <image> ui-tab-cycle;
@@ -1042,10 +1043,12 @@ export component PlayerHudWindow inherits Window {
                 background: root.ui-has-settings-backdrop ? transparent : #b5a892ee;
 
                 if root.ui-has-settings-backdrop: Image {
+                    x: -parent.width * root.ui-settings-backdrop-left-bleed;
+                    y: 0px;
+                    width: parent.width * (1.0 + root.ui-settings-backdrop-left-bleed);
+                    height: 100%;
                     source: root.ui-settings-backdrop;
                     image-fit: fill;
-                    width: 100%;
-                    height: 100%;
                 }
 
                 player-hud__settings-col := VerticalLayout {

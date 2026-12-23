@@ -11,7 +11,7 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 135;
+  static constexpr std::size_t k_property_count = 136;
   static constexpr std::size_t k_two_way_count = 19;
   std::string ui_font_family{""};
   float ui_ref_width{3840.0f};
@@ -36,6 +36,7 @@ struct PlayerHudWindowViewModel {
   std::uint32_t ui_popup_bg_color{0xFF434343u};
   std::uint32_t ui_pause_scrim_color{0x96C7BFB3u};
   bool ui_has_settings_backdrop{false};
+  float ui_settings_backdrop_left_bleed{0.0f};
   bool ui_has_tab_selection{false};
   bool ui_has_tab_cycle{false};
   bool ui_has_checkbox_empty{false};
@@ -438,6 +439,11 @@ struct PlayerHudWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.ui_has_settings_backdrop, last.ui_has_settings_backdrop)) {
       ui.set_ui_has_settings_backdrop(vm.ui_has_settings_backdrop);
       last.ui_has_settings_backdrop = vm.ui_has_settings_backdrop;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_settings_backdrop_left_bleed, last.ui_settings_backdrop_left_bleed)) {
+      ui.set_ui_settings_backdrop_left_bleed(vm.ui_settings_backdrop_left_bleed);
+      last.ui_settings_backdrop_left_bleed = vm.ui_settings_backdrop_left_bleed;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.ui_has_tab_selection, last.ui_has_tab_selection)) {

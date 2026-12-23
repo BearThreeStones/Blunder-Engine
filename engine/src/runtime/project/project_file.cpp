@@ -1,5 +1,6 @@
 #include "runtime/project/project_file.h"
 
+#include <algorithm>
 #include <fstream>
 #include <system_error>
 
@@ -164,6 +165,11 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
                   out_info.ui_theme.pause_scrim_color);
       read_string(theme, "settings_backdrop_texture",
                   out_info.ui_theme.settings_backdrop_texture);
+      read_float(theme, "settings_backdrop_left_bleed_fraction",
+                 out_info.ui_theme.settings_backdrop_left_bleed_fraction);
+      out_info.ui_theme.settings_backdrop_left_bleed_fraction =
+          std::clamp(out_info.ui_theme.settings_backdrop_left_bleed_fraction,
+                     0.0f, 0.5f);
       read_string(theme, "tab_selection_texture",
                   out_info.ui_theme.tab_selection_texture);
       read_string(theme, "tab_cycle_texture",
@@ -312,6 +318,12 @@ bool writeProjectInfo(const ProjectInfo& info) {
     };
     emit_opt_str("settings_backdrop_texture",
                  info.ui_theme.settings_backdrop_texture);
+    if (info.ui_theme.settings_backdrop_left_bleed_fraction > 0.0f) {
+      emitter << YAML::Key << "settings_backdrop_left_bleed_fraction"
+              << YAML::Value
+              << std::clamp(info.ui_theme.settings_backdrop_left_bleed_fraction,
+                            0.0f, 0.5f);
+    }
     emit_opt_str("tab_selection_texture", info.ui_theme.tab_selection_texture);
     emit_opt_str("tab_cycle_texture", info.ui_theme.tab_cycle_texture);
     emit_opt_str("checkbox_empty_texture",
