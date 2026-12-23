@@ -2103,8 +2103,10 @@ void DeferredRenderPath::uploadLightingUniforms(
                              env.lut_enabled ? 1.0f : 0.0f);
     ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
                             env.background_energy, env.sdfgi_bounce_feedback);
+    ubo.sky_cover = glm::vec4(std::clamp(env.sky_cover_opacity, 0.0f, 1.0f),
+                              0.0f, 0.0f, 0.0f);
     ubo.ambient_color.w = std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
-                          std::max(env.ambient_energy, 0.0f);
+                          std::max(env.background_energy, 0.0f);
     if (sdfgi_volumes_ready) {
       for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
         ubo.sdfgi_cascade_origin_cell[c] = m_sdfgi_cascade->probeOriginCell(c);
@@ -3609,10 +3611,11 @@ void DeferredRenderPath::recordHdrLitRibbons(
     r_ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
     r_ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
     r_ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
-                              env.background_energy, 0.0f);
+                              env.background_energy,
+                              std::clamp(env.sky_cover_opacity, 0.0f, 1.0f));
     const float sky_scale =
         std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
-        std::max(env.ambient_energy, 0.0f);
+        std::max(env.background_energy, 0.0f);
     r_ubo.ambient_light_params =
         glm::vec4(env.sky_enabled ? 1.0f : 0.0f, sky_scale, 0.0f, 1.0f);
   } else {

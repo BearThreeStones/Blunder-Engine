@@ -98,6 +98,7 @@ struct DeferredLightingUniformData {
   glm::vec4 glow_lut{0.0f};
   glm::vec4 sky_sun{0.0f};
   glm::vec4 sdfgi_cascade_origin_cell[k_sdfgi_cascade_count]{};
+  glm::vec4 sky_cover{0.0f};
 };
 
 static_assert(sizeof(DeferredLightingUniformData) <= 16384,

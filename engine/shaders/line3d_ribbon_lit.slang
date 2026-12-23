@@ -140,7 +140,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     {
         float3 skyIrr = proceduralSkyHemisphereIrradiance(
             normal, ubo.skyTopEnergy, ubo.skyHorizonCurve, ubo.skySun,
-            ribbonSunDir());
+            ribbonSunDir(), ubo.skySun.w);
         lighting += skyIrr * ubo.ambientLightParams.y;
     }
     else if (ubo.ambientLightParams.y > 0.0)

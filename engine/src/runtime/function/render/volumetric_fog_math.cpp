@@ -146,6 +146,8 @@ glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env
                    0.0f, 1.0f);
     sky_avg += glm::mix(sky_horizon_lin, sky_top_lin, t) * weights[i];
   }
+  const float sky_cover = std::clamp(env.sky_cover_opacity, 0.0f, 1.0f);
+  sky_avg += glm::vec3(sky_cover);
   const float bg_energy = std::max(env.background_energy, 0.01f);
   const float sky_scale = std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
                           std::max(env.ambient_energy, 0.0f) * bg_energy;

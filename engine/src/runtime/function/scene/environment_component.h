@@ -22,6 +22,7 @@ struct EnvironmentComponent final {
   Vec3 sky_horizon{0.605372f, 0.847798f, 1.0f};
   float sky_curve{0.166435f};
   float sky_energy{5.0f};
+  float sky_cover_opacity{0.0f};
   float background_energy{0.5f};
   Vec3 background_color{0.28f, 0.484f, 1.0f};
   float sun_angle_max{5.91f};
@@ -56,6 +57,7 @@ struct EnvironmentComponent final {
 inline void sanitizeEnvironmentComponent(EnvironmentComponent& env) {
   env.sky_curve = std::max(env.sky_curve, 1e-4f);
   env.sky_energy = std::max(env.sky_energy, 0.0f);
+  env.sky_cover_opacity = std::clamp(env.sky_cover_opacity, 0.0f, 1.0f);
   env.background_energy = std::max(env.background_energy, 0.0f);
   env.sun_angle_max = std::max(env.sun_angle_max, 0.0f);
   env.sun_curve = std::max(env.sun_curve, 1e-4f);
@@ -86,6 +88,7 @@ inline bool environmentComponentsEqual(const EnvironmentComponent& a,
          a.ssao_enabled == b.ssao_enabled && a.sky_top == b.sky_top &&
          a.sky_horizon == b.sky_horizon && a.sky_curve == b.sky_curve &&
          a.sky_energy == b.sky_energy &&
+         a.sky_cover_opacity == b.sky_cover_opacity &&
          a.background_energy == b.background_energy &&
          a.background_color == b.background_color &&
          a.sun_angle_max == b.sun_angle_max && a.sun_curve == b.sun_curve &&

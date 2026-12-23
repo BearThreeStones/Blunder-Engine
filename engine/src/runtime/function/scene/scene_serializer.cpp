@@ -1168,6 +1168,8 @@ bool parseEnvironmentObject(const char* object_start, const char* object_end,
                  out_env.sky_horizon);
   parseFloatField(object_start, object_end, "\"skyCurve\"", out_env.sky_curve);
   parseFloatField(object_start, object_end, "\"skyEnergy\"", out_env.sky_energy);
+  parseFloatField(object_start, object_end, "\"skyCoverOpacity\"",
+                  out_env.sky_cover_opacity);
   parseFloatField(object_start, object_end, "\"backgroundEnergy\"",
                   out_env.background_energy);
   parseVec3Field(object_start, object_end, "\"backgroundColor\"",
@@ -2456,8 +2458,10 @@ void appendEnvironmentJson(eastl::string& out, const EnvironmentComponent& env) 
   appendFloat3(out, s.sky_horizon);
   std::snprintf(buffer, sizeof(buffer),
                 ",\n        \"skyCurve\": %.6g,\n        \"skyEnergy\": %.6g,\n"
+                "        \"skyCoverOpacity\": %.6g,\n"
                 "        \"backgroundEnergy\": %.6g,\n        \"backgroundColor\": ",
                 static_cast<double>(s.sky_curve), static_cast<double>(s.sky_energy),
+                static_cast<double>(s.sky_cover_opacity),
                 static_cast<double>(s.background_energy));
   out.append(buffer);
   appendFloat3(out, s.background_color);

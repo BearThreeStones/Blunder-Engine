@@ -55,6 +55,7 @@ struct DeferredLightingUniformData
     float4 glowLut;   // strength, bloom, level3, lut
     float4 skySun;    // sun_angle_max, sun_curve, background_energy, unused
     float4 sdfgiCascadeOriginCell[kSdfgiCascadeCount]; // xyz = cascade world min origin, w = voxel cell size
+    float4 skyCover;  // x = sky_cover_opacity
 };
 
 [[vk::binding(0, 0)]]
@@ -341,8 +342,9 @@ float3 activeSunDir()
 
 float3 proceduralSky(float3 dir)
 {
-    return proceduralSkyEval(dir, ubo.skyTopEnergy, ubo.skyHorizonCurve, ubo.skySun,
-                             activeSunDir(), 1.0);
+    return proceduralSkyRadiance(dir, ubo.skyTopEnergy, ubo.skyHorizonCurve,
+                                 ubo.skySun, activeSunDir(), 1.0, true,
+                                 ubo.skyCover.x);
 }
 
 // Godot 4.4 Rec.2020 AgX filmic tonemapper (`tonemap_mode = 4` in world.tscn).
@@ -860,7 +862,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     {
         float3 skyIrradiance = proceduralSkyHemisphereIrradiance(
             normal, ubo.skyTopEnergy, ubo.skyHorizonCurve, ubo.skySun,
-            activeSunDir());
+            activeSunDir(), ubo.skyCover.x);
         color += albedo * (1.0 - metallic) * skyIrradiance *
                  ubo.ambientColor.w * ao;
         if (metallic > 0.0)

@@ -423,6 +423,15 @@ int main() {
                 float_near(rad_zero.x, 0.0f) &&
                     float_near(rad_zero.y, 0.0f) &&
                     float_near(rad_zero.z, 0.0f));
+    env.ambient_sky_contribution = 1.0f;
+    env.background_energy = 0.5f;
+    env.sky_cover_opacity = 0.15f;
+    const glm::vec3 rad_cover = computeProceduralSkyFogAmbientRadiance(env);
+    const float expected_add = 0.15f * env.sky_energy * env.background_energy;
+    expect_true("sky fog ambient adds sky_cover uniformly",
+                float_near(rad_cover.x - rad_a.x, expected_add) &&
+                    float_near(rad_cover.y - rad_a.y, expected_add) &&
+                    float_near(rad_cover.z - rad_a.z, expected_add));
   }
 
   {
