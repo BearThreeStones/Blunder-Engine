@@ -7,6 +7,41 @@
   },
   "configurePresets": [
     {
+      "name": "ninja-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "Vulkan_ROOT": "$env{VULKAN_SDK}",
+        "CMAKE_POLICY_VERSION_MINIMUM": "3.21",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>",
+        "BLUNDER_USE_SCCACHE": "AUTO",
+        "BLUNDER_DISABLE_PCH_WITH_SCCACHE": "ON"
+      },
+      "environment": {
+        "SCCACHE_BASEDIRS_GIT_ROOT": "true",
+        "SCCACHE_BASEDIRS": "${sourceDir}"
+      }
+    },
+    {
+      "name": "ninja-debug",
+      "displayName": "Ninja Debug (MSVC v145, default fast)",
+      "inherits": "ninja-base",
+      "binaryDir": "${sourceDir}/build/ninja-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "ninja-release",
+      "displayName": "Ninja Release (MSVC v145, default fast)",
+      "inherits": "ninja-base",
+      "binaryDir": "${sourceDir}/build/ninja-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "vs2026-base",
       "hidden": true,
       "generator": "Visual Studio 18 2026",
@@ -33,6 +68,18 @@
     }
   ],
   "buildPresets": [
+    {
+      "name": "ninja-debug",
+      "displayName": "Build Ninja Debug (default fast)",
+      "configurePreset": "ninja-debug",
+      "jobs": 4
+    },
+    {
+      "name": "ninja-release",
+      "displayName": "Build Ninja Release (default fast)",
+      "configurePreset": "ninja-release",
+      "jobs": 4
+    },
     {
       "name": "vs2026-debug",
       "displayName": "Build VS 2026 Debug",

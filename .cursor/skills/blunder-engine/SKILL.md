@@ -34,7 +34,7 @@ Multi-file work follows the **Default change path** (`docs/agents/workflow.md`, 
 2. **Virtual paths**: `assets/` descriptors, `resources/` raw files.
 3. **Offscreen Vulkan + readback into Slint** — engine does not present 3D to HWND.
 4. **Slint from fork** (`engine/3rdparty/slint`); rebuild `slint_cpp` after submodule changes.
-5. **CMake presets** are build truth (`vs2026-debug`, `vs2026-release`).
+5. **CMake presets** are build truth (`ninja-debug`, `ninja-release` default fast CLI/worktree; `vs2026-debug`, `vs2026-release` VS IDE / Merge CI).
 6. **Match code style** before editing (`docs/agents/code-style.md`).
 7. **New systems** via `engine/src/runtime/function/<name>/` + `RuntimeGlobalContext`.
 8. **No fabricated test commands** — build + relevant Test runs (`ctest` or the test executable); chat is not evidence.
@@ -48,10 +48,10 @@ Full list: `docs/golden-principles.md`.
 
 ## Default validation
 
-Windows uses the commands below. On Linux, configure and build with `docs/agents/cursor-cloud.md` instead of `build/vs2026-debug`.
+Windows uses the commands below (run via `scripts/vs2026-env.ps1` or Developer PowerShell for VS 2026; `vs2026-debug` also remains supported). On Linux, configure and build with `docs/agents/cursor-cloud.md` instead of `build/ninja-debug`.
 
-1. `cmake --build build/vs2026-debug --config Debug --target engine_editor`
-2. Run relevant tests (`ctest --test-dir build/vs2026-debug -C Debug -R <stem> --output-on-failure`). Compiling a `*_test` target is not a Test run. If no test name matches the edited basename stems, the `engine_editor` build is enough.
+1. `cmake --build --preset ninja-debug --target engine_editor`
+2. Run relevant tests (`ctest --test-dir build/ninja-debug/engine/src/tests -R <stem> --output-on-failure`). Compiling a `*_test` target is not a Test run. If no test name matches the edited basename stems, the `engine_editor` build is enough.
 3. If meshes/textures/import changed: re-cook per `CONTENT_LAYOUT.md`.
 
 Or use slash command `/validate`. The Completion gate only counts observed Shell success from this session. Escaped defects: `/promote`, then RED then GREEN on the same test name (does not replace Phase 1 evidence). Merge CI is the GitHub Actions Windows self-hosted gate at merge time; it is not this session's Completion evidence.
