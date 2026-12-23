@@ -2,7 +2,7 @@
 name: build-check
 preamble-tier: 1
 version: 0.1.0
-description: "Use when coding: run the checks and tests /gstack-ship picks until green. Use for: run the checks, make the tests pass, make it green. (gstack)"
+description: "Use when coding: run the checks and tests until green. Use for: run the checks, make the tests pass, make it green. (gstack)"
 triggers:
   - run the checks
   - make the tests pass

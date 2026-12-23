@@ -8,8 +8,18 @@
 - Vulkan SDK exposed via `VULKAN_SDK`
 - Rust 1.88 or newer, with `rustc` and `cargo` available in `PATH`
 
-Configure and build from a **Developer PowerShell for VS 2026** (or open the repo folder in
-Visual Studio) so the bundled CMake 4.x is on `PATH` ahead of any older install.
+Configure and build fast CLI/worktree builds with **Ninja + sccache** via `scripts/vs2026-env.ps1` (or directly from a **Developer PowerShell for VS 2026**):
+
+```powershell
+# Default fast CLI / worktree builds (Ninja + sccache)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/vs2026-env.ps1 -- cmake --preset ninja-debug
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/vs2026-env.ps1 -- cmake --build --preset ninja-debug
+
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/vs2026-env.ps1 -- cmake --preset ninja-release
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/vs2026-env.ps1 -- cmake --build --preset ninja-release
+```
+
+For Visual Studio IDE / F5 debugging, the VS generator presets remain available:
 
 ```bash
 cmake --preset vs2026-debug

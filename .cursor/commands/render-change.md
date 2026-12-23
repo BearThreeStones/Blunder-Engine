@@ -16,7 +16,7 @@ Use before editing rendering, viewport integration, or Slint composition.
 
 ## After implementation
 
-1. Build: `cmake --build build/vs2026-debug --config Debug --target engine_editor`
+1. Build (via `scripts/vs2026-env.ps1` or Developer PowerShell; `vs2026-debug` also still works): `cmake --build --preset ninja-debug --target engine_editor`
 2. Run `engine_editor` and verify the viewport displays correctly (orbit, pan, resize).
 3. Check FPS if performance was the goal; try env toggles from render-pipeline doc.
 

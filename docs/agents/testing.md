@@ -8,12 +8,14 @@ Failure promotion (`/promote`) additionally requires an observed failing Test ru
 
 ## Run
 
+Default local Windows examples use **`ninja-debug`** (`build/ninja-debug`). `vs2026-debug` (`build/vs2026-debug`, passing `-C Debug`) also remains supported.
+
 ```powershell
-cmake --build build/vs2026-debug --config Debug --target classdb_test
-.\build\vs2026-debug\engine\src\tests\Debug\classdb_test.exe
+cmake --build --preset ninja-debug --target classdb_test
+.\build\ninja-debug\engine\src\tests\classdb_test.exe
 
 # Or, from the build tree:
-ctest --test-dir build/vs2026-debug -C Debug -R "classdb|variant|object_db|ptrcall|engine_c_abi|dotnet_host|editor_history|scene_soft_delete|editor_commands|authorship_contract|host_observation|headless_host|machine_adapter|editor_launch|player_launch|scene_serializer|scene_index|scene_behaviour|play_" --output-on-failure
+ctest --test-dir build/ninja-debug/engine/src/tests -R "classdb|variant|object_db|ptrcall|engine_c_abi|dotnet_host|editor_history|scene_soft_delete|editor_commands|authorship_contract|host_observation|headless_host|machine_adapter|editor_launch|player_launch|scene_serializer|scene_index|scene_behaviour|play_" --output-on-failure
 ```
 
 Tests that only pull ClassDB/Object (not SceneInstance/Vulkan) stay small and do not need `slang.dll`. Prefer `IEntityStore` fakes over linking `SceneInstance` in unit tests.
@@ -25,9 +27,9 @@ Tests that only pull ClassDB/Object (not SceneInstance/Vulkan) stay small and do
 `editor_launch_test` / `machine_adapter_test` cover CLI/MCP launch parse and dispatch fail-closed codes (no Vulkan). GPU smoke:
 
 ```powershell
-.\build\vs2026-debug\bin\Debug\engine_editor.exe --project-root "<project>" --scene "assets/Scenes/root.scene.asset" diagnose --subject live
-.\build\vs2026-debug\bin\Debug\engine_editor.exe --mcp --project-root "<project>" --scene "assets/Scenes/root.scene.asset"
-.\build\vs2026-debug\bin\Debug\engine_editor.exe --mcp-attach
+.\build\ninja-debug\bin\Debug\engine_editor.exe --project-root "<project>" --scene "assets/Scenes/root.scene.asset" diagnose --subject live
+.\build\ninja-debug\bin\Debug\engine_editor.exe --mcp --project-root "<project>" --scene "assets/Scenes/root.scene.asset"
+.\build\ninja-debug\bin\Debug\engine_editor.exe --mcp-attach
 ```
 
 ## .NET scripting host
@@ -76,18 +78,18 @@ Prerequisite: **.NET 10 SDK + runtime** installed (set `DOTNET_ROOT` if CMake ca
 | `play_pose_preview_test` | Named poses only; overlay world matrix does not dirty History |
 
 ```powershell
-cmake --build build/vs2026-debug --config Debug --target editor_dotnet_host_test
-.\build\vs2026-debug\engine\src\tests\Debug\editor_dotnet_host_test.exe
+cmake --build --preset ninja-debug --target editor_dotnet_host_test
+.\build\ninja-debug\engine\src\tests\editor_dotnet_host_test.exe
 
-cmake --build build/vs2026-debug --config Debug --target dotnet_host_test
-.\build\vs2026-debug\engine\src\tests\Debug\dotnet_host_test.exe
+cmake --build --preset ninja-debug --target dotnet_host_test
+.\build\ninja-debug\engine\src\tests\dotnet_host_test.exe
 
 # Play session / IPC / preflight (no CoreCLR required for most):
-ctest --test-dir build/vs2026-debug -C Debug -R "play_(pause_tick_gate|ipc|session_controller|preflight)|host_observation|headless_host|machine_adapter|editor_launch|player_launch" --output-on-failure
+ctest --test-dir build/ninja-debug/engine/src/tests -R "play_(pause_tick_gate|ipc|session_controller|preflight)|host_observation|headless_host|machine_adapter|editor_launch|player_launch" --output-on-failure
 
 # Debug-only editor host smoke (not product Play):
 $env:BLUNDER_DOTNET_SCRIPTS = "1"
-.\build\vs2026-debug\bin\Debug\engine_editor.exe --project-root "E:/Blunder Projects/Test"
+.\build\ninja-debug\bin\Debug\engine_editor.exe --project-root "E:/Blunder Projects/Test"
 # Confirm log: [DotNetHost] ScriptHost running (+ loaded game assembly when scripts_bin present)
 Remove-Item Env:BLUNDER_DOTNET_SCRIPTS
 ```
@@ -97,8 +99,8 @@ Remove-Item Env:BLUNDER_DOTNET_SCRIPTS
 Stage `engine_player` beside ScriptHost (CMake POST_BUILD). From a Project with a saved scene asset:
 
 ```powershell
-cmake --build build/vs2026-debug --config Debug --target engine_player
-.\build\vs2026-debug\bin\Debug\engine_player.exe `
+cmake --build --preset ninja-debug --target engine_player
+.\build\ninja-debug\bin\Debug\engine_player.exe `
   --project-root "E:/Blunder Projects/Test" `
   --scene "assets/Scenes/pick_test.scene.asset"
 # Optional IPC (editor PlaySessionController passes this):
