@@ -615,6 +615,7 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
   // Layout/viewport cooldown is updated in beginFrame — evaluate defer after that
   // so rendererTick does not run on the same frame the dock splitter resizes the viewport.
   if (slint_system) {
+    slint_system->setShellDeltaTime(delta_time);
     slint_system->beginFrame();
     slint_system->applyPendingViewportInvalidate();
   }
@@ -849,8 +850,12 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           esc_down = esc_down || ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0);
 #endif
         }
-        const bool esc_pressed = esc_down && !s_esc_was_down;
+        bool esc_pressed = esc_down && !s_esc_was_down;
         s_esc_was_down = esc_down;
+        if (esc_pressed && slint_system != nullptr &&
+            slint_system->dismissOpenOptionPopup()) {
+          esc_pressed = false;
+        }
         GameShell::instance().tick(delta_time, true, esc_pressed, snap.move_x,
                                    snap.move_y, cursor_x, cursor_y, window_w,
                                    window_h);

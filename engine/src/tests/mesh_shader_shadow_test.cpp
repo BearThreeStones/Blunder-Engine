@@ -425,7 +425,45 @@ int main() {
                 vsmSampleTableSlot(view, world, table.data()) == 3u);
     const glm::vec2 inset = vsmInsetPageUv(glm::vec2(0.0f, 1.0f), 1.0f / 128.0f);
     expect_true("page UV inset keeps PCF off the white border",
-                inset.x > 0.0f && inset.y < 1.0f);
+                inset.x >= 1.5f / 128.0f && inset.y <= 1.0f - 1.5f / 128.0f);
+    const float texel = 1.0f / 128.0f;
+    const glm::vec2 safe_lo = vsmSafeSingleTapUv(glm::vec2(0.0f, -0.1f), texel);
+    const glm::vec2 safe_hi = vsmSafeSingleTapUv(glm::vec2(1.0f, 1.1f), texel);
+    expect_true("safe single tap strictly inside outermost texel centers",
+                safe_lo.x > 0.5f * texel && safe_lo.y > 0.5f * texel &&
+                    safe_hi.x < 1.0f - 0.5f * texel &&
+                    safe_hi.y < 1.0f - 0.5f * texel);
+    // Cross-page tap resolution: crosses to mapped neighbor, falls back when unmapped.
+    const uint32_t cx = 64u;
+    const uint32_t cy = 64u;
+    table[vsmVirtualPageIndex(k_vsm_first_level, cx, cy)] = 10u;
+    table[vsmVirtualPageIndex(k_vsm_first_level, cx + 1u, cy)] = 11u;
+    const glm::vec2 scaled(static_cast<float>(cx) + 1.0f - 0.5f * texel,
+                           static_cast<float>(cy) + 0.5f);
+    const VsmCrossPageTap cross_ok =
+        vsmCrossPageTap(scaled, glm::vec2(2.0f, 0.0f), k_vsm_first_level, cx,
+                        cy, 10u, table.data(), texel);
+    expect_true("cross-page tap lands on mapped neighbor",
+                cross_ok.crossed_page && !cross_ok.used_fallback &&
+                    cross_ok.physical_slot == 11u &&
+                    cross_ok.page_uv.x > 0.5f * texel &&
+                    cross_ok.page_uv.x < 0.05f);
+    const VsmCrossPageTap cross_miss =
+        vsmCrossPageTap(scaled, glm::vec2(0.0f, 4.0f), k_vsm_first_level, cx,
+                        cy, 10u, table.data(), texel);
+    expect_true("cross-page tap stays inside current page when neighbor unmapped",
+                !cross_miss.crossed_page && !cross_miss.used_fallback &&
+                    cross_miss.physical_slot == 10u);
+    const glm::vec2 scaled_top(static_cast<float>(cx) + 0.5f,
+                               static_cast<float>(cy) + 1.0f - 0.5f * texel);
+    const VsmCrossPageTap cross_unmapped =
+        vsmCrossPageTap(scaled_top, glm::vec2(0.0f, 3.0f), k_vsm_first_level,
+                        cx, cy, 10u, table.data(), texel);
+    expect_true("unmapped neighbor falls back safely inside current page",
+                !cross_unmapped.crossed_page && cross_unmapped.used_fallback &&
+                    cross_unmapped.physical_slot == 10u &&
+                    cross_unmapped.page_uv.y > 0.5f * texel &&
+                    cross_unmapped.page_uv.y < 1.0f - 0.5f * texel);
   }
 
   expect_true("meshlet max verts 64", k_meshlet_max_vertices == 64u);

@@ -289,6 +289,7 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<int, int, byte*, float, float, float, float, int> shell_set_world_prompt;
     public delegate* unmanaged[Cdecl]<ulong, byte*, float*, float*, int> object_get_bone_world_rest_transform;
     public delegate* unmanaged[Cdecl]<int, int*, int*, int> gameplay_input_is_key_down;
+    public delegate* unmanaged[Cdecl]<byte*, int, int> shell_save_directory;
 }
 
 /// <summary>

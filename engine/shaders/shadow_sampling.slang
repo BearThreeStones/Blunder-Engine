@@ -43,9 +43,25 @@ float vsmClipmapRadius(uint level)
     return exp2(float(level + 1u));
 }
 
+float vsmInterleavedGradientNoise(float2 p)
+{
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+float2 vsmSafeSingleTapUv(float2 uv, float texel)
+{
+    // Outermost texel centers sit at 0.5 * texel and 1.0 - 0.5 * texel.
+    // A 0.05 * texel margin guarantees zero CLAMP_TO_BORDER white weight
+    // even under floating-point rounding.
+    float lo = 0.55 * texel;
+    float hi = 1.0 - lo;
+    return clamp(uv, float2(lo, lo), float2(hi, hi));
+}
+
 float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
                      float4 vsmParams, Texture2DArray<float> pages,
-                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp)
+                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
+                     float shadowBlur)
 {
     if (vsmParams.w < 0.5)
     {
@@ -61,6 +77,9 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     }
     uint chosen = lastLevel + 1u;
     uint physical = 0xFFFFFFFFu;
+    uint chosenPageX = 0u;
+    uint chosenPageY = 0u;
+    uint chosenLevelBase = 0u;
     for (uint level = firstLevel; level <= lastLevel; ++level)
     {
         float radius = vsmClipmapRadius(level);
@@ -89,6 +108,9 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
         }
         chosen = level;
         physical = slot;
+        chosenPageX = pageX;
+        chosenPageY = pageY;
+        chosenLevelBase = levelBase;
         break;
     }
     if (chosen > lastLevel)
@@ -103,9 +125,6 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     {
         texel = 1.0 / 128.0;
     }
-    float2 pageUv = frac(scaled);
-    pageUv.y = 1.0 - pageUv.y;
-    pageUv = clamp(pageUv, float2(texel, texel), float2(1.0 - texel, 1.0 - texel));
     // Same numbers as k_vsm_near_plane / k_vsm_far_plane / k_vsm_receiver_bias_world.
     // `bias` is the perspective shadowParams.x (0.002). Subtracting that from
     // this linear map is ~4 m and lifts a canopy off the ground.
@@ -114,7 +133,62 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     const float kVsmWorldBias = 0.05;
     float dist = -lightPos.z - kVsmWorldBias;
     float refDepth = saturate((dist - kVsmNear) / (kVsmFar - kVsmNear));
-    return sampleCmpArray2x2(pages, samp, pageUv, physical, refDepth, texel);
+
+    // Cross-page rotated Vogel-disk soft PCF scaled by per-light shadowBlur.
+    // Each tap resolves into neighboring mapped pages across borders so page
+    // seams stay completely invisible, and clamps strictly inside
+    // [0.55 * texel, 1.0 - 0.55 * texel] so CLAMP_TO_BORDER white never leaks.
+    const int kTapCount = 16;
+    const float kGoldenAngle = 2.39996323;
+    float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
+    float filterTexels = clamp(2.0 * effectiveBlur, 1.5, 16.0);
+    float angleOffset = vsmInterleavedGradientNoise(lightPos.xy * 128.0) * 6.28318531;
+
+    float shadowSum = 0.0;
+    [loop]
+    for (int i = 0; i < kTapCount; ++i)
+    {
+        float r = sqrt((float(i) + 0.5) / float(kTapCount)) * filterTexels;
+        float theta = float(i) * kGoldenAngle + angleOffset;
+        float2 offsetTexels = float2(cos(theta), sin(theta)) * r;
+        float2 tapScaled = scaled + offsetTexels * texel;
+        int2 tapPage = int2(floor(tapScaled));
+        uint tapSlot = physical;
+        float2 tapUv;
+        if (tapPage.x == int(chosenPageX) && tapPage.y == int(chosenPageY))
+        {
+            float2 local = tapScaled - float2(float(chosenPageX), float(chosenPageY));
+            tapUv = float2(local.x, 1.0 - local.y);
+        }
+        else if (tapPage.x >= 0 && tapPage.y >= 0 &&
+                 tapPage.x < int(pagesPerAxis) && tapPage.y < int(pagesPerAxis))
+        {
+            uint tapVirt = chosenLevelBase + uint(tapPage.y) * pagesPerAxis + uint(tapPage.x);
+            uint neighborSlot = (tapVirt < 81920u) ? pageTable[tapVirt] : 0xFFFFFFFFu;
+            if (neighborSlot != 0xFFFFFFFFu)
+            {
+                tapSlot = neighborSlot;
+                float2 local = frac(tapScaled);
+                tapUv = float2(local.x, 1.0 - local.y);
+            }
+            else
+            {
+                // Neighbor page unmapped: fall back to current page edge.
+                float2 local = clamp(tapScaled - float2(float(chosenPageX), float(chosenPageY)),
+                                     float2(0.0, 0.0), float2(1.0, 1.0));
+                tapUv = float2(local.x, 1.0 - local.y);
+            }
+        }
+        else
+        {
+            float2 local = clamp(tapScaled - float2(float(chosenPageX), float(chosenPageY)),
+                                 float2(0.0, 0.0), float2(1.0, 1.0));
+            tapUv = float2(local.x, 1.0 - local.y);
+        }
+        tapUv = vsmSafeSingleTapUv(tapUv, texel);
+        shadowSum += pages.SampleCmpLevelZero(samp, float3(tapUv, tapSlot), refDepth);
+    }
+    return shadowSum * (1.0 / float(kTapCount));
 }
 
 float samplePointCubeShadow(GpuSceneLight light, float3 worldPos,
@@ -174,8 +248,9 @@ float sampleLightShadowTerm(GpuSceneLight light, float3 worldPos, float directio
     {
         if (vsmParams.w > 0.5)
         {
+            float shadowBlur = light.coneArea.z > 0.0 ? light.coneArea.z : 1.0;
             float vsmShadow = sampleVsmPages(worldPos, vsmLightView, vsmOriginLevels, vsmParams,
-                                             vsmPages, pageTable, samp);
+                                             vsmPages, pageTable, samp, shadowBlur);
             return min(vsmShadow, directional);
         }
         return directional;

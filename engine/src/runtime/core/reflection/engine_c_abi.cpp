@@ -2096,6 +2096,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->object_get_bone_world_rest_transform =
       &blunder_object_get_bone_world_rest_transform;
   out->gameplay_input_is_key_down = &blunder_gameplay_input_is_key_down;
+  out->shell_save_directory = &blunder_shell_save_directory;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2449,6 +2450,7 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_object_get_bone_world_rest_transform");
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_is_key_down,
                           "blunder_gameplay_input_is_key_down");
+  BLUNDER_NATIVE_ABI_LOAD(shell_save_directory, "blunder_shell_save_directory");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

@@ -250,6 +250,8 @@ class SlintSystem final : public IEditorUiPresentation {
   void toggleProfilerDock();
   void syncFrameTimingUi();
   void syncGameShell();
+  void setShellDeltaTime(float delta_time) { m_shell_delta_time = delta_time; }
+  bool dismissOpenOptionPopup();
 
   /// Viewport-only VRS rate-mask overlay (not persisted).
   bool vrsRateMaskEnabled() const;
@@ -956,6 +958,8 @@ class SlintSystem final : public IEditorUiPresentation {
   bool m_anim_timescale_dragging{false};
   uint32_t m_anim_anatomy_revision{0};
   bool m_anim_anatomy_synced{false};
+  float m_shell_delta_time{0.0f};
+  bool m_prev_settings_visible{false};
 };
 
 }  // namespace Blunder

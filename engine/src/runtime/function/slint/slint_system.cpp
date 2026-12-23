@@ -3389,6 +3389,21 @@ void SlintSystem::toggleProfilerDock() {
   }
 }
 
+bool SlintSystem::dismissOpenOptionPopup() {
+  if (!m_player_hud_component) {
+    return false;
+  }
+  auto& ui = *m_player_hud_component->operator->();
+  const int open_popup = ui.get_shell_open_option_popup();
+  if (open_popup == 0) {
+    return false;
+  }
+  m_player_hud_vm.shell_open_option_popup = 0;
+  ui.set_shell_open_option_popup(0);
+  markFullSkiaRefresh();
+  return true;
+}
+
 void SlintSystem::syncGameShell() {
   if (!m_player_hud_component) {
     return;
@@ -3399,6 +3414,14 @@ void SlintSystem::syncGameShell() {
     auto& ui = *m_player_hud_component->operator->();
     // Pull user-edited two-way fields first so edits in Settings are preserved.
     m_player_hud_binding.pull(ui, m_player_hud_vm);
+    const bool settings_now = shell.settingsVisible();
+    if (settings_now && !m_prev_settings_visible) {
+      m_player_hud_vm.settings_tab = 1;
+      m_player_hud_vm.shell_open_option_popup = 0;
+      ui.set_settings_tab(1);
+      ui.set_shell_open_option_popup(0);
+    }
+    m_prev_settings_visible = settings_now;
     m_player_hud_vm.shell_start_visible = shell.startVisible();
     m_player_hud_vm.shell_pause_visible = shell.pauseVisible();
     m_player_hud_vm.shell_settings_visible = shell.settingsVisible();
@@ -3722,13 +3745,11 @@ void SlintSystem::syncGameShell() {
     // Generic video frame playback (Credits / Cutscenes).
     static VideoDecoder s_video_decoder;
     static uint32_t s_video_gen = 0;
-    static std::chrono::steady_clock::time_point s_video_prev_time{};
     static eastl::vector<uint8_t> s_video_rgba;
     const bool video_on = shell.videoActive();
     if (s_video_gen != shell.videoGeneration()) {
       s_video_gen = shell.videoGeneration();
       s_video_decoder.close();
-      s_video_prev_time = std::chrono::steady_clock::now();
       if (video_on) {
         const std::filesystem::path abs_video =
             resolve_asset_abs(shell.videoPath());
@@ -3738,11 +3759,10 @@ void SlintSystem::syncGameShell() {
       }
     }
     bool video_updated = false;
-    if (video_on && s_video_decoder.isOpen()) {
-      const auto now = std::chrono::steady_clock::now();
-      const float dt = std::chrono::duration<float>(now - s_video_prev_time).count();
-      s_video_prev_time = now;
-      if (s_video_decoder.advance(std::clamp(dt, 0.0f, 0.1f), s_video_rgba) &&
+    if (video_on && s_video_decoder.isOpen() && !shell.pauseVisible()) {
+      const float video_dt =
+          m_shell_delta_time > 0.0f ? std::clamp(m_shell_delta_time, 0.0f, 0.1f) : (1.0f / 60.0f);
+      if (s_video_decoder.advance(video_dt, s_video_rgba) &&
           s_video_decoder.width() > 0 && s_video_decoder.height() > 0) {
         slint::SharedPixelBuffer<slint::Rgba8Pixel> pix(
             s_video_decoder.width(), s_video_decoder.height());
@@ -13510,6 +13530,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           if (event.button.button == SDL_BUTTON_RIGHT && !modal_dialog_open) {
             tryHierarchyRowContextSelect(logical_ptr.x, logical_ptr.y);
           }
+          flushPendingPointerMove();
           window.dispatch_pointer_press_event(
               slintPointerPosition(m_window_system, raw_x, raw_y),
               mapPointerButton(event.button.button));

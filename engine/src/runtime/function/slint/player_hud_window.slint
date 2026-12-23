@@ -12,7 +12,7 @@ component ShellButton inherits Rectangle {
     in property <string> font-fam: "";
     in property <color> text-col: #836d48;
     in property <color> hover-col: #f3eadc;
-    in property <color> dim-col: #836d4880;
+    in property <color> dim-col: #f3eadc66;
     callback clicked();
     width: 240px;
     height: 36px;
@@ -123,8 +123,8 @@ component ShellCheckboxRow inherits Rectangle {
     in property <image> checked-img;
     in property <bool> has-checked-img: false;
     callback toggled();
-    width: max(380px, root.font-px * 14);
-    height: max(36px, root.font-px * 1.3);
+    width: 100%;
+    height: max(32px, root.font-px * 1.3);
     horizontal-stretch: 0;
     vertical-stretch: 0;
     background: transparent;
@@ -139,17 +139,19 @@ component ShellCheckboxRow inherits Rectangle {
         height: 100%;
 
         Text {
-            width: max(168px, root.font-px * 7.0);
+            width: min(root.width * 0.68, max(160px, root.font-px * 7.8));
             horizontal-stretch: 0;
             text: root.label;
             color: touch.has-hover ? root.hover-col : root.text-col;
             font-family: root.font-fam;
             font-size: root.font-px;
+            horizontal-alignment: right;
             vertical-alignment: center;
         }
         Rectangle {
-            width: max(120px, root.font-px * 5.0);
+            width: clamp(root.font-px * 3.0, 44px, 90px);
             height: 100%;
+            horizontal-stretch: 0;
             background: transparent;
             if root.has-empty-img: Rectangle {
                 width: max(28px, root.font-px * 0.95);
@@ -201,8 +203,8 @@ component ShellToggleRow inherits Rectangle {
     in property <image> off-img;
     in property <bool> has-off-img: false;
     callback toggled();
-    width: max(380px, root.font-px * 14);
-    height: max(36px, root.font-px * 1.3);
+    width: 100%;
+    height: max(32px, root.font-px * 1.3);
     horizontal-stretch: 0;
     vertical-stretch: 0;
     background: transparent;
@@ -217,17 +219,19 @@ component ShellToggleRow inherits Rectangle {
         height: 100%;
 
         Text {
-            width: max(168px, root.font-px * 7.0);
+            width: min(root.width * 0.68, max(160px, root.font-px * 7.8));
             horizontal-stretch: 0;
             text: root.label;
             color: touch.has-hover ? root.hover-col : root.text-col;
             font-family: root.font-fam;
             font-size: root.font-px;
+            horizontal-alignment: right;
             vertical-alignment: center;
         }
         Rectangle {
-            width: max(120px, root.font-px * 5.0);
+            width: clamp(root.font-px * 3.0, 44px, 90px);
             height: 100%;
+            horizontal-stretch: 0;
             background: transparent;
             if root.has-on-img && root.has-off-img: Image {
                 source: root.checked ? root.on-img : root.off-img;
@@ -275,8 +279,8 @@ component ShellSliderRow inherits Rectangle {
     in property <bool> has-handle-img: false;
     callback changed();
     private property <float> frac: clamp((root.value - root.min-val) / max(0.0001, root.max-val - root.min-val), 0.0, 1.0);
-    width: max(380px, root.font-px * 14);
-    height: max(36px, root.font-px * 1.3);
+    width: 100%;
+    height: max(32px, root.font-px * 1.3);
     horizontal-stretch: 0;
     vertical-stretch: 0;
     background: transparent;
@@ -284,15 +288,15 @@ component ShellSliderRow inherits Rectangle {
     FlexboxLayout {
         flex-direction: row;
         flex-wrap: no-wrap;
-        spacing: 10px;
-        alignment: center;
+        spacing: 8px;
+        alignment: space-between;
         cross-axis-alignment: center;
         width: 100%;
         height: 100%;
 
         Text {
-            width: max(136px, root.font-px * 5.6);
-            horizontal-stretch: 0;
+            horizontal-stretch: 1;
+            min-width: 0px;
             text: root.label;
             color: root.text-col;
             font-family: root.font-fam;
@@ -300,9 +304,9 @@ component ShellSliderRow inherits Rectangle {
             vertical-alignment: center;
         }
         track := Rectangle {
-            width: max(150px, root.font-px * 5.6);
-            height: max(28px, root.font-px * 1.0);
-            horizontal-stretch: 0;
+            horizontal-stretch: 1;
+            min-width: 80px;
+            height: max(24px, root.font-px * 1.0);
             background: transparent;
 
             if root.has-base-img: Image {
@@ -363,7 +367,7 @@ component ShellSliderRow inherits Rectangle {
             }
         }
         Text {
-            width: max(60px, root.font-px * 2.2);
+            width: max(44px, root.font-px * 2.0);
             horizontal-stretch: 0;
             text: root.show-percent
                 ? "\{Math.round(root.value * 100)}%"
@@ -406,8 +410,8 @@ component ShellOptionPopup inherits Rectangle {
     }
 
     Rectangle {
-        width: max(240px, root.font-px * 8.5);
-        height: max(48px, root.options.length * max(36px, root.font-px * 1.45) + 16px);
+        width: clamp(root.font-px * 7.2, 130px, parent.width * 0.24);
+        height: max(48px, root.options.length * max(28px, root.font-px * 1.35) + 12px);
         x: root.has-anchor
             ? clamp(root.anchor-x, 12px, parent.width - self.width - 12px)
             : (parent.width * 0.72 - self.width / 2);
@@ -543,7 +547,7 @@ export component PlayerHudWindow inherits Window {
     in property <float> shell-prompt-3-y: 0.0;
     in property <float> shell-prompt-3-size: 88.0;
     in property <image> shell-prompt-3-image;
-    private property <int> open-option-popup: 0;
+    in-out property <int> shell-open-option-popup: 0;
 
     in property <image> viewport-image;
     in property <bool> viewport-image-ready: false;
@@ -701,8 +705,8 @@ export component PlayerHudWindow inherits Window {
             passes: root.hud-passes;
         }
 
-        // The 3D wordmark is the title. This flat word stays off that screen.
-        if root.shell-wordmark-visible && !root.shell-start-visible: Text {
+        // The 3D wordmark is the title. This flat word stays off menus/video.
+        if root.shell-wordmark-visible && !root.shell-start-visible && !root.shell-settings-visible && !root.shell-pause-visible && !root.shell-video-active: Text {
             x: 0px;
             y: 36px - 72px * root.shell-wordmark-rise;
             width: 100%;
@@ -829,17 +833,19 @@ export component PlayerHudWindow inherits Window {
             z: 10;
 
             player-hud__pause-col := FlexboxLayout {
+                x: 0px;
+                y: 0px;
                 width: 100%;
-                height: 100%;
+                height: parent.height * 0.88;
                 flex-direction: column;
                 flex-wrap: no-wrap;
                 alignment: center;
                 cross-axis-alignment: center;
-                spacing: max(6px, root.title-gap);
+                spacing: max(2px, root.title-gap * 0.35);
 
                 Text {
                     width: max(360px, root.pause-title-font-px * 6);
-                    height: max(48px, root.pause-title-font-px * 1.25);
+                    height: max(38px, root.pause-title-font-px * 1.05);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-paused;
@@ -856,7 +862,7 @@ export component PlayerHudWindow inherits Window {
                     text-col: root.ui-text-color;
                     hover-col: root.ui-hover-color;
                     width: root.title-item-w;
-                    height: root.title-item-h;
+                    height: max(26px, root.title-font-px * 1.05);
                     label: root.tr-continue;
                     focused: root.shell-focus == 1;
                     clicked => { root.resume-clicked(); }
@@ -868,7 +874,7 @@ export component PlayerHudWindow inherits Window {
                     text-col: root.ui-text-color;
                     hover-col: root.ui-hover-color;
                     width: root.title-item-w;
-                    height: root.title-item-h;
+                    height: max(26px, root.title-font-px * 1.05);
                     label: root.tr-quit-to-menu;
                     focused: root.shell-focus == 4;
                     clicked => { root.quit-to-menu-clicked(); }
@@ -880,7 +886,7 @@ export component PlayerHudWindow inherits Window {
                     text-col: root.ui-text-color;
                     hover-col: root.ui-hover-color;
                     width: root.title-item-w;
-                    height: root.title-item-h;
+                    height: max(26px, root.title-font-px * 1.05);
                     label: root.tr-settings;
                     focused: root.shell-focus == 5;
                     clicked => { root.open-settings-clicked(); }
@@ -892,7 +898,7 @@ export component PlayerHudWindow inherits Window {
                     text-col: root.ui-text-color;
                     hover-col: root.ui-hover-color;
                     width: root.title-item-w;
-                    height: root.title-item-h;
+                    height: max(26px, root.title-font-px * 1.05);
                     label: root.pause-quit-text;
                     focused: root.shell-focus == 6;
                     clicked => { root.save-clicked(); }
@@ -903,8 +909,72 @@ export component PlayerHudWindow inherits Window {
         if root.shell-settings-visible: Rectangle {
             width: 100%;
             height: 100%;
-            background: root.ui-pause-scrim-color;
+            background: root.shell-settings-from-pause ? root.ui-pause-scrim-color : transparent;
             z: 11;
+
+            // Left-half read-only Title menu when Settings opens from Title.
+            if !root.shell-settings-from-pause: Rectangle {
+                x: root.ui-menu-align-center
+                    ? (parent.width * root.ui-menu-center-x-fraction - root.title-item-w / 2)
+                    : (parent.width * root.ui-menu-left-fraction);
+                y: min(parent.height * root.ui-menu-top-fraction, parent.height - root.title-col-h - 8px);
+                width: root.title-item-w;
+                height: root.title-col-h;
+                background: transparent;
+
+                VerticalLayout {
+                    width: 100%;
+                    height: 100%;
+                    padding: 0px;
+                    spacing: root.title-gap;
+
+                    Text {
+                        text: root.tr-continue;
+                        color: root.shell-continue-enabled ? root.ui-text-color : #f3eadc66;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
+                        horizontal-alignment: root.ui-menu-align-center ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                        vertical-alignment: center;
+                        height: root.title-item-h;
+                    }
+                    Text {
+                        text: root.tr-new-game;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
+                        horizontal-alignment: root.ui-menu-align-center ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                        vertical-alignment: center;
+                        height: root.title-item-h;
+                    }
+                    Text {
+                        text: root.tr-settings;
+                        color: root.ui-hover-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
+                        horizontal-alignment: root.ui-menu-align-center ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                        vertical-alignment: center;
+                        height: root.title-item-h;
+                    }
+                    Text {
+                        text: "Credits";
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
+                        horizontal-alignment: root.ui-menu-align-center ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                        vertical-alignment: center;
+                        height: root.title-item-h;
+                    }
+                    Text {
+                        text: root.tr-quit;
+                        color: root.ui-text-color;
+                        font-family: root.ui-font-family;
+                        font-size: root.title-font-px;
+                        horizontal-alignment: root.ui-menu-align-center ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                        vertical-alignment: center;
+                        height: root.title-item-h;
+                    }
+                }
+            }
 
             // Left-half read-only Pause summary when Settings opens from Pause.
             if root.shell-settings-from-pause: FlexboxLayout {
@@ -978,20 +1048,17 @@ export component PlayerHudWindow inherits Window {
                     height: 100%;
                 }
 
-                player-hud__settings-col := FlexboxLayout {
+                player-hud__settings-col := VerticalLayout {
                     x: parent.width * 0.08;
                     y: parent.height * 0.06;
-                    width: parent.width * 0.86;
+                    width: parent.width * 0.84;
                     height: parent.height * 0.88;
-                    flex-direction: column;
-                    flex-wrap: no-wrap;
-                    alignment: start;
-                    cross-axis-alignment: center;
-                    spacing: max(8px, root.title-gap);
+                    padding: 0px;
+                    spacing: max(8px, root.title-gap * 1.3);
 
                 Text {
-                    width: max(260px, root.settings-title-font-px * 5);
-                    height: max(44px, root.settings-title-font-px * 1.25);
+                    width: 100%;
+                    height: max(36px, root.settings-title-font-px * 1.25);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-settings;
@@ -1005,21 +1072,23 @@ export component PlayerHudWindow inherits Window {
                     flex-direction: row;
                     flex-wrap: no-wrap;
                     width: 100%;
-                    height: max(36px, root.title-item-h * 1.05);
+                    height: max(32px, root.title-item-h * 1.05);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: 8px;
+                    spacing: 4px;
                     alignment: center;
                     cross-axis-alignment: center;
 
                     if root.ui-has-tab-cycle: Image {
                         source: root.ui-tab-cycle;
-                        width: max(20px, root.title-font-px * 0.7);
-                        height: max(20px, root.title-font-px * 0.7);
+                        width: max(16px, root.title-font-px * 0.7);
+                        height: max(16px, root.title-font-px * 0.7);
+                        horizontal-stretch: 0;
                         image-fit: contain;
                     }
                     Rectangle {
-                        width: max(90px, root.title-font-px * 3.4);
+                        horizontal-stretch: 1;
+                        min-width: 0px;
                         height: root.title-item-h;
                         if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1030,7 +1099,7 @@ export component PlayerHudWindow inherits Window {
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
-                            font-px: root.title-font-px * 0.85;
+                            font-px: root.title-font-px * 0.8;
                             text-col: root.settings-tab == 0 ? root.ui-hover-color : root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
@@ -1041,7 +1110,8 @@ export component PlayerHudWindow inherits Window {
                         }
                     }
                     Rectangle {
-                        width: max(96px, root.title-font-px * 3.6);
+                        horizontal-stretch: 1;
+                        min-width: 0px;
                         height: root.title-item-h;
                         if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1052,7 +1122,7 @@ export component PlayerHudWindow inherits Window {
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
-                            font-px: root.title-font-px * 0.85;
+                            font-px: root.title-font-px * 0.8;
                             text-col: root.settings-tab == 1 ? root.ui-hover-color : root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
@@ -1063,7 +1133,8 @@ export component PlayerHudWindow inherits Window {
                         }
                     }
                     Rectangle {
-                        width: max(86px, root.title-font-px * 3.2);
+                        horizontal-stretch: 1;
+                        min-width: 0px;
                         height: root.title-item-h;
                         if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1074,7 +1145,7 @@ export component PlayerHudWindow inherits Window {
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
-                            font-px: root.title-font-px * 0.85;
+                            font-px: root.title-font-px * 0.8;
                             text-col: root.settings-tab == 2 ? root.ui-hover-color : root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
@@ -1085,7 +1156,8 @@ export component PlayerHudWindow inherits Window {
                         }
                     }
                     Rectangle {
-                        width: max(96px, root.title-font-px * 3.6);
+                        horizontal-stretch: 1;
+                        min-width: 0px;
                         height: root.title-item-h;
                         if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1096,7 +1168,7 @@ export component PlayerHudWindow inherits Window {
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
-                            font-px: root.title-font-px * 0.85;
+                            font-px: root.title-font-px * 0.8;
                             text-col: root.settings-tab == 3 ? root.ui-hover-color : root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
@@ -1125,7 +1197,7 @@ export component PlayerHudWindow inherits Window {
                 if root.settings-tab == 1: player-hud__window-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: max(380px, root.title-font-px * 14);
+                    width: 100%;
                     height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
@@ -1133,30 +1205,32 @@ export component PlayerHudWindow inherits Window {
                     alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: max(168px, root.title-font-px * 6.5);
+                        width: clamp(root.title-font-px * 6.0, 110px, root.width * 0.20);
                         horizontal-stretch: 0;
                         text: root.tr-window-mode;
-                        color: root.ui-text-color;
+                        color: root.ui-hover-color;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
+                        horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                     ShellButton {
                         plain: true;
+                        align-left: true;
                         font-fam: root.ui-font-family;
                         font-px: root.title-font-px;
-                        text-col: root.ui-hover-color;
+                        text-col: root.ui-text-color;
                         hover-col: root.ui-hover-color;
-                        width: max(184px, root.title-font-px * 7.0);
+                        width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
                         height: root.title-item-h;
                         label: "\{root.window-word}";
-                        clicked => { root.open-option-popup = 1; }
+                        clicked => { root.shell-open-option-popup = 1; }
                     }
                 }
                 if root.settings-tab == 1: player-hud__resolution-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: max(380px, root.title-font-px * 14);
+                    width: 100%;
                     height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
@@ -1164,30 +1238,32 @@ export component PlayerHudWindow inherits Window {
                     alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: max(168px, root.title-font-px * 6.5);
+                        width: clamp(root.title-font-px * 6.0, 110px, root.width * 0.20);
                         horizontal-stretch: 0;
                         text: root.tr-resolution;
-                        color: root.ui-text-color;
+                        color: root.ui-hover-color;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
+                        horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                     ShellButton {
                         plain: true;
+                        align-left: true;
                         font-fam: root.ui-font-family;
                         font-px: root.title-font-px;
                         text-col: root.ui-hover-color;
                         hover-col: root.ui-hover-color;
-                        width: max(184px, root.title-font-px * 7.0);
+                        width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
                         height: root.title-item-h;
                         label: "\{root.settings-resolution-x} x \{root.settings-resolution-y}";
-                        clicked => { root.open-option-popup = 2; }
+                        clicked => { root.shell-open-option-popup = 2; }
                     }
                 }
                 if root.settings-tab == 1: player-hud__shadow-row := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    width: max(380px, root.title-font-px * 14);
+                    width: 100%;
                     height: root.title-item-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
@@ -1195,31 +1271,33 @@ export component PlayerHudWindow inherits Window {
                     alignment: center;
                     cross-axis-alignment: center;
                     Text {
-                        width: max(168px, root.title-font-px * 6.5);
+                        width: clamp(root.title-font-px * 6.0, 110px, root.width * 0.20);
                         horizontal-stretch: 0;
                         text: "Shadow Quality";
-                        color: root.ui-text-color;
+                        color: root.ui-hover-color;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
+                        horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                     ShellButton {
                         plain: true;
+                        align-left: true;
                         font-fam: root.ui-font-family;
                         font-px: root.title-font-px;
-                        text-col: root.ui-hover-color;
+                        text-col: root.ui-text-color;
                         hover-col: root.ui-hover-color;
-                        width: max(184px, root.title-font-px * 7.0);
+                        width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
                         height: root.title-item-h;
                         label: root.settings-shadow == "LOW" ? "LOW" : "DEFAULT";
-                        clicked => { root.open-option-popup = 3; }
+                        clicked => { root.shell-open-option-popup = 3; }
                     }
                 }
                 if root.settings-tab == 1: ShellCheckboxRow {
                     label: root.tr-dof;
                     font-fam: root.ui-font-family;
                     font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
+                    text-col: root.ui-hover-color;
                     hover-col: root.ui-hover-color;
                     empty-img: root.ui-checkbox-empty;
                     has-empty-img: root.ui-has-checkbox-empty;
@@ -1232,7 +1310,7 @@ export component PlayerHudWindow inherits Window {
                     label: "Anti-Aliasing";
                     font-fam: root.ui-font-family;
                     font-px: root.title-font-px;
-                    text-col: root.ui-text-color;
+                    text-col: root.ui-hover-color;
                     hover-col: root.ui-hover-color;
                     empty-img: root.ui-checkbox-empty;
                     has-empty-img: root.ui-has-checkbox-empty;
@@ -1424,21 +1502,27 @@ export component PlayerHudWindow inherits Window {
                     height: min(260px, parent.height * 0.45);
                 }
 
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: transparent;
+                }
+
                 player-hud__settings-footer := FlexboxLayout {
                     flex-direction: row;
                     flex-wrap: no-wrap;
-                    spacing: 24px;
-                    alignment: center;
+                    width: 100%;
+                    spacing: 12px;
+                    alignment: space-between;
                     cross-axis-alignment: center;
                     height: root.title-item-h;
 
                     HorizontalLayout {
                         spacing: 6px;
-                        alignment: center;
+                        alignment: start;
                         if root.ui-has-keycap-back: Image {
                             source: root.ui-keycap-back;
-                            width: max(22px, root.title-font-px * 0.75);
-                            height: max(22px, root.title-font-px * 0.75);
+                            width: max(20px, root.title-font-px * 0.75);
+                            height: max(20px, root.title-font-px * 0.75);
                             image-fit: contain;
                         }
                         ShellButton {
@@ -1447,11 +1531,11 @@ export component PlayerHudWindow inherits Window {
                             font-px: root.title-font-px;
                             text-col: root.ui-text-color;
                             hover-col: root.ui-hover-color;
-                            width: max(110px, root.title-font-px * 3.8);
+                            width: max(84px, root.title-font-px * 3.4);
                             height: root.title-item-h;
                             label: root.tr-back;
                             clicked => {
-                                root.open-option-popup = 0;
+                                root.shell-open-option-popup = 0;
                                 root.apply-settings-clicked();
                                 root.close-settings-clicked();
                             }
@@ -1459,11 +1543,11 @@ export component PlayerHudWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        alignment: center;
+                        alignment: end;
                         if root.ui-has-keycap-reset: Image {
                             source: root.ui-keycap-reset;
-                            width: max(22px, root.title-font-px * 0.75);
-                            height: max(22px, root.title-font-px * 0.75);
+                            width: max(20px, root.title-font-px * 0.75);
+                            height: max(20px, root.title-font-px * 0.75);
                             image-fit: contain;
                         }
                         ShellButton {
@@ -1472,7 +1556,7 @@ export component PlayerHudWindow inherits Window {
                             font-px: root.title-font-px;
                             text-col: root.ui-text-color;
                             hover-col: root.ui-hover-color;
-                            width: max(110px, root.title-font-px * 3.8);
+                            width: max(84px, root.title-font-px * 3.4);
                             height: root.title-item-h;
                             label: root.tr-reset;
                             clicked => { root.reset-settings-clicked(); }
@@ -1483,18 +1567,21 @@ export component PlayerHudWindow inherits Window {
             }
         }
 
-        if root.shell-settings-visible && root.open-option-popup == 1: ShellOptionPopup {
+        if root.shell-settings-visible && root.shell-open-option-popup == 1: ShellOptionPopup {
             options: [root.tr-window-windowed, root.tr-window-borderless, root.tr-window-fullscreen];
             font-fam: root.ui-font-family;
             font-px: root.popup-menu-font-px;
             bg-col: root.ui-popup-bg-color;
             text-col: root.ui-hover-color;
             hover-col: #ffffff;
+            has-anchor: true;
+            anchor-x: parent.width * 0.64;
+            anchor-y: parent.height * 0.32;
             bg-img: root.ui-dropdown-bg;
             has-bg-img: root.ui-has-dropdown-bg;
             hover-img: root.ui-dropdown-hover;
             has-hover-img: root.ui-has-dropdown-hover;
-            dismissed => { root.open-option-popup = 0; }
+            dismissed => { root.shell-open-option-popup = 0; }
             picked(choice) => {
                 if (choice == root.tr-window-fullscreen) {
                     root.settings-window-mode = "FULLSCREEN";
@@ -1503,23 +1590,26 @@ export component PlayerHudWindow inherits Window {
                 } else {
                     root.settings-window-mode = "WINDOWED";
                 }
-                root.open-option-popup = 0;
+                root.shell-open-option-popup = 0;
                 root.settings-live-clicked();
             }
         }
 
-        if root.shell-settings-visible && root.open-option-popup == 2: ShellOptionPopup {
+        if root.shell-settings-visible && root.shell-open-option-popup == 2: ShellOptionPopup {
             options: ["3840 x 2160", "2560 x 1440", "1920 x 1080", "1600 x 900", "1280 x 720"];
             font-fam: root.ui-font-family;
             font-px: root.popup-menu-font-px;
             bg-col: root.ui-popup-bg-color;
             text-col: root.ui-hover-color;
             hover-col: #ffffff;
+            has-anchor: true;
+            anchor-x: parent.width * 0.72;
+            anchor-y: parent.height * 0.42;
             bg-img: root.ui-dropdown-bg;
             has-bg-img: root.ui-has-dropdown-bg;
             hover-img: root.ui-dropdown-hover;
             has-hover-img: root.ui-has-dropdown-hover;
-            dismissed => { root.open-option-popup = 0; }
+            dismissed => { root.shell-open-option-popup = 0; }
             picked(choice) => {
                 if (choice == "3840 x 2160") {
                     root.settings-resolution-x = 3840;
@@ -1537,26 +1627,29 @@ export component PlayerHudWindow inherits Window {
                     root.settings-resolution-x = 1280;
                     root.settings-resolution-y = 720;
                 }
-                root.open-option-popup = 0;
+                root.shell-open-option-popup = 0;
                 root.settings-live-clicked();
             }
         }
 
-        if root.shell-settings-visible && root.open-option-popup == 3: ShellOptionPopup {
+        if root.shell-settings-visible && root.shell-open-option-popup == 3: ShellOptionPopup {
             options: ["DEFAULT", "LOW"];
             font-fam: root.ui-font-family;
             font-px: root.popup-menu-font-px;
             bg-col: root.ui-popup-bg-color;
             text-col: root.ui-hover-color;
             hover-col: #ffffff;
+            has-anchor: true;
+            anchor-x: parent.width * 0.64;
+            anchor-y: parent.height * 0.50;
             bg-img: root.ui-dropdown-bg;
             has-bg-img: root.ui-has-dropdown-bg;
             hover-img: root.ui-dropdown-hover;
             has-hover-img: root.ui-has-dropdown-hover;
-            dismissed => { root.open-option-popup = 0; }
+            dismissed => { root.shell-open-option-popup = 0; }
             picked(choice) => {
                 root.settings-shadow = choice;
-                root.open-option-popup = 0;
+                root.shell-open-option-popup = 0;
                 root.settings-live-clicked();
             }
         }

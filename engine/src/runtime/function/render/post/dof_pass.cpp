@@ -25,6 +25,7 @@ struct DofUniformData {
   glm::vec4 screen_params{1.0f};
   glm::vec4 dof_params{5.25f, 2.0f, 0.55f, 0.0f};
   glm::vec4 clip_params{0.1f, 100.0f, 0.0f, 0.0f};
+  glm::vec4 far_params{13.0f, 2.0f, 0.0f, 0.0f};
 };
 
 }  // namespace
@@ -553,6 +554,11 @@ void DofPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
       std::clamp(frame_state.dof_amount, 0.0f, 1.0f),
       frame_state.dof_enabled ? 1.0f : 0.0f);
   ubo.clip_params = glm::vec4(frame_state.near_clip, frame_state.far_clip, 0.0f, 0.0f);
+  ubo.far_params = glm::vec4(
+      std::max(frame_state.dof_far_distance, 0.05f),
+      std::max(frame_state.dof_far_transition, 0.25f),
+      frame_state.dof_far_enabled ? 1.0f : 0.0f,
+      0.0f);
   m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
 
   offscreen->cmdBarrierToShaderRead(cmd);

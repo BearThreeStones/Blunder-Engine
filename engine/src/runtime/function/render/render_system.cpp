@@ -2752,6 +2752,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   float play_dof_near_distance = 5.25f;
   float play_dof_transition = 2.0f;
   float play_dof_amount = 0.55f;
+  bool play_dof_far_enabled = false;
+  float play_dof_far_distance = 13.0f;
+  float play_dof_far_transition = 2.0f;
   const bool player =
       g_runtime_global_context.hostMode() == EngineHostMode::Player;
   if (player) {
@@ -2847,6 +2850,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       play_dof_near_distance = cam.dof_near_distance;
       play_dof_transition = cam.dof_transition;
       play_dof_amount = cam.dof_amount;
+      play_dof_far_enabled = cam.dof_far_enabled;
+      play_dof_far_distance = cam.dof_far_distance;
+      play_dof_far_transition = cam.dof_far_transition;
     }
   } else if (m_editor_viewport_camera) {
     ViewportRect vp_rect{};
@@ -2929,6 +2935,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   frame_state.dof_near_distance = play_dof_near_distance;
   frame_state.dof_transition = play_dof_transition;
   frame_state.dof_amount = play_dof_amount;
+  frame_state.dof_far_enabled = play_dof_far_enabled;
+  frame_state.dof_far_distance = play_dof_far_distance;
+  frame_state.dof_far_transition = play_dof_far_transition;
   frame_state.ortho_size = ortho_size;
   frame_state.projection_mode = projection_mode;
   frame_state.projection_transition_t = projection_transition_t;
@@ -3090,11 +3099,14 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
               *reinterpret_cast<const uint32_t*>(&light.intensity);
           const uint32_t fog_energy_bits =
               *reinterpret_cast<const uint32_t*>(&light.volumetric_fog_energy);
+          const uint32_t shadow_blur_bits =
+              *reinterpret_cast<const uint32_t*>(&light.shadow_blur);
           light_fingerprint ^= static_cast<uint64_t>(id) ^
                                (light.enabled ? 1ull : 0ull) ^
                                (static_cast<uint64_t>(light.type) << 32) ^
                                intensity_bits ^
-                               (static_cast<uint64_t>(fog_energy_bits) << 16);
+                               (static_cast<uint64_t>(fog_energy_bits) << 16) ^
+                               (static_cast<uint64_t>(shadow_blur_bits) << 24);
           light_fingerprint *= 1099511628211ull;
         });
   }
@@ -3103,7 +3115,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   const bool dof_changed =
       frame_state.dof_enabled != m_last_rendered_dof_enabled ||
       std::fabs(frame_state.dof_amount - m_last_rendered_dof_amount) > 1e-4f ||
-      std::fabs(frame_state.dof_near_distance - m_last_rendered_dof_near) > 1e-3f;
+      std::fabs(frame_state.dof_near_distance - m_last_rendered_dof_near) > 1e-3f ||
+      frame_state.dof_far_enabled != m_last_rendered_dof_far_enabled ||
+      std::fabs(frame_state.dof_far_distance - m_last_rendered_dof_far_distance) > 1e-3f ||
+      std::fabs(frame_state.dof_far_transition - m_last_rendered_dof_far_transition) > 1e-3f;
   const bool world_still = !textures_dirty && !m_force_viewport_render &&
                            !viewport_target_changed && !camera_changed &&
                            !scene_changed && !heatmap_changed &&
@@ -3335,6 +3350,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   m_last_rendered_dof_enabled = frame_state.dof_enabled;
   m_last_rendered_dof_amount = frame_state.dof_amount;
   m_last_rendered_dof_near = frame_state.dof_near_distance;
+  m_last_rendered_dof_far_enabled = frame_state.dof_far_enabled;
+  m_last_rendered_dof_far_distance = frame_state.dof_far_distance;
+  m_last_rendered_dof_far_transition = frame_state.dof_far_transition;
   m_last_rendered_sdfgi_slice_debug = m_sdfgi_slice_debug;
   m_last_rendered_scene_instance = active_scene;
   m_force_viewport_render = false;

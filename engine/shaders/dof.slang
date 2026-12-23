@@ -6,6 +6,7 @@ struct DofUniformData
     float4 screenParams; // x width, y height, z 1/width, w 1/height
     float4 dofParams;    // x nearDist, y transition, z amount, w enabled
     float4 clipParams;   // x nearClip, y farClip, z 0, w 0
+    float4 farParams;    // x farDist, y farTransition, z farEnabled, w 0
 };
 
 [[vk::binding(0, 0)]]
@@ -58,8 +59,13 @@ float computeCoc(float dist)
     float transition = max(ubo.dofParams.y, 0.25);
     float amount = saturate(ubo.dofParams.z);
     float nearCoc = saturate((nearDist - dist) / transition);
-    float farStart = nearDist + transition * 2.25;
-    float farCoc = saturate((dist - farStart) / (transition * 3.0)) * 0.9;
+    float farCoc = 0.0;
+    if (ubo.farParams.z > 0.5)
+    {
+        float farStart = max(ubo.farParams.x, nearDist);
+        float farTransition = max(ubo.farParams.y, 0.25);
+        farCoc = saturate((dist - farStart) / farTransition) * 0.9;
+    }
     return saturate(max(nearCoc, farCoc) * amount);
 }
 

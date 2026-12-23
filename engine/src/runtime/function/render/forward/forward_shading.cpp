@@ -110,9 +110,11 @@ void packEvaluatedLight(GpuSceneLight& gpu, const EvaluatedLight& light,
       lightContributionIncludesIlluminate(light.contribution) ? 1.0f : 0.0f;
   gpu.color_flags = glm::vec4(light.color_times_intensity, illuminate);
   gpu.emit_range = glm::vec4(light.world_emit, light.range);
+  const float area_or_blur =
+      light.type == LightType::area ? light.width : light.shadow_blur;
   gpu.cone_area = glm::vec4(glm::cos(glm::radians(light.inner_cone_degrees)),
                             glm::cos(glm::radians(light.outer_cone_degrees)),
-                            light.width, light.height);
+                            area_or_blur, light.height);
   float code = k_shadow_code_none;
   if (local_shadows != nullptr) {
     code = shadowCodeForLight(light, shadow_caster_id, *local_shadows,

@@ -330,6 +330,9 @@ void serializeAndParseCamera() {
   entity.camera.dof_near_distance = 6.5f;
   entity.camera.dof_transition = 2.5f;
   entity.camera.dof_amount = 0.4f;
+  entity.camera.dof_far_enabled = true;
+  entity.camera.dof_far_distance = 18.0f;
+  entity.camera.dof_far_transition = 4.0f;
   scene.getEntities().push_back(eastl::move(entity));
 
   eastl::string json;
@@ -363,6 +366,9 @@ void serializeAndParseCamera() {
   expect_true("isMain restored", out.camera.is_main);
   expect_true("dof enabled restored", out.camera.dof_enabled);
   expect_true("dof near restored", out.camera.dof_near_distance == 6.5f);
+  expect_true("dof far enabled restored", out.camera.dof_far_enabled);
+  expect_true("dof far distance restored", out.camera.dof_far_distance == 18.0f);
+  expect_true("dof far transition restored", out.camera.dof_far_transition == 4.0f);
 }
 
 void fillLightForType(Blunder::SceneEntityDefinition& entity,
@@ -378,6 +384,7 @@ void fillLightForType(Blunder::SceneEntityDefinition& entity,
   entity.light.outer_cone_degrees = 35.0f;
   entity.light.width = 2.0f;
   entity.light.height = 1.5f;
+  entity.light.shadow_blur = 3.25f;
 }
 
 /// Light Component round-trips type/color/intensity/enabled/contribution and
@@ -428,6 +435,7 @@ void serializeAndParseLightAllTypes() {
                 float_near(out.light.outer_cone_degrees, 35.0f));
     expect_true("width restored", float_near(out.light.width, 2.0f));
     expect_true("height restored", float_near(out.light.height, 1.5f));
+    expect_true("shadowBlur restored", float_near(out.light.shadow_blur, 3.25f));
     expect_true("linking name restored",
                 out.light_linking_names.size() == 1 &&
                     out.light_linking_names[0] == "Cube");

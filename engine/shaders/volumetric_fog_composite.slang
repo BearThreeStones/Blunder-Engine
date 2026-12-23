@@ -159,19 +159,27 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     uint sceneH;
     sceneColorTexture.GetDimensions(sceneW, sceneH);
     float2 texel = float2(1.0 / float(max(sceneW, 1u)), 1.0 / float(max(sceneH, 1u)));
-    // Lightweight generic screen-space subpixel AA filter (runs before UI/menu/cursor)
-    // to soften 1px aliasing and match engines with default screen-space AA enabled.
+    // Lightweight edge-aware luma-contrast subpixel AA filter (runs before
+    // UI/menu/cursor). Preserves the exact center texel on low-contrast
+    // surfaces so foliage, snow, and paper grain stay crisp while softening
+    // high-contrast 1px silhouette aliasing.
     float4 sceneCenter = sceneColorTexture.Sample(sceneColorSampler, uv);
-    float3 sceneAccum = sceneCenter.rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x, -texel.y)).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,     -texel.y)).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x, -texel.y)).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x,  0.0    )).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x,  0.0    )).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x,  texel.y)).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,      texel.y)).rgb;
-    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x,  texel.y)).rgb;
-    float4 scene = float4(sceneAccum * (1.0 / 9.0), sceneCenter.a);
+    float3 cN = sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,     -texel.y)).rgb;
+    float3 cS = sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,      texel.y)).rgb;
+    float3 cW = sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x,  0.0    )).rgb;
+    float3 cE = sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x,  0.0    )).rgb;
+    const float3 kLuma = float3(0.299, 0.587, 0.114);
+    float lC = dot(sceneCenter.rgb, kLuma);
+    float lN = dot(cN, kLuma);
+    float lS = dot(cS, kLuma);
+    float lW = dot(cW, kLuma);
+    float lE = dot(cE, kLuma);
+    float lMin = min(lC, min(min(lN, lS), min(lW, lE)));
+    float lMax = max(lC, max(max(lN, lS), max(lW, lE)));
+    float contrast = lMax - lMin;
+    float blend = smoothstep(0.02, 0.14, contrast) * 0.65;
+    float3 avgCross = (cN + cS + cW + cE) * 0.25;
+    float4 scene = float4(lerp(sceneCenter.rgb, avgCross, blend), sceneCenter.a);
     float depth = depthTexture.Sample(depthSampler, uv).r;
 
     float viewZ;

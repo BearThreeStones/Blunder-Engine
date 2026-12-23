@@ -317,6 +317,26 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
       vp_h = static_cast<uint32_t>(size[1]);
     }
   }
+  // Inverse of mapWindowPointerToLogical(): synthesize SDL client coordinates
+  // in physical/drawable space on Win32 so HiDPI scaling does not divide twice.
+  float ev_w = static_cast<float>(vp_w);
+  float ev_h = static_cast<float>(vp_h);
+#if defined(_WIN32)
+  if (!is_headless && window_system != nullptr) {
+    const eastl::array<int, 2> drawable = window_system->getDrawableSize();
+    if (drawable[0] > static_cast<int>(vp_w) + 1 ||
+        drawable[1] > static_cast<int>(vp_h) + 1) {
+      ev_w = static_cast<float>(drawable[0]);
+      ev_h = static_cast<float>(drawable[1]);
+    } else {
+      const float display_scale = window_system->getDisplayScale();
+      if (display_scale > 1.01f) {
+        ev_w *= display_scale;
+        ev_h *= display_scale;
+      }
+    }
+  }
+#endif
 
   m_prev_step = m_current_step;
   m_current_step = m_scheduler->advance(delta_time);
@@ -333,8 +353,8 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
         case ReplayActionType::MouseMove:
           ev.type = SDL_EVENT_MOUSE_MOTION;
           ev.motion.windowID = window_id;
-          ev.motion.x = act.x * static_cast<float>(vp_w);
-          ev.motion.y = act.y * static_cast<float>(vp_h);
+          ev.motion.x = act.x * ev_w;
+          ev.motion.y = act.y * ev_h;
           ev.motion.xrel = 0.0f;
           ev.motion.yrel = 0.0f;
           engine->processSdlEvent(ev);
@@ -342,8 +362,8 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
         case ReplayActionType::MouseMoveRel:
           ev.type = SDL_EVENT_MOUSE_MOTION;
           ev.motion.windowID = window_id;
-          ev.motion.x = m_current_step.cursor_norm_x * static_cast<float>(vp_w);
-          ev.motion.y = m_current_step.cursor_norm_y * static_cast<float>(vp_h);
+          ev.motion.x = m_current_step.cursor_norm_x * ev_w;
+          ev.motion.y = m_current_step.cursor_norm_y * ev_h;
           ev.motion.xrel = act.dx * static_cast<float>(vp_w);
           ev.motion.yrel = act.dy * static_cast<float>(vp_h);
           engine->processSdlEvent(ev);
@@ -354,8 +374,8 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
           ev.button.button = toSdlMouseButton(act.button);
           ev.button.down = true;
           ev.button.clicks = 1;
-          ev.button.x = m_current_step.cursor_norm_x * static_cast<float>(vp_w);
-          ev.button.y = m_current_step.cursor_norm_y * static_cast<float>(vp_h);
+          ev.button.x = m_current_step.cursor_norm_x * ev_w;
+          ev.button.y = m_current_step.cursor_norm_y * ev_h;
           engine->processSdlEvent(ev);
           break;
         case ReplayActionType::MouseButtonUp:
@@ -364,8 +384,8 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
           ev.button.button = toSdlMouseButton(act.button);
           ev.button.down = false;
           ev.button.clicks = 1;
-          ev.button.x = m_current_step.cursor_norm_x * static_cast<float>(vp_w);
-          ev.button.y = m_current_step.cursor_norm_y * static_cast<float>(vp_h);
+          ev.button.x = m_current_step.cursor_norm_x * ev_w;
+          ev.button.y = m_current_step.cursor_norm_y * ev_h;
           engine->processSdlEvent(ev);
           break;
         case ReplayActionType::KeyDown:

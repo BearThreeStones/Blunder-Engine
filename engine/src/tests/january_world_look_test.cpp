@@ -282,6 +282,14 @@ void expect_original_screens() {
 
   GameShell::instance().reset();
   GameShell::instance().setFlowHook(idle_flow);
+  GameShell::instance().setScreen(GameShellScreen::pause);
+  GameShell::instance().setScreen(GameShellScreen::settings);
+  expect_true("setScreen(settings) from pause preserves settingsFromPause",
+              GameShell::instance().settingsFromPause());
+  GameShell::instance().setScreen(GameShellScreen::start);
+  GameShell::instance().setScreen(GameShellScreen::settings);
+  expect_true("setScreen(settings) from start clears settingsFromPause",
+              !GameShell::instance().settingsFromPause());
   GameShell::instance().onPlayerBoot();
   GameShell::instance().setContinueEnabled(false);
   GameShell::instance().tick(0.1f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
@@ -308,6 +316,14 @@ void expect_original_screens() {
               std::filesystem::exists(GameShell::pendingManualSavePath().c_str()) &&
                   GameShell::instance().continueEnabled());
   GameShell::instance().setFlowHook(idle_flow);
+  GameShell::instance().setScreen(GameShellScreen::pause);
+  GameShell::instance().setScreen(GameShellScreen::settings);
+  expect_true("setScreen(settings) from pause preserves settingsFromPause",
+              GameShell::instance().settingsFromPause());
+  GameShell::instance().setScreen(GameShellScreen::start);
+  GameShell::instance().setScreen(GameShellScreen::settings);
+  expect_true("setScreen(settings) from start clears settingsFromPause",
+              !GameShell::instance().settingsFromPause());
   GameShell::instance().setCanSave(false);
   GameShell::instance().pauseQuitAction();
   expect_true("hooked pause quit does not save",

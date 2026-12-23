@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 99;
-  static constexpr std::size_t k_two_way_count = 18;
+  static constexpr std::size_t k_property_count = 135;
+  static constexpr std::size_t k_two_way_count = 19;
   std::string ui_font_family{""};
   float ui_ref_width{3840.0f};
   float ui_ref_height{2160.0f};
@@ -35,6 +35,42 @@ struct PlayerHudWindowViewModel {
   std::uint32_t ui_outline_color{0xFF292114u};
   std::uint32_t ui_popup_bg_color{0xFF434343u};
   std::uint32_t ui_pause_scrim_color{0x96C7BFB3u};
+  bool ui_has_settings_backdrop{false};
+  bool ui_has_tab_selection{false};
+  bool ui_has_tab_cycle{false};
+  bool ui_has_checkbox_empty{false};
+  bool ui_has_checkbox_checked{false};
+  bool ui_has_toggle_on{false};
+  bool ui_has_toggle_off{false};
+  bool ui_has_slider_base{false};
+  bool ui_has_slider_fill{false};
+  bool ui_has_slider_handle{false};
+  bool ui_has_dropdown_bg{false};
+  bool ui_has_dropdown_hover{false};
+  bool ui_has_keycap_back{false};
+  bool ui_has_keycap_reset{false};
+  bool ui_has_controls_diagram{false};
+  bool shell_video_active{false};
+  bool shell_has_gameplay_cursor_image{false};
+  float shell_cursor_angle_rad{0.0f};
+  bool shell_settings_from_pause{false};
+  bool shell_prompt_0_visible{false};
+  float shell_prompt_0_x{0.0f};
+  float shell_prompt_0_y{0.0f};
+  float shell_prompt_0_size{88.0f};
+  bool shell_prompt_1_visible{false};
+  float shell_prompt_1_x{0.0f};
+  float shell_prompt_1_y{0.0f};
+  float shell_prompt_1_size{88.0f};
+  bool shell_prompt_2_visible{false};
+  float shell_prompt_2_x{0.0f};
+  float shell_prompt_2_y{0.0f};
+  float shell_prompt_2_size{88.0f};
+  bool shell_prompt_3_visible{false};
+  float shell_prompt_3_x{0.0f};
+  float shell_prompt_3_y{0.0f};
+  float shell_prompt_3_size{88.0f};
+  int shell_open_option_popup{0};
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
   int hud_fps{0};
@@ -131,6 +167,14 @@ struct PlayerHudWindowBinding {
       return false;
     }
     bool changed = false;
+    {
+      const int cur = ui.get_shell_open_option_popup();
+      if (!UiBinding::sameScalar(cur, last.shell_open_option_popup)) {
+        vm.shell_open_option_popup = cur;
+        last.shell_open_option_popup = cur;
+        changed = true;
+      }
+    }
     {
       const bool cur = ui.get_frame_timing_hud_visible();
       if (!UiBinding::sameScalar(cur, last.frame_timing_hud_visible)) {
@@ -389,6 +433,186 @@ struct PlayerHudWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.ui_pause_scrim_color, last.ui_pause_scrim_color)) {
       ui.set_ui_pause_scrim_color(UiBinding::toUiColor(vm.ui_pause_scrim_color));
       last.ui_pause_scrim_color = vm.ui_pause_scrim_color;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_settings_backdrop, last.ui_has_settings_backdrop)) {
+      ui.set_ui_has_settings_backdrop(vm.ui_has_settings_backdrop);
+      last.ui_has_settings_backdrop = vm.ui_has_settings_backdrop;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_tab_selection, last.ui_has_tab_selection)) {
+      ui.set_ui_has_tab_selection(vm.ui_has_tab_selection);
+      last.ui_has_tab_selection = vm.ui_has_tab_selection;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_tab_cycle, last.ui_has_tab_cycle)) {
+      ui.set_ui_has_tab_cycle(vm.ui_has_tab_cycle);
+      last.ui_has_tab_cycle = vm.ui_has_tab_cycle;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_checkbox_empty, last.ui_has_checkbox_empty)) {
+      ui.set_ui_has_checkbox_empty(vm.ui_has_checkbox_empty);
+      last.ui_has_checkbox_empty = vm.ui_has_checkbox_empty;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_checkbox_checked, last.ui_has_checkbox_checked)) {
+      ui.set_ui_has_checkbox_checked(vm.ui_has_checkbox_checked);
+      last.ui_has_checkbox_checked = vm.ui_has_checkbox_checked;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_toggle_on, last.ui_has_toggle_on)) {
+      ui.set_ui_has_toggle_on(vm.ui_has_toggle_on);
+      last.ui_has_toggle_on = vm.ui_has_toggle_on;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_toggle_off, last.ui_has_toggle_off)) {
+      ui.set_ui_has_toggle_off(vm.ui_has_toggle_off);
+      last.ui_has_toggle_off = vm.ui_has_toggle_off;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_slider_base, last.ui_has_slider_base)) {
+      ui.set_ui_has_slider_base(vm.ui_has_slider_base);
+      last.ui_has_slider_base = vm.ui_has_slider_base;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_slider_fill, last.ui_has_slider_fill)) {
+      ui.set_ui_has_slider_fill(vm.ui_has_slider_fill);
+      last.ui_has_slider_fill = vm.ui_has_slider_fill;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_slider_handle, last.ui_has_slider_handle)) {
+      ui.set_ui_has_slider_handle(vm.ui_has_slider_handle);
+      last.ui_has_slider_handle = vm.ui_has_slider_handle;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_dropdown_bg, last.ui_has_dropdown_bg)) {
+      ui.set_ui_has_dropdown_bg(vm.ui_has_dropdown_bg);
+      last.ui_has_dropdown_bg = vm.ui_has_dropdown_bg;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_dropdown_hover, last.ui_has_dropdown_hover)) {
+      ui.set_ui_has_dropdown_hover(vm.ui_has_dropdown_hover);
+      last.ui_has_dropdown_hover = vm.ui_has_dropdown_hover;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_keycap_back, last.ui_has_keycap_back)) {
+      ui.set_ui_has_keycap_back(vm.ui_has_keycap_back);
+      last.ui_has_keycap_back = vm.ui_has_keycap_back;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_keycap_reset, last.ui_has_keycap_reset)) {
+      ui.set_ui_has_keycap_reset(vm.ui_has_keycap_reset);
+      last.ui_has_keycap_reset = vm.ui_has_keycap_reset;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.ui_has_controls_diagram, last.ui_has_controls_diagram)) {
+      ui.set_ui_has_controls_diagram(vm.ui_has_controls_diagram);
+      last.ui_has_controls_diagram = vm.ui_has_controls_diagram;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_video_active, last.shell_video_active)) {
+      ui.set_shell_video_active(vm.shell_video_active);
+      last.shell_video_active = vm.shell_video_active;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_has_gameplay_cursor_image, last.shell_has_gameplay_cursor_image)) {
+      ui.set_shell_has_gameplay_cursor_image(vm.shell_has_gameplay_cursor_image);
+      last.shell_has_gameplay_cursor_image = vm.shell_has_gameplay_cursor_image;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_cursor_angle_rad, last.shell_cursor_angle_rad)) {
+      ui.set_shell_cursor_angle_rad(vm.shell_cursor_angle_rad);
+      last.shell_cursor_angle_rad = vm.shell_cursor_angle_rad;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_settings_from_pause, last.shell_settings_from_pause)) {
+      ui.set_shell_settings_from_pause(vm.shell_settings_from_pause);
+      last.shell_settings_from_pause = vm.shell_settings_from_pause;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_0_visible, last.shell_prompt_0_visible)) {
+      ui.set_shell_prompt_0_visible(vm.shell_prompt_0_visible);
+      last.shell_prompt_0_visible = vm.shell_prompt_0_visible;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_0_x, last.shell_prompt_0_x)) {
+      ui.set_shell_prompt_0_x(vm.shell_prompt_0_x);
+      last.shell_prompt_0_x = vm.shell_prompt_0_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_0_y, last.shell_prompt_0_y)) {
+      ui.set_shell_prompt_0_y(vm.shell_prompt_0_y);
+      last.shell_prompt_0_y = vm.shell_prompt_0_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_0_size, last.shell_prompt_0_size)) {
+      ui.set_shell_prompt_0_size(vm.shell_prompt_0_size);
+      last.shell_prompt_0_size = vm.shell_prompt_0_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_1_visible, last.shell_prompt_1_visible)) {
+      ui.set_shell_prompt_1_visible(vm.shell_prompt_1_visible);
+      last.shell_prompt_1_visible = vm.shell_prompt_1_visible;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_1_x, last.shell_prompt_1_x)) {
+      ui.set_shell_prompt_1_x(vm.shell_prompt_1_x);
+      last.shell_prompt_1_x = vm.shell_prompt_1_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_1_y, last.shell_prompt_1_y)) {
+      ui.set_shell_prompt_1_y(vm.shell_prompt_1_y);
+      last.shell_prompt_1_y = vm.shell_prompt_1_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_1_size, last.shell_prompt_1_size)) {
+      ui.set_shell_prompt_1_size(vm.shell_prompt_1_size);
+      last.shell_prompt_1_size = vm.shell_prompt_1_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_2_visible, last.shell_prompt_2_visible)) {
+      ui.set_shell_prompt_2_visible(vm.shell_prompt_2_visible);
+      last.shell_prompt_2_visible = vm.shell_prompt_2_visible;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_2_x, last.shell_prompt_2_x)) {
+      ui.set_shell_prompt_2_x(vm.shell_prompt_2_x);
+      last.shell_prompt_2_x = vm.shell_prompt_2_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_2_y, last.shell_prompt_2_y)) {
+      ui.set_shell_prompt_2_y(vm.shell_prompt_2_y);
+      last.shell_prompt_2_y = vm.shell_prompt_2_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_2_size, last.shell_prompt_2_size)) {
+      ui.set_shell_prompt_2_size(vm.shell_prompt_2_size);
+      last.shell_prompt_2_size = vm.shell_prompt_2_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_3_visible, last.shell_prompt_3_visible)) {
+      ui.set_shell_prompt_3_visible(vm.shell_prompt_3_visible);
+      last.shell_prompt_3_visible = vm.shell_prompt_3_visible;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_3_x, last.shell_prompt_3_x)) {
+      ui.set_shell_prompt_3_x(vm.shell_prompt_3_x);
+      last.shell_prompt_3_x = vm.shell_prompt_3_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_3_y, last.shell_prompt_3_y)) {
+      ui.set_shell_prompt_3_y(vm.shell_prompt_3_y);
+      last.shell_prompt_3_y = vm.shell_prompt_3_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_prompt_3_size, last.shell_prompt_3_size)) {
+      ui.set_shell_prompt_3_size(vm.shell_prompt_3_size);
+      last.shell_prompt_3_size = vm.shell_prompt_3_size;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.shell_open_option_popup, last.shell_open_option_popup)) {
+      ui.set_shell_open_option_popup(vm.shell_open_option_popup);
+      last.shell_open_option_popup = vm.shell_open_option_popup;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.viewport_image_ready, last.viewport_image_ready)) {

@@ -595,6 +595,7 @@ BLUNDER_ENGINE_C_API int blunder_shell_set_subtitle(const char* text,
 BLUNDER_ENGINE_C_API int blunder_shell_take_command(int* out_command);
 BLUNDER_ENGINE_C_API int blunder_shell_set_quit_label(const char* text);
 BLUNDER_ENGINE_C_API int blunder_shell_prefs_line(char* out, int capacity);
+BLUNDER_ENGINE_C_API int blunder_shell_save_directory(char* out, int capacity);
 BLUNDER_ENGINE_C_API int blunder_shell_quit(void);
 BLUNDER_ENGINE_C_API int blunder_shell_set_flag(int kind, int value);
 BLUNDER_ENGINE_C_API int blunder_shell_query(int kind, int* out_int, float* out_float);
@@ -1006,6 +1007,7 @@ typedef struct BlunderNativeAbi {
                                               float* out_rot_4);
   int (*gameplay_input_is_key_down)(int sdl_scancode, int* out_down,
                                       int* out_virtual_active);
+  int (*shell_save_directory)(char* out, int capacity);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

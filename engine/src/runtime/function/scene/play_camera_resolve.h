@@ -32,6 +32,9 @@ struct ResolvedPlayCamera {
   float dof_near_distance{5.25f};
   float dof_transition{2.0f};
   float dof_amount{0.55f};
+  bool dof_far_enabled{false};
+  float dof_far_distance{13.0f};
+  float dof_far_transition{2.0f};
 };
 
 /// View from a Camera entity world matrix: look along local -Z, image up = local +Y.
@@ -120,6 +123,9 @@ inline ResolvedPlayCamera resolvePlayCamera(
   result.dof_near_distance = camera.dof_near_distance;
   result.dof_transition = camera.dof_transition;
   result.dof_amount = camera.dof_amount;
+  result.dof_far_enabled = camera.dof_far_enabled;
+  result.dof_far_distance = camera.dof_far_distance;
+  result.dof_far_transition = camera.dof_far_transition;
   return result;
 }
 

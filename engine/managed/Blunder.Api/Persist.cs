@@ -20,11 +20,31 @@ public static class Persist
     public static bool SequenceGateActive { get; set; }
     public static bool PindaInInteraction { get; set; }
 
-    public static string SaveDirectory { get; set; } =
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Blunder",
-            "DogWalk");
+    static string? s_saveDirectoryOverride;
+
+    public static string SaveDirectory
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(s_saveDirectoryOverride))
+            {
+                return s_saveDirectoryOverride;
+            }
+
+            if (Native.IsRegistered &&
+                Native.blunder_shell_save_directory(out string nativeDir) == Native.Ok &&
+                !string.IsNullOrWhiteSpace(nativeDir))
+            {
+                return nativeDir;
+            }
+
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Blunder",
+                "DogWalk");
+        }
+        set => s_saveDirectoryOverride = string.IsNullOrEmpty(value) ? null : value;
+    }
 
     static float s_timer = AutoSaveInterval;
     static int s_saveCount;

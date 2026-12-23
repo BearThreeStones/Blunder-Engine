@@ -35,6 +35,9 @@ struct LightComponent final {
   /// Godot `light_volumetric_fog_energy`. Multiplier for light scatter in
   /// volumetric fog (0 disables fog contribution from this light).
   float volumetric_fog_energy{1.0f};
+  /// Godot `shadow_blur`. Soft PCF filter radius multiplier for directional
+  /// VSM shadows (defaults to 1.0 when omitted).
+  float shadow_blur{1.0f};
   /// Godot `light_negative`. Inspector intensity stays >= 0; this inverts
   /// evaluated radiance.
   bool negative{false};

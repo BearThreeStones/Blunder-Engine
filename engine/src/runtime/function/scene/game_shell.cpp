@@ -150,7 +150,17 @@ void GameShell::onPlayerBoot() {
   m_booted = true;
   reloadProjectConfig();
   ensureDir(saveDirectory());
+  const bool had_settings_file = !readFile(settingsPath()).empty();
   loadSettingsFile();
+  if (WindowSystem* windows = g_runtime_global_context.m_window_system.get()) {
+    if (!had_settings_file || windows->hasLockedClientSize()) {
+      const eastl::array<int, 2> drawable = windows->getDrawableSize();
+      if (drawable[0] > 0 && drawable[1] > 0) {
+        m_settings.resolution_x = drawable[0];
+        m_settings.resolution_y = drawable[1];
+      }
+    }
+  }
   applyWindowSettings();
   applyCameraSettings();
   {

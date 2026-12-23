@@ -27,6 +27,7 @@ struct EvaluatedLight final {
   float width{1.0f};
   float height{1.0f};
   float volumetric_fog_energy{1.0f};
+  float shadow_blur{1.0f};
 };
 
 /// One place decides mesh unit scale. Overlays, fog, shadows and shading all

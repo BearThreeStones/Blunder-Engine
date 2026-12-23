@@ -124,8 +124,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 202 * sizeof(nint),
-            "BlunderNativeAbi layout size is 202 pointers");
+            sizeof(BlunderNativeAbi) == 203 * sizeof(nint),
+            "BlunderNativeAbi layout size is 203 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -345,6 +345,7 @@ static unsafe class Program
         abi.shell_take_command = &StubShellTakeCommand;
         abi.shell_set_quit_label = &StubShellSetQuitLabel;
         abi.shell_prefs_line = &StubShellPrefsLine;
+        abi.shell_save_directory = &StubShellSaveDirectory;
         abi.shell_quit = &StubShellQuit;
         abi.shell_set_flag = &StubShellSetFlag;
         abi.shell_query = &StubShellQuery;
@@ -2521,6 +2522,17 @@ static unsafe class Program
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubShellPrefsLine(byte* text, int capacity)
+    {
+        if (text != null && capacity > 0)
+        {
+            text[0] = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSaveDirectory(byte* text, int capacity)
     {
         if (text != null && capacity > 0)
         {

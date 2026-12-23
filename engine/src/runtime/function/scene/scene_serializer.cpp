@@ -1010,6 +1010,12 @@ bool parseCameraObject(const char* object_start, const char* object_end,
   parseFloatField(object_start, object_end, "\"dofTransition\"",
                   out_camera.dof_transition);
   parseFloatField(object_start, object_end, "\"dofAmount\"", out_camera.dof_amount);
+  parseBoolField(object_start, object_end, "\"dofFarEnabled\"",
+                 out_camera.dof_far_enabled);
+  parseFloatField(object_start, object_end, "\"dofFarDistance\"",
+                  out_camera.dof_far_distance);
+  parseFloatField(object_start, object_end, "\"dofFarTransition\"",
+                  out_camera.dof_far_transition);
   return true;
 }
 
@@ -1124,6 +1130,8 @@ bool parseLightObject(const char* object_start, const char* object_end,
   parseFloatField(object_start, object_end, "\"height\"", out_light.height);
   parseFloatField(object_start, object_end, "\"volumetricFogEnergy\"",
                   out_light.volumetric_fog_energy);
+  parseFloatField(object_start, object_end, "\"shadowBlur\"",
+                  out_light.shadow_blur);
   parseBoolField(object_start, object_end, "\"negative\"", out_light.negative);
   parseStringArrayField(object_start, object_end, "\"linking\"",
                         out_linking_names);
@@ -2275,7 +2283,7 @@ bool parseAnimationTreeObject(const char* object_start, const char* object_end,
 }
 
 void appendCameraJson(eastl::string& out, const CameraComponent& camera) {
-  char buffer[128];
+  char buffer[256];
   out.append(",\n      \"camera\": {\n");
   std::snprintf(buffer, sizeof(buffer), "        \"verticalFovDegrees\": %.6g,\n",
                 static_cast<double>(camera.vertical_fov_degrees));
@@ -2292,10 +2300,14 @@ void appendCameraJson(eastl::string& out, const CameraComponent& camera) {
   out.append(camera.dof_enabled ? "true" : "false");
   std::snprintf(buffer, sizeof(buffer),
                 ",\n        \"dofNearDistance\": %.6g,\n        \"dofTransition\": %.6g,\n"
-                "        \"dofAmount\": %.6g\n      }",
+                "        \"dofAmount\": %.6g,\n        \"dofFarEnabled\": %s,\n"
+                "        \"dofFarDistance\": %.6g,\n        \"dofFarTransition\": %.6g\n      }",
                 static_cast<double>(camera.dof_near_distance),
                 static_cast<double>(camera.dof_transition),
-                static_cast<double>(camera.dof_amount));
+                static_cast<double>(camera.dof_amount),
+                camera.dof_far_enabled ? "true" : "false",
+                static_cast<double>(camera.dof_far_distance),
+                static_cast<double>(camera.dof_far_transition));
   out.append(buffer);
 }
 
@@ -2388,6 +2400,7 @@ void appendLightJson(eastl::string& out, const LightComponent& light,
                 "\",\n        \"range\": %.6g,\n        \"innerConeDegrees\": %.6g,\n"
                 "        \"outerConeDegrees\": %.6g,\n        \"width\": %.6g,\n"
                 "        \"height\": %.6g,\n        \"volumetricFogEnergy\": %.6g,\n"
+                "        \"shadowBlur\": %.6g,\n"
                 "        \"negative\": %s,\n        \"linking\": [\n",
                 static_cast<double>(light.range),
                 static_cast<double>(light.inner_cone_degrees),
@@ -2395,6 +2408,7 @@ void appendLightJson(eastl::string& out, const LightComponent& light,
                 static_cast<double>(light.width),
                 static_cast<double>(light.height),
                 static_cast<double>(light.volumetric_fog_energy),
+                static_cast<double>(light.shadow_blur),
                 light.negative ? "true" : "false");
   out.append(buffer);
   for (size_t i = 0; i < linking_names.size(); ++i) {

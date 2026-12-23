@@ -252,7 +252,8 @@ internal static unsafe class Native
         abi.shell_stop_video != null &&
         abi.shell_set_world_prompt != null &&
         abi.object_get_bone_world_rest_transform != null &&
-        abi.gameplay_input_is_key_down != null;
+        abi.gameplay_input_is_key_down != null &&
+        abi.shell_save_directory != null;
 
     static void EnsureRegistered()
     {
@@ -2236,6 +2237,31 @@ internal static unsafe class Native
             }
 
             line = Encoding.UTF8.GetString(buffer, 0, length);
+            return rc;
+        }
+    }
+
+    public static int blunder_shell_save_directory(out string directory)
+    {
+        EnsureRegistered();
+        directory = "";
+        const int capacity = 1024;
+        byte[] buffer = new byte[capacity];
+        fixed (byte* ptr = buffer)
+        {
+            int rc = s_abi.shell_save_directory(ptr, capacity);
+            if (rc != Ok)
+            {
+                return rc;
+            }
+
+            int length = 0;
+            while (length < capacity - 1 && buffer[length] != 0)
+            {
+                ++length;
+            }
+
+            directory = Encoding.UTF8.GetString(buffer, 0, length);
             return rc;
         }
     }

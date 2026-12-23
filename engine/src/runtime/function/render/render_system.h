@@ -343,6 +343,9 @@ class RenderSystem final {
   bool m_last_rendered_dof_enabled{false};
   float m_last_rendered_dof_amount{0.0f};
   float m_last_rendered_dof_near{0.0f};
+  bool m_last_rendered_dof_far_enabled{false};
+  float m_last_rendered_dof_far_distance{13.0f};
+  float m_last_rendered_dof_far_transition{2.0f};
   SdfgiSliceDebugSettings m_sdfgi_slice_debug{};
   SdfgiSliceDebugSettings m_last_rendered_sdfgi_slice_debug{};
   bool m_force_viewport_render{true};

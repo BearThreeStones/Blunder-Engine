@@ -184,7 +184,13 @@ class GameShell final {
     m_command = static_cast<int>(command);
   }
   int takeCommand();
-  void setScreen(GameShellScreen screen) { m_screen = screen; }
+  void setScreen(GameShellScreen screen) {
+    if (screen == GameShellScreen::settings &&
+        m_screen != GameShellScreen::settings) {
+      m_settings_return = m_screen;
+    }
+    m_screen = screen;
+  }
   void setHold(bool hold) { m_hold = hold; }
   bool hold() const { return m_hold; }
   void setFade(float alpha);

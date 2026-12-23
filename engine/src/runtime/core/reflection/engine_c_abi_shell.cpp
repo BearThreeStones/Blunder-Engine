@@ -116,6 +116,18 @@ int blunder_shell_quit(void) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_shell_save_directory(char* out, int capacity) {
+  if (out == nullptr || capacity <= 1) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const eastl::string dir = Blunder::GameShell::saveDirectory();
+  if (static_cast<int>(dir.size()) + 1 > capacity) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  std::snprintf(out, static_cast<size_t>(capacity), "%s", dir.c_str());
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_shell_play_video(const char* virtual_path, int loop) {
   Blunder::GameShell::instance().playVideo(virtual_path, loop != 0);
   return BLUNDER_ENGINE_OK;
