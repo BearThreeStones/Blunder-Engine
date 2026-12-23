@@ -134,7 +134,7 @@ glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env
   const float energy = std::max(env.sky_energy, 0.0f);
   const float half_pi = 1.57079632679f;
   // Average upper hemisphere matching Godot's high-mip radiance cubemap sample
-  // (excluding background_energy, which applies only to the background draw).
+  // (Godot 4.4 `render_forward_clustered.cpp` multiplies radiance by bg_energy_multiplier).
   const float sample_z[5] = {1.0f, 0.70710678f, 0.45f, 0.25f, 0.08f};
   const float weights[5] = {0.20f, 0.25f, 0.25f, 0.20f, 0.10f};
   glm::vec3 sky_avg(0.0f);
@@ -146,10 +146,12 @@ glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env
                    0.0f, 1.0f);
     sky_avg += glm::mix(sky_horizon_lin, sky_top_lin, t) * weights[i];
   }
+  const float bg_energy = std::max(env.background_energy, 0.01f);
   const float sky_scale = std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
-                          std::max(env.ambient_energy, 0.0f);
-  // Normalize hemisphere irradiance by 1/PI to match proceduralSkyHemisphereIrradiance.
-  return sky_avg * energy * sky_scale * 0.318309886f;
+                          std::max(env.ambient_energy, 0.0f) * bg_energy;
+  // Godot cubemap_filter.glsl normalizes by total weight (color /= color.w),
+  // without an extra 1/PI factor.
+  return sky_avg * energy * sky_scale;
 }
 
 size_t gatherFogLocalLights(const SceneInstance& scene, EvaluatedLight* out_lights,

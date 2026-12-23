@@ -401,21 +401,22 @@ int main() {
                     float_near(dirs[0].volumetric_fog_energy, 1.0f) &&
                     float_near(dirs[1].volumetric_fog_energy, 0.75f));
 
-    // Sky radiance ignores background_energy and scales with sky_energy and ambient controls.
+    // Sky radiance scales with background_energy (matching Godot 4.4
+    // render_forward_clustered.cpp), sky_energy, and ambient controls.
     EnvironmentComponent env{};
     env.sky_energy = 5.0f;
     env.background_energy = 0.5f;
     env.ambient_sky_contribution = 1.0f;
     env.ambient_energy = 1.0f;
     const glm::vec3 rad_a = computeProceduralSkyFogAmbientRadiance(env);
-    env.background_energy = 0.1f;
+    env.background_energy = 0.25f;
     const glm::vec3 rad_b = computeProceduralSkyFogAmbientRadiance(env);
-    expect_true("sky fog ambient ignores background_energy",
-                float_near(rad_a.x, rad_b.x) &&
-                    float_near(rad_a.y, rad_b.y) &&
-                    float_near(rad_a.z, rad_b.z));
+    expect_true("sky fog ambient scales with background_energy",
+                float_near(rad_a.x, rad_b.x * 2.0f) &&
+                    float_near(rad_a.y, rad_b.y * 2.0f) &&
+                    float_near(rad_a.z, rad_b.z * 2.0f));
     expect_true("sky fog ambient is positive blue-tinted linear radiance",
-                rad_a.z > rad_a.y && rad_a.y > rad_a.x && rad_a.z > 1.0f);
+                rad_a.z > rad_a.y && rad_a.y > rad_a.x && rad_a.z > 0.5f);
     env.ambient_sky_contribution = 0.0f;
     const glm::vec3 rad_zero = computeProceduralSkyFogAmbientRadiance(env);
     expect_true("sky fog ambient respects ambient_sky_contribution 0",

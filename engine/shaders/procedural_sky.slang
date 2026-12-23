@@ -59,7 +59,7 @@ float3 proceduralSkyRadiance(float3 dir, float4 skyTopEnergy, float4 skyHorizonC
         float3 groundHorizonLin = skySrgbToLinear(float3(0.64625, 0.65575, 0.67075));
         float3 groundBottomLin = skySrgbToLinear(float3(0.2, 0.169, 0.133));
         float3 groundCol = lerp(groundHorizonLin, groundBottomLin, gt);
-        return groundCol * (applyBackgroundEnergy ? max(skySun.z, 0.01) : 1.0);
+        return groundCol * energy;
     }
 
     float vAngle = acos(clamp(d.z, -1.0, 1.0));
@@ -99,7 +99,8 @@ float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve
 
 // Cosine-weighted hemisphere average sky radiance matching Godot
 // AMBIENT_SOURCE_SKY sampling of the baked ProceduralSky radiance cubemap.
-// Note: excludes background_energy (applied only to the visible skybox).
+// Godot 4.4 (`render_forward_clustered.cpp`) multiplies the radiance cubemap
+// by `bg_energy_multiplier`, so `applyBackgroundEnergy` must be true here.
 float3 proceduralSkyHemisphereIrradiance(float3 normal, float4 skyTopEnergy,
                                          float4 skyHorizonCurve, float4 skySun,
                                          float3 sunDir)
@@ -109,22 +110,23 @@ float3 proceduralSkyHemisphereIrradiance(float3 normal, float4 skyTopEnergy,
     float3 tx = normalize(cross(upRef, n));
     float3 ty = cross(n, tx);
 
-    // 6-tap cosine-biased hemisphere sample set (center + 4 tilted + zenith/nadir bias).
-    float3 d0 = n;
-    float3 d1 = normalize(n + tx * 0.85);
-    float3 d2 = normalize(n - tx * 0.85);
-    float3 d3 = normalize(n + ty * 0.85);
-    float3 d4 = normalize(n - ty * 0.85);
-    float3 d5 = normalize(n + float3(0.0, 0.0, n.z >= 0.0 ? 0.65 : -0.65));
-
+    // Smooth symmetric 13-tap cosine-biased hemisphere sample set (no sign flip
+    // across n.z == 0, matching Godot MAX_ROUGHNESS_LOD cubemap convolution).
     float3 sum = float3(0.0, 0.0, 0.0);
-    sum += proceduralSkyRadiance(d0, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.25;
-    sum += proceduralSkyRadiance(d1, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
-    sum += proceduralSkyRadiance(d2, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
-    sum += proceduralSkyRadiance(d3, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
-    sum += proceduralSkyRadiance(d4, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
-    sum += proceduralSkyRadiance(d5, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
-    // Normalize hemisphere irradiance by 1/PI for Lambertian diffuse surfaces
-    // (matches kSdfgiProbeLambertPi in deferred_lighting.slang).
-    return sum * 0.318309886;
+    sum += proceduralSkyRadiance(n, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.16;
+    sum += proceduralSkyRadiance(normalize(n + tx * 0.65), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.08;
+    sum += proceduralSkyRadiance(normalize(n - tx * 0.65), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.08;
+    sum += proceduralSkyRadiance(normalize(n + ty * 0.65), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.08;
+    sum += proceduralSkyRadiance(normalize(n - ty * 0.65), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.08;
+    sum += proceduralSkyRadiance(normalize(n + tx * 0.90 + ty * 0.90), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n - tx * 0.90 + ty * 0.90), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n + tx * 0.90 - ty * 0.90), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n - tx * 0.90 - ty * 0.90), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n + tx * 1.40), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n - tx * 1.40), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n + ty * 1.40), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    sum += proceduralSkyRadiance(normalize(n - ty * 1.40), skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, true) * 0.065;
+    // Godot cubemap_filter.glsl normalizes by total weight (color /= color.w),
+    // and scene_forward_clustered.glsl multiplies directly by albedo without 1/PI.
+    return sum;
 }

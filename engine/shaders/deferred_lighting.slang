@@ -221,9 +221,15 @@ float punctualAtten(float dist, float range)
     {
         return 0.0;
     }
-    float invSq = 1.0 / max(dist * dist, 1e-8);
-    float t = 1.0 - dist / range;
-    return invSq * t * t;
+    // Match Godot 4.4 default get_omni_attenuation(d, 1/range, decay=1.0)
+    // (`scene_forward_lights_inc.glsl`) so authored spot/omni energy falls off
+    // across the full cone instead of collapsing as 1/d^2.
+    float nd = dist / range;
+    nd *= nd;
+    nd *= nd;
+    float window = max(1.0 - nd, 0.0);
+    window *= window;
+    return window / max(dist, 0.0001);
 }
 
 float3 lightDirAndAtten(GpuSceneLight light, float3 worldPos, out float atten)
