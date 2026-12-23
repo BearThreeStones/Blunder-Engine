@@ -1203,6 +1203,39 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
   return true;
 }
 
+bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
+  Entity* entity = getEntity(id);
+  if (entity == nullptr) {
+    return false;
+  }
+  if (isValid(new_parent_id)) {
+    if (getEntity(new_parent_id) == nullptr) {
+      return false;
+    }
+    EntityId cursor = new_parent_id;
+    size_t depth = 0;
+    while (isValid(cursor)) {
+      if (cursor == id || depth > m_entities.size()) {
+        return false;
+      }
+      const Entity* parent_entity = getEntity(cursor);
+      if (parent_entity == nullptr) {
+        break;
+      }
+      cursor = parent_entity->getParentId();
+      ++depth;
+    }
+  }
+  if (entity->getParentId() == new_parent_id) {
+    return true;
+  }
+  entity->setParentId(new_parent_id);
+  markTransformsDirty();
+  bumpSceneGeneration();
+  markPhysicsDirty();
+  return true;
+}
+
 bool SceneInstance::softDeleteEntity(EntityId id) {
   Entity* entity = getEntity(id);
   if (entity == nullptr || entity->isTombstoned()) {

@@ -307,6 +307,11 @@ GltfSceneImporter::ImportResult importGltfDocument(
               reused_ids);
           if (isValid(col_entity_id)) {
             reused_ids.insert(col_entity_id);
+            if (const Entity* existing = scene_instance.getEntity(col_entity_id);
+                existing != nullptr &&
+                existing->getParentId() != parent_entity_id) {
+              scene_instance.setEntityParent(col_entity_id, parent_entity_id);
+            }
             scene_instance.setTransform(col_entity_id, local_position, local_rotation,
                                         local_scale);
           } else {
@@ -340,6 +345,10 @@ GltfSceneImporter::ImportResult importGltfDocument(
         reused_ids);
     if (isValid(node_entity_id)) {
       reused_ids.insert(node_entity_id);
+      if (const Entity* existing = scene_instance.getEntity(node_entity_id);
+          existing != nullptr && existing->getParentId() != parent_entity_id) {
+        scene_instance.setEntityParent(node_entity_id, parent_entity_id);
+      }
       scene_instance.setTransform(node_entity_id, local_position, local_rotation,
                                   local_scale);
     } else {
@@ -405,6 +414,11 @@ GltfSceneImporter::ImportResult importGltfDocument(
             eastl::string(primitive_name), reused_ids);
         if (isValid(primitive_entity_id)) {
           reused_ids.insert(primitive_entity_id);
+          if (const Entity* existing =
+                  scene_instance.getEntity(primitive_entity_id);
+              existing != nullptr && existing->getParentId() != node_entity_id) {
+            scene_instance.setEntityParent(primitive_entity_id, node_entity_id);
+          }
         } else {
           primitive_entity_id = scene_instance.createEntity(
               primitive_name, Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f),

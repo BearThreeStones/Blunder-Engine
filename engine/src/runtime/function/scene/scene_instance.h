@@ -70,6 +70,7 @@ class SceneInstance final : public IEntityStore {
                     Vec3& out_scale) const override;
   bool setTransform(EntityId id, const Vec3& position, const Quat& rotation,
                     const Vec3& scale) override;
+  bool setEntityParent(EntityId id, EntityId new_parent_id);
 
   /// Soft-delete: keep EntityId stable; hide from editable document.
   bool softDeleteEntity(EntityId id);

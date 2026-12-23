@@ -1581,8 +1581,12 @@ bool RenderSystem::recordCameraPreviewPass(
     draw.index_buffer = index_buffer;
     draw.index_count = index_count;
     draw.model = model;
+    const glm::mat3 model3(model);
+    const float det = glm::determinant(model3);
     draw.normal_matrix =
-        glm::mat4(glm::transpose(glm::inverse(glm::mat3(model))));
+        std::fabs(det) > 1e-12f
+            ? glm::mat4(glm::transpose(glm::inverse(model3)))
+            : glm::mat4(1.0f);
     draw.material = mesh_draw.material.get();
     draw.base_color_texture = mesh_draw.base_color_texture;
     draw.metallic_roughness_texture = mesh_draw.metallic_roughness_texture;
@@ -3187,8 +3191,12 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
         draw.index_buffer = index_buffer;
         draw.index_count = index_count;
         draw.model = model;
+        const glm::mat3 model3(model);
+        const float det = glm::determinant(model3);
         draw.normal_matrix =
-            glm::mat4(glm::transpose(glm::inverse(glm::mat3(model))));
+            std::fabs(det) > 1e-12f
+                ? glm::mat4(glm::transpose(glm::inverse(model3)))
+                : glm::mat4(1.0f);
         draw.material = mesh_draw.material.get();
         draw.base_color_texture = mesh_draw.base_color_texture;
         draw.metallic_roughness_texture = mesh_draw.metallic_roughness_texture;
