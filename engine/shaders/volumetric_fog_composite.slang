@@ -155,7 +155,23 @@ VertexOutput vertexMain(uint vertexId : SV_VertexID)
 float4 fragmentMain(VertexOutput input) : SV_Target
 {
     float2 uv = input.uv;
-    float4 scene = sceneColorTexture.Sample(sceneColorSampler, uv);
+    uint sceneW;
+    uint sceneH;
+    sceneColorTexture.GetDimensions(sceneW, sceneH);
+    float2 texel = float2(1.0 / float(max(sceneW, 1u)), 1.0 / float(max(sceneH, 1u)));
+    // Lightweight generic screen-space subpixel AA filter (runs before UI/menu/cursor)
+    // to soften 1px aliasing and match engines with default screen-space AA enabled.
+    float4 sceneCenter = sceneColorTexture.Sample(sceneColorSampler, uv);
+    float3 sceneAccum = sceneCenter.rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x, -texel.y)).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,     -texel.y)).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x, -texel.y)).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x,  0.0    )).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x,  0.0    )).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2(-texel.x,  texel.y)).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,      texel.y)).rgb;
+    sceneAccum += sceneColorTexture.Sample(sceneColorSampler, uv + float2( texel.x,  texel.y)).rgb;
+    float4 scene = float4(sceneAccum * (1.0 / 9.0), sceneCenter.a);
     float depth = depthTexture.Sample(depthSampler, uv).r;
 
     float viewZ;
@@ -181,9 +197,10 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float transmittance = fogSample.a;
     if (ubo.gridSize.w > 0.5)
     {
-        // Linear HDR pre-LUT path: blend in linear radiance, then apply
-        // tonemapping + 3D LUT + sRGB encoding matching Godot Forward+.
-        float3 combined = max(scene.rgb * transmittance + fogSample.rgb,
+        // Match Godot 4.4 Forward+ volumetric fog composite
+        // (`scene_forward_clustered.glsl`: `mix(scene, fog_accum.rgb, 1.0 - T)`).
+        // `integratedVolume` stores `(fog_accum.rgb, T)`, matching `fog_map`.
+        float3 combined = max(lerp(scene.rgb, fogSample.rgb, 1.0 - transmittance),
                               float3(0.0, 0.0, 0.0));
         return float4(finalizeWorldDisplay(combined), scene.a);
     }

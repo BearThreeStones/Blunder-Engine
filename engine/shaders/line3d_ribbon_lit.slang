@@ -110,7 +110,9 @@ VertexOutput vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_Instan
 float4 fragmentMain(VertexOutput input) : SV_Target
 {
     float edgeAlpha = smoothstep(1.0, 0.92, abs(input.across));
-    float3 albedo = srgbToLinear(saturate(input.color.rgb));
+    // Match Godot spatial Line3D (`line_3d.gdshaderinc` without
+    // `vertex_color_is_srgb`): authored vertex/ribbon color is already linear.
+    float3 albedo = saturate(input.color.rgb);
     float3 normal = float3(0.0, 0.0, 1.0);
     float diffuseScale = ubo.ambientLightParams.w > 0.5 ? 1.0 : (1.0 / 3.14159265);
 
