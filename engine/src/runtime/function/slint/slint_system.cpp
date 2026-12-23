@@ -3518,7 +3518,12 @@ void SlintSystem::syncGameShell() {
             ? ui_theme.popup_menu_scale_divisor
             : 2160.0f;
     m_player_hud_vm.ui_menu_left_fraction = ui_theme.menu_left_fraction;
-    m_player_hud_vm.ui_menu_center_x_fraction = ui_theme.menu_center_x_fraction;
+    const bool use_return_center =
+        shell.startVisible() && shell.returnFocusSettings() &&
+        ui_theme.menu_return_center_x_fraction > 0.0f;
+    m_player_hud_vm.ui_menu_center_x_fraction =
+        use_return_center ? ui_theme.menu_return_center_x_fraction
+                          : ui_theme.menu_center_x_fraction;
     m_player_hud_vm.ui_menu_align_center = ui_theme.menu_align_center;
     m_player_hud_vm.ui_menu_top_fraction = ui_theme.menu_top_fraction;
     m_player_hud_vm.ui_menu_separation = ui_theme.menu_item_separation;

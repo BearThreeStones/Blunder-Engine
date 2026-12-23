@@ -26,6 +26,7 @@ struct ProjectUiTheme {
   float popup_menu_scale_divisor{2160.0f};
   float menu_left_fraction{0.011f};
   float menu_center_x_fraction{0.0f};
+  float menu_return_center_x_fraction{0.0f};
   float menu_top_fraction{0.533f};
   float menu_bottom_fraction{0.85f};
   bool menu_align_center{false};

@@ -146,6 +146,8 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
                  out_info.ui_theme.menu_left_fraction);
       read_float(theme, "menu_center_x_fraction",
                  out_info.ui_theme.menu_center_x_fraction);
+      read_float(theme, "menu_return_center_x_fraction",
+                 out_info.ui_theme.menu_return_center_x_fraction);
       read_float(theme, "menu_top_fraction",
                  out_info.ui_theme.menu_top_fraction);
       read_float(theme, "menu_bottom_fraction",
@@ -293,6 +295,10 @@ bool writeProjectInfo(const ProjectInfo& info) {
             << info.ui_theme.menu_left_fraction;
     emitter << YAML::Key << "menu_center_x_fraction" << YAML::Value
             << info.ui_theme.menu_center_x_fraction;
+    if (info.ui_theme.menu_return_center_x_fraction > 0.0f) {
+      emitter << YAML::Key << "menu_return_center_x_fraction" << YAML::Value
+              << info.ui_theme.menu_return_center_x_fraction;
+    }
     emitter << YAML::Key << "menu_top_fraction" << YAML::Value
             << info.ui_theme.menu_top_fraction;
     emitter << YAML::Key << "menu_bottom_fraction" << YAML::Value

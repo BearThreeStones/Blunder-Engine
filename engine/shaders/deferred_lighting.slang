@@ -262,12 +262,14 @@ float3 shadePbrLight(float3 L, float3 radiance, float3 normal, float3 viewDir,
                      float3 albedo, float metallic, float roughness, float ao,
                      bool twoSided)
 {
-    // Two-sided materials shade back faces with the mirrored normal (abs), the
-    // same rule pbr.slang applies from pbrTextureFlags.w.
+    // Two-sided materials flip back-face normals to face the viewer (glTF 2.0
+    // section 3.7.4 / Godot `cull_disabled`) rather than taking abs(dot(N, L)), so
+    // lights behind an opaque double-sided surface do not bleed through.
+    float3 n = (twoSided && dot(normal, viewDir) < 0.0) ? -normal : normal;
     float3 halfDir = normalize(L + viewDir);
-    float ndotl = twoSided ? abs(dot(normal, L)) : saturate(dot(normal, L));
-    float ndotv = twoSided ? abs(dot(normal, viewDir)) : saturate(dot(normal, viewDir));
-    float ndoth = twoSided ? abs(dot(normal, halfDir)) : saturate(dot(normal, halfDir));
+    float ndotl = saturate(dot(n, L));
+    float ndotv = saturate(dot(n, viewDir));
+    float ndoth = saturate(dot(n, halfDir));
     float hdotv = saturate(dot(halfDir, viewDir));
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
     float d = distributionGGX(ndoth, roughness);
@@ -747,6 +749,10 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     bool twoSided = (receiver & kReceiverTwoSidedBit) != 0;
 
     float3 viewDir = normalize(ubo.cameraPosition.xyz - worldPos);
+    if (twoSided && dot(normal, viewDir) < 0.0)
+    {
+        normal = -normal;
+    }
     if (ubo.paperChocomel.w > 0.5)
     {
         // Keep subtle paper fiber/proximity roughness micro-variation without

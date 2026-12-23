@@ -286,10 +286,18 @@ void expect_original_screens() {
   GameShell::instance().setScreen(GameShellScreen::settings);
   expect_true("setScreen(settings) from pause preserves settingsFromPause",
               GameShell::instance().settingsFromPause());
+  expect_true("settings from pause freezes visual animations",
+              !GameShell::instance().visualAnimationsActive());
   GameShell::instance().setScreen(GameShellScreen::start);
   GameShell::instance().setScreen(GameShellScreen::settings);
   expect_true("setScreen(settings) from start clears settingsFromPause",
               !GameShell::instance().settingsFromPause());
+  expect_true("settings from start keeps visual animations active",
+              GameShell::instance().visualAnimationsActive());
+  GameShell::instance().playVideo("Assets/Videos/credits_making_of.mp4", false);
+  expect_true("fullscreen video freezes visual animations",
+              !GameShell::instance().visualAnimationsActive());
+  GameShell::instance().stopVideo();
   GameShell::instance().onPlayerBoot();
   GameShell::instance().setContinueEnabled(false);
   GameShell::instance().tick(0.1f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
@@ -320,10 +328,18 @@ void expect_original_screens() {
   GameShell::instance().setScreen(GameShellScreen::settings);
   expect_true("setScreen(settings) from pause preserves settingsFromPause",
               GameShell::instance().settingsFromPause());
+  expect_true("settings from pause freezes visual animations",
+              !GameShell::instance().visualAnimationsActive());
   GameShell::instance().setScreen(GameShellScreen::start);
   GameShell::instance().setScreen(GameShellScreen::settings);
   expect_true("setScreen(settings) from start clears settingsFromPause",
               !GameShell::instance().settingsFromPause());
+  expect_true("settings from start keeps visual animations active",
+              GameShell::instance().visualAnimationsActive());
+  GameShell::instance().playVideo("Assets/Videos/credits_making_of.mp4", false);
+  expect_true("fullscreen video freezes visual animations",
+              !GameShell::instance().visualAnimationsActive());
+  GameShell::instance().stopVideo();
   GameShell::instance().setCanSave(false);
   GameShell::instance().pauseQuitAction();
   expect_true("hooked pause quit does not save",
@@ -729,6 +745,8 @@ int main() {
       out.ui_theme.group_credits_title_font_size = 22.0f;
       out.ui_theme.group_credits_title_scale = 1.4f;
       out.ui_theme.popup_menu_scale_divisor = 2160.0f;
+      out.ui_theme.menu_center_x_fraction = 0.314f;
+      out.ui_theme.menu_return_center_x_fraction = 0.157f;
       out.ui_theme.text_color[0] = 0.51f;
       out.ui_theme.text_color[1] = 0.42f;
       out.ui_theme.text_color[2] = 0.28f;
@@ -764,6 +782,10 @@ int main() {
                   in.ui_theme.group_credits_title_scale, 1.4f);
       expect_near("ui_theme popup_menu_scale_divisor",
                   in.ui_theme.popup_menu_scale_divisor, 2160.0f);
+      expect_near("ui_theme menu_center_x_fraction",
+                  in.ui_theme.menu_center_x_fraction, 0.314f);
+      expect_near("ui_theme menu_return_center_x_fraction",
+                  in.ui_theme.menu_return_center_x_fraction, 0.157f);
       expect_near("ui_theme text_color r", in.ui_theme.text_color[0], 0.51f);
       expect_near("ui_theme popup_bg_color r", in.ui_theme.popup_bg_color[0], 0.78f);
       expect_true("input_settings follow_mouse persisted",

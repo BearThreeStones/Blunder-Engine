@@ -12,7 +12,7 @@ component ShellButton inherits Rectangle {
     in property <string> font-fam: "";
     in property <color> text-col: #836d48;
     in property <color> hover-col: #f3eadc;
-    in property <color> dim-col: #f3eadc66;
+    in property <color> dim-col: #dfdfdf80;
     callback clicked();
     width: 240px;
     height: 36px;
@@ -931,7 +931,7 @@ export component PlayerHudWindow inherits Window {
 
                     Text {
                         text: root.tr-continue;
-                        color: root.shell-continue-enabled ? root.ui-text-color : #f3eadc66;
+                        color: root.shell-continue-enabled ? root.ui-text-color : #dfdfdf80;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
                         horizontal-alignment: root.ui-menu-align-center ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;

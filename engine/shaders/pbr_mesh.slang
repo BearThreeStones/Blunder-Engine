@@ -330,10 +330,11 @@ float3 shadePbrLight(float ndotlScale, float3 L, float3 radiance, float3 normal,
                      float3 viewDir, float3 albedo, float metallic, float roughness,
                      float ao, bool twoSided)
 {
+    float3 n = (twoSided && dot(normal, viewDir) < 0.0) ? -normal : normal;
     float3 halfDir = normalize(L + viewDir);
-    float ndotl = twoSided ? abs(dot(normal, L)) : saturate(dot(normal, L));
-    float ndotv = twoSided ? abs(dot(normal, viewDir)) : saturate(dot(normal, viewDir));
-    float ndoth = twoSided ? abs(dot(normal, halfDir)) : saturate(dot(normal, halfDir));
+    float ndotl = saturate(dot(n, L));
+    float ndotv = saturate(dot(n, viewDir));
+    float ndoth = saturate(dot(n, halfDir));
     float hdotv = saturate(dot(halfDir, viewDir));
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
     float d = distributionGGX(ndoth, roughness);
