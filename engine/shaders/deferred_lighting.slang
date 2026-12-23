@@ -347,41 +347,45 @@ float3 proceduralSky(float3 dir)
                                  ubo.skyCover.x);
 }
 
-// Godot 4.4 Rec.2020 AgX filmic tonemapper (`tonemap_mode = 4` in world.tscn).
+// Godot 4.5+/4.8 Rec.2020 AgX filmic tonemapper (`tonemap.glsl` allenwp_curve,
+// default contrast = 1.25, white = 16.29, crossover = 0.18, SDR output max = 1.0).
 // Matrices are transposed from GLSL column-major `mat3` in Godot's tonemap.glsl
 // to Slang row-major `float3x3` for `mul(M, color)`.
-float3 agxDefaultContrastApprox(float3 x)
+float3 allenwpCurve(float3 x)
 {
-    float3 x2 = x * x;
-    float3 x4 = x2 * x2;
-    return 0.021 * x
-           + 4.0111 * x2
-           - 25.682 * x2 * x
-           + 70.359 * x4
-           - 74.778 * x4 * x
-           + 27.069 * x4 * x2;
+    const float awpCrossover = 0.18;
+    const float awpShoulderMax = 0.82;
+    const float awpContrast = 1.25;
+    const float awpToeA = 0.534111561;
+    const float awpSlope = 1.025;
+    const float awpW = 324.415125;
+
+    float3 s = x - awpCrossover;
+    float3 slopeS = awpSlope * s;
+    s = slopeS * (1.0 + s / awpW) / (1.0 + (slopeS / awpShoulderMax));
+    s += awpCrossover;
+
+    float3 t = pow(max(x, float3(0.0, 0.0, 0.0)), float3(awpContrast, awpContrast, awpContrast));
+    t = t / (t + awpToeA);
+
+    return select(x < float3(awpCrossover, awpCrossover, awpCrossover), t, s);
 }
 
 float3 tonemapAgx(float3 color)
 {
-    const float3x3 srgbToRec2020AgxInset = float3x3(
-        0.54490813676363087053, 0.37377945959812267119, 0.081384976686407536266,
-        0.14044005884001287035, 0.75410959864013760045, 0.10543358536857773485,
-        0.088827411851915368603, 0.17887712465043811023, 0.73224999956948382528);
-    const float3x3 agxOutsetRec2020ToSrgb = float3x3(
-        1.9645509602733325934, -0.85585845117807513559, -0.10886710826831608324,
-        -0.29932243390911083839, 1.3264510741502356555, -0.027084020983874825605,
-        -0.16436833806080403409, -0.23822464068860595117, 1.402665347143271889);
-    const float minEv = -12.4739311883324;
-    const float maxEv = 4.02606881166759;
-    float3 val = max(color, float3(2e-10, 2e-10, 2e-10));
-    val = mul(srgbToRec2020AgxInset, val);
-    val = clamp(log2(val), minEv, maxEv);
-    val = (val - minEv) / (maxEv - minEv);
-    val = agxDefaultContrastApprox(val);
-    // Convert back to linear before applying the outset matrix (Godot 4.4 AgX).
-    val = pow(max(val, float3(0.0, 0.0, 0.0)), float3(2.4, 2.4, 2.4));
-    val = mul(agxOutsetRec2020ToSrgb, val);
+    const float3x3 rec709ToRec2020AgxInset = float3x3(
+        0.544814746488245, 0.373787398372697, 0.0813978551390581,
+        0.140416948464053, 0.754137554567394, 0.105445496968552,
+        0.0888104196149096, 0.178871756420858, 0.732317823964232);
+    const float3x3 agxOutsetRec2020ToRec709 = float3x3(
+        1.96488741169489, -0.855988495690215, -0.108898916004672,
+        -0.299313364904742, 1.32639796461980, -0.0270845997150571,
+        -0.164352742528393, -0.238183969428088, 1.40253671195648);
+    float3 val = max(color, float3(0.0, 0.0, 0.0));
+    val = mul(rec709ToRec2020AgxInset, val);
+    val = allenwpCurve(val);
+    val = min(val, float3(1.0, 1.0, 1.0));
+    val = mul(agxOutsetRec2020ToRec709, val);
     return max(val, float3(0.0, 0.0, 0.0));
 }
 

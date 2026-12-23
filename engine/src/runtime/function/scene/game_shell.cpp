@@ -3,6 +3,7 @@
 #include "runtime/function/ui/layout/player_shell_chrome.h"
 #include "runtime/platform/input/gameplay_input.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -348,6 +349,7 @@ void GameShell::newGame() {
   clearWorldPrompts();
   m_cover = false;
   m_focus_settings = false;
+  m_menu_focus_slot = -1;
   m_wordmark_visible = true;
   m_wordmark_rising = true;
   m_wordmark_rise = 0.0f;
@@ -364,6 +366,7 @@ void GameShell::continueGame() {
     return;
   }
   writePendingContinue();
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
   if (!flowOwned()) {
@@ -373,12 +376,14 @@ void GameShell::continueGame() {
 
 void GameShell::openSettings() {
   m_settings_return = m_screen;
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::settings;
 }
 
 void GameShell::closeSettings() {
   m_screen = m_settings_return;
   m_focus_settings = m_screen == GameShellScreen::start;
+  m_menu_focus_slot = -1;
 }
 
 void GameShell::commitSettings() {
@@ -423,6 +428,7 @@ void GameShell::resetSettingsToDefaults() {
 }
 
 void GameShell::resume() {
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
 }
@@ -459,6 +465,7 @@ void GameShell::quitToMenu() {
   m_wordmark_visible = true;
   m_wordmark_rising = false;
   m_focus_settings = false;
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::start;
   g_runtime_global_context.setPlayPaused(true);
 }
@@ -540,6 +547,111 @@ void GameShell::noteSupport() {
   m_settings.window_mode = "WINDOWED";
   applyWindowSettings();
   writeSettingsFile();
+}
+
+void GameShell::moveMenuFocus(int delta) {
+  if (delta == 0) {
+    return;
+  }
+  if (startVisible()) {
+    int slots[5];
+    int count = 0;
+    if (m_continue_enabled) {
+      slots[count++] = 0;
+    }
+    slots[count++] = 1;
+    slots[count++] = 2;
+    slots[count++] = 3;
+    slots[count++] = 4;
+    const int current =
+        m_menu_focus_slot >= 0
+            ? m_menu_focus_slot
+            : (m_focus_settings ? 2 : (m_continue_enabled ? 0 : 1));
+    int idx = 0;
+    for (int i = 0; i < count; ++i) {
+      if (slots[i] == current) {
+        idx = i;
+        break;
+      }
+    }
+    idx = std::max(0, std::min(count - 1, idx + delta));
+    m_menu_focus_slot = slots[idx];
+    return;
+  }
+  if (pauseVisible()) {
+    constexpr int kPauseSlots[4] = {1, 4, 5, 6};
+    const int current = m_menu_focus_slot >= 0 ? m_menu_focus_slot : 1;
+    int idx = 0;
+    for (int i = 0; i < 4; ++i) {
+      if (kPauseSlots[i] == current) {
+        idx = i;
+        break;
+      }
+    }
+    idx = std::max(0, std::min(3, idx + delta));
+    m_menu_focus_slot = kPauseSlots[idx];
+  }
+}
+
+bool GameShell::activateFocusedMenuItem() {
+  auto fire = [this](GameShellCommand command, auto fallback) {
+    if (flowOwned()) {
+      noteCommand(command);
+    } else {
+      fallback();
+    }
+  };
+  if (startVisible()) {
+    const int slot =
+        m_menu_focus_slot >= 0
+            ? m_menu_focus_slot
+            : (m_focus_settings ? 2 : (m_continue_enabled ? 0 : 1));
+    switch (slot) {
+      case 0:
+        if (!m_continue_enabled) {
+          return false;
+        }
+        fire(GameShellCommand::Continue, [this]() { continueGame(); });
+        return true;
+      case 1:
+        fire(GameShellCommand::NewGame, [this]() { newGame(); });
+        return true;
+      case 2:
+        fire(GameShellCommand::OpenSettings, [this]() { openSettings(); });
+        return true;
+      case 3:
+        setReturnFocusSettings(false);
+        if (flowOwned()) {
+          noteCommand(GameShellCommand::Credits);
+        }
+        return true;
+      case 4:
+        fire(GameShellCommand::Quit, [this]() { quitGame(); });
+        return true;
+      default:
+        return false;
+    }
+  }
+  if (pauseVisible()) {
+    const int slot = m_menu_focus_slot >= 0 ? m_menu_focus_slot : 1;
+    switch (slot) {
+      case 1:
+        fire(GameShellCommand::Resume, [this]() { resume(); });
+        return true;
+      case 4:
+        fire(GameShellCommand::QuitToMenu, [this]() { quitToMenu(); });
+        return true;
+      case 5:
+        fire(GameShellCommand::OpenSettings, [this]() { openSettings(); });
+        return true;
+      case 6:
+        pauseQuitAction();
+        return true;
+      default:
+        return false;
+    }
+  }
+  return false;
 }
 
 void GameShell::pauseQuitAction() {

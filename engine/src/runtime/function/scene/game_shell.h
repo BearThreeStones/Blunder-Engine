@@ -105,7 +105,15 @@ class GameShell final {
   bool coverVisible() const { return m_cover; }
   float coverAge() const { return m_cover_age; }
   bool returnFocusSettings() const { return m_focus_settings; }
-  void setReturnFocusSettings(bool enabled) { m_focus_settings = enabled; }
+  void setReturnFocusSettings(bool enabled) {
+    if (enabled != m_focus_settings) {
+      m_menu_focus_slot = -1;
+    }
+    m_focus_settings = enabled;
+  }
+  int menuFocusSlot() const { return m_menu_focus_slot; }
+  void moveMenuFocus(int delta);
+  bool activateFocusedMenuItem();
   bool supportNoted() const { return m_support_noted; }
   const eastl::string& supportUrl() const { return m_support_url; }
   void noteSupport();
@@ -185,9 +193,11 @@ class GameShell final {
   }
   int takeCommand();
   void setScreen(GameShellScreen screen) {
-    if (screen == GameShellScreen::settings &&
-        m_screen != GameShellScreen::settings) {
-      m_settings_return = m_screen;
+    if (screen != m_screen) {
+      if (screen == GameShellScreen::settings) {
+        m_settings_return = m_screen;
+      }
+      m_menu_focus_slot = -1;
     }
     m_screen = screen;
   }
@@ -246,6 +256,7 @@ class GameShell final {
   bool m_cover{true};
   float m_cover_age{0.0f};
   bool m_focus_settings{false};
+  int m_menu_focus_slot{-1};
   bool m_support_noted{false};
   eastl::string m_support_url;
   ProjectUiTheme m_ui_theme{};

@@ -3784,6 +3784,7 @@ void SlintSystem::syncGameShell() {
     const bool gameplay_screen = chrome.screen == ShellChromeScreen::gameplay;
     const bool show_custom_cursor =
         gameplay_screen && presented.cursor_visible &&
+        !shell.videoActive() && !shell.hold() &&
         input_cfg.cursor_mode != "system" && input_cfg.cursor_mode != "hidden";
     m_player_hud_vm.shell_cursor_visible = show_custom_cursor;
     // Preserve strict single OS cursor on menus (never draw Slint dot alongside OS cursor).
@@ -3807,7 +3808,8 @@ void SlintSystem::syncGameShell() {
         s_ui_imgs.applied_menu_cursor = false;
       }
     }
-    m_player_hud_vm.shell_focus = presented.focus_slot;
+    m_player_hud_vm.shell_focus =
+        shell.menuFocusSlot() >= 0 ? shell.menuFocusSlot() : presented.focus_slot;
     if (!shell.settingsVisible()) {
       copyShellSettingsToHud(shell.settings(), m_player_hud_vm);
     }
@@ -12904,6 +12906,26 @@ bool SlintSystem::processSlintAdapterEvent(SlintWindowAdapter* adapter,
           m_player_hud_binding.push(m_player_hud_vm, ui);
           break;
         }
+        if (!event.key.repeat && m_player_hud_mode && m_player_hud_component &&
+            (GameShell::instance().startVisible() ||
+             GameShell::instance().pauseVisible())) {
+          if (event.key.key == SDLK_UP || event.key.scancode == SDL_SCANCODE_UP) {
+            GameShell::instance().moveMenuFocus(-1);
+            break;
+          }
+          if (event.key.key == SDLK_DOWN || event.key.scancode == SDL_SCANCODE_DOWN) {
+            GameShell::instance().moveMenuFocus(1);
+            break;
+          }
+          if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER ||
+              event.key.key == SDLK_SPACE ||
+              event.key.scancode == SDL_SCANCODE_RETURN ||
+              event.key.scancode == SDL_SCANCODE_SPACE) {
+            if (GameShell::instance().activateFocusedMenuItem()) {
+              break;
+            }
+          }
+        }
         if (!event.key.repeat && event.key.key == SDLK_F2) {
             requestBrowserInlineRename();
           }
@@ -13638,6 +13660,26 @@ void SlintSystem::processEvent(const SDL_Event& event) {
                                  m_player_hud_vm);
           m_player_hud_binding.push(m_player_hud_vm, ui);
           break;
+        }
+        if (!event.key.repeat && m_player_hud_mode && m_player_hud_component &&
+            (GameShell::instance().startVisible() ||
+             GameShell::instance().pauseVisible())) {
+          if (event.key.key == SDLK_UP || event.key.scancode == SDL_SCANCODE_UP) {
+            GameShell::instance().moveMenuFocus(-1);
+            break;
+          }
+          if (event.key.key == SDLK_DOWN || event.key.scancode == SDL_SCANCODE_DOWN) {
+            GameShell::instance().moveMenuFocus(1);
+            break;
+          }
+          if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER ||
+              event.key.key == SDLK_SPACE ||
+              event.key.scancode == SDL_SCANCODE_RETURN ||
+              event.key.scancode == SDL_SCANCODE_SPACE) {
+            if (GameShell::instance().activateFocusedMenuItem()) {
+              break;
+            }
+          }
         }
         if (!event.key.repeat && event.key.key == SDLK_F2) {
           requestBrowserInlineRename();
