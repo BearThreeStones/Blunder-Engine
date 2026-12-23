@@ -82,9 +82,15 @@ void tickWorldContent(SceneInstance& scene, float delta_time, bool paused) {
 
 void drawLine3Ds(SceneInstance& scene) {
   bool any = false;
-  scene.forEachLine3D([&](EntityId, int, const Line3DComponent& line) {
+  scene.forEachLine3D([&](EntityId id, int slot, const Line3DComponent& line) {
     if (!line.visible || line.points.size() < 2) {
       return;
+    }
+    bool lit = line.lit;
+    if (slot == 0) {
+      if (const LeashComponent* leash = scene.getLeash(id)) {
+        lit = leash->lit;
+      }
     }
     const Vec4 color = line.color;
     const float width_m =
@@ -95,7 +101,11 @@ void drawLine3Ds(SceneInstance& scene) {
       if (glm::length(a - b) <= 1e-4f) {
         continue;
       }
-      DebugDraw::ribbonSegment(a, b, color, width_m);
+      if (lit) {
+        DebugDraw::litRibbonSegment(a, b, color, width_m);
+      } else {
+        DebugDraw::ribbonSegment(a, b, color, width_m);
+      }
       any = true;
     }
   });

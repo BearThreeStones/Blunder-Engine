@@ -37,8 +37,9 @@ struct VolumetricFogUniformData {
   glm::vec4 density_params{0.0f};
   glm::vec4 fog_albedo_g{1.0f, 1.0f, 1.0f, 0.2f};
   glm::vec4 fog_emission_ambient{0.0f, 0.0f, 0.0f, 0.0f};
-  glm::vec4 light_color{0.0f};
-  glm::vec4 light_dir{0.0f, 0.0f, -1.0f, 0.0f};
+  glm::vec4 sky_ambient_radiance{0.25f, 0.25f, 0.25f, 0.0f};
+  glm::vec4 dir_light_colors[k_max_volumetric_fog_dir_lights]{};
+  glm::vec4 dir_light_dirs[k_max_volumetric_fog_dir_lights]{};
   glm::vec4 grid_size{1.0f};
   glm::vec4 jitter_temporal{0.0f, 0.0f, k_volumetric_fog_temporal_current, 0.0f};
   glm::vec4 local_light_count{0.0f};
@@ -47,7 +48,7 @@ struct VolumetricFogUniformData {
 
 static_assert(sizeof(GpuSceneLight) == 80,
               "FogLocalLight / GpuSceneLight must stay 5 float4s");
-static_assert(sizeof(VolumetricFogUniformData) == 992,
+static_assert(sizeof(VolumetricFogUniformData) == 1104,
               "VolumetricFogUniforms CPU/GPU size must match slang std140");
 static_assert(OffscreenRenderTarget::k_buffer_count == 2 &&
                   VulkanSync::k_max_frames_in_flight == 2,
@@ -978,19 +979,24 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
           ? display->lut_strength
           : 0.0f;
 
+  const glm::vec3 sky_ambient_rgb =
+      (frame_state.world_look_enabled &&
+       frame_state.world_environment.sky_enabled)
+          ? computeProceduralSkyFogAmbientRadiance(frame_state.world_environment)
+          : glm::vec3(0.25f, 0.25f, 0.25f);
+  ubo.sky_ambient_radiance = glm::vec4(sky_ambient_rgb, 0.0f);
+
   if (frame_state.lighting_scene != nullptr) {
-    const EntityId dir_id = pickIlluminatingDirectional(*frame_state.lighting_scene);
-    if (isValid(dir_id)) {
-      if (const LightComponent* light = frame_state.lighting_scene->getLight(dir_id)) {
-        EvaluatedLight evaluated{};
-        fillEvaluatedLight(dir_id, *light,
-                           frame_state.lighting_scene->getWorldMatrix(dir_id), evaluated);
-        const float fog_energy = std::max(evaluated.volumetric_fog_energy, 0.0f);
-        ubo.light_color =
-            glm::vec4(evaluated.color_times_intensity * fog_energy,
-                      fog_energy > 0.0f ? 1.0f : 0.0f);
-        ubo.light_dir = glm::vec4(evaluated.world_emit, 0.0f);
-      }
+    EvaluatedLight dirs[k_max_volumetric_fog_dir_lights];
+    const size_t dir_count = gatherFogDirectionalLights(
+        *frame_state.lighting_scene, dirs, k_max_volumetric_fog_dir_lights);
+    ubo.sky_ambient_radiance.w = static_cast<float>(dir_count);
+    for (size_t i = 0; i < dir_count; ++i) {
+      const float fog_energy = std::max(dirs[i].volumetric_fog_energy, 0.0f);
+      ubo.dir_light_colors[i] =
+          glm::vec4(dirs[i].color_times_intensity * fog_energy,
+                    fog_energy > 0.0f ? 1.0f : 0.0f);
+      ubo.dir_light_dirs[i] = glm::vec4(dirs[i].world_emit, 0.0f);
     }
 
     EvaluatedLight locals[k_max_volumetric_fog_local_lights];

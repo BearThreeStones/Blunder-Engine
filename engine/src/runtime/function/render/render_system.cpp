@@ -2513,6 +2513,10 @@ void RenderSystem::recordViewportGraph(
                                    ? 1.0f
                                    : 0.0f;
       }
+      if (lighting_frame_state.defer_display_to_fog) {
+        m_deferred_path->recordHdrLitRibbons(
+            command_buffer, lighting_frame_state, frame_index);
+      }
       m_volumetric_fog_pass->apply(
           command_buffer, offscreen, lighting_frame_state, active_fog,
           frame_index,

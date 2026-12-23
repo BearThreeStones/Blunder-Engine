@@ -4,6 +4,7 @@
 #include "EASTL/vector.h"
 
 #include "runtime/core/math/geometry.h"
+#include "runtime/function/scene/environment_component.h"
 #include "runtime/function/scene/gltf_unit_scale.h"
 #include "runtime/function/scene/light_eval.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -78,6 +79,77 @@ EntityId pickIlluminatingDirectional(const SceneInstance& scene) {
     return k_invalid_entity_id;
   }
   return candidates[0].id;
+}
+
+size_t gatherFogDirectionalLights(const SceneInstance& scene,
+                                  EvaluatedLight* out_lights,
+                                  size_t out_capacity) {
+  if (out_lights == nullptr || out_capacity == 0) {
+    return 0;
+  }
+  struct Candidate {
+    EntityId id{k_invalid_entity_id};
+    const LightComponent* light{nullptr};
+  };
+  eastl::vector<Candidate> candidates;
+  scene.forEachLight([&](EntityId id, const LightComponent& light) {
+    if (!scene.isActiveInHierarchy(id)) {
+      return;
+    }
+    if (!light.enabled || light.type != LightType::directional) {
+      return;
+    }
+    if (!lightContributionIncludesIlluminate(light.contribution)) {
+      return;
+    }
+    if (light.volumetric_fog_energy <= 1e-4f) {
+      return;
+    }
+    candidates.push_back(Candidate{id, &light});
+  });
+  eastl::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
+  const size_t count =
+      candidates.size() < out_capacity ? candidates.size() : out_capacity;
+  for (size_t i = 0; i < count; ++i) {
+    fillEvaluatedLight(candidates[i].id, *candidates[i].light,
+                       scene.getWorldMatrix(candidates[i].id), out_lights[i]);
+  }
+  return count;
+}
+
+glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env) {
+  auto srgb_to_linear = [](float c) -> float {
+    c = std::clamp(c, 0.0f, 1.0f);
+    return (c <= 0.04045f) ? (c / 12.92f)
+                           : std::pow((c + 0.055f) / 1.055f, 2.4f);
+  };
+  const glm::vec3 sky_top_lin(srgb_to_linear(env.sky_top.x),
+                              srgb_to_linear(env.sky_top.y),
+                              srgb_to_linear(env.sky_top.z));
+  const glm::vec3 sky_horizon_lin(srgb_to_linear(env.sky_horizon.x),
+                                  srgb_to_linear(env.sky_horizon.y),
+                                  srgb_to_linear(env.sky_horizon.z));
+  const float curve = std::max(env.sky_curve, 0.01f);
+  const float energy = std::max(env.sky_energy, 0.0f);
+  const float half_pi = 1.57079632679f;
+  // Average upper hemisphere matching Godot's high-mip radiance cubemap sample
+  // (excluding background_energy, which applies only to the background draw).
+  const float sample_z[5] = {1.0f, 0.70710678f, 0.45f, 0.25f, 0.08f};
+  const float weights[5] = {0.20f, 0.25f, 0.25f, 0.20f, 0.10f};
+  glm::vec3 sky_avg(0.0f);
+  for (int i = 0; i < 5; ++i) {
+    const float v_angle = std::acos(std::clamp(sample_z[i], -1.0f, 1.0f));
+    const float c = std::clamp(1.0f - v_angle / half_pi, 0.0f, 1.0f);
+    const float t =
+        std::clamp(1.0f - std::pow(std::clamp(1.0f - c, 0.0f, 1.0f), 1.0f / curve),
+                   0.0f, 1.0f);
+    sky_avg += glm::mix(sky_horizon_lin, sky_top_lin, t) * weights[i];
+  }
+  const float sky_scale = std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
+                          std::max(env.ambient_energy, 0.0f);
+  // Normalize hemisphere irradiance by 1/PI to match proceduralSkyHemisphereIrradiance.
+  return sky_avg * energy * sky_scale * 0.318309886f;
 }
 
 size_t gatherFogLocalLights(const SceneInstance& scene, EvaluatedLight* out_lights,

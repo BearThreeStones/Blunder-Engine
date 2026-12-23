@@ -36,6 +36,8 @@ set(SHADER_CANDIDATES
     pick_prepass.slang
     navigate_gizmo.slang
     ui_overlay.slang
+    line3d_ribbon.slang
+    line3d_ribbon_lit.slang
 )
 
 # Keep the deploy target resilient to optional/missing shader sources.

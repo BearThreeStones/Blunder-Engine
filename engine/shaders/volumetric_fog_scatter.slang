@@ -43,12 +43,22 @@ void main(uint3 id : SV_DispatchThreadID)
     float g = ubo.fogAlbedoG.w;
     float shadowFactor = 1.0;
     float3 inScatter = ubo.fogEmissionAmbient.rgb * extinction +
-                       scattering * (ubo.fogEmissionAmbient.w * 0.25);
-    if (ubo.lightColor.w > 0.5)
+                       scattering * (ubo.skyAmbientRadiance.rgb * ubo.fogEmissionAmbient.w);
+    uint dirCount = min(uint(ubo.skyAmbientRadiance.w), kMaxVolumetricFogDirLights);
+    for (uint di = 0; di < kMaxVolumetricFogDirLights; ++di)
     {
-        float3 lightL = -normalize(ubo.lightDir.xyz);
+        if (di >= dirCount)
+        {
+            break;
+        }
+        float4 dc = ubo.dirLightColors[di];
+        if (dc.w < 0.5)
+        {
+            continue;
+        }
+        float3 lightL = -normalize(ubo.dirLightDirs[di].xyz);
         float phase = henyeyGreenstein(dot(viewDir, lightL), g);
-        inScatter += ubo.lightColor.rgb * scattering * phase * shadowFactor;
+        inScatter += dc.rgb * scattering * phase * shadowFactor;
     }
 
     uint localCount = min(uint(ubo.localLightCount.x), kMaxVolumetricFogLocalLights);

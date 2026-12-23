@@ -36,14 +36,39 @@ float paperNoise3(float3 p)
     return lerp(nxy0, nxy1, u.z);
 }
 
-float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve,
-                         float4 skySun, float3 sunDir, float sunDiscWeight)
+float3 skySrgbToLinear(float3 c)
+{
+    float3 s = saturate(c);
+    float3 lo = s / 12.92;
+    float3 hi = pow((s + 0.055) / 1.055, float3(2.4, 2.4, 2.4));
+    return select(s <= 0.04045, lo, hi);
+}
+
+float3 proceduralSkyRadiance(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve,
+                             float4 skySun, float3 sunDir, float sunDiscWeight,
+                             bool applyBackgroundEnergy)
 {
     float3 d = normalize(dir);
-    float height = saturate(d.z);
+    float energy = skyTopEnergy.w * (applyBackgroundEnergy ? max(skySun.z, 0.01) : 1.0);
+
+    if (d.z < 0.0)
+    {
+        float vAngle = acos(clamp(d.z, -1.0, 1.0));
+        float gc = saturate((vAngle - 1.57079633) / 1.57079633);
+        float gt = clamp(1.0 - pow(saturate(1.0 - gc), 1.0 / 0.02), 0.0, 1.0);
+        float3 groundHorizonLin = skySrgbToLinear(float3(0.64625, 0.65575, 0.67075));
+        float3 groundBottomLin = skySrgbToLinear(float3(0.2, 0.169, 0.133));
+        float3 groundCol = lerp(groundHorizonLin, groundBottomLin, gt);
+        return groundCol * (applyBackgroundEnergy ? max(skySun.z, 0.01) : 1.0);
+    }
+
+    float vAngle = acos(clamp(d.z, -1.0, 1.0));
+    float c = saturate(1.0 - vAngle / 1.57079633);
     float curve = max(skyHorizonCurve.w, 0.01);
-    float t = pow(saturate(1.0 - height), 1.0 / curve);
-    float3 col = lerp(skyTopEnergy.rgb, skyHorizonCurve.rgb, t);
+    float t = clamp(1.0 - pow(saturate(1.0 - c), 1.0 / curve), 0.0, 1.0);
+    float3 skyTopLin = skySrgbToLinear(skyTopEnergy.rgb);
+    float3 skyHorizonLin = skySrgbToLinear(skyHorizonCurve.rgb);
+    float3 col = lerp(skyHorizonLin, skyTopLin, t);
 
     // Subtle paper cloud wisps matching world.tscn ProceduralSkyMaterial sky_cover.
     if (d.z > 0.02)
@@ -51,7 +76,7 @@ float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve
         float2 skyUv = d.xy / (d.z + 0.35);
         float cloud = paperNoise3(float3(skyUv * 1.4, 0.25));
         float wisp = smoothstep(0.56, 0.78, cloud) * saturate(d.z * 2.5);
-        col = lerp(col, float3(0.95, 0.96, 0.99), wisp * 0.22);
+        col = lerp(col, skySrgbToLinear(float3(0.95, 0.96, 0.99)), wisp * 0.22);
     }
 
     // Angular sun disc and warm atmospheric halo from sun_angle_max / sun_curve.
@@ -62,5 +87,44 @@ float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve
     float sunHalo = pow(cosTheta, lerp(4.0, 24.0, saturate(skySun.y)));
     col += float3(1.0, 0.93, 0.72) *
            (sunDisc * 0.45 * sunDiscWeight + sunHalo * 0.14 * max(skySun.y, 0.05));
-    return col * skyTopEnergy.w * max(skySun.z, 0.01);
+    return col * energy;
+}
+
+float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve,
+                         float4 skySun, float3 sunDir, float sunDiscWeight)
+{
+    return proceduralSkyRadiance(dir, skyTopEnergy, skyHorizonCurve, skySun,
+                                 sunDir, sunDiscWeight, true);
+}
+
+// Cosine-weighted hemisphere average sky radiance matching Godot
+// AMBIENT_SOURCE_SKY sampling of the baked ProceduralSky radiance cubemap.
+// Note: excludes background_energy (applied only to the visible skybox).
+float3 proceduralSkyHemisphereIrradiance(float3 normal, float4 skyTopEnergy,
+                                         float4 skyHorizonCurve, float4 skySun,
+                                         float3 sunDir)
+{
+    float3 n = normalize(normal);
+    float3 upRef = abs(n.z) < 0.95 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 tx = normalize(cross(upRef, n));
+    float3 ty = cross(n, tx);
+
+    // 6-tap cosine-biased hemisphere sample set (center + 4 tilted + zenith/nadir bias).
+    float3 d0 = n;
+    float3 d1 = normalize(n + tx * 0.85);
+    float3 d2 = normalize(n - tx * 0.85);
+    float3 d3 = normalize(n + ty * 0.85);
+    float3 d4 = normalize(n - ty * 0.85);
+    float3 d5 = normalize(n + float3(0.0, 0.0, n.z >= 0.0 ? 0.65 : -0.65));
+
+    float3 sum = float3(0.0, 0.0, 0.0);
+    sum += proceduralSkyRadiance(d0, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.25;
+    sum += proceduralSkyRadiance(d1, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
+    sum += proceduralSkyRadiance(d2, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
+    sum += proceduralSkyRadiance(d3, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
+    sum += proceduralSkyRadiance(d4, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
+    sum += proceduralSkyRadiance(d5, skyTopEnergy, skyHorizonCurve, skySun, sunDir, 0.0, false) * 0.15;
+    // Normalize hemisphere irradiance by 1/PI for Lambertian diffuse surfaces
+    // (matches kSdfgiProbeLambertPi in deferred_lighting.slang).
+    return sum * 0.318309886;
 }

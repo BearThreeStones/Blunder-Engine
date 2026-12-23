@@ -191,6 +191,13 @@ class DeferredRenderPath final {
                           SecondaryStream stream = SecondaryStream::viewport,
                           bool draw_overlays = true);
 
+  /// Records lit 3D ribbons into the pre-fog HDR scene buffer (depth-tested
+  /// LessOrEqual against scene depth, no depth write) so they participate in
+  /// volumetric fog, AgX tonemapping, and the 3D LUT.
+  void recordHdrLitRibbons(VkCommandBuffer command_buffer,
+                           const ForwardFrameState& frame_state,
+                           uint32_t frame_index);
+
   /// Records the LOAD overlay + blend-transparent pass after an external
   /// fog composite pass when `frame_state.defer_display_to_fog` was true.
   void recordPostLightingPass(VkCommandBuffer command_buffer,
@@ -234,6 +241,7 @@ class DeferredRenderPath final {
     VmaAllocation hdr_color_allocation{VK_NULL_HANDLE};
     VkImageView hdr_color_view{VK_NULL_HANDLE};
     VkFramebuffer lighting_hdr_framebuffer{VK_NULL_HANDLE};
+    VkFramebuffer hdr_ribbon_framebuffer{VK_NULL_HANDLE};
     VkImage rate_image{VK_NULL_HANDLE};
     VmaAllocation rate_allocation{VK_NULL_HANDLE};
     VkImageView rate_view{VK_NULL_HANDLE};
@@ -304,6 +312,7 @@ class DeferredRenderPath final {
   VkRenderPass m_gbuffer_load_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_hdr_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_hdr_ribbon_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_vrs_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_rate_mask_render_pass{VK_NULL_HANDLE};
   eastl::array<GBufferSlot, OffscreenRenderTarget::k_buffer_count> m_slots{};
@@ -319,8 +328,18 @@ class DeferredRenderPath final {
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
       m_lighting_hdr_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
+      m_lit_ribbon_pipeline;
+  eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
       m_lighting_vrs_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_rate_mask_pipeline;
+  VkDescriptorPool m_hdr_ribbon_descriptor_pool{VK_NULL_HANDLE};
+  eastl::array<VkDescriptorSet, VulkanSync::k_max_frames_in_flight>
+      m_hdr_ribbon_descriptor_sets{};
+  eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_hdr_ribbon_uniform_buffers;
+  eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_hdr_ribbon_segment_buffers;
+  void createHdrRibbonResources();
+  void destroyHdrRibbonResources();
+  void ensureHdrRibbonCapacity(uint32_t frame_slot, uint32_t segment_count);
 
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_gbuffer_uniform_buffers;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_skinned_gbuffer_uniform_buffers;

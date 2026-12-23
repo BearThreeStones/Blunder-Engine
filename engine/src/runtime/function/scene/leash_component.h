@@ -20,6 +20,7 @@ struct LeashComponent final {
   Vec3 color{1.0f, 0.341333f, 0.24f};
   float fixed_height{0.35f};
   bool start_secured{false};
+  bool lit{true};
 };
 
 inline void sanitizeLeashComponent(LeashComponent& leash) {
@@ -41,7 +42,8 @@ inline bool leashComponentsEqual(const LeashComponent& a,
          a.max_length == b.max_length &&
          a.locking_threshold == b.locking_threshold &&
          a.ribbon_width == b.ribbon_width && a.color == b.color &&
-         a.fixed_height == b.fixed_height && a.start_secured == b.start_secured;
+         a.fixed_height == b.fixed_height && a.start_secured == b.start_secured &&
+         a.lit == b.lit;
 }
 
 }  // namespace Blunder

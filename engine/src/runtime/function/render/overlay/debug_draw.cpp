@@ -33,6 +33,7 @@ struct DebugDrawCommand {
 
 eastl::vector<DebugDrawCommand> g_commands;
 eastl::vector<Line3DRibbonSegment> g_ribbons;
+eastl::vector<Line3DRibbonSegment> g_lit_ribbons;
 bool g_ingame_enabled = false;
 bool g_gameplay_overlay = false;
 
@@ -71,6 +72,15 @@ void DebugDraw::ribbonSegment(const Vec3& a, const Vec3& b, const Vec4& color,
   seg.b_pad = Vec4(b, 0.0f);
   seg.color = color;
   g_ribbons.push_back(seg);
+}
+
+void DebugDraw::litRibbonSegment(const Vec3& a, const Vec3& b, const Vec4& color,
+                                 float width_m) {
+  Line3DRibbonSegment seg{};
+  seg.a_width = Vec4(a, width_m > 0.001f ? width_m : 0.03f);
+  seg.b_pad = Vec4(b, 1.0f);
+  seg.color = color;
+  g_lit_ribbons.push_back(seg);
 }
 
 void DebugDraw::ray(const Vec3& origin, const Vec3& direction,
@@ -126,12 +136,14 @@ void DebugDraw::endFrame(float delta_time) {
   }
   g_commands.resize(write);
   g_ribbons.clear();
+  g_lit_ribbons.clear();
   g_gameplay_overlay = false;
 }
 
 void DebugDraw::reset() {
   g_commands.clear();
   g_ribbons.clear();
+  g_lit_ribbons.clear();
   g_ingame_enabled = false;
   g_gameplay_overlay = false;
 }
@@ -146,6 +158,14 @@ uint32_t DebugDraw::ribbonCount() {
 
 const Line3DRibbonSegment* DebugDraw::ribbonData() {
   return g_ribbons.data();
+}
+
+uint32_t DebugDraw::litRibbonCount() {
+  return static_cast<uint32_t>(g_lit_ribbons.size());
+}
+
+const Line3DRibbonSegment* DebugDraw::litRibbonData() {
+  return g_lit_ribbons.data();
 }
 
 void DebugDraw::setInGameEnabled(bool enabled) {

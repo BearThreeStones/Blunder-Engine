@@ -84,7 +84,7 @@ class GameShell final {
   /// Live 3D backdrop animations (title menu, ending credits) advance even
   /// while gameplay scripts stay paused. Pause menu freezes everything.
   bool visualAnimationsActive() const {
-    return !m_cover && m_screen != GameShellScreen::pause &&
+    return m_screen != GameShellScreen::pause &&
            m_screen != GameShellScreen::settings;
   }
   bool continueEnabled() const { return m_continue_enabled; }

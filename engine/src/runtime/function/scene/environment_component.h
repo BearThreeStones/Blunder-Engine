@@ -26,6 +26,8 @@ struct EnvironmentComponent final {
   Vec3 background_color{0.28f, 0.484f, 1.0f};
   float sun_angle_max{5.91f};
   float sun_curve{0.344609f};
+  float ambient_sky_contribution{1.0f};
+  float ambient_energy{1.0f};
 
   float glow_strength{0.71f};
   float glow_bloom{0.09f};
@@ -57,6 +59,9 @@ inline void sanitizeEnvironmentComponent(EnvironmentComponent& env) {
   env.background_energy = std::max(env.background_energy, 0.0f);
   env.sun_angle_max = std::max(env.sun_angle_max, 0.0f);
   env.sun_curve = std::max(env.sun_curve, 1e-4f);
+  env.ambient_sky_contribution =
+      std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f);
+  env.ambient_energy = std::max(env.ambient_energy, 0.0f);
   env.glow_strength = std::max(env.glow_strength, 0.0f);
   env.glow_bloom = std::max(env.glow_bloom, 0.0f);
   env.glow_level3 = std::max(env.glow_level3, 0.0f);
@@ -84,6 +89,8 @@ inline bool environmentComponentsEqual(const EnvironmentComponent& a,
          a.background_energy == b.background_energy &&
          a.background_color == b.background_color &&
          a.sun_angle_max == b.sun_angle_max && a.sun_curve == b.sun_curve &&
+         a.ambient_sky_contribution == b.ambient_sky_contribution &&
+         a.ambient_energy == b.ambient_energy &&
          a.glow_strength == b.glow_strength && a.glow_bloom == b.glow_bloom &&
          a.glow_level3 == b.glow_level3 && a.ssr_max_steps == b.ssr_max_steps &&
          a.ssr_fade_in == b.ssr_fade_in && a.ssr_fade_out == b.ssr_fade_out &&

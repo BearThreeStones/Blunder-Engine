@@ -850,6 +850,20 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         color += albedo * computeSdfgiIndirect(pixel.xy, worldPos, normal, ao,
                                                depthWidth, depthHeight);
     }
+    else if (ubo.lookFlags.x > 0.5 && ubo.ambientColor.w > 0.0)
+    {
+        float3 skyIrradiance = proceduralSkyHemisphereIrradiance(
+            normal, ubo.skyTopEnergy, ubo.skyHorizonCurve, ubo.skySun,
+            activeSunDir());
+        color += albedo * (1.0 - metallic) * skyIrradiance *
+                 ubo.ambientColor.w * ao;
+        if (metallic > 0.0)
+        {
+            float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
+            float specScale = max(1.0 - roughness * 0.5, 0.0);
+            color += f0 * skyIrradiance * specScale * ubo.ambientColor.w * ao;
+        }
+    }
     if (ubo.lookFlags.y > 0.5 && roughness < 0.45)
     {
         color += traceSsr(worldPos, normal, viewDir, depthWidth, depthHeight) *

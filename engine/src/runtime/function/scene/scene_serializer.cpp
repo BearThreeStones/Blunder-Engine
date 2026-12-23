@@ -1085,6 +1085,7 @@ bool parseLeashObject(const char* object_start, const char* object_end,
                   out_leash.fixed_height);
   parseBoolField(object_start, object_end, "\"startSecured\"",
                  out_leash.start_secured);
+  parseBoolField(object_start, object_end, "\"lit\"", out_leash.lit);
   sanitizeLeashComponent(out_leash);
   return true;
 }
@@ -1174,6 +1175,10 @@ bool parseEnvironmentObject(const char* object_start, const char* object_end,
   parseFloatField(object_start, object_end, "\"sunAngleMax\"",
                   out_env.sun_angle_max);
   parseFloatField(object_start, object_end, "\"sunCurve\"", out_env.sun_curve);
+  parseFloatField(object_start, object_end, "\"ambientSkyContribution\"",
+                  out_env.ambient_sky_contribution);
+  parseFloatField(object_start, object_end, "\"ambientEnergy\"",
+                  out_env.ambient_energy);
   parseFloatField(object_start, object_end, "\"glowStrength\"",
                   out_env.glow_strength);
   parseFloatField(object_start, object_end, "\"glowBloom\"", out_env.glow_bloom);
@@ -2350,12 +2355,13 @@ void appendLeashJson(eastl::string& out, const LeashComponent& leash) {
   std::snprintf(buffer, sizeof(buffer),
                 ",\n        \"maxLength\": %.6g,\n        \"lockingThreshold\": %.6g,\n"
                 "        \"ribbonWidth\": %.6g,\n        \"fixedHeight\": %.6g,\n"
-                "        \"startSecured\": %s,\n        \"color\": ",
+                "        \"startSecured\": %s,\n        \"lit\": %s,\n        \"color\": ",
                 static_cast<double>(s.max_length),
                 static_cast<double>(s.locking_threshold),
                 static_cast<double>(s.ribbon_width),
                 static_cast<double>(s.fixed_height),
-                s.start_secured ? "true" : "false");
+                s.start_secured ? "true" : "false",
+                s.lit ? "true" : "false");
   out.append(buffer);
   appendFloat3(out, s.color);
   out.append("\n      }");
@@ -2457,6 +2463,7 @@ void appendEnvironmentJson(eastl::string& out, const EnvironmentComponent& env) 
   appendFloat3(out, s.background_color);
   std::snprintf(buffer, sizeof(buffer),
                 ",\n        \"sunAngleMax\": %.6g,\n        \"sunCurve\": %.6g,\n"
+                "        \"ambientSkyContribution\": %.6g,\n        \"ambientEnergy\": %.6g,\n"
                 "        \"glowStrength\": %.6g,\n        \"glowBloom\": %.6g,\n"
                 "        \"glowLevel3\": %.6g,\n        \"ssrMaxSteps\": %d,\n"
                 "        \"ssrFadeIn\": %.6g,\n        \"ssrFadeOut\": %.6g,\n"
@@ -2466,6 +2473,8 @@ void appendEnvironmentJson(eastl::string& out, const EnvironmentComponent& env) 
                 "        \"ssaoPower\": %.6g,\n        \"ssaoStrength\": %.6g,\n"
                 "        \"tonemapMode\": %d,\n        \"colorLutPath\": ",
                 static_cast<double>(s.sun_angle_max), static_cast<double>(s.sun_curve),
+                static_cast<double>(s.ambient_sky_contribution),
+                static_cast<double>(s.ambient_energy),
                 static_cast<double>(s.glow_strength), static_cast<double>(s.glow_bloom),
                 static_cast<double>(s.glow_level3), s.ssr_max_steps,
                 static_cast<double>(s.ssr_fade_in), static_cast<double>(s.ssr_fade_out),

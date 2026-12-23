@@ -24,7 +24,9 @@ constexpr float k_volumetric_fog_temporal_current = 0.2f;
 /// Reproject scatter history only when view forward is stable. Orbit yaws
 /// throw most froxels OOB; dolly keeps the same rays so 20/80 reuse pays.
 constexpr float k_volumetric_fog_history_min_forward_dot = 0.999f;
-/// Unshadowed point/spot inject cap. Directional stays on the dedicated UBO fields.
+/// Illuminating directional light cap for volumetric fog scattering.
+constexpr uint32_t k_max_volumetric_fog_dir_lights = 4;
+/// Unshadowed point/spot inject cap. Directional lights use the dedicated UBO array.
 constexpr uint32_t k_max_volumetric_fog_local_lights = 8;
 /// Fog inject skips surface 1/r^2 so locals read as shafts/washes, not UNORM orbs.
 constexpr float k_volumetric_fog_local_source_radius_m = 1.25f;
@@ -180,7 +182,17 @@ inline float volumetricFogLocalAtten(float distance, float range) {
 ActiveFog pickActiveFog(const SceneInstance& scene);
 EntityId pickIlluminatingDirectional(const SceneInstance& scene);
 
+struct EnvironmentComponent;
 struct EvaluatedLight;
+
+/// Illuminating directional lights with volumetric_fog_energy > 0 in EntityId order.
+size_t gatherFogDirectionalLights(const SceneInstance& scene,
+                                  EvaluatedLight* out_lights,
+                                  size_t out_capacity);
+
+/// Linear procedural sky hemisphere radiance (excluding background_energy),
+/// matching Godot's sky radiance cubemap injected into volumetric fog.
+glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env);
 
 /// Illuminating point/spot lights in EntityId order. Skips directional/area and
 /// shadows-only. Cap is `out_capacity` (scatter uses `k_max_volumetric_fog_local_lights`).
