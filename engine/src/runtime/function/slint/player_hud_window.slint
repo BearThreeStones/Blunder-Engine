@@ -1019,7 +1019,7 @@ export component PlayerHudWindow inherits Window {
                 }
                 Text {
                     text: root.tr-settings;
-                    color: root.ui-hover-color;
+                    color: #ffffff;
                     font-family: root.ui-font-family;
                     font-size: root.title-font-px;
                     horizontal-alignment: center;
@@ -1065,7 +1065,7 @@ export component PlayerHudWindow inherits Window {
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     text: root.tr-settings;
-                    color: root.ui-hover-color;
+                    color: #ffffff;
                     font-family: root.ui-font-family;
                     font-size: root.settings-title-font-px;
                     horizontal-alignment: center;
@@ -1078,20 +1078,24 @@ export component PlayerHudWindow inherits Window {
                     height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: max(6px, 24.0 * root.ui-scale * 1px);
+                    spacing: max(4px, 21.0 * root.ui-scale * 1px);
                     alignment: center;
                     cross-axis-alignment: center;
 
                     if root.ui-has-tab-cycle: Image {
                         source: root.ui-tab-cycle;
-                        width: max(24px, root.title-font-px * 1.05);
-                        height: max(24px, root.title-font-px * 1.05);
+                        source-clip-x: 28;
+                        source-clip-y: 15;
+                        source-clip-width: 128;
+                        source-clip-height: 92;
+                        width: max(30px, root.title-font-px * 1.05);
+                        height: max(22px, root.title-font-px * 0.75);
                         horizontal-stretch: 0;
                         image-fit: contain;
                     }
                     Rectangle {
                         horizontal-stretch: 0;
-                        width: tab0-lbl.preferred-width + max(6px, 20.0 * root.ui-scale * 1px);
+                        width: tab0-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
                         height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
                         if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1100,10 +1104,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 173;
                             source-clip-height: 15;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: 0px;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(5px, 18.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1112,10 +1116,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 176;
                             source-clip-height: 16;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: parent.height - self.height;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(4px, 12.0 * root.ui-scale * 1px);
                         }
                         tab0-lbl := Text {
                             text: "General";
@@ -1134,7 +1138,7 @@ export component PlayerHudWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 0;
-                        width: tab1-lbl.preferred-width + max(6px, 20.0 * root.ui-scale * 1px);
+                        width: tab1-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
                         height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
                         if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1143,10 +1147,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 173;
                             source-clip-height: 15;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: 0px;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(5px, 18.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1155,10 +1159,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 176;
                             source-clip-height: 16;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: parent.height - self.height;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(4px, 12.0 * root.ui-scale * 1px);
                         }
                         tab1-lbl := Text {
                             text: "Graphics";
@@ -1177,7 +1181,7 @@ export component PlayerHudWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 0;
-                        width: tab2-lbl.preferred-width + max(6px, 20.0 * root.ui-scale * 1px);
+                        width: tab2-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
                         height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
                         if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1186,10 +1190,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 173;
                             source-clip-height: 15;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: 0px;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(5px, 18.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1198,10 +1202,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 176;
                             source-clip-height: 16;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: parent.height - self.height;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(4px, 12.0 * root.ui-scale * 1px);
                         }
                         tab2-lbl := Text {
                             text: "Sounds";
@@ -1220,7 +1224,7 @@ export component PlayerHudWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 0;
-                        width: tab3-lbl.preferred-width + max(6px, 20.0 * root.ui-scale * 1px);
+                        width: tab3-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
                         height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
                         if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1229,10 +1233,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 173;
                             source-clip-height: 15;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: 0px;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(5px, 18.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
@@ -1241,10 +1245,10 @@ export component PlayerHudWindow inherits Window {
                             source-clip-width: 176;
                             source-clip-height: 16;
                             image-fit: fill;
-                            x: -max(2px, 5.0 * root.ui-scale * 1px);
+                            x: 0px;
                             y: parent.height - self.height;
-                            width: parent.width + 2 * max(2px, 5.0 * root.ui-scale * 1px);
-                            height: max(7px, 24.0 * root.ui-scale * 1px);
+                            width: parent.width;
+                            height: max(4px, 12.0 * root.ui-scale * 1px);
                         }
                         tab3-lbl := Text {
                             text: "Controls";
@@ -1291,7 +1295,7 @@ export component PlayerHudWindow inherits Window {
                         width: clamp(root.title-font-px * 6.0, 110px, root.width * 0.20);
                         horizontal-stretch: 0;
                         text: root.tr-window-mode;
-                        color: root.ui-hover-color;
+                        color: #ffffff;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
                         horizontal-alignment: right;
@@ -1324,7 +1328,7 @@ export component PlayerHudWindow inherits Window {
                         width: clamp(root.title-font-px * 6.0, 110px, root.width * 0.20);
                         horizontal-stretch: 0;
                         text: root.tr-resolution;
-                        color: root.ui-hover-color;
+                        color: #ffffff;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
                         horizontal-alignment: right;
@@ -1335,8 +1339,8 @@ export component PlayerHudWindow inherits Window {
                         align-left: true;
                         font-fam: root.ui-font-family;
                         font-px: root.title-font-px;
-                        text-col: root.ui-hover-color;
-                        hover-col: root.ui-hover-color;
+                        text-col: #ffffff;
+                        hover-col: #ffffff;
                         width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
                         height: root.title-item-h;
                         label: "\{root.settings-resolution-x} x \{root.settings-resolution-y}";
@@ -1357,7 +1361,7 @@ export component PlayerHudWindow inherits Window {
                         width: clamp(root.title-font-px * 6.0, 110px, root.width * 0.20);
                         horizontal-stretch: 0;
                         text: "Shadow Quality";
-                        color: root.ui-hover-color;
+                        color: #ffffff;
                         font-family: root.ui-font-family;
                         font-size: root.title-font-px;
                         horizontal-alignment: right;
@@ -1380,8 +1384,8 @@ export component PlayerHudWindow inherits Window {
                     label: root.tr-dof;
                     font-fam: root.ui-font-family;
                     font-px: root.title-font-px;
-                    text-col: root.ui-hover-color;
-                    hover-col: root.ui-hover-color;
+                    text-col: #ffffff;
+                    hover-col: #ffffff;
                     empty-img: root.ui-checkbox-empty;
                     has-empty-img: root.ui-has-checkbox-empty;
                     checked-img: root.ui-checkbox-checked;
@@ -1393,8 +1397,8 @@ export component PlayerHudWindow inherits Window {
                     label: "Anti-Aliasing";
                     font-fam: root.ui-font-family;
                     font-px: root.title-font-px;
-                    text-col: root.ui-hover-color;
-                    hover-col: root.ui-hover-color;
+                    text-col: #ffffff;
+                    hover-col: #ffffff;
                     empty-img: root.ui-checkbox-empty;
                     has-empty-img: root.ui-has-checkbox-empty;
                     checked-img: root.ui-checkbox-checked;
