@@ -1075,7 +1075,7 @@ export component PlayerHudWindow inherits Window {
                     flex-direction: row;
                     flex-wrap: no-wrap;
                     width: 100%;
-                    height: max(32px, root.title-item-h * 1.05);
+                    height: max(48px, root.title-item-h + max(8px, 24.0 * root.ui-scale * 1px));
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     spacing: 4px;
@@ -1092,92 +1092,164 @@ export component PlayerHudWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                         min-width: 0px;
-                        height: root.title-item-h;
+                        height: max(48px, root.title-item-h + max(8px, 24.0 * root.ui-scale * 1px));
                         if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 12;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
                             image-fit: fill;
-                            width: 100%;
-                            height: 100%;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: 0px;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
+                        }
+                        if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
+                            source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 90;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
+                            image-fit: fill;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: parent.height - self.height;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
                         }
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
                             font-px: root.title-font-px * 0.8;
-                            text-col: root.settings-tab == 0 ? root.ui-hover-color : root.ui-text-color;
+                            text-col: root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
                             height: 100%;
                             label: "General";
-                            focused: root.shell-focus == 1 || root.settings-tab == 0;
+                            focused: false;
                             clicked => { root.settings-tab = 0; }
                         }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
                         min-width: 0px;
-                        height: root.title-item-h;
+                        height: max(48px, root.title-item-h + max(8px, 24.0 * root.ui-scale * 1px));
                         if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 12;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
                             image-fit: fill;
-                            width: 100%;
-                            height: 100%;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: 0px;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
+                        }
+                        if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
+                            source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 90;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
+                            image-fit: fill;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: parent.height - self.height;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
                         }
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
                             font-px: root.title-font-px * 0.8;
-                            text-col: root.settings-tab == 1 ? root.ui-hover-color : root.ui-text-color;
+                            text-col: root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
                             height: 100%;
                             label: "Graphics";
-                            focused: root.shell-focus == 2 || root.settings-tab == 1;
+                            focused: false;
                             clicked => { root.settings-tab = 1; }
                         }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
                         min-width: 0px;
-                        height: root.title-item-h;
+                        height: max(48px, root.title-item-h + max(8px, 24.0 * root.ui-scale * 1px));
                         if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 12;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
                             image-fit: fill;
-                            width: 100%;
-                            height: 100%;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: 0px;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
+                        }
+                        if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
+                            source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 90;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
+                            image-fit: fill;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: parent.height - self.height;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
                         }
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
                             font-px: root.title-font-px * 0.8;
-                            text-col: root.settings-tab == 2 ? root.ui-hover-color : root.ui-text-color;
+                            text-col: root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
                             height: 100%;
                             label: "Sounds";
-                            focused: root.shell-focus == 3 || root.settings-tab == 2;
+                            focused: false;
                             clicked => { root.settings-tab = 2; }
                         }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
                         min-width: 0px;
-                        height: root.title-item-h;
+                        height: max(48px, root.title-item-h + max(8px, 24.0 * root.ui-scale * 1px));
                         if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 12;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
                             image-fit: fill;
-                            width: 100%;
-                            height: 100%;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: 0px;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
+                        }
+                        if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
+                            source: root.ui-tab-selection;
+                            source-clip-x: 0;
+                            source-clip-y: 90;
+                            source-clip-width: 201;
+                            source-clip-height: 21;
+                            image-fit: fill;
+                            x: -max(1px, 5.0 * root.ui-scale * 1px);
+                            y: parent.height - self.height;
+                            width: parent.width + 2 * max(1px, 5.0 * root.ui-scale * 1px);
+                            height: max(5px, 20.0 * root.ui-scale * 1px);
                         }
                         ShellButton {
                             plain: true;
                             font-fam: root.ui-font-family;
                             font-px: root.title-font-px * 0.8;
-                            text-col: root.settings-tab == 3 ? root.ui-hover-color : root.ui-text-color;
+                            text-col: root.ui-text-color;
                             hover-col: root.ui-hover-color;
                             width: 100%;
                             height: 100%;
                             label: "Controls";
-                            focused: root.shell-focus == 4 || root.settings-tab == 3;
+                            focused: false;
                             clicked => { root.settings-tab = 3; }
                         }
                     }

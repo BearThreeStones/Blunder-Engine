@@ -141,7 +141,7 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     const int kTapCount = 16;
     const float kGoldenAngle = 2.39996323;
     float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
-    float filterTexels = clamp(2.0 * effectiveBlur, 1.5, 16.0);
+    float filterTexels = clamp(1.25 * effectiveBlur, 1.5, 6.0);
     float angleOffset = vsmInterleavedGradientNoise(lightPos.xy * 128.0) * 6.28318531;
 
     float shadowSum = 0.0;
