@@ -850,11 +850,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
                                roughness, ao, twoSided);
     }
 
-    // Clamp negative local lights (Godot 4.4 `light_negative`) against direct
-    // lighting before adding sky/ambient irradiance so they cannot crush a weak
-    // channel (e.g. cool sky Red) to zero in shadowed areas. Shadow-only
-    // occluders still attenuate indirect/sky fill below.
-    color = max(color, float3(0.0, 0.0, 0.0));
+    // Accumulate ambient and indirect/sky radiance before applying shadow-only
+    // occluders and clamping negative local lights (Godot 4.x `light_negative`),
+    // matching `scene_forward_clustered.glsl` + `tonemap.glsl` so negative fill
+    // lights (e.g. `HubDarken*`) darken sky/ambient radiance evenly instead of
+    // clipping against direct lights alone.
     color += albedo * ubo.ambientColor.rgb * ao;
     if (ubo.lookFlags.z >= 1.5)
     {
@@ -884,6 +884,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         }
     }
     color *= occluder;
+    color = max(color, float3(0.0, 0.0, 0.0));
     if (ubo.lookFlags.y > 0.5 && roughness < 0.45)
     {
         color += traceSsr(worldPos, normal, viewDir, depthWidth, depthHeight) *
