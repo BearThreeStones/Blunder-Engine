@@ -385,6 +385,7 @@ void fillLightForType(Blunder::SceneEntityDefinition& entity,
   entity.light.width = 2.0f;
   entity.light.height = 1.5f;
   entity.light.shadow_blur = 3.25f;
+  entity.light.angular_distance = 0.75f;
 }
 
 /// Light Component round-trips type/color/intensity/enabled/contribution and
@@ -436,6 +437,8 @@ void serializeAndParseLightAllTypes() {
     expect_true("width restored", float_near(out.light.width, 2.0f));
     expect_true("height restored", float_near(out.light.height, 1.5f));
     expect_true("shadowBlur restored", float_near(out.light.shadow_blur, 3.25f));
+    expect_true("angularDistance restored",
+                float_near(out.light.angular_distance, 0.75f));
     expect_true("linking name restored",
                 out.light_linking_names.size() == 1 &&
                     out.light_linking_names[0] == "Cube");

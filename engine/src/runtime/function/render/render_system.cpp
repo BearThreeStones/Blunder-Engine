@@ -3101,12 +3101,15 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
               *reinterpret_cast<const uint32_t*>(&light.volumetric_fog_energy);
           const uint32_t shadow_blur_bits =
               *reinterpret_cast<const uint32_t*>(&light.shadow_blur);
+          const uint32_t angular_distance_bits =
+              *reinterpret_cast<const uint32_t*>(&light.angular_distance);
           light_fingerprint ^= static_cast<uint64_t>(id) ^
                                (light.enabled ? 1ull : 0ull) ^
                                (static_cast<uint64_t>(light.type) << 32) ^
                                intensity_bits ^
                                (static_cast<uint64_t>(fog_energy_bits) << 16) ^
-                               (static_cast<uint64_t>(shadow_blur_bits) << 24);
+                               (static_cast<uint64_t>(shadow_blur_bits) << 24) ^
+                               (static_cast<uint64_t>(angular_distance_bits) << 40);
           light_fingerprint *= 1099511628211ull;
         });
   }

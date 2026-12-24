@@ -190,6 +190,7 @@ void fillEvaluatedLight(EntityId entity_id, const LightComponent& light,
   out_light.height = light.height;
   out_light.volumetric_fog_energy = light.volumetric_fog_energy;
   out_light.shadow_blur = light.shadow_blur;
+  out_light.angular_distance = light.angular_distance;
 }
 
 size_t gatherLightsForMesh(const SceneInstance& scene, EntityId mesh_id,

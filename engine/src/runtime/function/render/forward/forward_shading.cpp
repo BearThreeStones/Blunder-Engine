@@ -83,7 +83,7 @@ void packStudioLight(ForwardMeshUniformData& mesh_ubo,
   gpu.position_type = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
   gpu.color_flags = glm::vec4(editor.light_color, 1.0f);
   gpu.emit_range = glm::vec4(-light_dir, 0.0f);
-  gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+  gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 0.0f);
   gpu.axis_x = glm::vec4(1.0f, 0.0f, 0.0f, frame_state.shadows_enabled ? 1.0f : 0.0f);
 }
 
@@ -112,9 +112,11 @@ void packEvaluatedLight(GpuSceneLight& gpu, const EvaluatedLight& light,
   gpu.emit_range = glm::vec4(light.world_emit, light.range);
   const float area_or_blur =
       light.type == LightType::area ? light.width : light.shadow_blur;
+  const float height_or_angular =
+      light.type == LightType::area ? light.height : light.angular_distance;
   gpu.cone_area = glm::vec4(glm::cos(glm::radians(light.inner_cone_degrees)),
                             glm::cos(glm::radians(light.outer_cone_degrees)),
-                            area_or_blur, light.height);
+                            area_or_blur, height_or_angular);
   float code = k_shadow_code_none;
   if (local_shadows != nullptr) {
     code = shadowCodeForLight(light, shadow_caster_id, *local_shadows,

@@ -61,28 +61,36 @@ float2 vsmSafeSingleTapUv(float2 uv, float texel)
 float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevels,
                          float4 vsmParams, Texture2DArray<float> pages,
                          StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
-                         float shadowBlur, float3 worldNormal, float2 screenPos,
-                         bool useDeferredSoftSun)
+                         float shadowBlur, float angularDistance, float3 worldNormal,
+                         float2 screenPos, bool useDeferredSoftSun)
 {
     if (vsmParams.w < 0.5)
     {
         return 1.0;
     }
     float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
-    bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
     bool deferredSun = useDeferredSoftSun;
-    // Match Godot 4 DirectionalLight3D default shadow_normal_bias = 2.0 texels
-    // along the receiver normal (Sun ~2.5 cm, wider orthogonal SunSoft ~4.5 cm).
-    float3 samplePos = deferredSun
-                           ? (worldPos + worldNormal * (softSun ? 0.045 : 0.025))
-                           : worldPos;
-    float3 lightPos = mul(lightView, float4(samplePos, 1.0)).xyz;
     uint firstLevel = uint(originLevels.w + 0.5);
     uint lastLevel = uint(vsmParams.x + 0.5);
     uint pagesPerAxis = uint(vsmParams.y + 0.5);
     if (pagesPerAxis == 0u)
     {
         pagesPerAxis = 128u;
+    }
+    float texel = vsmParams.z;
+    if (texel <= 0.0)
+    {
+        texel = 1.0 / 128.0;
+    }
+    // Match Godot 4 DirectionalLight3D default shadow_normal_bias = 2.0 texels,
+    // projected perpendicular to the light direction (zero extra depth bias).
+    float finestWorldPerTexel = texel * (2.0 * vsmClipmapRadius(firstLevel) / float(pagesPerAxis));
+    float3 lightPos = mul(lightView, float4(worldPos, 1.0)).xyz;
+    float3 lightNormal = float3(0.0, 0.0, 1.0);
+    if (deferredSun)
+    {
+        lightNormal = mul((float3x3)lightView, worldNormal);
+        lightPos.xy += lightNormal.xy * (2.0 * finestWorldPerTexel);
     }
     uint chosen = lastLevel + 1u;
     uint physical = 0xFFFFFFFFu;
@@ -129,11 +137,6 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     float radius = vsmClipmapRadius(chosen);
     float2 uv = lightPos.xy / (2.0 * radius) + 0.5;
     float2 scaled = uv * float(pagesPerAxis);
-    float texel = vsmParams.z;
-    if (texel <= 0.0)
-    {
-        texel = 1.0 / 128.0;
-    }
     // Same numbers as k_vsm_near_plane / k_vsm_far_plane / k_vsm_receiver_bias_world.
     // `bias` is the perspective shadowParams.x (0.002). Subtracting that from
     // this linear map is ~4 m and lifts a canopy off the ground.
@@ -143,43 +146,32 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     float dist = -lightPos.z - kVsmWorldBias;
     float refDepth = saturate((dist - kVsmNear) / (kVsmFar - kVsmNear));
 
-    // Cross-page rotated Vogel-disk soft PCF scaled by per-light shadowBlur.
-    // Each tap resolves into neighboring mapped pages across borders so page
-    // seams stay completely invisible, and clamps strictly inside
+    // Cross-page rotated Vogel-disk soft PCF matching Godot 4 SHADOW_QUALITY_SOFT_LOW
+    // (4-tap Vogel disk with golden_angle = 2.4, quality_radius = 2.0, IGN disk
+    // rotation, no center-tap min() hardening) for directional lights with
+    // angular_distance == 0. Each tap resolves into neighboring mapped pages across
+    // borders so page seams stay completely invisible, and clamps strictly inside
     // [0.55 * texel, 1.0 - 0.55 * texel] so CLAMP_TO_BORDER white never leaks.
     const float kGoldenAngle = 2.39996323;
-    static const float2 kDeferredPoisson4[4] = {
-        float2(-0.7728, -0.3274),
-        float2( 0.7757, -0.6308),
-        float2(-0.0773, -0.7624),
-        float2( 0.2830,  0.2411)
+    const float kDirectionalShadowQualityRadius = 2.0;
+    static const float2 kGodotVogel4[4] = {
+        float2( 0.35355339,  0.00000000),
+        float2(-0.45155926,  0.41363502),
+        float2( 0.06917435, -0.78753726),
+        float2( 0.56906200,  0.74240710)
     };
-    static const float2 kDeferredPoisson8[8] = {
-        float2( 0.0581, -0.7656),
-        float2(-0.1255,  0.2711),
-        float2(-0.3049, -0.6957),
-        float2(-0.8533,  0.1644),
-        float2( 0.0220, -0.8702),
-        float2(-0.3680,  0.3837),
-        float2( 0.8061, -0.1992),
-        float2( 0.9802,  0.1881)
-    };
-    static const float2 kSoftSunPoisson8[8] = {
-        float2(-0.0833, -0.6874),
-        float2(-0.0873,  0.2406),
-        float2(-0.2986, -0.4166),
-        float2(-0.4713,  0.1955),
-        float2(-0.1304, -0.7725),
-        float2(-0.2460,  0.3366),
-        float2( 0.5728, -0.2672),
-        float2( 0.9396, -0.0152)
-    };
-    int tapCount = deferredSun ? 8 : 16;
-    float filterTexels = softSun ? clamp(2.15 * effectiveBlur, 1.5, 20.0)
-                                 : (deferredSun ? clamp(3.85 * effectiveBlur, 1.5, 8.0)
-                                                : clamp(1.25 * effectiveBlur, 1.5, 6.0));
+    int tapCount = deferredSun ? 4 : 16;
+    float softShadowScale = effectiveBlur;
+    if (angularDistance <= 0.0)
+    {
+        // Godot light_storage.cpp: apply directional shadow quality radius only on PCF path.
+        softShadowScale *= kDirectionalShadowQualityRadius;
+    }
+    float filterTexels = deferredSun
+                             ? clamp(softShadowScale, 0.0, 20.0)
+                             : clamp(1.25 * effectiveBlur, 1.5, 6.0);
     float angleOffset = deferredSun
-                            ? (2.2200 - vsmInterleavedGradientNoise(screenPos) * 6.28318531)
+                            ? (-vsmInterleavedGradientNoise(screenPos) * 6.28318531)
                             : (vsmInterleavedGradientNoise(lightPos.xy * 128.0) * 6.28318531);
     float cosAng = cos(angleOffset);
     float sinAng = sin(angleOffset);
@@ -190,7 +182,6 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     float worldPerTexel = 0.0;
     if (deferredSun)
     {
-        float3 lightNormal = mul((float3x3)lightView, worldNormal);
         float nz = max(lightNormal.z, 0.35);
         slopeXY = clamp(lightNormal.xy / nz, float2(-2.0, -2.0), float2(2.0, 2.0));
         worldPerTexel = texel * (2.0 * radius / float(pagesPerAxis));
@@ -203,7 +194,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2 offsetTexels;
         if (deferredSun)
         {
-            float2 p = softSun ? kSoftSunPoisson8[i] : kDeferredPoisson8[i];
+            float2 p = kGodotVogel4[i];
             offsetTexels = float2(p.x * cosAng - p.y * sinAng,
                                   p.x * sinAng + p.y * cosAng) * filterTexels;
         }
@@ -257,22 +248,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         }
         shadowSum += pages.SampleCmpLevelZero(samp, float3(tapUv, tapSlot), tapRefDepth);
     }
-    float result = shadowSum * (1.0 / float(tapCount));
-    if (deferredSun)
-    {
-        float2 centerLocal = scaled - float2(float(chosenPageX), float(chosenPageY));
-        float2 centerUv = vsmSafeSingleTapUv(float2(centerLocal.x, 1.0 - centerLocal.y), texel);
-        float centerShadow = pages.SampleCmpLevelZero(samp, float3(centerUv, physical), refDepth);
-        if (softSun)
-        {
-            result = lerp(result, min(result, centerShadow), 0.60);
-        }
-        else
-        {
-            result = lerp(result, min(result, centerShadow), 0.04);
-        }
-    }
-    return result;
+    return shadowSum * (1.0 / float(tapCount));
 }
 
 float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
@@ -281,7 +257,7 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
                      float shadowBlur)
 {
     return sampleVsmPagesImpl(worldPos, lightView, originLevels, vsmParams, pages,
-                              pageTable, samp, shadowBlur, float3(0.0, 0.0, 1.0),
+                              pageTable, samp, shadowBlur, 0.0, float3(0.0, 0.0, 1.0),
                               float2(0.0, 0.0), false);
 }
 
@@ -347,9 +323,11 @@ float sampleLightShadowTermDeferred(GpuSceneLight light, float3 worldPos,
         if (vsmParams.w > 0.5)
         {
             float shadowBlur = light.coneArea.z > 0.0 ? light.coneArea.z : 1.0;
+            float angularDistance = max(light.coneArea.w, 0.0);
             float vsmShadow = sampleVsmPagesImpl(worldPos, vsmLightView, vsmOriginLevels,
                                                  vsmParams, vsmPages, pageTable, samp,
-                                                 shadowBlur, worldNormal, screenPos, true);
+                                                 shadowBlur, angularDistance, worldNormal,
+                                                 screenPos, true);
             return min(vsmShadow, directional);
         }
         return directional;

@@ -1132,6 +1132,8 @@ bool parseLightObject(const char* object_start, const char* object_end,
                   out_light.volumetric_fog_energy);
   parseFloatField(object_start, object_end, "\"shadowBlur\"",
                   out_light.shadow_blur);
+  parseFloatField(object_start, object_end, "\"angularDistance\"",
+                  out_light.angular_distance);
   parseBoolField(object_start, object_end, "\"negative\"", out_light.negative);
   parseStringArrayField(object_start, object_end, "\"linking\"",
                         out_linking_names);
@@ -2401,6 +2403,7 @@ void appendLightJson(eastl::string& out, const LightComponent& light,
                 "        \"outerConeDegrees\": %.6g,\n        \"width\": %.6g,\n"
                 "        \"height\": %.6g,\n        \"volumetricFogEnergy\": %.6g,\n"
                 "        \"shadowBlur\": %.6g,\n"
+                "        \"angularDistance\": %.6g,\n"
                 "        \"negative\": %s,\n        \"linking\": [\n",
                 static_cast<double>(light.range),
                 static_cast<double>(light.inner_cone_degrees),
@@ -2409,6 +2412,7 @@ void appendLightJson(eastl::string& out, const LightComponent& light,
                 static_cast<double>(light.height),
                 static_cast<double>(light.volumetric_fog_energy),
                 static_cast<double>(light.shadow_blur),
+                static_cast<double>(light.angular_distance),
                 light.negative ? "true" : "false");
   out.append(buffer);
   for (size_t i = 0; i < linking_names.size(); ++i) {

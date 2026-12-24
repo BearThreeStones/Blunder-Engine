@@ -2049,7 +2049,7 @@ void DeferredRenderPath::uploadLightingUniforms(
     gpu.position_type = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
     gpu.color_flags = glm::vec4(frame_state.shading.light_color, 1.0f);
     gpu.emit_range = glm::vec4(-light_dir, 0.0f);
-    gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+    gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 0.0f);
     gpu.axis_x = glm::vec4(1.0f, 0.0f, 0.0f,
                            frame_state.shadows_enabled ? 1.0f : 0.0f);
     list_count = 1;
