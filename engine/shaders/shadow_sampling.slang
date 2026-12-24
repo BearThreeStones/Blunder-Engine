@@ -142,18 +142,21 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     const float kGoldenAngle = 2.39996323;
     float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
     bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
-    int tapCount = softSun ? 8 : 16;
-    float filterTexels = softSun ? clamp(2.75 * effectiveBlur, 1.5, 22.0)
-                                 : clamp(1.25 * effectiveBlur, 1.5, 6.0);
-    float angleOffset = (softSun ? vsmInterleavedGradientNoise(screenPos)
-                                 : vsmInterleavedGradientNoise(lightPos.xy * 128.0)) *
+    bool deferredSun = useDeferredSoftSun;
+    int tapCount = deferredSun ? 4 : 16;
+    float filterTexels = softSun ? clamp(2.5 * effectiveBlur, 1.5, 20.0)
+                                 : (deferredSun ? clamp(3.6 * effectiveBlur, 1.5, 8.0)
+                                                : clamp(1.25 * effectiveBlur, 1.5, 6.0));
+    float2 ignCoord = softSun ? (screenPos + float2(37.0, 17.0)) : screenPos;
+    float angleOffset = (deferredSun ? vsmInterleavedGradientNoise(ignCoord)
+                                     : vsmInterleavedGradientNoise(lightPos.xy * 128.0)) *
                         6.28318531;
 
-    // Tangent-plane receiver bias from the G-buffer normal keeps wide SunSoft
+    // Tangent-plane receiver bias from the G-buffer normal keeps wide deferred
     // taps on sloped ground from self-shadowing open sunlit snow.
     float2 slopeXY = float2(0.0, 0.0);
     float worldPerTexel = 0.0;
-    if (softSun)
+    if (deferredSun)
     {
         float3 lightNormal = mul((float3x3)lightView, worldNormal);
         float nz = max(lightNormal.z, 0.35);
@@ -204,7 +207,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         }
         tapUv = vsmSafeSingleTapUv(tapUv, texel);
         float tapRefDepth = refDepth;
-        if (softSun)
+        if (deferredSun)
         {
             float dz = clamp(dot(slopeXY, offsetTexels * worldPerTexel), -0.5, 0.5);
             float tapDist = -lightPos.z + dz - kVsmWorldBias;
@@ -212,7 +215,17 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         }
         shadowSum += pages.SampleCmpLevelZero(samp, float3(tapUv, tapSlot), tapRefDepth);
     }
-    return shadowSum * (1.0 / float(tapCount));
+    float result = shadowSum * (1.0 / float(tapCount));
+    if (softSun)
+    {
+        // Keep wide SunSoft outer penumbra on lit snow while preventing warm
+        // SunSoft light from leaking back into deep shadow cores (WAL / dog ear).
+        float2 centerLocal = scaled - float2(float(chosenPageX), float(chosenPageY));
+        float2 centerUv = vsmSafeSingleTapUv(float2(centerLocal.x, 1.0 - centerLocal.y), texel);
+        float centerShadow = pages.SampleCmpLevelZero(samp, float3(centerUv, physical), refDepth);
+        result = lerp(result, min(result, centerShadow), 0.46);
+    }
+    return result;
 }
 
 float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
@@ -290,10 +303,6 @@ float sampleLightShadowTermDeferred(GpuSceneLight light, float3 worldPos,
             float vsmShadow = sampleVsmPagesImpl(worldPos, vsmLightView, vsmOriginLevels,
                                                  vsmParams, vsmPages, pageTable, samp,
                                                  shadowBlur, worldNormal, screenPos, true);
-            if (shadowBlur > 4.0)
-            {
-                return vsmShadow;
-            }
             return min(vsmShadow, directional);
         }
         return directional;

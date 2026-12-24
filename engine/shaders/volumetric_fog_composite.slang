@@ -183,10 +183,28 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float lMin = min(lC, min(min(lN, lS), min(lW, lE)));
     float lMax = max(lC, max(max(lN, lS), max(lW, lE)));
     float contrast = lMax - lMin;
-    float blend = smoothstep(0.02, 0.14, contrast) * 0.65;
+    float depth = depthTexture.Sample(depthSampler, uv).r;
+    float dN = depthTexture.Sample(depthSampler, uv + float2( 0.0,     -texel.y)).r;
+    float dS = depthTexture.Sample(depthSampler, uv + float2( 0.0,      texel.y)).r;
+    float dW = depthTexture.Sample(depthSampler, uv + float2(-texel.x,  0.0    )).r;
+    float dE = depthTexture.Sample(depthSampler, uv + float2( texel.x,  0.0    )).r;
+    // Distance-invariant relative linear-depth Laplacian fires on silhouettes at
+    // any distance while vanishing on flat or sloped continuous snow planes.
+    float zC = 1.0 / max(1.0 - depth, 1e-4);
+    float zN = 1.0 / max(1.0 - dN, 1e-4);
+    float zS = 1.0 / max(1.0 - dS, 1e-4);
+    float zW = 1.0 / max(1.0 - dW, 1e-4);
+    float zE = 1.0 / max(1.0 - dE, 1e-4);
+    float relDepthLap = max(abs(zN + zS - 2.0 * zC), abs(zW + zE - 2.0 * zC)) / zC;
+    float geomEdge = smoothstep(0.005, 0.025, relDepthLap);
+    // Keep AA on strong coherent texture edges while leaving non-monotonic
+    // screen-space IGN shadow stipple unblurred before AgX tonemapping.
+    float dirEdge = max(max(abs(lN - lS), abs(lW - lE)),
+                        0.5 * abs((lN + lS) - (lW + lE)));
+    float texEdge = smoothstep(0.45, 0.82, dirEdge / max(contrast, 1e-4));
+    float blend = smoothstep(0.02, 0.14, contrast) * 0.65 * max(geomEdge, texEdge);
     float3 avgCross = (cN + cS + cW + cE) * 0.25;
     float4 scene = float4(lerp(sceneCenter.rgb, avgCross, blend), sceneCenter.a);
-    float depth = depthTexture.Sample(depthSampler, uv).r;
 
     float viewZ;
     // glm::perspectiveZO plus a 1.0 depth clear: 1 is far / empty sky, matching
