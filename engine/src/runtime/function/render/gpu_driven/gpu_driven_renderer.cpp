@@ -2555,6 +2555,14 @@ void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           m_shadow_pipeline->getPipelineLayout(), 0, 1, &set, 0,
                           nullptr);
+  if (m_shadow_pipeline->usesBindlessTextureTable()) {
+    VkDescriptorSet table = m_context->bindlessTextureTable().descriptorSet();
+    if (table != VK_NULL_HANDLE) {
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              m_shadow_pipeline->getPipelineLayout(), 1, 1,
+                              &table, 0, nullptr);
+    }
+  }
   VkBuffer cmd_buffer = buffers.shadow_cmds->getBuffer();
   const uint32_t stride = sizeof(DrawIndexedIndirectCommand);
   const bool multi_draw = m_context->multiDrawIndirectEnabled();

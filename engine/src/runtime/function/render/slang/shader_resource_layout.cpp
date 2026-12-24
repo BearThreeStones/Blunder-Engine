@@ -347,6 +347,8 @@ void fillGpuDrivenShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
   push(0, 0, ShaderDescriptorKind::UniformBuffer);
   push(0, 1, ShaderDescriptorKind::StorageBuffer);
   push(0, 2, ShaderDescriptorKind::StorageBuffer);
+  push(1, 0, ShaderDescriptorKind::SampledImage);
+  push(1, 1, ShaderDescriptorKind::Sampler);
   *count = n;
   ASSERT(n == k_gpu_driven_shadow_descriptor_binding_count);
 }
