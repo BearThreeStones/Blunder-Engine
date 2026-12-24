@@ -865,10 +865,12 @@ void ForwardRenderPath::renderFrameTo(
   const bool record_gpu = gpu_driven != nullptr && gpu_draw_count > 0 &&
                           gpu_draws != nullptr;
   if (record_gpu) {
+    const uint32_t gpu_view_slot = GpuDrivenRenderer::viewSlotForCameraPreview(
+        secondary_stream == SecondaryStream::camera_preview);
     gpu_driven->uploadAndCull(command_buffer, descriptor_frame, gpu_draws,
                               gpu_draw_count, frame_state,
                               frame_state.camera_distance < 2000.0f,
-                              /*copy_hud_counts=*/true);
+                              /*copy_hud_counts=*/true, gpu_view_slot);
   }
 
   recordShadowPass(command_buffer, frame_state, opaque_draws, opaque_draw_count,

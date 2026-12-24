@@ -939,9 +939,6 @@ class SlintSystem final : public IEditorUiPresentation {
   float m_camera_preview_content_w{320.f};
   float m_camera_preview_content_h{180.f};
   ViewportLogicalRect m_camera_preview_panel_rect{};
-  std::optional<slint::SharedPixelBuffer<slint::Rgba8Pixel>>
-      m_camera_preview_pixel_buffer;
-  bool m_camera_preview_slint_image_bound{false};
   uint32_t m_camera_preview_image_w{0};
   uint32_t m_camera_preview_image_h{0};
 

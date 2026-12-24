@@ -1982,7 +1982,7 @@ void DeferredRenderPath::drawGBufferList(VkCommandBuffer cmd,
 void DeferredRenderPath::uploadLightingUniforms(
     const ForwardFrameState& frame_state, const ForwardOpaqueDraw* opaque_draws,
     uint32_t opaque_draw_count, uint32_t frame_index,
-    GpuDrivenRenderer* gpu_driven) {
+    GpuDrivenRenderer* gpu_driven, bool use_clustered_froxels) {
   DeferredLightingUniformData ubo{};
   ubo.inv_view_projection =
       glm::inverse(frame_state.projection * frame_state.view);
@@ -2061,14 +2061,16 @@ void DeferredRenderPath::uploadLightingUniforms(
 
   EvaluatedLight clustered[k_max_clustered_lights];
   size_t clustered_count = 0;
-  if (scene != nullptr) {
+  if (use_clustered_froxels && scene != nullptr) {
     clustered_count = buildClusteredPointSpotList(
         *scene, clustered, k_max_clustered_lights, &frame_state.camera_position);
   }
   m_uploaded_clustered_light_count = static_cast<uint32_t>(clustered_count);
   ubo.clustered_params = glm::vec4(
       static_cast<float>(clustered_count),
-      frame_state.shading.froxel_occupancy_heatmap ? 1.0f : 0.0f,
+      (use_clustered_froxels && frame_state.shading.froxel_occupancy_heatmap)
+          ? 1.0f
+          : 0.0f,
       frame_state.dof_enabled ? frame_state.dof_amount : 0.0f,
       frame_state.dof_near_distance);
   ubo.view_projection = frame_state.projection * frame_state.view;
@@ -3197,6 +3199,8 @@ void DeferredRenderPath::recordGBufferPass(
   const bool record_gpu = gpu_driven != nullptr && gpu_draws != nullptr &&
                           gpu_draw_count > 0;
   const bool viewport_stream = stream == SecondaryStream::viewport;
+  const uint32_t gpu_view_slot = GpuDrivenRenderer::viewSlotForCameraPreview(
+      stream == SecondaryStream::camera_preview);
   if (record_gpu) {
     if (viewport_stream) {
       GpuPassScope gpu(frameGpuQueries(), command_buffer,
@@ -3205,12 +3209,11 @@ void DeferredRenderPath::recordGBufferPass(
       gpu_driven->uploadAndCull(
           command_buffer, frame_index, gpu_draws, gpu_draw_count, frame_state,
           viewport_stream && frame_state.camera_distance < 2000.0f,
-          /*copy_hud_counts=*/true);
+          /*copy_hud_counts=*/true, gpu_view_slot);
     } else {
       gpu_driven->uploadAndCull(
           command_buffer, frame_index, gpu_draws, gpu_draw_count, frame_state,
-          viewport_stream && frame_state.camera_distance < 2000.0f,
-          /*copy_hud_counts=*/false);
+          false, /*copy_hud_counts=*/false, gpu_view_slot);
     }
   }
 
@@ -3261,7 +3264,8 @@ void DeferredRenderPath::recordGBufferPass(
                     opaque_draw_count, frame_index);
     if (record_gpu) {
       gpu_driven->recordGBufferIndirect(gbuffer_secondary, frame_index,
-                                        frame_state, false, m_fallback_texture);
+                                        frame_state, false, m_fallback_texture,
+                                        gpu_view_slot);
     }
     pool.end(stream, SecondaryPass::gbuffer_opaque, frame_index);
     SecondaryCommandBufferPool::execute(command_buffer, gbuffer_secondary);
@@ -3289,7 +3293,8 @@ void DeferredRenderPath::recordGBufferPass(
           VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
       bindViewportScissor(command_buffer, extent.width, extent.height);
       gpu_driven->recordGBufferIndirect(command_buffer, frame_index, frame_state,
-                                        true, m_fallback_texture);
+                                        true, m_fallback_texture,
+                                        gpu_view_slot);
       vkCmdEndRenderPass(command_buffer);
       m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     }
@@ -3330,11 +3335,13 @@ void DeferredRenderPath::recordLightingPass(
   SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
   ASSERT(pool.isAllocated());
 
+  const bool use_clustered_froxels = stream == SecondaryStream::viewport;
   const bool use_hdr = frame_state.defer_display_to_fog &&
                        m_lighting_hdr_render_pass != VK_NULL_HANDLE &&
                        m_lighting_hdr_pipeline != nullptr &&
                        slot.lighting_hdr_framebuffer != VK_NULL_HANDLE;
-  const bool use_vrs = !use_hdr && vrsAttachmentEnabled() &&
+  const bool use_vrs = !use_hdr && stream == SecondaryStream::viewport &&
+                       vrsAttachmentEnabled() &&
                        slot.lighting_vrs_framebuffer != VK_NULL_HANDLE &&
                        m_lighting_vrs_pipeline != nullptr;
   VkRenderPass lighting_rp =
@@ -3351,16 +3358,18 @@ void DeferredRenderPath::recordLightingPass(
   // Lighting: fullscreen triangle into the offscreen color (CLEAR).
   {
     uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
-                           frame_index, gpu_driven);
+                           frame_index, gpu_driven, use_clustered_froxels);
     barrierLightingHostWrites(command_buffer, frame_index);
     writeLightingDescriptors(frame_index, slot_index);
     writeFroxelDescriptors(frame_index);
-    if (stream == SecondaryStream::viewport) {
+    if (use_clustered_froxels) {
       GpuPassScope gpu(frameGpuQueries(), command_buffer,
                        GpuTimestampZone::internal_froxel);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "froxel");
       recordFroxelFill(command_buffer, frame_state, frame_index);
     } else {
+      // Clear froxel light counts to 0 without dispatching clustered fill
+      // (m_uploaded_clustered_light_count == 0 when use_clustered_froxels is false).
       recordFroxelFill(command_buffer, frame_state, frame_index);
     }
 
@@ -3436,10 +3445,15 @@ void DeferredRenderPath::recordLightingPass(
   cmdBarrierForLoadPass(command_buffer);
   m_offscreen->beginLoadRenderPass(command_buffer,
                                    VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const uint32_t forward_descriptor_frame =
+      (stream == SecondaryStream::camera_preview)
+          ? ForwardRenderPath::cameraPreviewDescriptorFrame(frame_index)
+          : frame_index;
   m_forward_path->recordSceneOverlayAndTransparent(
       command_buffer, m_offscreen->getLoadRenderPass(),
       m_offscreen->getFramebuffer(), extent, frame_state, transparent_draws,
-      transparent_draw_count, frame_index, draw_overlays, stream, frame_index);
+      transparent_draw_count, forward_descriptor_frame, draw_overlays, stream,
+      frame_index);
   m_offscreen->endLoadRenderPass(command_buffer);
 }
 
@@ -3716,10 +3730,15 @@ void DeferredRenderPath::recordPostLightingPass(
   cmdBarrierForLoadPass(command_buffer);
   m_offscreen->beginLoadRenderPass(command_buffer,
                                    VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const uint32_t forward_descriptor_frame =
+      (stream == SecondaryStream::camera_preview)
+          ? ForwardRenderPath::cameraPreviewDescriptorFrame(frame_index)
+          : frame_index;
   m_forward_path->recordSceneOverlayAndTransparent(
       command_buffer, m_offscreen->getLoadRenderPass(),
       m_offscreen->getFramebuffer(), extent, frame_state, transparent_draws,
-      transparent_draw_count, frame_index, draw_overlays, stream, frame_index);
+      transparent_draw_count, forward_descriptor_frame, draw_overlays, stream,
+      frame_index);
   m_offscreen->endLoadRenderPass(command_buffer);
 }
 

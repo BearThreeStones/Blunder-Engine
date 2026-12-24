@@ -1175,6 +1175,13 @@ void SlintSystem::bindEditorWindowCallbacks() {
 
   component.on_camera_preview_collapse_toggled([this]() {
     syncCameraPreviewFromSlint();
+    if (!m_camera_preview_collapsed) {
+      if (const auto services = lockServices()) {
+        if (services->render_system) {
+          services->render_system->requestViewportRedraw();
+        }
+      }
+    }
     if (m_window_adapter) {
       m_viewport_frame_ready = true;
       m_window_adapter->request_redraw();
@@ -2804,32 +2811,22 @@ void SlintSystem::setCameraPreviewImage(const uint8_t* pixels_rgba, uint32_t wid
   if (pixels_rgba == nullptr || width == 0 || height == 0 || !m_window_component) {
     return;
   }
-  const size_t byte_count = static_cast<size_t>(width) * height * 4u;
-  const bool size_changed =
-      width != m_camera_preview_image_w || height != m_camera_preview_image_h;
-  if (!m_camera_preview_pixel_buffer || size_changed) {
-    m_camera_preview_pixel_buffer =
-        slint::SharedPixelBuffer<slint::Rgba8Pixel>(width, height);
-    m_camera_preview_slint_image_bound = false;
-  }
-  std::memcpy(m_camera_preview_pixel_buffer->begin(), pixels_rgba, byte_count);
   m_camera_preview_image_w = width;
   m_camera_preview_image_h = height;
 
   try {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     auto& ui = *m_window_component;
-    if (!m_camera_preview_slint_image_bound) {
-      ui->set_camera_preview_image(slint::Image(*m_camera_preview_pixel_buffer));
-      m_camera_preview_slint_image_bound = true;
-    }
+    // Hand Slint a fresh SharedPixelBuffer every upload: writing in place into
+    // a retained buffer detaches Slint's copy-on-write SharedVector and leaves
+    // the preview stuck on the first frame ever bound.
+    const slint::Image image(slint::SharedPixelBuffer<slint::Rgba8Pixel>(
+        width, height, reinterpret_cast<const slint::Rgba8Pixel*>(pixels_rgba)));
+    ui->set_camera_preview_image(image);
     m_viewport_frame_ready = true;
-    if (size_changed) {
-      markFullSkiaRefresh();
-    } else if (slintPartialCompositeEnabled()) {
+    markFullSkiaRefresh();
+    if (slintPartialCompositeEnabled()) {
       markViewportDirtyRegion();
-    } else {
-      markFullSkiaRefresh();
     }
     if (m_window_adapter) {
       m_window_adapter->request_redraw();
@@ -2844,8 +2841,6 @@ void SlintSystem::setCameraPreviewImage(const uint8_t* pixels_rgba, uint32_t wid
 void SlintSystem::clearCameraPreviewImage() {
   m_camera_preview_image_w = 0;
   m_camera_preview_image_h = 0;
-  m_camera_preview_pixel_buffer.reset();
-  m_camera_preview_slint_image_bound = false;
   if (!m_window_component) {
     return;
   }
@@ -2853,6 +2848,7 @@ void SlintSystem::clearCameraPreviewImage() {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     m_window_component->operator->()->set_camera_preview_image(slint::Image());
     m_viewport_frame_ready = true;
+    markFullSkiaRefresh();
     if (m_window_adapter) {
       m_window_adapter->request_redraw();
     }

@@ -1289,14 +1289,17 @@ void RenderSystem::shutdownCameraPreviewResources() {
     m_camera_preview_deferred->shutdown();
     m_camera_preview_deferred.reset();
   }
-  if (m_camera_preview_staging_map && m_camera_preview_staging && vkAlloc(this)) {
-    vmaUnmapMemory(vkAlloc(this)->getAllocator(),
-                   m_camera_preview_staging->getAllocation());
-    m_camera_preview_staging_map = nullptr;
-  }
-  if (m_camera_preview_staging) {
-    m_camera_preview_staging->destroy();
-    m_camera_preview_staging.reset();
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    if (m_camera_preview_staging_map[i] && m_camera_preview_staging[i] &&
+        vkAlloc(this)) {
+      vmaUnmapMemory(vkAlloc(this)->getAllocator(),
+                     m_camera_preview_staging[i]->getAllocation());
+      m_camera_preview_staging_map[i] = nullptr;
+    }
+    if (m_camera_preview_staging[i]) {
+      m_camera_preview_staging[i]->destroy();
+      m_camera_preview_staging[i].reset();
+    }
   }
   m_camera_preview_staging_w = 0;
   m_camera_preview_staging_h = 0;
@@ -1346,6 +1349,7 @@ void RenderSystem::ensureCameraPreviewOffscreen(uint32_t width, uint32_t height)
         vkBackend(this)->device().createOffscreenTarget(desc);
     resizeCameraPreviewReadback(width, height);
     ensure_deferred();
+    requestViewportRedraw();
     return;
   }
   const rhi::Extent2D current = m_camera_preview_offscreen->extent();
@@ -1363,31 +1367,38 @@ void RenderSystem::ensureCameraPreviewOffscreen(uint32_t width, uint32_t height)
   }
   resizeCameraPreviewReadback(width, height);
   ensure_deferred();
+  requestViewportRedraw();
 }
 
 void RenderSystem::resizeCameraPreviewReadback(uint32_t width, uint32_t height) {
   if (!isVulkanBackend() || !vkAlloc(this) || width == 0 || height == 0) {
     return;
   }
-  if (m_camera_preview_staging_map && m_camera_preview_staging) {
-    vmaUnmapMemory(vkAlloc(this)->getAllocator(),
-                   m_camera_preview_staging->getAllocation());
-    m_camera_preview_staging_map = nullptr;
-  }
-  if (m_camera_preview_staging) {
-    m_camera_preview_staging->destroy();
-    m_camera_preview_staging.reset();
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    if (m_camera_preview_staging_map[i] && m_camera_preview_staging[i]) {
+      vmaUnmapMemory(vkAlloc(this)->getAllocator(),
+                     m_camera_preview_staging[i]->getAllocation());
+      m_camera_preview_staging_map[i] = nullptr;
+    }
+    if (m_camera_preview_staging[i]) {
+      m_camera_preview_staging[i]->destroy();
+      m_camera_preview_staging[i].reset();
+    }
   }
   const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) * height * 4u;
-  m_camera_preview_staging = eastl::make_unique<VulkanBuffer>();
-  m_camera_preview_staging->create(vkAlloc(this), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                   VMA_MEMORY_USAGE_GPU_TO_CPU);
-  const VkResult map_result = vmaMapMemory(
-      vkAlloc(this)->getAllocator(), m_camera_preview_staging->getAllocation(),
-      &m_camera_preview_staging_map);
-  if (map_result != VK_SUCCESS) {
-    m_camera_preview_staging_map = nullptr;
-    m_camera_preview_readback_pending = false;
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    m_camera_preview_staging[i] = eastl::make_unique<VulkanBuffer>();
+    m_camera_preview_staging[i]->create(
+        vkAlloc(this), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VMA_MEMORY_USAGE_GPU_TO_CPU);
+    const VkResult map_result = vmaMapMemory(
+        vkAlloc(this)->getAllocator(),
+        m_camera_preview_staging[i]->getAllocation(),
+        &m_camera_preview_staging_map[i]);
+    if (map_result != VK_SUCCESS) {
+      m_camera_preview_staging_map[i] = nullptr;
+      m_camera_preview_readback_pending = false;
+    }
   }
   m_camera_preview_staging_w = width;
   m_camera_preview_staging_h = height;
@@ -1519,8 +1530,10 @@ bool RenderSystem::recordCameraPreviewPass(
     return false;
   }
 
-  if (!m_camera_preview_offscreen || !m_camera_preview_staging ||
-      !m_camera_preview_staging_map) {
+  const uint32_t preview_frame =
+      frame_index % VulkanSync::k_max_frames_in_flight;
+  if (!m_camera_preview_offscreen || !m_camera_preview_staging[preview_frame] ||
+      !m_camera_preview_staging_map[preview_frame]) {
     clearCameraPreviewPresentation();
     return false;
   }
@@ -1546,6 +1559,10 @@ bool RenderSystem::recordCameraPreviewPass(
   preview_state.vertical_fov = cam.vertical_fov_radians;
   preview_state.projection_mode = ProjectionMode::perspective;
   preview_state.shadows_enabled = false;
+  preview_state.mesh_shadows = nullptr;
+  preview_state.defer_display_to_fog = false;
+  preview_state.dof_enabled = false;
+  preview_state.dof_far_enabled = false;
   preview_state.viewport_width = rt_size.width;
   preview_state.viewport_height = rt_size.height;
   preview_state.shading.froxel_occupancy_heatmap = false;
@@ -1609,8 +1626,6 @@ bool RenderSystem::recordCameraPreviewPass(
     preview_rt->setActiveBufferIndex(frame_index %
                                     OffscreenRenderTarget::k_buffer_count);
   }
-  const uint32_t preview_frame =
-      frame_index % VulkanSync::k_max_frames_in_flight;
   m_camera_preview_deferred->recordGBufferPass(
       command_buffer, preview_state, opaque_draws.data(),
       static_cast<uint32_t>(opaque_draws.size()), preview_frame,
@@ -1639,7 +1654,20 @@ bool RenderSystem::recordCameraPreviewPass(
     copy_region.imageExtent = {rt_size.width, rt_size.height, 1};
     vkCmdCopyImageToBuffer(command_buffer, native_rt->getImage(),
                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           m_camera_preview_staging->getBuffer(), 1, &copy_region);
+                           m_camera_preview_staging[preview_frame]->getBuffer(),
+                           1, &copy_region);
+    VkBufferMemoryBarrier readback_barrier{};
+    readback_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    readback_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    readback_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    readback_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readback_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readback_barrier.buffer = m_camera_preview_staging[preview_frame]->getBuffer();
+    readback_barrier.offset = 0;
+    readback_barrier.size = VK_WHOLE_SIZE;
+    vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
+                         &readback_barrier, 0, nullptr);
   }
   m_camera_preview_offscreen->transitionToShaderRead(command_list);
 
@@ -1650,8 +1678,13 @@ bool RenderSystem::recordCameraPreviewPass(
 
 void RenderSystem::tryPresentCameraPreview() {
   if (!m_camera_preview_readback_pending || !m_viewport_layout_source ||
-      !m_camera_preview_staging_map || m_camera_preview_readback_w == 0 ||
-      m_camera_preview_readback_h == 0) {
+      m_camera_preview_readback_w == 0 || m_camera_preview_readback_h == 0) {
+    return;
+  }
+  const uint32_t slot =
+      m_camera_preview_readback_slot % VulkanSync::k_max_frames_in_flight;
+  if (!m_camera_preview_staging[slot] || !m_camera_preview_staging_map[slot]) {
+    m_camera_preview_readback_pending = false;
     return;
   }
   auto* slint = static_cast<SlintSystem*>(m_viewport_layout_source);
@@ -1662,10 +1695,15 @@ void RenderSystem::tryPresentCameraPreview() {
   if (!vkSync(this)->slotReached(m_camera_preview_readback_slot)) {
     return;
   }
+  if (vkAlloc(this)) {
+    vmaInvalidateAllocation(vkAlloc(this)->getAllocator(),
+                            m_camera_preview_staging[slot]->getAllocation(), 0,
+                            VK_WHOLE_SIZE);
+  }
   static_cast<SlintSystem*>(m_viewport_layout_source)
-      ->setCameraPreviewImage(static_cast<const uint8_t*>(m_camera_preview_staging_map),
-                              m_camera_preview_readback_w,
-                              m_camera_preview_readback_h);
+      ->setCameraPreviewImage(
+          static_cast<const uint8_t*>(m_camera_preview_staging_map[slot]),
+          m_camera_preview_readback_w, m_camera_preview_readback_h);
   m_camera_preview_readback_pending = false;
 }
 
