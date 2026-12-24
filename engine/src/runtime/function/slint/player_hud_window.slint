@@ -1053,7 +1053,7 @@ export component PlayerHudWindow inherits Window {
 
                 player-hud__settings-col := VerticalLayout {
                     x: parent.width * 0.04;
-                    y: parent.height * 0.032;
+                    y: parent.height * 0.027;
                     width: parent.width * 0.92;
                     height: parent.height * 0.92;
                     padding: 0px;
@@ -1075,51 +1075,58 @@ export component PlayerHudWindow inherits Window {
                     flex-direction: row;
                     flex-wrap: no-wrap;
                     width: 100%;
-                    height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
+                    height: max(46px, root.title-item-h + max(2px, 10.0 * root.ui-scale * 1px));
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    spacing: max(4px, 21.0 * root.ui-scale * 1px);
+                    spacing: max(3px, 16.0 * root.ui-scale * 1px);
                     alignment: center;
                     cross-axis-alignment: center;
 
-                    if root.ui-has-tab-cycle: Image {
-                        source: root.ui-tab-cycle;
-                        source-clip-x: 28;
-                        source-clip-y: 15;
-                        source-clip-width: 128;
-                        source-clip-height: 92;
-                        width: max(30px, root.title-font-px * 1.05);
+                    if root.ui-has-tab-cycle: Rectangle {
+                        width: max(34px, root.title-font-px * 1.15);
                         height: max(22px, root.title-font-px * 0.75);
                         horizontal-stretch: 0;
-                        image-fit: contain;
+                        background: transparent;
+                        Image {
+                            source: root.ui-tab-cycle;
+                            source-clip-x: 28;
+                            source-clip-y: 15;
+                            source-clip-width: 128;
+                            source-clip-height: 92;
+                            x: 0px;
+                            y: 0px;
+                            width: max(30px, root.title-font-px * 1.05);
+                            height: 100%;
+                            image-fit: contain;
+                        }
                     }
                     Rectangle {
                         horizontal-stretch: 0;
                         width: tab0-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
-                        height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
+                        height: max(46px, root.title-item-h + max(2px, 10.0 * root.ui-scale * 1px));
                         if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 15;
-                            source-clip-width: 173;
-                            source-clip-height: 15;
+                            source-clip-x: 13;
+                            source-clip-y: 16;
+                            source-clip-width: 170;
+                            source-clip-height: 13;
                             image-fit: fill;
                             x: 0px;
                             y: 0px;
                             width: parent.width;
-                            height: max(5px, 18.0 * root.ui-scale * 1px);
+                            height: max(6px, 20.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 0 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 93;
-                            source-clip-width: 176;
-                            source-clip-height: 16;
+                            source-clip-x: 15;
+                            source-clip-y: 94;
+                            source-clip-width: 171;
+                            source-clip-height: 14;
                             image-fit: fill;
                             x: 0px;
                             y: parent.height - self.height;
                             width: parent.width;
-                            height: max(4px, 12.0 * root.ui-scale * 1px);
+                            height: max(4px, 14.0 * root.ui-scale * 1px);
                         }
                         tab0-lbl := Text {
                             text: "General";
@@ -1139,30 +1146,30 @@ export component PlayerHudWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 0;
                         width: tab1-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
-                        height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
+                        height: max(46px, root.title-item-h + max(2px, 10.0 * root.ui-scale * 1px));
                         if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 15;
-                            source-clip-width: 173;
-                            source-clip-height: 15;
+                            source-clip-x: 13;
+                            source-clip-y: 16;
+                            source-clip-width: 170;
+                            source-clip-height: 13;
                             image-fit: fill;
                             x: 0px;
                             y: 0px;
                             width: parent.width;
-                            height: max(5px, 18.0 * root.ui-scale * 1px);
+                            height: max(6px, 20.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 1 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 93;
-                            source-clip-width: 176;
-                            source-clip-height: 16;
+                            source-clip-x: 15;
+                            source-clip-y: 94;
+                            source-clip-width: 171;
+                            source-clip-height: 14;
                             image-fit: fill;
                             x: 0px;
                             y: parent.height - self.height;
                             width: parent.width;
-                            height: max(4px, 12.0 * root.ui-scale * 1px);
+                            height: max(4px, 14.0 * root.ui-scale * 1px);
                         }
                         tab1-lbl := Text {
                             text: "Graphics";
@@ -1182,30 +1189,30 @@ export component PlayerHudWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 0;
                         width: tab2-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
-                        height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
+                        height: max(46px, root.title-item-h + max(2px, 10.0 * root.ui-scale * 1px));
                         if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 15;
-                            source-clip-width: 173;
-                            source-clip-height: 15;
+                            source-clip-x: 13;
+                            source-clip-y: 16;
+                            source-clip-width: 170;
+                            source-clip-height: 13;
                             image-fit: fill;
                             x: 0px;
                             y: 0px;
                             width: parent.width;
-                            height: max(5px, 18.0 * root.ui-scale * 1px);
+                            height: max(6px, 20.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 2 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 93;
-                            source-clip-width: 176;
-                            source-clip-height: 16;
+                            source-clip-x: 15;
+                            source-clip-y: 94;
+                            source-clip-width: 171;
+                            source-clip-height: 14;
                             image-fit: fill;
                             x: 0px;
                             y: parent.height - self.height;
                             width: parent.width;
-                            height: max(4px, 12.0 * root.ui-scale * 1px);
+                            height: max(4px, 14.0 * root.ui-scale * 1px);
                         }
                         tab2-lbl := Text {
                             text: "Sounds";
@@ -1225,30 +1232,30 @@ export component PlayerHudWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 0;
                         width: tab3-lbl.preferred-width + max(2px, 6.0 * root.ui-scale * 1px);
-                        height: max(48px, root.title-item-h + max(4px, 16.0 * root.ui-scale * 1px));
+                        height: max(46px, root.title-item-h + max(2px, 10.0 * root.ui-scale * 1px));
                         if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 15;
-                            source-clip-width: 173;
-                            source-clip-height: 15;
+                            source-clip-x: 13;
+                            source-clip-y: 16;
+                            source-clip-width: 170;
+                            source-clip-height: 13;
                             image-fit: fill;
                             x: 0px;
                             y: 0px;
                             width: parent.width;
-                            height: max(5px, 18.0 * root.ui-scale * 1px);
+                            height: max(6px, 20.0 * root.ui-scale * 1px);
                         }
                         if root.settings-tab == 3 && root.ui-has-tab-selection: Image {
                             source: root.ui-tab-selection;
-                            source-clip-x: 12;
-                            source-clip-y: 93;
-                            source-clip-width: 176;
-                            source-clip-height: 16;
+                            source-clip-x: 15;
+                            source-clip-y: 94;
+                            source-clip-width: 171;
+                            source-clip-height: 14;
                             image-fit: fill;
                             x: 0px;
                             y: parent.height - self.height;
                             width: parent.width;
-                            height: max(4px, 12.0 * root.ui-scale * 1px);
+                            height: max(4px, 14.0 * root.ui-scale * 1px);
                         }
                         tab3-lbl := Text {
                             text: "Controls";
@@ -1264,6 +1271,12 @@ export component PlayerHudWindow inherits Window {
                             mouse-cursor: pointer;
                             clicked => { root.settings-tab = 3; }
                         }
+                    }
+                    if root.ui-has-tab-cycle: Rectangle {
+                        width: max(34px, root.title-font-px * 1.15);
+                        height: 1px;
+                        horizontal-stretch: 0;
+                        background: transparent;
                     }
                 }
 
