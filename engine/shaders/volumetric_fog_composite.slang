@@ -166,9 +166,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     sceneColorTexture.GetDimensions(sceneW, sceneH);
     float2 texel = float2(1.0 / float(max(sceneW, 1u)), 1.0 / float(max(sceneH, 1u)));
     // Lightweight edge-aware luma-contrast subpixel AA filter (runs before
-    // UI/menu/cursor). Preserves the exact center texel on low-contrast
-    // surfaces so foliage, snow, and paper grain stay crisp while softening
-    // high-contrast 1px silhouette aliasing.
+    // UI/menu/cursor). Gated by distance-invariant relative linear-depth
+    // Laplacian (all silhouettes) OR linear Blue-channel contrast (all
+    // material/albedo/crease edges). Direct Sun/SunSoft emit ~0 blue, so
+    // screen-space IGN shadow stipple on continuous snow has near-zero linear
+    // Blue contrast and reaches AgX 100% unblurred with zero Jensen warming.
     float4 sceneCenter = sceneColorTexture.Sample(sceneColorSampler, uv);
     float3 cN = sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,     -texel.y)).rgb;
     float3 cS = sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,      texel.y)).rgb;
@@ -183,13 +185,17 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float lMin = min(lC, min(min(lN, lS), min(lW, lE)));
     float lMax = max(lC, max(max(lN, lS), max(lW, lE)));
     float contrast = lMax - lMin;
+
+    float bMin = min(sceneCenter.b, min(min(cN.b, cS.b), min(cW.b, cE.b)));
+    float bMax = max(sceneCenter.b, max(max(cN.b, cS.b), max(cW.b, cE.b)));
+    float relBRange = (bMax - bMin) / max(bMax, 0.25);
+    float matEdge = smoothstep(0.065, 0.165, relBRange);
+
     float depth = depthTexture.Sample(depthSampler, uv).r;
     float dN = depthTexture.Sample(depthSampler, uv + float2( 0.0,     -texel.y)).r;
     float dS = depthTexture.Sample(depthSampler, uv + float2( 0.0,      texel.y)).r;
     float dW = depthTexture.Sample(depthSampler, uv + float2(-texel.x,  0.0    )).r;
     float dE = depthTexture.Sample(depthSampler, uv + float2( texel.x,  0.0    )).r;
-    // Distance-invariant relative linear-depth Laplacian fires on silhouettes at
-    // any distance while vanishing on flat or sloped continuous snow planes.
     float zC = 1.0 / max(1.0 - depth, 1e-4);
     float zN = 1.0 / max(1.0 - dN, 1e-4);
     float zS = 1.0 / max(1.0 - dS, 1e-4);
@@ -197,12 +203,8 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float zE = 1.0 / max(1.0 - dE, 1e-4);
     float relDepthLap = max(abs(zN + zS - 2.0 * zC), abs(zW + zE - 2.0 * zC)) / zC;
     float geomEdge = smoothstep(0.005, 0.025, relDepthLap);
-    // Keep AA on strong coherent texture edges while leaving non-monotonic
-    // screen-space IGN shadow stipple unblurred before AgX tonemapping.
-    float dirEdge = max(max(abs(lN - lS), abs(lW - lE)),
-                        0.5 * abs((lN + lS) - (lW + lE)));
-    float texEdge = smoothstep(0.45, 0.82, dirEdge / max(contrast, 1e-4));
-    float blend = smoothstep(0.02, 0.14, contrast) * 0.65 * max(geomEdge, texEdge);
+
+    float blend = smoothstep(0.02, 0.14, contrast) * 0.65 * max(geomEdge, matEdge);
     float3 avgCross = (cN + cS + cW + cE) * 0.25;
     float4 scene = float4(lerp(sceneCenter.rgb, avgCross, blend), sceneCenter.a);
 

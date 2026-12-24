@@ -140,17 +140,24 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     // seams stay completely invisible, and clamps strictly inside
     // [0.55 * texel, 1.0 - 0.55 * texel] so CLAMP_TO_BORDER white never leaks.
     const float kGoldenAngle = 2.39996323;
+    static const float2 kDeferredPoisson4[4] = {
+        float2(-0.7728, -0.3274),
+        float2( 0.7757, -0.6308),
+        float2(-0.0773, -0.7624),
+        float2( 0.2830,  0.2411)
+    };
     float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
     bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
     bool deferredSun = useDeferredSoftSun;
     int tapCount = deferredSun ? 4 : 16;
-    float filterTexels = softSun ? clamp(2.5 * effectiveBlur, 1.5, 20.0)
-                                 : (deferredSun ? clamp(3.6 * effectiveBlur, 1.5, 8.0)
+    float filterTexels = softSun ? clamp(2.1 * effectiveBlur, 1.5, 20.0)
+                                 : (deferredSun ? clamp(4.0 * effectiveBlur, 1.5, 8.0)
                                                 : clamp(1.25 * effectiveBlur, 1.5, 6.0));
-    float2 ignCoord = softSun ? (screenPos + float2(37.0, 17.0)) : screenPos;
-    float angleOffset = (deferredSun ? vsmInterleavedGradientNoise(ignCoord)
+    float angleOffset = (deferredSun ? vsmInterleavedGradientNoise(screenPos)
                                      : vsmInterleavedGradientNoise(lightPos.xy * 128.0)) *
                         6.28318531;
+    float cosAng = cos(angleOffset);
+    float sinAng = sin(angleOffset);
 
     // Tangent-plane receiver bias from the G-buffer normal keeps wide deferred
     // taps on sloped ground from self-shadowing open sunlit snow.
@@ -168,9 +175,19 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     [loop]
     for (int i = 0; i < tapCount; ++i)
     {
-        float r = sqrt((float(i) + 0.5) / float(tapCount)) * filterTexels;
-        float theta = float(i) * kGoldenAngle + angleOffset;
-        float2 offsetTexels = float2(cos(theta), sin(theta)) * r;
+        float2 offsetTexels;
+        if (deferredSun)
+        {
+            float2 p = kDeferredPoisson4[i];
+            offsetTexels = float2(p.x * cosAng - p.y * sinAng,
+                                  p.x * sinAng + p.y * cosAng) * filterTexels;
+        }
+        else
+        {
+            float r = sqrt((float(i) + 0.5) / float(tapCount)) * filterTexels;
+            float theta = float(i) * kGoldenAngle + angleOffset;
+            offsetTexels = float2(cos(theta), sin(theta)) * r;
+        }
         float2 tapScaled = scaled + offsetTexels * texel;
         int2 tapPage = int2(floor(tapScaled));
         uint tapSlot = physical;
@@ -223,7 +240,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2 centerLocal = scaled - float2(float(chosenPageX), float(chosenPageY));
         float2 centerUv = vsmSafeSingleTapUv(float2(centerLocal.x, 1.0 - centerLocal.y), texel);
         float centerShadow = pages.SampleCmpLevelZero(samp, float3(centerUv, physical), refDepth);
-        result = lerp(result, min(result, centerShadow), 0.46);
+        result = lerp(result, min(result, centerShadow), 0.58);
     }
     return result;
 }
