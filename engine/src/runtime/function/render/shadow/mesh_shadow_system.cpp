@@ -32,6 +32,7 @@ namespace {
 /// se-world is ~10k instances and ~252 meshes, so one set per mesh fits.
 constexpr uint32_t k_shadow_mesh_sets = 1024u;
 constexpr uint32_t k_shadow_ubo_slots = 16384u;
+constexpr uint32_t k_max_skinned_shadow_draws = 128u;
 /// One range per frame in flight. Play records the next frame while the GPU
 /// is still drawing the previous frame's pages; a shared cursor starting at 0
 /// overwrites those view-projections and the in-flight depth comes out fully lit.
@@ -43,6 +44,35 @@ uint32_t shadowUboFrameBegin(uint32_t frame) {
 uint32_t shadowUboFrameEnd(uint32_t frame) {
   return shadowUboFrameBegin(frame) +
          (k_shadow_ubo_slots / VulkanSync::k_max_frames_in_flight);
+}
+struct ShadowVsUniformCpu {
+  glm::mat4 model{1.0f};
+  glm::mat4 light_view{1.0f};
+  glm::mat4 light_projection{1.0f};
+};
+void fillShadowSkinPalette(const eastl::vector<glm::mat4>& source,
+                           GpuSkinPaletteData& out_palette) {
+  const size_t count = eastl::min(source.size(), static_cast<size_t>(k_max_gpu_skin_joints));
+  for (size_t i = 0; i < count; ++i) {
+    out_palette.joint_matrices[i] = source[i];
+  }
+  for (size_t i = count; i < k_max_gpu_skin_joints; ++i) {
+    out_palette.joint_matrices[i] = glm::mat4(1.0f);
+  }
+}
+bool opaqueDrawIsShadowCaster(const ForwardOpaqueDraw& draw,
+                              const LightComponent* light) {
+  if (draw.vertex_buffer == nullptr || draw.index_buffer == nullptr ||
+      draw.index_count == 0) {
+    return false;
+  }
+  if (draw.alpha_mode == cgltf_alpha_mode_blend) {
+    return false;
+  }
+  if (light != nullptr && !lightLinkingAffects(*light, draw.entity_id)) {
+    return false;
+  }
+  return true;
 }
 /// CPU frustum stamp covers receivers; GPU mark+download was a 320KB hitch
 /// every orbit frame and is no longer required for courtyard coverage.
@@ -128,6 +158,8 @@ void MeshShadowSystem::initialize(VulkanContext* context, VulkanAllocator* alloc
   while (m_ubo_stride < sizeof(ShadowMeshUniformCpu)) {
     m_ubo_stride += 256;
   }
+  m_skinned_palette_stride = static_cast<uint32_t>(sizeof(GpuSkinPaletteData));
+  m_skinned_palette_stride = (m_skinned_palette_stride + 255u) & ~255u;
   m_flags_cpu.resize(k_vsm_virtual_pages, 0);
   m_page_table_cpu.resize(k_vsm_virtual_pages, k_vsm_unmarked_page);
   m_physical_capacity = k_vsm_physical_pages;
@@ -471,6 +503,12 @@ void MeshShadowSystem::createBuffers() {
   m_shadow_ubo = make_buf(static_cast<VkDeviceSize>(m_ubo_stride) * k_shadow_ubo_slots,
                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                           VMA_MEMORY_USAGE_CPU_TO_GPU);
+  for (uint32_t frame = 0; frame < k_frames; ++frame) {
+    m_skinned_palettes[frame] = make_buf(
+        static_cast<VkDeviceSize>(m_skinned_palette_stride) *
+            k_max_skinned_shadow_draws,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+  }
   eastl::vector<uint32_t> zero_flags(k_vsm_virtual_pages, 0u);
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
     if (m_page_flags_staging[frame] != nullptr) {
@@ -491,6 +529,7 @@ void MeshShadowSystem::destroyBuffers() {
     drop(m_page_flags_gpu[frame]);
     drop(m_page_flags_staging[frame]);
     drop(m_mark_ubos[frame]);
+    drop(m_skinned_palettes[frame]);
   }
   drop(m_instances);
   drop(m_meshlets);
@@ -498,6 +537,141 @@ void MeshShadowSystem::destroyBuffers() {
 }
 
 void MeshShadowSystem::createPipelines() {
+  auto make_module = [&](const eastl::vector<uint8_t>& spirv) {
+    VkShaderModuleCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    info.codeSize = spirv.size();
+    info.pCode = reinterpret_cast<const uint32_t*>(spirv.data());
+    VkShaderModule module = VK_NULL_HANDLE;
+    vkCreateShaderModule(m_context->getDevice(), &info, nullptr, &module);
+    return module;
+  };
+  auto make_vs_depth_pipe = [&](const char* shader_path, bool skinned,
+                                VkDescriptorSetLayout* out_set_layout,
+                                VkPipelineLayout* out_pipe_layout,
+                                VkPipeline* out_pipeline) {
+    const auto program = m_compiler->compileGraphicsProgram(
+        shader_path, "vertexMain", "fragmentMain");
+    VkDescriptorSetLayoutBinding bindings[2]{};
+    bindings[0].binding = 0;
+    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    bindings[0].descriptorCount = 1;
+    bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    uint32_t binding_count = 1;
+    if (skinned) {
+      bindings[1].binding = 1;
+      bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+      bindings[1].descriptorCount = 1;
+      bindings[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+      binding_count = 2;
+    }
+    VkDescriptorSetLayoutCreateInfo set_info{};
+    set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    set_info.bindingCount = binding_count;
+    set_info.pBindings = bindings;
+    if (vkCreateDescriptorSetLayout(m_context->getDevice(), &set_info, nullptr,
+                                    out_set_layout) != VK_SUCCESS) {
+      LOG_FATAL("[MeshShadowSystem] {} set layout failed", shader_path);
+    }
+    VkPipelineLayoutCreateInfo pipe_info{};
+    pipe_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipe_info.setLayoutCount = 1;
+    pipe_info.pSetLayouts = out_set_layout;
+    if (vkCreatePipelineLayout(m_context->getDevice(), &pipe_info, nullptr,
+                               out_pipe_layout) != VK_SUCCESS) {
+      LOG_FATAL("[MeshShadowSystem] {} pipeline layout failed", shader_path);
+    }
+    VkShaderModule vert = make_module(program.vertex.spirv_code);
+    VkShaderModule frag = make_module(program.fragment.spirv_code);
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = program.vertex.entry_point_name.c_str();
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = program.fragment.entry_point_name.c_str();
+
+    VkVertexInputBindingDescription vb_desc{};
+    eastl::vector<VkVertexInputAttributeDescription> attrs;
+    if (skinned) {
+      vb_desc = SkinnedVertex::getBindingDescription();
+      const auto sa = SkinnedVertex::getAttributeDescriptions();
+      attrs.assign(sa.begin(), sa.end());
+    } else {
+      vb_desc = Vertex::getBindingDescription();
+      const auto va = Vertex::getAttributeDescriptions();
+      attrs.assign(va.begin(), va.end());
+    }
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &vb_desc;
+    vi.vertexAttributeDescriptionCount = static_cast<uint32_t>(attrs.size());
+    vi.pVertexAttributeDescriptions = attrs.data();
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster{};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.lineWidth = 1.0f;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.depthBiasEnable = VK_TRUE;
+    raster.depthBiasConstantFactor = 1.25f;
+    raster.depthBiasSlopeFactor = 1.75f;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendStateCreateInfo blend{};
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blend.attachmentCount = 0;
+    VkDynamicState dyn_states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dyn_states;
+    VkPipelineDepthStencilStateCreateInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth.depthTestEnable = VK_TRUE;
+    depth.depthWriteEnable = VK_TRUE;
+    depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    VkGraphicsPipelineCreateInfo gp{};
+    gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gp.stageCount = 2;
+    gp.pStages = stages;
+    gp.pVertexInputState = &vi;
+    gp.pInputAssemblyState = &ia;
+    gp.pViewportState = &vp;
+    gp.pRasterizationState = &raster;
+    gp.pMultisampleState = &ms;
+    gp.pColorBlendState = &blend;
+    gp.pDynamicState = &dyn;
+    gp.pDepthStencilState = &depth;
+    gp.layout = *out_pipe_layout;
+    gp.renderPass = m_depth_pass;
+    const VkResult result = m_context->createGraphicsPipelines(1, &gp, out_pipeline);
+    vkDestroyShaderModule(m_context->getDevice(), vert, nullptr);
+    vkDestroyShaderModule(m_context->getDevice(), frag, nullptr);
+    if (result != VK_SUCCESS) {
+      LOG_FATAL("[MeshShadowSystem] VS depth pipeline '{}' failed: {}",
+                shader_path, static_cast<int>(result));
+    }
+  };
+
+  make_vs_depth_pipe("engine/shaders/shadow_depth.slang", false,
+                     &m_opaque_vs_layout, &m_opaque_vs_pipe_layout,
+                     &m_opaque_vs_pipeline);
+  make_vs_depth_pipe("engine/shaders/shadow_depth_skinned.slang", true,
+                     &m_skinned_vs_layout, &m_skinned_vs_pipe_layout,
+                     &m_skinned_vs_pipeline);
+
   if (!m_mesh_shaders) {
     VulkanPipelineCreateInfo vs{};
     vs.shader_path = "engine/shaders/shadow_depth.slang";
@@ -625,15 +799,6 @@ void MeshShadowSystem::createPipelines() {
   vkCreatePipelineLayout(m_context->getDevice(), &mesh_pipe_info, nullptr,
                          &m_mesh_pipe_layout);
 
-  auto make_module = [&](const eastl::vector<uint8_t>& spirv) {
-    VkShaderModuleCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    info.codeSize = spirv.size();
-    info.pCode = reinterpret_cast<const uint32_t*>(spirv.data());
-    VkShaderModule module = VK_NULL_HANDLE;
-    vkCreateShaderModule(m_context->getDevice(), &info, nullptr, &module);
-    return module;
-  };
   auto make_mesh_pipe = [&](const char* mesh_entry, VkPipeline* out) {
     const auto program = m_compiler->compileMeshProgram(
         "engine/shaders/shadow_mesh.slang", "taskMain", mesh_entry, "fragmentMain");
@@ -731,10 +896,16 @@ void MeshShadowSystem::destroyPipelines() {
   };
   drop_pipe(m_mesh_pipeline);
   drop_pipe(m_mesh_layered_pipeline);
+  drop_pipe(m_opaque_vs_pipeline);
+  drop_pipe(m_skinned_vs_pipeline);
   drop_pipe(m_mark_pipeline);
   drop_layout(m_mesh_pipe_layout);
+  drop_layout(m_opaque_vs_pipe_layout);
+  drop_layout(m_skinned_vs_pipe_layout);
   drop_layout(m_mark_pipe_layout);
   drop_set(m_mesh_layout);
+  drop_set(m_opaque_vs_layout);
+  drop_set(m_skinned_vs_layout);
   drop_set(m_mark_layout);
   if (m_vs_pipeline) {
     m_vs_pipeline->shutdown();
@@ -746,26 +917,28 @@ void MeshShadowSystem::createDescriptors() {
   VkDevice device = m_context->getDevice();
   const uint32_t mesh_sets =
       m_mesh_layout != VK_NULL_HANDLE ? k_shadow_mesh_sets * k_frames : 0u;
-  VkDescriptorPoolSize sizes[4]{};
+  VkDescriptorPoolSize sizes[5]{};
   sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-  sizes[0].descriptorCount = mesh_sets + 8;
+  sizes[0].descriptorCount = mesh_sets + 8 + k_frames * 2u;
   sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   sizes[1].descriptorCount = 8 + k_frames;
   sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   sizes[2].descriptorCount = mesh_sets * 7u + 16u + k_frames;
   sizes[3].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   sizes[3].descriptorCount = 8 + k_frames;
+  sizes[4].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+  sizes[4].descriptorCount = k_frames;
   VkDescriptorPoolSize extra_sampler{};
   extra_sampler.type = VK_DESCRIPTOR_TYPE_SAMPLER;
   extra_sampler.descriptorCount = 8;
-  VkDescriptorPoolSize pool_sizes[5] = {sizes[0], sizes[1], sizes[2], sizes[3],
-                                        extra_sampler};
+  VkDescriptorPoolSize pool_sizes[6] = {sizes[0], sizes[1], sizes[2], sizes[3],
+                                        sizes[4], extra_sampler};
   VkDescriptorPoolCreateInfo pool{};
   pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-  pool.poolSizeCount = 5;
+  pool.poolSizeCount = 6;
   pool.pPoolSizes = pool_sizes;
-  pool.maxSets = mesh_sets + 8 + k_frames;
+  pool.maxSets = mesh_sets + 8 + k_frames * 3u;
   vkCreateDescriptorPool(device, &pool, nullptr, &m_descriptor_pool);
   auto alloc = [&](VkDescriptorSetLayout layout, VkDescriptorSet* out) {
     if (layout == VK_NULL_HANDLE) {
@@ -796,6 +969,53 @@ void MeshShadowSystem::createDescriptors() {
       alloc(m_mark_layout, &m_mark_sets[frame]);
     }
   }
+  if (m_opaque_vs_layout != VK_NULL_HANDLE && m_shadow_ubo != nullptr) {
+    for (uint32_t frame = 0; frame < k_frames; ++frame) {
+      alloc(m_opaque_vs_layout, &m_opaque_vs_sets[frame]);
+      VkDescriptorBufferInfo ubo_info{};
+      ubo_info.buffer = m_shadow_ubo->getBuffer();
+      ubo_info.offset = 0;
+      ubo_info.range = sizeof(ShadowVsUniformCpu);
+      VkWriteDescriptorSet write{};
+      write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      write.dstSet = m_opaque_vs_sets[frame];
+      write.dstBinding = 0;
+      write.descriptorCount = 1;
+      write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+      write.pBufferInfo = &ubo_info;
+      vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    }
+  }
+  if (m_skinned_vs_layout != VK_NULL_HANDLE && m_shadow_ubo != nullptr) {
+    for (uint32_t frame = 0; frame < k_frames; ++frame) {
+      if (m_skinned_palettes[frame] == nullptr) {
+        continue;
+      }
+      alloc(m_skinned_vs_layout, &m_skinned_vs_sets[frame]);
+      VkDescriptorBufferInfo ubo_info{};
+      ubo_info.buffer = m_shadow_ubo->getBuffer();
+      ubo_info.offset = 0;
+      ubo_info.range = sizeof(ShadowVsUniformCpu);
+      VkDescriptorBufferInfo pal_info{};
+      pal_info.buffer = m_skinned_palettes[frame]->getBuffer();
+      pal_info.offset = 0;
+      pal_info.range = sizeof(GpuSkinPaletteData);
+      VkWriteDescriptorSet writes[2]{};
+      writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[0].dstSet = m_skinned_vs_sets[frame];
+      writes[0].dstBinding = 0;
+      writes[0].descriptorCount = 1;
+      writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+      writes[0].pBufferInfo = &ubo_info;
+      writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[1].dstSet = m_skinned_vs_sets[frame];
+      writes[1].dstBinding = 1;
+      writes[1].descriptorCount = 1;
+      writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+      writes[1].pBufferInfo = &pal_info;
+      vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+    }
+  }
   if (m_vs_pipeline != nullptr) {
     alloc(m_vs_pipeline->getDescriptorSetLayout(), &m_vs_set);
   }
@@ -808,6 +1028,8 @@ void MeshShadowSystem::destroyDescriptors() {
   }
   m_mesh_sets.clear();
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
+    m_opaque_vs_sets[frame] = VK_NULL_HANDLE;
+    m_skinned_vs_sets[frame] = VK_NULL_HANDLE;
     m_mark_sets[frame] = VK_NULL_HANDLE;
   }
   m_vs_set = VK_NULL_HANDLE;
@@ -1446,27 +1668,107 @@ void MeshShadowSystem::writeCulledMeshSets(GpuDrivenRenderer* gpu_driven) {
   }
 }
 
-void MeshShadowSystem::recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb,
-                                        VkExtent2D extent,
-                                        const ShadowMeshUniformCpu& ubo,
-                                        uint32_t layer_override,
-                                        GpuDrivenRenderer* gpu_driven) {
-  if (fb == VK_NULL_HANDLE || gpu_driven == nullptr ||
-      gpu_driven->meshBatchCount() == 0) {
+void MeshShadowSystem::drawOpaqueShadowDraws(
+    VkCommandBuffer cmd, const glm::mat4& view_proj,
+    const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
+    const uint32_t* draw_palette_slots, const LightComponent* light) {
+  if (opaque_draws == nullptr || opaque_draw_count == 0) {
     return;
   }
-  if (!gpu_driven->cullShadowView(cmd, m_record_frame, ubo.view_projection,
-                                 ubo.link_ids, ubo.link_count_pad.x)) {
+  const VkDescriptorSet opaque_set = m_opaque_vs_sets[m_record_frame];
+  const VkDescriptorSet skinned_set = m_skinned_vs_sets[m_record_frame];
+  const bool can_opaque =
+      m_opaque_vs_pipeline != VK_NULL_HANDLE && opaque_set != VK_NULL_HANDLE;
+  const bool can_skinned =
+      m_skinned_vs_pipeline != VK_NULL_HANDLE && skinned_set != VK_NULL_HANDLE;
+  if (!can_opaque && !can_skinned) {
     return;
   }
-  const bool indexed = gpu_driven->prepareShadowIndexedPage(
-      cmd, m_record_frame, ubo.view_projection);
-  const bool mesh_tasks = !indexed && m_mesh_pipeline != VK_NULL_HANDLE &&
+
+  uint32_t bound_kind = 0u;  // 0 none, 1 opaque, 2 skinned
+  for (uint32_t i = 0; i < opaque_draw_count; ++i) {
+    const ForwardOpaqueDraw& draw = opaque_draws[i];
+    if (!opaqueDrawIsShadowCaster(draw, light)) {
+      continue;
+    }
+    const bool gpu_skinned = !draw.gpu_bone_palette.empty();
+    if (gpu_skinned) {
+      if (!can_skinned || draw_palette_slots == nullptr ||
+          draw_palette_slots[i] == UINT32_MAX) {
+        continue;
+      }
+    } else if (!can_opaque) {
+      continue;
+    }
+    if (m_ubo_cursor >= shadowUboFrameEnd(m_record_frame)) {
+      if (!m_logged_ubo_overflow) {
+        LOG_WARN("[MeshShadowSystem] shadow UBO slots exhausted");
+        m_logged_ubo_overflow = true;
+      }
+      return;
+    }
+    ShadowVsUniformCpu ubo{};
+    ubo.model = draw.model;
+    ubo.light_view = glm::mat4(1.0f);
+    ubo.light_projection = view_proj;
+    const uint32_t slot = m_ubo_cursor++;
+    uploadUboSlot(slot, &ubo, sizeof(ubo));
+    const uint32_t ubo_offset = slot * m_ubo_stride;
+
+    if (gpu_skinned) {
+      if (bound_kind != 2u) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          m_skinned_vs_pipeline);
+        bound_kind = 2u;
+      }
+      const uint32_t dyn_offsets[2] = {
+          ubo_offset, draw_palette_slots[i] * m_skinned_palette_stride};
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              m_skinned_vs_pipe_layout, 0, 1, &skinned_set, 2,
+                              dyn_offsets);
+    } else {
+      if (bound_kind != 1u) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          m_opaque_vs_pipeline);
+        bound_kind = 1u;
+      }
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              m_opaque_vs_pipe_layout, 0, 1, &opaque_set, 1,
+                              &ubo_offset);
+    }
+    VkBuffer vb = draw.vertex_buffer->getBuffer();
+    VkDeviceSize off = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &vb, &off);
+    vkCmdBindIndexBuffer(cmd, draw.index_buffer->getBuffer(), 0,
+                         VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(cmd, draw.index_count, 1, 0, 0, 0);
+  }
+}
+
+void MeshShadowSystem::recordMeshTarget(
+    VkCommandBuffer cmd, VkFramebuffer fb, VkExtent2D extent,
+    const ShadowMeshUniformCpu& ubo, uint32_t layer_override,
+    GpuDrivenRenderer* gpu_driven, const ForwardOpaqueDraw* opaque_draws,
+    uint32_t opaque_draw_count, const uint32_t* draw_palette_slots,
+    const LightComponent* light) {
+  if (fb == VK_NULL_HANDLE) {
+    return;
+  }
+  const bool has_static =
+      gpu_driven != nullptr && gpu_driven->meshBatchCount() > 0 &&
+      gpu_driven->cullShadowView(cmd, m_record_frame, ubo.view_projection,
+                                 ubo.link_ids, ubo.link_count_pad.x);
+  const bool has_opaque = opaque_draws != nullptr && opaque_draw_count > 0;
+  if (!has_static && !has_opaque) {
+    return;
+  }
+  const bool indexed =
+      has_static && gpu_driven->prepareShadowIndexedPage(cmd, m_record_frame,
+                                                         ubo.view_projection);
+  const bool mesh_tasks = has_static && !indexed &&
+                          m_mesh_pipeline != VK_NULL_HANDLE &&
                           !m_mesh_sets.empty() &&
                           m_context->cmdDrawMeshTasksEXT() != nullptr;
-  if (!indexed && !mesh_tasks) {
-    return;
-  }
   uint32_t dyn = 0;
   if (mesh_tasks) {
     if (m_ubo_cursor >= shadowUboFrameEnd(m_record_frame)) {
@@ -1505,51 +1807,49 @@ void MeshShadowSystem::recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb,
   vkCmdSetScissor(cmd, 0, 1, &scissor);
   if (indexed) {
     gpu_driven->recordShadowIndexedPage(cmd, m_record_frame);
-    vkCmdEndRenderPass(cmd);
-    return;
-  }
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipeline);
+  } else if (mesh_tasks) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipeline);
 
-  const uint32_t set_base = m_record_frame * k_shadow_mesh_sets;
-  const uint32_t available =
-      m_mesh_sets.size() > set_base
-          ? static_cast<uint32_t>(m_mesh_sets.size() - set_base)
-          : 0u;
-  const uint32_t n = eastl::min(gpu_driven->meshBatchCount(),
-                                eastl::min(k_shadow_mesh_sets, available));
-  for (uint32_t i = 0; i < n; ++i) {
-    GpuDrivenRenderer::MeshBatchView batch{};
-    if (!gpu_driven->copyMeshBatch(i, batch) || batch.mesh == nullptr ||
-        batch.mesh->getVertexBuffer() == nullptr ||
-        batch.mesh->getMeshletVertexBuffer() == nullptr ||
-        batch.mesh->getMeshletTriangleBuffer() == nullptr ||
-        m_mesh_sets[set_base + i] == VK_NULL_HANDLE) {
-      continue;
+    const uint32_t set_base = m_record_frame * k_shadow_mesh_sets;
+    const uint32_t available =
+        m_mesh_sets.size() > set_base
+            ? static_cast<uint32_t>(m_mesh_sets.size() - set_base)
+            : 0u;
+    const uint32_t n = eastl::min(gpu_driven->meshBatchCount(),
+                                  eastl::min(k_shadow_mesh_sets, available));
+    for (uint32_t i = 0; i < n; ++i) {
+      GpuDrivenRenderer::MeshBatchView batch{};
+      if (!gpu_driven->copyMeshBatch(i, batch) || batch.mesh == nullptr ||
+          batch.mesh->getVertexBuffer() == nullptr ||
+          batch.mesh->getMeshletVertexBuffer() == nullptr ||
+          batch.mesh->getMeshletTriangleBuffer() == nullptr ||
+          m_mesh_sets[set_base + i] == VK_NULL_HANDLE) {
+        continue;
+      }
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
+                              0, 1, &m_mesh_sets[set_base + i], 1, &dyn);
+      VkDescriptorSet bindless_set = m_context->bindlessTextureTable().descriptorSet();
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
+                              1, 1, &bindless_set, 0, nullptr);
+      gpu_driven->recordShadowMeshTaskDraw(cmd, m_record_frame, i, batch.meshlet_count);
     }
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
-                            0, 1, &m_mesh_sets[set_base + i], 1, &dyn);
-    VkDescriptorSet bindless_set = m_context->bindlessTextureTable().descriptorSet();
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_mesh_pipe_layout,
-                            1, 1, &bindless_set, 0, nullptr);
-    gpu_driven->recordShadowMeshTaskDraw(cmd, m_record_frame, i, batch.meshlet_count);
+  }
+  if (has_opaque) {
+    drawOpaqueShadowDraws(cmd, ubo.view_projection, opaque_draws,
+                          opaque_draw_count, draw_palette_slots, light);
   }
   vkCmdEndRenderPass(cmd);
 }
 
-void MeshShadowSystem::recordVsTarget(VkCommandBuffer cmd, VkFramebuffer fb,
-                                      VkExtent2D extent, const glm::mat4& view_proj,
-                                      const ForwardOpaqueDraw* opaque_draws,
-                                      uint32_t opaque_draw_count,
-                                      uint32_t) {
-  if (m_vs_pipeline == nullptr || fb == VK_NULL_HANDLE ||
-      m_vs_set == VK_NULL_HANDLE) {
+void MeshShadowSystem::recordVsTarget(
+    VkCommandBuffer cmd, VkFramebuffer fb, VkExtent2D extent,
+    const glm::mat4& view_proj, const ForwardOpaqueDraw* opaque_draws,
+    uint32_t opaque_draw_count, const uint32_t* draw_palette_slots,
+    const LightComponent* light, uint32_t) {
+  if (m_opaque_vs_pipeline == nullptr || fb == VK_NULL_HANDLE ||
+      m_opaque_vs_sets[m_record_frame] == VK_NULL_HANDLE) {
     return;
   }
-  struct VsUbo {
-    glm::mat4 model;
-    glm::mat4 light_view;
-    glm::mat4 light_projection;
-  };
   VkClearValue clear{};
   clear.depthStencil = {1.0f, 0};
   VkRenderPassBeginInfo begin{};
@@ -1568,8 +1868,8 @@ void MeshShadowSystem::recordVsTarget(VkCommandBuffer cmd, VkFramebuffer fb,
   scissor.extent = extent;
   vkCmdSetViewport(cmd, 0, 1, &vp);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    m_vs_pipeline->getGraphicsPipeline());
+  VkDescriptorSet opaque_set = m_opaque_vs_sets[m_record_frame];
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_opaque_vs_pipeline);
   for (const MeshShadowCasterDraw& caster : m_casters) {
     if (caster.draw == nullptr || caster.draw->gpu_mesh == nullptr) {
       continue;
@@ -1578,39 +1878,28 @@ void MeshShadowSystem::recordVsTarget(VkCommandBuffer cmd, VkFramebuffer fb,
     if (mesh->getVertexBuffer() == nullptr || mesh->getIndexBuffer() == nullptr) {
       continue;
     }
-    VsUbo ubo{};
-    ubo.model = caster.draw->model;
-    ubo.light_view = glm::mat4(1.0f);
-    ubo.light_projection = view_proj;
     if (m_ubo_cursor >= shadowUboFrameEnd(m_record_frame)) {
       continue;
     }
+    ShadowVsUniformCpu ubo{};
+    ubo.model = caster.draw->model;
+    ubo.light_view = glm::mat4(1.0f);
+    ubo.light_projection = view_proj;
     const uint32_t slot = m_ubo_cursor++;
     uploadUboSlot(slot, &ubo, sizeof(ubo));
-    VkDescriptorBufferInfo ubo_info{};
-    ubo_info.buffer = m_shadow_ubo->getBuffer();
-    ubo_info.offset = static_cast<VkDeviceSize>(slot) * m_ubo_stride;
-    ubo_info.range = sizeof(VsUbo);
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = m_vs_set;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    write.pBufferInfo = &ubo_info;
-    vkUpdateDescriptorSets(m_context->getDevice(), 1, &write, 0, nullptr);
+    const uint32_t ubo_offset = slot * m_ubo_stride;
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            m_vs_pipeline->getPipelineLayout(), 0, 1, &m_vs_set, 0,
-                            nullptr);
+                            m_opaque_vs_pipe_layout, 0, 1, &opaque_set, 1,
+                            &ubo_offset);
     VkBuffer vb = mesh->getVertexBuffer()->getBuffer();
     VkDeviceSize off = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &vb, &off);
     vkCmdBindIndexBuffer(cmd, mesh->getIndexBuffer()->getBuffer(), 0,
                          VK_INDEX_TYPE_UINT32);
-    (void)opaque_draws;
-    (void)opaque_draw_count;
     vkCmdDrawIndexed(cmd, mesh->getIndexCount(), 1, 0, 0, 0);
   }
+  drawOpaqueShadowDraws(cmd, view_proj, opaque_draws, opaque_draw_count,
+                        draw_palette_slots, light);
   vkCmdEndRenderPass(cmd);
 }
 
@@ -1789,12 +2078,139 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
   }
   const VkExtent2D page_extent{k_vsm_page_texels, k_vsm_page_texels};
   const VkExtent2D local_extent{k_local_shadow_map_size, k_local_shadow_map_size};
+  const float world_per_metre =
+      scene != nullptr ? sceneWorldUnitsPerMetre(*scene) : 1.0f;
+
+  // Upload any GPU-skinned bone palettes once per frame.
+  eastl::vector<uint32_t> draw_palette_slots;
+  if (opaque_draws != nullptr && opaque_draw_count > 0) {
+    draw_palette_slots.assign(opaque_draw_count, UINT32_MAX);
+    VulkanBuffer* pal_buf = m_skinned_palettes[m_record_frame].get();
+    uint32_t pal_cursor = 0;
+    uint8_t* mapped_pal = nullptr;
+    if (pal_buf != nullptr && m_allocator != nullptr) {
+      for (uint32_t i = 0; i < opaque_draw_count; ++i) {
+        const ForwardOpaqueDraw& draw = opaque_draws[i];
+        if (draw.gpu_bone_palette.empty() ||
+            draw.alpha_mode == cgltf_alpha_mode_blend ||
+            draw.vertex_buffer == nullptr || draw.index_buffer == nullptr ||
+            draw.index_count == 0) {
+          continue;
+        }
+        if (pal_cursor >= k_max_skinned_shadow_draws) {
+          break;
+        }
+        if (mapped_pal == nullptr) {
+          void* ptr = nullptr;
+          if (vmaMapMemory(m_allocator->getAllocator(),
+                           pal_buf->getAllocation(), &ptr) != VK_SUCCESS) {
+            break;
+          }
+          mapped_pal = static_cast<uint8_t*>(ptr);
+        }
+        GpuSkinPaletteData palette{};
+        fillShadowSkinPalette(draw.gpu_bone_palette, palette);
+        const VkDeviceSize off =
+            static_cast<VkDeviceSize>(pal_cursor) * m_skinned_palette_stride;
+        std::memcpy(mapped_pal + off, &palette, sizeof(palette));
+        draw_palette_slots[i] = pal_cursor++;
+      }
+      if (mapped_pal != nullptr) {
+        vmaFlushAllocation(
+            m_allocator->getAllocator(), pal_buf->getAllocation(), 0,
+            static_cast<VkDeviceSize>(pal_cursor) * m_skinned_palette_stride);
+        vmaUnmapMemory(m_allocator->getAllocator(), pal_buf->getAllocation());
+      }
+    }
+  }
 
   if (m_vsm_enabled && isValid(m_local.directional)) {
+    const LightComponent* dir_light = light_of(m_local.directional);
     ShadowMeshUniformCpu ubo{};
-    fillLinkIds(light_of(m_local.directional), ubo);
+    fillLinkIds(dir_light, ubo);
     ubo.mode = 0;
-    for (uint32_t phys : m_redraw_pages) {
+
+    // Track VSM pages overlapped by non-GPU-driven opaque draws (CPU-skinned
+    // and GPU-skinned characters, dynamic props) so they redraw every frame and
+    // previous positions clear cleanly without invalidating static pages.
+    eastl::vector<uint32_t> cur_dynamic_virts;
+    eastl::vector<uint32_t> pages_to_draw = m_redraw_pages;
+    eastl::vector<uint8_t> page_seen(m_physical_capacity, 0u);
+    for (uint32_t phys : pages_to_draw) {
+      if (phys < page_seen.size()) {
+        page_seen[phys] = 1u;
+      }
+    }
+    auto enqueue_virt = [&](uint32_t virt) {
+      if (virt >= m_page_table_cpu.size()) {
+        return;
+      }
+      const uint32_t phys = m_page_table_cpu[virt];
+      if (phys != k_vsm_unmarked_page && phys < page_seen.size() &&
+          page_seen[phys] == 0u) {
+        page_seen[phys] = 1u;
+        pages_to_draw.push_back(phys);
+      }
+    };
+    if (opaque_draws != nullptr && opaque_draw_count > 0) {
+      const float max_dist = 40.0f * world_per_metre;
+      const float caster_radius = 2.5f * world_per_metre;
+      for (uint32_t i = 0; i < opaque_draw_count; ++i) {
+        const ForwardOpaqueDraw& draw = opaque_draws[i];
+        if (!opaqueDrawIsShadowCaster(draw, dir_light)) {
+          continue;
+        }
+        const glm::vec3 world_pos(draw.model[3]);
+        if (glm::length(world_pos - m_camera) > max_dist) {
+          continue;
+        }
+        const glm::vec3 light_pos = vsmWorldToLight(m_vsm_light_view, world_pos);
+        for (uint32_t level = k_vsm_first_level; level <= k_vsm_last_level;
+             ++level) {
+          uint32_t cx = 0;
+          uint32_t cy = 0;
+          glm::vec2 cuv(0.0f);
+          if (!vsmLightToPage(light_pos, level, cx, cy, cuv)) {
+            continue;
+          }
+          const uint32_t center_virt = vsmVirtualPageIndex(level, cx, cy);
+          if (center_virt >= m_page_table_cpu.size() ||
+              m_page_table_cpu[center_virt] == k_vsm_unmarked_page) {
+            continue;
+          }
+          const float radius = vsmClipmapRadius(level);
+          const float page_size = (2.0f * radius) / static_cast<float>(k_vsm_pages_per_axis);
+          const int32_t pad = eastl::max<int32_t>(
+              1, static_cast<int32_t>(std::ceil(caster_radius / page_size)));
+          const int32_t min_x = eastl::max<int32_t>(0, static_cast<int32_t>(cx) - pad);
+          const int32_t max_x = eastl::min<int32_t>(
+              static_cast<int32_t>(k_vsm_pages_per_axis) - 1,
+              static_cast<int32_t>(cx) + pad);
+          const int32_t min_y = eastl::max<int32_t>(0, static_cast<int32_t>(cy) - pad);
+          const int32_t max_y = eastl::min<int32_t>(
+              static_cast<int32_t>(k_vsm_pages_per_axis) - 1,
+              static_cast<int32_t>(cy) + pad);
+          for (int32_t py = min_y; py <= max_y; ++py) {
+            for (int32_t px = min_x; px <= max_x; ++px) {
+              const uint32_t virt = vsmVirtualPageIndex(
+                  level, static_cast<uint32_t>(px), static_cast<uint32_t>(py));
+              if (virt < m_page_table_cpu.size() &&
+                  m_page_table_cpu[virt] != k_vsm_unmarked_page) {
+                cur_dynamic_virts.push_back(virt);
+                enqueue_virt(virt);
+              }
+            }
+          }
+          break;
+        }
+      }
+    }
+    for (uint32_t virt : m_prev_dynamic_vsm_virts) {
+      enqueue_virt(virt);
+    }
+    m_prev_dynamic_vsm_virts = eastl::move(cur_dynamic_virts);
+
+    for (uint32_t phys : pages_to_draw) {
       if (phys >= m_vsm.layer_fbs.size() || phys >= m_physical_to_virtual.size()) {
         continue;
       }
@@ -1810,17 +2226,21 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
           vsmPageViewProjection(m_vsm_light_view, level, page_x, page_y);
       if (use_mesh) {
         recordMeshTarget(cmd, m_vsm.layer_fbs[phys], page_extent, ubo, phys,
-                         gpu_driven);
+                         gpu_driven, opaque_draws, opaque_draw_count,
+                         draw_palette_slots.empty() ? nullptr
+                                                    : draw_palette_slots.data(),
+                         dir_light);
       } else if (!m_mesh_shaders) {
         recordVsTarget(cmd, m_vsm.layer_fbs[phys], page_extent, ubo.view_projection,
-                       opaque_draws, opaque_draw_count, m_record_frame);
+                       opaque_draws, opaque_draw_count,
+                       draw_palette_slots.empty() ? nullptr
+                                                  : draw_palette_slots.data(),
+                       dir_light, m_record_frame);
       }
     }
   }
 
   // Cube far plane is the metre-authored range measured in world units.
-  const float world_per_metre =
-      scene != nullptr ? sceneWorldUnitsPerMetre(*scene) : 1.0f;
   for (uint32_t p = 0; p < m_local.point_count; ++p) {
     const LightComponent* light = light_of(m_local.points[p]);
     glm::vec3 pos(0.0f);
@@ -1843,11 +2263,16 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
       ubo.view_projection = makePointCubeFaceViewProjection(pos, face, range);
       if (use_mesh) {
         recordMeshTarget(cmd, m_points.layer_fbs[layer], local_extent, ubo, layer,
-                         gpu_driven);
+                         gpu_driven, opaque_draws, opaque_draw_count,
+                         draw_palette_slots.empty() ? nullptr
+                                                    : draw_palette_slots.data(),
+                         light);
       } else {
         recordVsTarget(cmd, m_points.layer_fbs[layer], local_extent,
                        ubo.view_projection, opaque_draws, opaque_draw_count,
-                       m_record_frame);
+                       draw_palette_slots.empty() ? nullptr
+                                                  : draw_palette_slots.data(),
+                       light, m_record_frame);
       }
     }
   }
@@ -1856,15 +2281,23 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
     if (s >= m_spots.layer_fbs.size()) {
       break;
     }
+    const LightComponent* spot_light = light_of(m_local.spots[s]);
     ShadowMeshUniformCpu ubo{};
-    fillLinkIds(light_of(m_local.spots[s]), ubo);
+    fillLinkIds(spot_light, ubo);
     ubo.view_projection = m_spot_vp[s];
     ubo.mode = 2;
     if (use_mesh) {
-      recordMeshTarget(cmd, m_spots.layer_fbs[s], local_extent, ubo, s, gpu_driven);
+      recordMeshTarget(cmd, m_spots.layer_fbs[s], local_extent, ubo, s, gpu_driven,
+                       opaque_draws, opaque_draw_count,
+                       draw_palette_slots.empty() ? nullptr
+                                                  : draw_palette_slots.data(),
+                       spot_light);
     } else {
       recordVsTarget(cmd, m_spots.layer_fbs[s], local_extent, ubo.view_projection,
-                     opaque_draws, opaque_draw_count, m_record_frame);
+                     opaque_draws, opaque_draw_count,
+                     draw_palette_slots.empty() ? nullptr
+                                                : draw_palette_slots.data(),
+                     spot_light, m_record_frame);
     }
   }
 
