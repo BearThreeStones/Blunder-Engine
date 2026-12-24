@@ -498,9 +498,11 @@ void dummySnowPatchFallbackAlbedoRgb(float out[3]) {
   if (out == nullptr) {
     return;
   }
-  // Godot snow_patch_01.tres albedo_color (0.92, 0.971, 1).
-  out[0] = 0.92f;
-  out[1] = 0.971f;
+  // Godot snow_patch_01.tres albedo_color (0.92, 0.971, 1) is sRGB; convert
+  // to linear to match Godot's ShaderMaterial `source_color` uniform and
+  // `extras.albedo_color` handling in asset_manager_gltf.cpp.
+  out[0] = 0.8277f;
+  out[1] = 0.9355f;
   out[2] = 1.0f;
 }
 
