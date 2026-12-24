@@ -132,14 +132,14 @@ component ShellCheckboxRow inherits Rectangle {
     FlexboxLayout {
         flex-direction: row;
         flex-wrap: no-wrap;
-        spacing: 12px;
+        spacing: max(6px, root.font-px * 0.28);
         alignment: center;
         cross-axis-alignment: center;
         width: 100%;
         height: 100%;
 
         Text {
-            width: min(root.width * 0.68, max(160px, root.font-px * 7.8));
+            max-width: root.width * 0.72;
             horizontal-stretch: 0;
             text: root.label;
             color: touch.has-hover ? root.hover-col : root.text-col;
@@ -149,14 +149,14 @@ component ShellCheckboxRow inherits Rectangle {
             vertical-alignment: center;
         }
         Rectangle {
-            width: clamp(root.font-px * 3.0, 44px, 90px);
+            width: root.has-empty-img ? max(32px, root.font-px * 1.25) : max(44px, root.font-px * 1.6);
             height: 100%;
             horizontal-stretch: 0;
             background: transparent;
             if root.has-empty-img: Rectangle {
-                width: max(28px, root.font-px * 0.95);
-                height: max(28px, root.font-px * 0.95);
-                x: (parent.width - self.width) / 2;
+                width: parent.width;
+                height: max(30px, root.font-px * 1.17);
+                x: 0px;
                 y: (parent.height - self.height) / 2;
                 Image {
                     source: root.empty-img;
@@ -212,14 +212,14 @@ component ShellToggleRow inherits Rectangle {
     FlexboxLayout {
         flex-direction: row;
         flex-wrap: no-wrap;
-        spacing: 12px;
+        spacing: max(6px, root.font-px * 0.28);
         alignment: center;
         cross-axis-alignment: center;
         width: 100%;
         height: 100%;
 
         Text {
-            width: min(root.width * 0.68, max(160px, root.font-px * 7.8));
+            max-width: root.width * 0.72;
             horizontal-stretch: 0;
             text: root.label;
             color: touch.has-hover ? root.hover-col : root.text-col;
@@ -229,16 +229,16 @@ component ShellToggleRow inherits Rectangle {
             vertical-alignment: center;
         }
         Rectangle {
-            width: clamp(root.font-px * 3.0, 44px, 90px);
+            width: (root.has-on-img && root.has-off-img) ? max(52px, root.font-px * 1.5) : max(44px, root.font-px * 1.6);
             height: 100%;
             horizontal-stretch: 0;
             background: transparent;
             if root.has-on-img && root.has-off-img: Image {
                 source: root.checked ? root.on-img : root.off-img;
                 image-fit: contain;
-                width: max(52px, root.font-px * 1.9);
-                height: max(28px, root.font-px * 0.95);
-                x: (parent.width - self.width) / 2;
+                width: parent.width;
+                height: max(30px, root.font-px * 1.2);
+                x: 0px;
                 y: (parent.height - self.height) / 2;
             }
             if !(root.has-on-img && root.has-off-img): Text {
@@ -659,6 +659,10 @@ export component PlayerHudWindow inherits Window {
     property <length> group-credits-font-px: max(10px, root.ui-group-credits-font-size * root.ui-group-credits-scale * root.ui-scale * 1px);
     property <length> popup-menu-font-px: max(12px, root.ui-default-font-size * ((root.height / 1px) / max(root.ui-popup-menu-scale-divisor, 1.0)) * 1px);
     property <length> title-item-h: max(28px, root.title-font-px * 1.18);
+    property <length> settings-row-h: max(40px, root.title-font-px * 1.46);
+    property <length> footer-keycap-w: max(32px, root.title-font-px * 1.28);
+    property <length> footer-keycap-h: max(22px, root.title-font-px * 0.82);
+    property <length> footer-icon-gap: max(2px, root.title-font-px * 0.08);
     property <length> title-item-w: max(260px, root.width * 0.28);
     property <length> title-gap: max(4px, root.ui-menu-separation * root.ui-scale * 1px);
     property <length> title-col-h: root.title-item-h * 5 + root.title-gap * 4;
@@ -1055,7 +1059,7 @@ export component PlayerHudWindow inherits Window {
                     x: parent.width * 0.04;
                     y: parent.height * 0.027;
                     width: parent.width * 0.92;
-                    height: parent.height * 0.92;
+                    height: parent.height * 0.930;
                     padding: 0px;
                     spacing: max(8px, root.title-gap * 1.3);
 
@@ -1298,7 +1302,7 @@ export component PlayerHudWindow inherits Window {
                     flex-direction: row;
                     flex-wrap: no-wrap;
                     width: 100%;
-                    height: root.title-item-h;
+                    height: root.settings-row-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     spacing: 12px;
@@ -1322,7 +1326,7 @@ export component PlayerHudWindow inherits Window {
                         text-col: root.ui-text-color;
                         hover-col: root.ui-hover-color;
                         width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
-                        height: root.title-item-h;
+                        height: root.settings-row-h;
                         label: "\{root.window-word}";
                         clicked => { root.shell-open-option-popup = 1; }
                     }
@@ -1331,7 +1335,7 @@ export component PlayerHudWindow inherits Window {
                     flex-direction: row;
                     flex-wrap: no-wrap;
                     width: 100%;
-                    height: root.title-item-h;
+                    height: root.settings-row-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     spacing: 12px;
@@ -1355,7 +1359,7 @@ export component PlayerHudWindow inherits Window {
                         text-col: #ffffff;
                         hover-col: #ffffff;
                         width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
-                        height: root.title-item-h;
+                        height: root.settings-row-h;
                         label: "\{root.settings-resolution-x} x \{root.settings-resolution-y}";
                         clicked => { root.shell-open-option-popup = 2; }
                     }
@@ -1364,7 +1368,7 @@ export component PlayerHudWindow inherits Window {
                     flex-direction: row;
                     flex-wrap: no-wrap;
                     width: 100%;
-                    height: root.title-item-h;
+                    height: root.settings-row-h;
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
                     spacing: 12px;
@@ -1388,12 +1392,13 @@ export component PlayerHudWindow inherits Window {
                         text-col: root.ui-text-color;
                         hover-col: root.ui-hover-color;
                         width: clamp(root.title-font-px * 6.5, 115px, root.width * 0.20);
-                        height: root.title-item-h;
+                        height: root.settings-row-h;
                         label: root.settings-shadow == "LOW" ? "LOW" : "DEFAULT";
                         clicked => { root.shell-open-option-popup = 3; }
                     }
                 }
                 if root.settings-tab == 1: ShellCheckboxRow {
+                    height: root.settings-row-h;
                     label: root.tr-dof;
                     font-fam: root.ui-font-family;
                     font-px: root.title-font-px;
@@ -1407,6 +1412,7 @@ export component PlayerHudWindow inherits Window {
                     toggled => { root.settings-live-clicked(); }
                 }
                 if root.settings-tab == 1: ShellCheckboxRow {
+                    height: root.settings-row-h;
                     label: "Anti-Aliasing";
                     font-fam: root.ui-font-family;
                     font-px: root.title-font-px;
@@ -1607,59 +1613,99 @@ export component PlayerHudWindow inherits Window {
                     background: transparent;
                 }
 
-                player-hud__settings-footer := FlexboxLayout {
-                    flex-direction: row;
-                    flex-wrap: no-wrap;
+                Rectangle {
                     width: 100%;
-                    spacing: 12px;
-                    alignment: space-between;
-                    cross-axis-alignment: center;
                     height: root.title-item-h;
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    background: transparent;
 
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        if root.ui-has-keycap-back: Image {
-                            source: root.ui-keycap-back;
-                            width: max(20px, root.title-font-px * 0.75);
-                            height: max(20px, root.title-font-px * 0.75);
-                            image-fit: contain;
-                        }
-                        ShellButton {
-                            plain: true;
-                            font-fam: root.ui-font-family;
-                            font-px: root.title-font-px;
-                            text-col: root.ui-text-color;
-                            hover-col: root.ui-hover-color;
-                            width: max(84px, root.title-font-px * 3.4);
-                            height: root.title-item-h;
-                            label: root.tr-back;
-                            clicked => {
-                                root.shell-open-option-popup = 0;
-                                root.apply-settings-clicked();
-                                root.close-settings-clicked();
+                    player-hud__settings-footer := FlexboxLayout {
+                        x: parent.width * 0.052;
+                        y: 0px;
+                        width: parent.width * 0.894;
+                        height: 100%;
+                        flex-direction: row;
+                        flex-wrap: no-wrap;
+                        spacing: 12px;
+                        alignment: space-between;
+                        cross-axis-alignment: center;
+
+                        back-btn := Rectangle {
+                            horizontal-stretch: 0;
+                            height: 100%;
+                            width: (root.ui-has-keycap-back ? (root.footer-keycap-w + root.footer-icon-gap) : 0px) + back-lbl.preferred-width;
+                            background: transparent;
+
+                            FlexboxLayout {
+                                flex-direction: row;
+                                flex-wrap: no-wrap;
+                                width: 100%;
+                                height: 100%;
+                                spacing: root.footer-icon-gap;
+                                alignment: start;
+                                cross-axis-alignment: center;
+
+                                if root.ui-has-keycap-back: Image {
+                                    source: root.ui-keycap-back;
+                                    width: root.footer-keycap-w;
+                                    height: root.footer-keycap-h;
+                                    horizontal-stretch: 0;
+                                    image-fit: contain;
+                                }
+                                back-lbl := Text {
+                                    horizontal-stretch: 0;
+                                    text: root.tr-back;
+                                    color: back-ta.has-hover ? root.ui-hover-color : root.ui-text-color;
+                                    font-family: root.ui-font-family;
+                                    font-size: root.title-font-px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            back-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.shell-open-option-popup = 0;
+                                    root.apply-settings-clicked();
+                                    root.close-settings-clicked();
+                                }
                             }
                         }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: end;
-                        if root.ui-has-keycap-reset: Image {
-                            source: root.ui-keycap-reset;
-                            width: max(20px, root.title-font-px * 0.75);
-                            height: max(20px, root.title-font-px * 0.75);
-                            image-fit: contain;
-                        }
-                        ShellButton {
-                            plain: true;
-                            font-fam: root.ui-font-family;
-                            font-px: root.title-font-px;
-                            text-col: root.ui-text-color;
-                            hover-col: root.ui-hover-color;
-                            width: max(84px, root.title-font-px * 3.4);
-                            height: root.title-item-h;
-                            label: root.tr-reset;
-                            clicked => { root.reset-settings-clicked(); }
+                        reset-btn := Rectangle {
+                            horizontal-stretch: 0;
+                            height: 100%;
+                            width: (root.ui-has-keycap-reset ? (root.footer-keycap-w + root.footer-icon-gap) : 0px) + reset-lbl.preferred-width;
+                            background: transparent;
+
+                            FlexboxLayout {
+                                flex-direction: row;
+                                flex-wrap: no-wrap;
+                                width: 100%;
+                                height: 100%;
+                                spacing: root.footer-icon-gap;
+                                alignment: end;
+                                cross-axis-alignment: center;
+
+                                if root.ui-has-keycap-reset: Image {
+                                    source: root.ui-keycap-reset;
+                                    width: root.footer-keycap-w;
+                                    height: root.footer-keycap-h;
+                                    horizontal-stretch: 0;
+                                    image-fit: contain;
+                                }
+                                reset-lbl := Text {
+                                    horizontal-stretch: 0;
+                                    text: root.tr-reset;
+                                    color: reset-ta.has-hover ? root.ui-hover-color : root.ui-text-color;
+                                    font-family: root.ui-font-family;
+                                    font-size: root.title-font-px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            reset-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.reset-settings-clicked(); }
+                            }
                         }
                     }
                 }
