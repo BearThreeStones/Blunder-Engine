@@ -68,7 +68,15 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     {
         return 1.0;
     }
-    float3 lightPos = mul(lightView, float4(worldPos, 1.0)).xyz;
+    float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
+    bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
+    bool deferredSun = useDeferredSoftSun;
+    // Match Godot 4 DirectionalLight3D default shadow_normal_bias = 2.0 texels
+    // along the receiver normal (Sun ~2.5 cm, wider orthogonal SunSoft ~4.5 cm).
+    float3 samplePos = deferredSun
+                           ? (worldPos + worldNormal * (softSun ? 0.045 : 0.025))
+                           : worldPos;
+    float3 lightPos = mul(lightView, float4(samplePos, 1.0)).xyz;
     uint firstLevel = uint(originLevels.w + 0.5);
     uint lastLevel = uint(vsmParams.x + 0.5);
     uint pagesPerAxis = uint(vsmParams.y + 0.5);
@@ -147,24 +155,31 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2( 0.2830,  0.2411)
     };
     static const float2 kDeferredPoisson8[8] = {
-        float2( 0.0760, -0.8926),
-        float2(-0.1076,  0.1441),
-        float2(-0.2870, -0.8227),
-        float2(-0.8354,  0.0375),
-        float2( 0.0399, -0.9972),
-        float2(-0.3501,  0.2568),
-        float2( 0.8240, -0.3261),
-        float2( 0.9981,  0.0612)
+        float2( 0.0581, -0.7656),
+        float2(-0.1255,  0.2711),
+        float2(-0.3049, -0.6957),
+        float2(-0.8533,  0.1644),
+        float2( 0.0220, -0.8702),
+        float2(-0.3680,  0.3837),
+        float2( 0.8061, -0.1992),
+        float2( 0.9802,  0.1881)
     };
-    float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
-    bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
-    bool deferredSun = useDeferredSoftSun;
-    int tapCount = softSun ? 8 : (deferredSun ? 4 : 16);
-    float filterTexels = softSun ? clamp(2.35 * effectiveBlur, 1.5, 20.0)
-                                 : (deferredSun ? clamp(4.05 * effectiveBlur, 1.5, 8.0)
+    static const float2 kSoftSunPoisson8[8] = {
+        float2(-0.0833, -0.6874),
+        float2(-0.0873,  0.2406),
+        float2(-0.2986, -0.4166),
+        float2(-0.4713,  0.1955),
+        float2(-0.1304, -0.7725),
+        float2(-0.2460,  0.3366),
+        float2( 0.5728, -0.2672),
+        float2( 0.9396, -0.0152)
+    };
+    int tapCount = deferredSun ? 8 : 16;
+    float filterTexels = softSun ? clamp(2.15 * effectiveBlur, 1.5, 20.0)
+                                 : (deferredSun ? clamp(3.85 * effectiveBlur, 1.5, 8.0)
                                                 : clamp(1.25 * effectiveBlur, 1.5, 6.0));
     float angleOffset = deferredSun
-                            ? (1.9440 - vsmInterleavedGradientNoise(screenPos) * 6.28318531)
+                            ? (2.2200 - vsmInterleavedGradientNoise(screenPos) * 6.28318531)
                             : (vsmInterleavedGradientNoise(lightPos.xy * 128.0) * 6.28318531);
     float cosAng = cos(angleOffset);
     float sinAng = sin(angleOffset);
@@ -188,7 +203,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2 offsetTexels;
         if (deferredSun)
         {
-            float2 p = softSun ? kDeferredPoisson8[i] : kDeferredPoisson4[i];
+            float2 p = softSun ? kSoftSunPoisson8[i] : kDeferredPoisson8[i];
             offsetTexels = float2(p.x * cosAng - p.y * sinAng,
                                   p.x * sinAng + p.y * cosAng) * filterTexels;
         }
@@ -243,18 +258,19 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         shadowSum += pages.SampleCmpLevelZero(samp, float3(tapUv, tapSlot), tapRefDepth);
     }
     float result = shadowSum * (1.0 / float(tapCount));
-    if (softSun)
+    if (deferredSun)
     {
-        // Keep wide SunSoft outer penumbra on lit snow while preventing warm
-        // SunSoft light from leaking back into deep shadow cores (WAL / dog ear).
         float2 centerLocal = scaled - float2(float(chosenPageX), float(chosenPageY));
         float2 centerUv = vsmSafeSingleTapUv(float2(centerLocal.x, 1.0 - centerLocal.y), texel);
         float centerShadow = pages.SampleCmpLevelZero(samp, float3(centerUv, physical), refDepth);
-        // Keep wide SunSoft outer penumbra while preventing warm light from
-        // leaking into deep shadow cores (0.80) and trimming excess halo bleed
-        // onto sunlit snow gaps (0.18).
-        float centerWeight = (centerShadow < result) ? 0.70 : 0.22;
-        result = lerp(result, centerShadow, centerWeight);
+        if (softSun)
+        {
+            result = lerp(result, min(result, centerShadow), 0.60);
+        }
+        else
+        {
+            result = lerp(result, min(result, centerShadow), 0.04);
+        }
     }
     return result;
 }

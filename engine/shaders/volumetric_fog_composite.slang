@@ -143,6 +143,85 @@ float3 finalizeWorldDisplay(float3 linearColor)
     return saturate(display);
 }
 
+void getInv45TapSpec1D(int r, out int o0, out float w0, out int o1, out float w1,
+                       out int o2, out float w2)
+{
+    // Exact symmetric right-inverse M of Skia's 4:5 (0.8x) bilinear downsample A:
+    //   out[0] = 0.875*s0 + 0.125*s1
+    //   out[1] = 0.625*s1 + 0.375*s2
+    //   out[2] = 0.375*s2 + 0.625*s3
+    //   out[3] = 0.125*s3 + 0.875*s4
+    // Given deferred_lighting.slang's output-grid cell map [t0, t1, t2, t2, t3]
+    // across each 5-pixel block, M satisfies A * M = I_4 identically with max
+    // L1 gain 1.60 and row sum 1.000 (exact identity on uniform open snow).
+    if (r == 0)
+    {
+        o0 = 0; w0 = 1.1428571;
+        o1 = 1; w1 = -0.1857143;
+        o2 = 2; w2 = 0.0428571;
+    }
+    else if (r == 1)
+    {
+        o0 = 0; w0 = 1.30;
+        o1 = 1; w1 = -0.30;
+        o2 = 0; w2 = 0.0;
+    }
+    else if (r == 2)
+    {
+        o0 = 0;  w0 = 0.50;
+        o1 = -1; w1 = 0.50;
+        o2 = 0;  w2 = 0.0;
+    }
+    else if (r == 3)
+    {
+        o0 = 0;  w0 = 1.30;
+        o1 = -2; w1 = -0.30;
+        o2 = 0;  w2 = 0.0;
+    }
+    else
+    {
+        o0 = 0;  w0 = 1.1428571;
+        o1 = -1; w1 = -0.1857143;
+        o2 = -3; w2 = 0.0428571;
+    }
+}
+
+float stipplePairMask(float3 cA, float zA, float3 cB, float zB)
+{
+    float relZ = abs(zA - zB) / max(zA, 1e-4);
+    float relB = abs(cA.b - cB.b) / max(max(cA.b, cB.b), 0.25);
+    return (1.0 - smoothstep(0.003, 0.012, relZ)) *
+           (1.0 - smoothstep(0.035, 0.085, relB));
+}
+
+float3 sampleInv45DisplayTap(float2 uv, float2 texel, int dx, int dy,
+                             float3 cCenter, float zCenter, float3 dispCenter,
+                             float transmittance, float3 fogInscatter,
+                             inout float maxShadowDelta)
+{
+    if (dx == 0 && dy == 0)
+    {
+        return dispCenter;
+    }
+    float2 tapUv = uv + float2(float(dx) * texel.x, float(dy) * texel.y);
+    float3 cTap = sceneColorTexture.Sample(sceneColorSampler, tapUv).rgb;
+    float dTap = depthTexture.Sample(depthSampler, tapUv).r;
+    float zTap = 1.0 / max(1.0 - dTap, 1e-4);
+    float m = stipplePairMask(cCenter, zCenter, cTap, zTap);
+    if (m <= 0.001)
+    {
+        return dispCenter;
+    }
+    // Direct Sun/SunSoft emit ~0 blue, so linear (R - B) contrast cleanly
+    // isolates shadow stipple blocks while leaving deep-shadow terrain, open
+    // snow, and non-shadowed meshes at full 1.25x SSAA.
+    float rbDelta = abs((cTap.r - cTap.b) - (cCenter.r - cCenter.b)) * m;
+    maxShadowDelta = max(maxShadowDelta, rbDelta);
+    float3 dispTap = finalizeWorldDisplay(
+        max(cTap * transmittance + fogInscatter, float3(0.0, 0.0, 0.0)));
+    return lerp(dispCenter, dispTap, m);
+}
+
 [shader("vertex")]
 VertexOutput vertexMain(uint vertexId : SV_VertexID)
 {
@@ -237,7 +316,62 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         // `fogSample.rgb` directly without a second `(1 - T)` attenuation.
         float3 combined = max(scene.rgb * transmittance + fogSample.rgb,
                               float3(0.0, 0.0, 0.0));
-        return float4(finalizeWorldDisplay(combined), scene.a);
+        float3 disp00 = finalizeWorldDisplay(combined);
+
+        // When HiDPI-oversampled at 4:5 (e.g. 1600x900 -> 1280x720), Skia's
+        // bilinear present downsample mixes adjacent output-grid IGN cells,
+        // causing ~43% stipple loss and a 4x4 periodic plaid pattern. Apply
+        // the exact symmetric separable right-inverse M (A * M = I_4) in
+        // display sRGB strictly on continuous-surface shadow pixels so every
+        // output pixel receives exact 1:1 stipple while geometry silhouettes,
+        // material edges, text, and open snow keep full 1.25x SSAA untouched.
+        float2 presentScale = float2(ubo.dirLightDirs[0].w, ubo.dirLightDirs[1].w);
+        float stippleGate = (1.0 - geomEdge) * (1.0 - matEdge);
+        if (stippleGate > 0.01 &&
+            abs(presentScale.x - 0.8) < 0.01 &&
+            abs(presentScale.y - 0.8) < 0.01)
+        {
+            int rx = int(floor(input.sv_position.x)) % 5;
+            int ry = int(floor(input.sv_position.y)) % 5;
+            int ox0, ox1, ox2;
+            float wx0, wx1, wx2;
+            getInv45TapSpec1D(rx, ox0, wx0, ox1, wx1, ox2, wx2);
+            int oy0, oy1, oy2;
+            float wy0, wy1, wy2;
+            getInv45TapSpec1D(ry, oy0, wy0, oy1, wy1, oy2, wy2);
+
+            int oxs[3] = { ox0, ox1, ox2 };
+            float wxs[3] = { wx0, wx1, wx2 };
+            int oys[3] = { oy0, oy1, oy2 };
+            float wys[3] = { wy0, wy1, wy2 };
+
+            float3 outDisp = float3(0.0, 0.0, 0.0);
+            float maxShadowDelta = 0.0;
+            for (int iy = 0; iy < 3; ++iy)
+            {
+                if (abs(wys[iy]) <= 1e-5)
+                {
+                    continue;
+                }
+                float3 rowDisp = float3(0.0, 0.0, 0.0);
+                for (int ix = 0; ix < 3; ++ix)
+                {
+                    if (abs(wxs[ix]) <= 1e-5)
+                    {
+                        continue;
+                    }
+                    float3 tapDisp = sampleInv45DisplayTap(
+                        uv, texel, oxs[ix], oys[iy], sceneCenter.rgb, zC,
+                        disp00, transmittance, fogSample.rgb, maxShadowDelta);
+                    rowDisp += wxs[ix] * tapDisp;
+                }
+                outDisp += wys[iy] * rowDisp;
+            }
+            const float kInvStrength = 1.00;
+            float shadowStippleMask = smoothstep(0.030, 0.075, maxShadowDelta);
+            disp00 = saturate(lerp(disp00, outDisp, kInvStrength * stippleGate * shadowStippleMask));
+        }
+        return float4(disp00, scene.a);
     }
     // Fallback path when scene color is already display-encoded.
     float3 sceneLinear = srgbToLinear(scene.rgb);

@@ -10,6 +10,7 @@
 
 #include "EASTL/unique_ptr.h"
 #include "runtime/core/base/macro.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/function/render/forward/forward_shading.h"
 #include "runtime/function/render/offscreen_render_target.h"
 #include "runtime/function/render/slang/slang_compiler.h"
@@ -23,6 +24,7 @@
 #include "runtime/function/scene/gltf_unit_scale.h"
 #include "runtime/function/scene/light_eval.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
 
@@ -1014,6 +1016,26 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
     }
   } else {
     ubo.local_light_count = glm::vec4(0.0f, look_flag, tonemap_flag, lut_flag);
+  }
+
+  {
+    float present_scale_x = 1.0f;
+    float present_scale_y = 1.0f;
+    if (g_runtime_global_context.m_window_system != nullptr && extent.width > 0u &&
+        extent.height > 0u) {
+      const eastl::array<int, 2> drawable =
+          g_runtime_global_context.m_window_system->getDrawableSize();
+      if (drawable[0] > 0 && drawable[1] > 0 &&
+          static_cast<uint32_t>(drawable[0]) < extent.width &&
+          static_cast<uint32_t>(drawable[1]) < extent.height) {
+        present_scale_x =
+            static_cast<float>(drawable[0]) / static_cast<float>(extent.width);
+        present_scale_y =
+            static_cast<float>(drawable[1]) / static_cast<float>(extent.height);
+      }
+    }
+    ubo.dir_light_dirs[0].w = present_scale_x;
+    ubo.dir_light_dirs[1].w = present_scale_y;
   }
 
   m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
