@@ -786,8 +786,8 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         {
             continue;
         }
-        float shadowTerm = sampleLightShadowTerm(
-            light, worldPos, shadow, shadowMap, shadowSampler,
+        float shadowTerm = sampleLightShadowTermDeferred(
+            light, worldPos, normal, input.sv_position.xy, shadow, shadowMap, shadowSampler,
             ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
             ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
             vsmPages, vsmPageTable, pointCubes, spotMaps,
@@ -832,8 +832,8 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             continue;
         }
         GpuSceneLight light = clusteredLights[li];
-        float shadowTerm = sampleLightShadowTerm(
-            light, worldPos, shadow, shadowMap, shadowSampler,
+        float shadowTerm = sampleLightShadowTermDeferred(
+            light, worldPos, normal, input.sv_position.xy, shadow, shadowMap, shadowSampler,
             ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
             ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
             vsmPages, vsmPageTable, pointCubes, spotMaps,

@@ -58,10 +58,11 @@ float2 vsmSafeSingleTapUv(float2 uv, float texel)
     return clamp(uv, float2(lo, lo), float2(hi, hi));
 }
 
-float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
-                     float4 vsmParams, Texture2DArray<float> pages,
-                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
-                     float shadowBlur)
+float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevels,
+                         float4 vsmParams, Texture2DArray<float> pages,
+                         StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
+                         float shadowBlur, float3 worldNormal, float2 screenPos,
+                         bool useDeferredSoftSun)
 {
     if (vsmParams.w < 0.5)
     {
@@ -138,17 +139,33 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
     // Each tap resolves into neighboring mapped pages across borders so page
     // seams stay completely invisible, and clamps strictly inside
     // [0.55 * texel, 1.0 - 0.55 * texel] so CLAMP_TO_BORDER white never leaks.
-    const int kTapCount = 16;
     const float kGoldenAngle = 2.39996323;
     float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
-    float filterTexels = clamp(1.25 * effectiveBlur, 1.5, 6.0);
-    float angleOffset = vsmInterleavedGradientNoise(lightPos.xy * 128.0) * 6.28318531;
+    bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
+    int tapCount = softSun ? 8 : 16;
+    float filterTexels = softSun ? clamp(2.75 * effectiveBlur, 1.5, 22.0)
+                                 : clamp(1.25 * effectiveBlur, 1.5, 6.0);
+    float angleOffset = (softSun ? vsmInterleavedGradientNoise(screenPos)
+                                 : vsmInterleavedGradientNoise(lightPos.xy * 128.0)) *
+                        6.28318531;
+
+    // Tangent-plane receiver bias from the G-buffer normal keeps wide SunSoft
+    // taps on sloped ground from self-shadowing open sunlit snow.
+    float2 slopeXY = float2(0.0, 0.0);
+    float worldPerTexel = 0.0;
+    if (softSun)
+    {
+        float3 lightNormal = mul((float3x3)lightView, worldNormal);
+        float nz = max(lightNormal.z, 0.35);
+        slopeXY = clamp(lightNormal.xy / nz, float2(-2.0, -2.0), float2(2.0, 2.0));
+        worldPerTexel = texel * (2.0 * radius / float(pagesPerAxis));
+    }
 
     float shadowSum = 0.0;
     [loop]
-    for (int i = 0; i < kTapCount; ++i)
+    for (int i = 0; i < tapCount; ++i)
     {
-        float r = sqrt((float(i) + 0.5) / float(kTapCount)) * filterTexels;
+        float r = sqrt((float(i) + 0.5) / float(tapCount)) * filterTexels;
         float theta = float(i) * kGoldenAngle + angleOffset;
         float2 offsetTexels = float2(cos(theta), sin(theta)) * r;
         float2 tapScaled = scaled + offsetTexels * texel;
@@ -186,9 +203,26 @@ float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
             tapUv = float2(local.x, 1.0 - local.y);
         }
         tapUv = vsmSafeSingleTapUv(tapUv, texel);
-        shadowSum += pages.SampleCmpLevelZero(samp, float3(tapUv, tapSlot), refDepth);
+        float tapRefDepth = refDepth;
+        if (softSun)
+        {
+            float dz = clamp(dot(slopeXY, offsetTexels * worldPerTexel), -0.5, 0.5);
+            float tapDist = -lightPos.z + dz - kVsmWorldBias;
+            tapRefDepth = saturate((tapDist - kVsmNear) / (kVsmFar - kVsmNear));
+        }
+        shadowSum += pages.SampleCmpLevelZero(samp, float3(tapUv, tapSlot), tapRefDepth);
     }
-    return shadowSum * (1.0 / float(kTapCount));
+    return shadowSum * (1.0 / float(tapCount));
+}
+
+float sampleVsmPages(float3 worldPos, float4x4 lightView, float4 originLevels,
+                     float4 vsmParams, Texture2DArray<float> pages,
+                     StructuredBuffer<uint> pageTable, SamplerComparisonState samp,
+                     float shadowBlur)
+{
+    return sampleVsmPagesImpl(worldPos, lightView, originLevels, vsmParams, pages,
+                              pageTable, samp, shadowBlur, float3(0.0, 0.0, 1.0),
+                              float2(0.0, 0.0), false);
 }
 
 float samplePointCubeShadow(GpuSceneLight light, float3 worldPos,
@@ -229,6 +263,53 @@ float sampleSpotShadow(GpuSceneLight light, float3 worldPos, float4x4 spotVP,
         return 1.0;
     }
     return sampleCmpArray2x2(spots, samp, uv, slot, ndc.z - bias, texel);
+}
+
+float sampleLightShadowTermDeferred(GpuSceneLight light, float3 worldPos,
+                                    float3 worldNormal, float2 screenPos,
+                                    float directional, Texture2D<float> classicMap,
+                                    SamplerComparisonState samp,
+                                    float4x4 classicVP, float4 shadowParams,
+                                    float4x4 vsmLightView, float4 vsmOriginLevels,
+                                    float4 vsmParams, Texture2DArray<float> vsmPages,
+                                    StructuredBuffer<uint> pageTable,
+                                    TextureCubeArray<float> pointCubes,
+                                    Texture2DArray<float> spotMaps,
+                                    float4x4 spotViewProjections[8])
+{
+    float code = light.axisX.w;
+    if (code < 0.5)
+    {
+        return 1.0;
+    }
+    if (code < 1.5)
+    {
+        if (vsmParams.w > 0.5)
+        {
+            float shadowBlur = light.coneArea.z > 0.0 ? light.coneArea.z : 1.0;
+            float vsmShadow = sampleVsmPagesImpl(worldPos, vsmLightView, vsmOriginLevels,
+                                                 vsmParams, vsmPages, pageTable, samp,
+                                                 shadowBlur, worldNormal, screenPos, true);
+            if (shadowBlur > 4.0)
+            {
+                return vsmShadow;
+            }
+            return min(vsmShadow, directional);
+        }
+        return directional;
+    }
+    if (code < 9.5)
+    {
+        return samplePointCubeShadow(light, worldPos, pointCubes, samp, shadowParams.x,
+                                     1.0 / 512.0);
+    }
+    uint slot = uint(code - 10.0 + 0.5);
+    if (slot >= 8u)
+    {
+        return 1.0;
+    }
+    return sampleSpotShadow(light, worldPos, spotViewProjections[slot], spotMaps, samp,
+                            shadowParams.x, 1.0 / 512.0, slot);
 }
 
 float sampleLightShadowTerm(GpuSceneLight light, float3 worldPos, float directional,
