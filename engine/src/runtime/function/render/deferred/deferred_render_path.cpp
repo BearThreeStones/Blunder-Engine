@@ -46,6 +46,7 @@
 #include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/platform/window/window_system.h"
 #include "runtime/resource/asset/texture2d_asset.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/gpu_timestamp_queries.h"
@@ -2115,6 +2116,25 @@ void DeferredRenderPath::uploadLightingUniforms(
     if (env.sky_enabled) {
       ubo.background_color = glm::vec4(env.background_color, 1.0f);
     }
+  }
+  {
+    float ign_scale_x = 1.0f;
+    float ign_scale_y = 1.0f;
+    if (g_runtime_global_context.m_window_system != nullptr && m_width > 0u &&
+        m_height > 0u) {
+      const eastl::array<int, 2> drawable =
+          g_runtime_global_context.m_window_system->getDrawableSize();
+      if (drawable[0] > 0 && drawable[1] > 0 &&
+          static_cast<uint32_t>(drawable[0]) < m_width &&
+          static_cast<uint32_t>(drawable[1]) < m_height) {
+        ign_scale_x =
+            static_cast<float>(drawable[0]) / static_cast<float>(m_width);
+        ign_scale_y =
+            static_cast<float>(drawable[1]) / static_cast<float>(m_height);
+      }
+    }
+    ubo.sky_cover.y = ign_scale_x;
+    ubo.sky_cover.z = ign_scale_y;
   }
 
   GpuSceneLight clustered_gpu[k_max_clustered_lights]{};

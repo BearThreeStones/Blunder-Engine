@@ -146,16 +146,26 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2(-0.0773, -0.7624),
         float2( 0.2830,  0.2411)
     };
+    static const float2 kDeferredPoisson8[8] = {
+        float2( 0.0760, -0.8926),
+        float2(-0.1076,  0.1441),
+        float2(-0.2870, -0.8227),
+        float2(-0.8354,  0.0375),
+        float2( 0.0399, -0.9972),
+        float2(-0.3501,  0.2568),
+        float2( 0.8240, -0.3261),
+        float2( 0.9981,  0.0612)
+    };
     float effectiveBlur = shadowBlur > 0.0 ? shadowBlur : 1.0;
     bool softSun = useDeferredSoftSun && effectiveBlur > 4.0;
     bool deferredSun = useDeferredSoftSun;
-    int tapCount = deferredSun ? 4 : 16;
-    float filterTexels = softSun ? clamp(2.1 * effectiveBlur, 1.5, 20.0)
-                                 : (deferredSun ? clamp(4.0 * effectiveBlur, 1.5, 8.0)
+    int tapCount = softSun ? 8 : (deferredSun ? 4 : 16);
+    float filterTexels = softSun ? clamp(2.35 * effectiveBlur, 1.5, 20.0)
+                                 : (deferredSun ? clamp(4.05 * effectiveBlur, 1.5, 8.0)
                                                 : clamp(1.25 * effectiveBlur, 1.5, 6.0));
-    float angleOffset = (deferredSun ? vsmInterleavedGradientNoise(screenPos)
-                                     : vsmInterleavedGradientNoise(lightPos.xy * 128.0)) *
-                        6.28318531;
+    float angleOffset = deferredSun
+                            ? (1.9440 - vsmInterleavedGradientNoise(screenPos) * 6.28318531)
+                            : (vsmInterleavedGradientNoise(lightPos.xy * 128.0) * 6.28318531);
     float cosAng = cos(angleOffset);
     float sinAng = sin(angleOffset);
 
@@ -178,7 +188,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2 offsetTexels;
         if (deferredSun)
         {
-            float2 p = kDeferredPoisson4[i];
+            float2 p = softSun ? kDeferredPoisson8[i] : kDeferredPoisson4[i];
             offsetTexels = float2(p.x * cosAng - p.y * sinAng,
                                   p.x * sinAng + p.y * cosAng) * filterTexels;
         }
@@ -240,7 +250,11 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
         float2 centerLocal = scaled - float2(float(chosenPageX), float(chosenPageY));
         float2 centerUv = vsmSafeSingleTapUv(float2(centerLocal.x, 1.0 - centerLocal.y), texel);
         float centerShadow = pages.SampleCmpLevelZero(samp, float3(centerUv, physical), refDepth);
-        result = lerp(result, min(result, centerShadow), 0.58);
+        // Keep wide SunSoft outer penumbra while preventing warm light from
+        // leaking into deep shadow cores (0.80) and trimming excess halo bleed
+        // onto sunlit snow gaps (0.18).
+        float centerWeight = (centerShadow < result) ? 0.70 : 0.22;
+        result = lerp(result, centerShadow, centerWeight);
     }
     return result;
 }

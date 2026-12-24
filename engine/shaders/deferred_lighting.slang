@@ -55,7 +55,7 @@ struct DeferredLightingUniformData
     float4 glowLut;   // strength, bloom, level3, lut
     float4 skySun;    // sun_angle_max, sun_curve, background_energy, unused
     float4 sdfgiCascadeOriginCell[kSdfgiCascadeCount]; // xyz = cascade world min origin, w = voxel cell size
-    float4 skyCover;  // x = sky_cover_opacity
+    float4 skyCover;  // x = sky_cover_opacity, yz = shadow IGN output-pixel scale
 };
 
 [[vk::binding(0, 0)]]
@@ -763,6 +763,10 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         roughness = clamp(roughness + wearMask * 0.15 + grain * 0.04, 0.04, 1.0);
     }
     float shadow = sampleShadowPCF(worldPos);
+    float2 ignScale = ubo.skyCover.yz;
+    float2 shadowScreenPos = (ignScale.x > 0.0 && ignScale.y > 0.0 && ignScale.x < 0.999)
+                                 ? (floor(input.sv_position.xy * ignScale) + float2(0.5, 0.5))
+                                 : input.sv_position.xy;
 
     uint slot = receiver & kReceiverSlotMask;
     uint mask = receiverLightMasks[slot];
@@ -787,7 +791,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             continue;
         }
         float shadowTerm = sampleLightShadowTermDeferred(
-            light, worldPos, normal, input.sv_position.xy, shadow, shadowMap, shadowSampler,
+            light, worldPos, normal, shadowScreenPos, shadow, shadowMap, shadowSampler,
             ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
             ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
             vsmPages, vsmPageTable, pointCubes, spotMaps,
@@ -833,7 +837,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         }
         GpuSceneLight light = clusteredLights[li];
         float shadowTerm = sampleLightShadowTermDeferred(
-            light, worldPos, normal, input.sv_position.xy, shadow, shadowMap, shadowSampler,
+            light, worldPos, normal, shadowScreenPos, shadow, shadowMap, shadowSampler,
             ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
             ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
             vsmPages, vsmPageTable, pointCubes, spotMaps,
