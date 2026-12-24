@@ -6870,6 +6870,8 @@ void SlintSystem::applyInspectorCameraFollow(bool commit) {
       }
       if (!cameraFollowComponentsEqual(existing, after)) {
         scene->setCameraFollow(entity_id, after);
+        notifyViewportAfterInspectorTransformEdit(services->render_system.get(),
+                                                  this);
       }
       return;
     }
@@ -6887,6 +6889,8 @@ void SlintSystem::applyInspectorCameraFollow(bool commit) {
     if (services->editor_scene_edit) {
       services->editor_scene_edit->markDirty();
     }
+    notifyViewportAfterInspectorTransformEdit(services->render_system.get(),
+                                              this);
     syncInspectorCameraFollowFromSelection();
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::applyInspectorCameraFollow] {}", e.what());
