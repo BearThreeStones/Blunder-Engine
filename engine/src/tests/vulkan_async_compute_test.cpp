@@ -226,13 +226,59 @@ void runSuite(const char* suite_name, bool disable_async_compute,
   VkPipeline img_pipe = createComputePipeline(device, img_pl, img_prog);
   expect_true("create img pipeline", img_pipe != VK_NULL_HANDLE);
 
+  // Compile minimal image fill compute shader (writes push-constant RGBA8).
+  const std::string fill_shader_path = writeTempShader(
+      "fg_ac_img_fill.slang",
+      "struct Push { uint r; uint g; uint b; uint a; };\n"
+      "[[vk::push_constant]] Push pc;\n"
+      "RWTexture2D<float4> dstImg : register(u0);\n"
+      "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+      "void main(uint3 tid : SV_DispatchThreadID) {\n"
+      "  if (tid.x < 8 && tid.y < 8) {\n"
+      "    dstImg[tid.xy] = float4(pc.r, pc.g, pc.b, pc.a) / 255.0;\n"
+      "  }\n"
+      "}\n");
+  const auto fill_prog =
+      compiler.compileComputeProgram(fill_shader_path.c_str(), "main");
+
+  VkDescriptorSetLayoutBinding fill_binding{};
+  fill_binding.binding = 0;
+  fill_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+  fill_binding.descriptorCount = 1;
+  fill_binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+  VkDescriptorSetLayoutCreateInfo fill_dsl_info{};
+  fill_dsl_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+  fill_dsl_info.bindingCount = 1;
+  fill_dsl_info.pBindings = &fill_binding;
+  VkDescriptorSetLayout fill_dsl = VK_NULL_HANDLE;
+  expect_true("create fill dsl",
+              vkCreateDescriptorSetLayout(device, &fill_dsl_info, nullptr,
+                                          &fill_dsl) == VK_SUCCESS);
+
+  VkPushConstantRange fill_pc_range{};
+  fill_pc_range.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+  fill_pc_range.offset = 0;
+  fill_pc_range.size = 4u * sizeof(uint32_t);
+  VkPipelineLayoutCreateInfo fill_pl_info{};
+  fill_pl_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  fill_pl_info.setLayoutCount = 1;
+  fill_pl_info.pSetLayouts = &fill_dsl;
+  fill_pl_info.pushConstantRangeCount = 1;
+  fill_pl_info.pPushConstantRanges = &fill_pc_range;
+  VkPipelineLayout fill_pl = VK_NULL_HANDLE;
+  expect_true("create fill pl",
+              vkCreatePipelineLayout(device, &fill_pl_info, nullptr,
+                                     &fill_pl) == VK_SUCCESS);
+  VkPipeline fill_pipe = createComputePipeline(device, fill_pl, fill_prog);
+  expect_true("create fill pipeline", fill_pipe != VK_NULL_HANDLE);
+
   VkDescriptorPoolSize pool_sizes[3]{};
   pool_sizes[0] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4};
   pool_sizes[1] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4};
-  pool_sizes[2] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4};
+  pool_sizes[2] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 8};
   VkDescriptorPoolCreateInfo dp_info{};
   dp_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  dp_info.maxSets = 8;
+  dp_info.maxSets = 12;
   dp_info.poolSizeCount = 3;
   dp_info.pPoolSizes = pool_sizes;
   VkDescriptorPool desc_pool = VK_NULL_HANDLE;
@@ -645,10 +691,218 @@ void runSuite(const char* suite_name, bool disable_async_compute,
                 px[0] == b8 && px[1] == g8 && px[2] == r8 && px[3] == 255);
   }
 
+  // Test 3: CONCURRENT Image initialized on Graphics, written by AsyncCompute
+  // via UNDEFINED->GENERAL (VK_QUEUE_FAMILY_IGNORED), read by Graphics, and
+  // reused across 6 frames (FIF=2) — mirroring volumetric_fog.integrated and
+  // VRS rate_image.
+  VkImage conc_img[k_fif]{};
+  VmaAllocation conc_img_alloc[k_fif]{};
+  VkImageView conc_img_view[k_fif]{};
+  VulkanBuffer conc_img_rb[k_fif]{};
+  VkDescriptorSet conc_img_ds[k_fif]{};
+  const uint32_t conc_qfs[2] = {ctx.getGraphicsQueueFamily(),
+                                ctx.getComputeQueueFamily()};
+  const bool use_conc_img =
+      ctx.hasDedicatedComputeQueue() && conc_qfs[0] != conc_qfs[1];
+  for (uint32_t s = 0; s < k_fif; ++s) {
+    VkImageCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    info.extent = {8, 8, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_STORAGE_BIT |
+                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                 VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (use_conc_img) {
+      info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+      info.queueFamilyIndexCount = 2;
+      info.pQueueFamilyIndices = conc_qfs;
+    } else {
+      info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+    vmaCreateImage(alloc.getAllocator(), &info, &ai, &conc_img[s],
+                   &conc_img_alloc[s], nullptr);
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = conc_img[s];
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCreateImageView(device, &vi, nullptr, &conc_img_view[s]);
+    conc_img_rb[s].create(&alloc, k_img_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                          VMA_MEMORY_USAGE_GPU_TO_CPU);
+    ds_alloc.pSetLayouts = &fill_dsl;
+    vkAllocateDescriptorSets(device, &ds_alloc, &conc_img_ds[s]);
+    VkDescriptorImageInfo ii_dst{VK_NULL_HANDLE, conc_img_view[s],
+                                 VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet iw{};
+    iw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    iw.dstSet = conc_img_ds[s];
+    iw.dstBinding = 0;
+    iw.descriptorCount = 1;
+    iw.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    iw.pImageInfo = &ii_dst;
+    vkUpdateDescriptorSets(device, 1, &iw, 0, nullptr);
+  }
+  {
+    VkCommandBuffer init_cmd = ctx.beginImmediateCommands();
+    VkClearColorValue zero{};
+    VkImageSubresourceRange r{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    for (uint32_t s = 0; s < k_fif; ++s) {
+      VkImageMemoryBarrier pre{};
+      pre.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+      pre.srcAccessMask = 0;
+      pre.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      pre.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      pre.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+      pre.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      pre.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      pre.image = conc_img[s];
+      pre.subresourceRange = r;
+      vkCmdPipelineBarrier(init_cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                           nullptr, 1, &pre);
+      vkCmdClearColorImage(init_cmd, conc_img[s],
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &r);
+      VkImageMemoryBarrier post = pre;
+      post.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      post.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+      post.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+      post.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+      vkCmdPipelineBarrier(init_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                           nullptr, 1, &post);
+    }
+    ctx.endImmediateCommands(init_cmd);
+  }
+  for (uint32_t frame = 0; frame < 6; ++frame) {
+    const uint32_t slot = frame % k_fif;
+    expect_true("conc_img loop waitSlot",
+                sync.waitSlot(slot, UINT64_MAX) == VK_SUCCESS);
+    transient_pool.beginFrame(slot, sync.slotValue(slot),
+                              sync.computeSlotValue(slot));
+    executor.beginFrame(slot);
+
+    const uint32_t pc[4] = {
+        30u + frame * 32u,
+        15u + frame * 25u,
+        220u - frame * 30u,
+        255u,
+    };
+
+    FrameGraph g;
+    GraphBuilder b(g);
+    VulkanImportedGpuTexture ext_conc;
+    VulkanImportedGpuBuffer ext_rb;
+    ext_conc.bind(conc_img[slot], conc_img_view[slot], VK_FORMAT_R8G8B8A8_UNORM,
+                  VK_IMAGE_ASPECT_COLOR_BIT);
+    ext_rb.bind(conc_img_rb[slot].getBuffer(), k_img_bytes);
+    FrameGraphResourceDesc idesc{};
+    idesc.format = FrameGraphFormat::R8G8B8A8_UNORM;
+    idesc.width = 8;
+    idesc.height = 8;
+    idesc.depth = 1;
+    idesc.sample_count = 1;
+    idesc.mip_count = 1;
+    idesc.array_layers = 1;
+
+    const auto h_conc = b.importExternal(idesc, &ext_conc, "conc_img",
+                                         /*concurrent_queues=*/true);
+    const auto h_rb = b.importExternal(
+        FrameGraphBufferDesc{k_img_bytes}.toResourceDesc(), &ext_rb, "rb");
+
+    const auto p_ac =
+        b.addPass("ac_fill_conc_img", FrameGraphQueueKind::AsyncCompute);
+    b.write(p_ac, h_conc, FrameGraphUsage::Storage);
+    b.setExecute(p_ac, [&, slot, pc](IFrameGraphRecorder& rec) {
+      VkCommandBuffer cmd =
+          static_cast<VulkanFrameGraphRecorder&>(rec).activeCommandBuffer();
+      VkImageMemoryBarrier pre{};
+      pre.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+      pre.srcAccessMask = 0;
+      pre.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+      pre.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      pre.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+      pre.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      pre.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      pre.image = conc_img[slot];
+      pre.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                           0, nullptr, 1, &pre);
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, fill_pipe);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, fill_pl, 0,
+                              1, &conc_img_ds[slot], 0, nullptr);
+      vkCmdPushConstants(cmd, fill_pl, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                         sizeof(pc), pc);
+      vkCmdDispatch(cmd, 1, 1, 1);
+    });
+
+    const auto p_copy =
+        b.addPass("g_readback_conc_img", FrameGraphQueueKind::Graphics);
+    b.read(p_copy, h_conc, FrameGraphUsage::TransferSrc);
+    b.write(p_copy, h_rb, FrameGraphUsage::TransferDst);
+    b.markSink(p_copy);
+    b.setExecute(p_copy, [&, slot](IFrameGraphRecorder& rec) {
+      VkCommandBuffer cmd =
+          static_cast<VulkanFrameGraphRecorder&>(rec).activeCommandBuffer();
+      VkBufferImageCopy r{};
+      r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      r.imageExtent = {8, 8, 1};
+      vkCmdCopyImageToBuffer(cmd, conc_img[slot],
+                             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                             conc_img_rb[slot].getBuffer(), 1, &r);
+    });
+
+    expect_true("conc_img compile", g.compile({ctx.hasDedicatedComputeQueue()}).ok);
+    expect_true("conc_img alloc", transient_pool.allocateGraph(g, slot).ok);
+    expect_true("conc_img plan", g.planBarriers().ok);
+    bool conc_img_qfot = false;
+    for (const auto& bar : g.barriers()) {
+      if (bar.resource.index == h_conc.index &&
+          bar.qfot != FrameGraphQfotKind::None) {
+        conc_img_qfot = true;
+      }
+    }
+    expect_true("conc_img emits zero QFOT", !conc_img_qfot);
+    VulkanFrameGraphExecutor::ExecuteSubmitParams params{};
+    params.frame_slot = slot;
+    const auto res = executor.executeAndSubmit(g, params);
+    expect_true("conc_img executeAndSubmit", res.ok);
+    if (ctx.hasDedicatedComputeQueue()) {
+      expect_true("dedicated conc_img compute_submissions > 0",
+                  res.compute_submissions > 0);
+    }
+    sync.setSlotValue(slot, res.final_graphics_timeline);
+    sync.setComputeSlotValue(slot, res.final_compute_timeline);
+    transient_pool.notifySubmitted(res.final_graphics_timeline,
+                                   res.final_compute_timeline);
+    expect_true("conc_img waitSlot",
+                sync.waitSlot(slot, UINT64_MAX) == VK_SUCCESS);
+    uint8_t px[k_img_bytes]{};
+    expect_true("conc_img download",
+                conc_img_rb[slot].download(px, k_img_bytes));
+    expect_true("conc_img pixel match per frame",
+                px[0] == static_cast<uint8_t>(pc[0]) &&
+                    px[1] == static_cast<uint8_t>(pc[1]) &&
+                    px[2] == static_cast<uint8_t>(pc[2]) &&
+                    px[3] == static_cast<uint8_t>(pc[3]));
+  }
+
   vkDeviceWaitIdle(device);
   expect_true("zero validation errors", ctx.validationErrorCount() == 0);
 
   for (uint32_t s = 0; s < k_fif; ++s) {
+    vkDestroyImageView(device, conc_img_view[s], nullptr);
+    vmaDestroyImage(alloc.getAllocator(), conc_img[s], conc_img_alloc[s]);
+    conc_img_rb[s].destroy();
     conc_rb[s].destroy();
     conc_buf[s].destroy();
     vkDestroyImageView(device, src_view[s], nullptr);
@@ -660,6 +914,9 @@ void runSuite(const char* suite_name, bool disable_async_compute,
   buf_readback.destroy();
   storage_buf.destroy();
   vkDestroyDescriptorPool(device, desc_pool, nullptr);
+  vkDestroyPipeline(device, fill_pipe, nullptr);
+  vkDestroyPipelineLayout(device, fill_pl, nullptr);
+  vkDestroyDescriptorSetLayout(device, fill_dsl, nullptr);
   vkDestroyPipeline(device, img_pipe, nullptr);
   vkDestroyPipelineLayout(device, img_pl, nullptr);
   vkDestroyDescriptorSetLayout(device, img_dsl, nullptr);

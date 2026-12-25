@@ -619,8 +619,12 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
   m_view_height = height;
   m_grid = grid;
 
+  const uint32_t queue_families[2] = {m_context->getGraphicsQueueFamily(),
+                                      m_context->getComputeQueueFamily()};
+  const bool can_share_concurrent = m_context->hasDedicatedComputeQueue() &&
+                                    queue_families[0] != queue_families[1];
   VkDevice device = m_context->getDevice();
-  auto create_volume = [&](Volume3D& volume) {
+  auto create_volume = [&](Volume3D& volume, bool concurrent) {
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     info.imageType = VK_IMAGE_TYPE_3D;
@@ -632,6 +636,13 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (concurrent && can_share_concurrent) {
+      info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+      info.queueFamilyIndexCount = 2;
+      info.pQueueFamilyIndices = queue_families;
+    } else {
+      info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
     VmaAllocationCreateInfo alloc{};
     alloc.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     const VkResult result = vmaCreateImage(m_allocator->getAllocator(), &info, &alloc,
@@ -651,12 +662,12 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
     vkCreateImageView(device, &view, nullptr, &volume.view);
     volume.layout = VK_IMAGE_LAYOUT_UNDEFINED;
   };
-  create_volume(m_density[0]);
-  create_volume(m_density[1]);
-  create_volume(m_scatter[0]);
-  create_volume(m_scatter[1]);
-  create_volume(m_integrated[0]);
-  create_volume(m_integrated[1]);
+  create_volume(m_density[0], false);
+  create_volume(m_density[1], false);
+  create_volume(m_scatter[0], false);
+  create_volume(m_scatter[1], false);
+  create_volume(m_integrated[0], true);
+  create_volume(m_integrated[1], true);
 
   VkImageCreateInfo snapshot{};
   snapshot.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -1072,8 +1083,8 @@ void VolumetricFogPass::recordCompositeStage(
     return;
   }
   const uint32_t slot = frame_index % k_fog_frames;
-  // FrameGraph QFOT already transitioned m_integrated[slot] to
-  // SHADER_READ_ONLY_OPTIMAL before this Graphics pass runs.
+  // FrameGraph timeline semaphore wait and barrier already transitioned
+  // m_integrated[slot] to SHADER_READ_ONLY_OPTIMAL before this Graphics pass.
   m_integrated[slot].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   recordCompositeInternal(cmd, offscreen, scene_view, scene_view_id,
                           frame_index, display, /*frame_graph_managed=*/true,
@@ -1245,9 +1256,10 @@ void VolumetricFogPass::dispatchComputeStages(
                 VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
-  // Transition m_integrated[slot] from UNDEFINED -> GENERAL so AsyncCompute
-  // cleanly acquires ownership (integrate overwrites every voxel, and FIF wait
-  // guarantees frame N-2 finished reading this slot).
+  // Transition m_integrated[slot] from UNDEFINED -> GENERAL. When a dedicated
+  // compute queue is active, m_integrated uses VK_SHARING_MODE_CONCURRENT so
+  // no QFOT is required on cross-frame reuse (integrate overwrites every voxel,
+  // and FIF wait guarantees frame N-2 finished reading this slot on Graphics).
   m_integrated[slot].layout = VK_IMAGE_LAYOUT_UNDEFINED;
   barrierVolume(cmd, m_integrated[slot], VK_IMAGE_LAYOUT_GENERAL, 0,
                 VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,

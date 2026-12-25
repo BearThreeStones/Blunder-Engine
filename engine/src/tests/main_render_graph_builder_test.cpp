@@ -366,8 +366,15 @@ int main() {
                         FrameGraphQueueKind::AsyncCompute &&
                     subs[sub_lighting].waits[0].timeline_value == 1);
     int fog_qfot_count = 0;
+    int fog_cross_queue_barrier_count = 0;
     int conc_qfot_count = 0;
     for (const auto& bar : graph.barriers()) {
+      if (bar.resource.index == h.volumetric_fog_integrated.index &&
+          bar.qfot == FrameGraphQfotKind::None &&
+          bar.src_queue == FrameGraphQueueKind::AsyncCompute &&
+          bar.dst_queue == FrameGraphQueueKind::Graphics) {
+        ++fog_cross_queue_barrier_count;
+      }
       if (bar.qfot == FrameGraphQfotKind::None) {
         continue;
       }
@@ -380,13 +387,15 @@ int main() {
         ++conc_qfot_count;
       }
     }
-    expect_true("volumetric_fog.integrated emits QFOT barriers",
-                fog_qfot_count == 2);
+    expect_true("volumetric_fog.integrated emits zero QFOT (concurrent)",
+                fog_qfot_count == 0);
+    expect_true("volumetric_fog.integrated keeps AC->G non-QFOT barrier",
+                fog_cross_queue_barrier_count == 1);
     expect_true("concurrent buffers (froxel/sdfgi.sync) emit zero QFOT (P1-2)",
                 conc_qfot_count == 0);
   }
 
-  // 6. Async Compute + VRS mode: vrs_sobel on AsyncCompute, vrs.rate_curr QFOT back to Graphics.
+  // 6. Async Compute + VRS mode: vrs_sobel on AsyncCompute, vrs.rate_* concurrent (zero QFOT).
   {
     ExternalStubs stubs;
     MainRenderGraphConfig cfg{};
@@ -408,14 +417,25 @@ int main() {
                     FrameGraphQueueKind::AsyncCompute);
     expect_true("vrs async compile", graph.compile({true}).ok);
     expect_true("vrs async plan", graph.planBarriers().ok);
-    bool rate_qfot = false;
+    int rate_qfot_count = 0;
+    int rate_cross_queue_barrier_count = 0;
     for (const auto& bar : graph.barriers()) {
-      if (bar.resource.index == h.vrs_rate_curr.index &&
+      if ((bar.resource.index == h.vrs_rate_curr.index ||
+           bar.resource.index == h.vrs_rate_prev.index) &&
           bar.qfot != FrameGraphQfotKind::None) {
-        rate_qfot = true;
+        ++rate_qfot_count;
+      }
+      if (bar.resource.index == h.vrs_rate_curr.index &&
+          bar.qfot == FrameGraphQfotKind::None &&
+          bar.src_queue == FrameGraphQueueKind::AsyncCompute &&
+          bar.dst_queue == FrameGraphQueueKind::Graphics) {
+        ++rate_cross_queue_barrier_count;
       }
     }
-    expect_true("vrs.rate_curr has QFOT barrier", rate_qfot);
+    expect_true("vrs.rate_prev/curr emit zero QFOT (concurrent)",
+                rate_qfot_count == 0);
+    expect_true("vrs.rate_curr keeps AC->G non-QFOT barrier",
+                rate_cross_queue_barrier_count == 1);
   }
 
   if (g_failures != 0) {

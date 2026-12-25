@@ -1641,7 +1641,17 @@ void DeferredRenderPath::createSlot(uint32_t slot_index) {
                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                       VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     rate_info.samples = VK_SAMPLE_COUNT_1_BIT;
-    rate_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    const uint32_t queue_families[2] = {
+        m_vk_context->getGraphicsQueueFamily(),
+        m_vk_context->getComputeQueueFamily()};
+    if (m_vk_context->hasDedicatedComputeQueue() &&
+        queue_families[0] != queue_families[1]) {
+      rate_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+      rate_info.queueFamilyIndexCount = 2;
+      rate_info.pQueueFamilyIndices = queue_families;
+    } else {
+      rate_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
     VmaAllocationCreateInfo alloc_info{};
     alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     result = vmaCreateImage(m_vk_allocator->getAllocator(), &rate_info,
@@ -2966,9 +2976,10 @@ void DeferredRenderPath::recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_inde
   writeVrsSobelDescriptors(frame_index, slot_index);
 
   if (frame_graph_managed) {
-    // vrs_sobel overwrites every texel of rate_image; FrameGraph handles the
-    // post-dispatch handoff to Graphics (QFOT on Dedicated Async Compute, or
-    // an intra-queue barrier in Fallback Graphics mode).
+    // vrs_sobel overwrites every texel of rate_image; rate_image uses
+    // VK_SHARING_MODE_CONCURRENT when a dedicated compute queue is active so
+    // no QFOT is required across frames or Graphics init/reads. FrameGraph
+    // handles the post-dispatch timeline semaphore wait and layout barrier.
     cmdImageBarrier(cmd, slot.rate_image, VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_GENERAL, 0u, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,

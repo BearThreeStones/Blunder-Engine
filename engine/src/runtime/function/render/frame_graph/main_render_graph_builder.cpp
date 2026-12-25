@@ -114,14 +114,16 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
         config.vrs_rate_width, config.vrs_rate_height,
         FrameGraphFormat::R8_UINT);
     h.vrs_rate_prev = builder.importExternal(vrs_desc, externals.vrs_rate_prev,
-                                             "vrs.rate_prev");
+                                             "vrs.rate_prev",
+                                             /*concurrent_queues=*/true);
   }
   if (use_vrs && externals.vrs_rate_curr != nullptr) {
     const FrameGraphResourceDesc vrs_desc = makeTextureDesc(
         config.vrs_rate_width, config.vrs_rate_height,
         FrameGraphFormat::R8_UINT);
     h.vrs_rate_curr = builder.importExternal(vrs_desc, externals.vrs_rate_curr,
-                                             "vrs.rate_curr");
+                                             "vrs.rate_curr",
+                                             /*concurrent_queues=*/true);
   }
   if (config.enable_volumetric_fog &&
       externals.volumetric_fog_integrated != nullptr) {
@@ -132,7 +134,7 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
     fog_desc.depth = config.fog_grid_z > 0u ? config.fog_grid_z : 1u;
     h.volumetric_fog_integrated = builder.importExternal(
         fog_desc, externals.volumetric_fog_integrated,
-        "volumetric_fog.integrated");
+        "volumetric_fog.integrated", /*concurrent_queues=*/true);
   }
   if (config.enable_overlay_lines && externals.overlay_lines_color != nullptr) {
     h.overlay_lines = builder.importExternal(
