@@ -31,6 +31,7 @@ class ForwardRenderPath;
 class GpuDrivenRenderer;
 class IEditorViewportCamera;
 class OverlaySystem;
+class PlaySessionController;
 class SceneInstance;
 class SsaOPass;
 class DofPass;
@@ -68,6 +69,13 @@ class VulkanGraphicsPipeline;
 struct Vertex;
 struct ForwardOpaqueDraw;
 struct ForwardFrameState;
+
+/// Per-RenderSystem cache owned by RenderSystem and populated by
+/// scene_render_bridge to avoid process-global static state across instances.
+struct ISceneRenderSyncCache {
+  virtual ~ISceneRenderSyncCache() = default;
+  virtual void reset() = 0;
+};
 
 struct RenderSystemInitInfo {
   AssetManager* asset_manager{nullptr};
@@ -151,6 +159,16 @@ class RenderSystem final {
   /// Drop all uploaded GPU meshes (Editor Asset Hot Reload after Mesh Reimport).
   void invalidateAllGpuMeshes() { clearGpuMeshes(); }
 
+  /// Headless test seam: register a prebuilt GpuMesh (e.g. createNullBackendStub)
+  /// for a MeshAsset without a Vulkan device.
+  GpuMesh* registerGpuMeshForHeadlessTest(const MeshAsset* mesh_asset,
+                                          eastl::unique_ptr<GpuMesh> gpu_mesh);
+  GpuMesh* findUploadedGpuMeshByAssetId(uint64_t asset_id) const;
+  GpuMesh* findUploadedSkinnedGpuMeshByAssetId(uint64_t asset_id,
+                                               bool gpu_skinned) const;
+  void registerUploadedSkinnedGpuMeshAssetId(uint64_t asset_id,
+                                             bool gpu_skinned, GpuMesh* mesh);
+
   bool addOpaqueMeshDraw(
       GpuMesh* gpu_mesh, eastl::shared_ptr<MaterialAsset> material,
       VulkanTexture* base_color_texture, VulkanTexture* metallic_roughness_texture,
@@ -176,15 +194,40 @@ class RenderSystem final {
   void clearOpaqueMeshDraws();
   void clearTransparentMeshDraws();
   void clearGpuDrivenDraws();
+  void clearAllMeshDraws();
+  void reserveMeshDraws(size_t expected_mesh_count);
+  void beginGpuDrivenDrawBatch();
+  void endGpuDrivenDrawBatch();
+  bool hasMeshDraw(EntityId entity_id) const;
+  bool removeMeshDraw(EntityId entity_id);
   /// Bump when the GPU-driven draw *set* changes (add/remove/material). Pose
   /// patches update packed instances in place and must not bump, or se-world
   /// copy/sort/pack runs every walk frame.
   void bumpGpuDrivenDrawGeneration() { ++m_gpu_driven_draw_generation; }
   uint64_t gpuDrivenDrawGeneration() const { return m_gpu_driven_draw_generation; }
-  /// Patch model / GPU skin palette on an already-synced draw. No texture walk.
-  void updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
+  /// Patch model / GPU skin palette on an already-synced draw via O(1) slot
+  /// lookup. Returns true iff model, mesh, or bone palette actually changed.
+  bool updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                           GpuMesh* gpu_mesh,
                           eastl::vector<glm::mat4> gpu_bone_palette);
+  void markPickInstancesDirty();
+  uint64_t pickInstancesDirtyMarkCount() const {
+    return m_pick_dirty_mark_count;
+  }
+  size_t opaqueMeshDrawCount() const { return m_opaque_mesh_draws.size(); }
+  size_t transparentMeshDrawCount() const {
+    return m_transparent_mesh_draws.size();
+  }
+  size_t gpuDrivenDrawCount() const { return m_gpu_driven_draws.size(); }
+  bool findDrawModelForEntity(EntityId entity_id, glm::mat4& out_model) const;
+  const GpuMesh* findDrawGpuMeshForEntity(EntityId entity_id) const;
+  const MaterialAsset* findDrawMaterialForEntity(EntityId entity_id) const;
+  bool findForwardSlotIndexForEntity(EntityId entity_id,
+                                     uint32_t& out_slot_index) const;
+  ISceneRenderSyncCache* sceneRenderSyncCache() const {
+    return m_scene_render_sync_cache.get();
+  }
+  void setSceneRenderSyncCache(eastl::unique_ptr<ISceneRenderSyncCache> cache);
   /// Poll TextureLoader before draw collection so resolveTexture sees residents.
   /// True if a copy adopted a resident image since the last pump.
   bool pumpTextureLoader();
@@ -193,8 +236,32 @@ class RenderSystem final {
   bool canReuseMeshDrawList(const SceneInstance* scene, uint64_t scene_generation,
                             bool gpu_meshes_uploaded, bool world_matrices_dirty,
                             bool pose_overlay, bool placement_preview) const;
+  bool canReuseMeshDrawListTopology(const SceneInstance* scene,
+                                    uint64_t mesh_topology_generation,
+                                    bool gpu_meshes_uploaded,
+                                    bool world_matrices_dirty,
+                                    bool pose_overlay,
+                                    uint64_t pose_overlay_generation,
+                                    bool placement_preview) const;
   void recordMeshDrawListSync(SceneInstance* scene, uint64_t scene_generation,
                               bool pose_overlay, bool placement_preview);
+  void recordMeshDrawListSync(SceneInstance* scene, uint64_t scene_generation,
+                              uint64_t mesh_topology_generation,
+                              bool pose_overlay,
+                              uint64_t pose_overlay_generation,
+                              bool placement_preview,
+                              const PlaySessionController* pose_overlay_session =
+                                  nullptr);
+  bool syncedHadPoseOverlay() const { return m_synced_had_pose_overlay; }
+  uint64_t syncedPoseOverlayGeneration() const {
+    return m_synced_pose_overlay_generation;
+  }
+  const PlaySessionController* syncedPoseOverlaySession() const {
+    return m_synced_pose_overlay_session;
+  }
+  void recordSyncedPoseOverlay(
+      const PlaySessionController* pose_overlay_session, bool pose_overlay,
+      uint64_t pose_overlay_generation);
   void invalidateMeshDrawListSync();
   uint32_t meshDrawListRebuildCount() const {
     return m_mesh_draw_list_rebuild_count;
@@ -318,11 +385,32 @@ class RenderSystem final {
   eastl::unique_ptr<TextureLoader> m_texture_loader;
 
   eastl::unordered_map<eastl::string, eastl::unique_ptr<GpuMesh>> m_gpu_meshes;
+  eastl::unordered_map<uint64_t, GpuMesh*> m_gpu_mesh_by_asset_id;
+  eastl::unordered_map<uint64_t, GpuMesh*> m_gpu_skinned_mesh_by_asset_id;
+  eastl::unordered_map<uint64_t, GpuMesh*> m_gpu_cpu_skinned_mesh_by_asset_id;
   VulkanTexture* m_fallback_texture{nullptr};
   eastl::vector<OpaqueMeshDraw> m_opaque_mesh_draws;
   eastl::vector<OpaqueMeshDraw> m_transparent_mesh_draws;
   eastl::vector<GpuDrivenDraw> m_gpu_driven_draws;
+  enum class MeshDrawBucket : uint8_t {
+    None = 0,
+    Opaque,
+    Transparent,
+    GpuDriven,
+  };
+  struct MeshDrawSlot {
+    MeshDrawBucket bucket{MeshDrawBucket::None};
+    uint32_t index{0};
+  };
+  eastl::vector<MeshDrawSlot> m_draw_slot_by_entity;
+  void setDrawSlot(EntityId entity_id, MeshDrawBucket bucket, uint32_t index);
+  void clearDrawSlot(EntityId entity_id);
+  void renumberForwardDrawSlots();
+  bool m_in_gpu_driven_draw_batch{false};
+  bool m_gpu_driven_draw_batch_dirty{false};
   uint64_t m_gpu_driven_draw_generation{0};
+  uint64_t m_pick_dirty_mark_count{0};
+  eastl::unique_ptr<ISceneRenderSyncCache> m_scene_render_sync_cache;
   eastl::shared_ptr<MaterialAsset> m_inspector_material;
   uint32_t m_current_frame{0};
   bool m_pending_scene_camera_focus{false};
@@ -357,6 +445,9 @@ class RenderSystem final {
   bool m_mesh_draw_list_synced{false};
   SceneInstance* m_synced_scene_instance{nullptr};
   uint64_t m_synced_scene_generation{0};
+  uint64_t m_synced_mesh_topology_generation{0};
+  uint64_t m_synced_pose_overlay_generation{0};
+  const PlaySessionController* m_synced_pose_overlay_session{nullptr};
   bool m_synced_had_pose_overlay{false};
   bool m_synced_had_preview{false};
   uint32_t m_mesh_draw_list_rebuild_count{0};

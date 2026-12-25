@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "EASTL/string.h"
 #include "EASTL/vector.h"
 
 namespace Blunder {
@@ -100,6 +101,14 @@ class PlaySessionController final {
   const std::string& playEntryScene() const { return m_play_entry_scene; }
   const std::string& playEntryGuid() const { return m_play_entry_guid; }
   const PlayPoseOverlayMap& poseOverlay() const { return m_pose_overlay; }
+  uint64_t poseOverlayGeneration() const { return m_pose_overlay_generation; }
+  /// Non-consuming query of entity names whose overlay pose changed after
+  /// `since_generation`. Returns false if the change log was cleared (e.g.
+  /// stop/reload/play) or trimmed past `since_generation`, requiring a full
+  /// sync.
+  bool collectPoseOverlayChangesSince(
+      uint64_t since_generation,
+      eastl::vector<eastl::string>& out_names) const;
 
   /// Surface a non-session error (e.g. Save and Play save failure) without
   /// starting Play.
@@ -141,6 +150,8 @@ class PlaySessionController final {
   void ingestPlayIssues();
   void ingestPlayReloads();
   void ingestPlayPoses();
+  void clearPoseOverlay();
+  void appendPoseOverlayChange(eastl::string name, uint64_t generation);
   std::chrono::steady_clock::time_point now() const;
 
   PlaySessionHooks m_hooks;
@@ -155,6 +166,15 @@ class PlaySessionController final {
   std::string m_play_entry_scene;
   std::string m_play_entry_guid;
   PlayPoseOverlayMap m_pose_overlay;
+  uint64_t m_pose_overlay_generation{0};
+  struct PoseOverlayChange final {
+    eastl::string name;
+    uint64_t generation{0};
+  };
+  static constexpr size_t k_pose_overlay_change_log_cap = 8192u;
+  eastl::vector<PoseOverlayChange> m_pose_overlay_change_log;
+  /// Generations <= this value have been cleared or trimmed from the change log.
+  uint64_t m_pose_overlay_change_log_floor{0};
   bool m_headless_play{false};
   bool m_has_starting_deadline{false};
   std::chrono::steady_clock::time_point m_starting_deadline{};
