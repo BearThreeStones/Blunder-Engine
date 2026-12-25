@@ -399,7 +399,7 @@ class RenderSystem final {
   eastl::unique_ptr<rhi::IOffscreenRenderTarget> m_camera_preview_offscreen;
   eastl::unique_ptr<DeferredRenderPath> m_camera_preview_deferred;
   eastl::array<eastl::unique_ptr<VulkanBuffer>, VulkanSync::k_max_frames_in_flight>
-      m_camera_preview_staging{};
+      m_camera_preview_staging;
   eastl::array<void*, VulkanSync::k_max_frames_in_flight>
       m_camera_preview_staging_map{};
   uint32_t m_camera_preview_staging_w{0};
