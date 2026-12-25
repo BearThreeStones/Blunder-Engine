@@ -47,6 +47,15 @@ jobs:
           fetch-depth: 0
           submodules: true
 
+      - name: Workflow guardrails (hardcoding & local-state)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          python scripts/guardrails/check_engine_hardcoding.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/guardrails/check_local_state_files.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Configure, build, and run ClassDB tests
         shell: powershell
         run: |
@@ -179,10 +188,38 @@ jobs:
             Write-Host "VULKAN_SDK is not set. Configure will fail if this tree requires the Vulkan SDK."
           }
 
-          & $cmake --preset vs2026-debug -DBLUNDER_CL_MP_COUNT=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test -- /m:1 /p:CL_MPCount=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $timingRows = New-Object System.Collections.Generic.List[string]
+          function Write-TimingSummary {
+            if ($env:GITHUB_STEP_SUMMARY -and $timingRows.Count -gt 0) {
+              @(
+                "### Build & Test Timing (Windows)"
+                "| Step | Exit | Elapsed (s) |"
+                "|------|------|-------------|"
+                $timingRows
+              ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            }
+          }
+          function Invoke-TimedStep([string]$StepName, [scriptblock]$Body) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $rc = 1
+            try {
+              $global:LASTEXITCODE = 0
+              & $Body | Out-Host
+              $rc = if ($LASTEXITCODE -ne 0) { $LASTEXITCODE } elseif (-not $?) { 1 } else { 0 }
+            } finally {
+              $sw.Stop()
+              $elapsed = "{0:F2}" -f $sw.Elapsed.TotalSeconds
+              Write-Host "[timing] step=$StepName exit=$rc elapsed_s=$elapsed"
+              $timingRows.Add("| $StepName | $rc | $elapsed |")
+            }
+            if ($rc -ne 0) {
+              Write-TimingSummary
+              exit $rc
+            }
+          }
+
+          Invoke-TimedStep "configure" { & $cmake --preset vs2026-debug -DBLUNDER_CL_MP_COUNT=1 }
+          Invoke-TimedStep "build" { & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test -- /m:1 /p:CL_MPCount=1 }
 
           $searchRoots = @(
             (Join-Path $env:GITHUB_WORKSPACE ".cmake_deps"),
@@ -200,8 +237,8 @@ jobs:
           }
 
           # enable_testing() lives in engine/src/tests, so the VS build lists tests there.
-          ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Invoke-TimedStep "ctest" { ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX }
+          Write-TimingSummary
 
   linux:
     name: Linux
@@ -218,6 +255,12 @@ jobs:
           # First-level only: nested trees (e.g. ktx tests/cts) are not needed to build.
           fetch-depth: 0
           submodules: true
+
+      - name: Workflow guardrails (hardcoding & local-state)
+        run: |
+          set -euo pipefail
+          python3 scripts/guardrails/check_engine_hardcoding.py
+          python3 scripts/guardrails/check_local_state_files.py
 
       - name: Install build packages
         run: |
@@ -270,15 +313,36 @@ jobs:
         run: |
           set -euo pipefail
           ln -sfn CMakeLists_linux.cmake CMakeLists.txt
+          start_ns="$(date +%s%N)"
+          rc=0
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_C_COMPILER=gcc \
             -DSDL_WAYLAND=OFF \
-            -DCMAKE_CXX_FLAGS="-DEASTL_USER_DEFINED_ALLOCATOR"
+            -DCMAKE_CXX_FLAGS="-DEASTL_USER_DEFINED_ALLOCATOR" || rc=$?
+          end_ns="$(date +%s%N)"
+          elapsed="$(awk -v s="$start_ns" -v e="$end_ns" 'BEGIN { printf "%.2f", (e - s) / 1e9 }')"
+          echo "[timing] step=configure exit=${rc} elapsed_s=${elapsed}"
+          {
+            echo "### Build & Test Timing (Linux)"
+            echo "| Step | Exit | Elapsed (s) |"
+            echo "|------|------|-------------|"
+            echo "| configure | ${rc} | ${elapsed} |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${rc}"
 
       - name: Build
-        run: cmake --build build
+        run: |
+          set -euo pipefail
+          start_ns="$(date +%s%N)"
+          rc=0
+          cmake --build build || rc=$?
+          end_ns="$(date +%s%N)"
+          elapsed="$(awk -v s="$start_ns" -v e="$end_ns" 'BEGIN { printf "%.2f", (e - s) / 1e9 }')"
+          echo "[timing] step=build exit=${rc} elapsed_s=${elapsed}"
+          echo "| build | ${rc} | ${elapsed} |" >> "${GITHUB_STEP_SUMMARY}"
+          exit "${rc}"
 
       - name: ClassDB Test runs
         run: |
@@ -286,5 +350,12 @@ jobs:
           slang_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" -name 'libslang.so' -printf '%h:' 2>/dev/null || true)"
           slint_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
           export LD_LIBRARY_PATH="${slang_lib_dirs}${slint_lib_dirs}${GITHUB_WORKSPACE}/.cmake_deps/slint-sdk-1.19.1/install/lib:${LD_LIBRARY_PATH:-}"
+          start_ns="$(date +%s%N)"
+          rc=0
           ctest --test-dir build --output-on-failure --no-tests=error \
-            -R "${MERGE_CI_CTEST_REGEX}"
+            -R "${MERGE_CI_CTEST_REGEX}" || rc=$?
+          end_ns="$(date +%s%N)"
+          elapsed="$(awk -v s="$start_ns" -v e="$end_ns" 'BEGIN { printf "%.2f", (e - s) / 1e9 }')"
+          echo "[timing] step=ctest exit=${rc} elapsed_s=${elapsed}"
+          echo "| ctest | ${rc} | ${elapsed} |" >> "${GITHUB_STEP_SUMMARY}"
+          exit "${rc}"

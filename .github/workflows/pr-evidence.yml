@@ -1,0 +1,30 @@
+# PR agy evidence gate — verifies coding PR descriptions include:
+#   1. Exact agy command
+#   2. Exit code
+#   3. Log path
+# Runs on `edited` so updating a PR body re-checks immediately without rebuilding.
+
+name: PR agy evidence
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-evidence:
+    name: PR agy evidence
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check agy verification evidence
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/guardrails/check_pr_agy_evidence.py --repo engine

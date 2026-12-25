@@ -11,6 +11,25 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$totalSw = [System.Diagnostics.Stopwatch]::StartNew()
+$totalExit = 1
+
+function Invoke-TimedStep([string]$StepName, [scriptblock]$Body) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $rc = 1
+    try {
+        $global:LASTEXITCODE = 0
+        & $Body | Out-Host
+        $rc = if ($LASTEXITCODE -ne 0) { $LASTEXITCODE } elseif (-not $?) { 1 } else { 0 }
+    } finally {
+        $sw.Stop()
+        Write-Host ("[timing] step={0} exit={1} elapsed_s={2:F2}" -f $StepName, $rc, $sw.Elapsed.TotalSeconds)
+    }
+    return $rc
+}
+
+try {
+
 if ([string]::IsNullOrWhiteSpace($EngineRoot)) {
     $EngineRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 }
@@ -51,9 +70,10 @@ if (-not $SkipCook) {
     }
 
     Write-Host "Cook $ProjectRoot"
-    & $compiler --project-root $ProjectRoot --force
-    if ($LASTEXITCODE -ne 0) {
-        throw "asset_compiler failed: $LASTEXITCODE"
+    $cookRc = Invoke-TimedStep "cook" { & $compiler --project-root $ProjectRoot --force }
+    if ($cookRc -ne 0) {
+        $totalExit = $cookRc
+        throw "asset_compiler failed: $cookRc"
     }
 }
 
@@ -68,9 +88,10 @@ if (-not $engineDir.EndsWith("\") -and -not $engineDir.EndsWith("/")) {
     $engineDir = $engineDir + "\"
 }
 Write-Host "Publish scripts $($scriptsCsproj.FullName)"
-dotnet build $scriptsCsproj.FullName -c $Config -o $scriptsOut "-p:BlunderEngineDir=$engineDir"
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet scripts publish failed: $LASTEXITCODE"
+$dotnetRc = Invoke-TimedStep "dotnet_build" { dotnet build $scriptsCsproj.FullName -c $Config -o $scriptsOut "-p:BlunderEngineDir=$engineDir" }
+if ($dotnetRc -ne 0) {
+    $totalExit = $dotnetRc
+    throw "dotnet scripts publish failed: $dotnetRc"
 }
 
 if (Test-Path $OutDir) {
@@ -237,5 +258,10 @@ if (Test-Path $zip) {
 if (Test-Path $installer) {
     Write-Host "Installer $installer"
 }
+$totalExit = 0
 $global:LASTEXITCODE = 0
-exit 0
+} finally {
+    $totalSw.Stop()
+    Write-Host ("[timing] step=pack_dogwalk_player_total exit={0} elapsed_s={1:F2}" -f $totalExit, $totalSw.Elapsed.TotalSeconds)
+}
+exit $totalExit
