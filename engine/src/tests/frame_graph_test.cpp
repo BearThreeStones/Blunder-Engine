@@ -1483,7 +1483,10 @@ bool barrierEqual(const Blunder::FrameGraphBarrier& a,
          a.from.undefined == b.from.undefined && a.from.access == b.from.access &&
          a.from.usage == b.from.usage && a.to.undefined == b.to.undefined &&
          a.to.access == b.to.access && a.to.usage == b.to.usage &&
-         a.after.index == b.after.index && a.before.index == b.before.index;
+         a.after.index == b.after.index && a.before.index == b.before.index &&
+         a.aliasing == b.aliasing &&
+         a.aliasing_src_stages == b.aliasing_src_stages &&
+         a.aliasing_src_access == b.aliasing_src_access;
 }
 
 void testClearForwardColorWawPlan() {
@@ -3451,10 +3454,172 @@ void testSamePassWriteReadAliasingPreservesWriteAccess() {
             deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Texture);
         ok = bar.after.index == p0.index &&
              sync.src.access == FrameGraphAccess::k_color_attachment_write &&
-             sync.src.stage == FrameGraphStage::k_color_attachment_output;
+             sync.src.stage == (FrameGraphStage::k_color_attachment_output |
+                                FrameGraphStage::k_fragment_shader |
+                                FrameGraphStage::k_compute_shader);
       }
     }
-    expect_true("same-pass-rw-alias tex keeps color write", ok);
+    expect_true("same-pass-rw-alias tex keeps color write and sampled stage",
+                ok);
+  }
+
+  // Case 1A: write(Storage) + read(IndirectArgs) in p0, then bufB reuses slot.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle bufA =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufA");
+    const FrameGraphHandle bufB =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufB");
+    const FrameGraphPassHandle p0 = b.addPass("write_then_indirect");
+    b.write(p0, bufA, FrameGraphUsage::Storage);
+    b.read(p0, bufA, FrameGraphUsage::IndirectArgs);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("reuse_slot");
+    b.write(p1, bufB, FrameGraphUsage::Storage);
+    b.markSink(p1);
+
+    expect_true("alias write+indirect compile", g.compile().ok);
+    expect_true("alias write+indirect plan", planOk(g));
+    expect_true("alias write+indirect shared slot",
+                g.transientPoolSlot(bufA) == g.transientPoolSlot(bufB));
+    bool ok = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == bufB.index && bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+        ok = sync.is_buffer && bar.from.undefined &&
+             bar.after.index == p0.index &&
+             sync.src.stage == (FrameGraphStage::k_compute_shader |
+                                FrameGraphStage::k_fragment_shader |
+                                FrameGraphStage::k_draw_indirect) &&
+             sync.src.access == FrameGraphAccess::k_shader_write;
+      }
+    }
+    expect_true("alias write+indirect keeps trailing DrawIndirect stage", ok);
+
+    const std::string json = g.exportJson();
+    JsonValidator v(json);
+    expect_true("alias write+indirect json valid", v.validate());
+    expect_true(
+        "alias write+indirect json has DrawIndirect stage and write-only mask",
+        json.find("\"stage\":\"DrawIndirect|FragmentShader|ComputeShader\"") !=
+                std::string::npos &&
+            json.find("\"access_mask\":\"ShaderWrite\"") != std::string::npos &&
+            json.find("IndirectCommandRead") == std::string::npos);
+  }
+
+  // Case 1B: read(IndirectArgs) + write(Storage) in p0, then bufB reuses slot.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle bufA =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufA");
+    const FrameGraphHandle bufB =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufB");
+    const FrameGraphPassHandle p0 = b.addPass("indirect_then_write");
+    b.read(p0, bufA, FrameGraphUsage::IndirectArgs);
+    b.write(p0, bufA, FrameGraphUsage::Storage);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("reuse_slot");
+    b.write(p1, bufB, FrameGraphUsage::Storage);
+    b.markSink(p1);
+
+    expect_true("alias indirect+write compile", g.compile().ok);
+    expect_true("alias indirect+write plan", planOk(g));
+    expect_true("alias indirect+write shared slot",
+                g.transientPoolSlot(bufA) == g.transientPoolSlot(bufB));
+    bool ok = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == bufB.index && bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+        ok = bar.after.index == p0.index &&
+             sync.src.stage == (FrameGraphStage::k_compute_shader |
+                                FrameGraphStage::k_fragment_shader |
+                                FrameGraphStage::k_draw_indirect) &&
+             sync.src.access == FrameGraphAccess::k_shader_write;
+      }
+    }
+    expect_true("alias indirect+write merges all stages", ok);
+  }
+
+  // Case 1C: terminal pass read-only with multiple usages (Storage + IndirectArgs).
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle bufA =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufA");
+    const FrameGraphHandle bufB =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufB");
+    const FrameGraphHandle bridge = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "bridge");
+    const FrameGraphPassHandle p_init = b.addPass("init_buf");
+    b.write(p_init, bufA, FrameGraphUsage::Storage);
+    const FrameGraphPassHandle p0 = b.addPass("multi_read");
+    b.read(p0, bufA, FrameGraphUsage::Storage);
+    b.read(p0, bufA, FrameGraphUsage::IndirectArgs);
+    b.write(p0, bridge, FrameGraphUsage::ColorAttachment);
+    const FrameGraphPassHandle p1 = b.addPass("reuse_slot");
+    b.read(p1, bridge, FrameGraphUsage::Sampled);
+    b.write(p1, bufB, FrameGraphUsage::Storage);
+    b.markSink(p1);
+
+    expect_true("alias multi-read compile", g.compile().ok);
+    expect_true("alias multi-read plan", planOk(g));
+    expect_true("alias multi-read shared slot",
+                g.transientPoolSlot(bufA) == g.transientPoolSlot(bufB));
+    bool ok = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == bufB.index && bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+        ok = bar.after.index == p0.index &&
+             sync.src.stage == (FrameGraphStage::k_compute_shader |
+                                FrameGraphStage::k_fragment_shader |
+                                FrameGraphStage::k_draw_indirect) &&
+             sync.src.access == FrameGraphAccess::k_none;
+      }
+    }
+    expect_true("alias multi-read merges stages with zero access", ok);
+  }
+
+  // Case 1D: multiple distinct writes + trailing read in terminal pass.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle bufA =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufA");
+    const FrameGraphHandle bufB =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufB");
+    const FrameGraphPassHandle p0 = b.addPass("multi_write_then_indirect");
+    b.write(p0, bufA, FrameGraphUsage::TransferDst);
+    b.write(p0, bufA, FrameGraphUsage::Storage);
+    b.read(p0, bufA, FrameGraphUsage::IndirectArgs);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("reuse_slot");
+    b.write(p1, bufB, FrameGraphUsage::Storage);
+    b.markSink(p1);
+
+    expect_true("alias multi-write compile", g.compile().ok);
+    expect_true("alias multi-write plan", planOk(g));
+    expect_true("alias multi-write shared slot",
+                g.transientPoolSlot(bufA) == g.transientPoolSlot(bufB));
+    bool ok = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == bufB.index && bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+        ok = bar.after.index == p0.index &&
+             sync.src.stage == (FrameGraphStage::k_transfer |
+                                FrameGraphStage::k_compute_shader |
+                                FrameGraphStage::k_fragment_shader |
+                                FrameGraphStage::k_draw_indirect) &&
+             sync.src.access == (FrameGraphAccess::k_transfer_write |
+                                 FrameGraphAccess::k_shader_write);
+      }
+    }
+    expect_true("alias multi-write merges stages and all write bits", ok);
   }
 
   // Direct aliasing derivation checks with mismatched AccessKind vs Usage.
@@ -3482,7 +3647,132 @@ void testSamePassWriteReadAliasingPreservesWriteAccess() {
         b_write_tsrc, FrameGraphResourceShape::Texture);
     expect_true("alias Write(TransferSrc) clears read-only src access",
                 s2.src.access == FrameGraphAccess::k_none);
+
+    FrameGraphBarrier b_extra{};
+    b_extra.aliasing = true;
+    b_extra.from.undefined = true;
+    b_extra.from.access = FrameGraphAccessKind::Write;
+    b_extra.from.usage = FrameGraphUsage::Storage;
+    b_extra.to.usage = FrameGraphUsage::Storage;
+    b_extra.to.access = FrameGraphAccessKind::Write;
+    b_extra.aliasing_src_stages = FrameGraphStage::k_draw_indirect;
+    b_extra.aliasing_src_access = FrameGraphAccess::k_indirect_command_read |
+                                  FrameGraphAccess::k_transfer_write;
+    const FrameGraphBarrierSync s3 =
+        deriveFrameGraphBarrierSync(b_extra, FrameGraphResourceShape::Buffer);
+    expect_true("alias extra fields merge stage and filter read access bits",
+                s3.src.stage == (FrameGraphStage::k_fragment_shader |
+                                 FrameGraphStage::k_compute_shader |
+                                 FrameGraphStage::k_draw_indirect) &&
+                    s3.src.access == (FrameGraphAccess::k_shader_write |
+                                      FrameGraphAccess::k_transfer_write));
   }
+}
+
+void testPoolBeginFrameInvalidatesOldGraphAndAllowsNewFrameReuse() {
+  using namespace Blunder;
+  DummyAllocator alloc;
+  FrameGraphTransientPool pool(alloc);
+
+  FrameGraph g1;
+  int g1_runs = 0;
+  FrameGraphHandle t1{};
+  FrameGraphHandle b1{};
+  {
+    GraphBuilder b(g1);
+    t1 = b.createTransient(FrameGraphResourceShape::Texture, legalColorDesc(),
+                           "t1");
+    b1 = b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "b1");
+    const FrameGraphPassHandle p = b.addPass("g1_pass");
+    b.write(p, t1, FrameGraphUsage::ColorAttachment);
+    b.write(p, b1, FrameGraphUsage::Storage);
+    b.markSink(p);
+    b.setExecute(p, [&](IFrameGraphRecorder&) { ++g1_runs; });
+  }
+  expect_true("pool-epoch g1 compile", g1.compile().ok);
+  expect_true("pool-epoch g1 alloc", g1.allocate(pool).ok);
+  expect_true("pool-epoch g1 plan", planOk(g1));
+  rhi::IGpuTexture* old_tex = g1.resolvedTexture(t1);
+  rhi::IGpuBuffer* old_buf = g1.resolvedBuffer(b1);
+  expect_true("pool-epoch g1 created 1 tex and 1 buf",
+              old_tex != nullptr && old_buf != nullptr &&
+                  alloc.texture_creates == 1 && alloc.buffer_creates == 1);
+  DummyRecorder rec1;
+  const FrameGraphExecuteResult exec1 = g1.execute(rec1);
+  expect_true("pool-epoch g1 execute ok", exec1.ok && g1_runs == 1);
+
+  pool.beginFrame();
+  expect_true("pool-epoch beginFrame clears g1 borrowed pointers",
+              g1.resolvedTexture(t1) == nullptr &&
+                  g1.resolvedBuffer(b1) == nullptr);
+  DummyRecorder rec_stale;
+  const FrameGraphExecuteResult stale_exec = g1.execute(rec_stale);
+  expect_true("pool-epoch stale g1 execute rejected NotAllocated",
+              !stale_exec.ok &&
+                  stale_exec.reason == FrameGraphExecuteReason::NotAllocated &&
+                  rec_stale.events.empty() && g1_runs == 1);
+  expect_true("pool-epoch beginFrame keeps cached resources",
+              pool.stats().active_slots == 0 &&
+                  pool.stats().cached_textures == 1 &&
+                  pool.stats().cached_buffers == 1);
+
+  FrameGraph g2;
+  int g2_runs = 0;
+  FrameGraphHandle t2{};
+  FrameGraphHandle b2{};
+  {
+    GraphBuilder b(g2);
+    t2 = b.createTransient(FrameGraphResourceShape::Texture, legalColorDesc(),
+                           "t2");
+    b2 = b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "b2");
+    const FrameGraphPassHandle p = b.addPass("g2_pass");
+    b.write(p, t2, FrameGraphUsage::ColorAttachment);
+    b.write(p, b2, FrameGraphUsage::Storage);
+    b.markSink(p);
+    b.setExecute(p, [&](IFrameGraphRecorder&) { ++g2_runs; });
+  }
+  expect_true("pool-epoch g2 compile", g2.compile().ok);
+  expect_true("pool-epoch g2 alloc", g2.allocate(pool).ok);
+  expect_true("pool-epoch g2 plan", planOk(g2));
+  expect_true("pool-epoch g2 reuses cached slots with zero creates",
+              alloc.texture_creates == 1 && alloc.buffer_creates == 1 &&
+                  pool.stats().cache_hits == 2 &&
+                  g2.resolvedTexture(t2) == old_tex &&
+                  g2.resolvedBuffer(b2) == old_buf);
+  DummyRecorder rec2;
+  const FrameGraphExecuteResult exec2 = g2.execute(rec2);
+  expect_true("pool-epoch g2 execute ok", exec2.ok && g2_runs == 1);
+
+  DummyRecorder rec_stale2;
+  expect_true("pool-epoch g1 still NotAllocated while g2 active",
+              g1.execute(rec_stale2).reason ==
+                      FrameGraphExecuteReason::NotAllocated &&
+                  g1_runs == 1);
+  g1.reset();
+  DummyRecorder rec2_again;
+  expect_true("pool-epoch g1.reset does not disturb g2",
+              pool.stats().active_slots == 2 && g2.execute(rec2_again).ok &&
+                  g2_runs == 2);
+
+  // beginFrame() followed by trim(0) leaves no dangling pointers in g2.
+  pool.beginFrame();
+  pool.trim(0);
+  expect_true("pool-epoch trim(0) clears caches and keeps g2 detached",
+              pool.stats().cached_textures == 0 &&
+                  pool.stats().cached_buffers == 0 &&
+                  g2.resolvedTexture(t2) == nullptr &&
+                  g2.resolvedBuffer(b2) == nullptr);
+  DummyRecorder rec_trimmed;
+  expect_true("pool-epoch g2 execute after trim rejected NotAllocated",
+              g2.execute(rec_trimmed).reason ==
+                      FrameGraphExecuteReason::NotAllocated &&
+                  rec_trimmed.events.empty() && g2_runs == 2);
+
+  // Detached compiled graph can be re-allocated and executed in the new frame.
+  expect_true("pool-epoch g2 re-alloc ok", g2.allocate(pool).ok);
+  DummyRecorder rec3;
+  expect_true("pool-epoch g2 execute after re-alloc ok",
+              g2.execute(rec3).ok && g2_runs == 3);
 }
 
 void testPoolBackendSwitchAndLifecycleSafety() {
@@ -3803,6 +4093,7 @@ int main() {
   testExportDotAndJsonDeterminismAndEscaping();
   testTransientBufferReuseAndAliasing();
   testSamePassWriteReadAliasingPreservesWriteAccess();
+  testPoolBeginFrameInvalidatesOldGraphAndAllowsNewFrameReuse();
   testPoolBackendSwitchAndLifecycleSafety();
   testSnapshotAndQueryApis();
   testExportEdgeCases();

@@ -221,6 +221,8 @@ struct FrameGraphBarrier {
   FrameGraphPassHandle after{};
   FrameGraphPassHandle before{};
   bool aliasing{false};
+  FrameGraphStageFlags aliasing_src_stages{FrameGraphStage::k_none};
+  FrameGraphAccessFlags aliasing_src_access{FrameGraphAccess::k_none};
 };
 
 struct FrameGraphBarrierSync {
@@ -286,9 +288,12 @@ class FrameGraph;
 // - Call FrameGraph::reset() before calling pool.clear() (or destroying the
 //   pool). If clear()/destruction happens earlier, bound graphs are detached so
 //   they never retain dangling raw pointers.
-// - Call beginFrame() only after the previous frame's execute() has completed;
-//   same-frame graph.reset() / setup mutation releases borrowed slots back to
-//   the pool immediately when the pool frame epoch has not advanced.
+// - Call beginFrame() only after the previous frame's execute() has completed.
+//   beginFrame() detaches all previously bound graphs (clearing borrowed slot
+//   pointers and marking them unallocated) while keeping cached physical
+//   resources for reuse; same-frame graph.reset() / setup mutation releases
+//   borrowed slots back to the pool immediately when the pool frame epoch has
+//   not advanced.
 class FrameGraphTransientPool final {
  public:
   struct BackendCallbacks {
@@ -438,8 +443,9 @@ class FrameGraph final {
   FrameGraphCompileResult compile();
   FrameGraphAllocateResult allocate(IFrameGraphAllocator& allocator);
   // Borrows transient slot resources from `pool`. `pool` must outlive
-  // execute(); call reset() before pool.clear(). If pool.clear() or pool
-  // destruction runs first, this graph is detached and becomes unallocated.
+  // execute(); call reset() before pool.clear(). When pool.beginFrame(),
+  // pool.clear(), or pool destruction runs, this graph is detached and becomes
+  // unallocated.
   FrameGraphAllocateResult allocate(FrameGraphTransientPool& pool);
   FrameGraphPlanBarriersResult planBarriers();
   FrameGraphExecuteResult execute(IFrameGraphRecorder& recorder);

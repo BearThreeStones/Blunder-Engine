@@ -479,7 +479,9 @@ FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     prev.undefined = false;
     out.src = deriveFrameGraphSyncState(prev, shape);
     out.src.layout = FrameGraphImageLayout::Undefined;
-    out.src.access &= k_frame_graph_write_access_mask;
+    out.src.stage |= barrier.aliasing_src_stages;
+    out.src.access = (out.src.access | barrier.aliasing_src_access) &
+                     k_frame_graph_write_access_mask;
   } else {
     out.src = deriveFrameGraphSyncState(barrier.from, shape);
   }
@@ -511,6 +513,7 @@ void FrameGraphTransientPool::setCallbacks(BackendCallbacks callbacks) {
 }
 
 void FrameGraphTransientPool::beginFrame() {
+  detachBoundGraphs();
   ++m_frame_index;
   for (TextureEntry& entry : m_textures) {
     entry.in_use = false;
@@ -1452,6 +1455,8 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
     FrameGraphResourceState last{};
     bool has_write{false};
     FrameGraphResourceState last_write{};
+    FrameGraphStageFlags all_stages{FrameGraphStage::k_none};
+    FrameGraphAccessFlags write_access{FrameGraphAccess::k_none};
   };
 
   std::vector<std::vector<ChainPass>> chains(resource_count);
@@ -1484,9 +1489,13 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
         entry.last = state;
         const FrameGraphSyncState sync =
             deriveFrameGraphSyncState(state, resource_shape);
-        if ((sync.access & k_frame_graph_write_access_mask) != 0) {
+        entry.all_stages |= sync.stage;
+        const FrameGraphAccessFlags write_bits =
+            sync.access & k_frame_graph_write_access_mask;
+        if (write_bits != 0) {
           entry.has_write = true;
           entry.last_write = state;
+          entry.write_access |= write_bits;
         }
       }
       if (any) {
@@ -1532,6 +1541,8 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
                 row.from.access = prev_last.last.access;
                 row.from.usage = prev_last.last.usage;
               }
+              row.aliasing_src_stages = prev_last.all_stages;
+              row.aliasing_src_access = prev_last.write_access;
               row.after = prev_last.pass;
               row.aliasing = true;
             }
