@@ -68,12 +68,19 @@ enum class FrameGraphQueueKind : uint8_t {
   AsyncCompute = 1,
 };
 
+enum class FrameGraphQfotKind : uint8_t {
+  None = 0,
+  Release = 1,
+  Acquire = 2,
+};
+
 inline constexpr uint32_t k_invalid_pool_slot = ~0u;
 
 const char* frameGraphFormatName(FrameGraphFormat format);
 bool isDepthFormat(FrameGraphFormat format);
 const char* frameGraphUsageName(FrameGraphUsage usage);
 const char* frameGraphQueueKindName(FrameGraphQueueKind queue);
+const char* frameGraphQfotKindName(FrameGraphQfotKind kind);
 const char* frameGraphAccessKindName(FrameGraphAccessKind access);
 const char* frameGraphResourceKindName(FrameGraphResourceKind kind);
 const char* frameGraphResourceShapeName(FrameGraphResourceShape shape);
@@ -151,6 +158,9 @@ inline constexpr FrameGraphStageFlags k_compute_shader = 1u << 6;
 inline constexpr FrameGraphStageFlags k_transfer = 1u << 7;
 inline constexpr FrameGraphStageFlags k_fragment_shading_rate_attachment =
     1u << 8;
+inline constexpr FrameGraphStageFlags k_bottom_of_pipe = 1u << 9;
+inline constexpr FrameGraphStageFlags k_compute_queue_stage_mask =
+    k_top_of_pipe | k_compute_shader | k_transfer | k_bottom_of_pipe;
 }  // namespace FrameGraphStage
 
 using FrameGraphAccessFlags = uint32_t;
@@ -215,6 +225,16 @@ struct FrameGraphResourceState {
   FrameGraphUsage usage{FrameGraphUsage::Sampled};
 };
 
+struct FrameGraphCompileOptions {
+  bool dedicated_async_compute{false};
+};
+
+struct FrameGraphSemaphoreWait {
+  uint64_t timeline_value{0};
+  FrameGraphQueueKind source_queue{FrameGraphQueueKind::Graphics};
+  FrameGraphStageFlags dst_stages{FrameGraphStage::k_top_of_pipe};
+};
+
 struct FrameGraphBarrier {
   FrameGraphHandle resource{};
   FrameGraphResourceState from{};
@@ -224,6 +244,18 @@ struct FrameGraphBarrier {
   bool aliasing{false};
   FrameGraphStageFlags aliasing_src_stages{FrameGraphStage::k_none};
   FrameGraphAccessFlags aliasing_src_access{FrameGraphAccess::k_none};
+  FrameGraphQfotKind qfot{FrameGraphQfotKind::None};
+  FrameGraphQueueKind src_queue{FrameGraphQueueKind::Graphics};
+  FrameGraphQueueKind dst_queue{FrameGraphQueueKind::Graphics};
+};
+
+struct FrameGraphSubmission {
+  uint32_t submission_index{0};
+  FrameGraphQueueKind queue{FrameGraphQueueKind::Graphics};
+  std::vector<FrameGraphPassHandle> passes;
+  std::vector<FrameGraphSemaphoreWait> waits;
+  uint64_t signal_value{0};
+  std::vector<FrameGraphBarrier> release_barriers;
 };
 
 struct FrameGraphBarrierSync {
@@ -261,7 +293,9 @@ class IFrameGraphRecorder {
  public:
   virtual ~IFrameGraphRecorder() = default;
 
+  virtual void beginSubmission(const FrameGraphSubmission&) {}
   virtual void pipelineBarrier(const FrameGraphBarrier& barrier) = 0;
+  virtual void endSubmission(const FrameGraphSubmission&) {}
 };
 
 struct FrameGraphLifetime {
@@ -374,15 +408,18 @@ struct FrameGraphCapacityStats {
   std::size_t live_passes_capacity{0};
   std::size_t barriers_capacity{0};
   std::size_t transient_slots_capacity{0};
+  std::size_t submissions_capacity{0};
 };
 
 struct FrameGraphSnapshotPass {
   uint32_t index{0};
   std::string name;
   FrameGraphQueueKind queue{FrameGraphQueueKind::Graphics};
+  FrameGraphQueueKind effective_queue{FrameGraphQueueKind::Graphics};
   bool sink{false};
   bool live{false};
   uint32_t live_order{~0u};
+  uint32_t submission_index{~0u};
 };
 
 struct FrameGraphSnapshotResource {
@@ -399,11 +436,13 @@ struct FrameGraphSnapshotResource {
 struct FrameGraphSnapshot {
   bool compiled{false};
   bool barriers_planned{false};
+  bool dedicated_async_compute{false};
   std::vector<FrameGraphSnapshotPass> passes;
   std::vector<uint32_t> live_pass_order;
   std::vector<FrameGraphSnapshotResource> resources;
   std::vector<FrameGraphTransientSlot> transient_slots;
   std::vector<FrameGraphBarrier> barriers;
+  std::vector<FrameGraphSubmission> submissions;
 };
 
 class GraphBuilder final {
@@ -417,10 +456,12 @@ class GraphBuilder final {
                                          const char* debug_name = nullptr);
   FrameGraphHandle importExternal(const FrameGraphResourceDesc& desc,
                                   rhi::IGpuTexture* texture,
-                                  const char* debug_name = nullptr);
+                                  const char* debug_name = nullptr,
+                                  bool concurrent_queues = false);
   FrameGraphHandle importExternal(const FrameGraphResourceDesc& desc,
                                   rhi::IGpuBuffer* buffer,
-                                  const char* debug_name = nullptr);
+                                  const char* debug_name = nullptr,
+                                  bool concurrent_queues = false);
 
   FrameGraphPassHandle addPass(
       const char* debug_name = nullptr,
@@ -447,7 +488,7 @@ class FrameGraph final {
 
   void reset();
 
-  FrameGraphCompileResult compile();
+  FrameGraphCompileResult compile(const FrameGraphCompileOptions& options = {});
   FrameGraphAllocateResult allocate(IFrameGraphAllocator& allocator);
   // Borrows transient slot resources from `pool`. `pool` must outlive
   // execute(); call reset() before pool.clear(). When pool.beginFrame(),
@@ -456,21 +497,30 @@ class FrameGraph final {
   FrameGraphAllocateResult allocate(FrameGraphTransientPool& pool);
   FrameGraphPlanBarriersResult planBarriers();
   FrameGraphExecuteResult execute(IFrameGraphRecorder& recorder);
+  FrameGraphExecuteResult executeSubmission(uint32_t submission_index,
+                                            IFrameGraphRecorder& recorder);
 
   const std::vector<FrameGraphPassHandle>& livePasses() const {
     return m_live_passes;
   }
 
   const std::vector<FrameGraphBarrier>& barriers() const;
+  const std::vector<FrameGraphSubmission>& submissions() const;
+  bool dedicatedAsyncComputeEnabled() const {
+    return m_compile_options.dedicated_async_compute;
+  }
 
   uint32_t passCount() const;
   uint32_t resourceCount() const;
   bool isPassLive(FrameGraphPassHandle pass) const;
   FrameGraphQueueKind passQueue(FrameGraphPassHandle pass) const;
+  FrameGraphQueueKind effectivePassQueue(FrameGraphPassHandle pass) const;
+  uint32_t passSubmissionIndex(FrameGraphPassHandle pass) const;
   const std::string& passName(FrameGraphPassHandle pass) const;
   const std::string& resourceName(FrameGraphHandle resource) const;
 
   bool isResourceLive(FrameGraphHandle resource) const;
+  bool isResourceConcurrent(FrameGraphHandle resource) const;
   FrameGraphLifetime lifetime(FrameGraphHandle resource) const;
   FrameGraphResourceKind resourceKind(FrameGraphHandle resource) const;
   FrameGraphResourceShape resourceShape(FrameGraphHandle resource) const;
@@ -508,6 +558,7 @@ class FrameGraph final {
     std::unique_ptr<rhi::IGpuTexture> owned_texture;
     std::unique_ptr<rhi::IGpuBuffer> owned_buffer;
     std::string debug_name;
+    bool concurrent_queues{false};
     bool live{false};
     FrameGraphLifetime lifetime{};
     uint32_t pool_slot{k_invalid_pool_slot};
@@ -528,7 +579,8 @@ class FrameGraph final {
                                const FrameGraphResourceDesc& desc,
                                const char* debug_name,
                                rhi::IGpuTexture* texture = nullptr,
-                               rhi::IGpuBuffer* buffer = nullptr);
+                               rhi::IGpuBuffer* buffer = nullptr,
+                               bool concurrent_queues = false);
   bool descIllegal(const Resource& resource) const;
   bool importIllegal(const Resource& resource) const;
   void addAccess(FrameGraphPassHandle pass, FrameGraphHandle resource,
@@ -548,12 +600,17 @@ class FrameGraph final {
   std::vector<AccessNode> m_accesses;
   std::vector<FrameGraphPassHandle> m_live_passes;
   std::vector<uint32_t> m_pass_live_pos;
+  std::vector<uint32_t> m_pass_submission;
+  std::vector<std::vector<uint32_t>> m_live_adj;
+  std::vector<FrameGraphSubmission> m_submissions;
+  std::vector<FrameGraphSubmission> m_empty_submissions;
   std::vector<FrameGraphBarrier> m_barriers;
   std::vector<FrameGraphBarrier> m_empty_barriers;
   std::vector<FrameGraphTransientSlot> m_transient_slots;
   std::vector<rhi::IGpuTexture*> m_slot_textures;
   std::vector<rhi::IGpuBuffer*> m_slot_buffers;
   std::vector<uint32_t> m_compile_candidates;
+  FrameGraphCompileOptions m_compile_options{};
   FrameGraphTransientPool* m_bound_pool{nullptr};
   uint64_t m_bound_pool_frame{0};
   bool m_invalid_pass{false};

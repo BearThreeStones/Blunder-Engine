@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -24,6 +25,7 @@ class WindowSystem;
 struct VulkanContextCreateInfo {
   WindowSystem* window_system{nullptr};
   bool enable_validation{true};
+  bool disable_async_compute{false};
   const char* slang_build_tag{nullptr};
 };
 
@@ -54,14 +56,31 @@ class VulkanContext final {
     return m_physical_device_properties.limits.timestampPeriod;
   }
   uint32_t timestampValidBits() const { return m_timestamp_valid_bits; }
+  uint32_t computeTimestampValidBits() const {
+    return m_compute_timestamp_valid_bits;
+  }
   bool calibratedTimestampsEnabled() const {
     return m_calibrated_timestamps_enabled;
   }
   VkDevice getDevice() const { return m_device; }
   VkQueue getGraphicsQueue() const { return m_graphics_queue; }
+  VkQueue getComputeQueue() const { return m_compute_queue; }
   VkQueue getPresentQueue() const { return m_present_queue; }
   uint32_t getGraphicsQueueFamily() const { return m_graphics_queue_family; }
+  uint32_t getComputeQueueFamily() const { return m_compute_queue_family; }
   uint32_t getPresentQueueFamily() const { return m_present_queue_family; }
+  bool hasDedicatedComputeQueue() const {
+    return m_has_dedicated_compute_queue;
+  }
+  uint64_t validationErrorCount() const {
+    return m_validation_error_count.load(std::memory_order_relaxed);
+  }
+  void resetValidationErrorCount() {
+    m_validation_error_count.store(0, std::memory_order_relaxed);
+  }
+  void recordValidationError() {
+    m_validation_error_count.fetch_add(1, std::memory_order_relaxed);
+  }
   VkSurfaceKHR getSurface() const { return m_surface; }
   uint32_t getApiVersion() const { return m_api_version; }
   float getMaxSamplerAnisotropy() const {
@@ -159,6 +178,8 @@ class VulkanContext final {
   WindowSystem* m_window_system{nullptr};
   bool m_enable_validation{true};
   bool m_enable_validation_layer{false};
+  bool m_disable_async_compute{false};
+  bool m_has_dedicated_compute_queue{false};
   bool m_sampler_anisotropy_enabled{false};
   bool m_mesh_shaders_enabled{false};
   bool m_shader_output_layer_enabled{false};
@@ -184,11 +205,15 @@ class VulkanContext final {
   VkPhysicalDeviceProperties m_physical_device_properties{};
   VkDevice m_device{VK_NULL_HANDLE};
   VkQueue m_graphics_queue{VK_NULL_HANDLE};
+  VkQueue m_compute_queue{VK_NULL_HANDLE};
   VkQueue m_present_queue{VK_NULL_HANDLE};
   VkCommandPool m_immediate_command_pool{VK_NULL_HANDLE};
   uint32_t m_graphics_queue_family{0};
+  uint32_t m_compute_queue_family{0};
   uint32_t m_present_queue_family{0};
   uint32_t m_timestamp_valid_bits{0};
+  uint32_t m_compute_timestamp_valid_bits{0};
+  std::atomic<uint64_t> m_validation_error_count{0};
   bool m_calibrated_timestamps_enabled{false};
   uint32_t m_api_version{VK_API_VERSION_1_1};
   VkPipelineCache m_pipeline_cache{VK_NULL_HANDLE};

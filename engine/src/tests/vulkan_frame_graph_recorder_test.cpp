@@ -454,6 +454,74 @@ int main() {
                 !buf_rr_same_cmd.should_emit);
   }
 
+  // Slice 3: QFOT Release/Acquire barrier command & Compute stage sanitization.
+  {
+    using Blunder::FrameGraphFormat;
+    using Blunder::FrameGraphQfotKind;
+    using Blunder::FrameGraphQueueKind;
+    using Blunder::vulkan_backend::buildVulkanBarrierCommand;
+
+    Blunder::FrameGraphBarrier rel = makeBarrier(
+        FrameGraphUsage::Storage, FrameGraphAccessKind::Write, false,
+        FrameGraphUsage::ShadingRate, FrameGraphAccessKind::Read);
+    rel.qfot = FrameGraphQfotKind::Release;
+    rel.src_queue = FrameGraphQueueKind::AsyncCompute;
+    rel.dst_queue = FrameGraphQueueKind::Graphics;
+
+    const auto rel_cmd = buildVulkanBarrierCommand(
+        rel, FrameGraphResourceShape::Texture, FrameGraphFormat::R8_UINT,
+        reinterpret_cast<VkImage>(0x10), VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u,
+        VK_NULL_HANDLE, /*graphics_queue_family=*/0u,
+        /*compute_queue_family=*/2u);
+    expect_true("QFOT Release sets queue families, BOTTOM_OF_PIPE, dstAccess=0",
+                rel_cmd.should_emit &&
+                    rel_cmd.image_barrier.srcQueueFamilyIndex == 2u &&
+                    rel_cmd.image_barrier.dstQueueFamilyIndex == 0u &&
+                    rel_cmd.dst_stage == VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT &&
+                    rel_cmd.image_barrier.dstAccessMask == 0u &&
+                    (rel_cmd.src_stage &
+                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT) == 0u);
+
+    Blunder::FrameGraphBarrier acq = rel;
+    acq.qfot = FrameGraphQfotKind::Acquire;
+    const auto acq_cmd = buildVulkanBarrierCommand(
+        acq, FrameGraphResourceShape::Texture, FrameGraphFormat::R8_UINT,
+        reinterpret_cast<VkImage>(0x10), VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u,
+        VK_NULL_HANDLE, /*graphics_queue_family=*/0u,
+        /*compute_queue_family=*/2u);
+    expect_true("QFOT Acquire sets matching layouts, srcStage==dstStage, srcAccess=0",
+                acq_cmd.should_emit &&
+                    acq_cmd.image_barrier.srcQueueFamilyIndex == 2u &&
+                    acq_cmd.image_barrier.dstQueueFamilyIndex == 0u &&
+                    acq_cmd.src_stage == acq_cmd.dst_stage &&
+                    acq_cmd.image_barrier.srcAccessMask == 0u &&
+                    acq_cmd.image_barrier.oldLayout ==
+                        rel_cmd.image_barrier.oldLayout &&
+                    acq_cmd.image_barrier.newLayout ==
+                        rel_cmd.image_barrier.newLayout);
+
+    // Fallback (equal queue families) suppresses Release and emits Acquire as a
+    // single intra-queue barrier using VK_QUEUE_FAMILY_IGNORED (P1-4).
+    const auto fb_rel_cmd = buildVulkanBarrierCommand(
+        rel, FrameGraphResourceShape::Texture, FrameGraphFormat::R8_UINT,
+        reinterpret_cast<VkImage>(0x10), VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u,
+        VK_NULL_HANDLE, 0u, 0u);
+    expect_true("Fallback suppresses QFOT Release half",
+                !fb_rel_cmd.should_emit);
+    const auto fb_acq_cmd = buildVulkanBarrierCommand(
+        acq, FrameGraphResourceShape::Texture, FrameGraphFormat::R8_UINT,
+        reinterpret_cast<VkImage>(0x10), VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u,
+        VK_NULL_HANDLE, 0u, 0u);
+    expect_true("Fallback emits Acquire with VK_QUEUE_FAMILY_IGNORED and restored srcAccess",
+                fb_acq_cmd.should_emit &&
+                    fb_acq_cmd.image_barrier.srcQueueFamilyIndex ==
+                        VK_QUEUE_FAMILY_IGNORED &&
+                    fb_acq_cmd.image_barrier.dstQueueFamilyIndex ==
+                        VK_QUEUE_FAMILY_IGNORED &&
+                    fb_acq_cmd.image_barrier.srcAccessMask ==
+                        VK_ACCESS_SHADER_WRITE_BIT);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d FAIL\n", g_failures);
     return 1;

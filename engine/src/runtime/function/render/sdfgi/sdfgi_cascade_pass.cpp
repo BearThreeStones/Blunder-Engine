@@ -323,8 +323,14 @@ void SdfgiCascadePass::dropFramebuffers() {
 }
 
 void SdfgiCascadePass::createVolume3D(Volume3D& volume, uint32_t resolution,
-                                      const char* debug_label) {
+                                      const char* debug_label,
+                                      bool concurrent) {
   VkDevice device = m_context->getDevice();
+  const uint32_t queue_families[2] = {m_context->getGraphicsQueueFamily(),
+                                      m_context->getComputeQueueFamily()};
+  const bool use_concurrent =
+      concurrent && m_context->hasDedicatedComputeQueue() &&
+      queue_families[0] != queue_families[1];
   VkImageCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
   info.imageType = VK_IMAGE_TYPE_3D;
@@ -338,6 +344,13 @@ void SdfgiCascadePass::createVolume3D(Volume3D& volume, uint32_t resolution,
                VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  if (use_concurrent) {
+    info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+    info.queueFamilyIndexCount = 2;
+    info.pQueueFamilyIndices = queue_families;
+  } else {
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  }
 
   VmaAllocationCreateInfo alloc{};
   alloc.usage = VMA_MEMORY_USAGE_GPU_ONLY;
@@ -384,15 +397,16 @@ void SdfgiCascadePass::destroyVolume3D(Volume3D& volume) {
 
 void SdfgiCascadePass::createVolumes() {
   createVolume3D(m_scroll_scratch, k_sdfgi_cascade_resolution,
-                 "scroll_scratch");
+                 "scroll_scratch", false);
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
-    createVolume3D(m_cascades[c], k_sdfgi_cascade_resolution, "sdf_cascade");
+    createVolume3D(m_cascades[c], k_sdfgi_cascade_resolution, "sdf_cascade",
+                   true);
     createVolume3D(m_radiance_cascades[c], k_sdfgi_cascade_resolution,
-                   "radiance_cascade");
+                   "radiance_cascade", true);
     createVolume3D(m_probe_cascades[c], k_sdfgi_probe_resolution,
-                   "probe_cascade");
+                   "probe_cascade", true);
     createVolume3D(m_probe_history[c], k_sdfgi_probe_resolution,
-                   "probe_history");
+                   "probe_history", false);
     m_cascade_initialized[c] = false;
     m_radiance_initialized[c] = false;
     m_probe_initialized[c] = false;
@@ -457,10 +471,14 @@ void SdfgiCascadePass::createScratchBuffers() {
                        VMA_MEMORY_USAGE_GPU_ONLY);
 
   m_probe_ubo = eastl::make_unique<VulkanBuffer>();
-  m_probe_ubo->create(m_allocator, sizeof(SdfgiProbeUniformData),
-                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
-                          VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                      VMA_MEMORY_USAGE_GPU_ONLY);
+  m_probe_ubo->createConcurrent(
+      m_allocator, sizeof(SdfgiProbeUniformData),
+      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+      VMA_MEMORY_USAGE_GPU_ONLY,
+      m_context != nullptr ? m_context->getGraphicsQueueFamily()
+                           : VK_QUEUE_FAMILY_IGNORED,
+      m_context != nullptr ? m_context->getComputeQueueFamily()
+                           : VK_QUEUE_FAMILY_IGNORED);
 
   for (uint32_t slot = 0; slot < k_frames; ++slot) {
     m_slice_ubo[slot] = eastl::make_unique<VulkanBuffer>();
@@ -1392,10 +1410,16 @@ void SdfgiCascadePass::shiftVolume3D(VkCommandBuffer cmd, Volume3D& volume,
                                      const glm::ivec3& src_offset,
                                      const glm::ivec3& dst_offset,
                                      const glm::ivec3& copy_extent,
-                                     const glm::vec4& clear_color) {
+                                     const glm::vec4& clear_color,
+                                     bool async_compute_queue) {
   ASSERT(volume.image != VK_NULL_HANDLE);
   ASSERT(m_scroll_scratch.image != VK_NULL_HANDLE);
   ASSERT(volume.resolution == m_scroll_scratch.resolution);
+  const VkPipelineStageFlags read_stages =
+      async_compute_queue
+          ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+          : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
   // 1. Copy overlapping sub-box from `volume` into `m_scroll_scratch` @ (0,0,0).
   barrierVolume(cmd, volume, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -1405,8 +1429,7 @@ void SdfgiCascadePass::shiftVolume3D(VkCommandBuffer cmd, Volume3D& volume,
                 VK_ACCESS_TRANSFER_READ_BIT,
                 volume.layout == VK_IMAGE_LAYOUT_UNDEFINED
                     ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                    : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
+                    : read_stages,
                 VK_PIPELINE_STAGE_TRANSFER_BIT);
 
   barrierVolume(cmd, m_scroll_scratch, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1475,10 +1498,16 @@ void SdfgiCascadePass::shiftVolume3D(VkCommandBuffer cmd, Volume3D& volume,
 void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
                                            const glm::vec3& camera_position,
                                            float min_cell_size,
-                                           uint32_t frame_index) {
+                                           uint32_t frame_index,
+                                           bool async_compute_queue) {
   if (m_context == nullptr || cmd == VK_NULL_HANDLE) {
     return;
   }
+  const VkPipelineStageFlags read_stages =
+      async_compute_queue
+          ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+          : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
   const SdfgiCascadeSet desired =
       computeSdfgiCascades(camera_position, min_cell_size);
@@ -1581,8 +1610,7 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
                 ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
                 : (m_cascades[c].layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
                        ? VK_PIPELINE_STAGE_TRANSFER_BIT
-                       : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT)),
+                       : read_stages),
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
       }
 
@@ -1617,20 +1645,18 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       const float max_dist = next.extent * 1.7320508f;
       shiftVolume3D(cmd, m_cascades[c], plan.voxel_src_offset,
                     plan.voxel_dst_offset, plan.voxel_copy_extent,
-                    glm::vec4(0.0f, 0.0f, 0.0f, max_dist));
+                    glm::vec4(0.0f, 0.0f, 0.0f, max_dist), async_compute_queue);
 
       // Shift radiance volume together by the exact same voxel delta so overlap
       // keeps its injected radiance and the newly exposed slab is wiped clean.
       if (m_radiance_initialized[c]) {
         shiftVolume3D(cmd, m_radiance_cascades[c], plan.voxel_src_offset,
                       plan.voxel_dst_offset, plan.voxel_copy_extent,
-                      glm::vec4(0.0f));
+                      glm::vec4(0.0f), async_compute_queue);
         barrierVolume(cmd, m_radiance_cascades[c],
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                      VK_PIPELINE_STAGE_TRANSFER_BIT,
-                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, read_stages);
 
         if (!m_radiance_needs_update[c]) {
           m_radiance_valid_min[c] = plan.voxel_valid_min;
@@ -1702,16 +1728,12 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
         barrierVolume(cmd, m_cascades[c],
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, read_stages);
       } else {
         barrierVolume(cmd, m_cascades[c],
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                      VK_PIPELINE_STAGE_TRANSFER_BIT,
-                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, read_stages);
       }
     } else {
       // Full rebuild (first frame, geometry/cell_size change, or jump >= extent):
@@ -1729,9 +1751,7 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
       barrierVolume(cmd, m_cascades[c],
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, read_stages);
     }
 
     m_cascade_initialized[c] = true;
@@ -1753,10 +1773,16 @@ void SdfgiCascadePass::recordCascadeUpdate(VkCommandBuffer cmd,
 }
 
 void SdfgiCascadePass::recordLightInjection(
-    VkCommandBuffer cmd, const SdfgiLightInjectInputs& inputs, bool force) {
+    VkCommandBuffer cmd, const SdfgiLightInjectInputs& inputs, bool force,
+    bool async_compute_queue) {
   if (m_context == nullptr || cmd == VK_NULL_HANDLE) {
     return;
   }
+  const VkPipelineStageFlags read_stages =
+      async_compute_queue
+          ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+          : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     if (!m_cascade_initialized[c]) {
       return;
@@ -1853,8 +1879,7 @@ void SdfgiCascadePass::recordLightInjection(
                   VK_ACCESS_SHADER_WRITE_BIT,
                   rad.layout == VK_IMAGE_LAYOUT_UNDEFINED
                       ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                      : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
+                      : read_stages,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
     const bool preserve_overlap =
@@ -1883,9 +1908,7 @@ void SdfgiCascadePass::recordLightInjection(
 
     barrierVolume(cmd, rad, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                   VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, read_stages);
     m_radiance_initialized[c] = true;
     m_radiance_needs_update[c] = false;
     m_radiance_preserve_valid[c] = false;
@@ -1898,10 +1921,16 @@ void SdfgiCascadePass::recordLightInjection(
 }
 
 void SdfgiCascadePass::recordProbeUpdate(
-    VkCommandBuffer cmd, const SdfgiLightInjectInputs& inputs) {
+    VkCommandBuffer cmd, const SdfgiLightInjectInputs& inputs,
+    bool async_compute_queue) {
   if (m_context == nullptr || cmd == VK_NULL_HANDLE) {
     return;
   }
+  const VkPipelineStageFlags read_stages =
+      async_compute_queue
+          ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+          : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
     if (!m_cascade_initialized[c] || !m_radiance_initialized[c]) {
       return;
@@ -1956,9 +1985,7 @@ void SdfgiCascadePass::recordProbeUpdate(
     if (stationary) {
       barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+                    read_stages, VK_PIPELINE_STAGE_TRANSFER_BIT);
       barrierVolume(cmd, hist, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     hist.layout == VK_IMAGE_LAYOUT_UNDEFINED
                         ? 0u
@@ -2002,9 +2029,7 @@ void SdfgiCascadePass::recordProbeUpdate(
                     VK_PIPELINE_STAGE_TRANSFER_BIT);
       barrierVolume(cmd, curr, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT);
+                    read_stages, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
       VkImageCopy overlap_copy{};
       overlap_copy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -2059,8 +2084,7 @@ void SdfgiCascadePass::recordProbeUpdate(
                     VK_ACCESS_SHADER_WRITE_BIT,
                     curr.layout == VK_IMAGE_LAYOUT_UNDEFINED
                         ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                        : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT),
+                        : read_stages,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
       ++m_probe_full_reset_count[c];
     }
@@ -2151,9 +2175,7 @@ void SdfgiCascadePass::recordProbeUpdate(
     barrierVolume(cmd, m_probe_cascades[c],
                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                   VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, read_stages);
 
     m_probe_initialized[c] = true;
     m_probe_origin[c] = level.origin;

@@ -52,6 +52,24 @@ class VolumetricFogPass final {
                    uint32_t frame_index,
                    const VolumetricFogDisplayParams* display = nullptr,
                    uint64_t scene_view_id = 0);
+
+  void ensureVolumesForExtent(uint32_t width, uint32_t height);
+  VkImage integratedVolumeImage(uint32_t frame_index) const;
+  VkImageView integratedVolumeView(uint32_t frame_index) const;
+  FroxelGridSize froxelGridExtent() const { return m_grid; }
+
+  void recordComputeStage(VkCommandBuffer cmd, uint32_t width, uint32_t height,
+                          const ForwardFrameState& frame_state,
+                          const ActiveFog& fog, uint32_t frame_index,
+                          const VolumetricFogDisplayParams* display = nullptr,
+                          bool async_compute_queue = false);
+  void recordCompositeStage(VkCommandBuffer cmd,
+                            OffscreenRenderTarget* offscreen,
+                            VkImageView scene_view,
+                            const ForwardFrameState& frame_state,
+                            const ActiveFog& fog, uint32_t frame_index,
+                            const VolumetricFogDisplayParams* display = nullptr,
+                            uint64_t scene_view_id = 0);
   void dropFramebuffers();
 
   /// Drop scatter history so a new scene does not reproject the previous volume.
@@ -84,13 +102,20 @@ class VolumetricFogPass final {
   void writeCompositeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen,
                                  VkImageView scene_view,
                                  VkImageView lut_view, VkSampler lut_sampler);
-  void applyInternal(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-                     VkImageView external_scene_view,
-                     uint64_t external_scene_id,
-                     const ForwardFrameState& frame_state, const ActiveFog& fog,
-                     uint32_t frame_index,
-                     const VolumetricFogDisplayParams* display,
-                     bool frame_graph_managed);
+  void uploadFogUniforms(uint32_t width, uint32_t height,
+                         const ForwardFrameState& frame_state,
+                         const ActiveFog& fog, uint32_t frame_index,
+                         const VolumetricFogDisplayParams* display,
+                         uint32_t slot, bool reuse_history);
+  void dispatchComputeStages(VkCommandBuffer cmd, uint32_t slot,
+                             bool skip_integrated_fragment_barrier);
+  void recordCompositeInternal(VkCommandBuffer cmd,
+                               OffscreenRenderTarget* offscreen,
+                               VkImageView external_scene_view,
+                               uint64_t external_scene_id,
+                               uint32_t frame_index,
+                               const VolumetricFogDisplayParams* display,
+                               bool frame_graph_managed, uint32_t slot);
   void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                          uint32_t slot);
   void dispatchCompute(VkCommandBuffer cmd, VkPipeline pipeline,

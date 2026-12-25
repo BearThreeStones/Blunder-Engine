@@ -73,19 +73,22 @@ class SdfgiCascadePass final {
   /// triangle-ring slot reuse synchronizes against that frame's timeline slot.
   void recordCascadeUpdate(VkCommandBuffer cmd, const glm::vec3& camera_position,
                            float min_cell_size = k_sdfgi_default_min_cell_size,
-                           uint32_t frame_index = ~uint32_t{0});
+                           uint32_t frame_index = ~uint32_t{0},
+                           bool async_compute_queue = false);
 
   /// Step 2: inject sun direct light (with SDF-march occlusion) and procedural
   /// sky irradiance into surface voxels of all 4 cascades.
   void recordLightInjection(VkCommandBuffer cmd,
                             const SdfgiLightInjectInputs& inputs,
-                            bool force = false);
+                            bool force = false,
+                            bool async_compute_queue = false);
 
   /// Step 3: trace 16^3 sparse probes per cascade with cross-cascade SDF
   /// marching, procedural sky miss (sun disc excluded), one-bounce feedback,
   /// and temporal accumulation (reset when a cascade recenters).
   void recordProbeUpdate(VkCommandBuffer cmd,
-                         const SdfgiLightInjectInputs& inputs);
+                         const SdfgiLightInjectInputs& inputs,
+                         bool async_compute_queue = false);
 
   /// Render the slice debug view of the selected cascade onto `offscreen`.
   void recordSliceDebug(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
@@ -268,7 +271,7 @@ class SdfgiCascadePass final {
   };
 
   void createVolume3D(Volume3D& volume, uint32_t resolution,
-                      const char* debug_label);
+                      const char* debug_label, bool concurrent = false);
   void destroyVolume3D(Volume3D& volume);
   void createVolumes();
   void destroyVolumes();
@@ -293,7 +296,8 @@ class SdfgiCascadePass final {
   void shiftVolume3D(VkCommandBuffer cmd, Volume3D& volume,
                      const glm::ivec3& src_offset, const glm::ivec3& dst_offset,
                      const glm::ivec3& copy_extent,
-                     const glm::vec4& clear_color);
+                     const glm::vec4& clear_color,
+                     bool async_compute_queue = false);
 
   VulkanContext* m_context{nullptr};
   VulkanAllocator* m_allocator{nullptr};

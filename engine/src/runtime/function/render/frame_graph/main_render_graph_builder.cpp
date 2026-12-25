@@ -95,13 +95,19 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
       externals.froxel_grid_bytes > 0) {
     h.froxel_grid = builder.importExternal(
         makeBufferDesc(externals.froxel_grid_bytes).toResourceDesc(),
-        externals.froxel_grid, "froxel.grid");
+        externals.froxel_grid, "froxel.grid", /*concurrent_queues=*/true);
+  }
+  if (use_deferred && externals.froxel_counts != nullptr &&
+      externals.froxel_counts_bytes > 0) {
+    h.froxel_counts = builder.importExternal(
+        makeBufferDesc(externals.froxel_counts_bytes).toResourceDesc(),
+        externals.froxel_counts, "froxel.counts", /*concurrent_queues=*/true);
   }
   if ((config.enable_sdfgi_update || config.enable_sdfgi_slice_debug) &&
       externals.sdfgi_sync != nullptr && externals.sdfgi_sync_bytes > 0) {
     h.sdfgi_sync = builder.importExternal(
         makeBufferDesc(externals.sdfgi_sync_bytes).toResourceDesc(),
-        externals.sdfgi_sync, "sdfgi.sync");
+        externals.sdfgi_sync, "sdfgi.sync", /*concurrent_queues=*/true);
   }
   if (use_vrs && externals.vrs_rate_prev != nullptr) {
     const FrameGraphResourceDesc vrs_desc = makeTextureDesc(
@@ -109,6 +115,24 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
         FrameGraphFormat::R8_UINT);
     h.vrs_rate_prev = builder.importExternal(vrs_desc, externals.vrs_rate_prev,
                                              "vrs.rate_prev");
+  }
+  if (use_vrs && externals.vrs_rate_curr != nullptr) {
+    const FrameGraphResourceDesc vrs_desc = makeTextureDesc(
+        config.vrs_rate_width, config.vrs_rate_height,
+        FrameGraphFormat::R8_UINT);
+    h.vrs_rate_curr = builder.importExternal(vrs_desc, externals.vrs_rate_curr,
+                                             "vrs.rate_curr");
+  }
+  if (config.enable_volumetric_fog &&
+      externals.volumetric_fog_integrated != nullptr) {
+    FrameGraphResourceDesc fog_desc = makeTextureDesc(
+        config.fog_grid_x > 0u ? config.fog_grid_x : 1u,
+        config.fog_grid_y > 0u ? config.fog_grid_y : 1u,
+        FrameGraphFormat::R16G16B16A16_SFLOAT);
+    fog_desc.depth = config.fog_grid_z > 0u ? config.fog_grid_z : 1u;
+    h.volumetric_fog_integrated = builder.importExternal(
+        fog_desc, externals.volumetric_fog_integrated,
+        "volumetric_fog.integrated");
   }
   if (config.enable_overlay_lines && externals.overlay_lines_color != nullptr) {
     h.overlay_lines = builder.importExternal(
@@ -193,10 +217,11 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
   }
 
   if (config.enable_sdfgi_update) {
-    h.pass_sdfgi_update = builder.addPass("viewport.sdfgi_update");
+    h.pass_sdfgi_update = builder.addPass("viewport.sdfgi_update",
+                                          FrameGraphQueueKind::AsyncCompute);
     if (h.sdfgi_sync.valid()) {
       builder.write(h.pass_sdfgi_update, h.sdfgi_sync,
-                    FrameGraphUsage::Storage);
+                    FrameGraphUsage::TransferDst);
     }
     if (!h.sdfgi_sync.valid() ||
         (!use_deferred && !config.enable_sdfgi_slice_debug)) {
@@ -246,11 +271,17 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
       builder.markSink(h.pass_depth_post);
     }
 
-    h.pass_froxel_fill = builder.addPass("viewport.froxel_fill");
+    h.pass_froxel_fill = builder.addPass("viewport.froxel_fill",
+                                         FrameGraphQueueKind::AsyncCompute);
     if (h.froxel_grid.valid()) {
       builder.write(h.pass_froxel_fill, h.froxel_grid,
                     FrameGraphUsage::Storage);
-    } else {
+    }
+    if (h.froxel_counts.valid()) {
+      builder.write(h.pass_froxel_fill, h.froxel_counts,
+                    FrameGraphUsage::Storage);
+    }
+    if (!h.froxel_grid.valid() && !h.froxel_counts.valid()) {
       builder.markSink(h.pass_froxel_fill);
     }
 
@@ -267,6 +298,9 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
     if (h.froxel_grid.valid()) {
       builder.read(h.pass_lighting, h.froxel_grid, FrameGraphUsage::Storage);
     }
+    if (h.froxel_counts.valid()) {
+      builder.read(h.pass_lighting, h.froxel_counts, FrameGraphUsage::Storage);
+    }
     if (config.enable_sdfgi_update && h.sdfgi_sync.valid()) {
       builder.read(h.pass_lighting, h.sdfgi_sync, FrameGraphUsage::Storage);
     }
@@ -279,12 +313,22 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
                   FrameGraphUsage::ColorAttachment);
 
     if (use_vrs) {
-      h.pass_vrs_sobel = builder.addPass("viewport.vrs_sobel");
+      h.pass_vrs_sobel = builder.addPass("viewport.vrs_sobel",
+                                         FrameGraphQueueKind::AsyncCompute);
       builder.read(h.pass_vrs_sobel, h.viewport_color,
                    FrameGraphUsage::Sampled);
-      builder.markSink(h.pass_vrs_sobel);
+      if (h.vrs_rate_curr.valid()) {
+        builder.write(h.pass_vrs_sobel, h.vrs_rate_curr,
+                      FrameGraphUsage::Storage);
+      } else {
+        builder.markSink(h.pass_vrs_sobel);
+      }
       if (config.enable_vrs_rate_mask) {
         h.pass_vrs_rate_mask = builder.addPass("viewport.vrs_rate_mask");
+        if (h.vrs_rate_curr.valid()) {
+          builder.read(h.pass_vrs_rate_mask, h.vrs_rate_curr,
+                       FrameGraphUsage::Sampled);
+        }
         builder.write(h.pass_vrs_rate_mask, h.viewport_color,
                       FrameGraphUsage::ColorAttachment);
       }
@@ -298,7 +342,19 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
         builder.write(h.pass_hdr_ribbons, h.hdr_scene,
                       FrameGraphUsage::ColorAttachment);
       }
+      h.pass_volumetric_fog_compute = builder.addPass(
+          "viewport.volumetric_fog_compute", FrameGraphQueueKind::AsyncCompute);
+      if (h.volumetric_fog_integrated.valid()) {
+        builder.write(h.pass_volumetric_fog_compute,
+                      h.volumetric_fog_integrated, FrameGraphUsage::Storage);
+      } else {
+        builder.markSink(h.pass_volumetric_fog_compute);
+      }
       h.pass_volumetric_fog = builder.addPass("viewport.volumetric_fog");
+      if (h.volumetric_fog_integrated.valid()) {
+        builder.read(h.pass_volumetric_fog, h.volumetric_fog_integrated,
+                     FrameGraphUsage::Sampled);
+      }
       builder.read(h.pass_volumetric_fog, h.viewport_depth,
                    FrameGraphUsage::Sampled);
       builder.read(h.pass_volumetric_fog, h.hdr_scene,
@@ -401,7 +457,20 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
     builder.write(h.pass_fog_snapshot, h.fog_snapshot,
                   FrameGraphUsage::TransferDst);
 
+    h.pass_volumetric_fog_compute = builder.addPass(
+        "viewport.volumetric_fog_compute", FrameGraphQueueKind::AsyncCompute);
+    if (h.volumetric_fog_integrated.valid()) {
+      builder.write(h.pass_volumetric_fog_compute, h.volumetric_fog_integrated,
+                    FrameGraphUsage::Storage);
+    } else {
+      builder.markSink(h.pass_volumetric_fog_compute);
+    }
+
     h.pass_volumetric_fog = builder.addPass("viewport.volumetric_fog");
+    if (h.volumetric_fog_integrated.valid()) {
+      builder.read(h.pass_volumetric_fog, h.volumetric_fog_integrated,
+                   FrameGraphUsage::Sampled);
+    }
     builder.read(h.pass_volumetric_fog, h.viewport_depth,
                  FrameGraphUsage::Sampled);
     builder.read(h.pass_volumetric_fog, h.fog_snapshot,
@@ -482,6 +551,9 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
   } else {
     builder.read(h.pass_copy, h.viewport_color, FrameGraphUsage::Sampled);
   }
+  if (use_vrs && h.vrs_rate_curr.valid()) {
+    builder.read(h.pass_copy, h.vrs_rate_curr, FrameGraphUsage::ShadingRate);
+  }
   builder.markSink(h.pass_copy);
 
   if (h.pass_cull.valid()) bindCallback(builder, h.pass_cull, callbacks.on_cull, h);
@@ -497,6 +569,7 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
   if (h.pass_vrs_rate_mask.valid()) bindCallback(builder, h.pass_vrs_rate_mask, callbacks.on_vrs_rate_mask, h);
   if (h.pass_hdr_ribbons.valid()) bindCallback(builder, h.pass_hdr_ribbons, callbacks.on_hdr_ribbons, h);
   if (h.pass_fog_snapshot.valid()) bindCallback(builder, h.pass_fog_snapshot, callbacks.on_fog_snapshot, h);
+  if (h.pass_volumetric_fog_compute.valid()) bindCallback(builder, h.pass_volumetric_fog_compute, callbacks.on_volumetric_fog_compute, h);
   if (h.pass_volumetric_fog.valid()) bindCallback(builder, h.pass_volumetric_fog, callbacks.on_volumetric_fog, h);
   if (h.pass_post_lighting.valid()) bindCallback(builder, h.pass_post_lighting, callbacks.on_post_lighting, h);
   if (h.pass_forward_scene.valid()) bindCallback(builder, h.pass_forward_scene, callbacks.on_forward_scene, h);

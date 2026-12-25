@@ -388,9 +388,10 @@ void VulkanTransientPool::bindPoolCallbacks(FrameGraphTransientPool& pool) {
   pool.setCallbacks(std::move(callbacks));
 }
 
-void VulkanTransientPool::beginFrame(uint32_t frame_slot,
-                                     uint64_t completed_timeline_value) {
-  collectGarbage(completed_timeline_value);
+void VulkanTransientPool::beginFrame(
+    uint32_t frame_slot, uint64_t completed_timeline_value,
+    uint64_t completed_compute_timeline_value) {
+  collectGarbage(completed_timeline_value, completed_compute_timeline_value);
   if (m_frame_pools.empty()) {
     return;
   }
@@ -418,9 +419,14 @@ FrameGraphAllocateResult VulkanTransientPool::allocateGraph(
   return graph.allocate(poolForFrame(frame_slot));
 }
 
-void VulkanTransientPool::notifySubmitted(uint64_t submitted_timeline_value) {
+void VulkanTransientPool::notifySubmitted(
+    uint64_t submitted_timeline_value,
+    uint64_t submitted_compute_timeline_value) {
   if (submitted_timeline_value > m_last_submitted_timeline) {
     m_last_submitted_timeline = submitted_timeline_value;
+  }
+  if (submitted_compute_timeline_value > m_last_submitted_compute_timeline) {
+    m_last_submitted_compute_timeline = submitted_compute_timeline_value;
   }
 }
 
@@ -436,9 +442,14 @@ void VulkanTransientPool::onResize(bool wait_idle_done) {
   }
 }
 
-void VulkanTransientPool::collectGarbage(uint64_t completed_timeline_value) {
+void VulkanTransientPool::collectGarbage(
+    uint64_t completed_timeline_value,
+    uint64_t completed_compute_timeline_value) {
   if (completed_timeline_value > m_last_completed_timeline) {
     m_last_completed_timeline = completed_timeline_value;
+  }
+  if (completed_compute_timeline_value > m_last_completed_compute_timeline) {
+    m_last_completed_compute_timeline = completed_compute_timeline_value;
   }
   if (!m_backend) {
     m_retired_images.clear();
@@ -448,7 +459,9 @@ void VulkanTransientPool::collectGarbage(uint64_t completed_timeline_value) {
   auto img_it = std::remove_if(
       m_retired_images.begin(), m_retired_images.end(),
       [&](const RetiredImage& entry) {
-        if (entry.retire_timeline <= completed_timeline_value) {
+        if (entry.retire_timeline <= m_last_completed_timeline &&
+            entry.retire_compute_timeline <=
+                m_last_completed_compute_timeline) {
           m_backend->destroyImage(entry.alloc);
           return true;
         }
@@ -459,7 +472,9 @@ void VulkanTransientPool::collectGarbage(uint64_t completed_timeline_value) {
   auto buf_it = std::remove_if(
       m_retired_buffers.begin(), m_retired_buffers.end(),
       [&](const RetiredBuffer& entry) {
-        if (entry.retire_timeline <= completed_timeline_value) {
+        if (entry.retire_timeline <= m_last_completed_timeline &&
+            entry.retire_compute_timeline <=
+                m_last_completed_compute_timeline) {
           m_backend->destroyBuffer(entry.alloc);
           return true;
         }
@@ -470,7 +485,8 @@ void VulkanTransientPool::collectGarbage(uint64_t completed_timeline_value) {
 
 void VulkanTransientPool::flushRetired(bool immediate) {
   if (!immediate) {
-    collectGarbage(m_last_completed_timeline);
+    collectGarbage(m_last_completed_timeline,
+                   m_last_completed_compute_timeline);
     return;
   }
   if (m_backend) {
@@ -487,12 +503,14 @@ void VulkanTransientPool::flushRetired(bool immediate) {
 
 void VulkanTransientPool::enqueueRetireImage(
     const VulkanTransientImageAllocation& alloc) {
-  m_retired_images.push_back(RetiredImage{alloc, m_last_submitted_timeline});
+  m_retired_images.push_back(RetiredImage{
+      alloc, m_last_submitted_timeline, m_last_submitted_compute_timeline});
 }
 
 void VulkanTransientPool::enqueueRetireBuffer(
     const VulkanTransientBufferAllocation& alloc) {
-  m_retired_buffers.push_back(RetiredBuffer{alloc, m_last_submitted_timeline});
+  m_retired_buffers.push_back(RetiredBuffer{
+      alloc, m_last_submitted_timeline, m_last_submitted_compute_timeline});
 }
 
 VulkanTransientPoolStats VulkanTransientPool::stats() const {

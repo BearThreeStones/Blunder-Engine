@@ -383,6 +383,44 @@ target_precompile_headers(frame_graph_test
 add_test(NAME frame_graph_test
          COMMAND frame_graph_test)
 
+add_executable(frame_graph_async_compute_test
+    "frame_graph_async_compute_test.cpp"
+)
+
+target_link_libraries(frame_graph_async_compute_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(frame_graph_async_compute_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(frame_graph_async_compute_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME frame_graph_async_compute_test
+         COMMAND frame_graph_async_compute_test)
+
+add_executable(vulkan_async_compute_test
+    "vulkan_async_compute_test.cpp"
+)
+
+target_link_libraries(vulkan_async_compute_test
+    PRIVATE engine_runtime vma
+)
+
+if(MSVC)
+    target_compile_options(vulkan_async_compute_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(vulkan_async_compute_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME vulkan_async_compute_test
+         COMMAND vulkan_async_compute_test)
+
 add_executable(vulkan_frame_graph_recorder_test
     "vulkan_frame_graph_recorder_test.cpp"
 )

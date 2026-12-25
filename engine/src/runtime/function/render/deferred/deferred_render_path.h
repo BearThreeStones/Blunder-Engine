@@ -239,22 +239,26 @@ class DeferredRenderPath final {
                             GpuDrivenRenderer* gpu_driven);
   void recordFroxelFillStage(VkCommandBuffer command_buffer,
                              const ForwardFrameState& frame_state,
-                             const ForwardOpaqueDraw* opaque_draws,
-                             uint32_t opaque_draw_count, uint32_t frame_index,
-                             GpuDrivenRenderer* gpu_driven,
-                             bool use_clustered_froxels = true);
+                             uint32_t frame_index,
+                             bool use_clustered_froxels = true,
+                             bool on_async_compute_queue = false);
   void recordLightingStage(VkCommandBuffer command_buffer,
                            const ForwardFrameState& frame_state,
-                           uint32_t frame_index, VkImageView albedo_view,
-                           VkImageView normal_view, VkImageView receiver_view,
-                           VkImageView hdr_view,
+                           const ForwardOpaqueDraw* opaque_draws,
+                           uint32_t opaque_draw_count, uint32_t frame_index,
+                           GpuDrivenRenderer* gpu_driven,
+                           VkImageView albedo_view, VkImageView normal_view,
+                           VkImageView receiver_view, VkImageView hdr_view,
                            SecondaryStream stream = SecondaryStream::viewport,
                            uint64_t albedo_id = 0, uint64_t normal_id = 0,
-                           uint64_t receiver_id = 0, uint64_t hdr_id = 0);
+                           uint64_t receiver_id = 0, uint64_t hdr_id = 0,
+                           bool use_clustered_froxels = true);
   void recordVrsSobelStage(VkCommandBuffer command_buffer, uint32_t frame_index,
-                           uint32_t slot_index);
+                           uint32_t slot_index,
+                           bool frame_graph_managed = false);
   void recordVrsRateMaskStage(VkCommandBuffer command_buffer,
-                              uint32_t frame_index, uint32_t slot_index);
+                              uint32_t frame_index, uint32_t slot_index,
+                              bool frame_graph_managed = false);
   void recordHdrLitRibbonsStage(VkCommandBuffer command_buffer,
                                 const ForwardFrameState& frame_state,
                                 uint32_t frame_index, VkImageView hdr_view,
@@ -275,6 +279,8 @@ class DeferredRenderPath final {
            m_lighting_hdr_pipeline != nullptr;
   }
   VkBuffer froxelIndexBuffer(uint32_t frame_index,
+                             uint64_t* out_size = nullptr) const;
+  VkBuffer froxelCountBuffer(uint32_t frame_index,
                              uint64_t* out_size = nullptr) const;
   VkImage vrsRateImage(uint32_t slot_index) const;
   VkImageView vrsRateView(uint32_t slot_index) const;
@@ -345,6 +351,8 @@ class DeferredRenderPath final {
   void drawGBufferList(VkCommandBuffer cmd, const ForwardFrameState& frame_state,
                        const ForwardOpaqueDraw* opaque_draws,
                        uint32_t opaque_draw_count, uint32_t frame_index);
+  void uploadFroxelUniforms(const ForwardFrameState& frame_state,
+                            uint32_t frame_index, bool use_clustered_froxels);
   void uploadLightingUniforms(const ForwardFrameState& frame_state,
                               const ForwardOpaqueDraw* opaque_draws,
                               uint32_t opaque_draw_count, uint32_t frame_index,
@@ -370,7 +378,8 @@ class DeferredRenderPath final {
   void ensureFgHdrFramebuffers(uint32_t slot_index, VkImageView hdr_view,
                                VkImageView depth_view, uint64_t hdr_id = 0);
   void writeFroxelDescriptors(uint32_t frame_index);
-  void writeVrsDescriptors(uint32_t frame_index, uint32_t slot_index);
+  void writeVrsSobelDescriptors(uint32_t frame_index, uint32_t slot_index);
+  void writeVrsMaskDescriptors(uint32_t frame_index, uint32_t slot_index);
   void createFroxelFillPipeline();
   void destroyFroxelFillPipeline();
   void createVrsSobelPipeline();
@@ -378,11 +387,12 @@ class DeferredRenderPath final {
   void recreateFroxelGridBuffers(uint32_t width, uint32_t height);
   void recordFroxelFill(VkCommandBuffer cmd, const ForwardFrameState& frame_state,
                         uint32_t frame_index,
-                        bool skip_index_shader_barrier = false);
+                        bool skip_output_shader_barriers = false);
   void recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_index,
-                      uint32_t slot_index);
+                      uint32_t slot_index, bool frame_graph_managed = false);
   void recordVrsRateMask(VkCommandBuffer cmd, uint32_t frame_index,
-                         uint32_t slot_index, VkExtent2D extent);
+                         uint32_t slot_index, VkExtent2D extent,
+                         bool frame_graph_managed = false);
   void cmdBarrierForLoadPass(VkCommandBuffer cmd);
 
   VulkanContext* m_vk_context{nullptr};
