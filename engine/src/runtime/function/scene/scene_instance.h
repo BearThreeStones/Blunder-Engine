@@ -11,6 +11,7 @@
 #include "runtime/core/object/entity_store.h"
 #include "runtime/core/object/object_id.h"
 #include "runtime/function/scene/component_pool.h"
+#include "runtime/function/scene/transform_hierarchy.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
@@ -128,8 +129,17 @@ class SceneInstance final : public IEntityStore {
   /// Total allocated slot high-water mark (includes free slots).
   size_t entitySlotCount() const { return m_slot_generations.size(); }
   Mat4 getWorldMatrix(EntityId id) const;
+  uint32_t getEntityDepth(EntityId id) const;
+  /// Note: `ensureWorldMatrices()` does not guarantee `!isTopologyDirty()`
+  /// after a leaf `destroyEntity()`, which leaves the topology rebuild lazy.
+  const TransformHierarchy& transformHierarchy() const {
+    return m_transform_hierarchy;
+  }
 
-  void markTransformsDirty() override { m_world_matrices_dirty = true; }
+  void markTransformsDirty() override {
+    m_sync_locals_from_entities = true;
+    m_world_matrices_dirty = true;
+  }
   bool isWorldMatricesDirty() const { return m_world_matrices_dirty; }
   /// Topology / mesh-bind identity for draw-list reuse. Bumps when mesh
   /// renderers, streamed binds, or visibility change. Camera TRS and mesh
@@ -536,10 +546,13 @@ class SceneInstance final : public IEntityStore {
                                    bool queue_visibility_changes);
   void queueMeshWorldChange(EntityId id);
   void queueMeshVisibilityChange(EntityId id);
+  void syncLocalsFromEntities();
+  bool isSceneToWorldIdentity() const;
   void rebuildWorldMatrices();
-  void updateWorldMatricesForEntityAndDescendants(EntityId id);
+  void updateWorldMatricesForEntityAndDescendants(uint32_t root_slot,
+                                                  bool clear_dirty);
   void noteChangedWorld(size_t slot, const Mat4& previous, const Mat4& next);
-  Mat4 composeWorldFromLocals(EntityId id) const;
+  Mat4 composeWorldFromLocals(uint32_t slot) const;
 
   eastl::string m_source_path;
   eastl::shared_ptr<SceneDocument> m_scene_document;
@@ -547,10 +560,12 @@ class SceneInstance final : public IEntityStore {
   Vec3 m_root_position{0.0f};
   Quat m_root_rotation{glm::identity<Quat>()};
   Vec3 m_root_scale{1.0f, 1.0f, 1.0f};
+  Mat4 m_last_scene_to_world{1.0f};
+  bool m_has_last_scene_to_world{false};
 
   // Per-slot SoA storage (indexed by entitySlotIndex(id)).
   eastl::vector<Entity> m_entities;
-  eastl::vector<Mat4> m_world_matrices;
+  TransformHierarchy m_transform_hierarchy;
   eastl::vector<uint16_t> m_slot_generations;  // 1..2047 (never 0)
   eastl::vector<uint8_t> m_slot_alive;         // 1 = occupied, 0 = free
   eastl::vector<uint32_t> m_slot_to_live_index;
@@ -598,6 +613,7 @@ class SceneInstance final : public IEntityStore {
   AABB m_world_bounds{};
   bool m_has_world_bounds{false};
   bool m_world_matrices_dirty{true};
+  bool m_sync_locals_from_entities{false};
   bool m_instantiate_completed{false};
   bool m_physics_dirty{true};
   uint64_t m_scene_generation{0};

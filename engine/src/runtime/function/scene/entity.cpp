@@ -1,8 +1,7 @@
 #include "runtime/function/scene/entity.h"
+#include "runtime/function/scene/transform_hierarchy.h"
 
 #include <algorithm>
-
-#include <glm/gtc/matrix_transform.hpp>
 
 namespace Blunder {
 
@@ -25,10 +24,7 @@ bool Entity::isInGroup(const eastl::string& name) const {
 }
 
 Mat4 Entity::getLocalMatrix() const {
-  const Mat4 translation = glm::translate(Mat4(1.0f), m_position);
-  const Mat4 rotation = glm::mat4_cast(m_rotation);
-  const Mat4 scale = glm::scale(Mat4(1.0f), m_scale);
-  return translation * rotation * scale;
+  return composeLocalMatrix(m_position, m_rotation, m_scale);
 }
 
 }  // namespace Blunder

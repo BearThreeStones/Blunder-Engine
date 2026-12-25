@@ -90,3 +90,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0076](0076-editor-and-dogwalk-ui-naming.md) | Editor and DogWalk UI names use BEM |
 | [0077](0077-frame-graph-completion.md) | Frame graph completion across the main render pipeline |
 | [0078](0078-ecs-dod-component-pool-and-generational-entity-id.md) | Sparse-set ComponentPool<T> and 32-bit generational EntityId |
+| [0079](0079-ecs-dod-flat-transform-hierarchy-soa.md) | Flat Transform Hierarchy SoA and depth-sorted SIMD propagation |

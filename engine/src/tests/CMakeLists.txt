@@ -4491,6 +4491,29 @@ target_precompile_headers(scene_generational_entity_test
 add_test(NAME scene_generational_entity_test
          COMMAND scene_generational_entity_test)
 
+add_executable(scene_transform_hierarchy_soa_test
+    "scene_transform_hierarchy_soa_test.cpp"
+)
+
+target_link_libraries(scene_transform_hierarchy_soa_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(scene_transform_hierarchy_soa_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_transform_hierarchy_soa_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_transform_hierarchy_soa_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME scene_transform_hierarchy_soa_test
+         COMMAND scene_transform_hierarchy_soa_test)
+
 # GNU ld is left-to-right on static archives and includes whole TUs.
 # global_context.cpp calls blunder_native_abi_fill_from_process, so the
 # C-ABI archive must appear *after* engine_runtime on the link line.
