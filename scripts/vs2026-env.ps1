@@ -125,5 +125,15 @@ if ($CommandArgs.Count -gt 1) {
     $rest = $CommandArgs[1..($CommandArgs.Count - 1)]
 }
 
-& $exe @rest
-exit $LASTEXITCODE
+$rc = 1
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$cmdLabel = ($CommandArgs -join ' ')
+try {
+    $global:LASTEXITCODE = 0
+    & $exe @rest
+    $rc = if ($LASTEXITCODE -ne 0) { $LASTEXITCODE } elseif (-not $?) { 1 } else { 0 }
+} finally {
+    $sw.Stop()
+    Write-Host ("[timing] step={0} exit={1} elapsed_s={2:F2}" -f $cmdLabel, $rc, $sw.Elapsed.TotalSeconds)
+}
+exit $rc

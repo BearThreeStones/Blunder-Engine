@@ -18,6 +18,17 @@ export DOTNET_ROOT
 
 log() { printf '\n[cloud-install] %s\n' "$*"; }
 
+run_timed() {
+  local step="$1"; shift
+  local start_ns end_ns elapsed rc=0
+  start_ns="$(date +%s%N)"
+  "$@" || rc=$?
+  end_ns="$(date +%s%N)"
+  elapsed="$(awk -v s="$start_ns" -v e="$end_ns" 'BEGIN { printf "%.2f", (e - s) / 1e9 }')"
+  printf '[timing] step=%s exit=%d elapsed_s=%s\n' "${step}" "${rc}" "${elapsed}"
+  return "${rc}"
+}
+
 # 1. System packages (same set as merge-ci.yml, plus ninja-build).
 if ! command -v ninja >/dev/null 2>&1 || ! dpkg -s libvulkan-dev >/dev/null 2>&1; then
   log "Installing system build packages via apt"
@@ -74,7 +85,7 @@ fi
 
 # 5. Configure (Ninja, GCC, Debug). EASTL_USER_DEFINED_ALLOCATOR must be global.
 log "Configuring CMake (build/)"
-cmake -B build -G Ninja \
+run_timed configure cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_CXX_COMPILER=g++ \
   -DCMAKE_C_COMPILER=gcc \
@@ -83,6 +94,6 @@ cmake -B build -G Ninja \
 
 # 6. Build the full tree (editor, player, managed DLLs, tests).
 log "Building (cmake --build build)"
-cmake --build build
+run_timed build cmake --build build
 
 log "Install complete. 'source scripts/cloud-agent-run-env.sh' to set runtime paths before running binaries or ctest."

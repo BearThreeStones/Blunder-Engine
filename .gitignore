@@ -116,3 +116,17 @@ Play-*-Verify.bat
 engine/src/tests/fixtures/**/bin/
 engine/src/tests/fixtures/**/obj/
 
+# Guardrail Layer 2: local scratch / crash / state artifacts
+# Ignore debug-*/play-* files anywhere and root scratch dirs, without ignoring nested openspec/**/play-*/ dirs
+[Dd]ebug-*
+![Dd]ebug-*/
+/[Dd]ebug-*/
+[Pp]lay-*
+![Pp]lay-*/
+/[Pp]lay-*/
+hs_err_pid*
+replay_pid*
+*.log
+**/.blunder/asset_registry.yaml
+**/.blunder/editor_session_restore.yaml
+

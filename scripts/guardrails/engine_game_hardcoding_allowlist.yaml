@@ -1,0 +1,13 @@
+# Temporary exemptions for NEW game-specific references under engine/.
+# Do NOT put pre-existing origin/main debt here (that lives in engine_game_hardcoding_baseline.json).
+# Every entry MUST include: path, pattern (or kind: path), approved-by, until (YYYY-MM-DD), reason.
+# Any missing/invalid approved-by or until, or any entry with until < today (UTC), FAILS CI.
+#
+# Example:
+# - path: engine/src/runtime/function/audio/new_bridge.cpp
+#   kind: content          # content | path | both (default: content)
+#   pattern: "dogwalk"     # case-insensitive regex matching normalized line, or "*" for whole file
+#   approved-by: "@BearThreeStones"
+#   until: 2027-01-31
+#   reason: "Temporary bridge until audio data-driven migration (#123)"
+exemptions: []
