@@ -77,7 +77,15 @@ class OverlaySystem final {
   void draw_scene_overlays(VkCommandBuffer cmd);
   void draw_outline(VkCommandBuffer cmd);
   void draw_overlay_lines(VkCommandBuffer cmd);
-  void draw_overlay_aa(VkCommandBuffer cmd);
+  void draw_overlay_aa_with_snapshot(VkCommandBuffer cmd,
+                                     VkImageView snapshot_view,
+                                     uint64_t snapshot_id = 0);
+  VkImage overlayLinesColorImage() const {
+    return m_line_targets.overlayColorImage();
+  }
+  VkImageView overlayLinesColorView() const {
+    return m_line_targets.overlayColorView();
+  }
   void draw_debug_draw(VkCommandBuffer cmd);
   void draw_screen_overlays(VkCommandBuffer cmd);
 

@@ -24,11 +24,13 @@ class ShadowMapTarget final {
   void shutdown();
 
   void beginRenderPass(VkCommandBuffer cmd, float depth_clear = 1.0f,
-                       rhi::SubpassContents contents = rhi::SubpassContents::Inline);
-  void endRenderPass(VkCommandBuffer cmd);
+                       rhi::SubpassContents contents = rhi::SubpassContents::Inline,
+                       bool frame_graph_managed = false);
+  void endRenderPass(VkCommandBuffer cmd, bool frame_graph_managed = false);
   void cmdBarrierToShaderReadDepth(VkCommandBuffer cmd);
 
   VkRenderPass getRenderPass() const { return m_render_pass; }
+  VkRenderPass getFgRenderPass() const { return m_fg_render_pass; }
   VkFramebuffer getFramebuffer() const { return m_framebuffer; }
   VkImage getDepthImage() const { return m_depth_image; }
   VkImageView getDepthImageView() const { return m_depth_image_view; }
@@ -39,6 +41,7 @@ class ShadowMapTarget final {
 
  private:
   void createRenderPass();
+  void createFgRenderPass();
   void createResources();
   void destroyResources();
   void transitionUndefinedToShaderRead();
@@ -46,6 +49,7 @@ class ShadowMapTarget final {
   VulkanContext* m_context{nullptr};
   VulkanAllocator* m_allocator{nullptr};
   VkRenderPass m_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_fg_render_pass{VK_NULL_HANDLE};
   VkImage m_depth_image{VK_NULL_HANDLE};
   VmaAllocation m_depth_allocation{VK_NULL_HANDLE};
   VkImageView m_depth_image_view{VK_NULL_HANDLE};

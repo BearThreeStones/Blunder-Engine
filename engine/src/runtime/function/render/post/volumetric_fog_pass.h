@@ -46,6 +46,13 @@ class VolumetricFogPass final {
              const ForwardFrameState& frame_state, const ActiveFog& fog,
              uint32_t frame_index,
              const VolumetricFogDisplayParams* display = nullptr);
+  void recordApply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                   VkImageView scene_view,
+                   const ForwardFrameState& frame_state, const ActiveFog& fog,
+                   uint32_t frame_index,
+                   const VolumetricFogDisplayParams* display = nullptr,
+                   uint64_t scene_view_id = 0);
+  void dropFramebuffers();
 
   /// Drop scatter history so a new scene does not reproject the previous volume.
   void invalidateHistory();
@@ -77,6 +84,13 @@ class VolumetricFogPass final {
   void writeCompositeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen,
                                  VkImageView scene_view,
                                  VkImageView lut_view, VkSampler lut_sampler);
+  void applyInternal(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                     VkImageView external_scene_view,
+                     uint64_t external_scene_id,
+                     const ForwardFrameState& frame_state, const ActiveFog& fog,
+                     uint32_t frame_index,
+                     const VolumetricFogDisplayParams* display,
+                     bool frame_graph_managed);
   void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                          uint32_t slot);
   void dispatchCompute(VkCommandBuffer cmd, VkPipeline pipeline,
@@ -126,10 +140,13 @@ class VolumetricFogPass final {
   VkDescriptorSet m_composite_set[k_fog_frames]{};
 
   VkRenderPass m_composite_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_fg_composite_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_fg_hdr_composite_render_pass{VK_NULL_HANDLE};
   VkFramebuffer m_composite_framebuffer[k_fog_frames]{};
   VkImageView m_composite_color_view[k_fog_frames]{};
   VkImageView m_composite_depth_view[k_fog_frames]{};
   VkImageView m_composite_scene_view[k_fog_frames]{};
+  uint64_t m_composite_scene_id[k_fog_frames]{};
   VkImageView m_composite_lut_view[k_fog_frames]{};
   VkSampler m_composite_lut_sampler[k_fog_frames]{};
   VkImage m_fallback_lut_image{VK_NULL_HANDLE};

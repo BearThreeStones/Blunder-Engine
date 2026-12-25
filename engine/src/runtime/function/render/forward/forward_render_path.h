@@ -108,7 +108,33 @@ class ForwardRenderPath final {
                         uint32_t secondary_frame,
                         GpuDrivenRenderer* gpu_driven = nullptr,
                         const GpuDrivenDraw* gpu_draws = nullptr,
-                        uint32_t gpu_draw_count = 0);
+                        uint32_t gpu_draw_count = 0,
+                        bool frame_graph_managed = false);
+
+  /// Records only the Forward scene pass (opaque + overlays + transparent)
+  /// using the Frame-graph managed render pass (`getFgRenderPass()`).
+  void recordScenePass(VkCommandBuffer command_buffer,
+                       const ForwardFrameState& frame_state,
+                       const ForwardOpaqueDraw* opaque_draws,
+                       uint32_t opaque_draw_count,
+                       const ForwardOpaqueDraw* transparent_draws,
+                       uint32_t transparent_draw_count,
+                       uint32_t descriptor_frame, bool draw_overlays,
+                       SecondaryStream secondary_stream,
+                       uint32_t secondary_frame,
+                       GpuDrivenRenderer* gpu_driven = nullptr,
+                       bool defer_overlay_and_transparent = false);
+
+  /// Records Forward late-occlusion opaque draws + overlays + transparent draws
+  /// into the Frame-graph managed LOAD pass (`getFgLoadRenderPass()`).
+  void recordSceneLatePass(VkCommandBuffer command_buffer,
+                           const ForwardFrameState& frame_state,
+                           const ForwardOpaqueDraw* transparent_draws,
+                           uint32_t transparent_draw_count,
+                           uint32_t descriptor_frame, bool draw_overlays,
+                           SecondaryStream secondary_stream,
+                           uint32_t secondary_frame,
+                           GpuDrivenRenderer* gpu_driven);
 
   /// Records the `forward_scene_overlay` then `forward_transparent`
   /// secondaries against `render_pass` / `framebuffer` and executes them on

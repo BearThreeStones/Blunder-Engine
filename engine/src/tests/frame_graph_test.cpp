@@ -4097,6 +4097,87 @@ int main() {
   testPoolBackendSwitchAndLifecycleSafety();
   testSnapshotAndQueryApis();
   testExportEdgeCases();
+  {
+    using namespace Blunder;
+
+    expect_true(
+        "R16_UINT format name",
+        std::strcmp(frameGraphFormatName(FrameGraphFormat::R16_UINT),
+                    "R16_UINT") == 0);
+    expect_true("R16_UINT is not depth",
+                !isDepthFormat(FrameGraphFormat::R16_UINT));
+
+    FrameGraphResourceState sampled_read{};
+    sampled_read.undefined = false;
+    sampled_read.access = FrameGraphAccessKind::Read;
+    sampled_read.usage = FrameGraphUsage::Sampled;
+
+    const FrameGraphSyncState legacy_state = deriveFrameGraphSyncState(
+        sampled_read, FrameGraphResourceShape::Texture);
+    expect_true("2-arg deriveFrameGraphSyncState stays ShaderReadOnlyOptimal",
+                legacy_state.layout ==
+                    FrameGraphImageLayout::ShaderReadOnlyOptimal);
+
+    const FrameGraphSyncState d32_state = deriveFrameGraphSyncState(
+        sampled_read, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::D32_SFLOAT);
+    expect_true("3-arg D32_SFLOAT Sampled Read -> DepthStencilReadOnlyOptimal",
+                d32_state.layout ==
+                        FrameGraphImageLayout::DepthStencilReadOnlyOptimal &&
+                    d32_state.access == FrameGraphAccess::k_shader_read &&
+                    d32_state.stage == (FrameGraphStage::k_fragment_shader |
+                                        FrameGraphStage::k_compute_shader));
+
+    const FrameGraphSyncState d24_state = deriveFrameGraphSyncState(
+        sampled_read, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::D24_UNORM_S8_UINT);
+    expect_true(
+        "3-arg D24_UNORM_S8_UINT Sampled Read -> DepthStencilReadOnlyOptimal",
+        d24_state.layout ==
+            FrameGraphImageLayout::DepthStencilReadOnlyOptimal);
+
+    const FrameGraphSyncState rgba_state = deriveFrameGraphSyncState(
+        sampled_read, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::R8G8B8A8_UNORM);
+    expect_true("3-arg RGBA8 Sampled Read -> ShaderReadOnlyOptimal",
+                rgba_state.layout ==
+                    FrameGraphImageLayout::ShaderReadOnlyOptimal);
+
+    FrameGraphBarrier depth_bar{};
+    depth_bar.from.access = FrameGraphAccessKind::Write;
+    depth_bar.from.usage = FrameGraphUsage::DepthAttachment;
+    depth_bar.to = sampled_read;
+    const FrameGraphBarrierSync depth_sync = deriveFrameGraphBarrierSync(
+        depth_bar, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::D32_SFLOAT);
+    expect_true(
+        "3-arg barrier sync depth Write -> Sampled Read",
+        depth_sync.src.layout ==
+                FrameGraphImageLayout::DepthStencilAttachmentOptimal &&
+            depth_sync.dst.layout ==
+                FrameGraphImageLayout::DepthStencilReadOnlyOptimal);
+
+    FrameGraph g;
+    GraphBuilder b(g);
+    DummyGpuTexture ext_depth;
+    FrameGraphResourceDesc desc{};
+    desc.format = FrameGraphFormat::D32_SFLOAT;
+    desc.width = 64;
+    desc.height = 64;
+    desc.sample_count = 1;
+    desc.mip_count = 1;
+    const auto d = b.importExternal(desc, &ext_depth, "d");
+    const auto p0 = b.addPass("depth_w");
+    b.write(p0, d, FrameGraphUsage::DepthAttachment);
+    const auto p1 = b.addPass("depth_r");
+    b.read(p1, d, FrameGraphUsage::Sampled);
+    b.markSink(p1);
+    expect_true("depth json compile ok", g.compile().ok);
+    expect_true("depth json plan ok", g.planBarriers().ok);
+    const std::string json = g.exportJson();
+    expect_true("exportJson emits DepthStencilReadOnlyOptimal for D32_SFLOAT",
+                json.find("DepthStencilReadOnlyOptimal") != std::string::npos);
+  }
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

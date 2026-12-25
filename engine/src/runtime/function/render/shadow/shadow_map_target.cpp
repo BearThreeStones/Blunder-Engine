@@ -18,6 +18,7 @@ void ShadowMapTarget::initialize(VulkanContext* context,
   m_allocator = allocator;
 
   createRenderPass();
+  createFgRenderPass();
   createResources();
   transitionUndefinedToShaderRead();
 }
@@ -29,6 +30,10 @@ void ShadowMapTarget::shutdown() {
 
   destroyResources();
 
+  if (m_fg_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(m_context->getDevice(), m_fg_render_pass, nullptr);
+    m_fg_render_pass = VK_NULL_HANDLE;
+  }
   if (m_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(m_context->getDevice(), m_render_pass, nullptr);
     m_render_pass = VK_NULL_HANDLE;
@@ -80,6 +85,53 @@ void ShadowMapTarget::createRenderPass() {
                                              &m_render_pass);
   if (result != VK_SUCCESS) {
     LOG_FATAL("[ShadowMapTarget] vkCreateRenderPass failed: {}",
+              static_cast<int>(result));
+  }
+}
+
+void ShadowMapTarget::createFgRenderPass() {
+  VkAttachmentDescription depth_attachment{};
+  depth_attachment.format = VK_FORMAT_D32_SFLOAT;
+  depth_attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+  depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+  depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  depth_attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  depth_attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  depth_attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  depth_attachment.finalLayout =
+      VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+  VkAttachmentReference depth_ref{};
+  depth_ref.attachment = 0;
+  depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+  VkSubpassDescription subpass{};
+  subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  subpass.pDepthStencilAttachment = &depth_ref;
+
+  VkSubpassDependency dependency{};
+  dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+  dependency.dstSubpass = 0;
+  dependency.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dependency.dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  dependency.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  dependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dependency.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+
+  VkRenderPassCreateInfo render_pass_info{};
+  render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+  render_pass_info.attachmentCount = 1;
+  render_pass_info.pAttachments = &depth_attachment;
+  render_pass_info.subpassCount = 1;
+  render_pass_info.pSubpasses = &subpass;
+  render_pass_info.dependencyCount = 1;
+  render_pass_info.pDependencies = &dependency;
+
+  const VkResult result = vkCreateRenderPass(m_context->getDevice(),
+                                             &render_pass_info, nullptr,
+                                             &m_fg_render_pass);
+  if (result != VK_SUCCESS) {
+    LOG_FATAL("[ShadowMapTarget] createFgRenderPass failed: {}",
               static_cast<int>(result));
   }
 }
@@ -205,10 +257,12 @@ void ShadowMapTarget::destroyResources() {
 }
 
 void ShadowMapTarget::beginRenderPass(VkCommandBuffer cmd, float depth_clear,
-                                      rhi::SubpassContents contents) {
+                                      rhi::SubpassContents contents,
+                                      bool frame_graph_managed) {
   ASSERT(m_framebuffer != VK_NULL_HANDLE);
 
-  if (m_current_layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
+  if (!frame_graph_managed &&
+      m_current_layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
       m_current_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
     VkImageMemoryBarrier barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -235,7 +289,8 @@ void ShadowMapTarget::beginRenderPass(VkCommandBuffer cmd, float depth_clear,
 
   VkRenderPassBeginInfo begin_info{};
   begin_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-  begin_info.renderPass = m_render_pass;
+  begin_info.renderPass =
+      frame_graph_managed ? m_fg_render_pass : m_render_pass;
   begin_info.framebuffer = m_framebuffer;
   begin_info.renderArea.offset = {0, 0};
   begin_info.renderArea.extent = getExtent();
@@ -247,9 +302,12 @@ void ShadowMapTarget::beginRenderPass(VkCommandBuffer cmd, float depth_clear,
   m_current_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 }
 
-void ShadowMapTarget::endRenderPass(VkCommandBuffer cmd) {
+void ShadowMapTarget::endRenderPass(VkCommandBuffer cmd,
+                                    bool frame_graph_managed) {
   vkCmdEndRenderPass(cmd);
-  m_current_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  m_current_layout = frame_graph_managed
+                         ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                         : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 }
 
 void ShadowMapTarget::cmdBarrierToShaderReadDepth(VkCommandBuffer cmd) {

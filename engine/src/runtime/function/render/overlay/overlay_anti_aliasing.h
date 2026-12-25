@@ -33,8 +33,9 @@ class OverlayAntiAliasing final : public Overlay {
   void resize(uint32_t width, uint32_t height);
 
   void begin_sync(OverlayResources& res, const OverlayState& state) override;
-  void apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-             const OverlayState& state);
+  void applyWithSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                         VkImageView snapshot_view, const OverlayState& state,
+                         uint64_t snapshot_id = 0);
 
  private:
   void createRenderPass();
@@ -43,10 +44,10 @@ class OverlayAntiAliasing final : public Overlay {
   void destroyPipeline();
   void createDescriptorResources();
   void destroyDescriptorResources();
-  void createSceneSnapshotResources();
-  void destroySceneSnapshotResources();
-  void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen);
-  void writeDescriptors();
+  void writeDescriptorsForSnapshot(uint32_t slot, VkImageView snapshot_view,
+                                   uint64_t snapshot_id);
+
+  static constexpr uint32_t k_slots = 2;
 
   VulkanContext* m_context{nullptr};
   VulkanAllocator* m_allocator{nullptr};
@@ -62,13 +63,13 @@ class OverlayAntiAliasing final : public Overlay {
   VkPipelineLayout m_pipeline_layout{VK_NULL_HANDLE};
   VkPipeline m_pipeline{VK_NULL_HANDLE};
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
-  VkDescriptorSet m_descriptor_set{VK_NULL_HANDLE};
-  eastl::unique_ptr<class VulkanBuffer> m_uniform_buffer;
-
-  VkImage m_scene_snapshot_image{VK_NULL_HANDLE};
-  VmaAllocation m_scene_snapshot_allocation{VK_NULL_HANDLE};
-  VkImageView m_scene_snapshot_view{VK_NULL_HANDLE};
-  VkImageLayout m_scene_snapshot_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+  VkDescriptorSet m_descriptor_set[k_slots]{};
+  bool m_desc_valid[k_slots]{false, false};
+  VkImageView m_desc_snapshot_view[k_slots]{};
+  uint64_t m_desc_snapshot_id[k_slots]{};
+  VkImageView m_desc_overlay_view[k_slots]{};
+  VkImageView m_desc_line_view[k_slots]{};
+  eastl::unique_ptr<class VulkanBuffer> m_uniform_buffer[k_slots];
 };
 
 }  // namespace Blunder

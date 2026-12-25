@@ -278,6 +278,7 @@ void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {
   m_fallback_texture = init.fallback_texture;
   m_mesh_shadows = init.mesh_shadows;
   m_sdfgi_cascade = init.sdfgi_cascade;
+  m_frame_graph_managed = init.frame_graph_managed;
   m_receiver_format = pickDeferredReceiverFormat(m_vk_context->getPhysicalDevice());
   m_vrs_device = m_vk_context->fragmentShadingRateEnabled();
   m_fsr_texel = m_vk_context->fragmentShadingRateTexelSize();
@@ -356,7 +357,9 @@ void DeferredRenderPath::createRenderPasses() {
       attachments[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
       attachments[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
       attachments[i].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-      attachments[i].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      attachments[i].finalLayout = m_frame_graph_managed
+                                       ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                       : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
       color_refs[i].attachment = i;
       color_refs[i].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     }
@@ -371,7 +374,9 @@ void DeferredRenderPath::createRenderPasses() {
     depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    depth.finalLayout = m_frame_graph_managed
+                            ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                            : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
     VkAttachmentReference depth_ref{};
     depth_ref.attachment = k_gbuffer_plane_count;
@@ -425,12 +430,20 @@ void DeferredRenderPath::createRenderPasses() {
 
     for (uint32_t i = 0; i < k_gbuffer_plane_count; ++i) {
       attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-      attachments[i].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-      attachments[i].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      attachments[i].initialLayout = m_frame_graph_managed
+                                         ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                         : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      attachments[i].finalLayout = m_frame_graph_managed
+                                       ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                       : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    depth.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    depth.initialLayout = m_frame_graph_managed
+                              ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                              : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    depth.finalLayout = m_frame_graph_managed
+                            ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                            : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     const VkResult load_result = vkCreateRenderPass(
         device, &rp_info, nullptr, &m_gbuffer_load_render_pass);
     if (load_result != VK_SUCCESS) {
@@ -450,7 +463,9 @@ void DeferredRenderPath::createRenderPasses() {
     color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    color.finalLayout = m_frame_graph_managed
+                            ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                            : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
     VkAttachmentReference color_ref{};
     color_ref.attachment = 0;
@@ -655,7 +670,9 @@ void DeferredRenderPath::createLightingVrsRenderPass() {
   attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
   attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  attachments[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  attachments[0].finalLayout = m_frame_graph_managed
+                                   ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                   : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
   attachments[1].sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2;
   attachments[1].format = VK_FORMAT_R8_UINT;
@@ -771,8 +788,12 @@ void DeferredRenderPath::createLightingVrsRenderPass() {
   mask_color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
   mask_color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   mask_color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  mask_color.initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  mask_color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  mask_color.initialLayout = m_frame_graph_managed
+                                 ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                 : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  mask_color.finalLayout = m_frame_graph_managed
+                               ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                               : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkAttachmentReference mask_ref{};
   mask_ref.attachment = 0;
   mask_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -1517,29 +1538,32 @@ void DeferredRenderPath::createSlot(uint32_t slot_index) {
       k_albedo_ao_format, k_normal_metal_rough_format, m_receiver_format};
   const char* plane_labels[k_gbuffer_plane_count] = {
       "albedo+AO", "oct-normal+metal+rough", "receiver"};
-  for (uint32_t i = 0; i < k_gbuffer_plane_count; ++i) {
-    createColorImage(m_vk_context, m_vk_allocator, m_width, m_height,
-                     plane_formats[i], plane_labels[i], &slot.images[i],
-                     &slot.allocations[i], &slot.views[i]);
-  }
+  VkResult result = VK_SUCCESS;
+  if (!m_frame_graph_managed) {
+    for (uint32_t i = 0; i < k_gbuffer_plane_count; ++i) {
+      createColorImage(m_vk_context, m_vk_allocator, m_width, m_height,
+                       plane_formats[i], plane_labels[i], &slot.images[i],
+                       &slot.allocations[i], &slot.views[i]);
+    }
 
-  VkImageView gbuffer_attachments[k_gbuffer_plane_count + 1] = {
-      slot.views[0], slot.views[1], slot.views[2],
-      m_offscreen->getDepthImageView(slot_index)};
-  VkFramebufferCreateInfo gbuffer_fb{};
-  gbuffer_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-  gbuffer_fb.renderPass = m_gbuffer_render_pass;
-  gbuffer_fb.attachmentCount = k_gbuffer_plane_count + 1;
-  gbuffer_fb.pAttachments = gbuffer_attachments;
-  gbuffer_fb.width = m_width;
-  gbuffer_fb.height = m_height;
-  gbuffer_fb.layers = 1;
-  VkResult result = vkCreateFramebuffer(device, &gbuffer_fb, nullptr,
-                                        &slot.gbuffer_framebuffer);
-  if (result != VK_SUCCESS) {
-    LOG_FATAL(
-        "[DeferredRenderPath] G-buffer vkCreateFramebuffer failed (slot {}): {}",
-        slot_index, static_cast<int>(result));
+    VkImageView gbuffer_attachments[k_gbuffer_plane_count + 1] = {
+        slot.views[0], slot.views[1], slot.views[2],
+        m_offscreen->getDepthImageView(slot_index)};
+    VkFramebufferCreateInfo gbuffer_fb{};
+    gbuffer_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    gbuffer_fb.renderPass = m_gbuffer_render_pass;
+    gbuffer_fb.attachmentCount = k_gbuffer_plane_count + 1;
+    gbuffer_fb.pAttachments = gbuffer_attachments;
+    gbuffer_fb.width = m_width;
+    gbuffer_fb.height = m_height;
+    gbuffer_fb.layers = 1;
+    result = vkCreateFramebuffer(device, &gbuffer_fb, nullptr,
+                                 &slot.gbuffer_framebuffer);
+    if (result != VK_SUCCESS) {
+      LOG_FATAL(
+          "[DeferredRenderPath] G-buffer vkCreateFramebuffer failed (slot {}): {}",
+          slot_index, static_cast<int>(result));
+    }
   }
 
   VkImageView lighting_attachment = m_offscreen->getImageView(slot_index);
@@ -1559,7 +1583,7 @@ void DeferredRenderPath::createSlot(uint32_t slot_index) {
         slot_index, static_cast<int>(result));
   }
 
-  if (m_lighting_hdr_render_pass != VK_NULL_HANDLE) {
+  if (!m_frame_graph_managed && m_lighting_hdr_render_pass != VK_NULL_HANDLE) {
     createColorImage(m_vk_context, m_vk_allocator, m_width, m_height,
                      VK_FORMAT_R16G16B16A16_SFLOAT, "lighting_hdr",
                      &slot.hdr_color_image, &slot.hdr_color_allocation,
@@ -1776,6 +1800,15 @@ void DeferredRenderPath::destroySlot(uint32_t slot_index) {
       slot.images[i] = VK_NULL_HANDLE;
       slot.allocations[i] = VK_NULL_HANDLE;
     }
+  }
+  m_bound_gbuffer_views[slot_index].fill(VK_NULL_HANDLE);
+  m_bound_gbuffer_ids[slot_index].fill(0u);
+  m_bound_hdr_views[slot_index].fill(VK_NULL_HANDLE);
+  m_bound_hdr_ids[slot_index] = 0u;
+  if (slot_index < m_lighting_desc_slot.size()) {
+    m_lighting_desc_slot[slot_index] = ~0u;
+    m_lighting_desc_views[slot_index].fill(VK_NULL_HANDLE);
+    m_lighting_desc_ids[slot_index].fill(0u);
   }
 }
 
@@ -2378,6 +2411,15 @@ void DeferredRenderPath::writeSdfgiProbeDescriptors(uint32_t frame_index) {
 
 void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
                                                   uint32_t slot_index) {
+  const GBufferSlot& slot = m_slots[slot_index];
+  writeLightingDescriptorsForViews(frame_index, slot_index, slot.views[0],
+                                   slot.views[1], slot.views[2]);
+}
+
+void DeferredRenderPath::writeLightingDescriptorsForViews(
+    uint32_t frame_index, uint32_t slot_index, VkImageView albedo_view,
+    VkImageView normal_view, VkImageView receiver_view, uint64_t albedo_id,
+    uint64_t normal_id, uint64_t receiver_id) {
   // G-buffer images stay on this slot, but the VSM page table is a different
   // host-written buffer per frame. Refresh that binding even when the slot
   // matches, or one frame keeps sampling the table from before the first fill.
@@ -2389,16 +2431,21 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
         frame_index);
   }
   writeSdfgiProbeDescriptors(frame_index);
+  const eastl::array<VkImageView, k_gbuffer_plane_count> desired_views{
+      albedo_view, normal_view, receiver_view};
+  const eastl::array<uint64_t, k_gbuffer_plane_count> desired_ids{
+      albedo_id, normal_id, receiver_id};
   if (frame_index < m_lighting_desc_slot.size() &&
-      m_lighting_desc_slot[frame_index] == slot_index) {
+      m_lighting_desc_slot[frame_index] == slot_index &&
+      m_lighting_desc_views[frame_index] == desired_views &&
+      m_lighting_desc_ids[frame_index] == desired_ids) {
     return;
   }
   VkDevice device = m_vk_context->getDevice();
-  const GBufferSlot& slot = m_slots[slot_index];
 
   VkDescriptorImageInfo plane_infos[k_gbuffer_plane_count]{};
   for (uint32_t i = 0; i < k_gbuffer_plane_count; ++i) {
-    plane_infos[i].imageView = slot.views[i];
+    plane_infos[i].imageView = desired_views[i];
     plane_infos[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   }
   VkDescriptorImageInfo depth_info{};
@@ -2472,6 +2519,8 @@ void DeferredRenderPath::writeLightingDescriptors(uint32_t frame_index,
   }
   if (frame_index < m_lighting_desc_slot.size()) {
     m_lighting_desc_slot[frame_index] = slot_index;
+    m_lighting_desc_views[frame_index] = desired_views;
+    m_lighting_desc_ids[frame_index] = desired_ids;
   }
 }
 
@@ -3004,7 +3053,8 @@ void DeferredRenderPath::recreateFroxelGridBuffers(uint32_t width,
 
 void DeferredRenderPath::recordFroxelFill(VkCommandBuffer cmd,
                                           const ForwardFrameState& frame_state,
-                                          uint32_t frame_index) {
+                                          uint32_t frame_index,
+                                          bool skip_index_shader_barrier) {
   if (cmd == VK_NULL_HANDLE || frame_index >= kDeferredDescriptorFrames ||
       m_froxel_fill_pipeline == VK_NULL_HANDLE ||
       m_froxel_fill_pipe_layout == VK_NULL_HANDLE ||
@@ -3097,10 +3147,12 @@ void DeferredRenderPath::recordFroxelFill(VkCommandBuffer cmd,
                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
   }
 
-  cmdBufferBarrier(cmd, m_froxel_index_buffers[frame_index]->getBuffer(),
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  if (!skip_index_shader_barrier) {
+    cmdBufferBarrier(cmd, m_froxel_index_buffers[frame_index]->getBuffer(),
+                     VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  }
   cmdBufferBarrier(cmd, m_froxel_count_buffers[frame_index]->getBuffer(),
                    VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                    VK_ACCESS_SHADER_READ_BIT,
@@ -3752,6 +3804,511 @@ VkImageView DeferredRenderPath::hdrSceneView(uint32_t frame_index) const {
 VkImageView DeferredRenderPath::worldLutView() const {
   return m_world_lut_texture ? m_world_lut_texture->getImageView()
                              : VK_NULL_HANDLE;
+}
+
+VkBuffer DeferredRenderPath::froxelIndexBuffer(uint32_t frame_index,
+                                               uint64_t* out_size) const {
+  if (frame_index >= m_froxel_index_buffers.size() ||
+      !m_froxel_index_buffers[frame_index]) {
+    if (out_size != nullptr) {
+      *out_size = 0u;
+    }
+    return VK_NULL_HANDLE;
+  }
+  const VulkanBuffer* buf = m_froxel_index_buffers[frame_index].get();
+  if (out_size != nullptr) {
+    *out_size = static_cast<uint64_t>(buf->getSize());
+  }
+  return buf->getBuffer();
+}
+
+VkImage DeferredRenderPath::vrsRateImage(uint32_t slot_index) const {
+  return slot_index < m_slots.size() ? m_slots[slot_index].rate_image
+                                     : VK_NULL_HANDLE;
+}
+
+VkImageView DeferredRenderPath::vrsRateView(uint32_t slot_index) const {
+  return slot_index < m_slots.size() ? m_slots[slot_index].rate_view
+                                     : VK_NULL_HANDLE;
+}
+
+void DeferredRenderPath::ensureFgGBufferFramebuffer(
+    uint32_t slot_index, VkImageView albedo_view, VkImageView normal_view,
+    VkImageView receiver_view, VkImageView depth_view, uint64_t albedo_id,
+    uint64_t normal_id, uint64_t receiver_id) {
+  ASSERT(slot_index < OffscreenRenderTarget::k_buffer_count);
+  const eastl::array<VkImageView, k_gbuffer_plane_count + 1> desired{
+      albedo_view, normal_view, receiver_view, depth_view};
+  const eastl::array<uint64_t, k_gbuffer_plane_count> desired_ids{
+      albedo_id, normal_id, receiver_id};
+  GBufferSlot& slot = m_slots[slot_index];
+  if (slot.gbuffer_framebuffer != VK_NULL_HANDLE &&
+      m_bound_gbuffer_views[slot_index] == desired &&
+      m_bound_gbuffer_ids[slot_index] == desired_ids) {
+    return;
+  }
+  VkDevice device = m_vk_context->getDevice();
+  if (slot.gbuffer_framebuffer != VK_NULL_HANDLE) {
+    vkDestroyFramebuffer(device, slot.gbuffer_framebuffer, nullptr);
+    slot.gbuffer_framebuffer = VK_NULL_HANDLE;
+  }
+  VkFramebufferCreateInfo fb{};
+  fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+  fb.renderPass = m_gbuffer_render_pass;
+  fb.attachmentCount = k_gbuffer_plane_count + 1;
+  fb.pAttachments = desired.data();
+  fb.width = m_width;
+  fb.height = m_height;
+  fb.layers = 1;
+  const VkResult res =
+      vkCreateFramebuffer(device, &fb, nullptr, &slot.gbuffer_framebuffer);
+  if (res != VK_SUCCESS) {
+    LOG_FATAL(
+        "[DeferredRenderPath] FG G-buffer vkCreateFramebuffer failed (slot {}): {}",
+        slot_index, static_cast<int>(res));
+  }
+  m_bound_gbuffer_views[slot_index] = desired;
+  m_bound_gbuffer_ids[slot_index] = desired_ids;
+}
+
+void DeferredRenderPath::ensureFgHdrFramebuffers(uint32_t slot_index,
+                                                 VkImageView hdr_view,
+                                                 VkImageView depth_view,
+                                                 uint64_t hdr_id) {
+  ASSERT(slot_index < OffscreenRenderTarget::k_buffer_count);
+  if (hdr_view == VK_NULL_HANDLE ||
+      m_lighting_hdr_render_pass == VK_NULL_HANDLE) {
+    return;
+  }
+  const eastl::array<VkImageView, 2> desired{hdr_view, depth_view};
+  GBufferSlot& slot = m_slots[slot_index];
+  if (slot.lighting_hdr_framebuffer != VK_NULL_HANDLE &&
+      m_bound_hdr_views[slot_index] == desired &&
+      m_bound_hdr_ids[slot_index] == hdr_id) {
+    return;
+  }
+  VkDevice device = m_vk_context->getDevice();
+  if (slot.lighting_hdr_framebuffer != VK_NULL_HANDLE) {
+    vkDestroyFramebuffer(device, slot.lighting_hdr_framebuffer, nullptr);
+    slot.lighting_hdr_framebuffer = VK_NULL_HANDLE;
+  }
+  if (slot.hdr_ribbon_framebuffer != VK_NULL_HANDLE) {
+    vkDestroyFramebuffer(device, slot.hdr_ribbon_framebuffer, nullptr);
+    slot.hdr_ribbon_framebuffer = VK_NULL_HANDLE;
+  }
+  VkFramebufferCreateInfo hdr_fb{};
+  hdr_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+  hdr_fb.renderPass = m_lighting_hdr_render_pass;
+  hdr_fb.attachmentCount = 1;
+  hdr_fb.pAttachments = &hdr_view;
+  hdr_fb.width = m_width;
+  hdr_fb.height = m_height;
+  hdr_fb.layers = 1;
+  VkResult res = vkCreateFramebuffer(device, &hdr_fb, nullptr,
+                                     &slot.lighting_hdr_framebuffer);
+  if (res != VK_SUCCESS) {
+    LOG_FATAL(
+        "[DeferredRenderPath] FG HDR lighting vkCreateFramebuffer failed (slot {}): {}",
+        slot_index, static_cast<int>(res));
+  }
+  if (m_hdr_ribbon_render_pass != VK_NULL_HANDLE &&
+      depth_view != VK_NULL_HANDLE) {
+    VkFramebufferCreateInfo ribbon_fb{};
+    ribbon_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    ribbon_fb.renderPass = m_hdr_ribbon_render_pass;
+    ribbon_fb.attachmentCount = 2;
+    ribbon_fb.pAttachments = desired.data();
+    ribbon_fb.width = m_width;
+    ribbon_fb.height = m_height;
+    ribbon_fb.layers = 1;
+    res = vkCreateFramebuffer(device, &ribbon_fb, nullptr,
+                              &slot.hdr_ribbon_framebuffer);
+    if (res != VK_SUCCESS) {
+      LOG_FATAL(
+          "[DeferredRenderPath] FG HDR ribbon vkCreateFramebuffer failed (slot {}): {}",
+          slot_index, static_cast<int>(res));
+    }
+  }
+  m_bound_hdr_views[slot_index] = desired;
+  m_bound_hdr_ids[slot_index] = hdr_id;
+}
+
+void DeferredRenderPath::recordGBufferEarly(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
+    uint32_t frame_index, GpuDrivenRenderer* gpu_driven,
+    VkImageView albedo_view, VkImageView normal_view, VkImageView receiver_view,
+    SecondaryStream stream, uint64_t albedo_id, uint64_t normal_id,
+    uint64_t receiver_id) {
+  if (m_offscreen == nullptr || m_width == 0 || m_height == 0) {
+    return;
+  }
+  const VkExtent2D extent = m_offscreen->getExtent();
+  if (extent.width != m_width || extent.height != m_height) {
+    if (g_runtime_global_context.m_render_system) {
+      g_runtime_global_context.m_render_system->requestViewportRedraw();
+    }
+    return;
+  }
+  const uint32_t slot_index = m_offscreen->getActiveBufferIndex();
+  ensureFgGBufferFramebuffer(slot_index, albedo_view, normal_view,
+                             receiver_view,
+                             m_offscreen->getDepthImageView(slot_index),
+                             albedo_id, normal_id, receiver_id);
+  const GBufferSlot& slot = m_slots[slot_index];
+  SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
+  ASSERT(pool.isAllocated());
+  const uint32_t gpu_view_slot = GpuDrivenRenderer::viewSlotForCameraPreview(
+      stream == SecondaryStream::camera_preview);
+
+  PhysicsFrameTimer gbuffer_timer(&PhysicsFrameTrace::record_gbuffer_ms);
+  VkClearValue clears[k_gbuffer_plane_count + 1]{};
+  clears[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+  clears[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+  clears[2].color.uint32[0] = k_receiver_no_geometry;
+  clears[k_gbuffer_plane_count].depthStencil = {1.0f, 0};
+
+  VkRenderPassBeginInfo rp_begin{};
+  rp_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  rp_begin.renderPass = m_gbuffer_render_pass;
+  rp_begin.framebuffer = slot.gbuffer_framebuffer;
+  rp_begin.renderArea.extent = extent;
+  rp_begin.clearValueCount = k_gbuffer_plane_count + 1;
+  rp_begin.pClearValues = clears;
+  vkCmdBeginRenderPass(command_buffer, &rp_begin,
+                       VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+
+  const VkCommandBuffer gbuffer_secondary =
+      pool.begin(stream, SecondaryPass::gbuffer_opaque, frame_index,
+                 m_gbuffer_render_pass, slot.gbuffer_framebuffer);
+  bindViewportScissor(gbuffer_secondary, extent.width, extent.height);
+  drawGBufferList(gbuffer_secondary, frame_state, opaque_draws,
+                  opaque_draw_count, frame_index);
+  if (gpu_driven != nullptr) {
+    gpu_driven->recordGBufferIndirect(gbuffer_secondary, frame_index,
+                                      frame_state, false, m_fallback_texture,
+                                      gpu_view_slot);
+  }
+  pool.end(stream, SecondaryPass::gbuffer_opaque, frame_index);
+  SecondaryCommandBufferPool::execute(command_buffer, gbuffer_secondary);
+  vkCmdEndRenderPass(command_buffer);
+}
+
+void DeferredRenderPath::recordGBufferLate(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    uint32_t frame_index, GpuDrivenRenderer* gpu_driven,
+    VkImageView albedo_view, VkImageView normal_view, VkImageView receiver_view,
+    SecondaryStream stream, uint64_t albedo_id, uint64_t normal_id,
+    uint64_t receiver_id) {
+  if (m_offscreen == nullptr || gpu_driven == nullptr ||
+      m_gbuffer_load_render_pass == VK_NULL_HANDLE) {
+    return;
+  }
+  const VkExtent2D extent = m_offscreen->getExtent();
+  if (extent.width != m_width || extent.height != m_height) {
+    return;
+  }
+  const uint32_t slot_index = m_offscreen->getActiveBufferIndex();
+  ensureFgGBufferFramebuffer(slot_index, albedo_view, normal_view,
+                             receiver_view,
+                             m_offscreen->getDepthImageView(slot_index),
+                             albedo_id, normal_id, receiver_id);
+  const GBufferSlot& slot = m_slots[slot_index];
+  const uint32_t gpu_view_slot = GpuDrivenRenderer::viewSlotForCameraPreview(
+      stream == SecondaryStream::camera_preview);
+
+  VkRenderPassBeginInfo load_begin{};
+  load_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  load_begin.renderPass = m_gbuffer_load_render_pass;
+  load_begin.framebuffer = slot.gbuffer_framebuffer;
+  load_begin.renderArea.extent = extent;
+  vkCmdBeginRenderPass(command_buffer, &load_begin, VK_SUBPASS_CONTENTS_INLINE);
+  m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+  bindViewportScissor(command_buffer, extent.width, extent.height);
+  gpu_driven->recordGBufferIndirect(command_buffer, frame_index, frame_state,
+                                    true, m_fallback_texture, gpu_view_slot);
+  vkCmdEndRenderPass(command_buffer);
+}
+
+void DeferredRenderPath::recordDepthPostStage(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    uint32_t frame_index, GpuDrivenRenderer* gpu_driven) {
+  if (m_offscreen == nullptr) {
+    return;
+  }
+  const VkExtent2D extent = m_offscreen->getExtent();
+  if (extent.width != m_width || extent.height != m_height) {
+    return;
+  }
+  const uint32_t slot_index = m_offscreen->getActiveBufferIndex();
+  if (m_mesh_shadows != nullptr && m_mesh_shadows->vsmEnabled()) {
+    m_mesh_shadows->recordPageMark(
+        command_buffer, m_offscreen->getDepthImageView(slot_index),
+        m_offscreen->getDepthImage(slot_index), extent.width, extent.height,
+        glm::inverse(frame_state.projection * frame_state.view), frame_index);
+  }
+  if (gpu_driven != nullptr) {
+    gpu_driven->recordBuildHiZ(command_buffer, frame_index,
+                               m_offscreen->getDepthImageView(slot_index),
+                               extent.width, extent.height,
+                               m_offscreen->getDepthImage(slot_index));
+  }
+}
+
+void DeferredRenderPath::recordFroxelFillStage(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
+    uint32_t frame_index, GpuDrivenRenderer* gpu_driven,
+    bool use_clustered_froxels) {
+  if (m_offscreen == nullptr || m_width == 0 || m_height == 0) {
+    return;
+  }
+  uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
+                         frame_index, gpu_driven, use_clustered_froxels);
+  barrierLightingHostWrites(command_buffer, frame_index);
+  writeFroxelDescriptors(frame_index);
+  if (use_clustered_froxels) {
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::internal_froxel);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "froxel");
+    recordFroxelFill(command_buffer, frame_state, frame_index,
+                     /*skip_index_shader_barrier=*/true);
+  } else {
+    recordFroxelFill(command_buffer, frame_state, frame_index,
+                     /*skip_index_shader_barrier=*/true);
+  }
+}
+
+void DeferredRenderPath::recordLightingStage(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    uint32_t frame_index, VkImageView albedo_view, VkImageView normal_view,
+    VkImageView receiver_view, VkImageView hdr_view, SecondaryStream stream,
+    uint64_t albedo_id, uint64_t normal_id, uint64_t receiver_id,
+    uint64_t hdr_id) {
+  PhysicsFrameTimer lighting_timer(&PhysicsFrameTrace::record_lighting_ms);
+  if (m_offscreen == nullptr || m_width == 0 || m_height == 0) {
+    return;
+  }
+  const VkExtent2D extent = m_offscreen->getExtent();
+  if (extent.width != m_width || extent.height != m_height) {
+    return;
+  }
+  const uint32_t slot_index = m_offscreen->getActiveBufferIndex();
+  const bool use_hdr = frame_state.defer_display_to_fog &&
+                       hdr_view != VK_NULL_HANDLE &&
+                       m_lighting_hdr_render_pass != VK_NULL_HANDLE &&
+                       m_lighting_hdr_pipeline != nullptr;
+  if (use_hdr) {
+    ensureFgHdrFramebuffers(slot_index, hdr_view,
+                            m_offscreen->getDepthImageView(slot_index), hdr_id);
+  }
+  const GBufferSlot& slot = m_slots[slot_index];
+  const bool use_vrs = !use_hdr && stream == SecondaryStream::viewport &&
+                       vrsAttachmentEnabled() &&
+                       slot.lighting_vrs_framebuffer != VK_NULL_HANDLE &&
+                       m_lighting_vrs_pipeline != nullptr;
+  VkRenderPass lighting_rp =
+      use_hdr ? m_lighting_hdr_render_pass
+              : (use_vrs ? m_lighting_vrs_render_pass : m_lighting_render_pass);
+  VkFramebuffer lighting_fb =
+      use_hdr ? slot.lighting_hdr_framebuffer
+              : (use_vrs ? slot.lighting_vrs_framebuffer
+                         : slot.lighting_framebuffer);
+  vulkan_backend::VulkanGraphicsPipeline* lighting_pipe =
+      use_hdr ? m_lighting_hdr_pipeline.get()
+              : (use_vrs ? m_lighting_vrs_pipeline.get()
+                         : m_lighting_pipeline.get());
+  ASSERT(lighting_pipe != nullptr && lighting_pipe->nativePipeline() != nullptr);
+
+  writeLightingDescriptorsForViews(frame_index, slot_index, albedo_view,
+                                   normal_view, receiver_view, albedo_id,
+                                   normal_id, receiver_id);
+
+  const bool viewport = stream == SecondaryStream::viewport;
+  GpuPassScope gpu(viewport ? frameGpuQueries() : nullptr, command_buffer,
+                   GpuTimestampZone::internal_lighting_triangle);
+  BLUNDER_TRACY_VK_ZONE(viewport ? frameTracyVk() : nullptr, command_buffer,
+                        "lighting.triangle");
+  VkClearValue clear{};
+  clear.color = {{kViewportBackgroundRgb, kViewportBackgroundRgb,
+                  kViewportBackgroundRgb, 1.0f}};
+  VkRenderPassBeginInfo rp_begin{};
+  rp_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  rp_begin.renderPass = lighting_rp;
+  rp_begin.framebuffer = lighting_fb;
+  rp_begin.renderArea.extent = extent;
+  rp_begin.clearValueCount = 1;
+  rp_begin.pClearValues = &clear;
+  vkCmdBeginRenderPass(command_buffer, &rp_begin,
+                       VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  if (!use_hdr) {
+    m_offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  }
+  SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
+  const VkCommandBuffer lighting_secondary =
+      pool.begin(stream, SecondaryPass::deferred_lighting, frame_index,
+                 lighting_rp, lighting_fb);
+  VulkanPipeline* native = lighting_pipe->nativePipeline();
+  vkCmdBindPipeline(lighting_secondary, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    native->getGraphicsPipeline());
+  vkCmdBindDescriptorSets(lighting_secondary, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          native->getPipelineLayout(), 0, 1,
+                          &m_lighting_descriptor_sets[frame_index], 0, nullptr);
+  if (use_vrs) {
+    VkExtent2D fragment_size{1, 1};
+    VkFragmentShadingRateCombinerOpKHR combiners[2] = {
+        VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+        VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR};
+    m_vk_context->cmdSetFragmentShadingRateKHR()(lighting_secondary,
+                                                 &fragment_size, combiners);
+  }
+  bindViewportScissor(lighting_secondary, extent.width, extent.height);
+  vkCmdDraw(lighting_secondary, 3, 1, 0, 0);
+  pool.end(stream, SecondaryPass::deferred_lighting, frame_index);
+  SecondaryCommandBufferPool::execute(command_buffer, lighting_secondary);
+  vkCmdEndRenderPass(command_buffer);
+}
+
+void DeferredRenderPath::recordVrsSobelStage(VkCommandBuffer command_buffer,
+                                             uint32_t frame_index,
+                                             uint32_t slot_index) {
+  recordVrsSobel(command_buffer, frame_index, slot_index);
+}
+
+void DeferredRenderPath::recordVrsRateMaskStage(VkCommandBuffer command_buffer,
+                                                uint32_t frame_index,
+                                                uint32_t slot_index) {
+  if (m_offscreen == nullptr) {
+    return;
+  }
+  recordVrsRateMask(command_buffer, frame_index, slot_index,
+                    m_offscreen->getExtent());
+}
+
+void DeferredRenderPath::recordHdrLitRibbonsStage(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    uint32_t frame_index, VkImageView hdr_view, uint64_t hdr_id) {
+  const uint32_t count = DebugDraw::litRibbonCount();
+  if (count == 0u || m_lit_ribbon_pipeline == nullptr ||
+      m_hdr_ribbon_render_pass == VK_NULL_HANDLE ||
+      m_hdr_ribbon_descriptor_pool == VK_NULL_HANDLE ||
+      hdr_view == VK_NULL_HANDLE || m_offscreen == nullptr) {
+    return;
+  }
+  const VkExtent2D extent = m_offscreen->getExtent();
+  if (extent.width != m_width || extent.height != m_height) {
+    return;
+  }
+  const uint32_t slot_index = m_offscreen->getActiveBufferIndex();
+  ensureFgHdrFramebuffers(slot_index, hdr_view,
+                          m_offscreen->getDepthImageView(slot_index), hdr_id);
+  const GBufferSlot& slot = m_slots[slot_index];
+  if (slot.hdr_ribbon_framebuffer == VK_NULL_HANDLE) {
+    return;
+  }
+  const uint32_t fslot = frame_index % VulkanSync::k_max_frames_in_flight;
+  ensureHdrRibbonCapacity(fslot, count);
+  m_hdr_ribbon_segment_buffers[fslot]->upload(
+      DebugDraw::litRibbonData(),
+      static_cast<VkDeviceSize>(count * sizeof(Line3DRibbonSegment)));
+
+  struct Line3DRibbonLitUniformData {
+    glm::mat4 view_proj{1.0f};
+    glm::vec4 camera_pos{0.0f};
+    glm::vec4 sky_top_energy{0.0f};
+    glm::vec4 sky_horizon_curve{0.0f};
+    glm::vec4 sky_sun{0.0f};
+    glm::vec4 ambient_light_params{0.0f};
+    glm::vec4 dir_light_colors[4]{};
+    glm::vec4 dir_light_dirs[4]{};
+  };
+  Line3DRibbonLitUniformData r_ubo{};
+  r_ubo.view_proj = frame_state.projection * frame_state.view;
+  r_ubo.camera_pos =
+      glm::vec4(frame_state.camera_position, static_cast<float>(count));
+  const bool world_look = frame_state.world_look_enabled;
+  if (world_look) {
+    const EnvironmentComponent& env = frame_state.world_environment;
+    r_ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
+    r_ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
+    r_ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
+                              env.background_energy,
+                              std::clamp(env.sky_cover_opacity, 0.0f, 1.0f));
+    const float sky_scale =
+        std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
+        std::max(env.background_energy, 0.0f);
+    r_ubo.ambient_light_params =
+        glm::vec4(env.sky_enabled ? 1.0f : 0.0f, sky_scale, 0.0f, 1.0f);
+  } else {
+    const float amb = (frame_state.shading.ambient_color.x +
+                       frame_state.shading.ambient_color.y +
+                       frame_state.shading.ambient_color.z) /
+                      3.0f;
+    r_ubo.ambient_light_params = glm::vec4(0.0f, amb, 0.0f, 0.0f);
+  }
+  const SceneInstance* scene =
+      frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
+  if (scene != nullptr) {
+    EvaluatedLight list[k_max_deferred_light_list]{};
+    const size_t list_count =
+        buildDeferredFullscreenLightList(*scene, list, k_max_deferred_light_list);
+    uint32_t dir_written = 0;
+    for (size_t i = 0; i < list_count && dir_written < 4u; ++i) {
+      if (list[i].type != LightType::directional ||
+          !lightContributionIncludesIlluminate(list[i].contribution)) {
+        continue;
+      }
+      r_ubo.dir_light_colors[dir_written] =
+          glm::vec4(list[i].color_times_intensity, 1.0f);
+      r_ubo.dir_light_dirs[dir_written] = glm::vec4(list[i].world_emit, 0.0f);
+      ++dir_written;
+    }
+    r_ubo.ambient_light_params.z = static_cast<float>(dir_written);
+  }
+  m_hdr_ribbon_uniform_buffers[fslot]->upload(&r_ubo, sizeof(r_ubo));
+
+  VkRenderPassBeginInfo rp_begin{};
+  rp_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  rp_begin.renderPass = m_hdr_ribbon_render_pass;
+  rp_begin.framebuffer = slot.hdr_ribbon_framebuffer;
+  rp_begin.renderArea.extent = extent;
+  vkCmdBeginRenderPass(command_buffer, &rp_begin, VK_SUBPASS_CONTENTS_INLINE);
+  VulkanPipeline* native = m_lit_ribbon_pipeline->nativePipeline();
+  vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    native->getGraphicsPipeline());
+  vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          native->getPipelineLayout(), 0, 1,
+                          &m_hdr_ribbon_descriptor_sets[fslot], 0, nullptr);
+  bindViewportScissor(command_buffer, extent.width, extent.height);
+  vkCmdDraw(command_buffer, 6u, count, 0u, 0u);
+  vkCmdEndRenderPass(command_buffer);
+}
+
+void DeferredRenderPath::recordPostLightingStage(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    const ForwardOpaqueDraw* transparent_draws,
+    uint32_t transparent_draw_count, uint32_t frame_index,
+    SecondaryStream stream, bool draw_overlays) {
+  if (m_offscreen == nullptr) {
+    return;
+  }
+  const VkExtent2D extent = m_offscreen->getExtent();
+  if (extent.width != m_width || extent.height != m_height) {
+    return;
+  }
+  m_offscreen->beginFgLoadDepthReadOnlyPass(
+      command_buffer, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const uint32_t forward_descriptor_frame =
+      (stream == SecondaryStream::camera_preview)
+          ? ForwardRenderPath::cameraPreviewDescriptorFrame(frame_index)
+          : frame_index;
+  m_forward_path->recordSceneOverlayAndTransparent(
+      command_buffer, m_offscreen->getLoadDepthReadOnlyRenderPass(),
+      m_offscreen->getFramebuffer(), extent, frame_state, transparent_draws,
+      transparent_draw_count, forward_descriptor_frame, draw_overlays, stream,
+      frame_index);
+  m_offscreen->endFgLoadDepthReadOnlyPass(command_buffer);
 }
 
 }  // namespace Blunder

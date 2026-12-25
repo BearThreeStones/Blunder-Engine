@@ -48,7 +48,7 @@ void OverlayLinePass::createRenderPass() {
   overlay_color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   overlay_color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
   overlay_color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  overlay_color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  overlay_color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
   VkAttachmentDescription line_data{};
   line_data.format = VK_FORMAT_R16G16B16A16_UNORM;
@@ -83,17 +83,25 @@ void OverlayLinePass::createRenderPass() {
   subpass.pDepthStencilAttachment = &depth_ref;
 
   VkAttachmentDescription attachments[] = {overlay_color, line_data, depth};
-  VkSubpassDependency dep{};
-  dep.srcSubpass = VK_SUBPASS_EXTERNAL;
-  dep.dstSubpass = 0;
-  dep.srcStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-  dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                     VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-  dep.srcAccessMask =
+  VkSubpassDependency deps[2]{};
+  deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+  deps[0].dstSubpass = 0;
+  deps[0].srcStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  deps[0].srcAccessMask =
       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
-  dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+  deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                          VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+
+  deps[1].srcSubpass = 0;
+  deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  deps[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
   VkRenderPassCreateInfo rp_info{};
   rp_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
@@ -101,8 +109,8 @@ void OverlayLinePass::createRenderPass() {
   rp_info.pAttachments = attachments;
   rp_info.subpassCount = 1;
   rp_info.pSubpasses = &subpass;
-  rp_info.dependencyCount = 1;
-  rp_info.pDependencies = &dep;
+  rp_info.dependencyCount = 2;
+  rp_info.pDependencies = deps;
 
   const VkResult result = vkCreateRenderPass(m_context->getDevice(), &rp_info,
                                              nullptr, &m_render_pass);
@@ -158,9 +166,6 @@ void OverlayLinePass::begin(VkCommandBuffer cmd, rhi::SubpassContents contents) 
 
 void OverlayLinePass::end(VkCommandBuffer cmd) {
   vkCmdEndRenderPass(cmd);
-  if (m_targets) {
-    m_targets->cmdBarrierOverlayTargetsToShaderRead(cmd);
-  }
 }
 
 }  // namespace Blunder

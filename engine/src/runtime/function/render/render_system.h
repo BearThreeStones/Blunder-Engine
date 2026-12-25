@@ -13,6 +13,7 @@
 #include <cgltf.h>
 
 #include "runtime/function/render/forward/forward_frame_state.h"
+#include "runtime/function/render/frame_graph/frame_graph.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gizmo/transform_gizmo_types.h"
 #include "runtime/function/render/opaque_mesh_draw.h"
@@ -64,6 +65,7 @@ class IRenderBackend;
 
 namespace vulkan_backend {
 class VulkanGraphicsPipeline;
+class VulkanTransientPool;
 }
 
 struct Vertex;
@@ -359,6 +361,8 @@ class RenderSystem final {
   UIViewportBridge* m_viewport_bridge{nullptr};
   IViewportSink* m_viewport_sink{nullptr};
   eastl::unique_ptr<rhi::IRenderBackend> m_backend;
+  eastl::unique_ptr<vulkan_backend::VulkanTransientPool> m_transient_pool;
+  FrameGraph m_viewport_graphs[VulkanSync::k_max_frames_in_flight];
 
   eastl::unique_ptr<rhi::IOffscreenRenderTarget> m_offscreen;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_mesh_pipeline;

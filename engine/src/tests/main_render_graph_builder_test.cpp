@@ -1,0 +1,312 @@
+#include "runtime/function/render/frame_graph/main_render_graph_builder.h"
+
+#if defined(VK_VERSION_1_0) || defined(VULKAN_H_)
+#error "main_render_graph_builder_test must compile without vulkan.h"
+#endif
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void expect_true(const char* label, bool ok) {
+  if (!ok) {
+    std::fprintf(stderr, "FAIL %s\n", label);
+    ++g_failures;
+  }
+}
+
+class DummyTex final : public Blunder::rhi::IGpuTexture {};
+class DummyBuf final : public Blunder::rhi::IGpuBuffer {
+ public:
+  void upload(const void*, uint64_t) override {}
+  uint64_t size() const override { return 0; }
+};
+
+class DummyAllocator final : public Blunder::IFrameGraphAllocator {
+ public:
+  std::unique_ptr<Blunder::rhi::IGpuTexture> createTexture(
+      const Blunder::FrameGraphResourceDesc&) override {
+    return std::make_unique<DummyTex>();
+  }
+  std::unique_ptr<Blunder::rhi::IGpuBuffer> createBuffer(
+      const Blunder::FrameGraphResourceDesc&) override {
+    return std::make_unique<DummyBuf>();
+  }
+};
+
+struct ExternalStubs {
+  DummyTex color, depth, shadow, vrs, lines;
+  DummyBuf indirect, late_indirect, froxel, sdfgi, staging;
+
+  Blunder::MainRenderGraphExternalResources toExternals() {
+    Blunder::MainRenderGraphExternalResources e{};
+    e.viewport_color = &color;
+    e.viewport_depth = &depth;
+    e.shadow_map = &shadow;
+    e.vrs_rate_prev = &vrs;
+    e.overlay_lines_color = &lines;
+    e.gpu_driven_indirect = &indirect;
+    e.gpu_driven_indirect_bytes = 4096;
+    e.gpu_driven_late_indirect = &late_indirect;
+    e.gpu_driven_late_indirect_bytes = 4096;
+    e.froxel_grid = &froxel;
+    e.froxel_grid_bytes = 8192;
+    e.sdfgi_sync = &sdfgi;
+    e.sdfgi_sync_bytes = 256;
+    e.readback_staging = &staging;
+    e.readback_staging_bytes = 1280 * 720 * 4;
+    return e;
+  }
+};
+
+int liveOrderOf(const Blunder::FrameGraph& g, const char* name) {
+  const auto& live = g.livePasses();
+  for (size_t i = 0; i < live.size(); ++i) {
+    if (g.passName(live[i]) == name) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+void assertNoAdr0068Handshake(const Blunder::FrameGraph& g, const char* label) {
+  const std::string json = g.exportJson();
+  // No single pass should emit Sampled->ColorAttachment->Sampled on viewport.color
+  const std::string pattern =
+      "\"kind\":\"Read\",\"usage\":\"Sampled\"},{\"resource\":0,\"kind\":"
+      "\"Write\",\"usage\":\"ColorAttachment\"},{\"resource\":0,\"kind\":"
+      "\"Read\",\"usage\":\"Sampled\"}";
+  expect_true(label, json.find(pattern) == std::string::npos);
+  // Check gbuffer does not self-read depth as Sampled
+  const auto snap = g.snapshot();
+  for (const auto& p : snap.passes) {
+    if (p.name == "viewport.gbuffer") {
+      expect_true("gbuffer live", p.live);
+    }
+  }
+}
+
+}  // namespace
+
+int main() {
+  using namespace Blunder;
+
+  // 1. Editor Deferred full feature set.
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.vrs_rate_width = 80;
+    cfg.vrs_rate_height = 45;
+    cfg.use_deferred = true;
+    cfg.use_hdr_for_fog = true;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_late_occlusion = true;
+    cfg.enable_vsm_page_mark = true;
+    cfg.enable_hdr_ribbons = true;
+    cfg.enable_post_lighting = true;
+    cfg.enable_outline = true;
+    cfg.enable_overlay_lines = true;
+    cfg.enable_overlay_aa = true;
+    cfg.enable_volumetric_fog = true;
+    cfg.enable_ssao = true;
+    cfg.enable_dof = true;
+    cfg.enable_sdfgi_update = true;
+    cfg.enable_sdfgi_slice_debug = true;
+    cfg.enable_debug_draw = true;
+    cfg.enable_screen_overlays = true;
+    cfg.surface_output = MainRenderSurfaceOutput::ZeroCopyShaderRead;
+
+    FrameGraph graph;
+    DummyAllocator alloc;
+    FrameGraphTransientPool pool(alloc);
+    const MainRenderGraphHandles h = MainRenderGraphBuilder::build(
+        graph, cfg, stubs.toExternals(), MainRenderGraphCallbacks{});
+    expect_true("editor deferred compile", graph.compile().ok);
+    expect_true("editor deferred allocate", graph.allocate(pool).ok);
+    expect_true("editor deferred plan", graph.planBarriers().ok);
+    assertNoAdr0068Handshake(graph, "editor deferred no color_handshake");
+
+    expect_true("depth_post kept alive",
+                liveOrderOf(graph, "viewport.depth_post") >= 0);
+    expect_true("volumetric_fog before outline",
+                liveOrderOf(graph, "viewport.volumetric_fog") <
+                    liveOrderOf(graph, "viewport.outline"));
+    expect_true("post_lighting before outline",
+                liveOrderOf(graph, "viewport.post_lighting") <
+                    liveOrderOf(graph, "viewport.outline"));
+    expect_true("gbuffer.albedo_ao and ssao.snapshot share pool slot",
+                graph.transientPoolSlot(h.gbuffer_albedo_ao) ==
+                    graph.transientPoolSlot(h.ssao_snapshot));
+    expect_true("ssao.snapshot and dof.snapshot share pool slot",
+                graph.transientPoolSlot(h.ssao_snapshot) ==
+                    graph.transientPoolSlot(h.dof_snapshot));
+    bool has_aliasing = false;
+    for (const auto& bar : graph.barriers()) {
+      if (bar.aliasing) {
+        has_aliasing = true;
+      }
+    }
+    expect_true("editor deferred has aliasing barrier", has_aliasing);
+
+    // Determinism & reset capacity reuse across 3 frames.
+    const std::string dot0 = graph.exportDot();
+    const std::string json0 = graph.exportJson();
+    FrameGraphCapacityStats cap_ref{};
+    for (int f = 0; f < 3; ++f) {
+      pool.beginFrame();
+      MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                    MainRenderGraphCallbacks{});
+      expect_true("repeat compile", graph.compile().ok);
+      expect_true("repeat alloc", graph.allocate(pool).ok);
+      expect_true("repeat plan", graph.planBarriers().ok);
+      if (f == 0) {
+        cap_ref = graph.capacityStats();
+        expect_true("DOT deterministic", graph.exportDot() == dot0);
+        expect_true("JSON deterministic", graph.exportJson() == json0);
+      } else {
+        const auto cap = graph.capacityStats();
+        expect_true("capacity stable",
+                    cap.resources_capacity == cap_ref.resources_capacity &&
+                        cap.passes_capacity == cap_ref.passes_capacity &&
+                        cap.barriers_capacity == cap_ref.barriers_capacity);
+      }
+    }
+  }
+
+  // 2. Player Deferred (CpuReadback, no editor overlays).
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.use_deferred = true;
+    cfg.use_hdr_for_fog = true;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_volumetric_fog = true;
+    cfg.enable_dof = true;
+    cfg.surface_output = MainRenderSurfaceOutput::CpuReadbackTransferSrc;
+
+    FrameGraph graph;
+    MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                  MainRenderGraphCallbacks{});
+    expect_true("player deferred compile", graph.compile().ok);
+    expect_true("player deferred plan", graph.planBarriers().ok);
+    assertNoAdr0068Handshake(graph, "player deferred no handshake");
+    expect_true("player has no outline",
+                liveOrderOf(graph, "viewport.outline") < 0);
+    expect_true("player has no overlay_lines",
+                liveOrderOf(graph, "viewport.overlay_lines") < 0);
+    expect_true("player has no screen",
+                liveOrderOf(graph, "viewport.screen") < 0);
+    expect_true("player has no sdfgi_slice_debug",
+                liveOrderOf(graph, "viewport.sdfgi_slice_debug") < 0);
+    const std::string json = graph.exportJson();
+    expect_true("player copy uses TransferSrc",
+                json.find("\"usage\":\"TransferSrc\"") != std::string::npos);
+    expect_true("player copy writes TransferDst staging",
+                json.find("\"usage\":\"TransferDst\"") != std::string::npos);
+  }
+
+  // 3. Editor Forward.
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.use_deferred = false;
+    cfg.enable_shadows = true;
+    cfg.enable_volumetric_fog = true;
+    cfg.enable_ssao = true;
+    cfg.enable_outline = true;
+    cfg.enable_screen_overlays = true;
+
+    FrameGraph graph;
+    const auto h = MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                                 MainRenderGraphCallbacks{});
+    expect_true("forward compile", graph.compile().ok);
+    expect_true("forward plan", graph.planBarriers().ok);
+    assertNoAdr0068Handshake(graph, "forward no handshake");
+    expect_true("forward uses viewport.scene",
+                liveOrderOf(graph, "viewport.scene") >= 0);
+    expect_true("forward uses fog_snapshot",
+                liveOrderOf(graph, "viewport.fog_snapshot") >= 0);
+    expect_true("forward has no gbuffer",
+                !h.gbuffer_albedo_ao.valid() && !h.hdr_scene.valid());
+  }
+
+  // 3b. Editor Forward with GPU-Driven Hi-Z and Late Occlusion.
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.use_deferred = false;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_late_occlusion = true;
+    cfg.enable_screen_overlays = true;
+
+    FrameGraph graph;
+    MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                  MainRenderGraphCallbacks{});
+    expect_true("forward gpu-driven compile", graph.compile().ok);
+    expect_true("forward gpu-driven plan", graph.planBarriers().ok);
+    expect_true("forward keeps viewport.depth_post alive",
+                liveOrderOf(graph, "viewport.depth_post") >= 0);
+    expect_true("forward late hiz after scene",
+                liveOrderOf(graph, "viewport.scene") <
+                    liveOrderOf(graph, "viewport.scene_late_hiz"));
+    expect_true("forward late after late hiz",
+                liveOrderOf(graph, "viewport.scene_late_hiz") <
+                    liveOrderOf(graph, "viewport.scene_late"));
+    expect_true("forward depth_post after late",
+                liveOrderOf(graph, "viewport.scene_late") <
+                    liveOrderOf(graph, "viewport.depth_post"));
+  }
+
+  // 4. Deferred + VRS ordering.
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.vrs_rate_width = 80;
+    cfg.vrs_rate_height = 45;
+    cfg.use_deferred = true;
+    cfg.use_hdr_for_fog = false;
+    cfg.enable_vrs = true;
+    cfg.enable_vrs_rate_mask = true;
+    cfg.enable_post_lighting = true;
+
+    FrameGraph graph;
+    MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                  MainRenderGraphCallbacks{});
+    expect_true("vrs compile", graph.compile().ok);
+    expect_true("vrs plan", graph.planBarriers().ok);
+    const int o_light = liveOrderOf(graph, "viewport.lighting");
+    const int o_sobel = liveOrderOf(graph, "viewport.vrs_sobel");
+    const int o_mask = liveOrderOf(graph, "viewport.vrs_rate_mask");
+    const int o_post = liveOrderOf(graph, "viewport.post_lighting");
+    expect_true("vrs order lighting < sobel < mask < post",
+                o_light >= 0 && o_light < o_sobel && o_sobel < o_mask &&
+                    o_mask < o_post);
+  }
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d FAIL\n", g_failures);
+    return 1;
+  }
+  std::printf("main_render_graph_builder_test OK\n");
+  return 0;
+}

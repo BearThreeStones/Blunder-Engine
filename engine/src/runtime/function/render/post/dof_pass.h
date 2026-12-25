@@ -27,9 +27,12 @@ class DofPass final {
                   SlangCompiler* compiler);
   void shutdown();
   void resize(uint32_t width, uint32_t height);
+  void dropFramebuffers();
 
-  void apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-             const ForwardFrameState& frame_state, uint32_t frame_index);
+  void recordApply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                   VkImageView snapshot_view,
+                   const ForwardFrameState& frame_state, uint32_t frame_index,
+                   uint64_t snapshot_id = 0);
 
  private:
   void createRenderPass();
@@ -38,11 +41,8 @@ class DofPass final {
   void destroyPipeline();
   void createDescriptorResources();
   void destroyDescriptorResources();
-  void createSnapshotResources();
-  void destroySnapshotResources();
-  void writeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen);
-  void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-                         uint32_t slot);
+  void writeDescriptorsForView(uint32_t slot, OffscreenRenderTarget* offscreen,
+                               VkImageView snapshot_view);
 
   static constexpr uint32_t k_slots = 2;
 
@@ -57,12 +57,6 @@ class DofPass final {
   VkFramebuffer m_framebuffer[k_slots]{};
   VkImageView m_framebuffer_color_view[k_slots]{};
 
-  VkImage m_snapshot_image[k_slots]{};
-  VmaAllocation m_snapshot_allocation[k_slots]{};
-  VkImageView m_snapshot_view[k_slots]{};
-  VkImageLayout m_snapshot_layout[k_slots]{
-      VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_UNDEFINED};
-
   VkSampler m_linear_sampler{VK_NULL_HANDLE};
   VkSampler m_depth_sampler{VK_NULL_HANDLE};
 
@@ -73,6 +67,8 @@ class DofPass final {
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
   VkDescriptorSet m_descriptor_set[k_slots]{};
   bool m_desc_valid[k_slots]{false, false};
+  VkImageView m_desc_snapshot_view[k_slots]{};
+  uint64_t m_desc_snapshot_id[k_slots]{};
   VkImageView m_desc_depth_view[k_slots]{};
 
   eastl::unique_ptr<VulkanBuffer> m_uniform_buffer[k_slots];

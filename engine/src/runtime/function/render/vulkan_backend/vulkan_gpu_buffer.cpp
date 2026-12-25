@@ -10,6 +10,10 @@ void VulkanGpuBuffer::setBuffer(eastl::unique_ptr<VulkanBuffer> buffer) {
   m_buffer = eastl::move(buffer);
 }
 
+VkBuffer VulkanGpuBuffer::vkBuffer() const {
+  return m_buffer ? m_buffer->getBuffer() : VK_NULL_HANDLE;
+}
+
 void VulkanGpuBuffer::upload(const void* data, uint64_t size) {
   if (m_buffer) {
     m_buffer->upload(data, static_cast<VkDeviceSize>(size));

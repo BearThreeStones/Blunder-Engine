@@ -112,6 +112,8 @@ class GpuDrivenRenderer final {
   bool copyMeshBatch(uint32_t index, MeshBatchView& out) const;
   VkBuffer gpuInstanceBuffer(uint32_t frame) const;
   VkBuffer gpuMeshletBuffer(uint32_t frame) const;
+  VkBuffer earlyIndirectBuffer(uint32_t frame, uint64_t* out_size = nullptr) const;
+  VkBuffer lateIndirectBuffer(uint32_t frame, uint64_t* out_size = nullptr) const;
   VkBuffer shadowIndirectCommands(uint32_t frame) const;
   VkBuffer shadowCompactIds(uint32_t frame) const;
   void recordShadowMeshTaskDraw(VkCommandBuffer cmd, uint32_t frame,
