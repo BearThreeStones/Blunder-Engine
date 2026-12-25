@@ -93,6 +93,260 @@ int main() {
                       0 &&
                   (storage_mapped.dst_access & VK_ACCESS_SHADER_READ_BIT) != 0);
 
+  const Blunder::FrameGraphBarrier xfer = makeBarrier(
+      FrameGraphUsage::TransferDst, FrameGraphAccessKind::Write, false,
+      FrameGraphUsage::TransferSrc, FrameGraphAccessKind::Read);
+  const auto xfer_mapped =
+      mapFrameGraphBarrier(xfer, FrameGraphResourceShape::Texture);
+  expect_true("TransferDst -> TransferSrc mapping",
+              !xfer_mapped.is_buffer &&
+                  xfer_mapped.old_layout ==
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL &&
+                  xfer_mapped.src_access == VK_ACCESS_TRANSFER_WRITE_BIT &&
+                  xfer_mapped.src_stage == VK_PIPELINE_STAGE_TRANSFER_BIT &&
+                  xfer_mapped.new_layout ==
+                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
+                  xfer_mapped.dst_access == VK_ACCESS_TRANSFER_READ_BIT &&
+                  xfer_mapped.dst_stage == VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+  const Blunder::FrameGraphBarrier indirect = makeBarrier(
+      FrameGraphUsage::Storage, FrameGraphAccessKind::Write, false,
+      FrameGraphUsage::IndirectArgs, FrameGraphAccessKind::Read);
+  const auto indirect_mapped =
+      mapFrameGraphBarrier(indirect, FrameGraphResourceShape::Buffer);
+  expect_true("IndirectArgs buffer mapping",
+              indirect_mapped.is_buffer &&
+                  indirect_mapped.dst_access ==
+                      VK_ACCESS_INDIRECT_COMMAND_READ_BIT &&
+                  indirect_mapped.dst_stage ==
+                      VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
+
+  const Blunder::FrameGraphBarrier vrs = makeBarrier(
+      FrameGraphUsage::Storage, FrameGraphAccessKind::Write, false,
+      FrameGraphUsage::ShadingRate, FrameGraphAccessKind::Read);
+  const auto vrs_mapped =
+      mapFrameGraphBarrier(vrs, FrameGraphResourceShape::Texture);
+  expect_true(
+      "ShadingRate texture mapping",
+      !vrs_mapped.is_buffer &&
+          vrs_mapped.new_layout ==
+              VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR &&
+          vrs_mapped.dst_access ==
+              VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR &&
+          vrs_mapped.dst_stage ==
+              VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
+
+  Blunder::FrameGraphBarrier alias_write = makeBarrier(
+      FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write, true,
+      FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write);
+  alias_write.aliasing = true;
+  const auto alias_write_mapped =
+      mapFrameGraphBarrier(alias_write, FrameGraphResourceShape::Texture);
+  expect_true("Aliasing write keeps src stage/access with UNDEFINED layout",
+              alias_write_mapped.old_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                  alias_write_mapped.src_stage ==
+                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT &&
+                  alias_write_mapped.src_access ==
+                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+
+  Blunder::FrameGraphBarrier alias_read = makeBarrier(
+      FrameGraphUsage::Sampled, FrameGraphAccessKind::Read, true,
+      FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write);
+  alias_read.aliasing = true;
+  const auto alias_read_mapped =
+      mapFrameGraphBarrier(alias_read, FrameGraphResourceShape::Texture);
+  expect_true("Aliasing read keeps src stage and zeros src access (WAR)",
+              alias_read_mapped.old_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                  alias_read_mapped.src_stage ==
+                      (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT) &&
+                  alias_read_mapped.src_access == 0);
+
+  // Buffer aliasing (WAW and WAR).
+  Blunder::FrameGraphBarrier buf_alias_write = makeBarrier(
+      FrameGraphUsage::Storage, FrameGraphAccessKind::Write, true,
+      FrameGraphUsage::Storage, FrameGraphAccessKind::Write);
+  buf_alias_write.aliasing = true;
+  const auto buf_alias_write_mapped =
+      mapFrameGraphBarrier(buf_alias_write, FrameGraphResourceShape::Buffer);
+  expect_true("Buffer aliasing write keeps shader write access",
+              buf_alias_write_mapped.is_buffer &&
+                  buf_alias_write_mapped.old_layout ==
+                      VK_IMAGE_LAYOUT_UNDEFINED &&
+                  buf_alias_write_mapped.new_layout ==
+                      VK_IMAGE_LAYOUT_UNDEFINED &&
+                  buf_alias_write_mapped.src_access ==
+                      VK_ACCESS_SHADER_WRITE_BIT &&
+                  buf_alias_write_mapped.src_stage ==
+                      (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
+
+  Blunder::FrameGraphBarrier buf_alias_read = makeBarrier(
+      FrameGraphUsage::IndirectArgs, FrameGraphAccessKind::Read, true,
+      FrameGraphUsage::Storage, FrameGraphAccessKind::Write);
+  buf_alias_read.aliasing = true;
+  const auto buf_alias_read_mapped =
+      mapFrameGraphBarrier(buf_alias_read, FrameGraphResourceShape::Buffer);
+  expect_true("Buffer aliasing read zeros src access and keeps stage",
+              buf_alias_read_mapped.is_buffer &&
+                  buf_alias_read_mapped.src_access == 0 &&
+                  buf_alias_read_mapped.src_stage ==
+                      VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
+
+  // Aliasing write-bit filtering with mismatched AccessKind vs Usage.
+  Blunder::FrameGraphBarrier alias_read_tdst = makeBarrier(
+      FrameGraphUsage::TransferDst, FrameGraphAccessKind::Read, true,
+      FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write);
+  alias_read_tdst.aliasing = true;
+  const auto alias_read_tdst_mapped =
+      mapFrameGraphBarrier(alias_read_tdst, FrameGraphResourceShape::Texture);
+  expect_true("Aliasing Read(TransferDst) preserves TRANSFER_WRITE",
+              alias_read_tdst_mapped.src_access ==
+                  VK_ACCESS_TRANSFER_WRITE_BIT);
+
+  Blunder::FrameGraphBarrier alias_write_tsrc = makeBarrier(
+      FrameGraphUsage::TransferSrc, FrameGraphAccessKind::Write, true,
+      FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write);
+  alias_write_tsrc.aliasing = true;
+  const auto alias_write_tsrc_mapped =
+      mapFrameGraphBarrier(alias_write_tsrc, FrameGraphResourceShape::Texture);
+  expect_true("Aliasing Write(TransferSrc) clears read-only src access",
+              alias_write_tsrc_mapped.src_access == 0);
+
+  // DepthAttachment Read mapping.
+  const Blunder::FrameGraphBarrier depth_read = makeBarrier(
+      FrameGraphUsage::DepthAttachment, FrameGraphAccessKind::Write, false,
+      FrameGraphUsage::DepthAttachment, FrameGraphAccessKind::Read);
+  const auto depth_read_mapped =
+      mapFrameGraphBarrier(depth_read, FrameGraphResourceShape::Texture);
+  expect_true("DepthAttachment Read is READ_ONLY_OPTIMAL with fragment stage",
+              !depth_read_mapped.is_buffer &&
+                  depth_read_mapped.new_layout ==
+                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
+                  depth_read_mapped.dst_access ==
+                      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT &&
+                  depth_read_mapped.dst_stage ==
+                      (VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                       VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT));
+
+  // Sampled Write mapping.
+  const Blunder::FrameGraphBarrier sampled_write = makeBarrier(
+      FrameGraphUsage::Sampled, FrameGraphAccessKind::Read, false,
+      FrameGraphUsage::Sampled, FrameGraphAccessKind::Write);
+  const auto sampled_write_mapped =
+      mapFrameGraphBarrier(sampled_write, FrameGraphResourceShape::Texture);
+  expect_true("Sampled Write is GENERAL with SHADER_WRITE",
+              !sampled_write_mapped.is_buffer &&
+                  sampled_write_mapped.new_layout == VK_IMAGE_LAYOUT_GENERAL &&
+                  sampled_write_mapped.dst_access ==
+                      VK_ACCESS_SHADER_WRITE_BIT &&
+                  sampled_write_mapped.dst_stage ==
+                      (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
+
+  // End-to-end graph -> mapFrameGraphBarrier: buffer write(Storage) +
+  // read(IndirectArgs) in predecessor terminal pass.
+  {
+    Blunder::FrameGraph g;
+    Blunder::GraphBuilder b(g);
+    const Blunder::FrameGraphHandle bufA = b.createTransientBuffer(
+        Blunder::FrameGraphBufferDesc{256, 16, 0}, "bufA");
+    const Blunder::FrameGraphHandle bufB = b.createTransientBuffer(
+        Blunder::FrameGraphBufferDesc{256, 16, 0}, "bufB");
+    const Blunder::FrameGraphPassHandle p0 = b.addPass("write_then_indirect");
+    b.write(p0, bufA, FrameGraphUsage::Storage);
+    b.read(p0, bufA, FrameGraphUsage::IndirectArgs);
+    b.markSink(p0);
+    const Blunder::FrameGraphPassHandle p1 = b.addPass("reuse_slot");
+    b.write(p1, bufB, FrameGraphUsage::Storage);
+    b.markSink(p1);
+    expect_true("E2E buf alias compile", g.compile().ok);
+    expect_true("E2E buf alias plan", g.planBarriers().ok);
+    bool found = false;
+    for (const Blunder::FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == bufB.index && bar.aliasing) {
+        found = true;
+        const auto m =
+            mapFrameGraphBarrier(bar, FrameGraphResourceShape::Buffer);
+        expect_true(
+            "E2E buf alias keeps trailing DRAW_INDIRECT stage and write-only "
+            "src_access",
+            m.is_buffer && m.old_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                m.new_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                m.src_stage == (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) &&
+                m.src_access == VK_ACCESS_SHADER_WRITE_BIT);
+      }
+    }
+    expect_true("E2E buf alias barrier found", found);
+  }
+
+  // End-to-end graph -> mapFrameGraphBarrier: texture write(ColorAttachment) +
+  // read(Sampled) in predecessor terminal pass.
+  {
+    Blunder::FrameGraph g;
+    Blunder::GraphBuilder b(g);
+    Blunder::FrameGraphResourceDesc desc{};
+    desc.width = 64;
+    desc.height = 64;
+    desc.sample_count = 1;
+    desc.mip_count = 1;
+    desc.format = Blunder::FrameGraphFormat::R8G8B8A8_UNORM;
+    const Blunder::FrameGraphHandle texA =
+        b.createTransient(FrameGraphResourceShape::Texture, desc, "texA");
+    const Blunder::FrameGraphHandle texB =
+        b.createTransient(FrameGraphResourceShape::Texture, desc, "texB");
+    const Blunder::FrameGraphPassHandle p0 = b.addPass("color_then_sampled");
+    b.write(p0, texA, FrameGraphUsage::ColorAttachment);
+    b.read(p0, texA, FrameGraphUsage::Sampled);
+    b.markSink(p0);
+    const Blunder::FrameGraphPassHandle p1 = b.addPass("reuse_tex_slot");
+    b.write(p1, texB, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+    expect_true("E2E tex alias compile", g.compile().ok);
+    expect_true("E2E tex alias plan", g.planBarriers().ok);
+    bool found = false;
+    for (const Blunder::FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == texB.index && bar.aliasing) {
+        found = true;
+        const auto m =
+            mapFrameGraphBarrier(bar, FrameGraphResourceShape::Texture);
+        expect_true(
+            "E2E tex alias keeps trailing sampled stages and write-only "
+            "src_access",
+            !m.is_buffer && m.old_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                m.src_stage ==
+                    (VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT) &&
+                m.src_access == VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+      }
+    }
+    expect_true("E2E tex alias barrier found", found);
+  }
+
+  // Manual aliasing_src_stages / aliasing_src_access with read-bit filtering.
+  {
+    Blunder::FrameGraphBarrier manual = makeBarrier(
+        FrameGraphUsage::Storage, FrameGraphAccessKind::Write, true,
+        FrameGraphUsage::Storage, FrameGraphAccessKind::Write);
+    manual.aliasing = true;
+    manual.aliasing_src_stages = Blunder::FrameGraphStage::k_draw_indirect;
+    manual.aliasing_src_access =
+        Blunder::FrameGraphAccess::k_indirect_command_read;
+    const auto m =
+        mapFrameGraphBarrier(manual, FrameGraphResourceShape::Buffer);
+    expect_true("Manual aliasing_src_stages/access merges stage and masks "
+                "read access bit",
+                m.is_buffer &&
+                    m.src_stage == (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                    VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) &&
+                    m.src_access == VK_ACCESS_SHADER_WRITE_BIT);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d FAIL\n", g_failures);
     return 1;
