@@ -305,6 +305,8 @@ add_library(engine_runtime STATIC
     "resource/content_browser/content_browser_watch.cpp"
     "function/scene/entity_id.h"
     "function/scene/component_pool.h"
+    "function/scene/transform_hierarchy.h"
+    "function/scene/transform_hierarchy.cpp"
     "function/scene/entity.h"
     "function/scene/entity.cpp"
     "function/scene/scene.h"

@@ -31,8 +31,6 @@
 #include <cstddef>
 #include <cstring>
 
-#include <glm/gtc/matrix_transform.hpp>
-
 namespace Blunder {
 
 namespace {
@@ -40,13 +38,6 @@ namespace {
 const eastl::vector<eastl::string>& emptyGroups() {
   static const eastl::vector<eastl::string> k_empty;
   return k_empty;
-}
-
-Mat4 composeTrs(const Vec3& position, const Quat& rotation, const Vec3& scale) {
-  const Mat4 translation = glm::translate(Mat4(1.0f), position);
-  const Mat4 rot = glm::mat4_cast(rotation);
-  const Mat4 scl = glm::scale(Mat4(1.0f), scale);
-  return translation * rot * scl;
 }
 
 bool entityHasAnimationTreeTopology(const SceneEntityDefinition& definition) {
@@ -289,6 +280,7 @@ SceneInstance::~SceneInstance() {
 bool SceneInstance::instantiate(const Scene& scene) {
   clear();
 
+  m_transform_hierarchy.reserve(scene.getEntities().size());
   eastl::vector<EntityId> ids;
   ids.reserve(scene.getEntities().size());
 
@@ -496,6 +488,7 @@ bool SceneInstance::instantiate(const Scene& scene) {
           static_cast<uint32_t>(dsu_find(parent_slot));
       entity->setParentId(parent_id);
       linkChild(child_slot, parent_id);
+      m_transform_hierarchy.setParentSlot(child_slot, parent_slot);
     }
   }
 
@@ -504,7 +497,9 @@ bool SceneInstance::instantiate(const Scene& scene) {
               m_source_path.c_str());
   }
 
+  m_transform_hierarchy.ensureTopology();
   rebuildHierarchyFlags();
+  m_transform_hierarchy.markAllDirty();
   m_world_matrices_dirty = true;
   rebuildWorldMatrices();
 
@@ -586,7 +581,7 @@ void SceneInstance::clear() {
 
   m_scene_document.reset();
   m_entities.clear();
-  m_world_matrices.clear();
+  m_transform_hierarchy.clear();
   m_slot_generations.clear();
   m_slot_alive.clear();
   m_slot_to_live_index.clear();
@@ -623,6 +618,9 @@ void SceneInstance::clear() {
   m_instantiate_completed = false;
   m_world_bounds = AABB{};
   m_world_matrices_dirty = true;
+  m_sync_locals_from_entities = false;
+  m_last_scene_to_world = Mat4(1.0f);
+  m_has_last_scene_to_world = false;
   m_physics_dirty = true;
   m_changed_mesh_world_ids.clear();
   m_mesh_world_change_queued.clear();
@@ -1139,6 +1137,7 @@ bool SceneInstance::rebuildWorldBoundsFromMeshes() {
 
 void SceneInstance::setParent(SceneInstance* parent) {
   m_parent_instance = parent;
+  m_transform_hierarchy.markAllDirty();
   m_world_matrices_dirty = true;
 }
 
@@ -1147,16 +1146,28 @@ void SceneInstance::setRootTransform(const Vec3& position, const Quat& rotation,
   m_root_position = position;
   m_root_rotation = rotation;
   m_root_scale = scale;
+  m_transform_hierarchy.markAllDirty();
   m_world_matrices_dirty = true;
+}
+
+bool SceneInstance::isSceneToWorldIdentity() const {
+  if (m_root_position != Vec3(0.0f) ||
+      m_root_rotation != glm::identity<Quat>() ||
+      m_root_scale != Vec3(1.0f, 1.0f, 1.0f)) {
+    return false;
+  }
+  return m_parent_instance == nullptr ||
+         m_parent_instance->isSceneToWorldIdentity();
 }
 
 Mat4 SceneInstance::getSceneToWorldMatrix() const {
   const Mat4 local_root =
-      composeTrs(m_root_position, m_root_rotation, m_root_scale);
+      composeLocalMatrix(m_root_position, m_root_rotation, m_root_scale);
   if (m_parent_instance == nullptr) {
     return local_root;
   }
-  return m_parent_instance->getSceneToWorldMatrix() * local_root;
+  return multiplyMat4Simd(m_parent_instance->getSceneToWorldMatrix(),
+                          local_root);
 }
 
 EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
@@ -1178,7 +1189,10 @@ EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
     slot = m_free_slots.back();
     m_free_slots.pop_back();
     m_entities[slot] = eastl::move(entity);
-    m_world_matrices[slot] = Mat4(1.0f);
+    m_transform_hierarchy.createSlot(
+        slot, position, rotation, scale,
+        valid_parent ? parent_slot : TransformHierarchy::k_invalid_slot,
+        /*enabled=*/true);
     m_slot_alive[slot] = 1u;
     m_first_child[slot] = k_invalid_slot;
     m_last_child[slot] = k_invalid_slot;
@@ -1196,7 +1210,10 @@ EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
     }
     slot = static_cast<uint32_t>(m_entities.size());
     m_entities.push_back(eastl::move(entity));
-    m_world_matrices.push_back(Mat4(1.0f));
+    m_transform_hierarchy.createSlot(
+        slot, position, rotation, scale,
+        valid_parent ? parent_slot : TransformHierarchy::k_invalid_slot,
+        /*enabled=*/true);
     m_slot_generations.push_back(1u);
     m_slot_alive.push_back(1u);
     m_slot_to_live_index.push_back(k_invalid_slot);
@@ -1270,6 +1287,8 @@ bool SceneInstance::destroyEntity(EntityId id) {
   m_first_child[slot] = k_invalid_slot;
   m_last_child[slot] = k_invalid_slot;
   for (uint32_t detached_slot : detached_children) {
+    m_transform_hierarchy.setParentSlot(detached_slot,
+                                        TransformHierarchy::k_invalid_slot);
     updateSubtreeHierarchyFlags(detached_slot,
                                 /*queue_visibility_changes=*/false);
   }
@@ -1355,7 +1374,7 @@ bool SceneInstance::destroyEntity(EntityId id) {
   m_slot_to_live_index[slot] = k_invalid_slot;
 
   m_entities[slot] = Entity{};
-  m_world_matrices[slot] = Mat4(1.0f);
+  m_transform_hierarchy.destroySlot(slot);
   m_active_in_hierarchy[slot] = 0u;
   m_omitted_from_document[slot] = 0u;
   m_slot_alive[slot] = 0u;
@@ -1392,18 +1411,31 @@ bool SceneInstance::getTransform(EntityId id, Vec3& out_position,
 
 bool SceneInstance::setTransform(EntityId id, const Vec3& position,
                                  const Quat& rotation, const Vec3& scale) {
-  Entity* entity = getEntity(id);
-  if (entity == nullptr) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
     return false;
   }
-  if (entity->getPosition() == position && entity->getRotation() == rotation &&
-      entity->getScale() == scale) {
+  Entity& entity = m_entities[slot];
+  if (entity.getPosition() == position && entity.getRotation() == rotation &&
+      entity.getScale() == scale &&
+      m_transform_hierarchy.localEquals(slot, position, rotation, scale)) {
     return true;
   }
-  entity->setPosition(position);
-  entity->setRotation(rotation);
-  entity->setScale(scale);
-  updateWorldMatricesForEntityAndDescendants(id);
+  const bool clean = !m_world_matrices_dirty && !m_sync_locals_from_entities;
+  if (m_sync_locals_from_entities) {
+    syncLocalsFromEntities();
+  }
+  entity.setPosition(position);
+  entity.setRotation(rotation);
+  entity.setScale(scale);
+  if (clean) {
+    m_transform_hierarchy.setLocalTransformImmediate(slot, position, rotation,
+                                                     scale);
+    updateWorldMatricesForEntityAndDescendants(slot, /*clear_dirty=*/true);
+  } else {
+    m_transform_hierarchy.setLocalTransform(slot, position, rotation, scale);
+    updateWorldMatricesForEntityAndDescendants(slot, /*clear_dirty=*/false);
+  }
   if (g_runtime_global_context.m_physics_manager &&
       g_runtime_global_context.m_physics_manager->worldFor(this) != nullptr) {
     g_runtime_global_context.m_physics_manager->syncChangedColliders(*this);
@@ -1417,22 +1449,23 @@ bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
     return false;
   }
   Entity& entity = m_entities[entity_slot];
+  uint32_t new_parent_slot = TransformHierarchy::k_invalid_slot;
   if (isValid(new_parent_id)) {
-    if (!isValidEntity(new_parent_id)) {
+    if (!tryResolveSlot(new_parent_id, new_parent_slot)) {
       return false;
     }
-    EntityId cursor = new_parent_id;
-    size_t depth = 0;
+    uint32_t cursor_slot = new_parent_slot;
+    size_t depth = 0u;
     const size_t max_depth = m_live_entities.size();
-    while (isValid(cursor)) {
-      if (cursor == id || depth > max_depth) {
+    while (cursor_slot != TransformHierarchy::k_invalid_slot) {
+      if (cursor_slot == entity_slot || depth > max_depth) {
         return false;
       }
-      const Entity* parent_entity = getEntity(cursor);
-      if (parent_entity == nullptr) {
+      if (cursor_slot >= m_transform_hierarchy.slotCount() ||
+          !m_transform_hierarchy.isAlive(cursor_slot)) {
         break;
       }
-      cursor = parent_entity->getParentId();
+      cursor_slot = m_transform_hierarchy.parentSlot(cursor_slot);
       ++depth;
     }
   }
@@ -1442,8 +1475,9 @@ bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
   unlinkChild(entity_slot);
   entity.setParentId(new_parent_id);
   linkChild(entity_slot, new_parent_id);
+  m_transform_hierarchy.setParentSlot(entity_slot, new_parent_slot);
   updateSubtreeHierarchyFlags(entity_slot, /*queue_visibility_changes=*/false);
-  markTransformsDirty();
+  m_world_matrices_dirty = true;
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
   markPhysicsDirty();
@@ -1461,6 +1495,7 @@ bool SceneInstance::softDeleteEntity(EntityId id) {
   }
   entity.setTombstoned(true);
   entity.setEnabled(false);
+  m_transform_hierarchy.setEnabled(slot, false);
   updateSubtreeHierarchyFlags(slot, /*queue_visibility_changes=*/false);
   m_world_matrices_dirty = true;
   bumpSceneGeneration();
@@ -1480,6 +1515,7 @@ bool SceneInstance::restoreEntity(EntityId id) {
   }
   entity.setTombstoned(false);
   entity.setEnabled(true);
+  m_transform_hierarchy.setEnabled(slot, true);
   updateSubtreeHierarchyFlags(slot, /*queue_visibility_changes=*/false);
   m_world_matrices_dirty = true;
   bumpSceneGeneration();
@@ -1709,10 +1745,30 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
 
 Mat4 SceneInstance::getWorldMatrix(EntityId id) const {
   uint32_t slot = 0u;
-  if (!tryResolveSlot(id, slot) || slot >= m_world_matrices.size()) {
+  if (!tryResolveSlot(id, slot) || slot >= m_transform_hierarchy.slotCount()) {
     return Mat4(1.0f);
   }
-  return m_world_matrices[slot];
+  return m_transform_hierarchy.worldMatrix(slot);
+}
+
+uint32_t SceneInstance::getEntityDepth(EntityId id) const {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot) || slot >= m_transform_hierarchy.slotCount()) {
+    return 0u;
+  }
+  if (!m_transform_hierarchy.isTopologyDirty()) {
+    return m_transform_hierarchy.depth(slot);
+  }
+  uint32_t depth = 0u;
+  uint32_t cursor = m_transform_hierarchy.parentSlot(slot);
+  const size_t max_steps = m_live_entities.size();
+  while (cursor != TransformHierarchy::k_invalid_slot &&
+         cursor < m_transform_hierarchy.slotCount() &&
+         m_transform_hierarchy.isAlive(cursor) && depth < max_steps) {
+    ++depth;
+    cursor = m_transform_hierarchy.parentSlot(cursor);
+  }
+  return depth;
 }
 
 void SceneInstance::tick(float delta_time) {
@@ -2132,34 +2188,21 @@ void SceneInstance::rebuildHierarchyFlags() {
   const size_t n = m_entities.size();
   m_active_in_hierarchy.assign(n, 0u);
   m_omitted_from_document.assign(n, 0u);
-  eastl::vector<uint8_t> visited(n, 0u);
-  m_traversal_scratch.clear();
-  for (EntityId id : m_live_entities) {
-    const uint32_t slot = entitySlotIndex(id);
-    const EntityId parent_id = m_entities[slot].getParentId();
-    uint32_t parent_slot = 0u;
-    if (!tryResolveSlot(parent_id, parent_slot)) {
-      m_traversal_scratch.push_back(slot);
-    }
-  }
-  size_t visited_steps = 0;
-  while (!m_traversal_scratch.empty()) {
-    if (++visited_steps > n) {
-      LOG_ERROR("[SceneInstance] Cycle detected in rebuildHierarchyFlags");
-      break;
-    }
-    const size_t slot = m_traversal_scratch.back();
-    m_traversal_scratch.pop_back();
-    if (visited[slot] != 0u || m_slot_alive[slot] == 0u) {
+  m_transform_hierarchy.ensureTopology();
+  const eastl::vector<uint32_t>& sorted_slots =
+      m_transform_hierarchy.depthSortedSlots();
+  for (uint32_t slot : sorted_slots) {
+    if (slot >= n || m_slot_alive[slot] == 0u) {
       continue;
     }
-    visited[slot] = 1u;
     const Entity& entity = m_entities[slot];
     uint8_t parent_active = 1u;
     uint8_t parent_omitted = 0u;
-    const EntityId parent_id = entity.getParentId();
-    uint32_t parent_slot = 0u;
-    if (tryResolveSlot(parent_id, parent_slot)) {
+    const uint32_t parent_slot = m_transform_hierarchy.parentSlot(slot);
+    if (parent_slot != TransformHierarchy::k_invalid_slot &&
+        parent_slot < n && m_slot_alive[parent_slot] != 0u &&
+        m_transform_hierarchy.depth(parent_slot) <
+            m_transform_hierarchy.depth(slot)) {
       parent_active = m_active_in_hierarchy[parent_slot];
       parent_omitted = m_omitted_from_document[parent_slot];
     }
@@ -2169,32 +2212,6 @@ void SceneInstance::rebuildHierarchyFlags() {
         (omitted == 0u && parent_active != 0u && entity.isActive()) ? 1u : 0u;
     m_omitted_from_document[slot] = omitted;
     m_active_in_hierarchy[slot] = active;
-    size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
-         child_idx = m_next_sibling[child_idx]) {
-      if (++sibling_steps > n || child_idx >= n) {
-        LOG_ERROR(
-            "[SceneInstance] Malformed child/sibling link in "
-            "rebuildHierarchyFlags");
-        break;
-      }
-      if (visited[child_idx] == 0u) {
-        m_traversal_scratch.push_back(child_idx);
-      }
-    }
-  }
-  for (EntityId id : m_live_entities) {
-    const uint32_t slot = entitySlotIndex(id);
-    if (visited[slot] == 0u) {
-      LOG_WARN(
-          "[SceneInstance] unresolved hierarchy flags for entity '{}' in '{}'",
-          m_entities[slot].getName().c_str(), m_source_path.c_str());
-      const Entity& entity = m_entities[slot];
-      const uint8_t omitted = entity.isTombstoned() ? 1u : 0u;
-      const uint8_t active = (omitted == 0u && entity.isActive()) ? 1u : 0u;
-      m_omitted_from_document[slot] = omitted;
-      m_active_in_hierarchy[slot] = active;
-    }
   }
 }
 
@@ -2315,63 +2332,91 @@ bool SceneInstance::collectMeshWorldChangesSince(
   return true;
 }
 
-Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {
-  eastl::vector<size_t> chain;
-  EntityId current = id;
-  while (isValid(current)) {
-    uint32_t slot = 0u;
-    if (!tryResolveSlot(current, slot)) {
-      break;
+void SceneInstance::syncLocalsFromEntities() {
+  for (EntityId id : m_live_entities) {
+    const uint32_t slot = entitySlotIndex(id);
+    if (slot >= m_transform_hierarchy.slotCount()) {
+      continue;
     }
-    chain.push_back(slot);
-    current = m_entities[slot].getParentId();
-    if (chain.size() > m_live_entities.size()) {
+    const Entity& entity = m_entities[slot];
+    if (!m_transform_hierarchy.localEquals(slot, entity.getPosition(),
+                                           entity.getRotation(),
+                                           entity.getScale())) {
+      m_transform_hierarchy.setLocalTransform(slot, entity.getPosition(),
+                                              entity.getRotation(),
+                                              entity.getScale());
+    }
+    if (m_transform_hierarchy.isEnabled(slot) != entity.isEnabled()) {
+      m_transform_hierarchy.setEnabled(slot, entity.isEnabled());
+    }
+  }
+  m_sync_locals_from_entities = false;
+}
+
+Mat4 SceneInstance::composeWorldFromLocals(uint32_t slot) const {
+  const size_t slot_count = m_transform_hierarchy.slotCount();
+  m_traversal_scratch.clear();
+  uint32_t current = slot;
+  const size_t max_steps = m_live_entities.size();
+  while (current != TransformHierarchy::k_invalid_slot &&
+         current < slot_count && m_transform_hierarchy.isAlive(current)) {
+    m_traversal_scratch.push_back(current);
+    current = m_transform_hierarchy.parentSlot(current);
+    if (m_traversal_scratch.size() > max_steps) {
       break;
     }
   }
   const Mat4 scene_to_world = getSceneToWorldMatrix();
+  const bool s2w_identity = isSceneToWorldIdentity();
   Mat4 world = scene_to_world;
-  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    const Entity& entity = m_entities[*it];
-    if (!entity.isEnabled()) {
+  for (size_t i = m_traversal_scratch.size(); i > 0u; --i) {
+    const uint32_t s = static_cast<uint32_t>(m_traversal_scratch[i - 1u]);
+    if (!m_transform_hierarchy.isEnabled(s)) {
       world = scene_to_world;
       continue;
     }
-    world = world * entity.getLocalMatrix();
+    const Mat4 local = composeLocalMatrix(
+        m_transform_hierarchy.localPosition(s),
+        m_transform_hierarchy.localRotation(s),
+        m_transform_hierarchy.localScale(s));
+    if (i == m_traversal_scratch.size() && s2w_identity) {
+      world = local;
+    } else {
+      world = multiplyMat4Simd(world, local);
+    }
   }
   return world;
 }
 
-void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
-  uint32_t root_slot = 0u;
-  if (!tryResolveSlot(id, root_slot)) {
-    return;
-  }
+void SceneInstance::updateWorldMatricesForEntityAndDescendants(
+    uint32_t root_slot, bool clear_dirty) {
   const size_t n = m_entities.size();
-  if (root_slot >= m_world_matrices.size()) {
+  if (root_slot >= n || root_slot >= m_transform_hierarchy.slotCount() ||
+      m_slot_alive[root_slot] == 0u) {
     return;
   }
 
   const Mat4 scene_to_world = getSceneToWorldMatrix();
-  auto write_slot = [&](size_t slot, const Mat4& parent_world) {
-    const Mat4 previous = m_world_matrices[slot];
-    const Entity& entity = m_entities[slot];
-    if (!entity.isEnabled()) {
-      m_world_matrices[slot] = scene_to_world;
-    } else {
-      m_world_matrices[slot] = parent_world * entity.getLocalMatrix();
+  const bool s2w_identity = isSceneToWorldIdentity();
+  auto write_slot = [&](uint32_t slot, const Mat4& parent_world) {
+    Mat4 previous;
+    const Mat4& next = m_transform_hierarchy.updateSlotWorldFromParent(
+        slot, parent_world, scene_to_world, s2w_identity, previous);
+    if (clear_dirty) {
+      m_transform_hierarchy.clearSlotDirty(slot);
     }
-    noteChangedWorld(slot, previous, m_world_matrices[slot]);
+    noteChangedWorld(slot, previous, next);
   };
 
   Mat4 parent_world = scene_to_world;
-  const EntityId parent_id = m_entities[root_slot].getParentId();
-  uint32_t parent_slot = 0u;
-  if (tryResolveSlot(parent_id, parent_slot)) {
-    if (m_world_matrices_dirty || parent_slot >= m_world_matrices.size()) {
-      parent_world = composeWorldFromLocals(parent_id);
+  const uint32_t parent_slot = m_transform_hierarchy.parentSlot(root_slot);
+  if (parent_slot != TransformHierarchy::k_invalid_slot &&
+      parent_slot < m_transform_hierarchy.slotCount() &&
+      m_transform_hierarchy.isAlive(parent_slot)) {
+    if (m_world_matrices_dirty) {
+      parent_world = composeWorldFromLocals(parent_slot);
     } else {
-      parent_world = m_world_matrices[parent_slot];
+      parent_world = m_transform_hierarchy.worldMatrix(parent_slot);
     }
   }
 
@@ -2387,7 +2432,7 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
           "updateWorldMatricesForEntityAndDescendants");
       break;
     }
-    const size_t slot = m_traversal_scratch.back();
+    const uint32_t slot = static_cast<uint32_t>(m_traversal_scratch.back());
     m_traversal_scratch.pop_back();
     if (m_slot_alive[slot] == 0u) {
       continue;
@@ -2395,10 +2440,11 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
     if (slot == root_slot) {
       write_slot(slot, parent_world);
     } else {
-      const EntityId node_parent = m_entities[slot].getParentId();
-      uint32_t node_parent_slot = 0u;
-      if (tryResolveSlot(node_parent, node_parent_slot)) {
-        write_slot(slot, m_world_matrices[node_parent_slot]);
+      const uint32_t node_parent_slot = m_transform_hierarchy.parentSlot(slot);
+      if (node_parent_slot != TransformHierarchy::k_invalid_slot &&
+          node_parent_slot < m_transform_hierarchy.slotCount() &&
+          m_transform_hierarchy.isAlive(node_parent_slot)) {
+        write_slot(slot, m_transform_hierarchy.worldMatrix(node_parent_slot));
       } else {
         write_slot(slot, scene_to_world);
       }
@@ -2420,69 +2466,34 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
 }
 
 void SceneInstance::rebuildWorldMatrices() {
-  PhysicsFrameSample sample(&PhysicsFrameTrace::rebuild_ms, &PhysicsFrameTrace::rebuilds);
+  PhysicsFrameSample sample(&PhysicsFrameTrace::rebuild_ms,
+                            &PhysicsFrameTrace::rebuilds);
+  if (m_sync_locals_from_entities) {
+    syncLocalsFromEntities();
+  }
   const Mat4 scene_to_world = getSceneToWorldMatrix();
-  const size_t n = m_entities.size();
-
-  eastl::vector<uint8_t> resolved(n, 0u);
-  m_traversal_scratch.clear();
-  for (EntityId id : m_live_entities) {
-    const uint32_t slot = entitySlotIndex(id);
-    const EntityId parent_id = m_entities[slot].getParentId();
-    uint32_t parent_slot = 0u;
-    if (!tryResolveSlot(parent_id, parent_slot)) {
-      m_traversal_scratch.push_back(slot);
-    }
-  }
-
-  while (!m_traversal_scratch.empty()) {
-    const size_t slot = m_traversal_scratch.back();
-    m_traversal_scratch.pop_back();
-    if (resolved[slot] != 0u || m_slot_alive[slot] == 0u) {
-      continue;
-    }
-    resolved[slot] = 1u;
-
-    const Entity& entity = m_entities[slot];
-    const Mat4 previous = m_world_matrices[slot];
-    if (!entity.isEnabled()) {
-      m_world_matrices[slot] = scene_to_world;
-    } else {
-      const EntityId parent_id = entity.getParentId();
-      uint32_t parent_slot = 0u;
-      if (tryResolveSlot(parent_id, parent_slot)) {
-        m_world_matrices[slot] =
-            m_world_matrices[parent_slot] * entity.getLocalMatrix();
-      } else {
-        m_world_matrices[slot] = scene_to_world * entity.getLocalMatrix();
+  const bool s2w_identity = isSceneToWorldIdentity();
+  bool scene_to_world_changed = !m_has_last_scene_to_world;
+  if (!scene_to_world_changed) {
+    for (int c = 0; c < 4 && !scene_to_world_changed; ++c) {
+      for (int r = 0; r < 4; ++r) {
+        if (scene_to_world[c][r] != m_last_scene_to_world[c][r]) {
+          scene_to_world_changed = true;
+          break;
+        }
       }
     }
-    noteChangedWorld(slot, previous, m_world_matrices[slot]);
-
-    size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
-         child_idx = m_next_sibling[child_idx]) {
-      if (++sibling_steps > n || child_idx >= n) {
-        LOG_ERROR(
-            "[SceneInstance] Malformed child/sibling link in "
-            "rebuildWorldMatrices");
-        break;
-      }
-      m_traversal_scratch.push_back(child_idx);
-    }
   }
-
-  for (EntityId id : m_live_entities) {
-    const uint32_t slot = entitySlotIndex(id);
-    if (resolved[slot] == 0u) {
-      LOG_WARN("[SceneInstance] unresolved transform for entity '{}' in '{}'",
-               m_entities[slot].getName().c_str(), m_source_path.c_str());
-      const Mat4 previous = m_world_matrices[slot];
-      m_world_matrices[slot] = scene_to_world * m_entities[slot].getLocalMatrix();
-      noteChangedWorld(slot, previous, m_world_matrices[slot]);
-    }
+  if (scene_to_world_changed) {
+    m_transform_hierarchy.markAllDirty();
+    m_last_scene_to_world = scene_to_world;
+    m_has_last_scene_to_world = true;
   }
-
+  m_transform_hierarchy.propagate(
+      scene_to_world, s2w_identity,
+      [&](uint32_t slot, const Mat4& previous, const Mat4& next) {
+        noteChangedWorld(slot, previous, next);
+      });
   m_world_matrices_dirty = false;
 }
 
