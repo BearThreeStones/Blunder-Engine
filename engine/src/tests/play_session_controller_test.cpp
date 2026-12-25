@@ -619,14 +619,22 @@ int main() {
     hero.name = "Hero";
     hero.t[0] = 3.f;
     poses.entities.push_back(hero);
+    const uint64_t gen_initial = ctrl.poseOverlayGeneration();
     fake.pending_poses.push_back(poses);
     ctrl.poll();
+    const uint64_t gen_after_hero = ctrl.poseOverlayGeneration();
+    expect_true("pose gen increments on Hero", gen_after_hero > gen_initial);
     expect_true("pose ingested",
                 ctrl.poseOverlay().find(eastl::string("Hero")) !=
                     ctrl.poseOverlay().end());
     expect_true("pose t.x",
                 ctrl.poseOverlay().find(eastl::string("Hero"))->second.t[0] ==
                     3.f);
+    // Re-sending identical TRS must not bump generation.
+    fake.pending_poses.push_back(poses);
+    ctrl.poll();
+    expect_true("pose gen unchanged on identical TRS",
+                ctrl.poseOverlayGeneration() == gen_after_hero);
     PlayIpcPosesRecord more;
     PlayIpcPoseEntity other;
     other.name = "Other";
@@ -634,14 +642,31 @@ int main() {
     more.entities.push_back(other);
     fake.pending_poses.push_back(more);
     ctrl.poll();
+    const uint64_t gen_after_other = ctrl.poseOverlayGeneration();
+    expect_true("pose gen increments on Other",
+                gen_after_other > gen_after_hero);
     expect_true("diff pose keeps Hero",
                 ctrl.poseOverlay().find(eastl::string("Hero")) !=
                     ctrl.poseOverlay().end());
     expect_true("diff pose merges Other",
                 ctrl.poseOverlay().find(eastl::string("Other")) !=
                     ctrl.poseOverlay().end());
+    eastl::vector<eastl::string> changed;
+    expect_true("overlay changes since initial ok",
+                ctrl.collectPoseOverlayChangesSince(gen_initial, changed));
+    expect_true("overlay changes include Hero and Other",
+                changed.size() == 2u && changed[0] == "Hero" &&
+                    changed[1] == "Other");
+    changed.clear();
+    expect_true("overlay changes since hero ok",
+                ctrl.collectPoseOverlayChangesSince(gen_after_hero, changed));
+    expect_true("overlay changes include only Other",
+                changed.size() == 1u && changed[0] == "Other");
     expect_true("stop clears overlay", ctrl.stop());
     expect_true("overlay empty after stop", ctrl.poseOverlay().empty());
+    changed.clear();
+    expect_true("overlay changes invalidated after stop",
+                !ctrl.collectPoseOverlayChangesSince(gen_after_hero, changed));
   }
 
   consoleViewSettings() = ConsoleViewSettings{};

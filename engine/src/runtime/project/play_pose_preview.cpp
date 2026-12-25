@@ -156,9 +156,13 @@ Mat4 worldMatrixWithPlayPoseOverlay(const SceneInstance& scene, EntityId id,
   }
 
   eastl::vector<EntityId> chain;
+  const size_t max_depth = scene.getEntityCount();
   EntityId cursor = id;
   while (isValid(cursor)) {
     chain.push_back(cursor);
+    if (chain.size() > max_depth) {
+      break;
+    }
     const Entity* entity = scene.getEntity(cursor);
     if (entity == nullptr) {
       break;

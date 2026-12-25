@@ -31,6 +31,7 @@ class ForwardRenderPath;
 class GpuDrivenRenderer;
 class IEditorViewportCamera;
 class OverlaySystem;
+class PlaySessionController;
 class SceneInstance;
 class SsaOPass;
 class DofPass;
@@ -248,7 +249,19 @@ class RenderSystem final {
                               uint64_t mesh_topology_generation,
                               bool pose_overlay,
                               uint64_t pose_overlay_generation,
-                              bool placement_preview);
+                              bool placement_preview,
+                              const PlaySessionController* pose_overlay_session =
+                                  nullptr);
+  bool syncedHadPoseOverlay() const { return m_synced_had_pose_overlay; }
+  uint64_t syncedPoseOverlayGeneration() const {
+    return m_synced_pose_overlay_generation;
+  }
+  const PlaySessionController* syncedPoseOverlaySession() const {
+    return m_synced_pose_overlay_session;
+  }
+  void recordSyncedPoseOverlay(
+      const PlaySessionController* pose_overlay_session, bool pose_overlay,
+      uint64_t pose_overlay_generation);
   void invalidateMeshDrawListSync();
   uint32_t meshDrawListRebuildCount() const {
     return m_mesh_draw_list_rebuild_count;
@@ -434,6 +447,7 @@ class RenderSystem final {
   uint64_t m_synced_scene_generation{0};
   uint64_t m_synced_mesh_topology_generation{0};
   uint64_t m_synced_pose_overlay_generation{0};
+  const PlaySessionController* m_synced_pose_overlay_session{nullptr};
   bool m_synced_had_pose_overlay{false};
   bool m_synced_had_preview{false};
   uint32_t m_mesh_draw_list_rebuild_count{0};

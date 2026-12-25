@@ -2540,6 +2540,7 @@ bool RenderSystem::canReuseMeshDrawListTopology(
     const SceneInstance* scene, uint64_t mesh_topology_generation,
     bool gpu_meshes_uploaded, bool world_matrices_dirty, bool pose_overlay,
     uint64_t pose_overlay_generation, bool placement_preview) const {
+  (void)pose_overlay_generation;
   if (!m_mesh_draw_list_synced || gpu_meshes_uploaded || world_matrices_dirty) {
     return false;
   }
@@ -2550,11 +2551,10 @@ bool RenderSystem::canReuseMeshDrawListTopology(
   if (placement_preview || m_synced_had_preview) {
     return false;
   }
-  if (pose_overlay != m_synced_had_pose_overlay) {
-    return false;
-  }
-  if (pose_overlay &&
-      pose_overlay_generation != m_synced_pose_overlay_generation) {
+  // Leaving overlay mode must rebuild so overlaid draws revert to authored
+  // poses. Entering or updating a non-empty overlay is patched incrementally
+  // by syncSceneToRender().
+  if (!pose_overlay && m_synced_had_pose_overlay) {
     return false;
   }
   return true;
@@ -2566,30 +2566,41 @@ void RenderSystem::recordMeshDrawListSync(SceneInstance* scene,
                                           bool placement_preview) {
   recordMeshDrawListSync(scene, scene_generation,
                          scene != nullptr ? scene->meshTopologyGeneration() : 0u,
-                         pose_overlay, 0u, placement_preview);
+                         pose_overlay, 0u, placement_preview, nullptr);
 }
 
-void RenderSystem::recordMeshDrawListSync(SceneInstance* scene,
-                                          uint64_t scene_generation,
-                                          uint64_t mesh_topology_generation,
-                                          bool pose_overlay,
-                                          uint64_t pose_overlay_generation,
-                                          bool placement_preview) {
+void RenderSystem::recordMeshDrawListSync(
+    SceneInstance* scene, uint64_t scene_generation,
+    uint64_t mesh_topology_generation, bool pose_overlay,
+    uint64_t pose_overlay_generation, bool placement_preview,
+    const PlaySessionController* pose_overlay_session) {
   m_mesh_draw_list_synced = true;
   m_synced_scene_instance = scene;
   m_synced_scene_generation = scene_generation;
   m_synced_mesh_topology_generation = mesh_topology_generation;
+  m_synced_pose_overlay_session =
+      pose_overlay ? pose_overlay_session : nullptr;
   m_synced_had_pose_overlay = pose_overlay;
-  m_synced_pose_overlay_generation = pose_overlay_generation;
+  m_synced_pose_overlay_generation = pose_overlay ? pose_overlay_generation : 0u;
   m_synced_had_preview = placement_preview;
   ++m_mesh_draw_list_rebuild_count;
   m_mesh_draw_textures_dirty = true;
+}
+
+void RenderSystem::recordSyncedPoseOverlay(
+    const PlaySessionController* pose_overlay_session, bool pose_overlay,
+    uint64_t pose_overlay_generation) {
+  m_synced_pose_overlay_session =
+      pose_overlay ? pose_overlay_session : nullptr;
+  m_synced_had_pose_overlay = pose_overlay;
+  m_synced_pose_overlay_generation = pose_overlay ? pose_overlay_generation : 0u;
 }
 
 void RenderSystem::invalidateMeshDrawListSync() {
   m_mesh_draw_list_synced = false;
   m_synced_scene_instance = nullptr;
   m_synced_mesh_topology_generation = 0;
+  m_synced_pose_overlay_session = nullptr;
   m_synced_had_pose_overlay = false;
   m_synced_pose_overlay_generation = 0;
   m_synced_had_preview = false;

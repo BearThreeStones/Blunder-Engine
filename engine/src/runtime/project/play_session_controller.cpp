@@ -5,7 +5,10 @@
 #include "runtime/project/play_preflight.h"
 #include "runtime/project/play_step.h"
 
+#include "EASTL/algorithm.h"
+
 #include <chrono>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -522,8 +525,7 @@ void PlaySessionController::resetToStopped() {
   m_last_play_frame = {};
   m_play_entry_scene.clear();
   m_play_entry_guid.clear();
-  m_pose_overlay.clear();
-  ++m_pose_overlay_generation;
+  clearPoseOverlay();
   m_headless_play = false;
 }
 
@@ -617,7 +619,7 @@ bool PlaySessionController::play(const PlaySessionRequest& request) {
   m_starting_deadline = now() + m_hooks.starting_timeout;
   m_play_entry_scene = request.scene;
   m_play_entry_guid = request.scene_guid;
-  m_pose_overlay.clear();
+  clearPoseOverlay();
   m_headless_play = request.headless;
   return true;
 }
@@ -816,6 +818,45 @@ void PlaySessionController::ingestPlayIssues() {
   }
 }
 
+void PlaySessionController::clearPoseOverlay() {
+  m_pose_overlay.clear();
+  ++m_pose_overlay_generation;
+  m_pose_overlay_change_log.clear();
+  m_pose_overlay_change_log_floor = m_pose_overlay_generation;
+}
+
+void PlaySessionController::appendPoseOverlayChange(eastl::string name,
+                                                    uint64_t generation) {
+  if (m_pose_overlay_change_log.size() >= k_pose_overlay_change_log_cap) {
+    const size_t drop = m_pose_overlay_change_log.size() / 2u;
+    m_pose_overlay_change_log_floor =
+        m_pose_overlay_change_log[drop - 1u].generation;
+    m_pose_overlay_change_log.erase(
+        m_pose_overlay_change_log.begin(),
+        m_pose_overlay_change_log.begin() + static_cast<ptrdiff_t>(drop));
+  }
+  m_pose_overlay_change_log.push_back(
+      PoseOverlayChange{eastl::move(name), generation});
+}
+
+bool PlaySessionController::collectPoseOverlayChangesSince(
+    uint64_t since_generation, eastl::vector<eastl::string>& out_names) const {
+  if (since_generation < m_pose_overlay_change_log_floor ||
+      since_generation > m_pose_overlay_generation) {
+    return false;
+  }
+  auto first = eastl::upper_bound(
+      m_pose_overlay_change_log.begin(), m_pose_overlay_change_log.end(),
+      since_generation,
+      [](uint64_t generation, const PoseOverlayChange& change) {
+        return generation < change.generation;
+      });
+  for (auto it = first; it != m_pose_overlay_change_log.end(); ++it) {
+    out_names.push_back(it->name);
+  }
+  return true;
+}
+
 void PlaySessionController::ingestPlayReloads() {
   if (!m_ready || !m_hooks.ipc_poll_reloads) {
     return;
@@ -823,8 +864,7 @@ void PlaySessionController::ingestPlayReloads() {
   std::vector<PlayIpcReloadRecord> records = m_hooks.ipc_poll_reloads();
   for (const PlayIpcReloadRecord& record : records) {
     if (record.ok) {
-      m_pose_overlay.clear();
-      ++m_pose_overlay_generation;
+      clearPoseOverlay();
     }
   }
 }
@@ -840,6 +880,7 @@ void PlaySessionController::ingestPlayPoses() {
   // Player sends TRS diffs after the first snapshot. Replace-all would drop
   // stopped movers back to the edit pose.
   const PlayIpcPosesRecord& latest = records.back();
+  const uint64_t next_gen = m_pose_overlay_generation + 1u;
   bool any_applied = false;
   for (const PlayIpcPoseEntity& entity : latest.entities) {
     if (entity.name.empty()) {
@@ -856,11 +897,18 @@ void PlaySessionController::ingestPlayPoses() {
     pose.s[0] = entity.s[0];
     pose.s[1] = entity.s[1];
     pose.s[2] = entity.s[2];
-    m_pose_overlay[eastl::string(entity.name.c_str())] = pose;
+    eastl::string key(entity.name.c_str());
+    const auto it = m_pose_overlay.find(key);
+    if (it != m_pose_overlay.end() &&
+        std::memcmp(&it->second, &pose, sizeof(PlayPoseLocalTrs)) == 0) {
+      continue;
+    }
+    m_pose_overlay[key] = pose;
+    appendPoseOverlayChange(eastl::move(key), next_gen);
     any_applied = true;
   }
   if (any_applied) {
-    ++m_pose_overlay_generation;
+    m_pose_overlay_generation = next_gen;
   }
 }
 

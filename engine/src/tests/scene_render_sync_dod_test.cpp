@@ -6,8 +6,11 @@
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
+#include "runtime/function/scene/scene.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_render_bridge.h"
+#include "runtime/project/play_pose_preview.h"
+#include "runtime/project/play_session_controller.h"
 #include "runtime/resource/asset/material_asset.h"
 #include "runtime/resource/asset/mesh_asset.h"
 
@@ -17,6 +20,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <vector>
 
 namespace {
 
@@ -900,6 +905,401 @@ void test_transparent_slot_invariance() {
                    glm::vec3(12.0f, 34.0f, 56.0f));
 }
 
+void test_cyclic_parent_hierarchy_flags_terminate() {
+  using namespace Blunder;
+  // 2-node cycle (A <-> B) with a hanging child (Leaf -> A), plus a 3-node
+  // cycle (C0 -> C1 -> C2 -> C0).
+  Scene cyclic;
+  auto& defs = cyclic.getEntities();
+  auto push_def = [&](const char* name, const char* parent,
+                      const Vec3& pos = Vec3(0.0f)) {
+    SceneEntityDefinition d;
+    d.name = name;
+    d.parent_name = parent;
+    d.position = pos;
+    d.active = true;
+    defs.push_back(eastl::move(d));
+  };
+  push_def("A", "B");
+  push_def("B", "A");
+  push_def("Leaf", "A", Vec3(1.0f, 0.0f, 0.0f));
+  push_def("C0", "C1");
+  push_def("C1", "C2");
+  push_def("C2", "C0");
+
+  SceneInstance scene;
+  expect_true("cycle: instantiate succeeds", scene.instantiate(cyclic));
+
+  const EntityId a = scene.findEntityByName("A");
+  const EntityId b = scene.findEntityByName("B");
+  const EntityId leaf = scene.findEntityByName("Leaf");
+  const EntityId c0 = scene.findEntityByName("C0");
+  const EntityId c1 = scene.findEntityByName("C1");
+  const EntityId c2 = scene.findEntityByName("C2");
+  expect_true("cycle: entities exist",
+              isValid(a) && isValid(b) && isValid(leaf) && isValid(c0) &&
+                  isValid(c1) && isValid(c2));
+
+  // Initial flags must be active and non-omitted (not trapped at 0).
+  expect_true("cycle: A active init", scene.isActiveInHierarchy(a));
+  expect_true("cycle: B active init", scene.isActiveInHierarchy(b));
+  expect_true("cycle: Leaf active init", scene.isActiveInHierarchy(leaf));
+  expect_true("cycle: C0 active init", scene.isActiveInHierarchy(c0));
+  expect_true("cycle: C1 active init", scene.isActiveInHierarchy(c1));
+  expect_true("cycle: C2 active init", scene.isActiveInHierarchy(c2));
+  expect_true("cycle: A not omitted init", !scene.isOmittedFromDocument(a));
+  expect_true("cycle: Leaf not omitted init", !scene.isOmittedFromDocument(leaf));
+
+  // setObjectActive must terminate and propagate to Leaf.
+  scene.setObjectActive(a, false);
+  expect_true("cycle: A inactive after off", !scene.isActiveInHierarchy(a));
+  expect_true("cycle: Leaf inactive after A off",
+              !scene.isActiveInHierarchy(leaf));
+  scene.setObjectActive(a, true);
+  expect_true("cycle: A active after on", scene.isActiveInHierarchy(a));
+  expect_true("cycle: Leaf active after A on", scene.isActiveInHierarchy(leaf));
+
+  // softDeleteEntity and restoreEntity must terminate and not leave flags stuck.
+  expect_true("cycle: softDelete A", scene.softDeleteEntity(a));
+  expect_true("cycle: A omitted after delete", scene.isOmittedFromDocument(a));
+  expect_true("cycle: Leaf omitted after delete",
+              scene.isOmittedFromDocument(leaf));
+  expect_true("cycle: A inactive after delete", !scene.isActiveInHierarchy(a));
+  expect_true("cycle: restore A", scene.restoreEntity(a));
+  expect_true("cycle: A restored", !scene.isOmittedFromDocument(a));
+  expect_true("cycle: Leaf restored", !scene.isOmittedFromDocument(leaf));
+  expect_true("cycle: A active after restore", scene.isActiveInHierarchy(a));
+  expect_true("cycle: Leaf active after restore",
+              scene.isActiveInHierarchy(leaf));
+
+  // Reparenting B under its own descendant A must remain rejected.
+  expect_true("cycle: setEntityParent rejects cycle",
+              !scene.setEntityParent(b, a));
+  expect_true("cycle: setTransform terminates",
+              scene.setTransform(a, Vec3(2.0f, 0.0f, 0.0f),
+                                 glm::identity<Quat>(), Vec3(1.0f)));
+  PlayPoseOverlayMap overlay;
+  const Mat4 world_a = worldMatrixWithPlayPoseOverlay(scene, a, &overlay);
+  expect_vec3_near("cycle: worldMatrixWithPlayPoseOverlay terminates",
+                   glm::vec3(world_a[3]), glm::vec3(2.0f, 0.0f, 0.0f));
+  expect_true("cycle: findSkeletonForEntity terminates",
+              scene.findSkeletonForEntity(a) == nullptr);
+
+  // Duplicate entity names: nearest previous definition rule stays intact.
+  Scene dup_scene;
+  auto& dup_defs = dup_scene.getEntities();
+  auto push_dup = [&](const char* name, const char* parent, const Vec3& pos) {
+    SceneEntityDefinition d;
+    d.name = name;
+    d.parent_name = parent;
+    d.position = pos;
+    d.active = true;
+    dup_defs.push_back(eastl::move(d));
+  };
+  push_dup("DupRoot", "", Vec3(10.0f, 0.0f, 0.0f));
+  push_dup("Child1", "DupRoot", Vec3(1.0f, 0.0f, 0.0f));
+  push_dup("DupRoot", "", Vec3(20.0f, 0.0f, 0.0f));
+  push_dup("Child2", "DupRoot", Vec3(2.0f, 0.0f, 0.0f));
+  SceneInstance dup_inst;
+  expect_true("cycle/dup: instantiate succeeds", dup_inst.instantiate(dup_scene));
+  dup_inst.ensureWorldMatrices();
+  const EntityId ch1 = dup_inst.findEntityByName("Child1");
+  const EntityId ch2 = dup_inst.findEntityByName("Child2");
+  expect_vec3_near("cycle/dup: Child1 under first DupRoot",
+                   glm::vec3(dup_inst.getWorldMatrix(ch1)[3]),
+                   glm::vec3(11.0f, 0.0f, 0.0f));
+  expect_vec3_near("cycle/dup: Child2 under second DupRoot",
+                   glm::vec3(dup_inst.getWorldMatrix(ch2)[3]),
+                   glm::vec3(22.0f, 0.0f, 0.0f));
+}
+
+void test_play_pose_overlay_incremental_patch() {
+  using namespace Blunder;
+  struct FakePlayIpc {
+    bool running{false};
+    bool connected{false};
+    bool ready{false};
+    std::vector<PlayIpcPosesRecord> pending_poses;
+    std::vector<PlayIpcReloadRecord> pending_reloads;
+  } fake;
+
+  PlaySessionHooks hooks;
+  hooks.resolve_player = []() {
+    return std::filesystem::path("engine_player.exe");
+  };
+  hooks.allocate_endpoint = []() {
+    PlayIpcEndpoint ep;
+    ep.ok = true;
+    ep.host = "127.0.0.1";
+    ep.port = 4243;
+    return ep;
+  };
+  hooks.spawn = [&](const PlaySpawnArgs&) {
+    fake.running = true;
+    return true;
+  };
+  hooks.is_process_running = [&]() { return fake.running; };
+  hooks.terminate_process = [&]() { fake.running = false; };
+  hooks.ipc_connect = [&](const PlayIpcEndpoint&) {
+    fake.connected = true;
+    return true;
+  };
+  hooks.ipc_wait_ready = [&](int) {
+    fake.ready = fake.connected;
+    return fake.ready;
+  };
+  hooks.ipc_send = [](PlayIpcCommand) { return true; };
+  hooks.ipc_close = [&]() {
+    fake.connected = false;
+    fake.ready = false;
+  };
+  hooks.ipc_poll_poses = [&]() {
+    std::vector<PlayIpcPosesRecord> out;
+    out.swap(fake.pending_poses);
+    return out;
+  };
+  hooks.ipc_poll_reloads = [&]() {
+    std::vector<PlayIpcReloadRecord> out;
+    out.swap(fake.pending_reloads);
+    return out;
+  };
+
+  SceneInstance scene;
+  RenderSystem render;
+  auto mesh = makeMesh("tests/dod/overlay_box.mesh");
+  registerStub(render, mesh, true);
+
+  const EntityId mover = scene.createEntity(
+      "Mover", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  const EntityId mover_child = scene.createEntity(
+      "MoverChild", Vec3(0.0f, 0.0f, 2.0f), glm::identity<Quat>(), Vec3(1.0f),
+      mover);
+  const EntityId static_box = scene.createEntity(
+      "StaticBox", Vec3(-5.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  const EntityId late_mover = scene.createEntity(
+      "LateMover", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  const EntityId dup0 = scene.createEntity(
+      "Dup", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+  const EntityId dup1 = scene.createEntity(
+      "Dup", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+
+  const Vec3 host_authored(2.0f, 3.0f, 0.0f);
+  const EntityId rig_host = scene.createEntity(
+      "RigHost", host_authored, glm::identity<Quat>(), Vec3(1.0f));
+  const EntityId tip = scene.createEntity(
+      "Tip", Vec3(0.0f, 1.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f),
+      rig_host);
+  const EntityId rig_prop = scene.createEntity(
+      "RigProp", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), tip);
+
+  Object* host_obj = scene.ensureBoundObject(rig_host);
+  Skeleton* skel = host_obj->ensureSkeleton();
+  const int root_idx = skel->addBone("Root", -1);
+  const int tip_idx = skel->addBone("Tip", root_idx);
+  BoneTransform rest{};
+  rest.translation = Vec3(0.0f, 1.0f, 0.0f);
+  skel->setBoneRestLocal(static_cast<size_t>(tip_idx), rest);
+  skel->resetPoseToRest();
+  SkeletonSpringBoneModifier* spring = host_obj->addSkeletonSpringBoneModifier();
+  spring->setRootBoneName("Root");
+  spring->setEndBoneName("Tip");
+  spring->setStiffness(0.0f);
+  spring->setDrag(0.0f);
+  spring->setGravity(Vec3(0.0f, 0.0f, -30.0f));
+  spring->setDeltaTime(1.0f / 30.0f);
+  for (int i = 0; i < 15; ++i) {
+    spring->apply(*skel);
+  }
+  skel->rebuildPoseBuffers();
+
+  MeshRendererComponent mr{};
+  mr.mesh = mesh;
+  scene.setMeshRenderer(mover, mr);
+  scene.setMeshRenderer(mover_child, mr);
+  scene.setMeshRenderer(static_box, mr);
+  scene.setMeshRenderer(late_mover, mr);
+  scene.setMeshRenderer(dup0, mr);
+  scene.setMeshRenderer(dup1, mr);
+  scene.setMeshRenderer(rig_prop, mr);
+  scene.tick(0.0f);
+
+  g_runtime_global_context.m_play_session =
+      eastl::make_unique<PlaySessionController>(std::move(hooks));
+  PlaySessionController& ctrl = *g_runtime_global_context.m_play_session;
+
+  syncSceneToRender(&render, &scene);
+  glm::mat4 initial_prop(1.0f);
+  expect_true("overlay: initial rig_prop draw",
+              render.findDrawModelForEntity(rig_prop, initial_prop));
+  const glm::vec3 initial_prop_pos(initial_prop[3]);
+  expect_true("overlay: rig_prop initially sagged", initial_prop_pos.z < -0.02f);
+
+  PlaySessionRequest req;
+  req.project_root = "E:/fake";
+  req.scene = "scene.scene.asset";
+  req.headless = true;
+  expect_true("overlay: play starts", ctrl.play(req));
+  ctrl.poll();
+  expect_true("overlay: playing", ctrl.state() == PlaySessionState::Playing);
+
+  auto make_pose = [](const char* name, float x, float y, float z) {
+    PlayIpcPoseEntity e;
+    e.name = name;
+    e.t[0] = x;
+    e.t[1] = y;
+    e.t[2] = z;
+    e.r[3] = 1.0f;
+    e.s[0] = 1.0f;
+    e.s[1] = 1.0f;
+    e.s[2] = 1.0f;
+    return e;
+  };
+
+  // Transition from empty overlay -> non-empty overlay.
+  {
+    PlayIpcPosesRecord rec;
+    rec.entities.push_back(make_pose("Mover", 10.0f, 0.0f, 0.0f));
+    fake.pending_poses.push_back(rec);
+    ctrl.poll();
+    syncSceneToRender(&render, &scene);
+  }
+  const uint32_t base_rebuilds = render.meshDrawListRebuildCount();
+  glm::mat4 m(1.0f);
+  expect_true("overlay: init Mover draw",
+              render.findDrawModelForEntity(mover, m));
+  expect_vec3_near("overlay: init Mover pos", glm::vec3(m[3]),
+                   glm::vec3(10.0f, 0.0f, 0.0f));
+  expect_true("overlay: init MoverChild draw",
+              render.findDrawModelForEntity(mover_child, m));
+  expect_vec3_near("overlay: init MoverChild pos", glm::vec3(m[3]),
+                   glm::vec3(10.0f, 0.0f, 2.0f));
+  expect_true("overlay: init StaticBox draw",
+              render.findDrawModelForEntity(static_box, m));
+  expect_vec3_near("overlay: init StaticBox pos", glm::vec3(m[3]),
+                   glm::vec3(-5.0f, 0.0f, 0.0f));
+
+  // Unchanged steady frame: no rebuild, no pick dirty bump.
+  const uint64_t pick_before_steady = render.pickInstancesDirtyMarkCount();
+  syncSceneToRender(&render, &scene);
+  expect_eq_u32("overlay: steady no rebuild", render.meshDrawListRebuildCount(),
+                base_rebuilds);
+  expect_eq_u64("overlay: steady no pick dirty",
+                render.pickInstancesDirtyMarkCount(), pick_before_steady);
+
+  // Diff updating Mover, RigHost, adding LateMover, and moving both Dup entities.
+  {
+    PlayIpcPosesRecord rec;
+    rec.entities.push_back(make_pose("Mover", 25.0f, 3.0f, 0.0f));
+    rec.entities.push_back(make_pose("RigHost", 5.0f, 0.0f, 0.0f));
+    rec.entities.push_back(make_pose("LateMover", 7.0f, 8.0f, 9.0f));
+    rec.entities.push_back(make_pose("Dup", 4.0f, 0.0f, 0.0f));
+    fake.pending_poses.push_back(rec);
+    ctrl.poll();
+    syncSceneToRender(&render, &scene);
+  }
+  expect_eq_u32("overlay: diff no rebuild", render.meshDrawListRebuildCount(),
+                base_rebuilds);
+  expect_true("overlay: diff Mover", render.findDrawModelForEntity(mover, m));
+  expect_vec3_near("overlay: diff Mover pos", glm::vec3(m[3]),
+                   glm::vec3(25.0f, 3.0f, 0.0f));
+  expect_true("overlay: diff MoverChild",
+              render.findDrawModelForEntity(mover_child, m));
+  expect_vec3_near("overlay: diff MoverChild pos", glm::vec3(m[3]),
+                   glm::vec3(25.0f, 3.0f, 2.0f));
+  expect_true("overlay: diff LateMover",
+              render.findDrawModelForEntity(late_mover, m));
+  expect_vec3_near("overlay: diff LateMover pos", glm::vec3(m[3]),
+                   glm::vec3(7.0f, 8.0f, 9.0f));
+  expect_true("overlay: diff dup0", render.findDrawModelForEntity(dup0, m));
+  expect_vec3_near("overlay: diff dup0 pos", glm::vec3(m[3]),
+                   glm::vec3(4.0f, 0.0f, 0.0f));
+  expect_true("overlay: diff dup1", render.findDrawModelForEntity(dup1, m));
+  expect_vec3_near("overlay: diff dup1 pos", glm::vec3(m[3]),
+                   glm::vec3(4.0f, 0.0f, 0.0f));
+  expect_true("overlay: diff rig_prop",
+              render.findDrawModelForEntity(rig_prop, m));
+  expect_vec3_near("overlay: diff rig_prop kept bone sag", glm::vec3(m[3]),
+                   initial_prop_pos + (glm::vec3(5.0f, 0.0f, 0.0f) -
+                                       host_authored));
+  expect_true("overlay: diff StaticBox untouched",
+              render.findDrawModelForEntity(static_box, m));
+  expect_vec3_near("overlay: diff StaticBox pos", glm::vec3(m[3]),
+                   glm::vec3(-5.0f, 0.0f, 0.0f));
+
+  // Multiple separate poll() calls before one syncSceneToRender().
+  {
+    PlayIpcPosesRecord r1;
+    r1.entities.push_back(make_pose("Mover", 30.0f, 0.0f, 0.0f));
+    fake.pending_poses.push_back(r1);
+    ctrl.poll();
+    PlayIpcPosesRecord r2;
+    r2.entities.push_back(make_pose("LateMover", 11.0f, 0.0f, 0.0f));
+    fake.pending_poses.push_back(r2);
+    ctrl.poll();
+    syncSceneToRender(&render, &scene);
+  }
+  expect_eq_u32("overlay: multi-poll no rebuild",
+                render.meshDrawListRebuildCount(), base_rebuilds);
+  expect_true("overlay: multi-poll Mover",
+              render.findDrawModelForEntity(mover, m));
+  expect_vec3_near("overlay: multi-poll Mover pos", glm::vec3(m[3]),
+                   glm::vec3(30.0f, 0.0f, 0.0f));
+  expect_true("overlay: multi-poll LateMover",
+              render.findDrawModelForEntity(late_mover, m));
+  expect_vec3_near("overlay: multi-poll LateMover pos", glm::vec3(m[3]),
+                   glm::vec3(11.0f, 0.0f, 0.0f));
+
+  // Identical TRS re-send must not bump poseOverlayGeneration().
+  const uint64_t gen_before_dup = ctrl.poseOverlayGeneration();
+  {
+    PlayIpcPosesRecord same;
+    same.entities.push_back(make_pose("Mover", 30.0f, 0.0f, 0.0f));
+    fake.pending_poses.push_back(same);
+    ctrl.poll();
+  }
+  expect_eq_u64("overlay: identical TRS keeps gen",
+                ctrl.poseOverlayGeneration(), gen_before_dup);
+
+  // Reload clears overlay AND new poses arrive before next sync -> full rebuild.
+  {
+    PlayIpcReloadRecord reload_ok;
+    reload_ok.ok = true;
+    fake.pending_reloads.push_back(reload_ok);
+    PlayIpcPosesRecord post_reload;
+    post_reload.entities.push_back(make_pose("Mover", 1.0f, 0.0f, 0.0f));
+    fake.pending_poses.push_back(post_reload);
+    ctrl.poll();
+    syncSceneToRender(&render, &scene);
+  }
+  expect_true("overlay: reload+pose rebuilds",
+              render.meshDrawListRebuildCount() > base_rebuilds);
+  expect_true("overlay: reload+pose Mover",
+              render.findDrawModelForEntity(mover, m));
+  expect_vec3_near("overlay: reload+pose Mover pos", glm::vec3(m[3]),
+                   glm::vec3(1.0f, 0.0f, 0.0f));
+  expect_true("overlay: reload+pose LateMover reverted",
+              render.findDrawModelForEntity(late_mover, m));
+  expect_vec3_near("overlay: reload+pose LateMover pos", glm::vec3(m[3]),
+                   glm::vec3(0.0f, 0.0f, 0.0f));
+
+  // Stop clears overlay -> rebuild reverts all draws to authored poses.
+  const uint32_t rebuilds_before_stop = render.meshDrawListRebuildCount();
+  expect_true("overlay: stop ok", ctrl.stop());
+  syncSceneToRender(&render, &scene);
+  expect_true("overlay: stop rebuilds",
+              render.meshDrawListRebuildCount() > rebuilds_before_stop);
+  expect_true("overlay: stop Mover reverted",
+              render.findDrawModelForEntity(mover, m));
+  expect_vec3_near("overlay: stop Mover pos", glm::vec3(m[3]),
+                   glm::vec3(0.0f, 0.0f, 0.0f));
+  expect_true("overlay: stop MoverChild reverted",
+              render.findDrawModelForEntity(mover_child, m));
+  expect_vec3_near("overlay: stop MoverChild pos", glm::vec3(m[3]),
+                   glm::vec3(0.0f, 0.0f, 2.0f));
+
+  g_runtime_global_context.m_play_session.reset();
+}
+
 }  // namespace
 
 int main() {
@@ -918,6 +1318,8 @@ int main() {
   test_opaque_reactivation_with_transparent_slots();
   test_bone_attached_visibility_and_host_move();
   test_swap_and_pop_and_invalidate_clears_draws();
+  test_cyclic_parent_hierarchy_flags_terminate();
+  test_play_pose_overlay_incremental_patch();
 
   g_runtime_global_context.m_logger_system.reset();
   if (g_failures == 0) {

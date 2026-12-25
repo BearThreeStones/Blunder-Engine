@@ -12,6 +12,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "EASTL/algorithm.h"
 #include "EASTL/unordered_map.h"
 
 #include "runtime/core/base/macro.h"
@@ -59,6 +60,7 @@ struct SceneRenderSyncCache final : public ISceneRenderSyncCache {
   eastl::vector<MeshVertex> skinned_vertices_scratch;
   eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
   eastl::vector<glm::mat4> bone_palette_scratch;
+  eastl::vector<eastl::string> changed_overlay_names_scratch;
   uint64_t bone_sync_epoch{1};
 
   void reset() override {
@@ -66,6 +68,7 @@ struct SceneRenderSyncCache final : public ISceneRenderSyncCache {
     bone_attached_meshes.clear();
     uploaded_cpu_skin_pose_revision.clear();
     rebuild_material_cache.clear();
+    changed_overlay_names_scratch.clear();
     ++bone_sync_epoch;
   }
 };
@@ -577,6 +580,7 @@ void syncSceneToRender(RenderSystem* render_system,
   scene_instance->ensureWorldMatrices();
 
   const PlayPoseOverlayMap* overlay = nullptr;
+  const PlaySessionController* overlay_session = nullptr;
   uint64_t pose_overlay_generation = 0u;
   if (g_runtime_global_context.hostMode() == EngineHostMode::Editor) {
     if (PlaySessionController* session =
@@ -585,6 +589,7 @@ void syncSceneToRender(RenderSystem* render_system,
            session->state() == PlaySessionState::Paused) &&
           !session->poseOverlay().empty()) {
         overlay = &session->poseOverlay();
+        overlay_session = session;
         pose_overlay_generation = session->poseOverlayGeneration();
       }
     }
@@ -602,13 +607,79 @@ void syncSceneToRender(RenderSystem* render_system,
   const size_t renderer_count = scene_instance->meshRendererCount();
   const size_t bulk_rebuild_threshold =
       renderer_count > 1024u ? (renderer_count / 2u) : SIZE_MAX;
+  const size_t max_dirty = bulk_rebuild_threshold == SIZE_MAX
+                               ? SIZE_MAX
+                               : (bulk_rebuild_threshold + 1u);
 
-  if (render_system->canReuseMeshDrawListTopology(
+  bool can_reuse =
+      render_system->canReuseMeshDrawListTopology(
           scene_instance, scene_instance->meshTopologyGeneration(),
           gpu_meshes_uploaded, scene_instance->isWorldMatricesDirty(),
           pose_overlay, pose_overlay_generation, preview_visible) &&
       changed_vis_ids.size() <= bulk_rebuild_threshold &&
-      changed_world_ids.size() <= bulk_rebuild_threshold) {
+      changed_world_ids.size() <= bulk_rebuild_threshold;
+
+  if (can_reuse && pose_overlay) {
+    const bool had_overlay = render_system->syncedHadPoseOverlay();
+    const bool same_session =
+        render_system->syncedPoseOverlaySession() == overlay_session;
+    const uint64_t synced_gen = render_system->syncedPoseOverlayGeneration();
+    cache.changed_overlay_names_scratch.clear();
+    if (had_overlay && !same_session) {
+      can_reuse = false;
+    } else if (!had_overlay) {
+      if (overlay->size() > bulk_rebuild_threshold) {
+        can_reuse = false;
+      } else {
+        cache.changed_overlay_names_scratch.reserve(overlay->size());
+        for (const auto& entry : *overlay) {
+          cache.changed_overlay_names_scratch.push_back(entry.first);
+        }
+      }
+    } else if (pose_overlay_generation != synced_gen) {
+      if (!overlay_session->collectPoseOverlayChangesSince(
+              synced_gen, cache.changed_overlay_names_scratch)) {
+        can_reuse = false;
+      }
+    }
+
+    if (can_reuse && !cache.changed_overlay_names_scratch.empty()) {
+      if (cache.changed_overlay_names_scratch.size() > 1u) {
+        eastl::sort(cache.changed_overlay_names_scratch.begin(),
+                    cache.changed_overlay_names_scratch.end());
+        cache.changed_overlay_names_scratch.erase(
+            eastl::unique(cache.changed_overlay_names_scratch.begin(),
+                          cache.changed_overlay_names_scratch.end()),
+            cache.changed_overlay_names_scratch.end());
+      }
+      const size_t world_ids_before = changed_world_ids.size();
+      for (const eastl::string& name : cache.changed_overlay_names_scratch) {
+        scene_instance->forEachEntityByName(
+            name, [&](EntityId root_id, const Entity&) {
+              if (!can_reuse) {
+                return;
+              }
+              scene_instance->collectActiveMeshRendererIdsInSubtree(
+                  root_id, changed_world_ids, max_dirty);
+              if (changed_world_ids.size() > bulk_rebuild_threshold) {
+                can_reuse = false;
+              }
+            });
+        if (!can_reuse) {
+          break;
+        }
+      }
+      if (can_reuse && changed_world_ids.size() > world_ids_before &&
+          changed_world_ids.size() > 1u) {
+        eastl::sort(changed_world_ids.begin(), changed_world_ids.end());
+        changed_world_ids.erase(
+            eastl::unique(changed_world_ids.begin(), changed_world_ids.end()),
+            changed_world_ids.end());
+      }
+    }
+  }
+
+  if (can_reuse) {
     bool pick_dirty = false;
     if (!changed_vis_ids.empty()) {
       cache.rebuild_material_cache.clear();
@@ -668,6 +739,11 @@ void syncSceneToRender(RenderSystem* render_system,
     if (patchSyncedDraws(render_system, scene_instance, overlay,
                          changed_world_ids, cache)) {
       pick_dirty = true;
+    }
+
+    if (pose_overlay) {
+      render_system->recordSyncedPoseOverlay(overlay_session, true,
+                                             pose_overlay_generation);
     }
 
     if (pick_dirty) {
@@ -752,7 +828,7 @@ void syncSceneToRender(RenderSystem* render_system,
   render_system->recordMeshDrawListSync(
       scene_instance, scene_instance->sceneGeneration(),
       scene_instance->meshTopologyGeneration(), pose_overlay,
-      pose_overlay_generation, preview_visible);
+      pose_overlay_generation, preview_visible, overlay_session);
 }
 
 }  // namespace Blunder

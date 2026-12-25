@@ -87,6 +87,27 @@ class SceneInstance final : public IEntityStore {
   const Entity* getEntity(EntityId id) const;
   Entity* getEntity(EntityId id);
   EntityId findEntityByName(const eastl::string& name) const;
+  template <typename Fn>
+  void forEachEntityByName(const eastl::string& name, const Fn& fn) const {
+    const auto it = m_name_to_id.find(name);
+    if (it == m_name_to_id.end()) {
+      return;
+    }
+    const size_t n = m_entities.size();
+    size_t steps = 0;
+    for (size_t idx = idToIndex(it->second);
+         idx < n && idx < m_next_same_name.size() && steps < n; ++steps) {
+      fn(indexToId(idx), m_entities[idx]);
+      const uint32_t next = m_next_same_name[idx];
+      if (next == k_invalid_slot) {
+        break;
+      }
+      idx = next;
+    }
+  }
+  void collectActiveMeshRendererIdsInSubtree(EntityId root_id,
+                                             eastl::vector<EntityId>& out_ids,
+                                             size_t max_out_size = ~size_t{0}) const;
 
   size_t getEntityCount() const { return m_entities.size(); }
   Mat4 getWorldMatrix(EntityId id) const;
@@ -160,8 +181,13 @@ class SceneInstance final : public IEntityStore {
     if (parent_index >= m_first_child.size()) {
       return;
     }
+    const size_t n = m_entities.size();
+    size_t sibling_steps = 0;
     for (uint32_t child_idx = m_first_child[parent_index];
          child_idx != k_invalid_slot; child_idx = m_next_sibling[child_idx]) {
+      if (++sibling_steps > n || child_idx >= n) {
+        break;
+      }
       fn(indexToId(child_idx), m_entities[child_idx]);
     }
   }
@@ -493,6 +519,9 @@ class SceneInstance final : public IEntityStore {
   eastl::vector<uint8_t> m_omitted_from_document;
   mutable eastl::vector<size_t> m_traversal_scratch;
   eastl::unordered_map<eastl::string, EntityId> m_name_to_id;
+  // Intrusive chain of entities sharing the same name (indexed by entity index).
+  // m_name_to_id keeps the first entity for findEntityByName() semantics.
+  eastl::vector<uint32_t> m_next_same_name;
   // Dense sparse-set storage for MeshRendererComponent.
   eastl::vector<EntityId> m_mesh_renderer_entities;
   eastl::vector<MeshRendererComponent> m_mesh_renderer_data;

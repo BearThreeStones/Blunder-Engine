@@ -417,13 +417,34 @@ bool SceneInstance::instantiate(const Scene& scene) {
   // Duplicate names exist across Uniques. Global last-wins would parent one
   // mesh under the wrong skeleton. Nearest previous definition with that
   // name keeps each Unique's own subtree.
+  const size_t entity_count = scene.getEntities().size();
   eastl::unordered_map<eastl::string, eastl::vector<size_t>> parent_name_indices;
-  parent_name_indices.reserve(scene.getEntities().size());
-  for (size_t i = 0; i < scene.getEntities().size(); ++i) {
+  parent_name_indices.reserve(entity_count);
+  for (size_t i = 0; i < entity_count; ++i) {
     parent_name_indices[scene.getEntities()[i].name].push_back(i);
   }
 
-  for (size_t i = 0; i < scene.getEntities().size(); ++i) {
+  // Each entity starts unparented and receives at most one parent edge, so
+  // edge i -> parent_index closes a directed cycle iff both are already in the
+  // same union-find component.
+  eastl::vector<uint32_t> dsu_parent(entity_count);
+  for (size_t i = 0; i < entity_count; ++i) {
+    dsu_parent[i] = static_cast<uint32_t>(i);
+  }
+  auto dsu_find = [&](size_t x) -> size_t {
+    size_t root = x;
+    while (dsu_parent[root] != root) {
+      root = dsu_parent[root];
+    }
+    while (dsu_parent[x] != root) {
+      const uint32_t next = dsu_parent[x];
+      dsu_parent[x] = static_cast<uint32_t>(root);
+      x = next;
+    }
+    return root;
+  };
+
+  for (size_t i = 0; i < entity_count; ++i) {
     const SceneEntityDefinition& definition = scene.getEntities()[i];
     if (definition.parent_name.empty()) {
       continue;
@@ -456,8 +477,19 @@ bool SceneInstance::instantiate(const Scene& scene) {
       continue;
     }
 
+    const size_t parent_index = idToIndex(parent_id);
+    if (parent_index >= entity_count || dsu_find(parent_index) == dsu_find(i)) {
+      LOG_ERROR(
+          "[SceneInstance] parent cycle detected for entity '{}' -> '{}' in "
+          "scene '{}'; leaving unparented",
+          definition.name.c_str(), definition.parent_name.c_str(),
+          m_source_path.c_str());
+      continue;
+    }
+
     Entity* entity = getEntity(ids[i]);
     if (entity != nullptr) {
+      dsu_parent[dsu_find(i)] = static_cast<uint32_t>(dsu_find(parent_index));
       entity->setParentId(parent_id);
       linkChild(i, parent_id);
     }
@@ -560,6 +592,7 @@ void SceneInstance::clear() {
   m_omitted_from_document.clear();
   m_traversal_scratch.clear();
   m_name_to_id.clear();
+  m_next_same_name.clear();
   m_mesh_renderer_entities.clear();
   m_mesh_renderer_data.clear();
   m_mesh_renderer_slot_by_entity.clear();
@@ -1269,8 +1302,16 @@ EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
   m_entities.push_back(entity);
   const size_t new_index = m_entities.size() - 1u;
   const EntityId id = indexToId(new_index);
+  m_next_same_name.push_back(k_invalid_slot);
   if (!m_entities.back().getName().empty()) {
-    m_name_to_id.emplace(m_entities.back().getName(), id);
+    const auto inserted = m_name_to_id.emplace(m_entities.back().getName(), id);
+    if (!inserted.second) {
+      const size_t head = idToIndex(inserted.first->second);
+      if (head < m_next_same_name.size()) {
+        m_next_same_name[new_index] = m_next_same_name[head];
+        m_next_same_name[head] = static_cast<uint32_t>(new_index);
+      }
+    }
   }
 
   m_world_matrices.push_back(Mat4(1.0f));
@@ -1750,7 +1791,12 @@ Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id,
   Skeleton* anim_host = nullptr;
   Skeleton* matching_anim_host = nullptr;
   EntityId current = entity_id;
+  size_t depth = 0;
+  const size_t max_depth = m_entities.size();
   while (isValid(current)) {
+    if (++depth > max_depth) {
+      break;
+    }
     if (Object* object = findBoundObject(current)) {
       if (Skeleton* skeleton = object->getSkeleton()) {
         if (skeleton->getBoneCount() > 0) {
@@ -1837,6 +1883,14 @@ void SceneInstance::linkChild(size_t child_index, EntityId parent_id) {
     return;
   }
   const uint32_t child_u32 = static_cast<uint32_t>(child_index);
+  if (m_prev_sibling[child_index] != k_invalid_slot ||
+      m_next_sibling[child_index] != k_invalid_slot ||
+      m_first_child[parent_index] == child_u32 ||
+      m_last_child[parent_index] == child_u32) {
+    LOG_ERROR("[SceneInstance] linkChild called for already-linked child %zu",
+              child_index);
+    return;
+  }
   const uint32_t old_tail = m_last_child[parent_index];
   m_prev_sibling[child_index] = old_tail;
   m_next_sibling[child_index] = k_invalid_slot;
@@ -1901,14 +1955,69 @@ void SceneInstance::queueMeshVisibilityChange(EntityId id) {
   m_changed_mesh_visibility_ids.push_back(id);
 }
 
-void SceneInstance::updateSubtreeHierarchyFlags(size_t root_index,
-                                                bool queue_visibility_changes) {
-  if (root_index >= m_entities.size()) {
+void SceneInstance::collectActiveMeshRendererIdsInSubtree(
+    EntityId root_id, eastl::vector<EntityId>& out_ids,
+    size_t max_out_size) const {
+  if (!isValid(root_id)) {
+    return;
+  }
+  const size_t n = m_entities.size();
+  const size_t root_index = idToIndex(root_id);
+  if (root_index >= n || m_active_in_hierarchy[root_index] == 0u) {
     return;
   }
   m_traversal_scratch.clear();
   m_traversal_scratch.push_back(root_index);
+  size_t visited_steps = 0;
   while (!m_traversal_scratch.empty()) {
+    if (++visited_steps > n) {
+      LOG_ERROR(
+          "[SceneInstance] Cycle detected in "
+          "collectActiveMeshRendererIdsInSubtree");
+      break;
+    }
+    const size_t index = m_traversal_scratch.back();
+    m_traversal_scratch.pop_back();
+    if (m_active_in_hierarchy[index] == 0u) {
+      continue;
+    }
+    const EntityId id = indexToId(index);
+    if (hasMeshRenderer(id)) {
+      out_ids.push_back(id);
+      if (out_ids.size() >= max_out_size) {
+        break;
+      }
+    }
+    size_t sibling_steps = 0;
+    for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
+         child_idx = m_next_sibling[child_idx]) {
+      if (++sibling_steps > n || child_idx >= n) {
+        LOG_ERROR(
+            "[SceneInstance] Malformed child/sibling link in "
+            "collectActiveMeshRendererIdsInSubtree");
+        break;
+      }
+      if (child_idx != root_index && m_active_in_hierarchy[child_idx] != 0u) {
+        m_traversal_scratch.push_back(child_idx);
+      }
+    }
+  }
+}
+
+void SceneInstance::updateSubtreeHierarchyFlags(size_t root_index,
+                                                bool queue_visibility_changes) {
+  const size_t n = m_entities.size();
+  if (root_index >= n) {
+    return;
+  }
+  m_traversal_scratch.clear();
+  m_traversal_scratch.push_back(root_index);
+  size_t visited_steps = 0;
+  while (!m_traversal_scratch.empty()) {
+    if (++visited_steps > n) {
+      LOG_ERROR("[SceneInstance] Cycle detected in updateSubtreeHierarchyFlags");
+      break;
+    }
     const size_t index = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
     const Entity& entity = m_entities[index];
@@ -1917,7 +2026,7 @@ void SceneInstance::updateSubtreeHierarchyFlags(size_t root_index,
     const EntityId parent_id = entity.getParentId();
     if (isValid(parent_id)) {
       const size_t parent_index = idToIndex(parent_id);
-      if (parent_index < m_entities.size()) {
+      if (parent_index < n) {
         parent_active = m_active_in_hierarchy[parent_index];
         parent_omitted = m_omitted_from_document[parent_index];
       }
@@ -1941,9 +2050,18 @@ void SceneInstance::updateSubtreeHierarchyFlags(size_t root_index,
         queueMeshVisibilityChange(id);
       }
     }
+    size_t sibling_steps = 0;
     for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
-      m_traversal_scratch.push_back(child_idx);
+      if (++sibling_steps > n || child_idx >= n) {
+        LOG_ERROR(
+            "[SceneInstance] Malformed child/sibling link in "
+            "updateSubtreeHierarchyFlags");
+        break;
+      }
+      if (child_idx != root_index) {
+        m_traversal_scratch.push_back(child_idx);
+      }
     }
   }
 }
@@ -1952,6 +2070,7 @@ void SceneInstance::rebuildHierarchyFlags() {
   const size_t n = m_entities.size();
   m_active_in_hierarchy.assign(n, 0u);
   m_omitted_from_document.assign(n, 0u);
+  eastl::vector<uint8_t> visited(n, 0u);
   m_traversal_scratch.clear();
   for (size_t i = 0; i < n; ++i) {
     const EntityId parent_id = m_entities[i].getParentId();
@@ -1959,9 +2078,18 @@ void SceneInstance::rebuildHierarchyFlags() {
       m_traversal_scratch.push_back(i);
     }
   }
+  size_t visited_steps = 0;
   while (!m_traversal_scratch.empty()) {
+    if (++visited_steps > n) {
+      LOG_ERROR("[SceneInstance] Cycle detected in rebuildHierarchyFlags");
+      break;
+    }
     const size_t index = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
+    if (visited[index] != 0u) {
+      continue;
+    }
+    visited[index] = 1u;
     const Entity& entity = m_entities[index];
     uint8_t parent_active = 1u;
     uint8_t parent_omitted = 0u;
@@ -1979,9 +2107,30 @@ void SceneInstance::rebuildHierarchyFlags() {
         (omitted == 0u && parent_active != 0u && entity.isActive()) ? 1u : 0u;
     m_omitted_from_document[index] = omitted;
     m_active_in_hierarchy[index] = active;
+    size_t sibling_steps = 0;
     for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
-      m_traversal_scratch.push_back(child_idx);
+      if (++sibling_steps > n || child_idx >= n) {
+        LOG_ERROR(
+            "[SceneInstance] Malformed child/sibling link in "
+            "rebuildHierarchyFlags");
+        break;
+      }
+      if (visited[child_idx] == 0u) {
+        m_traversal_scratch.push_back(child_idx);
+      }
+    }
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (visited[i] == 0u) {
+      LOG_WARN(
+          "[SceneInstance] unresolved hierarchy flags for entity '{}' in '{}'",
+          m_entities[i].getName().c_str(), m_source_path.c_str());
+      const Entity& entity = m_entities[i];
+      const uint8_t omitted = entity.isTombstoned() ? 1u : 0u;
+      const uint8_t active = (omitted == 0u && entity.isActive()) ? 1u : 0u;
+      m_omitted_from_document[i] = omitted;
+      m_active_in_hierarchy[i] = active;
     }
   }
 }
@@ -2220,8 +2369,15 @@ void SceneInstance::rebuildWorldMatrices() {
     }
     noteChangedWorld(i, previous, m_world_matrices[i]);
 
+    size_t sibling_steps = 0;
     for (uint32_t child_idx = m_first_child[i]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
+      if (++sibling_steps > n || child_idx >= n) {
+        LOG_ERROR(
+            "[SceneInstance] Malformed child/sibling link in "
+            "rebuildWorldMatrices");
+        break;
+      }
       m_traversal_scratch.push_back(child_idx);
     }
   }
