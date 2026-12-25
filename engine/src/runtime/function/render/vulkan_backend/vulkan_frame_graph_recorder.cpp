@@ -11,6 +11,11 @@
 namespace Blunder::vulkan_backend {
 namespace {
 
+constexpr VkAccessFlags k_vulkan_write_access_mask =
+    VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+    VK_ACCESS_TRANSFER_WRITE_BIT;
+
 void mapState(const FrameGraphResourceState& state, VkImageLayout& layout,
               VkAccessFlags& access, VkPipelineStageFlags& stage) {
   if (state.undefined) {
@@ -54,6 +59,26 @@ void mapState(const FrameGraphResourceState& state, VkImageLayout& layout,
       stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
       return;
+    case FrameGraphUsage::TransferSrc:
+      layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+      access = VK_ACCESS_TRANSFER_READ_BIT;
+      stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+      return;
+    case FrameGraphUsage::TransferDst:
+      layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+      access = VK_ACCESS_TRANSFER_WRITE_BIT;
+      stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+      return;
+    case FrameGraphUsage::IndirectArgs:
+      layout = VK_IMAGE_LAYOUT_UNDEFINED;
+      access = VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+      stage = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+      return;
+    case FrameGraphUsage::ShadingRate:
+      layout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
+      access = VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR;
+      stage = VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+      return;
   }
 
   LOG_FATAL("[VulkanFrameGraphRecorder] unmapped Frame graph usage {}",
@@ -69,7 +94,16 @@ FrameGraphVulkanMapping mapFrameGraphBarrier(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape) {
   FrameGraphVulkanMapping mapped{};
   mapped.is_buffer = shape == FrameGraphResourceShape::Buffer;
-  mapState(barrier.from, mapped.old_layout, mapped.src_access, mapped.src_stage);
+  if (barrier.from.undefined && barrier.aliasing) {
+    FrameGraphResourceState prev = barrier.from;
+    prev.undefined = false;
+    mapState(prev, mapped.old_layout, mapped.src_access, mapped.src_stage);
+    mapped.old_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    mapped.src_access &= k_vulkan_write_access_mask;
+  } else {
+    mapState(barrier.from, mapped.old_layout, mapped.src_access,
+             mapped.src_stage);
+  }
   mapState(barrier.to, mapped.new_layout, mapped.dst_access, mapped.dst_stage);
   if (mapped.is_buffer) {
     mapped.old_layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -118,6 +152,13 @@ void VulkanFrameGraphRecorder::pipelineBarrier(
     vkCmdPipelineBarrier(m_command_buffer, mapped.src_stage, mapped.dst_stage,
                          0, 0, nullptr, 1, &buffer_barrier, 0, nullptr);
     return;
+  }
+
+  if (mapped.new_layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+    LOG_FATAL(
+        "[VulkanFrameGraphRecorder] texture barrier resolved to "
+        "VK_IMAGE_LAYOUT_UNDEFINED newLayout (handle {}, usage {})",
+        barrier.resource.index, static_cast<int>(barrier.to.usage));
   }
 
   rhi::IGpuTexture* texture = m_graph->resolvedTexture(barrier.resource);

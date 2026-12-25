@@ -1,11 +1,17 @@
 #include "runtime/function/render/frame_graph/frame_graph.h"
+#if defined(VK_VERSION_1_0) || defined(VULKAN_H_)
+#error "frame_graph_test must compile without vulkan.h"
+#endif
 #include "runtime/function/render/rhi/i_gpu_buffer.h"
 #include "runtime/function/render/rhi/i_gpu_texture.h"
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -799,8 +805,20 @@ void testUnusedIllegalDescFails() {
   }
   {
     Blunder::FrameGraphResourceDesc desc = legalColorDesc();
+    desc.depth = 0;
+    expectInvalidDesc("illegal zero depth", desc,
+                      Blunder::FrameGraphResourceShape::Texture);
+  }
+  {
+    Blunder::FrameGraphResourceDesc desc = legalColorDesc();
     desc.mip_count = 0;
     expectInvalidDesc("illegal zero mips", desc,
+                      Blunder::FrameGraphResourceShape::Texture);
+  }
+  {
+    Blunder::FrameGraphResourceDesc desc = legalColorDesc();
+    desc.array_layers = 0;
+    expectInvalidDesc("illegal zero array layers", desc,
                       Blunder::FrameGraphResourceShape::Texture);
   }
   expectInvalidDesc("illegal zero buffer size", legalBufferDesc(0),
@@ -2299,6 +2317,1421 @@ void testDeferredDepthHandshakeNoDepthAttachmentToSampledBeforeLighting() {
               !depth_attachment_to_sampled_before_lighting);
 }
 
+class TrackingGpuTexture final : public Blunder::rhi::IGpuTexture {
+ public:
+  explicit TrackingGpuTexture(int* live_count) : m_live_count(live_count) {
+    ++(*m_live_count);
+  }
+  ~TrackingGpuTexture() override { --(*m_live_count); }
+
+ private:
+  int* m_live_count{nullptr};
+};
+
+class TrackingAllocator final : public Blunder::IFrameGraphAllocator {
+ public:
+  explicit TrackingAllocator(int* live_textures)
+      : m_live_textures(live_textures) {}
+
+  std::unique_ptr<Blunder::rhi::IGpuTexture> createTexture(
+      const Blunder::FrameGraphResourceDesc&) override {
+    ++texture_creates;
+    return std::make_unique<TrackingGpuTexture>(m_live_textures);
+  }
+
+  std::unique_ptr<Blunder::rhi::IGpuBuffer> createBuffer(
+      const Blunder::FrameGraphResourceDesc&) override {
+    ++buffer_creates;
+    return std::make_unique<DummyGpuBuffer>();
+  }
+
+  int texture_creates{0};
+  int buffer_creates{0};
+
+ private:
+  int* m_live_textures{nullptr};
+};
+
+bool hasBarrier(const std::vector<Blunder::FrameGraphBarrier>& barriers,
+                Blunder::FrameGraphHandle resource,
+                Blunder::FrameGraphPassHandle before,
+                Blunder::FrameGraphUsage from_usage,
+                Blunder::FrameGraphUsage to_usage,
+                const Blunder::FrameGraphBarrier** out = nullptr) {
+  for (const Blunder::FrameGraphBarrier& b : barriers) {
+    if (b.resource.index == resource.index &&
+        b.before.index == before.index && b.from.usage == from_usage &&
+        b.to.usage == to_usage) {
+      if (out != nullptr) {
+        *out = &b;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+class JsonValidator final {
+ public:
+  explicit JsonValidator(const std::string& input) : m_s(input) {}
+
+  bool validate() {
+    skipWs();
+    if (!parseValue()) {
+      return false;
+    }
+    skipWs();
+    return m_pos == m_s.size();
+  }
+
+ private:
+  void skipWs() {
+    while (m_pos < m_s.size()) {
+      const char c = m_s[m_pos];
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+        ++m_pos;
+      } else {
+        break;
+      }
+    }
+  }
+
+  bool consumeLiteral(const char* lit) {
+    const size_t len = std::strlen(lit);
+    if (m_s.size() - m_pos < len) {
+      return false;
+    }
+    if (m_s.compare(m_pos, len, lit) != 0) {
+      return false;
+    }
+    m_pos += len;
+    return true;
+  }
+
+  bool parseHex4() {
+    if (m_s.size() - m_pos < 4) {
+      return false;
+    }
+    for (int i = 0; i < 4; ++i) {
+      if (!std::isxdigit(static_cast<unsigned char>(m_s[m_pos + i]))) {
+        return false;
+      }
+    }
+    m_pos += 4;
+    return true;
+  }
+
+  bool parseString() {
+    if (m_pos >= m_s.size() || m_s[m_pos] != '"') {
+      return false;
+    }
+    ++m_pos;
+    while (m_pos < m_s.size()) {
+      const unsigned char ch = static_cast<unsigned char>(m_s[m_pos++]);
+      if (ch == '"') {
+        return true;
+      }
+      if (ch < 0x20) {
+        return false;
+      }
+      if (ch == '\\') {
+        if (m_pos >= m_s.size()) {
+          return false;
+        }
+        const char esc = m_s[m_pos++];
+        if (esc == '"' || esc == '\\' || esc == '/' || esc == 'b' ||
+            esc == 'f' || esc == 'n' || esc == 'r' || esc == 't') {
+          continue;
+        }
+        if (esc == 'u') {
+          if (!parseHex4()) {
+            return false;
+          }
+          continue;
+        }
+        return false;
+      }
+    }
+    return false;
+  }
+
+  bool parseNumber() {
+    if (m_pos < m_s.size() && m_s[m_pos] == '-') {
+      ++m_pos;
+    }
+    if (m_pos >= m_s.size()) {
+      return false;
+    }
+    if (m_s[m_pos] == '0') {
+      ++m_pos;
+    } else if (std::isdigit(static_cast<unsigned char>(m_s[m_pos]))) {
+      while (m_pos < m_s.size() &&
+             std::isdigit(static_cast<unsigned char>(m_s[m_pos]))) {
+        ++m_pos;
+      }
+    } else {
+      return false;
+    }
+    if (m_pos < m_s.size() && m_s[m_pos] == '.') {
+      ++m_pos;
+      if (m_pos >= m_s.size() ||
+          !std::isdigit(static_cast<unsigned char>(m_s[m_pos]))) {
+        return false;
+      }
+      while (m_pos < m_s.size() &&
+             std::isdigit(static_cast<unsigned char>(m_s[m_pos]))) {
+        ++m_pos;
+      }
+    }
+    if (m_pos < m_s.size() && (m_s[m_pos] == 'e' || m_s[m_pos] == 'E')) {
+      ++m_pos;
+      if (m_pos < m_s.size() && (m_s[m_pos] == '+' || m_s[m_pos] == '-')) {
+        ++m_pos;
+      }
+      if (m_pos >= m_s.size() ||
+          !std::isdigit(static_cast<unsigned char>(m_s[m_pos]))) {
+        return false;
+      }
+      while (m_pos < m_s.size() &&
+             std::isdigit(static_cast<unsigned char>(m_s[m_pos]))) {
+        ++m_pos;
+      }
+    }
+    return true;
+  }
+
+  bool parseArray() {
+    ++m_pos;
+    skipWs();
+    if (m_pos < m_s.size() && m_s[m_pos] == ']') {
+      ++m_pos;
+      return true;
+    }
+    while (true) {
+      skipWs();
+      if (!parseValue()) {
+        return false;
+      }
+      skipWs();
+      if (m_pos >= m_s.size()) {
+        return false;
+      }
+      if (m_s[m_pos] == ']') {
+        ++m_pos;
+        return true;
+      }
+      if (m_s[m_pos] != ',') {
+        return false;
+      }
+      ++m_pos;
+    }
+  }
+
+  bool parseObject() {
+    ++m_pos;
+    skipWs();
+    if (m_pos < m_s.size() && m_s[m_pos] == '}') {
+      ++m_pos;
+      return true;
+    }
+    while (true) {
+      skipWs();
+      if (!parseString()) {
+        return false;
+      }
+      skipWs();
+      if (m_pos >= m_s.size() || m_s[m_pos] != ':') {
+        return false;
+      }
+      ++m_pos;
+      skipWs();
+      if (!parseValue()) {
+        return false;
+      }
+      skipWs();
+      if (m_pos >= m_s.size()) {
+        return false;
+      }
+      if (m_s[m_pos] == '}') {
+        ++m_pos;
+        return true;
+      }
+      if (m_s[m_pos] != ',') {
+        return false;
+      }
+      ++m_pos;
+    }
+  }
+
+  bool parseValue() {
+    if (m_pos >= m_s.size()) {
+      return false;
+    }
+    const char c = m_s[m_pos];
+    if (c == '"') return parseString();
+    if (c == '{') return parseObject();
+    if (c == '[') return parseArray();
+    if (c == 't') return consumeLiteral("true");
+    if (c == 'f') return consumeLiteral("false");
+    if (c == 'n') return consumeLiteral("null");
+    if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
+      return parseNumber();
+    }
+    return false;
+  }
+
+  const std::string& m_s;
+  size_t m_pos{0};
+};
+
+void testAllFormatsAndNewUsagesBarrierDerivation() {
+  using namespace Blunder;
+  const FrameGraphFormat all_formats[] = {
+      FrameGraphFormat::Undefined,
+      FrameGraphFormat::R8G8B8A8_UNORM,
+      FrameGraphFormat::D32_SFLOAT,
+      FrameGraphFormat::R8_UNORM,
+      FrameGraphFormat::R8_UINT,
+      FrameGraphFormat::R16_SFLOAT,
+      FrameGraphFormat::R32_SFLOAT,
+      FrameGraphFormat::R32_UINT,
+      FrameGraphFormat::R8G8B8A8_SRGB,
+      FrameGraphFormat::R16G16B16A16_SFLOAT,
+      FrameGraphFormat::D24_UNORM_S8_UINT,
+  };
+  for (FrameGraphFormat fmt : all_formats) {
+    const bool expected_depth = fmt == FrameGraphFormat::D32_SFLOAT ||
+                                fmt == FrameGraphFormat::D24_UNORM_S8_UINT;
+    expect_true("isDepthFormat exact match",
+                isDepthFormat(fmt) == expected_depth);
+    expect_true("format name non-empty",
+                frameGraphFormatName(fmt)[0] != '\0');
+
+    FrameGraph g;
+    GraphBuilder b(g);
+    FrameGraphResourceDesc desc = legalColorDesc();
+    desc.format = fmt;
+    const FrameGraphHandle tex =
+        b.createTransient(FrameGraphResourceShape::Texture, desc, "tex");
+    const FrameGraphPassHandle p = b.addPass("p");
+    b.write(p, tex,
+            expected_depth ? FrameGraphUsage::DepthAttachment
+                           : FrameGraphUsage::ColorAttachment);
+    b.markSink(p);
+    const FrameGraphCompileResult res = g.compile();
+    if (fmt == FrameGraphFormat::Undefined) {
+      expect_true("Undefined format InvalidDesc",
+                  !res.ok && res.reason == FrameGraphCompileReason::InvalidDesc);
+    } else {
+      expect_true("defined format compiles Ok", res.ok);
+    }
+  }
+
+  FrameGraph graph;
+  GraphBuilder builder(graph);
+  const FrameGraphHandle tex_xfer = builder.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), "xfer");
+  FrameGraphResourceDesc vrs_desc = legalColorDesc();
+  vrs_desc.format = FrameGraphFormat::R8_UINT;
+  const FrameGraphHandle tex_vrs = builder.createTransient(
+      FrameGraphResourceShape::Texture, vrs_desc, "vrs");
+  const FrameGraphHandle buf_ind =
+      builder.createTransientBuffer(FrameGraphBufferDesc{128, 16, 0}, "ind");
+
+  const FrameGraphPassHandle p0 = builder.addPass("p0");
+  builder.write(p0, tex_xfer, FrameGraphUsage::TransferDst);
+  builder.write(p0, buf_ind, FrameGraphUsage::Storage);
+  builder.write(p0, tex_vrs, FrameGraphUsage::Storage);
+
+  const FrameGraphHandle chain1 = builder.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), "chain1");
+  const FrameGraphHandle chain2 = builder.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), "chain2");
+
+  const FrameGraphPassHandle p1 = builder.addPass("p1");
+  builder.read(p1, tex_xfer, FrameGraphUsage::TransferSrc);
+  builder.read(p1, buf_ind, FrameGraphUsage::IndirectArgs);
+  builder.read(p1, tex_vrs, FrameGraphUsage::ShadingRate);
+  builder.write(p1, chain1, FrameGraphUsage::ColorAttachment);
+
+  const FrameGraphPassHandle p2 = builder.addPass("p2");
+  builder.read(p2, chain1, FrameGraphUsage::Sampled);
+  builder.read(p2, tex_xfer, FrameGraphUsage::Sampled);
+  builder.read(p2, buf_ind, FrameGraphUsage::IndirectArgs);
+  builder.write(p2, chain2, FrameGraphUsage::ColorAttachment);
+
+  const FrameGraphPassHandle p3 = builder.addPass("p3");
+  builder.read(p3, chain2, FrameGraphUsage::Sampled);
+  builder.read(p3, tex_xfer, FrameGraphUsage::TransferSrc);
+  builder.markSink(p3);
+
+  expect_true("new-usages compile", graph.compile().ok);
+  expect_true("new-usages plan", planOk(graph));
+  const auto& barriers = graph.barriers();
+
+  const FrameGraphBarrier* b_xfer = nullptr;
+  expect_true("TransferDst->TransferSrc planned",
+              hasBarrier(barriers, tex_xfer, p1, FrameGraphUsage::TransferDst,
+                         FrameGraphUsage::TransferSrc, &b_xfer));
+  if (b_xfer != nullptr) {
+    const FrameGraphBarrierSync s =
+        deriveFrameGraphBarrierSync(*b_xfer, FrameGraphResourceShape::Texture);
+    expect_true("TransferDst->TransferSrc sync",
+                !s.is_buffer &&
+                    s.src.layout == FrameGraphImageLayout::TransferDstOptimal &&
+                    s.src.access == FrameGraphAccess::k_transfer_write &&
+                    s.src.stage == FrameGraphStage::k_transfer &&
+                    s.dst.layout == FrameGraphImageLayout::TransferSrcOptimal &&
+                    s.dst.access == FrameGraphAccess::k_transfer_read &&
+                    s.dst.stage == FrameGraphStage::k_transfer);
+  }
+
+  const FrameGraphBarrier* b_ind = nullptr;
+  expect_true("Storage->IndirectArgs planned",
+              hasBarrier(barriers, buf_ind, p1, FrameGraphUsage::Storage,
+                         FrameGraphUsage::IndirectArgs, &b_ind));
+  if (b_ind != nullptr) {
+    const FrameGraphBarrierSync s =
+        deriveFrameGraphBarrierSync(*b_ind, FrameGraphResourceShape::Buffer);
+    expect_true(
+        "Storage->IndirectArgs sync",
+        s.is_buffer && s.src.layout == FrameGraphImageLayout::Undefined &&
+            s.dst.layout == FrameGraphImageLayout::Undefined &&
+            s.src.access == FrameGraphAccess::k_shader_write &&
+            s.dst.access == FrameGraphAccess::k_indirect_command_read &&
+            s.dst.stage == FrameGraphStage::k_draw_indirect);
+  }
+
+  const FrameGraphBarrier* b_vrs = nullptr;
+  expect_true("Storage->ShadingRate planned",
+              hasBarrier(barriers, tex_vrs, p1, FrameGraphUsage::Storage,
+                         FrameGraphUsage::ShadingRate, &b_vrs));
+  if (b_vrs != nullptr) {
+    const FrameGraphBarrierSync s =
+        deriveFrameGraphBarrierSync(*b_vrs, FrameGraphResourceShape::Texture);
+    expect_true(
+        "Storage->ShadingRate sync",
+        !s.is_buffer &&
+            s.dst.layout ==
+                FrameGraphImageLayout::FragmentShadingRateAttachmentOptimal &&
+            s.dst.access ==
+                FrameGraphAccess::k_fragment_shading_rate_attachment_read &&
+            s.dst.stage ==
+                FrameGraphStage::k_fragment_shading_rate_attachment);
+  }
+
+  expect_true("Sampled->TransferSrc read-read NOT omitted",
+              hasBarrier(barriers, tex_xfer, p3, FrameGraphUsage::Sampled,
+                         FrameGraphUsage::TransferSrc));
+  expect_true("IndirectArgs->IndirectArgs read-read omitted",
+              !hasBarrier(barriers, buf_ind, p2, FrameGraphUsage::IndirectArgs,
+                          FrameGraphUsage::IndirectArgs));
+}
+
+void testResetPreservesCapacityAndDeterminism() {
+  using namespace Blunder;
+  DummyGpuTexture ext_tex;
+  int live_textures = 0;
+  TrackingAllocator alloc(&live_textures);
+
+  FrameGraph graph;
+  auto build_frame = [&]() {
+    GraphBuilder b(graph);
+    const FrameGraphHandle ext = b.importExternal(legalColorDesc(), &ext_tex,
+                                                  "ext");
+    const FrameGraphHandle t = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "t");
+    const FrameGraphHandle buf =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "buf");
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, t, FrameGraphUsage::ColorAttachment);
+    b.write(p0, buf, FrameGraphUsage::Storage);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.read(p1, t, FrameGraphUsage::Sampled);
+    b.read(p1, buf, FrameGraphUsage::IndirectArgs);
+    b.write(p1, ext, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+    const FrameGraphPassHandle dead = b.addPass("dead");
+    b.write(dead, t, FrameGraphUsage::ColorAttachment);
+  };
+
+  build_frame();
+  expect_true("reset-test compile 0", graph.compile().ok);
+  expect_true("reset-test alloc 0", graph.allocate(alloc).ok);
+  expect_true("reset-test live textures == 1", live_textures == 1);
+  expect_true("reset-test plan 0", planOk(graph));
+  const FrameGraphCapacityStats cap0 = graph.capacityStats();
+  const std::string dot0 = graph.exportDot();
+  const std::string json0 = graph.exportJson();
+
+  graph.reset();
+  expect_true("reset destroys owned transient", live_textures == 0);
+  expect_true("reset clears counts",
+              graph.passCount() == 0 && graph.resourceCount() == 0 &&
+                  graph.livePasses().empty() && graph.barriers().empty() &&
+                  graph.transientPoolSlots().empty());
+  const FrameGraphCapacityStats cap_after_reset = graph.capacityStats();
+  expect_true("reset preserves capacities",
+              cap_after_reset.resources_capacity >= cap0.resources_capacity &&
+                  cap_after_reset.passes_capacity >= cap0.passes_capacity &&
+                  cap_after_reset.accesses_capacity >= cap0.accesses_capacity &&
+                  cap_after_reset.live_passes_capacity >=
+                      cap0.live_passes_capacity &&
+                  cap_after_reset.barriers_capacity >= cap0.barriers_capacity &&
+                  cap_after_reset.transient_slots_capacity >=
+                      cap0.transient_slots_capacity);
+  expect_true("reset compile empty NoSink",
+              graph.compile().reason == FrameGraphCompileReason::NoSink);
+  expect_true("reset allocate NotCompiled",
+              graph.allocate(alloc).reason ==
+                  FrameGraphAllocateReason::NotCompiled);
+  expect_true("reset plan NotCompiled",
+              graph.planBarriers().reason ==
+                  FrameGraphPlanBarriersReason::NotCompiled);
+  expect_true("reset execute NotCompiled",
+              runExecute(graph).reason ==
+                  FrameGraphExecuteReason::NotCompiled);
+
+  for (int round = 1; round <= 3; ++round) {
+    graph.reset();
+    build_frame();
+    expect_true("reset rebuild compile", graph.compile().ok);
+    expect_true("reset rebuild plan", planOk(graph));
+    const FrameGraphCapacityStats cap_r = graph.capacityStats();
+    expect_true("reset steady capacities",
+                cap_r.resources_capacity == cap0.resources_capacity &&
+                    cap_r.passes_capacity == cap0.passes_capacity &&
+                    cap_r.accesses_capacity == cap0.accesses_capacity &&
+                    cap_r.live_passes_capacity == cap0.live_passes_capacity &&
+                    cap_r.barriers_capacity == cap0.barriers_capacity &&
+                    cap_r.transient_slots_capacity ==
+                        cap0.transient_slots_capacity);
+    expect_true("reset dot deterministic", graph.exportDot() == dot0);
+    expect_true("reset json deterministic", graph.exportJson() == json0);
+  }
+
+  // InvalidPass must not leak across reset().
+  graph.reset();
+  {
+    GraphBuilder b(graph);
+    b.markSink(FrameGraphPassHandle{99});
+  }
+  expect_true("invalid pass triggers error",
+              graph.compile().reason == FrameGraphCompileReason::InvalidPass);
+  graph.reset();
+  build_frame();
+  expect_true("reset clears InvalidPass", graph.compile().ok);
+}
+
+void testTransientPoolSlotReuseAndIsolation() {
+  using namespace Blunder;
+  DummyGpuTexture ext_tex;
+
+  // X=[0,1], Y=[1,2], Z=[2,3]: X & Y overlap at 1 -> isolated;
+  // X & Z satisfy 1 < 2 -> shared!
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle x = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "X");
+    const FrameGraphHandle y = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "Y");
+    const FrameGraphHandle z = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "Z");
+    const FrameGraphHandle dead = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "dead");
+    const FrameGraphHandle ext =
+        b.importExternal(legalColorDesc(), &ext_tex, "ext");
+
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, x, FrameGraphUsage::ColorAttachment);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.read(p1, x, FrameGraphUsage::Sampled);
+    b.write(p1, y, FrameGraphUsage::ColorAttachment);
+    const FrameGraphPassHandle p2 = b.addPass("p2");
+    b.read(p2, y, FrameGraphUsage::Sampled);
+    b.write(p2, z, FrameGraphUsage::TransferDst);
+    const FrameGraphPassHandle p3 = b.addPass("p3");
+    b.read(p3, z, FrameGraphUsage::TransferSrc);
+    b.write(p3, ext, FrameGraphUsage::ColorAttachment);
+    b.markSink(p3);
+    const FrameGraphPassHandle dead_p = b.addPass("dead_p");
+    b.write(dead_p, dead, FrameGraphUsage::ColorAttachment);
+
+    expect_true("pool-overlap compile", g.compile().ok);
+    expect_true("pool-overlap plan", planOk(g));
+    expect_true("pool slot count == 2", g.transientPoolSlotCount() == 2);
+    expect_true("X and Y isolated",
+                g.transientPoolSlot(x) != g.transientPoolSlot(y));
+    expect_true("X and Z shared",
+                g.transientPoolSlot(x) == g.transientPoolSlot(z));
+    expect_true("dead excluded",
+                g.transientPoolSlot(dead) == k_invalid_pool_slot);
+    expect_true("ext excluded",
+                g.transientPoolSlot(ext) == k_invalid_pool_slot);
+    expect_true("invalid handle excluded",
+                g.transientPoolSlot(FrameGraphHandle{}) == k_invalid_pool_slot);
+
+    const auto& slot_x = g.transientPoolSlots()[g.transientPoolSlot(x)];
+    const uint32_t expected_mask =
+        (1u << static_cast<uint32_t>(FrameGraphUsage::ColorAttachment)) |
+        (1u << static_cast<uint32_t>(FrameGraphUsage::Sampled)) |
+        (1u << static_cast<uint32_t>(FrameGraphUsage::TransferDst)) |
+        (1u << static_cast<uint32_t>(FrameGraphUsage::TransferSrc));
+    expect_true("combined_usage_mask ORs all slot usages",
+                slot_x.combined_usage_mask == expected_mask);
+
+    // Z reuses X's slot; X's last access was Sampled Read in p1.
+    bool saw_z_alias = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == z.index && bar.before.index == p2.index &&
+          bar.aliasing) {
+        saw_z_alias = bar.from.undefined && bar.after.index == p1.index &&
+                      bar.from.access == FrameGraphAccessKind::Read &&
+                      bar.from.usage == FrameGraphUsage::Sampled;
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Texture);
+        expect_true("WAR alias clears src access",
+                    sync.src.layout == FrameGraphImageLayout::Undefined &&
+                        sync.src.access == FrameGraphAccess::k_none &&
+                        sync.src.stage ==
+                            (FrameGraphStage::k_fragment_shader |
+                             FrameGraphStage::k_compute_shader));
+      }
+    }
+    expect_true("Z aliasing barrier emitted", saw_z_alias);
+  }
+
+  // Strictly adjacent single-pass: A=[0,0], B=[1,1] -> shared slot + WAW alias
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle a = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "A");
+    const FrameGraphHandle c = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "B");
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, a, FrameGraphUsage::ColorAttachment);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.write(p1, c, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+    expect_true("adj compile", g.compile().ok);
+    expect_true("adj plan", planOk(g));
+    expect_true("adj shared slot",
+                g.transientPoolSlotCount() == 1 &&
+                    g.transientPoolSlot(a) == g.transientPoolSlot(c));
+    bool saw_alias = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == c.index && bar.before.index == p1.index) {
+        saw_alias = bar.aliasing && bar.from.undefined &&
+                    bar.after.index == p0.index &&
+                    bar.from.access == FrameGraphAccessKind::Write &&
+                    bar.from.usage == FrameGraphUsage::ColorAttachment;
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Texture);
+        expect_true(
+            "WAW alias preserves src write access & stage",
+            sync.src.layout == FrameGraphImageLayout::Undefined &&
+                sync.src.access == FrameGraphAccess::k_color_attachment_write &&
+                sync.src.stage == FrameGraphStage::k_color_attachment_output);
+      }
+    }
+    expect_true("adj aliasing barrier emitted", saw_alias);
+  }
+
+  // Descriptor mismatches isolate into distinct slots.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    std::vector<FrameGraphHandle> handles;
+    auto add_tex = [&](FrameGraphResourceDesc d, const char* name) {
+      handles.push_back(
+          b.createTransient(FrameGraphResourceShape::Texture, d, name));
+    };
+    FrameGraphResourceDesc base = legalColorDesc();
+    add_tex(base, "base");
+    FrameGraphResourceDesc srgb = base;
+    srgb.format = FrameGraphFormat::R8G8B8A8_SRGB;
+    add_tex(srgb, "srgb");
+    FrameGraphResourceDesc hdr = base;
+    hdr.format = FrameGraphFormat::R16G16B16A16_SFLOAT;
+    add_tex(hdr, "hdr");
+    FrameGraphResourceDesc w = base;
+    w.width = 16;
+    add_tex(w, "w");
+    FrameGraphResourceDesc mips = base;
+    mips.mip_count = 2;
+    add_tex(mips, "mips");
+    FrameGraphResourceDesc msaa = base;
+    msaa.sample_count = 4;
+    add_tex(msaa, "msaa");
+    FrameGraphResourceDesc d3 = base;
+    d3.depth = 2;
+    add_tex(d3, "d3");
+    FrameGraphResourceDesc arr = base;
+    arr.array_layers = 2;
+    add_tex(arr, "arr");
+    handles.push_back(
+        b.createTransientBuffer(FrameGraphBufferDesc{64, 4, 0}, "b64"));
+    handles.push_back(
+        b.createTransientBuffer(FrameGraphBufferDesc{128, 4, 0}, "b128"));
+    handles.push_back(
+        b.createTransientBuffer(FrameGraphBufferDesc{64, 8, 0}, "b64_s8"));
+
+    for (size_t i = 0; i < handles.size(); ++i) {
+      const FrameGraphPassHandle p = b.addPass("p");
+      const bool is_buf =
+          g.resourceShape(handles[i]) == FrameGraphResourceShape::Buffer;
+      b.write(p, handles[i],
+              is_buf ? FrameGraphUsage::Storage
+                     : FrameGraphUsage::ColorAttachment);
+      b.markSink(p);
+    }
+    expect_true("mismatch compile", g.compile().ok);
+    expect_true("all mismatched descriptors get distinct slots",
+                g.transientPoolSlotCount() == handles.size());
+  }
+}
+
+void testTransientPoolPhysicalAliasingAndCrossFrameReuse() {
+  using namespace Blunder;
+  DummyAllocator alloc;
+  FrameGraphTransientPool pool(alloc);
+  FrameGraph graph;
+
+  auto build_two_adj = [&](FrameGraphHandle& a, FrameGraphHandle& c) {
+    GraphBuilder b(graph);
+    a = b.createTransient(FrameGraphResourceShape::Texture, legalColorDesc(),
+                          "A");
+    c = b.createTransient(FrameGraphResourceShape::Texture, legalColorDesc(),
+                          "B");
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, a, FrameGraphUsage::ColorAttachment);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.write(p1, c, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+  };
+
+  FrameGraphHandle a{}, c{};
+  build_two_adj(a, c);
+  expect_true("pool-phys compile", graph.compile().ok);
+  expect_true("pool-phys alloc", graph.allocate(pool).ok);
+  expect_true("pool-phys single texture created", alloc.texture_creates == 1);
+  expect_true("pool-phys shared pointer",
+              graph.resolvedTexture(a) != nullptr &&
+                  graph.resolvedTexture(a) == graph.resolvedTexture(c));
+
+  // Cross-frame reuse
+  pool.beginFrame();
+  graph.reset();
+  build_two_adj(a, c);
+  expect_true("pool-phys frame2 compile", graph.compile().ok);
+  expect_true("pool-phys frame2 alloc", graph.allocate(pool).ok);
+  expect_true("pool-phys frame2 zero new creates", alloc.texture_creates == 1);
+  expect_true("pool-phys cache hits >= 1", pool.stats().cache_hits >= 1);
+
+  // trim / clear
+  pool.beginFrame();
+  pool.trim(2);
+  expect_true("pool-phys trim(2) keeps recent entry",
+              pool.stats().cached_textures == 1);
+  pool.beginFrame();
+  pool.trim(2);
+  expect_true("pool-phys trim(2) reclaims idle entry",
+              pool.stats().cached_textures == 0);
+
+  graph.reset();
+  build_two_adj(a, c);
+  expect_true("pool-phys frame3 compile", graph.compile().ok);
+  expect_true("pool-phys frame3 alloc", graph.allocate(pool).ok);
+  expect_true("pool-phys clear removes all",
+              pool.stats().cached_textures == 1);
+  graph.reset();
+  pool.clear();
+  expect_true("pool-phys after clear empty",
+              pool.stats().cached_textures == 0 &&
+                  pool.stats().cached_buffers == 0 &&
+                  pool.stats().cache_hits == 0 &&
+                  pool.stats().cache_misses == 0);
+
+  // Partial allocation failure rollback
+  int callback_calls = 0;
+  uint32_t seen_mask = 0;
+  FrameGraphTransientPool::BackendCallbacks cbs;
+  cbs.create_texture = [&](const FrameGraphResourceDesc&, uint32_t mask)
+      -> std::unique_ptr<rhi::IGpuTexture> {
+    ++callback_calls;
+    seen_mask = mask;
+    if (callback_calls == 2) {
+      return nullptr;
+    }
+    return std::make_unique<DummyGpuTexture>();
+  };
+  FrameGraphTransientPool fail_pool(cbs);
+  FrameGraph fail_graph;
+  GraphBuilder fb(fail_graph);
+  const FrameGraphHandle t0 = fb.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), "t0");
+  FrameGraphResourceDesc d1 = legalColorDesc();
+  d1.width = 16;
+  const FrameGraphHandle t1 =
+      fb.createTransient(FrameGraphResourceShape::Texture, d1, "t1");
+  const FrameGraphPassHandle fp = fb.addPass("fp");
+  fb.write(fp, t0, FrameGraphUsage::ColorAttachment);
+  fb.write(fp, t1, FrameGraphUsage::ColorAttachment);
+  fb.markSink(fp);
+  expect_true("pool-fail compile", fail_graph.compile().ok);
+  const FrameGraphAllocateResult fail_res = fail_graph.allocate(fail_pool);
+  expect_true("pool-fail returns AllocFailed",
+              !fail_res.ok &&
+                  fail_res.reason == FrameGraphAllocateReason::AllocFailed);
+  expect_true("pool-fail callback received usage mask",
+              seen_mask ==
+                  (1u << static_cast<uint32_t>(
+                       FrameGraphUsage::ColorAttachment)));
+  expect_true("pool-fail released borrowed slot",
+              fail_pool.stats().active_slots == 0);
+  expect_true("pool-fail graph not allocated",
+              runExecute(fail_graph).reason ==
+                  FrameGraphExecuteReason::NotAllocated);
+}
+
+void testBufferDescAndQueueKindDefaults() {
+  using namespace Blunder;
+  FrameGraph g;
+  GraphBuilder b(g);
+  const FrameGraphHandle buf =
+      b.createTransientBuffer(FrameGraphBufferDesc{512, 32, 7}, "indirect");
+  const FrameGraphPassHandle p0 = b.addPass("default_gfx");
+  const FrameGraphPassHandle p1 =
+      b.addPass("compute_pass", FrameGraphQueueKind::AsyncCompute);
+  b.write(p0, buf, FrameGraphUsage::Storage);
+  b.read(p1, buf, FrameGraphUsage::IndirectArgs);
+  b.markSink(p1);
+
+  expect_true("default queue is Graphics",
+              g.passQueue(p0) == FrameGraphQueueKind::Graphics);
+  expect_true("explicit AsyncCompute queue",
+              g.passQueue(p1) == FrameGraphQueueKind::AsyncCompute);
+  b.setQueue(p0, FrameGraphQueueKind::AsyncCompute);
+  expect_true("setQueue updated",
+              g.passQueue(p0) == FrameGraphQueueKind::AsyncCompute);
+
+  const FrameGraphResourceDesc got = g.resourceDesc(buf);
+  expect_true("buffer desc preserved",
+              got.size == 512 && got.buffer_stride == 32 &&
+                  got.usage_flags == 7);
+  expect_true("buffer-desc compile", g.compile().ok);
+  expect_true("buffer-desc plan", planOk(g));
+  expect_true("buffer-desc barrier planned",
+              hasBarrier(g.barriers(), buf, p1, FrameGraphUsage::Storage,
+                         FrameGraphUsage::IndirectArgs));
+
+  // Illegal size == 0
+  g.reset();
+  {
+    GraphBuilder b2(g);
+    const FrameGraphHandle bad =
+        b2.createTransientBuffer(FrameGraphBufferDesc{0, 16, 0}, "bad");
+    const FrameGraphPassHandle p = b2.addPass("p");
+    b2.write(p, bad, FrameGraphUsage::Storage);
+    b2.markSink(p);
+  }
+  expect_true("zero buffer size InvalidDesc",
+              g.compile().reason == FrameGraphCompileReason::InvalidDesc);
+
+  // setQueue on invalid pass -> InvalidPass
+  g.reset();
+  {
+    GraphBuilder b3(g);
+    b3.setQueue(FrameGraphPassHandle{42}, FrameGraphQueueKind::AsyncCompute);
+    const FrameGraphPassHandle okp = b3.addPass("ok");
+    b3.markSink(okp);
+  }
+  expect_true("setQueue invalid pass fails",
+              g.compile().reason == FrameGraphCompileReason::InvalidPass);
+}
+
+void testExportDotAndJsonDeterminismAndEscaping() {
+  using namespace Blunder;
+  // Uncompiled export must remain valid and safe.
+  {
+    FrameGraph empty;
+    const std::string dot = empty.exportDot();
+    const std::string json = empty.exportJson();
+    expect_true("uncompiled dot header",
+                dot.find("digraph FrameGraph") != std::string::npos);
+    JsonValidator v(json);
+    expect_true("uncompiled json valid", v.validate());
+    expect_true("uncompiled json compiled:false",
+                json.find("\"compiled\": false") != std::string::npos);
+  }
+
+  DummyGpuTexture ext_tex;
+  FrameGraph g;
+  auto build = [&]() {
+    GraphBuilder b(g);
+    const char* tricky = "a\"b\\c\nd\te\x01" "f";
+    const FrameGraphHandle a = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), tricky);
+    const FrameGraphHandle z = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "res_z");
+    const FrameGraphHandle dead_res =
+        b.createTransientBuffer(FrameGraphBufferDesc{64, 4, 0}, "dead_buf");
+    const FrameGraphHandle ext =
+        b.importExternal(legalColorDesc(), &ext_tex, "ext_target");
+
+    const FrameGraphPassHandle p0 = b.addPass("gfx_pass",
+                                              FrameGraphQueueKind::Graphics);
+    b.write(p0, a, FrameGraphUsage::ColorAttachment);
+    const FrameGraphPassHandle p1 =
+        b.addPass(tricky, FrameGraphQueueKind::AsyncCompute);
+    b.write(p1, z, FrameGraphUsage::Storage);
+    b.read(p1, a, FrameGraphUsage::Sampled);
+    b.write(p1, ext, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+    const FrameGraphPassHandle culled = b.addPass("culled_pass");
+    b.write(culled, dead_res, FrameGraphUsage::Storage);
+  };
+
+  build();
+  expect_true("export compile", g.compile().ok);
+  expect_true("export plan", planOk(g));
+  const std::string dot1 = g.exportDot();
+  const std::string dot2 = g.exportDot();
+  const std::string json1 = g.exportJson();
+  const std::string json2 = g.exportJson();
+  expect_true("dot repeatable", dot1 == dot2);
+  expect_true("json repeatable", json1 == json2);
+
+  g.reset();
+  build();
+  expect_true("export recompile", g.compile().ok);
+  expect_true("export replan", planOk(g));
+  expect_true("dot deterministic across reset", g.exportDot() == dot1);
+  expect_true("json deterministic across reset", g.exportJson() == json1);
+
+  expect_true("dot header",
+              dot1.find("digraph FrameGraph") != std::string::npos);
+  expect_true("dot active", dot1.find("[active |") != std::string::npos);
+  expect_true("dot culled", dot1.find("[culled |") != std::string::npos);
+  expect_true("dot queue", dot1.find("AsyncCompute") != std::string::npos);
+  expect_true("dot slot", dot1.find("slot=") != std::string::npos);
+  expect_true("dot external", dot1.find("external") != std::string::npos);
+  expect_true("dot write edge", dot1.find("write:") != std::string::npos);
+  expect_true("dot read edge", dot1.find("read:") != std::string::npos);
+  expect_true("dot escapes quote/backslash/newline",
+              dot1.find("a\\\"b\\\\c\\nd\\te\\x01f") != std::string::npos);
+  expect_true("dot has no raw 0x01 control char",
+              dot1.find('\x01') == std::string::npos);
+
+  JsonValidator validator(json1);
+  expect_true("export json strict RFC8259 valid", validator.validate());
+  expect_true("json schema_version",
+              json1.find("\"schema_version\": 1") != std::string::npos);
+  expect_true("json compiled:true",
+              json1.find("\"compiled\": true") != std::string::npos);
+  expect_true("json passes", json1.find("\"passes\":") != std::string::npos);
+  expect_true("json culled", json1.find("\"culled\":true") != std::string::npos);
+  expect_true("json queue", json1.find("\"AsyncCompute\"") != std::string::npos);
+  expect_true("json resources",
+              json1.find("\"resources\":") != std::string::npos);
+  expect_true("json lifetime",
+              json1.find("\"lifetime\":") != std::string::npos);
+  expect_true("json pool_slot",
+              json1.find("\"pool_slot\":") != std::string::npos);
+  expect_true("json transient_pool",
+              json1.find("\"transient_pool\":") != std::string::npos);
+  expect_true("json barriers",
+              json1.find("\"barriers\":") != std::string::npos);
+  expect_true("json escapes control char \\u0001",
+              json1.find("a\\\"b\\\\c\\nd\\te\\u0001f") != std::string::npos);
+}
+
+void testTransientBufferReuseAndAliasing() {
+  using namespace Blunder;
+  DummyAllocator alloc;
+  FrameGraphTransientPool pool(alloc);
+  FrameGraph graph;
+
+  // WAW: A=[0,0], B=[1,1] share buffer slot and emit aliasing write barrier.
+  auto build_waw = [&](FrameGraphHandle& a, FrameGraphHandle& c) {
+    GraphBuilder b(graph);
+    a = b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 1}, "bufA");
+    c = b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 1}, "bufB");
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, a, FrameGraphUsage::Storage);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.write(p1, c, FrameGraphUsage::Storage);
+    b.markSink(p1);
+  };
+
+  FrameGraphHandle a{}, c{};
+  build_waw(a, c);
+  expect_true("buf-alias waw compile", graph.compile().ok);
+  expect_true("buf-alias waw plan", planOk(graph));
+  expect_true("buf-alias waw shared slot",
+              graph.transientPoolSlotCount() == 1 &&
+                  graph.transientPoolSlot(a) == graph.transientPoolSlot(c));
+  expect_true("buf-alias waw alloc", graph.allocate(pool).ok);
+  expect_true("buf-alias waw single buffer created", alloc.buffer_creates == 1);
+  expect_true("buf-alias waw same IGpuBuffer*",
+              graph.resolvedBuffer(a) != nullptr &&
+                  graph.resolvedBuffer(a) == graph.resolvedBuffer(c));
+
+  bool saw_waw_alias = false;
+  for (const FrameGraphBarrier& bar : graph.barriers()) {
+    if (bar.resource.index == c.index && bar.aliasing) {
+      const FrameGraphBarrierSync sync =
+          deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+      saw_waw_alias =
+          bar.from.undefined &&
+          sync.is_buffer &&
+          sync.src.layout == FrameGraphImageLayout::Undefined &&
+          sync.dst.layout == FrameGraphImageLayout::Undefined &&
+          sync.src.access == FrameGraphAccess::k_shader_write &&
+          sync.dst.access == FrameGraphAccess::k_shader_write;
+    }
+  }
+  expect_true("buf-alias waw barrier preserves shader write", saw_waw_alias);
+
+  // Cross-frame reuse of pooled buffer.
+  pool.beginFrame();
+  graph.reset();
+  build_waw(a, c);
+  expect_true("buf-alias frame2 compile", graph.compile().ok);
+  expect_true("buf-alias frame2 alloc", graph.allocate(pool).ok);
+  expect_true("buf-alias frame2 zero new creates", alloc.buffer_creates == 1);
+  expect_true("buf-alias frame2 cache hit", pool.stats().cache_hits >= 1);
+  graph.reset();
+  pool.clear();
+
+  // WAR: bufX=[0,1] ending with IndirectArgs Read, bufY=[2,3] reusing slot.
+  {
+    DummyGpuTexture ext_tex;
+    GraphBuilder b(graph);
+    const FrameGraphHandle ext =
+        b.importExternal(legalColorDesc(), &ext_tex, "ext");
+    const FrameGraphHandle bx =
+        b.createTransientBuffer(FrameGraphBufferDesc{128, 16, 0}, "bufX");
+    const FrameGraphHandle by =
+        b.createTransientBuffer(FrameGraphBufferDesc{128, 16, 0}, "bufY");
+    const FrameGraphHandle bridge = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "bridge");
+
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, bx, FrameGraphUsage::Storage);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.read(p1, bx, FrameGraphUsage::IndirectArgs);
+    b.write(p1, bridge, FrameGraphUsage::ColorAttachment);
+    const FrameGraphPassHandle p2 = b.addPass("p2");
+    b.read(p2, bridge, FrameGraphUsage::Sampled);
+    b.write(p2, by, FrameGraphUsage::Storage);
+    const FrameGraphPassHandle p3 = b.addPass("p3");
+    b.read(p3, by, FrameGraphUsage::Storage);
+    b.write(p3, ext, FrameGraphUsage::ColorAttachment);
+    b.markSink(p3);
+
+    expect_true("buf-alias war compile", graph.compile().ok);
+    expect_true("buf-alias war plan", planOk(graph));
+    expect_true("buf-alias war shared slot",
+                graph.transientPoolSlot(bx) == graph.transientPoolSlot(by));
+    bool saw_war_alias = false;
+    for (const FrameGraphBarrier& bar : graph.barriers()) {
+      if (bar.resource.index == by.index && bar.before.index == p2.index &&
+          bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+        saw_war_alias =
+            bar.from.undefined && sync.is_buffer &&
+            bar.after.index == p1.index &&
+            sync.src.access == FrameGraphAccess::k_none &&
+            sync.src.stage == FrameGraphStage::k_draw_indirect;
+      }
+    }
+    expect_true("buf-alias war clears src access", saw_war_alias);
+  }
+
+  // Buffer allocation failure rollback.
+  int buf_calls = 0;
+  FrameGraphTransientPool::BackendCallbacks cbs;
+  cbs.create_buffer = [&](const FrameGraphResourceDesc&, uint32_t)
+      -> std::unique_ptr<rhi::IGpuBuffer> {
+    ++buf_calls;
+    if (buf_calls == 2) {
+      return nullptr;
+    }
+    return std::make_unique<DummyGpuBuffer>();
+  };
+  FrameGraphTransientPool fail_pool(cbs);
+  FrameGraph fail_graph;
+  GraphBuilder fb(fail_graph);
+  const FrameGraphHandle b0 =
+      fb.createTransientBuffer(FrameGraphBufferDesc{64, 4, 0}, "b0");
+  const FrameGraphHandle b1 =
+      fb.createTransientBuffer(FrameGraphBufferDesc{128, 4, 0}, "b1");
+  const FrameGraphPassHandle fp = fb.addPass("fp");
+  fb.write(fp, b0, FrameGraphUsage::Storage);
+  fb.write(fp, b1, FrameGraphUsage::Storage);
+  fb.markSink(fp);
+  expect_true("buf-pool-fail compile", fail_graph.compile().ok);
+  const FrameGraphAllocateResult res = fail_graph.allocate(fail_pool);
+  expect_true("buf-pool-fail AllocFailed",
+              !res.ok && res.reason == FrameGraphAllocateReason::AllocFailed);
+  expect_true("buf-pool-fail active_slots == 0",
+              fail_pool.stats().active_slots == 0);
+  expect_true("buf-pool-fail graph not allocated",
+              runExecute(fail_graph).reason ==
+                  FrameGraphExecuteReason::NotAllocated);
+}
+
+void testSamePassWriteReadAliasingPreservesWriteAccess() {
+  using namespace Blunder;
+  // Compute pass: write(Storage) + read(Storage) in p0, then bufB reuses slot.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle bufA =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufA");
+    const FrameGraphHandle bufB =
+        b.createTransientBuffer(FrameGraphBufferDesc{256, 16, 0}, "bufB");
+    const FrameGraphPassHandle p0 =
+        b.addPass("compute_rw", FrameGraphQueueKind::AsyncCompute);
+    b.write(p0, bufA, FrameGraphUsage::Storage);
+    b.read(p0, bufA, FrameGraphUsage::Storage);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 =
+        b.addPass("compute_next", FrameGraphQueueKind::AsyncCompute);
+    b.write(p1, bufB, FrameGraphUsage::Storage);
+    b.markSink(p1);
+
+    expect_true("same-pass-rw-alias buf compile", g.compile().ok);
+    expect_true("same-pass-rw-alias buf plan", planOk(g));
+    expect_true("same-pass-rw-alias buf shared slot",
+                g.transientPoolSlot(bufA) == g.transientPoolSlot(bufB));
+    bool ok = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == bufB.index && bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Buffer);
+        ok = bar.after.index == p0.index &&
+             sync.src.access == FrameGraphAccess::k_shader_write &&
+             sync.src.stage == (FrameGraphStage::k_fragment_shader |
+                                FrameGraphStage::k_compute_shader);
+      }
+    }
+    expect_true("same-pass-rw-alias buf keeps shader write", ok);
+  }
+
+  // Texture pass: write(ColorAttachment) + read(Sampled) in p0, then texB reuses.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle texA = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "texA");
+    const FrameGraphHandle texB = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "texB");
+    const FrameGraphPassHandle p0 = b.addPass("rw_color");
+    b.write(p0, texA, FrameGraphUsage::ColorAttachment);
+    b.read(p0, texA, FrameGraphUsage::Sampled);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("next_color");
+    b.write(p1, texB, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+
+    expect_true("same-pass-rw-alias tex compile", g.compile().ok);
+    expect_true("same-pass-rw-alias tex plan", planOk(g));
+    bool ok = false;
+    for (const FrameGraphBarrier& bar : g.barriers()) {
+      if (bar.resource.index == texB.index && bar.aliasing) {
+        const FrameGraphBarrierSync sync =
+            deriveFrameGraphBarrierSync(bar, FrameGraphResourceShape::Texture);
+        ok = bar.after.index == p0.index &&
+             sync.src.access == FrameGraphAccess::k_color_attachment_write &&
+             sync.src.stage == FrameGraphStage::k_color_attachment_output;
+      }
+    }
+    expect_true("same-pass-rw-alias tex keeps color write", ok);
+  }
+
+  // Direct aliasing derivation checks with mismatched AccessKind vs Usage.
+  {
+    FrameGraphBarrier b_read_tdst{};
+    b_read_tdst.aliasing = true;
+    b_read_tdst.from.undefined = true;
+    b_read_tdst.from.access = FrameGraphAccessKind::Read;
+    b_read_tdst.from.usage = FrameGraphUsage::TransferDst;
+    b_read_tdst.to.usage = FrameGraphUsage::ColorAttachment;
+    b_read_tdst.to.access = FrameGraphAccessKind::Write;
+    const FrameGraphBarrierSync s1 = deriveFrameGraphBarrierSync(
+        b_read_tdst, FrameGraphResourceShape::Texture);
+    expect_true("alias Read(TransferDst) preserves transfer write",
+                s1.src.access == FrameGraphAccess::k_transfer_write);
+
+    FrameGraphBarrier b_write_tsrc{};
+    b_write_tsrc.aliasing = true;
+    b_write_tsrc.from.undefined = true;
+    b_write_tsrc.from.access = FrameGraphAccessKind::Write;
+    b_write_tsrc.from.usage = FrameGraphUsage::TransferSrc;
+    b_write_tsrc.to.usage = FrameGraphUsage::ColorAttachment;
+    b_write_tsrc.to.access = FrameGraphAccessKind::Write;
+    const FrameGraphBarrierSync s2 = deriveFrameGraphBarrierSync(
+        b_write_tsrc, FrameGraphResourceShape::Texture);
+    expect_true("alias Write(TransferSrc) clears read-only src access",
+                s2.src.access == FrameGraphAccess::k_none);
+  }
+}
+
+void testPoolBackendSwitchAndLifecycleSafety() {
+  using namespace Blunder;
+  // #2: setAllocator resets callbacks; setCallbacks resets allocator.
+  {
+    DummyAllocator alloc;
+    int cb_tex_calls = 0;
+    int cb_buf_calls = 0;
+    FrameGraphTransientPool::BackendCallbacks cbs;
+    cbs.create_texture = [&](const FrameGraphResourceDesc&, uint32_t)
+        -> std::unique_ptr<rhi::IGpuTexture> {
+      ++cb_tex_calls;
+      return std::make_unique<DummyGpuTexture>();
+    };
+    FrameGraphTransientPool pool(cbs);
+    pool.setAllocator(alloc);
+    expect_true("setAllocator overrides callbacks for tex",
+                pool.acquireTexture(legalColorDesc(), 0) != nullptr &&
+                    alloc.texture_creates == 1 && cb_tex_calls == 0);
+
+    FrameGraphTransientPool::BackendCallbacks cbs2;
+    cbs2.create_texture = [&](const FrameGraphResourceDesc&, uint32_t)
+        -> std::unique_ptr<rhi::IGpuTexture> {
+      ++cb_tex_calls;
+      return std::make_unique<DummyGpuTexture>();
+    };
+    pool.setCallbacks(cbs2);
+    expect_true("setCallbacks clears allocator for unset buffer cb",
+                pool.acquireBuffer(legalBufferDesc(64), 0) == nullptr &&
+                    alloc.buffer_creates == 0);
+    (void)cb_buf_calls;
+    pool.clear();
+  }
+
+  // #3: Same-frame reset releases pool slots; pool.clear() detaches graph.
+  {
+    DummyAllocator alloc;
+    FrameGraphTransientPool pool(alloc);
+    FrameGraph g;
+    auto build = [&]() {
+      GraphBuilder b(g);
+      const FrameGraphHandle t = b.createTransient(
+          FrameGraphResourceShape::Texture, legalColorDesc(), "t");
+      const FrameGraphPassHandle p = b.addPass("p");
+      b.write(p, t, FrameGraphUsage::ColorAttachment);
+      b.markSink(p);
+    };
+    build();
+    expect_true("lifecycle compile 1", g.compile().ok);
+    expect_true("lifecycle alloc 1", g.allocate(pool).ok);
+    expect_true("lifecycle active == 1", pool.stats().active_slots == 1);
+    g.reset();
+    expect_true("same-frame reset releases slot",
+                pool.stats().active_slots == 0);
+    pool.trim(0);
+    expect_true("trim(0) reclaims released slot",
+                pool.stats().cached_textures == 0);
+
+    // Cross-frame beginFrame() then reset must not clobber newer frame slot.
+    build();
+    expect_true("lifecycle compile 2", g.compile().ok);
+    expect_true("lifecycle alloc 2", g.allocate(pool).ok);
+    pool.beginFrame();
+    FrameGraph g2;
+    {
+      GraphBuilder b2(g2);
+      const FrameGraphHandle t = b2.createTransient(
+          FrameGraphResourceShape::Texture, legalColorDesc(), "t2");
+      const FrameGraphPassHandle p = b2.addPass("p2");
+      b2.write(p, t, FrameGraphUsage::ColorAttachment);
+      b2.markSink(p);
+    }
+    expect_true("lifecycle g2 compile", g2.compile().ok);
+    expect_true("lifecycle g2 alloc", g2.allocate(pool).ok);
+    expect_true("lifecycle g2 active == 1", pool.stats().active_slots == 1);
+    g.reset();
+    expect_true("stale g.reset does not release g2 slot",
+                pool.stats().active_slots == 1);
+
+    // pool.clear() before g2.reset() detaches g2 safely.
+    pool.clear();
+    expect_true("pool.clear detaches g2",
+                runExecute(g2).reason ==
+                    FrameGraphExecuteReason::NotAllocated);
+    g2.reset();
+  }
+
+  // #4: Shape/usage incompatibility rejected at compile().
+  {
+    auto check_bad = [](const char* label, FrameGraphResourceShape shape,
+                        FrameGraphUsage usage) {
+      FrameGraph g;
+      GraphBuilder b(g);
+      const FrameGraphHandle res =
+          shape == FrameGraphResourceShape::Texture
+              ? b.createTransient(shape, legalColorDesc(), "bad")
+              : b.createTransientBuffer(FrameGraphBufferDesc{64, 4, 0}, "bad");
+      const FrameGraphPassHandle p = b.addPass("p");
+      b.read(p, res, usage);
+      b.markSink(p);
+      const FrameGraphCompileResult r = g.compile();
+      expect_true(label,
+                  !r.ok && r.reason == FrameGraphCompileReason::InvalidDesc);
+    };
+    check_bad("IndirectArgs on Texture rejected",
+              FrameGraphResourceShape::Texture, FrameGraphUsage::IndirectArgs);
+    check_bad("ColorAttachment on Buffer rejected",
+              FrameGraphResourceShape::Buffer,
+              FrameGraphUsage::ColorAttachment);
+    check_bad("DepthAttachment on Buffer rejected",
+              FrameGraphResourceShape::Buffer,
+              FrameGraphUsage::DepthAttachment);
+    check_bad("ShadingRate on Buffer rejected",
+              FrameGraphResourceShape::Buffer, FrameGraphUsage::ShadingRate);
+  }
+}
+
+void testSnapshotAndQueryApis() {
+  using namespace Blunder;
+  FrameGraph g;
+  const FrameGraphSnapshot empty_snap = g.snapshot();
+  expect_true("empty snapshot state",
+              !empty_snap.compiled && !empty_snap.barriers_planned &&
+                  empty_snap.passes.empty() && empty_snap.resources.empty());
+
+  GraphBuilder b(g);
+  const FrameGraphHandle t = b.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), "color_rt");
+  const FrameGraphHandle dead_res = b.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), "dead_rt");
+  const FrameGraphHandle unnamed_res = b.createTransient(
+      FrameGraphResourceShape::Texture, legalColorDesc(), nullptr);
+  const FrameGraphPassHandle p_live = b.addPass("live_pass");
+  b.write(p_live, t, FrameGraphUsage::ColorAttachment);
+  b.markSink(p_live);
+  const FrameGraphPassHandle p_dead =
+      b.addPass("dead_pass", FrameGraphQueueKind::AsyncCompute);
+  b.write(p_dead, dead_res, FrameGraphUsage::Storage);
+  b.read(p_dead, unnamed_res, FrameGraphUsage::Sampled);
+
+  expect_true("passName valid", g.passName(p_live) == "live_pass");
+  expect_true("passName invalid empty",
+              g.passName(FrameGraphPassHandle{99}).empty());
+  expect_true("resourceName valid", g.resourceName(t) == "color_rt");
+  expect_true("resourceName unnamed empty", g.resourceName(unnamed_res).empty());
+  expect_true("resourceName invalid empty",
+              g.resourceName(FrameGraphHandle{99}).empty());
+  expect_true("isPassLive false before compile", !g.isPassLive(p_live));
+
+  expect_true("snapshot test compile", g.compile().ok);
+  expect_true("isPassLive live true", g.isPassLive(p_live));
+  expect_true("isPassLive dead false", !g.isPassLive(p_dead));
+  expect_true("isPassLive invalid false",
+              !g.isPassLive(FrameGraphPassHandle{99}));
+
+  const FrameGraphSnapshot mid_snap = g.snapshot();
+  expect_true("mid snapshot compiled without barriers",
+              mid_snap.compiled && !mid_snap.barriers_planned &&
+                  mid_snap.barriers.empty() &&
+                  mid_snap.passes.size() == 2 &&
+                  mid_snap.live_pass_order.size() == 1 &&
+                  mid_snap.live_pass_order[0] == p_live.index &&
+                  mid_snap.resources.size() == 3 &&
+                  mid_snap.transient_slots.size() == 1);
+  expect_true("mid snapshot pass metadata",
+              mid_snap.passes[p_live.index].live &&
+                  mid_snap.passes[p_live.index].live_order == 0 &&
+                  mid_snap.passes[p_live.index].sink &&
+                  mid_snap.passes[p_live.index].name == "live_pass" &&
+                  !mid_snap.passes[p_dead.index].live &&
+                  mid_snap.passes[p_dead.index].queue ==
+                      FrameGraphQueueKind::AsyncCompute);
+
+  expect_true("snapshot test plan", planOk(g));
+  const FrameGraphSnapshot full_snap = g.snapshot();
+  expect_true("full snapshot has planned barriers",
+              full_snap.compiled && full_snap.barriers_planned &&
+                  full_snap.barriers.size() == g.barriers().size() &&
+                  !full_snap.barriers.empty());
+}
+
+void testExportEdgeCases() {
+  using namespace Blunder;
+  // Invalid / dangling handles in exportDot & exportJson.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphPassHandle p = b.addPass("bad_refs");
+    b.write(p, FrameGraphHandle{99}, FrameGraphUsage::ColorAttachment);
+    b.read(p, FrameGraphHandle{}, FrameGraphUsage::Sampled);
+    b.markSink(p);
+
+    const std::string dot = g.exportDot();
+    const std::string json = g.exportJson();
+    expect_true("dangling export dot omits bad edges",
+                dot.find("-> r99") == std::string::npos &&
+                    dot.find("r4294967295") == std::string::npos);
+    JsonValidator v(json);
+    expect_true("dangling export json valid", v.validate());
+    expect_true("dangling export json default handle is null",
+                json.find("\"resource\":null") != std::string::npos &&
+                    json.find("4294967295") == std::string::npos);
+  }
+
+  // Compiled but NOT planBarriers().
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle t = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "t");
+    const FrameGraphPassHandle p = b.addPass("p");
+    b.write(p, t, FrameGraphUsage::ColorAttachment);
+    b.markSink(p);
+    expect_true("unplanned export compile", g.compile().ok);
+    const std::string json = g.exportJson();
+    JsonValidator v(json);
+    expect_true("unplanned export json valid", v.validate());
+    expect_true("unplanned export barriers_planned:false and empty",
+                json.find("\"compiled\": true") != std::string::npos &&
+                    json.find("\"barriers_planned\": false") !=
+                        std::string::npos &&
+                    json.find("\"barriers\": []") != std::string::npos);
+  }
+
+  // Export containing aliasing:true barrier.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    const FrameGraphHandle a = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "A");
+    const FrameGraphHandle c = b.createTransient(
+        FrameGraphResourceShape::Texture, legalColorDesc(), "B");
+    const FrameGraphPassHandle p0 = b.addPass("p0");
+    b.write(p0, a, FrameGraphUsage::ColorAttachment);
+    b.markSink(p0);
+    const FrameGraphPassHandle p1 = b.addPass("p1");
+    b.write(p1, c, FrameGraphUsage::ColorAttachment);
+    b.markSink(p1);
+    expect_true("alias export compile", g.compile().ok);
+    expect_true("alias export plan", planOk(g));
+    const std::string json = g.exportJson();
+    JsonValidator v(json);
+    expect_true("alias export json valid", v.validate());
+    expect_true("alias export contains aliasing:true",
+                json.find("\"aliasing\":true") != std::string::npos);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -2362,6 +3795,17 @@ int main() {
   testOmittedOverlayNotLiveCopyIsSink();
   testUnreachableOverlayCallbackDoesNotRun();
   testDeferredDepthHandshakeNoDepthAttachmentToSampledBeforeLighting();
+  testAllFormatsAndNewUsagesBarrierDerivation();
+  testResetPreservesCapacityAndDeterminism();
+  testTransientPoolSlotReuseAndIsolation();
+  testTransientPoolPhysicalAliasingAndCrossFrameReuse();
+  testBufferDescAndQueueKindDefaults();
+  testExportDotAndJsonDeterminismAndEscaping();
+  testTransientBufferReuseAndAliasing();
+  testSamePassWriteReadAliasingPreservesWriteAccess();
+  testPoolBackendSwitchAndLifecycleSafety();
+  testSnapshotAndQueryApis();
+  testExportEdgeCases();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

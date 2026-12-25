@@ -88,3 +88,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0074](0074-image-based-variable-rate-shading.md) | Image-based VRS hangs off clustered-deferred lighting |
 | [0075](0075-frame-timing-hud-and-tracy.md) | Frame timing HUD and dock; Tracy is dual-write only |
 | [0076](0076-editor-and-dogwalk-ui-naming.md) | Editor and DogWalk UI names use BEM |
+| [0077](0077-frame-graph-completion.md) | Frame graph completion across the main render pipeline |
