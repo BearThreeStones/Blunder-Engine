@@ -214,7 +214,9 @@ size_t gatherLightsForMesh(const SceneInstance& scene, EntityId mesh_id,
     candidates.push_back(Candidate{id, &light});
   });
   eastl::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
+              [](const Candidate& a, const Candidate& b) {
+                return entitySlotIndex(a.id) < entitySlotIndex(b.id);
+              });
 
   const size_t count =
       candidates.size() < out_capacity ? candidates.size() : out_capacity;
@@ -264,7 +266,9 @@ size_t buildDeferredLightList(const SceneInstance& scene,
     candidates.push_back(Candidate{id, &light});
   });
   eastl::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
+              [](const Candidate& a, const Candidate& b) {
+                return entitySlotIndex(a.id) < entitySlotIndex(b.id);
+              });
 
   const float world_per_metre = sceneWorldUnitsPerMetre(scene);
   size_t kept = 0;
@@ -314,7 +318,9 @@ size_t buildDeferredFullscreenLightList(const SceneInstance& scene,
     candidates.push_back(Candidate{id, &light});
   });
   eastl::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
+              [](const Candidate& a, const Candidate& b) {
+                return entitySlotIndex(a.id) < entitySlotIndex(b.id);
+              });
 
   const size_t count =
       candidates.size() < out_capacity ? candidates.size() : out_capacity;
@@ -376,7 +382,9 @@ EntityId pickDirectionalShadowCaster(const SceneInstance& scene) {
     return named_sun;
   }
   eastl::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) { return a.id < b.id; });
+              [](const Candidate& a, const Candidate& b) {
+                return entitySlotIndex(a.id) < entitySlotIndex(b.id);
+              });
   if (candidates.empty()) {
     return k_invalid_entity_id;
   }

@@ -1126,19 +1126,28 @@ void MeshShadowSystem::uploadCasters(const GpuDrivenDraw* draws, uint32_t count,
   m_casters_ready = true;
   m_last_caster_draw_count = count;
   m_caster_instances_dirty = false;
-  uint32_t max_id = 0;
+  uint32_t max_slot = 0;
+  bool any_valid = false;
   for (const GpuDrivenInstanceGpu& inst : m_instance_cpu) {
-    if (inst.pad0 > max_id) {
-      max_id = inst.pad0;
+    if (!isValid(inst.pad0)) {
+      continue;
+    }
+    const uint32_t slot = entitySlotIndex(inst.pad0);
+    if (!any_valid || slot > max_slot) {
+      max_slot = slot;
+      any_valid = true;
     }
   }
   m_caster_index_by_entity.clear();
-  if (max_id > 0) {
-    m_caster_index_by_entity.assign(max_id + 1u, ~0u);
+  if (any_valid) {
+    m_caster_index_by_entity.assign(static_cast<size_t>(max_slot) + 1u, ~0u);
     for (uint32_t i = 0; i < static_cast<uint32_t>(m_instance_cpu.size()); ++i) {
-      const uint32_t id = m_instance_cpu[i].pad0;
-      if (id <= max_id) {
-        m_caster_index_by_entity[id] = i;
+      const EntityId id = m_instance_cpu[i].pad0;
+      if (isValid(id)) {
+        const uint32_t slot = entitySlotIndex(id);
+        if (slot <= max_slot) {
+          m_caster_index_by_entity[slot] = i;
+        }
       }
     }
   }
@@ -1146,11 +1155,16 @@ void MeshShadowSystem::uploadCasters(const GpuDrivenDraw* draws, uint32_t count,
 
 void MeshShadowSystem::patchCasterWorld(EntityId entity_id,
                                         const glm::mat4& model) {
-  if (entity_id >= m_caster_index_by_entity.size()) {
+  if (!isValid(entity_id)) {
     return;
   }
-  const uint32_t index = m_caster_index_by_entity[entity_id];
-  if (index == ~0u || index >= m_instance_cpu.size()) {
+  const uint32_t slot = entitySlotIndex(entity_id);
+  if (slot >= m_caster_index_by_entity.size()) {
+    return;
+  }
+  const uint32_t index = m_caster_index_by_entity[slot];
+  if (index == ~0u || index >= m_instance_cpu.size() ||
+      m_instance_cpu[index].pad0 != entity_id) {
     return;
   }
   m_instance_cpu[index].world = model;

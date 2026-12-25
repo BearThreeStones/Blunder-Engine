@@ -3184,12 +3184,15 @@ bool guidTextMatches(const SceneDocument& doc, const eastl::string& guid) {
 /// exported count unchanged while shifting who sits at each index.
 bool documentSlotsMatchLiveOrder(const SceneInstance& world,
                                  const SceneDocument& doc) {
-  if (world.getEntityCount() != doc.entityCount()) {
+  if (world.getEntityCount() != doc.entityCount() ||
+      world.entitySlotCount() != doc.entityCount()) {
     return false;
   }
   for (size_t i = 0; i < world.getEntityCount(); ++i) {
     const EntityId id = world.getEntityIdAtIndex(i);
-    if (!isValid(id) || world.isOmittedFromDocument(id)) {
+    if (!world.isValidEntity(id) || world.isOmittedFromDocument(id) ||
+        entitySlotIndex(id) != static_cast<uint32_t>(i) ||
+        entityGeneration(id) != 1u) {
       return false;
     }
   }

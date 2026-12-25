@@ -1161,8 +1161,8 @@ bool AssetManager::resolveGltfSourcePath(const eastl::string& virtual_path,
   return false;
 }
 
-bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
-                                          GltfImportDocument& out_document) {
+bool AssetManager::openGltfDocumentRaw(const eastl::string& virtual_path,
+                                       GltfImportDocument& out_document) {
   out_document = {};
   if (!m_is_initialized || virtual_path.empty()) {
     return false;
@@ -1173,14 +1173,14 @@ bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
   const eastl::string mesh_extension(
       resolved.absolute.extension().generic_string().c_str());
   if (mesh_extension != ".gltf" && mesh_extension != ".glb") {
-    LOG_ERROR("[AssetManager] openGltfImportDocument: unsupported format {}",
+    LOG_ERROR("[AssetManager] openGltfDocumentRaw: unsupported format {}",
               resolved.absolute.generic_string());
     return false;
   }
 
   eastl::vector<uint8_t> bytes;
   if (!m_file_system->readBinary(resolved.absolute, bytes)) {
-    LOG_ERROR("[AssetManager] openGltfImportDocument: cannot read {}",
+    LOG_ERROR("[AssetManager] openGltfDocumentRaw: cannot read {}",
               resolved.absolute.generic_string());
     return false;
   }
@@ -1190,7 +1190,7 @@ bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
   const cgltf_result parse_result =
       cgltf_parse(&options, bytes.data(), bytes.size(), &data);
   if (parse_result != cgltf_result_success || data == nullptr) {
-    LOG_ERROR("[AssetManager] openGltfImportDocument: cgltf_parse failed for {} ({})",
+    LOG_ERROR("[AssetManager] openGltfDocumentRaw: cgltf_parse failed for {} ({})",
               resolved.absolute.generic_string(), cgltfResultToString(parse_result));
     return false;
   }
@@ -1201,7 +1201,7 @@ bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
   if (buffer_result != cgltf_result_success) {
     cgltf_free(data);
     LOG_ERROR(
-        "[AssetManager] openGltfImportDocument: cgltf_load_buffers failed for {} ({})",
+        "[AssetManager] openGltfDocumentRaw: cgltf_load_buffers failed for {} ({})",
         resolved.absolute.generic_string(), cgltfResultToString(buffer_result));
     return false;
   }
@@ -1210,7 +1210,7 @@ bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
   if (validate_result != cgltf_result_success) {
     cgltf_free(data);
     LOG_ERROR(
-        "[AssetManager] openGltfImportDocument: cgltf_validate failed for {} ({})",
+        "[AssetManager] openGltfDocumentRaw: cgltf_validate failed for {} ({})",
         resolved.absolute.generic_string(), cgltfResultToString(validate_result));
     return false;
   }
@@ -1218,6 +1218,14 @@ bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
   out_document.absolute = resolved.absolute;
   out_document.canonical_key = resolved.canonical_key;
   out_document.data = data;
+  return true;
+}
+
+bool AssetManager::openGltfImportDocument(const eastl::string& virtual_path,
+                                          GltfImportDocument& out_document) {
+  if (!openGltfDocumentRaw(virtual_path, out_document)) {
+    return false;
+  }
   ++m_gltf_document_open_count;
   return true;
 }
@@ -1274,7 +1282,7 @@ eastl::shared_ptr<MeshAsset> AssetManager::loadMesh(
           "Intermediate + request Cook",
           key.c_str());
       GltfImportDocument document{};
-      if (openGltfImportDocument(descriptor.source, document) &&
+      if (openGltfDocumentRaw(descriptor.source, document) &&
           document.data != nullptr) {
         const cgltf_skin* skin = findSkinForMeshIndex(
             *document.data, static_cast<size_t>(descriptor.import.mesh_index));

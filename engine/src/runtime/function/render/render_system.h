@@ -401,6 +401,7 @@ class RenderSystem final {
   struct MeshDrawSlot {
     MeshDrawBucket bucket{MeshDrawBucket::None};
     uint32_t index{0};
+    EntityId entity_id{k_invalid_entity_id};
   };
   eastl::vector<MeshDrawSlot> m_draw_slot_by_entity;
   void setDrawSlot(EntityId entity_id, MeshDrawBucket bucket, uint32_t index);

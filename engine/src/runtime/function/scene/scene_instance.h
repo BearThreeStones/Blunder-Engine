@@ -10,6 +10,7 @@
 #include "runtime/core/math/math_types.h"
 #include "runtime/core/object/entity_store.h"
 #include "runtime/core/object/object_id.h"
+#include "runtime/function/scene/component_pool.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
@@ -51,7 +52,7 @@ class SceneInstance final : public IEntityStore {
   SceneInstance* getParent() const { return m_parent_instance; }
 
   void setRootTransform(const Vec3& position, const Quat& rotation,
-                      const Vec3& scale);
+                        const Vec3& scale);
   Mat4 getSceneToWorldMatrix() const;
 
   const eastl::string& getSourcePath() const { return m_source_path; }
@@ -62,9 +63,19 @@ class SceneInstance final : public IEntityStore {
   void setSceneDocument(eastl::shared_ptr<SceneDocument> document);
   const SceneDocument* sceneDocument() const;
 
+  /// True iff `id` has a non-zero generation and matches a live slot
+  /// (including tombstoned entities, excluding hard-destroyed/stale handles).
+  bool isValidEntity(EntityId id) const {
+    uint32_t slot = 0u;
+    return tryResolveSlot(id, slot);
+  }
+
   EntityId createEntity(eastl::string name, const Vec3& position,
                         const Quat& rotation, const Vec3& scale,
                         EntityId parent_id = k_invalid_entity_id) override;
+  /// Hard-destroy: unlinks hierarchy & name chain, releases bound Object &
+  /// components, bumps slot generation, and recycles the slot via free-list.
+  bool destroyEntity(EntityId id);
 
   bool getTransform(EntityId id, Vec3& out_position, Quat& out_rotation,
                     Vec3& out_scale) const override;
@@ -93,23 +104,29 @@ class SceneInstance final : public IEntityStore {
     if (it == m_name_to_id.end()) {
       return;
     }
+    uint32_t slot = 0u;
+    if (!tryResolveSlot(it->second, slot)) {
+      return;
+    }
     const size_t n = m_entities.size();
     size_t steps = 0;
-    for (size_t idx = idToIndex(it->second);
-         idx < n && idx < m_next_same_name.size() && steps < n; ++steps) {
-      fn(indexToId(idx), m_entities[idx]);
-      const uint32_t next = m_next_same_name[idx];
-      if (next == k_invalid_slot) {
-        break;
+    while (slot != k_invalid_slot && slot < n &&
+           slot < m_next_same_name.size() && steps < n) {
+      if (m_slot_alive[slot] != 0u) {
+        fn(slotToId(slot), m_entities[slot]);
       }
-      idx = next;
+      slot = m_next_same_name[slot];
+      ++steps;
     }
   }
   void collectActiveMeshRendererIdsInSubtree(EntityId root_id,
                                              eastl::vector<EntityId>& out_ids,
                                              size_t max_out_size = ~size_t{0}) const;
 
-  size_t getEntityCount() const { return m_entities.size(); }
+  /// Live entity count (includes tombstones, excludes hard-destroyed slots).
+  size_t getEntityCount() const { return m_live_entities.size(); }
+  /// Total allocated slot high-water mark (includes free slots).
+  size_t entitySlotCount() const { return m_slot_generations.size(); }
   Mat4 getWorldMatrix(EntityId id) const;
 
   void markTransformsDirty() override { m_world_matrices_dirty = true; }
@@ -122,9 +139,9 @@ class SceneInstance final : public IEntityStore {
   uint64_t sceneGeneration() const { return m_scene_generation; }
   /// Structural mesh-topology generation. Bumped on clear, setMeshRenderer,
   /// clearMeshRenderer, bindStreamedMeshes, rebindMeshRendererMaterialsFromMeshes,
-  /// setEntityParent, softDeleteEntity, and restoreEntity. NOT bumped by
-  /// setObjectActive alone so active toggles can use incremental visibility
-  /// patching via consumeChangedMeshVisibilityIds().
+  /// setEntityParent, destroyEntity, softDeleteEntity, and restoreEntity. NOT
+  /// bumped by setObjectActive alone so active toggles can use incremental
+  /// visibility patching via consumeChangedMeshVisibilityIds().
   uint64_t meshTopologyGeneration() const { return m_mesh_topology_generation; }
   /// Non-consuming monotonic counter bumped whenever a mesh renderer's world
   /// matrix actually changes. Safe for observers (e.g. SDFGI) after
@@ -162,33 +179,36 @@ class SceneInstance final : public IEntityStore {
 
   template <typename Fn>
   void forEachEntity(const Fn& fn) const {
-    for (size_t i = 0; i < m_entities.size(); ++i) {
-      fn(indexToId(i), m_entities[i]);
+    for (EntityId id : m_live_entities) {
+      fn(id, m_entities[entitySlotIndex(id)]);
     }
   }
 
   template <typename Fn>
   void forEachChild(EntityId parent_id, const Fn& fn) const {
     if (!isValid(parent_id)) {
-      for (size_t i = 0; i < m_entities.size(); ++i) {
-        if (!isValid(m_entities[i].getParentId())) {
-          fn(indexToId(i), m_entities[i]);
+      for (EntityId id : m_live_entities) {
+        const Entity& entity = m_entities[entitySlotIndex(id)];
+        if (!isValid(entity.getParentId())) {
+          fn(id, entity);
         }
       }
       return;
     }
-    const size_t parent_index = idToIndex(parent_id);
-    if (parent_index >= m_first_child.size()) {
+    uint32_t parent_slot = 0u;
+    if (!tryResolveSlot(parent_id, parent_slot) ||
+        parent_slot >= m_first_child.size()) {
       return;
     }
     const size_t n = m_entities.size();
     size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[parent_index];
-         child_idx != k_invalid_slot; child_idx = m_next_sibling[child_idx]) {
-      if (++sibling_steps > n || child_idx >= n) {
+    for (uint32_t child_slot = m_first_child[parent_slot];
+         child_slot != k_invalid_slot;
+         child_slot = m_next_sibling[child_slot]) {
+      if (++sibling_steps > n || child_slot >= n) {
         break;
       }
-      fn(indexToId(child_idx), m_entities[child_idx]);
+      fn(slotToId(child_slot), m_entities[child_slot]);
     }
   }
 
@@ -197,7 +217,7 @@ class SceneInstance final : public IEntityStore {
   void setMeshRenderer(EntityId id, MeshRendererComponent renderer);
   void clearMeshRenderer(EntityId id);
   bool hasMeshRenderer(EntityId id) const;
-  size_t meshRendererCount() const { return m_mesh_renderer_entities.size(); }
+  size_t meshRendererCount() const { return m_mesh_renderers.size(); }
   uint32_t pendingMeshRendererCount() const {
     return m_pending_mesh_renderer_count;
   }
@@ -211,14 +231,13 @@ class SceneInstance final : public IEntityStore {
   void rebindMeshRendererMaterialsFromMeshes();
   template <typename Fn>
   void forEachMeshRenderer(const Fn& fn) const {
-    const size_t count = m_mesh_renderer_entities.size();
-    for (size_t i = 0; i < count; ++i) {
-      const EntityId id = m_mesh_renderer_entities[i];
-      if (isOmittedFromDocument(id)) {
-        continue;
-      }
-      fn(id, m_mesh_renderer_data[i]);
-    }
+    m_mesh_renderers.forEach(
+        [&](EntityId id, const MeshRendererComponent& renderer) {
+          if (isOmittedFromDocument(id)) {
+            return;
+          }
+          fn(id, renderer);
+        });
   }
 
   void setCamera(EntityId id, CameraComponent camera);
@@ -227,12 +246,12 @@ class SceneInstance final : public IEntityStore {
   void clearCamera(EntityId id);
   template <typename Fn>
   void forEachCamera(const Fn& fn) const {
-    for (const auto& entry : m_cameras) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_cameras.forEach([&](EntityId id, const CameraComponent& camera) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, camera);
+    });
   }
 
   void setCameraFollow(EntityId id, CameraFollowComponent follow);
@@ -241,12 +260,13 @@ class SceneInstance final : public IEntityStore {
   void clearCameraFollow(EntityId id);
   template <typename Fn>
   void forEachCameraFollow(const Fn& fn) const {
-    for (const auto& entry : m_camera_follows) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
+    m_camera_follows.forEach(
+        [&](EntityId id, const CameraFollowComponent& follow) {
+          if (isTombstoned(id)) {
+            return;
+          }
+          fn(id, follow);
+        });
   }
 
   void setLeash(EntityId id, LeashComponent leash);
@@ -255,12 +275,12 @@ class SceneInstance final : public IEntityStore {
   void clearLeash(EntityId id);
   template <typename Fn>
   void forEachLeash(const Fn& fn) const {
-    for (const auto& entry : m_leashes) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_leashes.forEach([&](EntityId id, const LeashComponent& leash) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, leash);
+    });
   }
 
   void setLight(EntityId id, LightComponent light);
@@ -269,12 +289,12 @@ class SceneInstance final : public IEntityStore {
   void clearLight(EntityId id);
   template <typename Fn>
   void forEachLight(const Fn& fn) const {
-    for (const auto& entry : m_lights) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_lights.forEach([&](EntityId id, const LightComponent& light) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, light);
+    });
   }
 
   void setFog(EntityId id, FogComponent fog);
@@ -282,12 +302,12 @@ class SceneInstance final : public IEntityStore {
   void clearFog(EntityId id);
   template <typename Fn>
   void forEachFog(const Fn& fn) const {
-    for (const auto& entry : m_fogs) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_fogs.forEach([&](EntityId id, const FogComponent& fog) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, fog);
+    });
   }
 
   void setCollider(EntityId id, ColliderComponent collider);
@@ -295,12 +315,12 @@ class SceneInstance final : public IEntityStore {
   void clearCollider(EntityId id);
   template <typename Fn>
   void forEachCollider(const Fn& fn) const {
-    for (const auto& entry : m_colliders) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_colliders.forEach([&](EntityId id, const ColliderComponent& collider) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, collider);
+    });
   }
 
   void setCharacterController(EntityId id, CharacterControllerComponent cct);
@@ -313,12 +333,13 @@ class SceneInstance final : public IEntityStore {
   void clearEnvironment(EntityId id);
   template <typename Fn>
   void forEachEnvironment(const Fn& fn) const {
-    for (const auto& entry : m_environments) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
+    m_environments.forEach(
+        [&](EntityId id, const EnvironmentComponent& env) {
+          if (isTombstoned(id)) {
+            return;
+          }
+          fn(id, env);
+        });
   }
 
   void setLightArea(EntityId id, LightAreaComponent area);
@@ -326,21 +347,21 @@ class SceneInstance final : public IEntityStore {
   const LightAreaComponent* getLightArea(EntityId id) const;
   template <typename Fn>
   void forEachLightArea(const Fn& fn) {
-    for (auto& entry : m_light_areas) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_light_areas.forEach([&](EntityId id, LightAreaComponent& area) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, area);
+    });
   }
   template <typename Fn>
   void forEachLightArea(const Fn& fn) const {
-    for (const auto& entry : m_light_areas) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_light_areas.forEach([&](EntityId id, const LightAreaComponent& area) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, area);
+    });
   }
 
   void setGpuParticle(EntityId id, GpuParticleComponent particles);
@@ -348,12 +369,12 @@ class SceneInstance final : public IEntityStore {
   const GpuParticleComponent* getGpuParticle(EntityId id) const;
   template <typename Fn>
   void forEachGpuParticle(const Fn& fn) {
-    for (auto& entry : m_gpu_particles) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_gpu_particles.forEach([&](EntityId id, GpuParticleComponent& particles) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, particles);
+    });
   }
 
   void setGpuParticleCollisionBox(EntityId id,
@@ -362,12 +383,13 @@ class SceneInstance final : public IEntityStore {
       EntityId id) const;
   template <typename Fn>
   void forEachGpuParticleCollisionBox(const Fn& fn) const {
-    for (const auto& entry : m_particle_collision_boxes) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
+    m_particle_collision_boxes.forEach(
+        [&](EntityId id, const GpuParticleCollisionBoxComponent& box) {
+          if (isTombstoned(id)) {
+            return;
+          }
+          fn(id, box);
+        });
   }
 
   void setMultiMesh(EntityId id, MultiMeshComponent mesh);
@@ -375,12 +397,12 @@ class SceneInstance final : public IEntityStore {
   const MultiMeshComponent* getMultiMesh(EntityId id) const;
   template <typename Fn>
   void forEachMultiMesh(const Fn& fn) {
-    for (auto& entry : m_multimeshes) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_multimeshes.forEach([&](EntityId id, MultiMeshComponent& mesh) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, mesh);
+    });
   }
 
   /// Slot is an index on this entity (0..7). Path3D and PathFollow are separate.
@@ -389,31 +411,31 @@ class SceneInstance final : public IEntityStore {
   const Line3DComponent* getLine3D(EntityId id, int slot) const;
   template <typename Fn>
   void forEachLine3D(const Fn& fn) {
-    for (auto& entry : m_lines) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_lines.forEach([&](EntityId id, eastl::vector<Line3DSlot>& slots) {
+      if (isTombstoned(id)) {
+        return;
       }
-      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
-        if (!entry.second[slot].used) {
+      for (size_t slot = 0; slot < slots.size(); ++slot) {
+        if (!slots[slot].used) {
           continue;
         }
-        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+        fn(id, static_cast<int>(slot), slots[slot].line);
       }
-    }
+    });
   }
   template <typename Fn>
   void forEachLine3D(const Fn& fn) const {
-    for (const auto& entry : m_lines) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_lines.forEach([&](EntityId id, const eastl::vector<Line3DSlot>& slots) {
+      if (isTombstoned(id)) {
+        return;
       }
-      for (size_t slot = 0; slot < entry.second.size(); ++slot) {
-        if (!entry.second[slot].used) {
+      for (size_t slot = 0; slot < slots.size(); ++slot) {
+        if (!slots[slot].used) {
           continue;
         }
-        fn(entry.first, static_cast<int>(slot), entry.second[slot].line);
+        fn(id, static_cast<int>(slot), slots[slot].line);
       }
-    }
+    });
   }
 
   void setPath3D(EntityId id, Path3DComponent path);
@@ -422,34 +444,35 @@ class SceneInstance final : public IEntityStore {
   PathFollowComponent* getPathFollow(EntityId id);
   template <typename Fn>
   void forEachPathFollow(const Fn& fn) {
-    for (auto& entry : m_path_follows) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_path_follows.forEach([&](EntityId id, PathFollowComponent& follow) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, follow);
+    });
   }
 
   void setLabel3D(EntityId id, Label3DComponent label);
   Label3DComponent* getLabel3D(EntityId id);
   template <typename Fn>
   void forEachLabel3D(const Fn& fn) {
-    for (auto& entry : m_labels) {
-      if (isTombstoned(entry.first)) {
-        continue;
+    m_labels.forEach([&](EntityId id, Label3DComponent& label) {
+      if (isTombstoned(id)) {
+        return;
       }
-      fn(entry.first, entry.second);
-    }
+      fn(id, label);
+    });
   }
 
   template <typename Fn>
   void forEachCharacterController(const Fn& fn) const {
-    for (const auto& entry : m_character_controllers) {
-      if (isTombstoned(entry.first)) {
-        continue;
-      }
-      fn(entry.first, entry.second);
-    }
+    m_character_controllers.forEach(
+        [&](EntityId id, const CharacterControllerComponent& cct) {
+          if (isTombstoned(id)) {
+            return;
+          }
+          fn(id, cct);
+        });
   }
 
   const eastl::vector<eastl::string>& getGroups(EntityId id) const;
@@ -470,7 +493,7 @@ class SceneInstance final : public IEntityStore {
 
   void tick(float delta_time);
 
-  size_t boundObjectCount() const { return m_bound_object_ids_by_entity.size(); }
+  size_t boundObjectCount() const { return m_bound_objects.size(); }
   Object* findBoundObject(EntityId entity_id) const;
   Object* ensureBoundObject(EntityId entity_id);
   void releaseBoundObject(EntityId entity_id);
@@ -485,19 +508,37 @@ class SceneInstance final : public IEntityStore {
  private:
   static constexpr uint32_t k_invalid_slot = ~0u;
 
-  EntityId indexToId(size_t index) const;
-  size_t idToIndex(EntityId id) const;
+  bool tryResolveSlot(EntityId id, uint32_t& out_slot) const {
+    if (!isValid(id) || (id & k_entity_reserved_bit_mask) != 0u) {
+      return false;
+    }
+    const uint32_t slot = entitySlotIndex(id);
+    if (slot >= m_slot_generations.size() || m_slot_alive[slot] == 0u) {
+      return false;
+    }
+    if (slotToId(slot) != id) {
+      return false;
+    }
+    out_slot = slot;
+    return true;
+  }
+
+  EntityId slotToId(size_t slot) const {
+    return makeEntityId(static_cast<uint32_t>(slot), m_slot_generations[slot]);
+  }
+
   bool validateParentChains() const;
-  void linkChild(size_t child_index, EntityId parent_id);
-  void unlinkChild(size_t child_index);
+  void linkChild(uint32_t child_slot, EntityId parent_id);
+  void unlinkChild(uint32_t child_slot);
+  void unlinkEntityName(uint32_t slot);
   void rebuildHierarchyFlags();
-  void updateSubtreeHierarchyFlags(size_t root_index,
+  void updateSubtreeHierarchyFlags(uint32_t root_slot,
                                    bool queue_visibility_changes);
   void queueMeshWorldChange(EntityId id);
   void queueMeshVisibilityChange(EntityId id);
   void rebuildWorldMatrices();
   void updateWorldMatricesForEntityAndDescendants(EntityId id);
-  void noteChangedWorld(size_t index, const Mat4& previous, const Mat4& next);
+  void noteChangedWorld(size_t slot, const Mat4& previous, const Mat4& next);
   Mat4 composeWorldFromLocals(EntityId id) const;
 
   eastl::string m_source_path;
@@ -507,51 +548,53 @@ class SceneInstance final : public IEntityStore {
   Quat m_root_rotation{glm::identity<Quat>()};
   Vec3 m_root_scale{1.0f, 1.0f, 1.0f};
 
+  // Per-slot SoA storage (indexed by entitySlotIndex(id)).
   eastl::vector<Entity> m_entities;
   eastl::vector<Mat4> m_world_matrices;
-  // Persistent intrusive hierarchy links (indexed by entity index = id - 1).
+  eastl::vector<uint16_t> m_slot_generations;  // 1..2047 (never 0)
+  eastl::vector<uint8_t> m_slot_alive;         // 1 = occupied, 0 = free
+  eastl::vector<uint32_t> m_slot_to_live_index;
+  eastl::vector<EntityId> m_live_entities;     // Dense live EntityIds
+  eastl::vector<uint32_t> m_free_slots;        // Recycled slot stack
+  // Persistent intrusive hierarchy links (indexed by slot).
   eastl::vector<uint32_t> m_first_child;
   eastl::vector<uint32_t> m_last_child;
   eastl::vector<uint32_t> m_next_sibling;
   eastl::vector<uint32_t> m_prev_sibling;
-  // Cached flat hierarchy flags (indexed by entity index = id - 1).
+  // Cached flat hierarchy flags (indexed by slot).
   eastl::vector<uint8_t> m_active_in_hierarchy;
   eastl::vector<uint8_t> m_omitted_from_document;
   mutable eastl::vector<size_t> m_traversal_scratch;
   eastl::unordered_map<eastl::string, EntityId> m_name_to_id;
-  // Intrusive chain of entities sharing the same name (indexed by entity index).
+  // Intrusive chain of entities sharing the same name (indexed by slot).
   // m_name_to_id keeps the first entity for findEntityByName() semantics.
   eastl::vector<uint32_t> m_next_same_name;
-  // Dense sparse-set storage for MeshRendererComponent.
-  eastl::vector<EntityId> m_mesh_renderer_entities;
-  eastl::vector<MeshRendererComponent> m_mesh_renderer_data;
-  eastl::vector<uint32_t> m_mesh_renderer_slot_by_entity;
+  // Sparse-set component pools (zero EntityId hash maps).
+  ComponentPool<MeshRendererComponent> m_mesh_renderers;
   uint32_t m_pending_mesh_renderer_count{0};
-  eastl::unordered_map<EntityId, CameraComponent> m_cameras;
-  eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
-  eastl::unordered_map<EntityId, LeashComponent> m_leashes;
-  eastl::unordered_map<EntityId, LightComponent> m_lights;
-  eastl::unordered_map<EntityId, FogComponent> m_fogs;
-  eastl::unordered_map<EntityId, ColliderComponent> m_colliders;
-  eastl::unordered_map<EntityId, CharacterControllerComponent> m_character_controllers;
-  eastl::unordered_map<EntityId, EnvironmentComponent> m_environments;
-  eastl::unordered_map<EntityId, LightAreaComponent> m_light_areas;
-  eastl::unordered_map<EntityId, GpuParticleComponent> m_gpu_particles;
-  eastl::unordered_map<EntityId, GpuParticleCollisionBoxComponent>
-      m_particle_collision_boxes;
-  eastl::unordered_map<EntityId, MultiMeshComponent> m_multimeshes;
+  ComponentPool<CameraComponent> m_cameras;
+  ComponentPool<CameraFollowComponent> m_camera_follows;
+  ComponentPool<LeashComponent> m_leashes;
+  ComponentPool<LightComponent> m_lights;
+  ComponentPool<FogComponent> m_fogs;
+  ComponentPool<ColliderComponent> m_colliders;
+  ComponentPool<CharacterControllerComponent> m_character_controllers;
+  ComponentPool<EnvironmentComponent> m_environments;
+  ComponentPool<LightAreaComponent> m_light_areas;
+  ComponentPool<GpuParticleComponent> m_gpu_particles;
+  ComponentPool<GpuParticleCollisionBoxComponent> m_particle_collision_boxes;
+  ComponentPool<MultiMeshComponent> m_multimeshes;
   struct Line3DSlot final {
     bool used{false};
     Line3DComponent line{};
   };
-  eastl::unordered_map<EntityId, eastl::vector<Line3DSlot>> m_lines;
-  eastl::unordered_map<EntityId, Path3DComponent> m_paths;
-  eastl::unordered_map<EntityId, PathFollowComponent> m_path_follows;
-  eastl::unordered_map<EntityId, Label3DComponent> m_labels;
+  ComponentPool<eastl::vector<Line3DSlot>> m_lines;
+  ComponentPool<Path3DComponent> m_paths;
+  ComponentPool<PathFollowComponent> m_path_follows;
+  ComponentPool<Label3DComponent> m_labels;
   /// Objects created for Behaviour-bearing entities; destroyed on clear().
-  eastl::vector<ObjectId> m_bound_object_ids;
-  eastl::unordered_map<EntityId, ObjectId> m_bound_object_ids_by_entity;
-  eastl::unordered_map<EntityId, eastl::string> m_default_animation_clip_names;
+  ComponentPool<ObjectId> m_bound_objects;
+  ComponentPool<eastl::string> m_default_animation_clip_names;
   AABB m_world_bounds{};
   bool m_has_world_bounds{false};
   bool m_world_matrices_dirty{true};
@@ -582,9 +625,9 @@ class SceneInstance final : public IEntityStore {
   void bumpMeshTopologyGeneration() { ++m_mesh_topology_generation; }
 };
 
-/// Prefer Main camera; else first camera in ascending EntityId order (stable).
-/// Walks `m_cameras`, not every entity. EntityId is slot index + 1, so sorting
-/// by id matches `idToIndex` / `forEachEntity` order.
+/// Prefer Main camera; else first camera in ascending slot order (stable).
+/// Walks `m_cameras`, not every entity. Sorting by `entitySlotIndex` preserves
+/// deterministic slot-order preference across recycled slots.
 inline ResolvedPlayCamera resolvePlayCameraFromScene(const SceneInstance& scene,
                                                      float aspect) {
   eastl::vector<PlayCameraResolveInput> cams;
@@ -600,7 +643,8 @@ inline ResolvedPlayCamera resolvePlayCameraFromScene(const SceneInstance& scene,
   });
   eastl::sort(cams.begin(), cams.end(),
               [](const PlayCameraResolveInput& a, const PlayCameraResolveInput& b) {
-                return a.entity_id < b.entity_id;
+                return entitySlotIndex(a.entity_id) <
+                       entitySlotIndex(b.entity_id);
               });
   return resolvePlayCamera(cams.data(), cams.size(), aspect,
                            getDebugCameraOverrideEntityId());
