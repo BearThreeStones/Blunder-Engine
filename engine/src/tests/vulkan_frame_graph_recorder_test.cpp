@@ -347,6 +347,113 @@ int main() {
                     m.src_access == VK_ACCESS_SHADER_WRITE_BIT);
   }
 
+  // Slice 2: 3-arg depth mapping & buildVulkanBarrierCommand checks.
+  {
+    using Blunder::FrameGraphFormat;
+    using Blunder::vulkan_backend::buildVulkanBarrierCommand;
+    using Blunder::vulkan_backend::mapFrameGraphBarrier;
+
+    const Blunder::FrameGraphBarrier depth_to_sample = makeBarrier(
+        FrameGraphUsage::DepthAttachment, FrameGraphAccessKind::Write, false,
+        FrameGraphUsage::Sampled, FrameGraphAccessKind::Read);
+    const auto dm = mapFrameGraphBarrier(depth_to_sample,
+                                         FrameGraphResourceShape::Texture,
+                                         FrameGraphFormat::D32_SFLOAT);
+    expect_true("3-arg D32_SFLOAT DepthWrite -> SampledRead layout",
+                dm.old_layout ==
+                        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
+                    dm.new_layout ==
+                        VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+
+    const Blunder::FrameGraphBarrier load_color = makeBarrier(
+        FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write, false,
+        FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write);
+    const auto load_cmd = buildVulkanBarrierCommand(
+        load_color, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::R8G8B8A8_UNORM, reinterpret_cast<VkImage>(0x1),
+        VK_IMAGE_ASPECT_COLOR_BIT, 4u, 6u, VK_NULL_HANDLE);
+    expect_true(
+        "LOAD/blend ColorAttachment Write adds READ_BIT and keeps mip/layers",
+        load_cmd.should_emit && !load_cmd.is_buffer &&
+            (load_cmd.image_barrier.dstAccessMask &
+             (VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+              VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT)) ==
+                (VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                 VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) &&
+            load_cmd.image_barrier.subresourceRange.levelCount == 4u &&
+            load_cmd.image_barrier.subresourceRange.layerCount == 6u);
+
+    const Blunder::FrameGraphBarrier first_color = makeBarrier(
+        FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write, true,
+        FrameGraphUsage::ColorAttachment, FrameGraphAccessKind::Write);
+    const auto first_cmd = buildVulkanBarrierCommand(
+        first_color, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::R8G8B8A8_UNORM, reinterpret_cast<VkImage>(0x1),
+        VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u, VK_NULL_HANDLE);
+    expect_true(
+        "First write from UNDEFINED does not add COLOR_ATTACHMENT_READ_BIT",
+        first_cmd.should_emit &&
+            (first_cmd.image_barrier.dstAccessMask &
+             VK_ACCESS_COLOR_ATTACHMENT_READ_BIT) == 0u &&
+            (first_cmd.image_barrier.dstAccessMask &
+             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) != 0u);
+
+    const Blunder::FrameGraphBarrier depth_rr = makeBarrier(
+        FrameGraphUsage::Sampled, FrameGraphAccessKind::Read, false,
+        FrameGraphUsage::DepthAttachment, FrameGraphAccessKind::Read);
+    const auto rr_cmd = buildVulkanBarrierCommand(
+        depth_rr, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::D32_SFLOAT, reinterpret_cast<VkImage>(0x2),
+        VK_IMAGE_ASPECT_DEPTH_BIT, 1u, 1u, VK_NULL_HANDLE);
+    expect_true(
+        "Depth Read(Sampled) -> Read(DepthAttachment) emits execution-chain visibility barrier",
+        rr_cmd.should_emit && !rr_cmd.is_buffer &&
+            rr_cmd.image_barrier.oldLayout ==
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
+            rr_cmd.image_barrier.newLayout ==
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
+            rr_cmd.image_barrier.srcAccessMask == 0u &&
+            (rr_cmd.image_barrier.dstAccessMask &
+             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT) != 0u &&
+            (rr_cmd.dst_stage &
+             (VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+              VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT)) != 0u);
+
+    const Blunder::FrameGraphBarrier depth_rr_same = makeBarrier(
+        FrameGraphUsage::Sampled, FrameGraphAccessKind::Read, false,
+        FrameGraphUsage::Sampled, FrameGraphAccessKind::Read);
+    const auto rr_same_cmd = buildVulkanBarrierCommand(
+        depth_rr_same, FrameGraphResourceShape::Texture,
+        FrameGraphFormat::D32_SFLOAT, reinterpret_cast<VkImage>(0x2),
+        VK_IMAGE_ASPECT_DEPTH_BIT, 1u, 1u, VK_NULL_HANDLE);
+    expect_true("Depth Read(Sampled) -> Read(Sampled) same usage skipped",
+                !rr_same_cmd.should_emit);
+
+    const Blunder::FrameGraphBarrier buf_rr_diff = makeBarrier(
+        FrameGraphUsage::Storage, FrameGraphAccessKind::Read, false,
+        FrameGraphUsage::IndirectArgs, FrameGraphAccessKind::Read);
+    const auto buf_rr_cmd = buildVulkanBarrierCommand(
+        buf_rr_diff, FrameGraphResourceShape::Buffer,
+        FrameGraphFormat::Undefined, VK_NULL_HANDLE, 0u, 1u, 1u,
+        reinterpret_cast<VkBuffer>(0x3));
+    expect_true(
+        "Buffer Read(Storage) -> Read(IndirectArgs) emits visibility barrier",
+        buf_rr_cmd.should_emit && buf_rr_cmd.is_buffer &&
+            buf_rr_cmd.buffer_barrier.srcAccessMask == 0u &&
+            (buf_rr_cmd.buffer_barrier.dstAccessMask &
+             VK_ACCESS_INDIRECT_COMMAND_READ_BIT) != 0u);
+
+    const Blunder::FrameGraphBarrier buf_rr_same = makeBarrier(
+        FrameGraphUsage::IndirectArgs, FrameGraphAccessKind::Read, false,
+        FrameGraphUsage::IndirectArgs, FrameGraphAccessKind::Read);
+    const auto buf_rr_same_cmd = buildVulkanBarrierCommand(
+        buf_rr_same, FrameGraphResourceShape::Buffer,
+        FrameGraphFormat::Undefined, VK_NULL_HANDLE, 0u, 1u, 1u,
+        reinterpret_cast<VkBuffer>(0x3));
+    expect_true("Buffer Read(IndirectArgs) -> Read(IndirectArgs) skipped",
+                !buf_rr_same_cmd.should_emit);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d FAIL\n", g_failures);
     return 1;

@@ -283,11 +283,14 @@ void OverlaySystem::draw_overlay_lines(VkCommandBuffer cmd) {
   m_line_pass.end(cmd);
 }
 
-void OverlaySystem::draw_overlay_aa(VkCommandBuffer cmd) {
+void OverlaySystem::draw_overlay_aa_with_snapshot(VkCommandBuffer cmd,
+                                                  VkImageView snapshot_view,
+                                                  uint64_t snapshot_id) {
   if (!authorshipOverlaysActive()) {
     return;
   }
-  m_anti_aliasing.apply(cmd, m_native_offscreen, m_state);
+  m_anti_aliasing.applyWithSnapshot(cmd, m_native_offscreen, snapshot_view,
+                                    m_state, snapshot_id);
 }
 
 void OverlaySystem::draw_debug_draw(VkCommandBuffer cmd) {

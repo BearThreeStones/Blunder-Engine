@@ -402,6 +402,44 @@ target_precompile_headers(vulkan_frame_graph_recorder_test
 add_test(NAME vulkan_frame_graph_recorder_test
          COMMAND vulkan_frame_graph_recorder_test)
 
+add_executable(vulkan_transient_pool_test
+    "vulkan_transient_pool_test.cpp"
+)
+
+target_link_libraries(vulkan_transient_pool_test
+    PRIVATE engine_runtime vma
+)
+
+if(MSVC)
+    target_compile_options(vulkan_transient_pool_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(vulkan_transient_pool_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME vulkan_transient_pool_test
+         COMMAND vulkan_transient_pool_test)
+
+add_executable(main_render_graph_builder_test
+    "main_render_graph_builder_test.cpp"
+)
+
+target_link_libraries(main_render_graph_builder_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(main_render_graph_builder_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(main_render_graph_builder_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME main_render_graph_builder_test
+         COMMAND main_render_graph_builder_test)
+
 add_executable(texture_loader_test
     "texture_loader_test.cpp"
 )

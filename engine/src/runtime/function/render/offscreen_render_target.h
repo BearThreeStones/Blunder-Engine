@@ -40,6 +40,17 @@ class OffscreenRenderTarget final {
   /// the lit offscreen. Compatible with `getFramebuffer()` and with pipelines
   /// built against the CLEAR pass.
   VkRenderPass getLoadRenderPass() const { return m_load_render_pass; }
+  /// Frame-graph managed CLEAR pass ending in COLOR_ATTACHMENT_OPTIMAL and
+  /// DEPTH_STENCIL_ATTACHMENT_OPTIMAL.
+  VkRenderPass getFgRenderPass() const { return m_fg_render_pass; }
+  /// Frame-graph managed LOAD pass keeping COLOR_ATTACHMENT_OPTIMAL and
+  /// DEPTH_STENCIL_ATTACHMENT_OPTIMAL for Forward late-occlusion draws.
+  VkRenderPass getFgLoadRenderPass() const { return m_fg_load_render_pass; }
+  /// Frame-graph managed LOAD pass with read-only depth attachment ending in
+  /// COLOR_ATTACHMENT_OPTIMAL and DEPTH_STENCIL_READ_ONLY_OPTIMAL.
+  VkRenderPass getLoadDepthReadOnlyRenderPass() const {
+    return m_load_depth_readonly_render_pass;
+  }
   VkImage getImage() const;
   VkImage getImage(uint32_t buffer_index) const;
   VkImageView getImageView() const;
@@ -56,6 +67,15 @@ class OffscreenRenderTarget final {
   void beginLoadRenderPass(VkCommandBuffer cmd, VkSubpassContents contents);
   /// Ends a pass begun with `beginLoadRenderPass` and records final layouts.
   void endLoadRenderPass(VkCommandBuffer cmd);
+  void beginFgRenderPass(VkCommandBuffer cmd, const VkClearValue* clear_values,
+                         uint32_t clear_value_count,
+                         VkSubpassContents contents);
+  void endFgRenderPass(VkCommandBuffer cmd);
+  void beginFgLoadRenderPass(VkCommandBuffer cmd, VkSubpassContents contents);
+  void endFgLoadRenderPass(VkCommandBuffer cmd);
+  void beginFgLoadDepthReadOnlyPass(VkCommandBuffer cmd,
+                                    VkSubpassContents contents);
+  void endFgLoadDepthReadOnlyPass(VkCommandBuffer cmd);
   VkExtent2D getExtent() const { return {m_width, m_height}; }
   VkFormat getFormat() const { return m_format; }
 
@@ -83,6 +103,9 @@ class OffscreenRenderTarget final {
 
   void createRenderPass();
   void createLoadRenderPass();
+  void createFgRenderPass();
+  void createFgLoadRenderPass();
+  void createLoadDepthReadOnlyRenderPass();
   void createImageAndFramebuffer();
   void destroyImageAndFramebuffer();
   void createBufferSlot(uint32_t slot_index);
@@ -95,6 +118,9 @@ class OffscreenRenderTarget final {
   VulkanAllocator* m_allocator{nullptr};
   VkRenderPass m_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_load_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_fg_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_fg_load_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_load_depth_readonly_render_pass{VK_NULL_HANDLE};
   eastl::array<BufferSlot, k_buffer_count> m_buffers{};
   uint32_t m_active_buffer_index{0};
   uint32_t m_width{0};

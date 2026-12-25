@@ -167,10 +167,12 @@ void SsaOPass::initialize(VulkanContext* context, VulkanAllocator* allocator,
   linear_sampler_info.minFilter = VK_FILTER_LINEAR;
   vkCreateSampler(device, &linear_sampler_info, nullptr, &m_linear_sampler);
 
-  m_uniform_buffer = eastl::make_unique<VulkanBuffer>();
-  m_uniform_buffer->create(m_allocator, sizeof(SsaOUniformData),
-                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                           VMA_MEMORY_USAGE_CPU_TO_GPU);
+  for (uint32_t i = 0; i < k_composite_slots; ++i) {
+    m_uniform_buffer[i] = eastl::make_unique<VulkanBuffer>();
+    m_uniform_buffer[i]->create(m_allocator, sizeof(SsaOUniformData),
+                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                VMA_MEMORY_USAGE_CPU_TO_GPU);
+  }
 
   createNoiseTexture();
   createRenderPasses();
@@ -186,15 +188,6 @@ void SsaOPass::shutdown() {
   destroyPipelines();
   destroyDescriptorResources();
   destroyRenderPasses();
-  destroyAoResources();
-  for (uint32_t slot = 0; slot < k_composite_slots; ++slot) {
-    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
-      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
-                           nullptr);
-      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
-    }
-    m_composite_color_view[slot] = VK_NULL_HANDLE;
-  }
 
   VkDevice device = m_context->getDevice();
   if (m_linear_sampler != VK_NULL_HANDLE) {
@@ -206,9 +199,11 @@ void SsaOPass::shutdown() {
     m_depth_sampler = VK_NULL_HANDLE;
   }
 
-  if (m_uniform_buffer) {
-    m_uniform_buffer->destroy();
-    m_uniform_buffer.reset();
+  for (uint32_t i = 0; i < k_composite_slots; ++i) {
+    if (m_uniform_buffer[i]) {
+      m_uniform_buffer[i]->destroy();
+      m_uniform_buffer[i].reset();
+    }
   }
 
   m_noise_texture.reset();
@@ -228,17 +223,7 @@ void SsaOPass::resize(uint32_t width, uint32_t height) {
   }
   m_width = width;
   m_height = height;
-
-  destroyAoResources();
-  for (uint32_t slot = 0; slot < k_composite_slots; ++slot) {
-    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
-      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
-                           nullptr);
-      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
-    }
-    m_composite_color_view[slot] = VK_NULL_HANDLE;
-  }
-  createAoResources();
+  dropFramebuffers();
 }
 
 void SsaOPass::createNoiseTexture() {
@@ -260,7 +245,7 @@ void SsaOPass::createRenderPasses() {
     ao_color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     ao_color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     ao_color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    ao_color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ao_color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
     VkAttachmentReference ao_ref{};
     ao_ref.attachment = 0;
@@ -302,8 +287,8 @@ void SsaOPass::createRenderPasses() {
     scene_color.samples = VK_SAMPLE_COUNT_1_BIT;
     scene_color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     scene_color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    scene_color.initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    scene_color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    scene_color.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    scene_color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
     VkAttachmentReference scene_ref{};
     scene_ref.attachment = 0;
@@ -349,10 +334,38 @@ void SsaOPass::createRenderPasses() {
   }
 }
 
+void SsaOPass::dropFramebuffers() {
+  if (!m_context) {
+    return;
+  }
+  VkDevice device = m_context->getDevice();
+  for (uint32_t i = 0; i < k_composite_slots; ++i) {
+    if (m_fg_ao_framebuffer[i] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(device, m_fg_ao_framebuffer[i], nullptr);
+      m_fg_ao_framebuffer[i] = VK_NULL_HANDLE;
+    }
+    m_fg_ao_view[i] = VK_NULL_HANDLE;
+    m_fg_ao_id[i] = 0u;
+    if (m_composite_framebuffer[i] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(device, m_composite_framebuffer[i], nullptr);
+      m_composite_framebuffer[i] = VK_NULL_HANDLE;
+    }
+    m_composite_color_view[i] = VK_NULL_HANDLE;
+    m_generate_desc_valid[i] = false;
+    m_generate_desc_depth_view[i] = VK_NULL_HANDLE;
+    m_apply_desc_valid[i] = false;
+    m_apply_desc_snapshot_view[i] = VK_NULL_HANDLE;
+    m_apply_desc_snapshot_id[i] = 0u;
+    m_apply_desc_ao_view[i] = VK_NULL_HANDLE;
+    m_apply_desc_ao_id[i] = 0u;
+  }
+}
+
 void SsaOPass::destroyRenderPasses() {
   if (!m_context) {
     return;
   }
+  dropFramebuffers();
   VkDevice device = m_context->getDevice();
   if (m_composite_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(device, m_composite_render_pass, nullptr);
@@ -362,111 +375,6 @@ void SsaOPass::destroyRenderPasses() {
     vkDestroyRenderPass(device, m_ao_render_pass, nullptr);
     m_ao_render_pass = VK_NULL_HANDLE;
   }
-}
-
-void SsaOPass::createAoResources() {
-  if (m_width == 0 || m_height == 0) {
-    return;
-  }
-  ASSERT(m_ao_render_pass != VK_NULL_HANDLE);
-
-  VkDevice device = m_context->getDevice();
-
-  VkImageCreateInfo image_info{};
-  image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-  image_info.imageType = VK_IMAGE_TYPE_2D;
-  image_info.format = VK_FORMAT_R8_UNORM;
-  image_info.extent = {m_width, m_height, 1};
-  image_info.mipLevels = 1;
-  image_info.arrayLayers = 1;
-  image_info.samples = VK_SAMPLE_COUNT_1_BIT;
-  image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-  image_info.usage =
-      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-  image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-  VmaAllocationCreateInfo alloc_info{};
-  alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-
-  const VkResult img_result = vmaCreateImage(
-      m_allocator->getAllocator(), &image_info, &alloc_info, &m_ao_image,
-      &m_ao_allocation, nullptr);
-  if (img_result != VK_SUCCESS) {
-    LOG_FATAL("[SsaOPass] vmaCreateImage AO failed: {}", static_cast<int>(img_result));
-  }
-
-  VkImageViewCreateInfo view_info{};
-  view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-  view_info.image = m_ao_image;
-  view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-  view_info.format = VK_FORMAT_R8_UNORM;
-  view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  view_info.subresourceRange.levelCount = 1;
-  view_info.subresourceRange.layerCount = 1;
-  vkCreateImageView(device, &view_info, nullptr, &m_ao_image_view);
-
-  VkImageView attachments[] = {m_ao_image_view};
-  VkFramebufferCreateInfo fb_info{};
-  fb_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-  fb_info.renderPass = m_ao_render_pass;
-  fb_info.attachmentCount = 1;
-  fb_info.pAttachments = attachments;
-  fb_info.width = m_width;
-  fb_info.height = m_height;
-  fb_info.layers = 1;
-  vkCreateFramebuffer(device, &fb_info, nullptr, &m_ao_framebuffer);
-
-  m_ao_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-  VkImageCreateInfo snapshot_info = image_info;
-  snapshot_info.format = VK_FORMAT_R8G8B8A8_UNORM;
-  snapshot_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-
-  const VkResult snapshot_result = vmaCreateImage(
-      m_allocator->getAllocator(), &snapshot_info, &alloc_info,
-      &m_scene_snapshot_image, &m_scene_snapshot_allocation, nullptr);
-  if (snapshot_result != VK_SUCCESS) {
-    LOG_FATAL("[SsaOPass] vmaCreateImage scene snapshot failed: {}",
-              static_cast<int>(snapshot_result));
-  }
-
-  view_info.format = VK_FORMAT_R8G8B8A8_UNORM;
-  view_info.image = m_scene_snapshot_image;
-  vkCreateImageView(device, &view_info, nullptr, &m_scene_snapshot_view);
-  m_scene_snapshot_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-void SsaOPass::destroyAoResources() {
-  if (!m_context) {
-    return;
-  }
-  VkDevice device = m_context->getDevice();
-  if (m_ao_framebuffer != VK_NULL_HANDLE) {
-    vkDestroyFramebuffer(device, m_ao_framebuffer, nullptr);
-    m_ao_framebuffer = VK_NULL_HANDLE;
-  }
-  if (m_ao_image_view != VK_NULL_HANDLE) {
-    vkDestroyImageView(device, m_ao_image_view, nullptr);
-    m_ao_image_view = VK_NULL_HANDLE;
-  }
-  if (m_ao_image != VK_NULL_HANDLE) {
-    vmaDestroyImage(m_allocator->getAllocator(), m_ao_image, m_ao_allocation);
-    m_ao_image = VK_NULL_HANDLE;
-    m_ao_allocation = VK_NULL_HANDLE;
-  }
-  m_ao_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-  if (m_scene_snapshot_view != VK_NULL_HANDLE) {
-    vkDestroyImageView(device, m_scene_snapshot_view, nullptr);
-    m_scene_snapshot_view = VK_NULL_HANDLE;
-  }
-  if (m_scene_snapshot_image != VK_NULL_HANDLE) {
-    vmaDestroyImage(m_allocator->getAllocator(), m_scene_snapshot_image,
-                     m_scene_snapshot_allocation);
-    m_scene_snapshot_image = VK_NULL_HANDLE;
-    m_scene_snapshot_allocation = VK_NULL_HANDLE;
-  }
-  m_scene_snapshot_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
 void SsaOPass::createDescriptorResources() {
@@ -535,63 +443,74 @@ void SsaOPass::createDescriptorResources() {
                          &m_apply_pipeline_layout);
 
   VkDescriptorPoolSize pool_sizes[] = {
-      {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
-      {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 6},
-      {VK_DESCRIPTOR_TYPE_SAMPLER, 6},
+      {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2u * k_composite_slots},
+      {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 6u * k_composite_slots},
+      {VK_DESCRIPTOR_TYPE_SAMPLER, 6u * k_composite_slots},
   };
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool_info.maxSets = 2;
+  pool_info.maxSets = 2u * k_composite_slots;
   pool_info.poolSizeCount = 3;
   pool_info.pPoolSizes = pool_sizes;
   vkCreateDescriptorPool(device, &pool_info, nullptr, &m_descriptor_pool);
 
-  VkDescriptorSetAllocateInfo alloc_info{};
-  alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-  alloc_info.descriptorPool = m_descriptor_pool;
-  alloc_info.descriptorSetCount = 1;
+  for (uint32_t slot = 0; slot < k_composite_slots; ++slot) {
+    VkDescriptorSetAllocateInfo alloc_info{};
+    alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc_info.descriptorPool = m_descriptor_pool;
+    alloc_info.descriptorSetCount = 1;
 
-  alloc_info.pSetLayouts = &m_generate_descriptor_layout;
-  vkAllocateDescriptorSets(device, &alloc_info, &m_generate_descriptor_set);
+    alloc_info.pSetLayouts = &m_generate_descriptor_layout;
+    vkAllocateDescriptorSets(device, &alloc_info,
+                             &m_generate_descriptor_set[slot]);
 
-  alloc_info.pSetLayouts = &m_apply_descriptor_layout;
-  vkAllocateDescriptorSets(device, &alloc_info, &m_apply_descriptor_set);
+    alloc_info.pSetLayouts = &m_apply_descriptor_layout;
+    vkAllocateDescriptorSets(device, &alloc_info,
+                             &m_apply_descriptor_set[slot]);
 
-  VkDescriptorBufferInfo ubo_info{};
-  ubo_info.buffer = m_uniform_buffer->getBuffer();
-  ubo_info.range = sizeof(SsaOUniformData);
+    VkDescriptorBufferInfo ubo_info{};
+    ubo_info.buffer = m_uniform_buffer[slot]->getBuffer();
+    ubo_info.range = sizeof(SsaOUniformData);
 
-  VkWriteDescriptorSet ubo_writes[2]{};
-  for (uint32_t i = 0; i < 2; ++i) {
-    ubo_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    ubo_writes[i].dstBinding = 0;
-    ubo_writes[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    ubo_writes[i].descriptorCount = 1;
-    ubo_writes[i].pBufferInfo = &ubo_info;
-  }
-  ubo_writes[0].dstSet = m_generate_descriptor_set;
-  ubo_writes[1].dstSet = m_apply_descriptor_set;
-  vkUpdateDescriptorSets(device, 2, ubo_writes, 0, nullptr);
+    VkWriteDescriptorSet ubo_writes[2]{};
+    for (uint32_t i = 0; i < 2; ++i) {
+      ubo_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      ubo_writes[i].dstBinding = 0;
+      ubo_writes[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      ubo_writes[i].descriptorCount = 1;
+      ubo_writes[i].pBufferInfo = &ubo_info;
+    }
+    ubo_writes[0].dstSet = m_generate_descriptor_set[slot];
+    ubo_writes[1].dstSet = m_apply_descriptor_set[slot];
+    vkUpdateDescriptorSets(device, 2, ubo_writes, 0, nullptr);
 
-  if (m_noise_texture) {
-    VkDescriptorImageInfo noise_image_info{};
-    noise_image_info.imageView = m_noise_texture->getImageView();
-    noise_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkDescriptorImageInfo noise_sampler_info{};
-    noise_sampler_info.sampler = m_noise_texture->getSampler();
+    if (m_noise_texture) {
+      VkDescriptorImageInfo noise_image_info{};
+      noise_image_info.imageView = m_noise_texture->getImageView();
+      noise_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      VkDescriptorImageInfo noise_sampler_info{};
+      noise_sampler_info.sampler = m_noise_texture->getSampler();
 
-    VkWriteDescriptorSet noise_writes[2]{};
-    noise_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    noise_writes[0].dstSet = m_generate_descriptor_set;
-    noise_writes[0].dstBinding = 3;
-    noise_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    noise_writes[0].descriptorCount = 1;
-    noise_writes[0].pImageInfo = &noise_image_info;
-    noise_writes[1] = noise_writes[0];
-    noise_writes[1].dstBinding = 4;
-    noise_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-    noise_writes[1].pImageInfo = &noise_sampler_info;
-    vkUpdateDescriptorSets(device, 2, noise_writes, 0, nullptr);
+      VkWriteDescriptorSet noise_writes[2]{};
+      noise_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      noise_writes[0].dstSet = m_generate_descriptor_set[slot];
+      noise_writes[0].dstBinding = 3;
+      noise_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+      noise_writes[0].descriptorCount = 1;
+      noise_writes[0].pImageInfo = &noise_image_info;
+      noise_writes[1] = noise_writes[0];
+      noise_writes[1].dstBinding = 4;
+      noise_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+      noise_writes[1].pImageInfo = &noise_sampler_info;
+      vkUpdateDescriptorSets(device, 2, noise_writes, 0, nullptr);
+    }
+    m_generate_desc_valid[slot] = false;
+    m_generate_desc_depth_view[slot] = VK_NULL_HANDLE;
+    m_apply_desc_valid[slot] = false;
+    m_apply_desc_snapshot_view[slot] = VK_NULL_HANDLE;
+    m_apply_desc_snapshot_id[slot] = 0u;
+    m_apply_desc_ao_view[slot] = VK_NULL_HANDLE;
+    m_apply_desc_ao_id[slot] = 0u;
   }
 }
 
@@ -600,8 +519,17 @@ void SsaOPass::destroyDescriptorResources() {
     return;
   }
   VkDevice device = m_context->getDevice();
-  m_generate_descriptor_set = VK_NULL_HANDLE;
-  m_apply_descriptor_set = VK_NULL_HANDLE;
+  for (uint32_t slot = 0; slot < k_composite_slots; ++slot) {
+    m_generate_descriptor_set[slot] = VK_NULL_HANDLE;
+    m_apply_descriptor_set[slot] = VK_NULL_HANDLE;
+    m_generate_desc_valid[slot] = false;
+    m_generate_desc_depth_view[slot] = VK_NULL_HANDLE;
+    m_apply_desc_valid[slot] = false;
+    m_apply_desc_snapshot_view[slot] = VK_NULL_HANDLE;
+    m_apply_desc_snapshot_id[slot] = 0u;
+    m_apply_desc_ao_view[slot] = VK_NULL_HANDLE;
+    m_apply_desc_ao_id[slot] = 0u;
+  }
   if (m_descriptor_pool != VK_NULL_HANDLE) {
     vkDestroyDescriptorPool(device, m_descriptor_pool, nullptr);
     m_descriptor_pool = VK_NULL_HANDLE;
@@ -671,21 +599,27 @@ void SsaOPass::destroyPipelines() {
   }
 }
 
-void SsaOPass::writeGenerateDescriptors(OffscreenRenderTarget* offscreen) {
+void SsaOPass::writeGenerateDescriptors(uint32_t slot,
+                                        OffscreenRenderTarget* offscreen) {
   if (!offscreen) {
+    return;
+  }
+  const VkImageView depth_view = offscreen->getDepthImageView();
+  if (m_generate_desc_valid[slot] &&
+      m_generate_desc_depth_view[slot] == depth_view) {
     return;
   }
   VkDevice device = m_context->getDevice();
 
   VkDescriptorImageInfo depth_image_info{};
-  depth_image_info.imageView = offscreen->getDepthImageView();
+  depth_image_info.imageView = depth_view;
   depth_image_info.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo depth_sampler_info{};
   depth_sampler_info.sampler = m_depth_sampler;
 
   VkWriteDescriptorSet writes[2]{};
   writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  writes[0].dstSet = m_generate_descriptor_set;
+  writes[0].dstSet = m_generate_descriptor_set[slot];
   writes[0].dstBinding = 1;
   writes[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   writes[0].descriptorCount = 1;
@@ -695,94 +629,35 @@ void SsaOPass::writeGenerateDescriptors(OffscreenRenderTarget* offscreen) {
   writes[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   writes[1].pImageInfo = &depth_sampler_info;
   vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+  m_generate_desc_valid[slot] = true;
+  m_generate_desc_depth_view[slot] = depth_view;
 }
 
-void SsaOPass::copySceneSnapshot(VkCommandBuffer cmd,
-                                 OffscreenRenderTarget* offscreen) {
-  if (!offscreen || m_scene_snapshot_image == VK_NULL_HANDLE) {
+void SsaOPass::writeApplyDescriptorsForViews(uint32_t slot,
+                                             VkImageView snapshot_view,
+                                             uint64_t snapshot_id,
+                                             VkImageView ao_view,
+                                             uint64_t ao_id) {
+  if (ao_view == VK_NULL_HANDLE || snapshot_view == VK_NULL_HANDLE) {
     return;
   }
-
-  VkImage src = offscreen->getImage();
-  VkImage dst = m_scene_snapshot_image;
-
-  VkImageMemoryBarrier barriers[2]{};
-  barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].image = src;
-  barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  barriers[0].subresourceRange.levelCount = 1;
-  barriers[0].subresourceRange.layerCount = 1;
-  barriers[0].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  barriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  barriers[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-  barriers[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-
-  barriers[1] = barriers[0];
-  barriers[1].image = dst;
-  barriers[1].oldLayout = m_scene_snapshot_layout;
-  barriers[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-  barriers[1].srcAccessMask = 0;
-  barriers[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-
-  vkCmdPipelineBarrier(cmd,
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                           VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                       nullptr, 2, barriers);
-
-  VkImageCopy copy_region{};
-  copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  copy_region.srcSubresource.layerCount = 1;
-  copy_region.dstSubresource = copy_region.srcSubresource;
-  copy_region.extent = {m_width, m_height, 1};
-  vkCmdCopyImage(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
-                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy_region);
-
-  VkImageMemoryBarrier post_barriers[2]{};
-  post_barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  post_barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  post_barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  post_barriers[0].image = src;
-  post_barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  post_barriers[0].subresourceRange.levelCount = 1;
-  post_barriers[0].subresourceRange.layerCount = 1;
-  post_barriers[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  post_barriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  post_barriers[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-  post_barriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-  post_barriers[1] = post_barriers[0];
-  post_barriers[1].image = dst;
-  post_barriers[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-  post_barriers[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  post_barriers[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  post_barriers[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0,
-                       nullptr, 2, post_barriers);
-
-  m_scene_snapshot_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-}
-
-void SsaOPass::writeApplyDescriptors() {
-  if (m_ao_image_view == VK_NULL_HANDLE ||
-      m_scene_snapshot_view == VK_NULL_HANDLE) {
+  if (m_apply_desc_valid[slot] &&
+      m_apply_desc_snapshot_view[slot] == snapshot_view &&
+      m_apply_desc_snapshot_id[slot] == snapshot_id &&
+      m_apply_desc_ao_view[slot] == ao_view &&
+      m_apply_desc_ao_id[slot] == ao_id) {
     return;
   }
   VkDevice device = m_context->getDevice();
 
   VkDescriptorImageInfo scene_image_info{};
-  scene_image_info.imageView = m_scene_snapshot_view;
+  scene_image_info.imageView = snapshot_view;
   scene_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo scene_sampler_info{};
   scene_sampler_info.sampler = m_linear_sampler;
 
   VkDescriptorImageInfo ao_image_info{};
-  ao_image_info.imageView = m_ao_image_view;
+  ao_image_info.imageView = ao_view;
   ao_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo ao_sampler_info{};
   ao_sampler_info.sampler = m_linear_sampler;
@@ -790,7 +665,7 @@ void SsaOPass::writeApplyDescriptors() {
   VkWriteDescriptorSet writes[4]{};
   for (uint32_t i = 0; i < 4; ++i) {
     writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[i].dstSet = m_apply_descriptor_set;
+    writes[i].dstSet = m_apply_descriptor_set[slot];
     writes[i].descriptorCount = 1;
   }
   writes[0].dstBinding = 1;
@@ -806,9 +681,15 @@ void SsaOPass::writeApplyDescriptors() {
   writes[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   writes[3].pImageInfo = &ao_sampler_info;
   vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
+  m_apply_desc_valid[slot] = true;
+  m_apply_desc_snapshot_view[slot] = snapshot_view;
+  m_apply_desc_snapshot_id[slot] = snapshot_id;
+  m_apply_desc_ao_view[slot] = ao_view;
+  m_apply_desc_ao_id[slot] = ao_id;
 }
 
-void SsaOPass::uploadUniforms(const BlinnPhongEditorSettings& settings,
+void SsaOPass::uploadUniforms(uint32_t slot,
+                              const BlinnPhongEditorSettings& settings,
                               const glm::mat4& projection, float near_clip,
                               float far_clip, uint32_t width, uint32_t height) {
   SsaOUniformData ubo{};
@@ -823,55 +704,55 @@ void SsaOPass::uploadUniforms(const BlinnPhongEditorSettings& settings,
   ubo.effect_params =
       glm::vec4(settings.ssao_enabled ? 1.0f : 0.0f, settings.ssao_strength,
                 2.0f, 0.0f);
-  m_uniform_buffer->upload(&ubo, sizeof(ubo));
+  m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
 }
 
-void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-                     const BlinnPhongEditorSettings& settings,
-                     const glm::mat4& projection, float near_clip,
-                     float far_clip, uint32_t secondary_frame) {
-  static_assert(k_composite_slots == OffscreenRenderTarget::k_buffer_count);
+void SsaOPass::recordGenerate(VkCommandBuffer cmd,
+                              OffscreenRenderTarget* offscreen,
+                              VkImageView ao_view,
+                              const BlinnPhongEditorSettings& settings,
+                              const glm::mat4& projection, float near_clip,
+                              float far_clip, uint32_t secondary_frame,
+                              uint64_t ao_id) {
   if (!offscreen || !settings.ssao_enabled || !m_generate_pipeline ||
-      m_width == 0 || m_height == 0) {
+      ao_view == VK_NULL_HANDLE) {
     return;
   }
-
   const VkExtent2D extent = offscreen->getExtent();
-  if (extent.width != m_width || extent.height != m_height) {
-    resize(extent.width, extent.height);
-  }
-  if (m_ao_framebuffer == VK_NULL_HANDLE) {
+  if (extent.width == 0 || extent.height == 0) {
     return;
   }
+  if (extent.width != m_width || extent.height != m_height) {
+    dropFramebuffers();
+    m_width = extent.width;
+    m_height = extent.height;
+  }
 
-  const uint32_t slot =
-      offscreen->getActiveBufferIndex() % k_composite_slots;
-  VkImageView color_attachment = offscreen->getImageView(slot);
-  if (m_composite_framebuffer[slot] == VK_NULL_HANDLE ||
-      m_composite_color_view[slot] != color_attachment) {
-    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
-      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
+  const uint32_t slot = secondary_frame % k_composite_slots;
+  if (m_fg_ao_framebuffer[slot] == VK_NULL_HANDLE ||
+      m_fg_ao_view[slot] != ao_view || m_fg_ao_id[slot] != ao_id) {
+    if (m_fg_ao_framebuffer[slot] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(m_context->getDevice(), m_fg_ao_framebuffer[slot],
                            nullptr);
-      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
+      m_fg_ao_framebuffer[slot] = VK_NULL_HANDLE;
     }
     VkFramebufferCreateInfo fb_info{};
     fb_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    fb_info.renderPass = m_composite_render_pass;
+    fb_info.renderPass = m_ao_render_pass;
     fb_info.attachmentCount = 1;
-    fb_info.pAttachments = &color_attachment;
+    fb_info.pAttachments = &ao_view;
     fb_info.width = m_width;
     fb_info.height = m_height;
     fb_info.layers = 1;
     vkCreateFramebuffer(m_context->getDevice(), &fb_info, nullptr,
-                        &m_composite_framebuffer[slot]);
-    m_composite_color_view[slot] = color_attachment;
+                        &m_fg_ao_framebuffer[slot]);
+    m_fg_ao_view[slot] = ao_view;
+    m_fg_ao_id[slot] = ao_id;
   }
 
-  uploadUniforms(settings, projection, near_clip, far_clip, m_width, m_height);
-  writeGenerateDescriptors(offscreen);
-  writeApplyDescriptors();
-
-  offscreen->cmdBarrierDepthToShaderRead(cmd);
+  uploadUniforms(slot, settings, projection, near_clip, far_clip, m_width,
+                 m_height);
+  writeGenerateDescriptors(slot, offscreen);
 
   VkViewport viewport{};
   viewport.width = static_cast<float>(m_width);
@@ -879,29 +760,12 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
   viewport.maxDepth = 1.0f;
   VkRect2D scissor{{0, 0}, {m_width, m_height}};
 
-  if (m_ao_layout != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
-      m_ao_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
-    VkImageMemoryBarrier ao_barrier{};
-    ao_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    ao_barrier.oldLayout = m_ao_layout;
-    ao_barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    ao_barrier.image = m_ao_image;
-    ao_barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    ao_barrier.subresourceRange.levelCount = 1;
-    ao_barrier.subresourceRange.layerCount = 1;
-    ao_barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    ao_barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
-                         nullptr, 0, nullptr, 1, &ao_barrier);
-  }
-
   VkClearValue ao_clear{};
   ao_clear.color = {{1.0f, 1.0f, 1.0f, 1.0f}};
   VkRenderPassBeginInfo ao_begin{};
   ao_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
   ao_begin.renderPass = m_ao_render_pass;
-  ao_begin.framebuffer = m_ao_framebuffer;
+  ao_begin.framebuffer = m_fg_ao_framebuffer[slot];
   ao_begin.renderArea.extent = {m_width, m_height};
   ao_begin.clearValueCount = 1;
   ao_begin.pClearValues = &ao_clear;
@@ -915,22 +779,59 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                     m_generate_pipeline);
   vkCmdBindDescriptorSets(ao_secondary, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           m_generate_pipeline_layout, 0, 1,
-                          &m_generate_descriptor_set, 0, nullptr);
+                          &m_generate_descriptor_set[slot], 0, nullptr);
   vkCmdSetViewport(ao_secondary, 0, 1, &viewport);
   vkCmdSetScissor(ao_secondary, 0, 1, &scissor);
   vkCmdDraw(ao_secondary, 3, 1, 0, 0);
   pool.end(SecondaryStream::viewport, SecondaryPass::ssao_ao, secondary_frame);
   SecondaryCommandBufferPool::execute(cmd, ao_secondary);
   vkCmdEndRenderPass(cmd);
-  m_ao_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+}
 
-  copySceneSnapshot(cmd, offscreen);
-  static bool s_logged_snapshot_composite = false;
-  if (!s_logged_snapshot_composite) {
-    LOG_INFO(
-        "[SsaOPass] SSAO composite uses scene snapshot (no offscreen feedback)");
-    s_logged_snapshot_composite = true;
+void SsaOPass::recordComposite(VkCommandBuffer cmd,
+                               OffscreenRenderTarget* offscreen,
+                               VkImageView snapshot_view, VkImageView ao_view,
+                               uint32_t frame_index, uint64_t snapshot_id,
+                               uint64_t ao_id) {
+  if (!offscreen || !m_apply_pipeline || snapshot_view == VK_NULL_HANDLE ||
+      ao_view == VK_NULL_HANDLE) {
+    return;
   }
+  const VkExtent2D extent = offscreen->getExtent();
+  if (extent.width == 0 || extent.height == 0) {
+    return;
+  }
+  const uint32_t slot = offscreen->getActiveBufferIndex() % k_composite_slots;
+  const uint32_t desc_slot = frame_index % k_composite_slots;
+  VkImageView color_attachment = offscreen->getImageView(slot);
+  if (m_composite_framebuffer[slot] == VK_NULL_HANDLE ||
+      m_composite_color_view[slot] != color_attachment) {
+    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(m_context->getDevice(), m_composite_framebuffer[slot],
+                           nullptr);
+      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
+    }
+    VkFramebufferCreateInfo fb_info{};
+    fb_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fb_info.renderPass = m_composite_render_pass;
+    fb_info.attachmentCount = 1;
+    fb_info.pAttachments = &color_attachment;
+    fb_info.width = extent.width;
+    fb_info.height = extent.height;
+    fb_info.layers = 1;
+    vkCreateFramebuffer(m_context->getDevice(), &fb_info, nullptr,
+                        &m_composite_framebuffer[slot]);
+    m_composite_color_view[slot] = color_attachment;
+  }
+
+  writeApplyDescriptorsForViews(desc_slot, snapshot_view, snapshot_id, ao_view,
+                                ao_id);
+
+  VkViewport viewport{};
+  viewport.width = static_cast<float>(extent.width);
+  viewport.height = static_cast<float>(extent.height);
+  viewport.maxDepth = 1.0f;
+  VkRect2D scissor{{0, 0}, extent};
 
   VkClearValue composite_clear{};
   composite_clear.color = {{kViewportBackgroundRgb, kViewportBackgroundRgb,
@@ -939,29 +840,28 @@ void SsaOPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
   composite_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
   composite_begin.renderPass = m_composite_render_pass;
   composite_begin.framebuffer = m_composite_framebuffer[slot];
-  composite_begin.renderArea.extent = {m_width, m_height};
+  composite_begin.renderArea.extent = extent;
   composite_begin.clearValueCount = 1;
   composite_begin.pClearValues = &composite_clear;
   vkCmdBeginRenderPass(cmd, &composite_begin,
                        VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  SecondaryCommandBufferPool& pool = m_context->secondaryCommandBuffers();
   const VkCommandBuffer composite_secondary = pool.begin(
-      SecondaryStream::viewport, SecondaryPass::ssao_composite, secondary_frame,
+      SecondaryStream::viewport, SecondaryPass::ssao_composite, frame_index,
       composite_begin.renderPass, composite_begin.framebuffer);
   vkCmdBindPipeline(composite_secondary, VK_PIPELINE_BIND_POINT_GRAPHICS,
                     m_apply_pipeline);
   vkCmdBindDescriptorSets(composite_secondary, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           m_apply_pipeline_layout, 0, 1,
-                          &m_apply_descriptor_set, 0, nullptr);
+                          &m_apply_descriptor_set[desc_slot], 0, nullptr);
   vkCmdSetViewport(composite_secondary, 0, 1, &viewport);
   vkCmdSetScissor(composite_secondary, 0, 1, &scissor);
   vkCmdDraw(composite_secondary, 3, 1, 0, 0);
   pool.end(SecondaryStream::viewport, SecondaryPass::ssao_composite,
-           secondary_frame);
+           frame_index);
   SecondaryCommandBufferPool::execute(cmd, composite_secondary);
   vkCmdEndRenderPass(cmd);
-
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
 }  // namespace Blunder

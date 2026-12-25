@@ -142,10 +142,12 @@ void OverlayAntiAliasing::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
   sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   vkCreateSampler(device, &sampler_info, nullptr, &m_linear_sampler);
 
-  m_uniform_buffer = eastl::make_unique<VulkanBuffer>();
-  m_uniform_buffer->create(alloc, sizeof(OverlayAaUniformData),
-                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                           VMA_MEMORY_USAGE_CPU_TO_GPU);
+  for (uint32_t i = 0; i < k_slots; ++i) {
+    m_uniform_buffer[i] = eastl::make_unique<VulkanBuffer>();
+    m_uniform_buffer[i]->create(alloc, sizeof(OverlayAaUniformData),
+                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                VMA_MEMORY_USAGE_CPU_TO_GPU);
+  }
 
   createRenderPass();
   createDescriptorResources();
@@ -154,22 +156,22 @@ void OverlayAntiAliasing::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
   const VkExtent2D extent = line_targets->extent();
   m_width = extent.width;
   m_height = extent.height;
-  createSceneSnapshotResources();
 }
 
 void OverlayAntiAliasing::shutdown() {
   destroyPipeline();
   destroyDescriptorResources();
-  destroySceneSnapshotResources();
   destroyRenderPass();
 
   if (m_context && m_linear_sampler != VK_NULL_HANDLE) {
     vkDestroySampler(m_context->getDevice(), m_linear_sampler, nullptr);
     m_linear_sampler = VK_NULL_HANDLE;
   }
-  if (m_uniform_buffer) {
-    m_uniform_buffer->destroy();
-    m_uniform_buffer.reset();
+  for (uint32_t i = 0; i < k_slots; ++i) {
+    if (m_uniform_buffer[i]) {
+      m_uniform_buffer[i]->destroy();
+      m_uniform_buffer[i].reset();
+    }
   }
 
   m_line_targets = nullptr;
@@ -184,8 +186,13 @@ void OverlayAntiAliasing::resize(uint32_t width, uint32_t height) {
   }
   m_width = width;
   m_height = height;
-  destroySceneSnapshotResources();
-  createSceneSnapshotResources();
+  for (uint32_t i = 0; i < k_slots; ++i) {
+    m_desc_valid[i] = false;
+    m_desc_snapshot_view[i] = VK_NULL_HANDLE;
+    m_desc_snapshot_id[i] = 0u;
+    m_desc_overlay_view[i] = VK_NULL_HANDLE;
+    m_desc_line_view[i] = VK_NULL_HANDLE;
+  }
 }
 
 void OverlayAntiAliasing::begin_sync(OverlayResources& /*res*/,
@@ -203,8 +210,8 @@ void OverlayAntiAliasing::createRenderPass() {
   color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
   color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  color.initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  color.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
   VkAttachmentDescription depth{};
   depth.format = VK_FORMAT_D32_SFLOAT;
@@ -222,7 +229,7 @@ void OverlayAntiAliasing::createRenderPass() {
 
   VkAttachmentReference depth_ref{};
   depth_ref.attachment = 1;
-  depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
   VkSubpassDescription subpass{};
   subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -303,23 +310,32 @@ void OverlayAntiAliasing::createDescriptorResources() {
                          &m_pipeline_layout);
 
   VkDescriptorPoolSize pool_sizes[] = {
-      {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-      {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 3},
-      {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
+      {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, k_slots},
+      {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 3u * k_slots},
+      {VK_DESCRIPTOR_TYPE_SAMPLER, 3u * k_slots},
   };
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool_info.poolSizeCount = 3;
   pool_info.pPoolSizes = pool_sizes;
-  pool_info.maxSets = 1;
+  pool_info.maxSets = k_slots;
   vkCreateDescriptorPool(device, &pool_info, nullptr, &m_descriptor_pool);
 
+  VkDescriptorSetLayout layouts[k_slots]{m_descriptor_layout,
+                                         m_descriptor_layout};
   VkDescriptorSetAllocateInfo alloc_info{};
   alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
   alloc_info.descriptorPool = m_descriptor_pool;
-  alloc_info.descriptorSetCount = 1;
-  alloc_info.pSetLayouts = &m_descriptor_layout;
-  vkAllocateDescriptorSets(device, &alloc_info, &m_descriptor_set);
+  alloc_info.descriptorSetCount = k_slots;
+  alloc_info.pSetLayouts = layouts;
+  vkAllocateDescriptorSets(device, &alloc_info, m_descriptor_set);
+  for (uint32_t i = 0; i < k_slots; ++i) {
+    m_desc_valid[i] = false;
+    m_desc_snapshot_view[i] = VK_NULL_HANDLE;
+    m_desc_snapshot_id[i] = 0u;
+    m_desc_overlay_view[i] = VK_NULL_HANDLE;
+    m_desc_line_view[i] = VK_NULL_HANDLE;
+  }
 }
 
 void OverlayAntiAliasing::destroyDescriptorResources() {
@@ -327,7 +343,14 @@ void OverlayAntiAliasing::destroyDescriptorResources() {
     return;
   }
   VkDevice device = m_context->getDevice();
-  m_descriptor_set = VK_NULL_HANDLE;
+  for (uint32_t i = 0; i < k_slots; ++i) {
+    m_descriptor_set[i] = VK_NULL_HANDLE;
+    m_desc_valid[i] = false;
+    m_desc_snapshot_view[i] = VK_NULL_HANDLE;
+    m_desc_snapshot_id[i] = 0u;
+    m_desc_overlay_view[i] = VK_NULL_HANDLE;
+    m_desc_line_view[i] = VK_NULL_HANDLE;
+  }
   if (m_descriptor_pool) {
     vkDestroyDescriptorPool(device, m_descriptor_pool, nullptr);
     m_descriptor_pool = VK_NULL_HANDLE;
@@ -342,163 +365,40 @@ void OverlayAntiAliasing::destroyDescriptorResources() {
   }
 }
 
-void OverlayAntiAliasing::createSceneSnapshotResources() {
-  if (!m_context || !m_allocator || m_width == 0 || m_height == 0) {
+void OverlayAntiAliasing::writeDescriptorsForSnapshot(
+    uint32_t slot, VkImageView snapshot_view, uint64_t snapshot_id) {
+  if (!m_line_targets || snapshot_view == VK_NULL_HANDLE) {
     return;
   }
-
-  VkDevice device = m_context->getDevice();
-
-  VkImageCreateInfo image_info{};
-  image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-  image_info.imageType = VK_IMAGE_TYPE_2D;
-  image_info.format = VK_FORMAT_R8G8B8A8_UNORM;
-  image_info.extent = {m_width, m_height, 1};
-  image_info.mipLevels = 1;
-  image_info.arrayLayers = 1;
-  image_info.samples = VK_SAMPLE_COUNT_1_BIT;
-  image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-  image_info.usage =
-      VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-  image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-  VmaAllocationCreateInfo alloc_info{};
-  alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-
-  const VkResult result = vmaCreateImage(
-      m_allocator->getAllocator(), &image_info, &alloc_info,
-      &m_scene_snapshot_image, &m_scene_snapshot_allocation, nullptr);
-  if (result != VK_SUCCESS) {
-    LOG_FATAL("[OverlayAntiAliasing] vmaCreateImage scene snapshot failed: {}",
-              static_cast<int>(result));
-  }
-
-  VkImageViewCreateInfo view_info{};
-  view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-  view_info.image = m_scene_snapshot_image;
-  view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-  view_info.format = VK_FORMAT_R8G8B8A8_UNORM;
-  view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  view_info.subresourceRange.levelCount = 1;
-  view_info.subresourceRange.layerCount = 1;
-  vkCreateImageView(device, &view_info, nullptr, &m_scene_snapshot_view);
-  m_scene_snapshot_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-void OverlayAntiAliasing::destroySceneSnapshotResources() {
-  if (!m_context) {
-    return;
-  }
-  VkDevice device = m_context->getDevice();
-  if (m_scene_snapshot_view != VK_NULL_HANDLE) {
-    vkDestroyImageView(device, m_scene_snapshot_view, nullptr);
-    m_scene_snapshot_view = VK_NULL_HANDLE;
-  }
-  if (m_scene_snapshot_image != VK_NULL_HANDLE) {
-    vmaDestroyImage(m_allocator->getAllocator(), m_scene_snapshot_image,
-                    m_scene_snapshot_allocation);
-    m_scene_snapshot_image = VK_NULL_HANDLE;
-    m_scene_snapshot_allocation = VK_NULL_HANDLE;
-  }
-  m_scene_snapshot_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-void OverlayAntiAliasing::copySceneSnapshot(VkCommandBuffer cmd,
-                                            OffscreenRenderTarget* offscreen) {
-  if (!offscreen || m_scene_snapshot_image == VK_NULL_HANDLE) {
-    return;
-  }
-
-  VkImage src = offscreen->getImage();
-  VkImage dst = m_scene_snapshot_image;
-
-  VkImageMemoryBarrier barriers[2]{};
-  barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].image = src;
-  barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  barriers[0].subresourceRange.levelCount = 1;
-  barriers[0].subresourceRange.layerCount = 1;
-  barriers[0].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  barriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  barriers[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-  barriers[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-
-  barriers[1] = barriers[0];
-  barriers[1].image = dst;
-  barriers[1].oldLayout = m_scene_snapshot_layout;
-  barriers[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-  barriers[1].srcAccessMask = 0;
-  barriers[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-
-  vkCmdPipelineBarrier(cmd,
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                           VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                       nullptr, 2, barriers);
-
-  VkImageCopy copy_region{};
-  copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  copy_region.srcSubresource.layerCount = 1;
-  copy_region.dstSubresource = copy_region.srcSubresource;
-  copy_region.extent = {m_width, m_height, 1};
-  vkCmdCopyImage(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
-                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy_region);
-
-  VkImageMemoryBarrier post_barriers[2]{};
-  post_barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  post_barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  post_barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  post_barriers[0].image = src;
-  post_barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  post_barriers[0].subresourceRange.levelCount = 1;
-  post_barriers[0].subresourceRange.layerCount = 1;
-  post_barriers[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  post_barriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  post_barriers[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-  post_barriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-  post_barriers[1] = post_barriers[0];
-  post_barriers[1].image = dst;
-  post_barriers[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-  post_barriers[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  post_barriers[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  post_barriers[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0,
-                       nullptr, 2, post_barriers);
-
-  m_scene_snapshot_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-}
-
-void OverlayAntiAliasing::writeDescriptors() {
-  if (!m_line_targets || m_scene_snapshot_view == VK_NULL_HANDLE) {
+  const VkImageView overlay_view = m_line_targets->overlayColorView();
+  const VkImageView line_view = m_line_targets->lineDataView();
+  if (m_desc_valid[slot] && m_desc_snapshot_view[slot] == snapshot_view &&
+      m_desc_snapshot_id[slot] == snapshot_id &&
+      m_desc_overlay_view[slot] == overlay_view &&
+      m_desc_line_view[slot] == line_view) {
     return;
   }
   VkDevice device = m_context->getDevice();
 
   VkDescriptorBufferInfo ubo_info{};
-  ubo_info.buffer = m_uniform_buffer->getBuffer();
+  ubo_info.buffer = m_uniform_buffer[slot]->getBuffer();
   ubo_info.range = sizeof(OverlayAaUniformData);
 
   VkDescriptorImageInfo scene_image{};
-  scene_image.imageView = m_scene_snapshot_view;
+  scene_image.imageView = snapshot_view;
   scene_image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo overlay_image{};
-  overlay_image.imageView = m_line_targets->overlayColorView();
+  overlay_image.imageView = overlay_view;
   overlay_image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo line_image{};
-  line_image.imageView = m_line_targets->lineDataView();
+  line_image.imageView = line_view;
   line_image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo sampler_info{};
   sampler_info.sampler = m_linear_sampler;
 
   VkWriteDescriptorSet writes[7]{};
   writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  writes[0].dstSet = m_descriptor_set;
+  writes[0].dstSet = m_descriptor_set[slot];
   writes[0].dstBinding = 0;
   writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   writes[0].descriptorCount = 1;
@@ -507,20 +407,25 @@ void OverlayAntiAliasing::writeDescriptors() {
   VkDescriptorImageInfo* images[] = {&scene_image, &overlay_image, &line_image};
   for (uint32_t i = 0; i < 3; ++i) {
     writes[i * 2 + 1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[i * 2 + 1].dstSet = m_descriptor_set;
+    writes[i * 2 + 1].dstSet = m_descriptor_set[slot];
     writes[i * 2 + 1].dstBinding = i * 2 + 1;
     writes[i * 2 + 1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     writes[i * 2 + 1].descriptorCount = 1;
     writes[i * 2 + 1].pImageInfo = images[i];
 
     writes[i * 2 + 2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[i * 2 + 2].dstSet = m_descriptor_set;
+    writes[i * 2 + 2].dstSet = m_descriptor_set[slot];
     writes[i * 2 + 2].dstBinding = i * 2 + 2;
     writes[i * 2 + 2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
     writes[i * 2 + 2].descriptorCount = 1;
     writes[i * 2 + 2].pImageInfo = &sampler_info;
   }
   vkUpdateDescriptorSets(device, 7, writes, 0, nullptr);
+  m_desc_valid[slot] = true;
+  m_desc_snapshot_view[slot] = snapshot_view;
+  m_desc_snapshot_id[slot] = snapshot_id;
+  m_desc_overlay_view[slot] = overlay_view;
+  m_desc_line_view[slot] = line_view;
 }
 
 void OverlayAntiAliasing::createPipeline() {
@@ -551,17 +456,18 @@ void OverlayAntiAliasing::destroyPipeline() {
   }
 }
 
-void OverlayAntiAliasing::apply(VkCommandBuffer cmd,
-                                OffscreenRenderTarget* offscreen,
-                                const OverlayState& state) {
+void OverlayAntiAliasing::applyWithSnapshot(VkCommandBuffer cmd,
+                                            OffscreenRenderTarget* offscreen,
+                                            VkImageView snapshot_view,
+                                            const OverlayState& state,
+                                            uint64_t snapshot_id) {
   if (!enabled_ || !offscreen || m_pipeline == VK_NULL_HANDLE ||
-      m_width == 0 || m_height == 0) {
+      snapshot_view == VK_NULL_HANDLE || m_width == 0 || m_height == 0) {
     return;
   }
 
-  offscreen->cmdBarrierToShaderRead(cmd);
-  copySceneSnapshot(cmd, offscreen);
-  writeDescriptors();
+  const uint32_t slot = state.frame_index % k_slots;
+  writeDescriptorsForSnapshot(slot, snapshot_view, snapshot_id);
 
   OverlayAaUniformData ubo{};
   ubo.screen_params =
@@ -570,14 +476,13 @@ void OverlayAntiAliasing::apply(VkCommandBuffer cmd,
                 static_cast<float>(m_width), static_cast<float>(m_height));
   ubo.do_smooth_lines = 1.0f;
   ubo.line_kernel = 0.0f;
-  m_uniform_buffer->upload(&ubo, sizeof(ubo));
+  m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
 
   VkViewport viewport{};
   viewport.width = static_cast<float>(state.viewport_width);
   viewport.height = static_cast<float>(state.viewport_height);
   viewport.maxDepth = 1.0f;
-  VkRect2D scissor{{0, 0},
-                   {state.viewport_width, state.viewport_height}};
+  VkRect2D scissor{{0, 0}, {state.viewport_width, state.viewport_height}};
 
   VkClearValue clears[2]{};
   clears[0].color = {{kViewportBackgroundRgb, kViewportBackgroundRgb,
@@ -590,7 +495,8 @@ void OverlayAntiAliasing::apply(VkCommandBuffer cmd,
   begin.renderArea.extent = {m_width, m_height};
   begin.clearValueCount = 2;
   begin.pClearValues = clears;
-  vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  vkCmdBeginRenderPass(cmd, &begin,
+                       VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
   offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
   SecondaryCommandBufferPool& pool = m_context->secondaryCommandBuffers();
@@ -600,7 +506,7 @@ void OverlayAntiAliasing::apply(VkCommandBuffer cmd,
 
   vkCmdBindPipeline(secondary, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
   vkCmdBindDescriptorSets(secondary, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          m_pipeline_layout, 0, 1, &m_descriptor_set, 0,
+                          m_pipeline_layout, 0, 1, &m_descriptor_set[slot], 0,
                           nullptr);
   vkCmdSetViewport(secondary, 0, 1, &viewport);
   vkCmdSetScissor(secondary, 0, 1, &scissor);
@@ -610,7 +516,7 @@ void OverlayAntiAliasing::apply(VkCommandBuffer cmd,
   SecondaryCommandBufferPool::execute(cmd, secondary);
   vkCmdEndRenderPass(cmd);
 
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
 }  // namespace Blunder

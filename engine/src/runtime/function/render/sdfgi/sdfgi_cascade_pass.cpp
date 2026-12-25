@@ -547,6 +547,18 @@ void SdfgiCascadePass::createSliceRenderPass() {
     LOG_FATAL("[SdfgiCascadePass] vkCreateRenderPass failed: {}",
               static_cast<int>(res));
   }
+
+  VkAttachmentDescription fg_color = color;
+  fg_color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  fg_color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  VkRenderPassCreateInfo fg_info = info;
+  fg_info.pAttachments = &fg_color;
+  const VkResult fg_res = vkCreateRenderPass(m_context->getDevice(), &fg_info,
+                                             nullptr, &m_fg_slice_render_pass);
+  if (fg_res != VK_SUCCESS) {
+    LOG_FATAL("[SdfgiCascadePass] create fg slice render pass failed: {}",
+              static_cast<int>(fg_res));
+  }
 }
 
 void SdfgiCascadePass::destroySliceRenderPass() {
@@ -554,6 +566,11 @@ void SdfgiCascadePass::destroySliceRenderPass() {
     return;
   }
   dropFramebuffers();
+  if (m_fg_slice_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(m_context->getDevice(), m_fg_slice_render_pass,
+                        nullptr);
+    m_fg_slice_render_pass = VK_NULL_HANDLE;
+  }
   if (m_slice_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(m_context->getDevice(), m_slice_render_pass, nullptr);
     m_slice_render_pass = VK_NULL_HANDLE;
@@ -2144,11 +2161,19 @@ void SdfgiCascadePass::recordProbeUpdate(
   }
 }
 
+VkBuffer SdfgiCascadePass::probeUniformBuffer(uint64_t* out_size) const {
+  if (out_size != nullptr) {
+    *out_size = m_probe_ubo ? static_cast<uint64_t>(m_probe_ubo->getSize()) : 0u;
+  }
+  return m_probe_ubo ? m_probe_ubo->getBuffer() : VK_NULL_HANDLE;
+}
+
 void SdfgiCascadePass::recordSliceDebug(VkCommandBuffer cmd,
                                         OffscreenRenderTarget* offscreen,
                                         const glm::vec3& camera_position,
                                         const SdfgiSliceDebugSettings& settings,
-                                        uint32_t frame_index) {
+                                        uint32_t frame_index,
+                                        bool frame_graph_managed) {
   if (m_context == nullptr || cmd == VK_NULL_HANDLE || offscreen == nullptr ||
       !settings.enabled) {
     return;
@@ -2231,7 +2256,8 @@ void SdfgiCascadePass::recordSliceDebug(VkCommandBuffer cmd,
 
   VkRenderPassBeginInfo rp_begin{};
   rp_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-  rp_begin.renderPass = m_slice_render_pass;
+  rp_begin.renderPass =
+      frame_graph_managed ? m_fg_slice_render_pass : m_slice_render_pass;
   rp_begin.framebuffer = m_slice_framebuffer[slot];
   rp_begin.renderArea.offset = {0, 0};
   rp_begin.renderArea.extent = extent;

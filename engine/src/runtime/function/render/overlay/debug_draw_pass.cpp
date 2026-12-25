@@ -28,8 +28,9 @@ void DebugDrawPass::shutdown() {
 }
 
 VkRenderPass DebugDrawPass::renderPass() const {
-  return m_offscreen_target != nullptr ? m_offscreen_target->getLoadRenderPass()
-                                       : VK_NULL_HANDLE;
+  return m_offscreen_target != nullptr
+             ? m_offscreen_target->getLoadDepthReadOnlyRenderPass()
+             : VK_NULL_HANDLE;
 }
 
 void DebugDrawPass::bindViewportScissor(VkCommandBuffer cmd, uint32_t width,
@@ -45,13 +46,13 @@ void DebugDrawPass::bindViewportScissor(VkCommandBuffer cmd, uint32_t width,
 
 void DebugDrawPass::begin(VkCommandBuffer cmd, rhi::SubpassContents contents) {
   ASSERT(m_offscreen_target);
-  m_offscreen_target->beginLoadRenderPass(
+  m_offscreen_target->beginFgLoadDepthReadOnlyPass(
       cmd, SecondaryCommandBufferPool::toVkContents(contents));
 }
 
 void DebugDrawPass::end(VkCommandBuffer cmd) {
   ASSERT(m_offscreen_target);
-  m_offscreen_target->endLoadRenderPass(cmd);
+  m_offscreen_target->endFgLoadDepthReadOnlyPass(cmd);
 }
 
 }  // namespace Blunder

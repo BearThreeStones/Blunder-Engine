@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include <vulkan/vulkan.h>
 
 #include "runtime/function/render/frame_graph/frame_graph.h"
@@ -17,8 +19,25 @@ struct FrameGraphVulkanMapping {
   bool is_buffer{false};
 };
 
+struct VulkanBarrierCommand {
+  bool should_emit{false};
+  bool is_buffer{false};
+  VkPipelineStageFlags src_stage{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+  VkPipelineStageFlags dst_stage{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+  VkImageMemoryBarrier image_barrier{};
+  VkBufferMemoryBarrier buffer_barrier{};
+};
+
 FrameGraphVulkanMapping mapFrameGraphBarrier(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape);
+FrameGraphVulkanMapping mapFrameGraphBarrier(
+    const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
+    FrameGraphFormat format);
+
+VulkanBarrierCommand buildVulkanBarrierCommand(
+    const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
+    FrameGraphFormat format, VkImage image, VkImageAspectFlags aspect,
+    uint32_t mip_levels, uint32_t array_layers, VkBuffer buffer);
 
 class VulkanFrameGraphRecorder final : public IFrameGraphRecorder {
  public:

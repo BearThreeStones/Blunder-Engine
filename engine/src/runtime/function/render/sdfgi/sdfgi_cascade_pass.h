@@ -91,7 +91,9 @@ class SdfgiCascadePass final {
   void recordSliceDebug(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                         const glm::vec3& camera_position,
                         const SdfgiSliceDebugSettings& settings,
-                        uint32_t frame_index);
+                        uint32_t frame_index,
+                        bool frame_graph_managed = false);
+  VkBuffer probeUniformBuffer(uint64_t* out_size = nullptr) const;
 
   /// Synchronous GPU readback of a 64^3 cascade volume (albedo.rgb, signed_dist)
   /// for automated GPU verification tests.
@@ -386,6 +388,7 @@ class SdfgiCascadePass final {
   VkDescriptorSet m_slice_debug_set[k_frames][k_sdfgi_cascade_count]{};
 
   VkRenderPass m_slice_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_fg_slice_render_pass{VK_NULL_HANDLE};
   VkFramebuffer m_slice_framebuffer[k_frames]{};
   VkImageView m_slice_color_view[k_frames]{};
   uint32_t m_slice_fb_width[k_frames]{};

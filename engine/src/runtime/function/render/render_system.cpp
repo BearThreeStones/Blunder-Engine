@@ -8,6 +8,7 @@
 #include "runtime/function/render/clustered/froxel_grid.h"
 #include "runtime/function/render/deferred/deferred_render_path.h"
 #include "runtime/function/render/frame_graph/frame_graph.h"
+#include "runtime/function/render/frame_graph/main_render_graph_builder.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
@@ -97,9 +98,11 @@
 #include "runtime/function/render/vulkan_backend/vulkan_command_list.h"
 #include "runtime/function/render/vulkan_backend/vulkan_frame_graph_recorder.h"
 #include "runtime/function/render/vulkan_backend/vulkan_graphics_pipeline.h"
+#include "runtime/function/render/vulkan_backend/vulkan_imported_gpu_buffer.h"
 #include "runtime/function/render/vulkan_backend/vulkan_imported_gpu_texture.h"
 #include "runtime/function/render/vulkan_backend/vulkan_offscreen_target.h"
 #include "runtime/function/render/vulkan_backend/vulkan_render_backend.h"
+#include "runtime/function/render/vulkan_backend/vulkan_transient_pool.h"
 #include <vk_mem_alloc.h>
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/platform/window/window_system.h"
@@ -269,18 +272,6 @@ bool editorDeferredEnabled() {
   }
   return env[0] == '1' || env[0] == 't' || env[0] == 'T';
 }
-
-class ViewportSceneAllocator final : public IFrameGraphAllocator {
- public:
-  std::unique_ptr<rhi::IGpuTexture> createTexture(
-      const FrameGraphResourceDesc&) override {
-    return nullptr;
-  }
-  std::unique_ptr<rhi::IGpuBuffer> createBuffer(
-      const FrameGraphResourceDesc&) override {
-    return nullptr;
-  }
-};
 
 float editorRenderScale() {
   // Player HUD fills the window; do not inherit the Editor's default 0.85
@@ -683,6 +674,7 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
     deferred_init.fallback_texture = m_fallback_texture;
     deferred_init.mesh_shadows = m_mesh_shadows.get();
     deferred_init.sdfgi_cascade = m_sdfgi_cascade_pass.get();
+    deferred_init.frame_graph_managed = true;
     m_deferred_path->initialize(deferred_init);
     LOG_INFO(
         "[RenderSystem] {} uses the Deferred Render Path "
@@ -690,6 +682,10 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
         "only the editor Viewport to Forward)",
         host_is_player ? "Player" : "editor viewport");
   }
+
+  m_transient_pool = eastl::make_unique<vulkan_backend::VulkanTransientPool>();
+  m_transient_pool->initialize(vkCtx(this), vkAlloc(this),
+                               VulkanSync::k_max_frames_in_flight, 8u);
 
   m_ssao_pass = eastl::make_unique<SsaOPass>();
   m_ssao_pass->initialize(vkCtx(this), vkAlloc(this),
@@ -1213,6 +1209,10 @@ bool RenderSystem::tryBeginRecordingSlot(const uint32_t slot) {
     m_gpu_driven_renderer->harvestHudCounts(slot);
   }
   vkCtx(this)->onInFlightFenceRetired(slot);
+  if (m_transient_pool) {
+    m_transient_pool->beginFrame(slot, vkSync(this)->slotValue(slot));
+  }
+  m_viewport_graphs[slot].reset();
   SecondaryCommandBufferPool& secondary_pool =
       vkCtx(this)->secondaryCommandBuffers();
   secondary_pool.resetFrame(SecondaryStream::viewport, slot);
@@ -2196,11 +2196,26 @@ void RenderSystem::applyDeferredOffscreenResize() {
     vkDeviceWaitIdle(vkCtx(this)->getDevice());
     resizeViewportReadback(width, height);
   }
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    m_viewport_graphs[i].reset();
+  }
   if (m_deferred_path) {
     m_deferred_path->dropGpuTargets();
   }
+  if (m_ssao_pass) {
+    m_ssao_pass->dropFramebuffers();
+  }
+  if (m_dof_pass) {
+    m_dof_pass->dropFramebuffers();
+  }
+  if (m_volumetric_fog_pass) {
+    m_volumetric_fog_pass->dropFramebuffers();
+  }
   if (m_sdfgi_cascade_pass) {
     m_sdfgi_cascade_pass->dropFramebuffers();
+  }
+  if (m_transient_pool) {
+    m_transient_pool->onResize(/*wait_idle_done=*/true);
   }
   m_offscreen->resize(width, height);
   if (isVulkanBackend()) {
@@ -2332,6 +2347,9 @@ void RenderSystem::shutdown() {
 
   if (isVulkanBackend()) {
     vkDeviceWaitIdle(vkCtx(this)->getDevice());
+    for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+      m_viewport_graphs[i].reset();
+    }
     resetZeroCopyPresentState();
     if (m_play_frame_staging) {
       m_play_frame_staging->destroy();
@@ -2451,6 +2469,10 @@ void RenderSystem::shutdown() {
   setEditorViewportCamera(nullptr);
   m_current_render_view = {};
 
+  if (m_transient_pool) {
+    m_transient_pool->shutdown();
+    m_transient_pool.reset();
+  }
   m_backend.reset();
   m_viewport_bridge = nullptr;
   m_viewport_sink = nullptr;
@@ -2749,50 +2771,37 @@ void RenderSystem::recordViewportGraph(
   if (m_shadow_map == nullptr) {
     LOG_FATAL("[RenderSystem] viewport graph missing shadow map");
   }
+  if (!m_transient_pool) {
+    LOG_FATAL("[RenderSystem] viewport graph missing transient pool");
+  }
+
+  const VkExtent2D color_extent = offscreen->getExtent();
+  const VkExtent2D shadow_extent = m_shadow_map->getExtent();
+  const uint32_t slot_index = offscreen->getActiveBufferIndex();
 
   vulkan_backend::VulkanImportedGpuTexture color_import;
   vulkan_backend::VulkanImportedGpuTexture depth_import;
   vulkan_backend::VulkanImportedGpuTexture shadow_import;
-  color_import.bind(offscreen->getImage(), VK_IMAGE_ASPECT_COLOR_BIT);
-  depth_import.bind(offscreen->getDepthImage(), VK_IMAGE_ASPECT_DEPTH_BIT);
-  shadow_import.bind(m_shadow_map->getDepthImage(), VK_IMAGE_ASPECT_DEPTH_BIT);
+  vulkan_backend::VulkanImportedGpuTexture vrs_rate_import;
+  vulkan_backend::VulkanImportedGpuTexture overlay_lines_import;
+  vulkan_backend::VulkanImportedGpuBuffer early_indirect_import;
+  vulkan_backend::VulkanImportedGpuBuffer late_indirect_import;
+  vulkan_backend::VulkanImportedGpuBuffer froxel_grid_import;
+  vulkan_backend::VulkanImportedGpuBuffer sdfgi_sync_import;
+  vulkan_backend::VulkanImportedGpuBuffer readback_staging_import;
+
+  color_import.bind(offscreen->getImage(), offscreen->getImageView(),
+                    offscreen->getFormat(), VK_IMAGE_ASPECT_COLOR_BIT);
+  depth_import.bind(offscreen->getDepthImage(), offscreen->getDepthImageView(),
+                    VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
+  shadow_import.bind(m_shadow_map->getDepthImage(),
+                     m_shadow_map->getDepthImageView(), VK_FORMAT_D32_SFLOAT,
+                     VK_IMAGE_ASPECT_DEPTH_BIT);
   if (color_import.vkImage() == VK_NULL_HANDLE ||
       depth_import.vkImage() == VK_NULL_HANDLE ||
       shadow_import.vkImage() == VK_NULL_HANDLE) {
     LOG_FATAL("[RenderSystem] viewport graph missing VkImage");
   }
-
-  const VkExtent2D color_extent = offscreen->getExtent();
-  const VkExtent2D shadow_extent = m_shadow_map->getExtent();
-
-  FrameGraphResourceDesc color_desc{};
-  color_desc.format = FrameGraphFormat::R8G8B8A8_UNORM;
-  color_desc.width = color_extent.width;
-  color_desc.height = color_extent.height;
-  color_desc.sample_count = 1;
-  color_desc.mip_count = 1;
-
-  FrameGraphResourceDesc depth_desc = color_desc;
-  depth_desc.format = FrameGraphFormat::D32_SFLOAT;
-
-  FrameGraphResourceDesc shadow_desc = depth_desc;
-  shadow_desc.width = shadow_extent.width;
-  shadow_desc.height = shadow_extent.height;
-
-  FrameGraph graph;
-  GraphBuilder builder(graph);
-  const FrameGraphHandle color =
-      builder.importExternal(color_desc, &color_import, "viewport.color");
-  const FrameGraphHandle depth =
-      builder.importExternal(depth_desc, &depth_import, "viewport.depth");
-  const FrameGraphHandle shadow =
-      builder.importExternal(shadow_desc, &shadow_import, "shadow.map");
-
-  auto color_handshake = [&](FrameGraphPassHandle pass) {
-    builder.read(pass, color, FrameGraphUsage::Sampled);
-    builder.write(pass, color, FrameGraphUsage::ColorAttachment);
-    builder.read(pass, color, FrameGraphUsage::Sampled);
-  };
 
   ActiveFog active_fog{};
   if (frame_state.lighting_scene != nullptr) {
@@ -2803,145 +2812,217 @@ void RenderSystem::recordViewportGraph(
       shouldApplyVolumetricFog(g_runtime_global_context.hostMode(),
                                isValid(active_fog.entity_id));
   const bool use_deferred = m_deferred_path != nullptr;
+  const bool use_hdr_for_fog =
+      use_deferred && run_volumetric_fog && m_deferred_path->hasHdrPipeline();
   ForwardFrameState lighting_frame_state = frame_state;
-  lighting_frame_state.defer_display_to_fog =
-      use_deferred && run_volumetric_fog &&
-      m_deferred_path->hdrSceneView(frame_index) != VK_NULL_HANDLE;
-  if (use_deferred) {
-    const FrameGraphPassHandle gbuffer = builder.addPass("viewport.gbuffer");
-    builder.write(gbuffer, depth, FrameGraphUsage::DepthAttachment);
-    builder.read(gbuffer, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(gbuffer, [&](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_gbuffer);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.gbuffer");
-      m_deferred_path->recordGBufferPass(
-          command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
-          frame_index, m_gpu_driven_renderer.get(), m_gpu_driven_draws.data(),
-          static_cast<uint32_t>(m_gpu_driven_draws.size()),
-          SecondaryStream::viewport);
-    });
+  lighting_frame_state.defer_display_to_fog = use_hdr_for_fog;
 
-    const FrameGraphPassHandle lighting = builder.addPass("viewport.lighting");
-    builder.read(lighting, depth, FrameGraphUsage::Sampled);
-    builder.read(lighting, shadow, FrameGraphUsage::Sampled);
-    builder.write(lighting, color, FrameGraphUsage::ColorAttachment);
-    builder.read(lighting, color, FrameGraphUsage::Sampled);
-    builder.setExecute(lighting, [&](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_lighting);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.lighting");
-      m_deferred_path->recordLightingPass(
-          command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
-          transparent_draws, transparent_draw_count, frame_index,
-          m_gpu_driven_renderer.get(), SecondaryStream::viewport,
-          /*draw_overlays=*/!host_is_player);
-    });
-  } else if (m_forward_path) {
-    const FrameGraphPassHandle scene = builder.addPass("viewport.scene");
-    builder.write(scene, color, FrameGraphUsage::ColorAttachment);
-    builder.read(scene, color, FrameGraphUsage::Sampled);
-    builder.write(scene, depth, FrameGraphUsage::DepthAttachment);
-    builder.read(scene, depth, FrameGraphUsage::Sampled);
-    builder.read(scene, shadow, FrameGraphUsage::Sampled);
-    builder.setExecute(scene, [&](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_scene);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.scene");
-      m_forward_path->renderFrame(
-          command_buffer, frame_state, opaque_draws, opaque_draw_count,
-          transparent_draws, transparent_draw_count, frame_index,
-          m_gpu_driven_renderer.get(), m_gpu_driven_draws.data(),
-          static_cast<uint32_t>(m_gpu_driven_draws.size()));
-    });
-  }
-
-  if (m_overlay_system && m_overlay_system->hasActiveOutline()) {
-    const FrameGraphPassHandle outline = builder.addPass("viewport.outline");
-    color_handshake(outline);
-    builder.setExecute(outline, [&](IFrameGraphRecorder&) {
-      m_overlay_system->draw_outline(command_buffer);
-    });
-  }
-  if (m_overlay_system && m_overlay_system->hasActiveLineOverlays()) {
-    const FrameGraphPassHandle lines = builder.addPass("viewport.line_aa");
-    color_handshake(lines);
-    builder.setExecute(lines, [&](IFrameGraphRecorder&) {
-      m_overlay_system->draw_overlay_lines(command_buffer);
-      if (editorOverlayAaEnabled()) {
-        m_overlay_system->draw_overlay_aa(command_buffer);
-      }
-    });
-  }
-  if (run_volumetric_fog) {
-    const FrameGraphPassHandle fog_pass = builder.addPass("viewport.volumetric_fog");
-    color_handshake(fog_pass);
-    builder.read(fog_pass, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(fog_pass, [&, active_fog](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_volumetric_fog);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer,
-                           "viewport.volumetric_fog");
-      VolumetricFogDisplayParams display{};
-      if (lighting_frame_state.defer_display_to_fog) {
-        display.hdr_scene_view = m_deferred_path->hdrSceneView(frame_index);
-        display.world_lut_view = m_deferred_path->worldLutView();
-        display.world_lut_sampler = m_deferred_path->worldLutSampler();
-        display.look_enabled = lighting_frame_state.world_look_enabled;
-        display.tonemap_mode = lighting_frame_state.world_look_enabled
-                                   ? std::clamp(lighting_frame_state.world_environment.tonemap_mode, 0, 3)
-                                   : 0;
-        display.lut_strength = (lighting_frame_state.world_look_enabled &&
-                                lighting_frame_state.world_environment.lut_enabled)
-                                   ? 1.0f
-                                   : 0.0f;
-      }
-      if (lighting_frame_state.defer_display_to_fog) {
-        m_deferred_path->recordHdrLitRibbons(
-            command_buffer, lighting_frame_state, frame_index);
-      }
-      m_volumetric_fog_pass->apply(
-          command_buffer, offscreen, lighting_frame_state, active_fog,
-          frame_index,
-          lighting_frame_state.defer_display_to_fog ? &display : nullptr);
-      if (lighting_frame_state.defer_display_to_fog) {
-        m_deferred_path->recordPostLightingPass(
-            command_buffer, lighting_frame_state, transparent_draws,
-            transparent_draw_count, frame_index, SecondaryStream::viewport,
-            /*draw_overlays=*/!host_is_player);
-      }
-    });
-  }
-  // Apply SSAO after volumetric fog compositing so defer_display_to_fog does
-  // not overwrite the offscreen target with the pre-SSAO HDR buffer.
-  if (m_ssao_pass && frame_state.shading.ssao_enabled) {
-    const FrameGraphPassHandle ssao = builder.addPass("viewport.ssao");
-    color_handshake(ssao);
-    builder.read(ssao, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(ssao, [&](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_ssao);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.ssao");
-      m_ssao_pass->apply(command_buffer, offscreen, frame_state.shading,
-                         frame_state.projection, frame_state.near_clip,
-                         frame_state.far_clip, frame_index);
-    });
-  }
-  if (m_dof_pass && frame_state.dof_enabled && frame_state.dof_amount > 0.001f) {
-    const FrameGraphPassHandle dof_pass = builder.addPass("viewport.dof");
-    color_handshake(dof_pass);
-    builder.read(dof_pass, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(dof_pass, [&](IFrameGraphRecorder&) {
-      m_dof_pass->apply(command_buffer, offscreen, frame_state, frame_index);
-    });
-  }
+  const bool record_gpu =
+      m_gpu_driven_renderer != nullptr && !m_gpu_driven_draws.empty();
+  const bool enable_late_occlusion =
+      record_gpu && m_gpu_driven_renderer->latePassEnabled();
+  const bool enable_vsm_page_mark =
+      use_deferred && m_mesh_shadows != nullptr && m_mesh_shadows->vsmEnabled();
   const bool run_sdfgi_cascade =
       m_sdfgi_cascade_pass &&
       (m_sdfgi_slice_debug.enabled ||
        (frame_state.world_look_enabled &&
         frame_state.world_environment.sdfgi_enabled) ||
        sdfgiCascadeForcedOn());
-  if (run_sdfgi_cascade) {
+  const bool zero_copy_viewport = usesZeroCopyViewport();
+  VulkanBuffer* readback_staging =
+      (!zero_copy_viewport && m_viewport_bridge)
+          ? m_viewport_bridge->stagingBuffer(frame_index)
+          : nullptr;
+
+  MainRenderGraphConfig cfg{};
+  cfg.width = color_extent.width;
+  cfg.height = color_extent.height;
+  cfg.shadow_width = shadow_extent.width;
+  cfg.shadow_height = shadow_extent.height;
+  cfg.color_format = FrameGraphFormat::R8G8B8A8_UNORM;
+  cfg.depth_format = FrameGraphFormat::D32_SFLOAT;
+  cfg.gbuffer_receiver_format =
+      use_deferred ? m_deferred_path->receiverFormat()
+                   : FrameGraphFormat::R32_UINT;
+  cfg.use_deferred = use_deferred;
+  cfg.use_hdr_for_fog = use_hdr_for_fog;
+  cfg.enable_shadows = frame_state.shadows_enabled;
+  cfg.enable_gpu_driven = record_gpu;
+  cfg.enable_late_occlusion = enable_late_occlusion;
+  cfg.enable_vsm_page_mark = enable_vsm_page_mark;
+  cfg.enable_vrs = use_deferred && !use_hdr_for_fog &&
+                   m_deferred_path->vrsAttachmentEnabled();
+  cfg.enable_vrs_rate_mask =
+      cfg.enable_vrs && !host_is_player && frame_state.shading.vrs_rate_mask;
+  cfg.enable_froxel_heatmap = frame_state.shading.froxel_occupancy_heatmap;
+  cfg.enable_hdr_ribbons = use_hdr_for_fog && DebugDraw::litRibbonCount() > 0u;
+  cfg.enable_post_lighting = use_deferred;
+  cfg.enable_outline =
+      m_overlay_system != nullptr && m_overlay_system->hasActiveOutline();
+  cfg.enable_overlay_lines =
+      m_overlay_system != nullptr && m_overlay_system->hasActiveLineOverlays();
+  cfg.enable_overlay_aa = cfg.enable_overlay_lines && editorOverlayAaEnabled();
+  cfg.enable_volumetric_fog = run_volumetric_fog;
+  cfg.enable_ssao =
+      m_ssao_pass != nullptr && frame_state.shading.ssao_enabled;
+  cfg.enable_dof = m_dof_pass != nullptr && frame_state.dof_enabled &&
+                   frame_state.dof_amount > 0.001f;
+  cfg.enable_sdfgi_update = run_sdfgi_cascade;
+  cfg.enable_sdfgi_slice_debug =
+      m_sdfgi_cascade_pass != nullptr && m_sdfgi_slice_debug.enabled;
+  cfg.enable_debug_draw =
+      m_overlay_system != nullptr && m_overlay_system->hasActiveDebugDraw();
+  cfg.enable_screen_overlays = m_overlay_system != nullptr && !host_is_player;
+  cfg.surface_output = zero_copy_viewport
+                           ? MainRenderSurfaceOutput::ZeroCopyShaderRead
+                           : MainRenderSurfaceOutput::CpuReadbackTransferSrc;
+
+  MainRenderGraphExternalResources ext{};
+  ext.viewport_color = &color_import;
+  ext.viewport_depth = &depth_import;
+  ext.shadow_map = &shadow_import;
+
+  if (record_gpu) {
+    uint64_t early_bytes = 0u;
+    const VkBuffer early_buf =
+        m_gpu_driven_renderer->earlyIndirectBuffer(frame_index, &early_bytes);
+    if (early_buf != VK_NULL_HANDLE && early_bytes > 0u) {
+      early_indirect_import.bind(early_buf, early_bytes);
+      ext.gpu_driven_indirect = &early_indirect_import;
+      ext.gpu_driven_indirect_bytes = early_bytes;
+    }
+    if (enable_late_occlusion) {
+      uint64_t late_bytes = 0u;
+      const VkBuffer late_buf =
+          m_gpu_driven_renderer->lateIndirectBuffer(frame_index, &late_bytes);
+      if (late_buf != VK_NULL_HANDLE && late_bytes > 0u) {
+        late_indirect_import.bind(late_buf, late_bytes);
+        ext.gpu_driven_late_indirect = &late_indirect_import;
+        ext.gpu_driven_late_indirect_bytes = late_bytes;
+      }
+    }
+  }
+  if (use_deferred) {
+    uint64_t froxel_bytes = 0u;
+    const VkBuffer froxel_buf =
+        m_deferred_path->froxelIndexBuffer(frame_index, &froxel_bytes);
+    if (froxel_buf != VK_NULL_HANDLE && froxel_bytes > 0u) {
+      froxel_grid_import.bind(froxel_buf, froxel_bytes);
+      ext.froxel_grid = &froxel_grid_import;
+      ext.froxel_grid_bytes = froxel_bytes;
+    }
+    if (cfg.enable_vrs && !cfg.enable_froxel_heatmap) {
+      const uint32_t prev_slot =
+          (slot_index + OffscreenRenderTarget::k_buffer_count - 1u) %
+          OffscreenRenderTarget::k_buffer_count;
+      const VkImage rate_img = m_deferred_path->vrsRateImage(prev_slot);
+      const VkImageView rate_view = m_deferred_path->vrsRateView(prev_slot);
+      const VkExtent2D rate_ext = m_deferred_path->vrsRateExtent();
+      if (rate_img != VK_NULL_HANDLE && rate_view != VK_NULL_HANDLE) {
+        cfg.vrs_rate_width = std::max(1u, rate_ext.width);
+        cfg.vrs_rate_height = std::max(1u, rate_ext.height);
+        vrs_rate_import.bind(rate_img, rate_view, VK_FORMAT_R8_UINT,
+                             VK_IMAGE_ASPECT_COLOR_BIT);
+        ext.vrs_rate_prev = &vrs_rate_import;
+      }
+    }
+  }
+  if (m_sdfgi_cascade_pass &&
+      (cfg.enable_sdfgi_update || cfg.enable_sdfgi_slice_debug)) {
+    uint64_t sdfgi_bytes = 0u;
+    const VkBuffer probe_ubo =
+        m_sdfgi_cascade_pass->probeUniformBuffer(&sdfgi_bytes);
+    if (probe_ubo != VK_NULL_HANDLE && sdfgi_bytes > 0u) {
+      sdfgi_sync_import.bind(probe_ubo, sdfgi_bytes);
+      ext.sdfgi_sync = &sdfgi_sync_import;
+      ext.sdfgi_sync_bytes = sdfgi_bytes;
+    }
+  }
+  if (cfg.enable_overlay_lines && m_overlay_system != nullptr) {
+    const VkImage ol_img = m_overlay_system->overlayLinesColorImage();
+    const VkImageView ol_view = m_overlay_system->overlayLinesColorView();
+    if (ol_img != VK_NULL_HANDLE && ol_view != VK_NULL_HANDLE) {
+      overlay_lines_import.bind(ol_img, ol_view, VK_FORMAT_R8G8B8A8_UNORM,
+                                VK_IMAGE_ASPECT_COLOR_BIT);
+      ext.overlay_lines_color = &overlay_lines_import;
+    }
+  }
+  if (!zero_copy_viewport && readback_staging != nullptr &&
+      readback_staging->getBuffer() != VK_NULL_HANDLE) {
+    const uint64_t staging_bytes =
+        static_cast<uint64_t>(readback_staging->getSize());
+    readback_staging_import.bind(readback_staging->getBuffer(), staging_bytes);
+    ext.readback_staging = &readback_staging_import;
+    ext.readback_staging_bytes = staging_bytes;
+  }
+
+  FrameGraph& viewport_graph =
+      m_viewport_graphs[slot_index % VulkanSync::k_max_frames_in_flight];
+  auto transient_view = [&](FrameGraphHandle handle) -> VkImageView {
+    if (!handle.valid()) {
+      return VK_NULL_HANDLE;
+    }
+    auto* vk_tex = static_cast<vulkan_backend::IVulkanGpuTexture*>(
+        viewport_graph.resolvedTexture(handle));
+    return vk_tex != nullptr ? vk_tex->vkImageView() : VK_NULL_HANDLE;
+  };
+  auto transient_id = [&](FrameGraphHandle handle) -> uint64_t {
+    if (!handle.valid()) {
+      return 0u;
+    }
+    auto* vk_tex = static_cast<vulkan_backend::IVulkanGpuTexture*>(
+        viewport_graph.resolvedTexture(handle));
+    return vk_tex != nullptr ? vk_tex->allocationId() : 0u;
+  };
+  auto transient_image = [&](FrameGraphHandle handle) -> VkImage {
+    if (!handle.valid()) {
+      return VK_NULL_HANDLE;
+    }
+    auto* vk_tex = static_cast<vulkan_backend::IVulkanGpuTexture*>(
+        viewport_graph.resolvedTexture(handle));
+    return vk_tex != nullptr ? vk_tex->vkImage() : VK_NULL_HANDLE;
+  };
+  auto copy_color_snapshot = [&](VkImage dst_image) {
+    if (dst_image == VK_NULL_HANDLE) {
+      return;
+    }
+    VkImageCopy copy_region{};
+    copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy_region.srcSubresource.layerCount = 1;
+    copy_region.dstSubresource = copy_region.srcSubresource;
+    copy_region.extent = {color_extent.width, color_extent.height, 1};
+    vkCmdCopyImage(command_buffer, offscreen->getImage(),
+                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst_image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy_region);
+  };
+
+  MainRenderGraphCallbacks cbs{};
+  cbs.on_cull = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::internal_cull);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "cull");
+    m_gpu_driven_renderer->uploadAndCull(
+        command_buffer, frame_index, m_gpu_driven_draws.data(),
+        static_cast<uint32_t>(m_gpu_driven_draws.size()), frame_state,
+        frame_state.camera_distance < 2000.0f, /*copy_hud_counts=*/true,
+        GpuDrivenRenderer::k_viewport_view_slot);
+  };
+  cbs.on_shadow = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    PhysicsFrameTimer shadow_timer(&PhysicsFrameTrace::record_shadow_ms);
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::internal_shadow);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "shadow");
+    m_forward_path->recordShadowPass(
+        command_buffer, frame_state, opaque_draws, opaque_draw_count,
+        frame_index, SecondaryStream::viewport, frame_index,
+        record_gpu ? m_gpu_driven_renderer.get() : nullptr,
+        m_gpu_driven_draws.data(),
+        static_cast<uint32_t>(m_gpu_driven_draws.size()),
+        /*frame_graph_managed=*/true);
+  };
+  cbs.on_sdfgi_update = [&](IFrameGraphRecorder&,
+                            const MainRenderGraphHandles&) {
     m_sdfgi_cascade_pass->syncSceneGeometry(frame_state.lighting_scene);
     const float sdfgi_cell_size =
         frame_state.world_look_enabled &&
@@ -2959,66 +3040,247 @@ void RenderSystem::recordViewportGraph(
         &frame_state.shading.light_color);
     m_sdfgi_cascade_pass->recordLightInjection(command_buffer, inject_inputs);
     m_sdfgi_cascade_pass->recordProbeUpdate(command_buffer, inject_inputs);
-  }
-  if (m_sdfgi_cascade_pass && m_sdfgi_slice_debug.enabled) {
-    const FrameGraphPassHandle sdfgi_slice =
-        builder.addPass("viewport.sdfgi_slice_debug");
-    color_handshake(sdfgi_slice);
-    builder.setExecute(sdfgi_slice, [&](IFrameGraphRecorder&) {
-      m_sdfgi_cascade_pass->recordSliceDebug(
-          command_buffer, offscreen, frame_state.camera_position,
-          m_sdfgi_slice_debug, frame_index);
-    });
-  }
-  if (m_overlay_system && m_overlay_system->hasActiveDebugDraw()) {
-    const FrameGraphPassHandle debug_draw =
-        builder.addPass("viewport.debug_draw");
-    color_handshake(debug_draw);
-    builder.read(debug_draw, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(debug_draw, [&](IFrameGraphRecorder&) {
-      if (m_deferred_path) {
-        const bool look = frame_state.world_look_enabled;
-        const int tm = look
-                           ? std::clamp(frame_state.world_environment.tonemap_mode,
-                                        0, 3)
-                           : 0;
-        const float lut_strength =
-            (look && frame_state.world_environment.lut_enabled) ? 1.0f : 0.0f;
-        m_overlay_system->setWorldDisplayGrade(
-            look, tm, lut_strength,
-            reinterpret_cast<uint64_t>(m_deferred_path->worldLutView()),
-            reinterpret_cast<uint64_t>(m_deferred_path->worldLutSampler()));
-      }
-      m_overlay_system->draw_debug_draw(command_buffer);
-    });
-  }
-  if (m_overlay_system) {
-    const FrameGraphPassHandle screen = builder.addPass("viewport.screen");
-    color_handshake(screen);
-    builder.setExecute(screen, [&](IFrameGraphRecorder&) {
-      m_overlay_system->draw_screen_overlays(command_buffer);
-    });
-  }
-
-  const FrameGraphPassHandle copy = builder.addPass("viewport.copy");
-  builder.read(copy, color, FrameGraphUsage::Sampled);
-  builder.markSink(copy);
-  builder.setExecute(copy, [&](IFrameGraphRecorder&) {
+  };
+  cbs.on_gbuffer = [&](IFrameGraphRecorder&, const MainRenderGraphHandles& h) {
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::viewport_gbuffer);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.gbuffer");
+    m_deferred_path->recordGBufferEarly(
+        command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
+        frame_index, record_gpu ? m_gpu_driven_renderer.get() : nullptr,
+        transient_view(h.gbuffer_albedo_ao),
+        transient_view(h.gbuffer_normal_mr), transient_view(h.gbuffer_receiver),
+        SecondaryStream::viewport, transient_id(h.gbuffer_albedo_ao),
+        transient_id(h.gbuffer_normal_mr), transient_id(h.gbuffer_receiver));
+  };
+  cbs.on_gbuffer_late_hiz = [&](IFrameGraphRecorder&,
+                                const MainRenderGraphHandles&) {
+    m_gpu_driven_renderer->recordBuildHiZ(
+        command_buffer, frame_index, offscreen->getDepthImageView(slot_index),
+        color_extent.width, color_extent.height,
+        offscreen->getDepthImage(slot_index));
+    m_gpu_driven_renderer->resolveLateOcclusion(
+        command_buffer, frame_index, frame_state.projection * frame_state.view,
+        frame_state.camera_position);
+  };
+  cbs.on_gbuffer_late = [&](IFrameGraphRecorder&,
+                            const MainRenderGraphHandles& h) {
+    m_deferred_path->recordGBufferLate(
+        command_buffer, lighting_frame_state, frame_index,
+        m_gpu_driven_renderer.get(), transient_view(h.gbuffer_albedo_ao),
+        transient_view(h.gbuffer_normal_mr), transient_view(h.gbuffer_receiver),
+        SecondaryStream::viewport, transient_id(h.gbuffer_albedo_ao),
+        transient_id(h.gbuffer_normal_mr), transient_id(h.gbuffer_receiver));
+  };
+  cbs.on_depth_post = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    if (use_deferred) {
+      m_deferred_path->recordDepthPostStage(
+          command_buffer, lighting_frame_state, frame_index,
+          record_gpu ? m_gpu_driven_renderer.get() : nullptr);
+    } else if (record_gpu) {
+      m_gpu_driven_renderer->recordBuildHiZ(
+          command_buffer, frame_index, offscreen->getDepthImageView(slot_index),
+          color_extent.width, color_extent.height,
+          offscreen->getDepthImage(slot_index));
+    }
+  };
+  cbs.on_froxel_fill = [&](IFrameGraphRecorder&,
+                           const MainRenderGraphHandles&) {
+    m_deferred_path->recordFroxelFillStage(
+        command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
+        frame_index, record_gpu ? m_gpu_driven_renderer.get() : nullptr,
+        /*use_clustered_froxels=*/true);
+  };
+  cbs.on_lighting = [&](IFrameGraphRecorder&, const MainRenderGraphHandles& h) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::viewport_lighting);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.lighting");
+    m_deferred_path->recordLightingStage(
+        command_buffer, lighting_frame_state, frame_index,
+        transient_view(h.gbuffer_albedo_ao),
+        transient_view(h.gbuffer_normal_mr), transient_view(h.gbuffer_receiver),
+        transient_view(h.hdr_scene), SecondaryStream::viewport,
+        transient_id(h.gbuffer_albedo_ao), transient_id(h.gbuffer_normal_mr),
+        transient_id(h.gbuffer_receiver), transient_id(h.hdr_scene));
+  };
+  cbs.on_vrs_sobel = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    m_deferred_path->recordVrsSobelStage(command_buffer, frame_index,
+                                         slot_index);
+  };
+  cbs.on_vrs_rate_mask = [&](IFrameGraphRecorder&,
+                             const MainRenderGraphHandles&) {
+    m_deferred_path->recordVrsRateMaskStage(command_buffer, frame_index,
+                                            slot_index);
+  };
+  cbs.on_hdr_ribbons = [&](IFrameGraphRecorder&,
+                           const MainRenderGraphHandles& h) {
+    m_deferred_path->recordHdrLitRibbonsStage(
+        command_buffer, lighting_frame_state, frame_index,
+        transient_view(h.hdr_scene), transient_id(h.hdr_scene));
+  };
+  cbs.on_fog_snapshot = [&](IFrameGraphRecorder&,
+                            const MainRenderGraphHandles& h) {
+    copy_color_snapshot(transient_image(h.fog_snapshot));
+  };
+  cbs.on_volumetric_fog = [&, active_fog](IFrameGraphRecorder&,
+                                          const MainRenderGraphHandles& h) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::viewport_volumetric_fog);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer,
+                          "viewport.volumetric_fog");
+    VolumetricFogDisplayParams display{};
+    VkImageView scene_view = VK_NULL_HANDLE;
+    uint64_t scene_id = 0u;
+    if (use_hdr_for_fog) {
+      scene_view = transient_view(h.hdr_scene);
+      scene_id = transient_id(h.hdr_scene);
+      display.hdr_scene_view = scene_view;
+      display.world_lut_view = m_deferred_path->worldLutView();
+      display.world_lut_sampler = m_deferred_path->worldLutSampler();
+      display.look_enabled = lighting_frame_state.world_look_enabled;
+      display.tonemap_mode =
+          lighting_frame_state.world_look_enabled
+              ? std::clamp(lighting_frame_state.world_environment.tonemap_mode,
+                           0, 3)
+              : 0;
+      display.lut_strength =
+          (lighting_frame_state.world_look_enabled &&
+           lighting_frame_state.world_environment.lut_enabled)
+              ? 1.0f
+              : 0.0f;
+    } else {
+      scene_view = transient_view(h.fog_snapshot);
+      scene_id = transient_id(h.fog_snapshot);
+    }
+    m_volumetric_fog_pass->recordApply(
+        command_buffer, offscreen, scene_view, lighting_frame_state, active_fog,
+        frame_index, use_hdr_for_fog ? &display : nullptr, scene_id);
+  };
+  cbs.on_post_lighting = [&](IFrameGraphRecorder&,
+                             const MainRenderGraphHandles&) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    m_deferred_path->recordPostLightingStage(
+        command_buffer, lighting_frame_state, transparent_draws,
+        transparent_draw_count, frame_index, SecondaryStream::viewport,
+        /*draw_overlays=*/!host_is_player);
+  };
+  cbs.on_forward_scene = [&](IFrameGraphRecorder&,
+                             const MainRenderGraphHandles& h) {
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::viewport_scene);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.scene");
+    m_forward_path->recordScenePass(
+        command_buffer, frame_state, opaque_draws, opaque_draw_count,
+        transparent_draws, transparent_draw_count, frame_index,
+        /*draw_overlays=*/!host_is_player, SecondaryStream::viewport,
+        frame_index, record_gpu ? m_gpu_driven_renderer.get() : nullptr,
+        /*defer_overlay_and_transparent=*/h.pass_forward_late.valid());
+  };
+  cbs.on_forward_late_hiz = [&](IFrameGraphRecorder&,
+                                const MainRenderGraphHandles&) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    m_gpu_driven_renderer->recordBuildHiZ(
+        command_buffer, frame_index, offscreen->getDepthImageView(slot_index),
+        color_extent.width, color_extent.height,
+        offscreen->getDepthImage(slot_index));
+    m_gpu_driven_renderer->resolveLateOcclusion(
+        command_buffer, frame_index, frame_state.projection * frame_state.view,
+        frame_state.camera_position);
+  };
+  cbs.on_forward_late = [&](IFrameGraphRecorder&,
+                            const MainRenderGraphHandles&) {
+    m_forward_path->recordSceneLatePass(
+        command_buffer, frame_state, transparent_draws, transparent_draw_count,
+        frame_index, /*draw_overlays=*/!host_is_player,
+        SecondaryStream::viewport, frame_index, m_gpu_driven_renderer.get());
+  };
+  cbs.on_outline = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    m_overlay_system->draw_outline(command_buffer);
+  };
+  cbs.on_overlay_lines = [&](IFrameGraphRecorder&,
+                             const MainRenderGraphHandles&) {
+    m_overlay_system->draw_overlay_lines(command_buffer);
+  };
+  cbs.on_overlay_aa_snapshot = [&](IFrameGraphRecorder&,
+                                   const MainRenderGraphHandles& h) {
+    copy_color_snapshot(transient_image(h.overlay_aa_snapshot));
+  };
+  cbs.on_overlay_aa = [&](IFrameGraphRecorder&,
+                          const MainRenderGraphHandles& h) {
+    m_overlay_system->draw_overlay_aa_with_snapshot(
+        command_buffer, transient_view(h.overlay_aa_snapshot),
+        transient_id(h.overlay_aa_snapshot));
+  };
+  cbs.on_ssao_generate = [&](IFrameGraphRecorder&,
+                             const MainRenderGraphHandles& h) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    m_ssao_pass->recordGenerate(command_buffer, offscreen,
+                                transient_view(h.ssao_ao), frame_state.shading,
+                                frame_state.projection, frame_state.near_clip,
+                                frame_state.far_clip, frame_index,
+                                transient_id(h.ssao_ao));
+  };
+  cbs.on_ssao_snapshot = [&](IFrameGraphRecorder&,
+                             const MainRenderGraphHandles& h) {
+    copy_color_snapshot(transient_image(h.ssao_snapshot));
+  };
+  cbs.on_ssao_composite = [&](IFrameGraphRecorder&,
+                              const MainRenderGraphHandles& h) {
+    GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                     GpuTimestampZone::viewport_ssao);
+    BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.ssao");
+    m_ssao_pass->recordComposite(command_buffer, offscreen,
+                                 transient_view(h.ssao_snapshot),
+                                 transient_view(h.ssao_ao), frame_index,
+                                 transient_id(h.ssao_snapshot),
+                                 transient_id(h.ssao_ao));
+  };
+  cbs.on_dof_snapshot = [&](IFrameGraphRecorder&,
+                            const MainRenderGraphHandles& h) {
+    copy_color_snapshot(transient_image(h.dof_snapshot));
+  };
+  cbs.on_dof = [&](IFrameGraphRecorder&, const MainRenderGraphHandles& h) {
+    offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    m_dof_pass->recordApply(command_buffer, offscreen,
+                            transient_view(h.dof_snapshot), frame_state,
+                            frame_index, transient_id(h.dof_snapshot));
+  };
+  cbs.on_sdfgi_slice_debug = [&](IFrameGraphRecorder&,
+                                 const MainRenderGraphHandles&) {
+    m_sdfgi_cascade_pass->recordSliceDebug(
+        command_buffer, offscreen, frame_state.camera_position,
+        m_sdfgi_slice_debug, frame_index, /*frame_graph_managed=*/true);
+  };
+  cbs.on_debug_draw = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    if (m_deferred_path) {
+      const bool look = frame_state.world_look_enabled;
+      const int tm =
+          look ? std::clamp(frame_state.world_environment.tonemap_mode, 0, 3)
+               : 0;
+      const float lut_strength =
+          (look && frame_state.world_environment.lut_enabled) ? 1.0f : 0.0f;
+      m_overlay_system->setWorldDisplayGrade(
+          look, tm, lut_strength,
+          reinterpret_cast<uint64_t>(m_deferred_path->worldLutView()),
+          reinterpret_cast<uint64_t>(m_deferred_path->worldLutSampler()));
+    }
+    m_overlay_system->draw_debug_draw(command_buffer);
+  };
+  cbs.on_screen = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
+    m_overlay_system->draw_screen_overlays(command_buffer);
+  };
+  cbs.on_copy = [&](IFrameGraphRecorder&, const MainRenderGraphHandles&) {
     GpuPassScope gpu(frameGpuQueries(), command_buffer,
                      GpuTimestampZone::viewport_copy);
     BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.copy");
-    vulkan_backend::VulkanCommandList command_list;
-    command_list.bind(vkCtx(this), command_buffer);
-    const bool zero_copy_viewport = usesZeroCopyViewport();
-    VulkanBuffer* readback_staging =
-        (!zero_copy_viewport && m_viewport_bridge)
-            ? m_viewport_bridge->stagingBuffer(frame_index)
-            : nullptr;
     if (zero_copy_viewport) {
-      m_offscreen->transitionToShaderRead(command_list);
+      offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     } else {
-      m_offscreen->transitionToCopySource(command_list);
-      if (readback_staging) {
+      if (readback_staging != nullptr) {
         VkBufferImageCopy copy_region{};
         copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         copy_region.imageSubresource.mipLevel = 0;
@@ -3029,32 +3291,33 @@ void RenderSystem::recordViewportGraph(
                                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                readback_staging->getBuffer(), 1, &copy_region);
       }
-      m_offscreen->transitionToShaderRead(command_list);
+      offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     }
-  });
+  };
 
   {
     PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
-    const FrameGraphCompileResult compiled = graph.compile();
+    MainRenderGraphBuilder::build(viewport_graph, cfg, ext, cbs);
+    const FrameGraphCompileResult compiled = viewport_graph.compile();
     if (!compiled.ok) {
       LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
                 static_cast<int>(compiled.reason));
     }
-    ViewportSceneAllocator allocator;
-    const FrameGraphAllocateResult allocated = graph.allocate(allocator);
+    const FrameGraphAllocateResult allocated =
+        m_transient_pool->allocateGraph(viewport_graph, slot_index);
     if (!allocated.ok) {
       LOG_FATAL("[RenderSystem] viewport graph allocate failed: {}",
                 static_cast<int>(allocated.reason));
     }
-    const FrameGraphPlanBarriersResult planned = graph.planBarriers();
+    const FrameGraphPlanBarriersResult planned = viewport_graph.planBarriers();
     if (!planned.ok) {
       LOG_FATAL("[RenderSystem] viewport graph planBarriers failed: {}",
                 static_cast<int>(planned.reason));
     }
   }
   vulkan_backend::VulkanFrameGraphRecorder recorder;
-  recorder.bind(&graph, command_buffer);
-  const FrameGraphExecuteResult executed = graph.execute(recorder);
+  recorder.bind(&viewport_graph, command_buffer);
+  const FrameGraphExecuteResult executed = viewport_graph.execute(recorder);
   if (!executed.ok) {
     LOG_FATAL("[RenderSystem] viewport graph execute failed: {}",
               static_cast<int>(executed.reason));
@@ -3700,6 +3963,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   const uint64_t timeline_value =
       vkSync(this)->queueSubmit(vkCtx(this)->getGraphicsQueue(), submit_info);
   vkSync(this)->setSlotValue(m_current_frame, timeline_value);
+  if (m_transient_pool) {
+    m_transient_pool->notifySubmitted(timeline_value);
+  }
   phases.mark("submitMs");
 
   if (preview_recorded) {

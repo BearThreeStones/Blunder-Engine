@@ -958,7 +958,8 @@ void ForwardRenderPath::recordShadowPass(
     const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
     uint32_t descriptor_frame, SecondaryStream secondary_stream,
     uint32_t secondary_frame, GpuDrivenRenderer* gpu_driven,
-    const GpuDrivenDraw* gpu_draws, uint32_t gpu_draw_count) {
+    const GpuDrivenDraw* gpu_draws, uint32_t gpu_draw_count,
+    bool frame_graph_managed) {
   if (m_mesh_shadows != nullptr && frame_state.shadows_enabled) {
     m_mesh_shadows->beginFrame(frame_state, gpu_draws, gpu_draw_count,
                                descriptor_frame);
@@ -974,10 +975,14 @@ void ForwardRenderPath::recordShadowPass(
     }
 
     m_shadow_map->beginRenderPass(command_buffer, 1.0f,
-                                  rhi::SubpassContents::Secondary);
+                                  rhi::SubpassContents::Secondary,
+                                  frame_graph_managed);
+    const VkRenderPass shadow_rp = frame_graph_managed
+                                       ? m_shadow_map->getFgRenderPass()
+                                       : m_shadow_map->getRenderPass();
     const VkCommandBuffer shadow_secondary = pool.begin(
         secondary_stream, SecondaryPass::shadow, secondary_frame,
-        m_shadow_map->getRenderPass(), m_shadow_map->getFramebuffer());
+        shadow_rp, m_shadow_map->getFramebuffer());
     drawShadowOpaqueList(shadow_secondary, frame_state, opaque_draws,
                          opaque_draw_count, descriptor_frame);
     if (!vsm && gpu_driven != nullptr) {
@@ -986,13 +991,115 @@ void ForwardRenderPath::recordShadowPass(
     }
     pool.end(secondary_stream, SecondaryPass::shadow, secondary_frame);
     SecondaryCommandBufferPool::execute(command_buffer, shadow_secondary);
-    m_shadow_map->endRenderPass(command_buffer);
-    m_shadow_map->cmdBarrierToShaderReadDepth(command_buffer);
+    m_shadow_map->endRenderPass(command_buffer, frame_graph_managed);
+    if (!frame_graph_managed) {
+      m_shadow_map->cmdBarrierToShaderReadDepth(command_buffer);
+    }
   }
   if (m_mesh_shadows != nullptr) {
     m_mesh_shadows->recordFill(command_buffer, frame_state, opaque_draws,
                                opaque_draw_count, descriptor_frame, gpu_driven);
   }
+}
+
+void ForwardRenderPath::recordScenePass(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
+    const ForwardOpaqueDraw* transparent_draws, uint32_t transparent_draw_count,
+    uint32_t descriptor_frame, bool draw_overlays,
+    SecondaryStream secondary_stream, uint32_t secondary_frame,
+    GpuDrivenRenderer* gpu_driven, bool defer_overlay_and_transparent) {
+  ASSERT(m_offscreen);
+  ASSERT(m_vk_context);
+  const rhi::Extent2D extent = m_offscreen->extent();
+  if (extent.width == 0 || extent.height == 0) {
+    return;
+  }
+
+  SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
+  ASSERT(pool.isAllocated());
+
+  auto& vk_target =
+      static_cast<vulkan_backend::VulkanOffscreenTarget&>(*m_offscreen);
+  OffscreenRenderTarget* native_target = vk_target.nativeTarget();
+  ASSERT(native_target);
+
+  VkClearValue clears[2]{};
+  clears[0].color = {{kViewportBackgroundRgb, kViewportBackgroundRgb,
+                      kViewportBackgroundRgb, 1.0f}};
+  clears[1].depthStencil = {1.0f, 0};
+
+  native_target->beginFgRenderPass(
+      command_buffer, clears, 2, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const VkRenderPass fg_rp = native_target->getFgRenderPass();
+  const VkFramebuffer fb = native_target->getFramebuffer();
+
+  const VkCommandBuffer opaque_secondary =
+      pool.begin(secondary_stream, SecondaryPass::forward_opaque,
+                 secondary_frame, fg_rp, fb);
+  bindViewportScissor(opaque_secondary, extent.width, extent.height);
+  drawOpaqueList(opaque_secondary, frame_state, opaque_draws,
+                 opaque_draw_count, descriptor_frame);
+  if (gpu_driven != nullptr) {
+    gpu_driven->recordOpaqueIndirect(opaque_secondary, descriptor_frame,
+                                     frame_state, false, m_shadow_map,
+                                     m_fallback_texture);
+  }
+  pool.end(secondary_stream, SecondaryPass::forward_opaque, secondary_frame);
+  SecondaryCommandBufferPool::execute(command_buffer, opaque_secondary);
+
+  if (!defer_overlay_and_transparent) {
+    recordSceneOverlayAndTransparent(
+        command_buffer, fg_rp, fb, VkExtent2D{extent.width, extent.height},
+        frame_state, transparent_draws, transparent_draw_count, descriptor_frame,
+        draw_overlays, secondary_stream, secondary_frame);
+  }
+  native_target->endFgRenderPass(command_buffer);
+}
+
+void ForwardRenderPath::recordSceneLatePass(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    const ForwardOpaqueDraw* transparent_draws, uint32_t transparent_draw_count,
+    uint32_t descriptor_frame, bool draw_overlays,
+    SecondaryStream secondary_stream, uint32_t secondary_frame,
+    GpuDrivenRenderer* gpu_driven) {
+  ASSERT(m_offscreen);
+  ASSERT(m_vk_context);
+  const rhi::Extent2D extent = m_offscreen->extent();
+  if (extent.width == 0 || extent.height == 0) {
+    return;
+  }
+
+  SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
+  ASSERT(pool.isAllocated());
+
+  auto& vk_target =
+      static_cast<vulkan_backend::VulkanOffscreenTarget&>(*m_offscreen);
+  OffscreenRenderTarget* native_target = vk_target.nativeTarget();
+  ASSERT(native_target);
+
+  native_target->beginFgLoadRenderPass(
+      command_buffer, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const VkRenderPass fg_load_rp = native_target->getFgLoadRenderPass();
+  const VkFramebuffer fb = native_target->getFramebuffer();
+
+  if (gpu_driven != nullptr) {
+    const VkCommandBuffer late_secondary = pool.begin(
+        secondary_stream, SecondaryPass::forward_opaque, secondary_frame,
+        fg_load_rp, fb);
+    bindViewportScissor(late_secondary, extent.width, extent.height);
+    gpu_driven->recordOpaqueIndirect(late_secondary, descriptor_frame,
+                                     frame_state, true, m_shadow_map,
+                                     m_fallback_texture);
+    pool.end(secondary_stream, SecondaryPass::forward_opaque, secondary_frame);
+    SecondaryCommandBufferPool::execute(command_buffer, late_secondary);
+  }
+
+  recordSceneOverlayAndTransparent(
+      command_buffer, fg_load_rp, fb, VkExtent2D{extent.width, extent.height},
+      frame_state, transparent_draws, transparent_draw_count, descriptor_frame,
+      draw_overlays, secondary_stream, secondary_frame);
+  native_target->endFgLoadRenderPass(command_buffer);
 }
 
 void ForwardRenderPath::recordSceneOverlayAndTransparent(

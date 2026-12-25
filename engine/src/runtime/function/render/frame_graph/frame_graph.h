@@ -60,6 +60,7 @@ enum class FrameGraphFormat : uint8_t {
   R8G8B8A8_SRGB = 8,
   R16G16B16A16_SFLOAT = 9,
   D24_UNORM_S8_UINT = 10,
+  R16_UINT = 11,
 };
 
 enum class FrameGraphQueueKind : uint8_t {
@@ -239,6 +240,12 @@ FrameGraphSyncState deriveFrameGraphSyncState(
     const FrameGraphResourceState& state, FrameGraphResourceShape shape);
 FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape);
+FrameGraphSyncState deriveFrameGraphSyncState(
+    const FrameGraphResourceState& state, FrameGraphResourceShape shape,
+    FrameGraphFormat format);
+FrameGraphBarrierSync deriveFrameGraphBarrierSync(
+    const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
+    FrameGraphFormat format);
 
 class IFrameGraphAllocator {
  public:

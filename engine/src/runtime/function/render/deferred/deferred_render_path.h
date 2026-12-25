@@ -15,6 +15,7 @@
 #include "runtime/function/render/clustered/froxel_grid.h"
 #include "runtime/function/render/forward/forward_render_path.h"
 #include "runtime/function/render/forward/forward_shading.h"
+#include "runtime/function/render/frame_graph/frame_graph.h"
 #include "runtime/function/render/offscreen_render_target.h"
 #include "runtime/function/render/sdfgi/sdfgi_cascade_math.h"
 #include "runtime/function/render/shadow/virtual_shadow_map.h"
@@ -54,6 +55,10 @@ struct DeferredRenderPathInit {
   VulkanTexture* fallback_texture{nullptr};
   MeshShadowSystem* mesh_shadows{nullptr};
   SdfgiCascadePass* sdfgi_cascade{nullptr};
+  /// When true (Main Viewport & Player), G-buffer / HDR images are owned by
+  /// VulkanTransientPool and RenderPasses leave attachments in optimal
+  /// attachment layouts for FrameGraph barriers.
+  bool frame_graph_managed{false};
 };
 
 /// G-buffer mesh UBO shared with engine/shaders/gbuffer.slang /
@@ -209,6 +214,72 @@ class DeferredRenderPath final {
                               SecondaryStream stream = SecondaryStream::viewport,
                               bool draw_overlays = true);
 
+  // Fine-grained FrameGraph-managed stages (used when frame_graph_managed=true).
+  void recordGBufferEarly(VkCommandBuffer command_buffer,
+                          const ForwardFrameState& frame_state,
+                          const ForwardOpaqueDraw* opaque_draws,
+                          uint32_t opaque_draw_count, uint32_t frame_index,
+                          GpuDrivenRenderer* gpu_driven,
+                          VkImageView albedo_view, VkImageView normal_view,
+                          VkImageView receiver_view,
+                          SecondaryStream stream = SecondaryStream::viewport,
+                          uint64_t albedo_id = 0, uint64_t normal_id = 0,
+                          uint64_t receiver_id = 0);
+  void recordGBufferLate(VkCommandBuffer command_buffer,
+                         const ForwardFrameState& frame_state,
+                         uint32_t frame_index, GpuDrivenRenderer* gpu_driven,
+                         VkImageView albedo_view, VkImageView normal_view,
+                         VkImageView receiver_view,
+                         SecondaryStream stream = SecondaryStream::viewport,
+                         uint64_t albedo_id = 0, uint64_t normal_id = 0,
+                         uint64_t receiver_id = 0);
+  void recordDepthPostStage(VkCommandBuffer command_buffer,
+                            const ForwardFrameState& frame_state,
+                            uint32_t frame_index,
+                            GpuDrivenRenderer* gpu_driven);
+  void recordFroxelFillStage(VkCommandBuffer command_buffer,
+                             const ForwardFrameState& frame_state,
+                             const ForwardOpaqueDraw* opaque_draws,
+                             uint32_t opaque_draw_count, uint32_t frame_index,
+                             GpuDrivenRenderer* gpu_driven,
+                             bool use_clustered_froxels = true);
+  void recordLightingStage(VkCommandBuffer command_buffer,
+                           const ForwardFrameState& frame_state,
+                           uint32_t frame_index, VkImageView albedo_view,
+                           VkImageView normal_view, VkImageView receiver_view,
+                           VkImageView hdr_view,
+                           SecondaryStream stream = SecondaryStream::viewport,
+                           uint64_t albedo_id = 0, uint64_t normal_id = 0,
+                           uint64_t receiver_id = 0, uint64_t hdr_id = 0);
+  void recordVrsSobelStage(VkCommandBuffer command_buffer, uint32_t frame_index,
+                           uint32_t slot_index);
+  void recordVrsRateMaskStage(VkCommandBuffer command_buffer,
+                              uint32_t frame_index, uint32_t slot_index);
+  void recordHdrLitRibbonsStage(VkCommandBuffer command_buffer,
+                                const ForwardFrameState& frame_state,
+                                uint32_t frame_index, VkImageView hdr_view,
+                                uint64_t hdr_id = 0);
+  void recordPostLightingStage(
+      VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+      const ForwardOpaqueDraw* transparent_draws,
+      uint32_t transparent_draw_count, uint32_t frame_index,
+      SecondaryStream stream = SecondaryStream::viewport,
+      bool draw_overlays = true);
+
+  FrameGraphFormat receiverFormat() const {
+    return m_receiver_format == VK_FORMAT_R16_UINT ? FrameGraphFormat::R16_UINT
+                                                   : FrameGraphFormat::R32_UINT;
+  }
+  bool hasHdrPipeline() const {
+    return m_lighting_hdr_render_pass != VK_NULL_HANDLE &&
+           m_lighting_hdr_pipeline != nullptr;
+  }
+  VkBuffer froxelIndexBuffer(uint32_t frame_index,
+                             uint64_t* out_size = nullptr) const;
+  VkImage vrsRateImage(uint32_t slot_index) const;
+  VkImageView vrsRateView(uint32_t slot_index) const;
+  VkExtent2D vrsRateExtent() const { return {m_rate_width, m_rate_height}; }
+
   VkImageView hdrSceneView(uint32_t frame_index) const;
   VkImageView worldLutView() const;
   VkSampler worldLutSampler() const { return m_world_lut_sampler; }
@@ -281,6 +352,23 @@ class DeferredRenderPath final {
                               bool use_clustered_froxels);
   void barrierLightingHostWrites(VkCommandBuffer cmd, uint32_t frame_index) const;
   void writeLightingDescriptors(uint32_t frame_index, uint32_t slot_index);
+  void writeLightingDescriptorsForViews(uint32_t frame_index,
+                                        uint32_t slot_index,
+                                        VkImageView albedo_view,
+                                        VkImageView normal_view,
+                                        VkImageView receiver_view,
+                                        uint64_t albedo_id = 0,
+                                        uint64_t normal_id = 0,
+                                        uint64_t receiver_id = 0);
+  void ensureFgGBufferFramebuffer(uint32_t slot_index, VkImageView albedo_view,
+                                  VkImageView normal_view,
+                                  VkImageView receiver_view,
+                                  VkImageView depth_view,
+                                  uint64_t albedo_id = 0,
+                                  uint64_t normal_id = 0,
+                                  uint64_t receiver_id = 0);
+  void ensureFgHdrFramebuffers(uint32_t slot_index, VkImageView hdr_view,
+                               VkImageView depth_view, uint64_t hdr_id = 0);
   void writeFroxelDescriptors(uint32_t frame_index);
   void writeVrsDescriptors(uint32_t frame_index, uint32_t slot_index);
   void createFroxelFillPipeline();
@@ -289,7 +377,8 @@ class DeferredRenderPath final {
   void destroyVrsSobelPipeline();
   void recreateFroxelGridBuffers(uint32_t width, uint32_t height);
   void recordFroxelFill(VkCommandBuffer cmd, const ForwardFrameState& frame_state,
-                        uint32_t frame_index);
+                        uint32_t frame_index,
+                        bool skip_index_shader_barrier = false);
   void recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_index,
                       uint32_t slot_index);
   void recordVrsRateMask(VkCommandBuffer cmd, uint32_t frame_index,
@@ -309,6 +398,7 @@ class DeferredRenderPath final {
   uint32_t m_width{0};
   uint32_t m_height{0};
   VkFormat m_receiver_format{k_receiver_format};
+  bool m_frame_graph_managed{false};
 
   VkRenderPass m_gbuffer_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_gbuffer_load_render_pass{VK_NULL_HANDLE};
@@ -381,6 +471,23 @@ class DeferredRenderPath final {
   uint64_t m_uploaded_clustered_light_data_fingerprint[VulkanSync::k_max_frames_in_flight]{};
   eastl::array<uint32_t, VulkanSync::k_max_frames_in_flight> m_lighting_desc_slot{
       ~0u, ~0u};
+  eastl::array<eastl::array<VkImageView, k_gbuffer_plane_count>,
+               VulkanSync::k_max_frames_in_flight>
+      m_lighting_desc_views{};
+  eastl::array<eastl::array<uint64_t, k_gbuffer_plane_count>,
+               VulkanSync::k_max_frames_in_flight>
+      m_lighting_desc_ids{};
+  eastl::array<eastl::array<VkImageView, k_gbuffer_plane_count + 1>,
+               OffscreenRenderTarget::k_buffer_count>
+      m_bound_gbuffer_views{};
+  eastl::array<eastl::array<uint64_t, k_gbuffer_plane_count>,
+               OffscreenRenderTarget::k_buffer_count>
+      m_bound_gbuffer_ids{};
+  eastl::array<eastl::array<VkImageView, 2>,
+               OffscreenRenderTarget::k_buffer_count>
+      m_bound_hdr_views{};
+  eastl::array<uint64_t, OffscreenRenderTarget::k_buffer_count>
+      m_bound_hdr_ids{};
   eastl::array<uint8_t, VulkanSync::k_max_frames_in_flight> m_froxel_desc_written{};
 
   VkDescriptorSetLayout m_vrs_sobel_set_layout{VK_NULL_HANDLE};

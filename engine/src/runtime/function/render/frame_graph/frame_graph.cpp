@@ -228,6 +228,8 @@ const char* frameGraphFormatName(FrameGraphFormat format) {
       return "R16G16B16A16_SFLOAT";
     case FrameGraphFormat::D24_UNORM_S8_UINT:
       return "D24_UNORM_S8_UINT";
+    case FrameGraphFormat::R16_UINT:
+      return "R16_UINT";
   }
   return "Unknown";
 }
@@ -486,6 +488,45 @@ FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     out.src = deriveFrameGraphSyncState(barrier.from, shape);
   }
   out.dst = deriveFrameGraphSyncState(barrier.to, shape);
+  if (out.is_buffer) {
+    out.src.layout = FrameGraphImageLayout::Undefined;
+    out.dst.layout = FrameGraphImageLayout::Undefined;
+  }
+  return out;
+}
+
+FrameGraphSyncState deriveFrameGraphSyncState(
+    const FrameGraphResourceState& state, FrameGraphResourceShape shape,
+    FrameGraphFormat format) {
+  FrameGraphSyncState out = deriveFrameGraphSyncState(state, shape);
+  if (shape == FrameGraphResourceShape::Texture && isDepthFormat(format) &&
+      !state.undefined && state.usage == FrameGraphUsage::Sampled &&
+      state.access == FrameGraphAccessKind::Read) {
+    out.layout = FrameGraphImageLayout::DepthStencilReadOnlyOptimal;
+    out.access = FrameGraphAccess::k_shader_read;
+    out.stage = FrameGraphStage::k_fragment_shader |
+                FrameGraphStage::k_compute_shader;
+  }
+  return out;
+}
+
+FrameGraphBarrierSync deriveFrameGraphBarrierSync(
+    const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
+    FrameGraphFormat format) {
+  FrameGraphBarrierSync out{};
+  out.is_buffer = shape == FrameGraphResourceShape::Buffer;
+  if (barrier.from.undefined && barrier.aliasing) {
+    FrameGraphResourceState prev = barrier.from;
+    prev.undefined = false;
+    out.src = deriveFrameGraphSyncState(prev, shape, format);
+    out.src.layout = FrameGraphImageLayout::Undefined;
+    out.src.stage |= barrier.aliasing_src_stages;
+    out.src.access = (out.src.access | barrier.aliasing_src_access) &
+                     k_frame_graph_write_access_mask;
+  } else {
+    out.src = deriveFrameGraphSyncState(barrier.from, shape, format);
+  }
+  out.dst = deriveFrameGraphSyncState(barrier.to, shape, format);
   if (out.is_buffer) {
     out.src.layout = FrameGraphImageLayout::Undefined;
     out.dst.layout = FrameGraphImageLayout::Undefined;
@@ -1954,7 +1995,11 @@ std::string FrameGraph::exportJson() const {
     const FrameGraphResourceShape shape =
         resourceIndexOk(b.resource) ? m_resources[b.resource.index].shape
                                     : FrameGraphResourceShape::Texture;
-    const FrameGraphBarrierSync sync = deriveFrameGraphBarrierSync(b, shape);
+    const FrameGraphFormat format =
+        resourceIndexOk(b.resource) ? m_resources[b.resource.index].desc.format
+                                    : FrameGraphFormat::Undefined;
+    const FrameGraphBarrierSync sync =
+        deriveFrameGraphBarrierSync(b, shape, format);
     if (i > 0) {
       out.push_back(',');
     }

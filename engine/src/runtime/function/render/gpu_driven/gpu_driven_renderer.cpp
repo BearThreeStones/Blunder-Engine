@@ -2799,6 +2799,26 @@ VkBuffer GpuDrivenRenderer::gpuMeshletBuffer(uint32_t frame) const {
                                              : VK_NULL_HANDLE;
 }
 
+VkBuffer GpuDrivenRenderer::earlyIndirectBuffer(uint32_t frame,
+                                                uint64_t* out_size) const {
+  frame %= k_frames;
+  const VulkanBuffer* buf = m_frames[frame].early_cmds.get();
+  if (out_size != nullptr) {
+    *out_size = buf != nullptr ? static_cast<uint64_t>(buf->getSize()) : 0u;
+  }
+  return buf != nullptr ? buf->getBuffer() : VK_NULL_HANDLE;
+}
+
+VkBuffer GpuDrivenRenderer::lateIndirectBuffer(uint32_t frame,
+                                               uint64_t* out_size) const {
+  frame %= k_frames;
+  const VulkanBuffer* buf = m_frames[frame].late_cmds.get();
+  if (out_size != nullptr) {
+    *out_size = buf != nullptr ? static_cast<uint64_t>(buf->getSize()) : 0u;
+  }
+  return buf != nullptr ? buf->getBuffer() : VK_NULL_HANDLE;
+}
+
 VkBuffer GpuDrivenRenderer::shadowIndirectCommands(uint32_t frame) const {
   frame %= k_frames;
   return m_frames[frame].shadow_cmds != nullptr

@@ -23,6 +23,7 @@ class OverlayLineTargets final {
   void resize(uint32_t width, uint32_t height);
   void recreateFramebuffer(VkRenderPass render_pass);
 
+  VkImage overlayColorImage() const { return m_overlay_color_image; }
   VkImageView overlayColorView() const { return m_overlay_color_view; }
   VkImageView lineDataView() const { return m_line_data_view; }
   VkFramebuffer framebuffer() const { return m_framebuffer; }

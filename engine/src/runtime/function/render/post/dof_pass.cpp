@@ -75,7 +75,6 @@ void DofPass::shutdown() {
   destroyPipeline();
   destroyDescriptorResources();
   destroyRenderPass();
-  destroySnapshotResources();
 
   VkDevice device = m_context->getDevice();
   if (m_linear_sampler != VK_NULL_HANDLE) {
@@ -101,10 +100,9 @@ void DofPass::resize(uint32_t width, uint32_t height) {
   if (width == 0 || height == 0 || (width == m_width && height == m_height)) {
     return;
   }
-  destroySnapshotResources();
+  dropFramebuffers();
   m_width = width;
   m_height = height;
-  createSnapshotResources();
 }
 
 void DofPass::createRenderPass() {
@@ -113,8 +111,8 @@ void DofPass::createRenderPass() {
   color.samples = VK_SAMPLE_COUNT_1_BIT;
   color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-  color.initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  color.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  color.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
   VkAttachmentReference color_ref{};
   color_ref.attachment = 0;
@@ -148,6 +146,24 @@ void DofPass::createRenderPass() {
       vkCreateRenderPass(m_context->getDevice(), &info, nullptr, &m_render_pass);
   if (result != VK_SUCCESS) {
     LOG_FATAL("[DofPass] vkCreateRenderPass failed: {}", static_cast<int>(result));
+  }
+}
+
+void DofPass::dropFramebuffers() {
+  if (m_context == nullptr) {
+    return;
+  }
+  VkDevice device = m_context->getDevice();
+  for (uint32_t i = 0; i < k_slots; ++i) {
+    if (m_framebuffer[i] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(device, m_framebuffer[i], nullptr);
+      m_framebuffer[i] = VK_NULL_HANDLE;
+    }
+    m_framebuffer_color_view[i] = VK_NULL_HANDLE;
+    m_desc_valid[i] = false;
+    m_desc_snapshot_view[i] = VK_NULL_HANDLE;
+    m_desc_snapshot_id[i] = 0u;
+    m_desc_depth_view[i] = VK_NULL_HANDLE;
   }
 }
 
@@ -355,78 +371,15 @@ void DofPass::destroyPipeline() {
   }
 }
 
-void DofPass::createSnapshotResources() {
-  if (m_context == nullptr || m_width == 0 || m_height == 0) {
-    return;
-  }
-  VkDevice device = m_context->getDevice();
-
-  VkImageCreateInfo img{};
-  img.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-  img.imageType = VK_IMAGE_TYPE_2D;
-  img.format = VK_FORMAT_R8G8B8A8_UNORM;
-  img.extent = {m_width, m_height, 1};
-  img.mipLevels = 1;
-  img.arrayLayers = 1;
-  img.samples = VK_SAMPLE_COUNT_1_BIT;
-  img.tiling = VK_IMAGE_TILING_OPTIMAL;
-  img.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-  img.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-  VmaAllocationCreateInfo alloc{};
-  alloc.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-
-  for (uint32_t i = 0; i < k_slots; ++i) {
-    vmaCreateImage(m_allocator->getAllocator(), &img, &alloc,
-                   &m_snapshot_image[i], &m_snapshot_allocation[i], nullptr);
-    VkImageViewCreateInfo view{};
-    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view.image = m_snapshot_image[i];
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = VK_FORMAT_R8G8B8A8_UNORM;
-    view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    view.subresourceRange.levelCount = 1;
-    view.subresourceRange.layerCount = 1;
-    vkCreateImageView(device, &view, nullptr, &m_snapshot_view[i]);
-    m_snapshot_layout[i] = VK_IMAGE_LAYOUT_UNDEFINED;
-    m_desc_valid[i] = false;
-  }
-}
-
-void DofPass::destroySnapshotResources() {
-  if (m_context == nullptr) {
-    return;
-  }
-  VkDevice device = m_context->getDevice();
-  for (uint32_t i = 0; i < k_slots; ++i) {
-    if (m_framebuffer[i] != VK_NULL_HANDLE) {
-      vkDestroyFramebuffer(device, m_framebuffer[i], nullptr);
-      m_framebuffer[i] = VK_NULL_HANDLE;
-      m_framebuffer_color_view[i] = VK_NULL_HANDLE;
-    }
-    if (m_snapshot_view[i] != VK_NULL_HANDLE) {
-      vkDestroyImageView(device, m_snapshot_view[i], nullptr);
-      m_snapshot_view[i] = VK_NULL_HANDLE;
-    }
-    if (m_snapshot_image[i] != VK_NULL_HANDLE) {
-      vmaDestroyImage(m_allocator->getAllocator(), m_snapshot_image[i],
-                      m_snapshot_allocation[i]);
-      m_snapshot_image[i] = VK_NULL_HANDLE;
-      m_snapshot_allocation[i] = VK_NULL_HANDLE;
-    }
-    m_snapshot_layout[i] = VK_IMAGE_LAYOUT_UNDEFINED;
-    m_desc_valid[i] = false;
-    m_desc_depth_view[i] = VK_NULL_HANDLE;
-  }
-}
-
-void DofPass::writeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen) {
+void DofPass::writeDescriptorsForView(uint32_t slot,
+                                      OffscreenRenderTarget* offscreen,
+                                      VkImageView snapshot_view) {
   VkDescriptorBufferInfo ubo{};
   ubo.buffer = m_uniform_buffer[slot]->getBuffer();
   ubo.range = sizeof(DofUniformData);
 
   VkDescriptorImageInfo scene{};
-  scene.imageView = m_snapshot_view[slot];
+  scene.imageView = snapshot_view;
   scene.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
   VkDescriptorImageInfo scene_sampler{};
@@ -463,72 +416,13 @@ void DofPass::writeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen) 
   vkUpdateDescriptorSets(m_context->getDevice(), 5, writes, 0, nullptr);
 }
 
-void DofPass::copySceneSnapshot(VkCommandBuffer cmd,
-                                OffscreenRenderTarget* offscreen,
-                                uint32_t slot) {
-  VkImage src = offscreen->getImage();
-  VkImage dst = m_snapshot_image[slot];
-  const VkImageLayout src_layout = offscreen->getCurrentLayout();
-
-  VkImageMemoryBarrier barriers[2]{};
-  barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].image = src;
-  barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  barriers[0].subresourceRange.levelCount = 1;
-  barriers[0].subresourceRange.layerCount = 1;
-  barriers[0].oldLayout = src_layout == VK_IMAGE_LAYOUT_UNDEFINED
-                              ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                              : src_layout;
-  barriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  barriers[0].srcAccessMask =
-      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-  barriers[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-  barriers[1] = barriers[0];
-  barriers[1].image = dst;
-  barriers[1].oldLayout = m_snapshot_layout[slot];
-  barriers[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-  barriers[1].srcAccessMask = 0;
-  barriers[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  vkCmdPipelineBarrier(cmd,
-                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                           VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                       nullptr, 2, barriers);
-
-  VkImageCopy copy{};
-  copy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  copy.srcSubresource.layerCount = 1;
-  copy.dstSubresource = copy.srcSubresource;
-  copy.extent = {m_width, m_height, 1};
-  vkCmdCopyImage(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
-                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-
-  VkImageMemoryBarrier post[2]{};
-  post[0] = barriers[0];
-  post[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-  post[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  post[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-  post[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-  post[1] = barriers[1];
-  post[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-  post[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  post[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  post[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0,
-                       nullptr, 2, post);
-  m_snapshot_layout[slot] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-}
-
-void DofPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-                    const ForwardFrameState& frame_state,
-                    uint32_t frame_index) {
+void DofPass::recordApply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                          VkImageView snapshot_view,
+                          const ForwardFrameState& frame_state,
+                          uint32_t frame_index, uint64_t snapshot_id) {
   if (offscreen == nullptr || m_pipeline == VK_NULL_HANDLE ||
-      !frame_state.dof_enabled || frame_state.dof_amount <= 0.001f) {
+      snapshot_view == VK_NULL_HANDLE || !frame_state.dof_enabled ||
+      frame_state.dof_amount <= 0.001f) {
     return;
   }
 
@@ -536,13 +430,13 @@ void DofPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
   if (extent.width == 0 || extent.height == 0) {
     return;
   }
-  resize(extent.width, extent.height);
-
-  const uint32_t slot = frame_index % k_slots;
-  if (m_snapshot_image[slot] == VK_NULL_HANDLE) {
-    return;
+  if (extent.width != m_width || extent.height != m_height) {
+    dropFramebuffers();
+    m_width = extent.width;
+    m_height = extent.height;
   }
 
+  const uint32_t slot = frame_index % k_slots;
   DofUniformData ubo{};
   ubo.inv_projection = glm::inverse(frame_state.projection);
   ubo.screen_params = glm::vec4(
@@ -553,23 +447,22 @@ void DofPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
       std::max(frame_state.dof_transition, 0.25f),
       std::clamp(frame_state.dof_amount, 0.0f, 1.0f),
       frame_state.dof_enabled ? 1.0f : 0.0f);
-  ubo.clip_params = glm::vec4(frame_state.near_clip, frame_state.far_clip, 0.0f, 0.0f);
-  ubo.far_params = glm::vec4(
-      std::max(frame_state.dof_far_distance, 0.05f),
-      std::max(frame_state.dof_far_transition, 0.25f),
-      frame_state.dof_far_enabled ? 1.0f : 0.0f,
-      0.0f);
+  ubo.clip_params =
+      glm::vec4(frame_state.near_clip, frame_state.far_clip, 0.0f, 0.0f);
+  ubo.far_params = glm::vec4(std::max(frame_state.dof_far_distance, 0.05f),
+                             std::max(frame_state.dof_far_transition, 0.25f),
+                             frame_state.dof_far_enabled ? 1.0f : 0.0f, 0.0f);
   m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
 
-  offscreen->cmdBarrierToShaderRead(cmd);
-  offscreen->cmdBarrierDepthToShaderRead(cmd);
-  copySceneSnapshot(cmd, offscreen, slot);
-
   const VkImageView depth_view = offscreen->getDepthImageView();
-  if (!m_desc_valid[slot] || m_desc_depth_view[slot] != depth_view) {
-    writeDescriptors(slot, offscreen);
+  if (!m_desc_valid[slot] || m_desc_depth_view[slot] != depth_view ||
+      m_desc_snapshot_view[slot] != snapshot_view ||
+      m_desc_snapshot_id[slot] != snapshot_id) {
+    writeDescriptorsForView(slot, offscreen, snapshot_view);
     m_desc_valid[slot] = true;
     m_desc_depth_view[slot] = depth_view;
+    m_desc_snapshot_view[slot] = snapshot_view;
+    m_desc_snapshot_id[slot] = snapshot_id;
   }
 
   VkImageView color_view = offscreen->getImageView();
@@ -611,7 +504,7 @@ void DofPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
   vkCmdSetScissor(cmd, 0, 1, &scissor);
   vkCmdDraw(cmd, 3, 1, 0, 0);
   vkCmdEndRenderPass(cmd);
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
 }  // namespace Blunder

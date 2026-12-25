@@ -279,6 +279,22 @@ void VolumetricFogPass::createCompositePass() {
   info.dependencyCount = 1;
   info.pDependencies = &dependency;
   vkCreateRenderPass(m_context->getDevice(), &info, nullptr, &m_composite_render_pass);
+
+  VkAttachmentDescription fg_color = color;
+  fg_color.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  fg_color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  VkRenderPassCreateInfo fg_info = info;
+  fg_info.pAttachments = &fg_color;
+  vkCreateRenderPass(m_context->getDevice(), &fg_info, nullptr,
+                     &m_fg_composite_render_pass);
+
+  VkAttachmentDescription fg_hdr_color = color;
+  fg_hdr_color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  fg_hdr_color.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  VkRenderPassCreateInfo fg_hdr_info = info;
+  fg_hdr_info.pAttachments = &fg_hdr_color;
+  vkCreateRenderPass(m_context->getDevice(), &fg_hdr_info, nullptr,
+                     &m_fg_hdr_composite_render_pass);
 }
 
 void VolumetricFogPass::invalidateSlotCaches() {
@@ -290,9 +306,25 @@ void VolumetricFogPass::invalidateSlotCaches() {
     m_integrate_desc_scatter[slot] = ~0u;
     m_composite_depth_view[slot] = VK_NULL_HANDLE;
     m_composite_scene_view[slot] = VK_NULL_HANDLE;
+    m_composite_scene_id[slot] = 0u;
     m_composite_lut_view[slot] = VK_NULL_HANDLE;
     m_composite_lut_sampler[slot] = VK_NULL_HANDLE;
   }
+}
+
+void VolumetricFogPass::dropFramebuffers() {
+  if (m_context == nullptr) {
+    return;
+  }
+  VkDevice device = m_context->getDevice();
+  for (uint32_t slot = 0; slot < k_fog_frames; ++slot) {
+    if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
+      vkDestroyFramebuffer(device, m_composite_framebuffer[slot], nullptr);
+      m_composite_framebuffer[slot] = VK_NULL_HANDLE;
+    }
+    m_composite_color_view[slot] = VK_NULL_HANDLE;
+  }
+  invalidateSlotCaches();
 }
 
 void VolumetricFogPass::destroyCompositePass() {
@@ -300,6 +332,15 @@ void VolumetricFogPass::destroyCompositePass() {
     return;
   }
   VkDevice device = m_context->getDevice();
+  dropFramebuffers();
+  if (m_fg_hdr_composite_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(device, m_fg_hdr_composite_render_pass, nullptr);
+    m_fg_hdr_composite_render_pass = VK_NULL_HANDLE;
+  }
+  if (m_fg_composite_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(device, m_fg_composite_render_pass, nullptr);
+    m_fg_composite_render_pass = VK_NULL_HANDLE;
+  }
   for (uint32_t slot = 0; slot < k_fog_frames; ++slot) {
     if (m_composite_framebuffer[slot] != VK_NULL_HANDLE) {
       vkDestroyFramebuffer(device, m_composite_framebuffer[slot], nullptr);
@@ -914,6 +955,27 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
                               const ForwardFrameState& frame_state, const ActiveFog& fog,
                               uint32_t frame_index,
                               const VolumetricFogDisplayParams* display) {
+  applyInternal(cmd, offscreen, VK_NULL_HANDLE, 0u, frame_state, fog,
+                frame_index, display, /*frame_graph_managed=*/false);
+}
+
+void VolumetricFogPass::recordApply(VkCommandBuffer cmd,
+                                    OffscreenRenderTarget* offscreen,
+                                    VkImageView scene_view,
+                                    const ForwardFrameState& frame_state,
+                                    const ActiveFog& fog, uint32_t frame_index,
+                                    const VolumetricFogDisplayParams* display,
+                                    uint64_t scene_view_id) {
+  applyInternal(cmd, offscreen, scene_view, scene_view_id, frame_state, fog,
+                frame_index, display, /*frame_graph_managed=*/true);
+}
+
+void VolumetricFogPass::applyInternal(
+    VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+    VkImageView external_scene_view, uint64_t external_scene_id,
+    const ForwardFrameState& frame_state, const ActiveFog& fog,
+    uint32_t frame_index, const VolumetricFogDisplayParams* display,
+    bool frame_graph_managed) {
   if (offscreen == nullptr || m_density_pipeline == VK_NULL_HANDLE ||
       !isValid(fog.entity_id)) {
     return;
@@ -1086,10 +1148,14 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
                 VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
-  offscreen->cmdBarrierToShaderRead(cmd);
-  offscreen->cmdBarrierDepthToShaderRead(cmd);
+  if (!frame_graph_managed) {
+    offscreen->cmdBarrierToShaderRead(cmd);
+    offscreen->cmdBarrierDepthToShaderRead(cmd);
+  }
   VkImageView scene_view = VK_NULL_HANDLE;
-  if (hdr_mode) {
+  if (external_scene_view != VK_NULL_HANDLE) {
+    scene_view = external_scene_view;
+  } else if (hdr_mode) {
     scene_view = display->hdr_scene_view;
   } else {
     copySceneSnapshot(cmd, offscreen, slot);
@@ -1107,12 +1173,14 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
   if (!m_composite_desc_valid[slot] ||
       m_composite_depth_view[slot] != depth_view ||
       m_composite_scene_view[slot] != scene_view ||
+      m_composite_scene_id[slot] != external_scene_id ||
       m_composite_lut_view[slot] != lut_view ||
       m_composite_lut_sampler[slot] != lut_sampler) {
     writeCompositeDescriptors(slot, offscreen, scene_view, lut_view, lut_sampler);
     m_composite_desc_valid[slot] = true;
     m_composite_depth_view[slot] = depth_view;
     m_composite_scene_view[slot] = scene_view;
+    m_composite_scene_id[slot] = external_scene_id;
     m_composite_lut_view[slot] = lut_view;
     m_composite_lut_sampler[slot] = lut_sampler;
   }
@@ -1138,9 +1206,15 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
     m_composite_color_view[slot] = color_view;
   }
 
+  VkRenderPass active_rp = m_composite_render_pass;
+  if (frame_graph_managed) {
+    active_rp = hdr_mode ? m_fg_hdr_composite_render_pass
+                         : m_fg_composite_render_pass;
+  }
+
   VkRenderPassBeginInfo begin{};
   begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-  begin.renderPass = m_composite_render_pass;
+  begin.renderPass = active_rp;
   begin.framebuffer = m_composite_framebuffer[slot];
   begin.renderArea.extent = {m_view_width, m_view_height};
   vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
@@ -1156,7 +1230,9 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
   vkCmdSetScissor(cmd, 0, 1, &scissor);
   vkCmdDraw(cmd, 3, 1, 0, 0);
   vkCmdEndRenderPass(cmd);
-  offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  offscreen->setCurrentLayout(frame_graph_managed
+                                  ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                  : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
   m_prev_view_proj = view_proj;
   m_prev_view_forward = view_forward;

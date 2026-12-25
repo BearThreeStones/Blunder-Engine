@@ -29,26 +29,32 @@ class SsaOPass final {
                   SlangCompiler* compiler);
   void shutdown();
   void resize(uint32_t width, uint32_t height);
+  void dropFramebuffers();
 
-  void apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-             const BlinnPhongEditorSettings& settings,
-             const glm::mat4& projection, float near_clip, float far_clip,
-             uint32_t secondary_frame);
+  void recordGenerate(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                      VkImageView ao_view,
+                      const BlinnPhongEditorSettings& settings,
+                      const glm::mat4& projection, float near_clip,
+                      float far_clip, uint32_t secondary_frame,
+                      uint64_t ao_id = 0);
+  void recordComposite(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+                       VkImageView snapshot_view, VkImageView ao_view,
+                       uint32_t frame_index, uint64_t snapshot_id = 0,
+                       uint64_t ao_id = 0);
 
  private:
   void createNoiseTexture();
-  void destroyAoResources();
-  void createAoResources();
   void createRenderPasses();
   void destroyRenderPasses();
   void createPipelines();
   void destroyPipelines();
   void createDescriptorResources();
   void destroyDescriptorResources();
-  void writeGenerateDescriptors(OffscreenRenderTarget* offscreen);
-  void writeApplyDescriptors();
-  void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen);
-  void uploadUniforms(const BlinnPhongEditorSettings& settings,
+  void writeGenerateDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen);
+  void writeApplyDescriptorsForViews(uint32_t slot, VkImageView snapshot_view,
+                                     uint64_t snapshot_id, VkImageView ao_view,
+                                     uint64_t ao_id);
+  void uploadUniforms(uint32_t slot, const BlinnPhongEditorSettings& settings,
                       const glm::mat4& projection, float near_clip,
                       float far_clip, uint32_t width, uint32_t height);
 
@@ -61,24 +67,13 @@ class SsaOPass final {
 
   VkRenderPass m_ao_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_composite_render_pass{VK_NULL_HANDLE};
-  VkFramebuffer m_ao_framebuffer{VK_NULL_HANDLE};
-  // One composite target per offscreen slot. A single framebuffer stayed bound
-  // to whichever color image was active on the first Play frame, so the other
-  // slot kept the pre-SSAO picture and the view flashed.
+  // One target / descriptor / UBO slot per frame in flight.
   static constexpr uint32_t k_composite_slots = 2;
+  VkFramebuffer m_fg_ao_framebuffer[k_composite_slots]{};
+  VkImageView m_fg_ao_view[k_composite_slots]{};
+  uint64_t m_fg_ao_id[k_composite_slots]{};
   VkFramebuffer m_composite_framebuffer[k_composite_slots]{};
   VkImageView m_composite_color_view[k_composite_slots]{};
-
-  VkImage m_ao_image{VK_NULL_HANDLE};
-  VmaAllocation m_ao_allocation{VK_NULL_HANDLE};
-  VkImageView m_ao_image_view{VK_NULL_HANDLE};
-  VkImageLayout m_ao_layout{VK_IMAGE_LAYOUT_UNDEFINED};
-
-  // Forward color copy sampled by the composite pass (avoids feedback on offscreen).
-  VkImage m_scene_snapshot_image{VK_NULL_HANDLE};
-  VmaAllocation m_scene_snapshot_allocation{VK_NULL_HANDLE};
-  VkImageView m_scene_snapshot_view{VK_NULL_HANDLE};
-  VkImageLayout m_scene_snapshot_layout{VK_IMAGE_LAYOUT_UNDEFINED};
 
   VkSampler m_depth_sampler{VK_NULL_HANDLE};
   VkSampler m_linear_sampler{VK_NULL_HANDLE};
@@ -92,10 +87,17 @@ class SsaOPass final {
   VkPipeline m_apply_pipeline{VK_NULL_HANDLE};
 
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
-  VkDescriptorSet m_generate_descriptor_set{VK_NULL_HANDLE};
-  VkDescriptorSet m_apply_descriptor_set{VK_NULL_HANDLE};
+  VkDescriptorSet m_generate_descriptor_set[k_composite_slots]{};
+  VkDescriptorSet m_apply_descriptor_set[k_composite_slots]{};
+  bool m_generate_desc_valid[k_composite_slots]{};
+  VkImageView m_generate_desc_depth_view[k_composite_slots]{};
+  bool m_apply_desc_valid[k_composite_slots]{};
+  VkImageView m_apply_desc_snapshot_view[k_composite_slots]{};
+  uint64_t m_apply_desc_snapshot_id[k_composite_slots]{};
+  VkImageView m_apply_desc_ao_view[k_composite_slots]{};
+  uint64_t m_apply_desc_ao_id[k_composite_slots]{};
 
-  eastl::unique_ptr<VulkanBuffer> m_uniform_buffer;
+  eastl::unique_ptr<VulkanBuffer> m_uniform_buffer[k_composite_slots];
 };
 
 }  // namespace Blunder
