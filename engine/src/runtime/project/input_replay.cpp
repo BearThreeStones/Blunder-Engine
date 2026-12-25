@@ -1250,8 +1250,6 @@ InputReplayFrameStep InputReplayScheduler::advance(double dt) {
       case ReplayActionType::MouseMove: {
         const float nx = clamp01(act.x);
         const float ny = clamp01(act.y);
-        step.mouse_rel_norm_dx += (nx - m_cursor_x);
-        step.mouse_rel_norm_dy += (ny - m_cursor_y);
         m_cursor_x = nx;
         m_cursor_y = ny;
         break;

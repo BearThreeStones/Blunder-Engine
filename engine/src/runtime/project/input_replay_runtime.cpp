@@ -337,6 +337,12 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
     }
   }
 #endif
+  // Scale relative mouse deltas in physical/script pixel space so HiDPI
+  // logical coordinates do not shrink virtual-stick motion.
+  const float rel_w =
+      m_resolution_w > 0 ? static_cast<float>(m_resolution_w) : ev_w;
+  const float rel_h =
+      m_resolution_h > 0 ? static_cast<float>(m_resolution_h) : ev_h;
 
   m_prev_step = m_current_step;
   m_current_step = m_scheduler->advance(delta_time);
@@ -364,8 +370,8 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
           ev.motion.windowID = window_id;
           ev.motion.x = m_current_step.cursor_norm_x * ev_w;
           ev.motion.y = m_current_step.cursor_norm_y * ev_h;
-          ev.motion.xrel = act.dx * static_cast<float>(vp_w);
-          ev.motion.yrel = act.dy * static_cast<float>(vp_h);
+          ev.motion.xrel = act.dx * rel_w;
+          ev.motion.yrel = act.dy * rel_h;
           engine->processSdlEvent(ev);
           break;
         case ReplayActionType::MouseButtonDown:
@@ -450,10 +456,8 @@ void InputReplayRuntime::beginFrame(float delta_time, BlunderEngine* engine,
   out_input.esc_down = kdown(ReplayKey::Escape);
   out_input.cursor_x = m_current_step.cursor_norm_x * static_cast<float>(vp_w);
   out_input.cursor_y = m_current_step.cursor_norm_y * static_cast<float>(vp_h);
-  out_input.mouse_dx =
-      m_current_step.mouse_rel_norm_dx * static_cast<float>(vp_w);
-  out_input.mouse_dy =
-      m_current_step.mouse_rel_norm_dy * static_cast<float>(vp_h);
+  out_input.mouse_dx = m_current_step.mouse_rel_norm_dx * rel_w;
+  out_input.mouse_dy = m_current_step.mouse_rel_norm_dy * rel_h;
   out_input.viewport_w = vp_w;
   out_input.viewport_h = vp_h;
 

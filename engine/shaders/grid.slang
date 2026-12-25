@@ -22,7 +22,7 @@ struct GridUniformData
     float4 planeAxisU;                 // xyz = first grid axis; w = worldPerPixel
     float4 planeAxisV;                 // xyz = second grid axis
     float4 steps[GRID_STEPS_LEN];      // [0..2] = nested LOD spacings
-    // params: x=fracLog, y=quadHalfExtent, z=alphaScale, w=unused
+    // params: x=fracLog, y=quadHalfExtent, z=alphaScale, w=fadeRadius
     float4 params;
     float4 axisColorU;                 // color+alpha for axis along U (at v=0, u>0)
     float4 axisColorV;                 // color+alpha for axis along V (at u=0, v>0)
@@ -57,9 +57,7 @@ VertexOutput vertexMain(uint vertexId : SV_VertexID)
     float3 axisU = ubo.planeAxisU.xyz;
     float3 axisV = ubo.planeAxisV.xyz;
 
-    float3 planeNormal = normalize(cross(axisU, axisV));
-    float3 world = center + axisU * corner.x + axisV * corner.y
-                   + planeNormal * 0.02;
+    float3 world = center + axisU * corner.x + axisV * corner.y;
 
     output.sv_position = mul(ubo.projection, mul(ubo.view, float4(world, 1.0)));
     output.worldPos = world;
@@ -92,14 +90,13 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         dv = max(dv, 1e-5);
     }
 
-    float3 gridColorMinor = float3(0.35, 0.38, 0.42);
-    float3 gridColorMajor = float3(0.50, 0.55, 0.62);
+    float3 gridColorMinor = float3(0.52, 0.52, 0.52);
+    float3 gridColorMajor = float3(0.64, 0.64, 0.64);
 
-    // GridPass layer weights: fracLog=0 → level0:level1 ≈ 1:1;
-    // fracLog=1 → level1 transitions to level2.
-    float levelWeight0 = 1.0 - fracLog;
-    float levelWeight1 = 1.0;
-    float levelWeight2 = fracLog;
+    // Per-level opacity hierarchy: finer levels sit quieter than major lines.
+    float levelWeight0 = (1.0 - fracLog) * 0.40;
+    float levelWeight1 = lerp(0.85, 0.40, fracLog);
+    float levelWeight2 = fracLog * 1.0;
 
     float totalAlpha = 0.0;
     float3 resultColor = gridColorMinor;
@@ -112,12 +109,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         float dV = abs(u - round(u / stepU) * stepU);
         float emphasis = 0.0;
         float3 levelColor = lerp(gridColorMinor, gridColorMajor, emphasis);
-        float halfWidth = lerp(0.5, 1.0, emphasis) * 0.5;
-        // Fade only when denser than ~2 px (was 6 — too aggressive with angled fwidth).
-        float densityFadeU = saturate((stepV / dv - 2.0) / 4.0);
-        float densityFadeV = saturate((stepU / du - 2.0) / 4.0);
-        float lineU = (1.0 - smoothstep(dv * halfWidth, dv * (halfWidth + 1.0), dU)) * densityFadeU;
-        float lineV = (1.0 - smoothstep(du * halfWidth, du * (halfWidth + 1.0), dV)) * densityFadeV;
+        float halfWidth = lerp(0.0, 0.2, emphasis);
+        float densityFadeU = saturate((stepV / dv - 10.0) / 14.0);
+        float densityFadeV = saturate((stepU / du - 10.0) / 14.0);
+        float lineU = (1.0 - smoothstep(dv * halfWidth, dv * (halfWidth + 0.9), dU)) * densityFadeU;
+        float lineV = (1.0 - smoothstep(du * halfWidth, du * (halfWidth + 0.9), dV)) * densityFadeV;
         float contrib = max(lineU, lineV) * levelWeight0;
         if (contrib >= totalAlpha)
         {
@@ -132,11 +128,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         float dV = abs(u - round(u / stepU) * stepU);
         float emphasis = 0.5;
         float3 levelColor = lerp(gridColorMinor, gridColorMajor, emphasis);
-        float halfWidth = lerp(0.5, 1.0, emphasis) * 0.5;
-        float densityFadeU = saturate((stepV / dv - 2.0) / 4.0);
-        float densityFadeV = saturate((stepU / du - 2.0) / 4.0);
-        float lineU = (1.0 - smoothstep(dv * halfWidth, dv * (halfWidth + 1.0), dU)) * densityFadeU;
-        float lineV = (1.0 - smoothstep(du * halfWidth, du * (halfWidth + 1.0), dV)) * densityFadeV;
+        float halfWidth = lerp(0.0, 0.2, emphasis);
+        float densityFadeU = saturate((stepV / dv - 10.0) / 14.0);
+        float densityFadeV = saturate((stepU / du - 10.0) / 14.0);
+        float lineU = (1.0 - smoothstep(dv * halfWidth, dv * (halfWidth + 0.9), dU)) * densityFadeU;
+        float lineV = (1.0 - smoothstep(du * halfWidth, du * (halfWidth + 0.9), dV)) * densityFadeV;
         float contrib = max(lineU, lineV) * levelWeight1;
         if (contrib >= totalAlpha)
         {
@@ -151,11 +147,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         float dV = abs(u - round(u / stepU) * stepU);
         float emphasis = 1.0;
         float3 levelColor = lerp(gridColorMinor, gridColorMajor, emphasis);
-        float halfWidth = lerp(0.5, 1.0, emphasis) * 0.5;
-        float densityFadeU = saturate((stepV / dv - 2.0) / 4.0);
-        float densityFadeV = saturate((stepU / du - 2.0) / 4.0);
-        float lineU = (1.0 - smoothstep(dv * halfWidth, dv * (halfWidth + 1.0), dU)) * densityFadeU;
-        float lineV = (1.0 - smoothstep(du * halfWidth, du * (halfWidth + 1.0), dV)) * densityFadeV;
+        float halfWidth = lerp(0.0, 0.2, emphasis);
+        float densityFadeU = saturate((stepV / dv - 10.0) / 14.0);
+        float densityFadeV = saturate((stepU / du - 10.0) / 14.0);
+        float lineU = (1.0 - smoothstep(dv * halfWidth, dv * (halfWidth + 0.9), dU)) * densityFadeU;
+        float lineV = (1.0 - smoothstep(du * halfWidth, du * (halfWidth + 0.9), dV)) * densityFadeV;
         float contrib = max(lineU, lineV) * levelWeight2;
         if (contrib >= totalAlpha)
         {
@@ -164,10 +160,13 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         }
     }
 
+    // Apply alphaScale only to grid lines so axes are not double-attenuated.
+    totalAlpha *= alphaScale;
+
     // Axis lines on top of grid.
-    const float kAxisLineWidth = 3.0;
-    float axisAlongU = 1.0 - smoothstep(dv * 0.5, dv * kAxisLineWidth, abs(v));
-    float axisAlongV = 1.0 - smoothstep(du * 0.5, du * kAxisLineWidth, abs(u));
+    const float kAxisLineWidth = 1.35;
+    float axisAlongU = 1.0 - smoothstep(dv * 0.15, dv * kAxisLineWidth, abs(v));
+    float axisAlongV = 1.0 - smoothstep(du * 0.15, du * kAxisLineWidth, abs(u));
     float axisMask = max(axisAlongU, axisAlongV);
     if (axisMask > 0.01)
     {
@@ -192,18 +191,20 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         totalAlpha = max(totalAlpha, axisA);
     }
 
-    // Horizon fade (GridPass): sin(elevation) = |ray · planeNormal|.
+    // Horizon and radial distance fade (perspective only).
     if (!isOrtho)
     {
         float3 cameraPos = ubo.cameraPositionAndProjType.xyz;
         float3 rayDir = normalize(input.worldPos - cameraPos);
         float3 planeNormal = normalize(cross(ubo.planeAxisU.xyz, ubo.planeAxisV.xyz));
         float sinAngle = abs(dot(rayDir, planeNormal));
-        float horizonFade = smoothstep(0.0, 0.05, sinAngle);
-        totalAlpha *= horizonFade;
+        float horizonFade = smoothstep(0.02, 0.18, sinAngle);
+        float fadeRadius = max(ubo.params.w, 1.0);
+        float radialDist = length(input.worldPos - ubo.quadCenter.xyz);
+        float radialFade = 1.0 - smoothstep(fadeRadius * 0.35, fadeRadius, radialDist);
+        totalAlpha *= horizonFade * radialFade;
     }
 
-    totalAlpha *= alphaScale;
     totalAlpha = saturate(totalAlpha);
 
     if (totalAlpha < 0.003)

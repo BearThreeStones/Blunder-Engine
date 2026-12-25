@@ -41,7 +41,7 @@ struct GridUniformData {
   glm::vec4 plane_axis_v;
   // Nested LOD spacings in [0..2]; remaining slots unused (keep len=8 for UBO ABI).
   glm::vec4 steps[k_grid_steps_len];
-  // params: x=fracLog, y=quadHalfExtent, z=alphaScale, w=unused
+  // params: x=fracLog, y=quadHalfExtent, z=alphaScale, w=fadeRadius
   glm::vec4 params;
   glm::vec4 axis_color_u;
   glm::vec4 axis_color_v;
@@ -49,8 +49,8 @@ struct GridUniformData {
 
 /// Base cell size for GridPass-style exponential LOD (scene units).
 constexpr float k_grid_base_spacing = 1.0f;
-constexpr float k_grid_base_alpha = 0.65f;
-constexpr float k_grid_axis_alpha = 1.0f;
+constexpr float k_grid_base_alpha = 0.24f;
+constexpr float k_grid_axis_alpha = 0.55f;
 
 /// 6 vertices for a fullscreen quad (TriangleList).
 constexpr uint32_t k_grid_vertex_count = 6u;
@@ -74,11 +74,11 @@ float computeViewDist(const OverlayState& state, const glm::vec3& plane_normal,
   return std::max(std::max(height, state.camera_distance), 1e-3f);
 }
 
-/// GridPass LOD: logDist = log10(max(viewDist * 0.1, 1)), capped at 7.
+/// GridPass LOD: logDist = log10(max(viewDist, 1)), capped at 7.
 GridPassLod computeGridPassLod(float view_dist, float base_spacing) {
   GridPassLod lod;
   float log_dist =
-      std::log(std::max(view_dist * 0.1f, 1.0f)) / std::log(10.0f);
+      std::log(std::max(view_dist, 1.0f)) / std::log(10.0f);
   log_dist = std::min(log_dist, 7.0f);
   const float floor_log = std::floor(log_dist);
   lod.frac_log = log_dist - floor_log;
@@ -186,7 +186,7 @@ void GridOverlay::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
   desc.enable_blend = true;
   desc.enable_depth_test = true;
   desc.enable_depth_write = false;
-  desc.depth_compare_op = rhi::CompareOp::LessOrEqual;
+  desc.depth_compare_op = rhi::CompareOp::Less;
   m_pipeline = eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
   m_pipeline->bind(ctx, compiler);
   m_pipeline->initializeWithRenderPass(
@@ -384,9 +384,11 @@ void GridOverlay::draw(VkCommandBuffer cmd, const OverlayState& state) {
       computeGridHalfExtentOnPlane(state, plane_normal, plane_center);
 
   const float grid_alpha =
-      is_ortho ? std::max(k_grid_base_alpha, 0.82f) : k_grid_base_alpha;
+      is_ortho ? std::max(k_grid_base_alpha, 0.38f) : k_grid_base_alpha;
+  const float fade_radius =
+      std::max(view_dist * 3.5f, lod.spacing[1] * 20.0f);
   grid_ubo.params =
-      glm::vec4(lod.frac_log, half_extent, grid_alpha, 0.0f);
+      glm::vec4(lod.frac_log, half_extent, grid_alpha, fade_radius);
 
   // Upload uniform data.
   m_uniform_buffers[frame_index]->upload(&grid_ubo, sizeof(grid_ubo));
