@@ -203,6 +203,7 @@ class MeshShadowSystem final {
   uint32_t m_ubo_stride{256};
   uint32_t m_skinned_palette_stride{32768};
   uint32_t m_record_frame{0};
+  float m_world_per_metre{1.0f};
   uint32_t m_physical_capacity{k_vsm_physical_pages};
 
   eastl::unique_ptr<VulkanPipeline> m_vs_pipeline;

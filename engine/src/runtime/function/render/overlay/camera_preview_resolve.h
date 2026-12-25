@@ -56,7 +56,8 @@ inline CameraPreviewTargetResult resolveCameraPreviewTarget(
 inline bool resolveCameraFollowPreviewPose(const SceneInstance& scene,
                                            const CameraFollowComponent& follow,
                                            Mat4& out_world,
-                                           float& out_vertical_fov_degrees) {
+                                           float& out_vertical_fov_degrees,
+                                           Vec3* out_aim = nullptr) {
   if (!follow.enabled || follow.primary_group.empty()) {
     return false;
   }
@@ -146,6 +147,51 @@ inline bool resolveCameraFollowPreviewPose(const SceneInstance& scene,
   world[3] = Vec4(eye, 1.0f);
   out_world = world;
   out_vertical_fov_degrees = std::clamp(fov_deg, 1.0f, 170.0f);
+  if (out_aim != nullptr) {
+    *out_aim = aim;
+  }
+  return true;
+}
+
+/// Resolves an initial free Editor Viewport look-at pose from the scene's
+/// authored main camera (evaluating an enabled CameraFollowComponent when
+/// present). Returns false when the scene has no active authored camera so the
+/// caller falls back to world-AABB framing.
+inline bool resolveEditorInitialCameraLookAt(const SceneInstance& scene,
+                                             float aspect, Vec3& out_eye,
+                                             Vec3& out_target) {
+  const ResolvedPlayCamera cam = resolvePlayCameraFromScene(scene, aspect);
+  if (!cam.ok) {
+    return false;
+  }
+  if (const CameraFollowComponent* follow = scene.getCameraFollow(cam.entity_id);
+      follow != nullptr) {
+    Mat4 follow_world(1.0f);
+    float follow_fov = 45.0f;
+    Vec3 follow_aim(0.0f);
+    if (resolveCameraFollowPreviewPose(scene, *follow, follow_world, follow_fov,
+                                       &follow_aim)) {
+      const Vec3 follow_eye = Vec3(follow_world[3]);
+      if (glm::length(follow_aim - follow_eye) > 1e-4f) {
+        out_eye = follow_eye;
+        out_target = follow_aim;
+        return true;
+      }
+    }
+  }
+
+  const float forward_len = glm::length(cam.forward);
+  if (forward_len <= 1e-6f) {
+    return false;
+  }
+  const Vec3 forward = cam.forward / forward_len;
+  float focus_distance = 10.0f;
+  if (forward.z < -0.05f && cam.position.z > 0.0f) {
+    const float ground_t = -cam.position.z / forward.z;
+    focus_distance = std::clamp(ground_t, 3.0f, 25.0f);
+  }
+  out_eye = cam.position;
+  out_target = cam.position + forward * focus_distance;
   return true;
 }
 

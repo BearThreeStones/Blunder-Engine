@@ -31,7 +31,7 @@ namespace {
 /// Unique-mesh descriptor sets per in-flight frame. Not a caster cap:
 /// se-world is ~10k instances and ~252 meshes, so one set per mesh fits.
 constexpr uint32_t k_shadow_mesh_sets = 1024u;
-constexpr uint32_t k_shadow_ubo_slots = 16384u;
+constexpr uint32_t k_shadow_ubo_slots = 65536u;
 constexpr uint32_t k_max_skinned_shadow_draws = 128u;
 /// One range per frame in flight. Play records the next frame while the GPU
 /// is still drawing the previous frame's pages; a shared cursor starting at 0
@@ -1668,6 +1668,38 @@ void MeshShadowSystem::writeCulledMeshSets(GpuDrivenRenderer* gpu_driven) {
   }
 }
 
+namespace {
+
+bool opaqueDrawOverlapsOrthoPage(const glm::mat4& view_proj,
+                                 const glm::mat4& model,
+                                 float world_per_metre) {
+  // GLM is column-major: row 3 is [0][3], [1][3], [2][3], [3][3].
+  const bool is_ortho =
+      std::fabs(view_proj[3][3] - 1.0f) < 1e-4f &&
+      std::fabs(view_proj[0][3]) < 1e-4f &&
+      std::fabs(view_proj[1][3]) < 1e-4f &&
+      std::fabs(view_proj[2][3]) < 1e-4f;
+  if (!is_ortho) {
+    return true;
+  }
+  const float sx = glm::length(glm::vec3(model[0]));
+  const float sy = glm::length(glm::vec3(model[1]));
+  const float sz = glm::length(glm::vec3(model[2]));
+  const float max_scale = std::max({sx, sy, sz, 1.0f});
+  const float radius = 8.0f * max_scale * std::max(world_per_metre, 1.0f);
+  const glm::vec4 clip = view_proj * glm::vec4(glm::vec3(model[3]), 1.0f);
+  const float rx = radius * (std::fabs(view_proj[0][0]) +
+                             std::fabs(view_proj[1][0]) +
+                             std::fabs(view_proj[2][0]));
+  const float ry = radius * (std::fabs(view_proj[0][1]) +
+                             std::fabs(view_proj[1][1]) +
+                             std::fabs(view_proj[2][1]));
+  return clip.x + rx >= -1.0f && clip.x - rx <= 1.0f &&
+         clip.y + ry >= -1.0f && clip.y - ry <= 1.0f;
+}
+
+}  // namespace
+
 void MeshShadowSystem::drawOpaqueShadowDraws(
     VkCommandBuffer cmd, const glm::mat4& view_proj,
     const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
@@ -1689,6 +1721,9 @@ void MeshShadowSystem::drawOpaqueShadowDraws(
   for (uint32_t i = 0; i < opaque_draw_count; ++i) {
     const ForwardOpaqueDraw& draw = opaque_draws[i];
     if (!opaqueDrawIsShadowCaster(draw, light)) {
+      continue;
+    }
+    if (!opaqueDrawOverlapsOrthoPage(view_proj, draw.model, m_world_per_metre)) {
       continue;
     }
     const bool gpu_skinned = !draw.gpu_bone_palette.empty();
@@ -2080,6 +2115,7 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
   const VkExtent2D local_extent{k_local_shadow_map_size, k_local_shadow_map_size};
   const float world_per_metre =
       scene != nullptr ? sceneWorldUnitsPerMetre(*scene) : 1.0f;
+  m_world_per_metre = world_per_metre;
 
   // Upload any GPU-skinned bone palettes once per frame.
   eastl::vector<uint32_t> draw_palette_slots;
