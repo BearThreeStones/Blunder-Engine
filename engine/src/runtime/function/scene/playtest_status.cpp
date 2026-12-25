@@ -1,7 +1,9 @@
 #include "runtime/function/scene/playtest_status.h"
 
 #include "runtime/function/render/overlay/debug_draw.h"
+#include "runtime/platform/input/gameplay_input.h"
 
+#include <SDL3/SDL_scancode.h>
 #include <cstdio>
 #include <cstring>
 
@@ -58,7 +60,6 @@ eastl::string collectPlaytestStatus(SceneInstance&, float) {
 }
 
 void pollPlaytestHotkeys(SceneInstance&, bool focused) {
-#if defined(_WIN32)
   static bool debug_draw_ready = false;
   if (!debug_draw_ready) {
     debug_draw_ready = true;
@@ -66,14 +67,19 @@ void pollPlaytestHotkeys(SceneInstance&, bool focused) {
   }
 
   static bool was_f8 = false;
-  const bool f8 = asyncDown(VK_F8);
+  bool f8 = false;
+  const GameplayInputState& gi = gameplayInputState();
+  if (gi.virtualKeysActive()) {
+    f8 = gi.isVirtualKeyDown(SDL_SCANCODE_F8);
+  } else {
+#if defined(_WIN32)
+    f8 = asyncDown(VK_F8);
+#endif
+  }
   if (focused && f8 && !was_f8) {
     DebugDraw::setInGameEnabled(!DebugDraw::inGameEnabled());
   }
   was_f8 = f8;
-#else
-  (void)focused;
-#endif
 }
 
 }  // namespace Blunder

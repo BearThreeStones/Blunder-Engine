@@ -66,6 +66,9 @@ class OverlaySystem final {
 
   void begin_sync(const ForwardFrameState& frame_state,
                   uint32_t current_frame);
+  void setWorldDisplayGrade(bool look_enabled, int tonemap_mode,
+                            float lut_strength, uint64_t lut_view,
+                            uint64_t lut_sampler);
 
   bool hasActiveLineOverlays() const;
   bool hasActiveOutline() const;

@@ -1,9 +1,12 @@
 #include "editor/src/editor_viewport_controller.h"
 
+#include <algorithm>
 #include <cstdlib>
 
+#include "runtime/core/base/macro.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/headless_camera_math.h"
+#include "runtime/function/render/overlay/camera_preview_resolve.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/scene/scene_instance.h"
 
@@ -82,14 +85,31 @@ RenderView EditorViewportController::tickViewport(float delta_time,
                                          lookat_eye, lookat_target);
   const bool wants_scene_focus =
       m_pending_scene_camera_focus || m_refocus_when_mesh_draws_ready;
-  if (wants_scene_focus && active_scene != nullptr) {
-    if (!active_scene->hasWorldBounds()) {
-      active_scene->rebuildWorldBoundsFromMeshes();
-    }
-    if (active_scene->hasWorldBounds()) {
-      m_camera->snapFocusOnAABB(active_scene->getWorldBounds());
+  if (wants_scene_focus && !has_lookat && active_scene != nullptr) {
+    active_scene->ensureWorldMatrices();
+    const float aspect = std::max(
+        viewport.render_width / std::max(viewport.render_height, 1.0f), 1e-4f);
+    Vec3 initial_eye(0.0f);
+    Vec3 initial_target(0.0f);
+    if (resolveEditorInitialCameraLookAt(*active_scene, aspect, initial_eye,
+                                         initial_target)) {
+      m_camera->snapLookAt(initial_eye, initial_target);
+      LOG_INFO(
+          "[EditorCamera] snap focus on scene camera eye=({}, {}, {}) "
+          "target=({}, {}, {})",
+          initial_eye.x, initial_eye.y, initial_eye.z, initial_target.x,
+          initial_target.y, initial_target.z);
       m_pending_scene_camera_focus = false;
       m_refocus_when_mesh_draws_ready = false;
+    } else {
+      if (!active_scene->hasWorldBounds()) {
+        active_scene->rebuildWorldBoundsFromMeshes();
+      }
+      if (active_scene->hasWorldBounds()) {
+        m_camera->snapFocusOnAABB(active_scene->getWorldBounds());
+        m_pending_scene_camera_focus = false;
+        m_refocus_when_mesh_draws_ready = false;
+      }
     }
   }
 

@@ -159,6 +159,85 @@ int main() {
     fs::remove_all(tmp);
   }
 
+  {
+    std::vector<std::string> args = {
+        "engine_player",
+        "--project-root", "C:/Games/Demo",
+        "--scene", "assets/Scenes/main.scene.asset",
+        "--resolution", "1280x720",
+        "--save-dir", "C:/Tmp/save",
+        "--replay-script", "C:/Tmp/script.json",
+        "--replay-out", "C:/Tmp/out",
+        "--replay-fixed-dt", "0.0166667",
+        "--replay-capture-source", "offscreen"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("replay full cli ok", opts.ok);
+    expect_true("resolution parsed",
+                opts.resolution_w == 1280 && opts.resolution_h == 720);
+    expect_true("save-dir parsed", opts.save_dir == "C:/Tmp/save");
+    expect_true("replay-script parsed",
+                opts.replay_script == "C:/Tmp/script.json");
+    expect_true("replay-out parsed", opts.replay_out == "C:/Tmp/out");
+    expect_true("replay-fixed-dt parsed",
+                opts.replay_fixed_dt > 0.016f && opts.replay_fixed_dt < 0.017f);
+    expect_true("capture source parsed",
+                opts.replay_capture_source == "offscreen");
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--resolution", "bad"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("bad resolution rejected", !opts.ok);
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--replay-capture-source", "bogus"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("bad capture source rejected", !opts.ok);
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--replay-script", "C:/Tmp/s.json"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("replay-script without replay-out rejected", !opts.ok);
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--position", "1180,100"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("position parsed ok", opts.ok && opts.has_position &&
+                                          opts.pos_x == 1180 &&
+                                          opts.pos_y == 100);
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_player", "--project-root", "C:/Games/Demo", "--scene",
+        "assets/Scenes/main.scene.asset", "--position", "bad"};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("bad position rejected", !opts.ok);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

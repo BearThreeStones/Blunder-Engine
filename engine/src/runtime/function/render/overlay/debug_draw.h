@@ -10,6 +10,12 @@ namespace Blunder {
 
 struct OverlayState;
 
+struct Line3DRibbonSegment {
+  Vec4 a_width{0.0f};
+  Vec4 b_pad{0.0f};
+  Vec4 color{1.0f};
+};
+
 /// Immediate-mode debug lines. World units, Z-up. Not authorship gizmos.
 class DebugDraw final {
  public:
@@ -19,6 +25,13 @@ class DebugDraw final {
   static void line(const Vec3& a, const Vec3& b, const Vec4& color,
                    float duration_s = 0.0f,
                    float width_px = k_default_width_px);
+  /// Depth-tested 3D camera-facing world-space ribbon segment (width in meters).
+  static void ribbonSegment(const Vec3& a, const Vec3& b, const Vec4& color,
+                            float width_m = 0.03f);
+  /// Depth-tested 3D camera-facing lit ribbon segment rendered into the pre-fog
+  /// HDR scene buffer so it participates in volumetric fog, AgX, and LUT.
+  static void litRibbonSegment(const Vec3& a, const Vec3& b, const Vec4& color,
+                               float width_m = 0.03f);
   static void ray(const Vec3& origin, const Vec3& direction, const Vec4& color,
                   float duration_s = 0.0f,
                   float width_px = k_default_width_px);
@@ -44,6 +57,10 @@ class DebugDraw final {
 
   static void reset();
   static uint32_t commandCount();
+  static uint32_t ribbonCount();
+  static const Line3DRibbonSegment* ribbonData();
+  static uint32_t litRibbonCount();
+  static const Line3DRibbonSegment* litRibbonData();
 
   /// Player host only. Editor viewports always draw.
   static void setInGameEnabled(bool enabled);

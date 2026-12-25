@@ -38,13 +38,27 @@ int main() {
   const fs::path repo = fs::path(BLUNDER_REPO_ROOT);
   const fs::path slint_path = repo / "engine" / "src" / "runtime" / "function" /
                               "slint" / "camera_preview_panel.slint";
+  const fs::path slint_cpp_path = repo / "engine" / "src" / "runtime" /
+                                  "function" / "slint" / "slint_system.cpp";
   const fs::path render_path = repo / "engine" / "src" / "runtime" / "function" /
                                "render" / "render_system.cpp";
+  const fs::path deferred_path = repo / "engine" / "src" / "runtime" /
+                                 "function" / "render" / "deferred" /
+                                 "deferred_render_path.cpp";
+  const fs::path gpu_driven_h_path = repo / "engine" / "src" / "runtime" /
+                                     "function" / "render" / "gpu_driven" /
+                                     "gpu_driven_renderer.h";
 
   const std::string panel = read_file(slint_path);
+  const std::string slint_cpp = read_file(slint_cpp_path);
   const std::string render = read_file(render_path);
+  const std::string deferred = read_file(deferred_path);
+  const std::string gpu_driven_h = read_file(gpu_driven_h_path);
   expect_true("camera_preview_panel.slint readable", !panel.empty());
+  expect_true("slint_system.cpp readable", !slint_cpp.empty());
   expect_true("render_system.cpp readable", !render.empty());
+  expect_true("deferred_render_path.cpp readable", !deferred.empty());
+  expect_true("gpu_driven_renderer.h readable", !gpu_driven_h.empty());
 
   // Selecting a Camera must not destroy/recreate the PiP chrome. Root already
   // has visible:; a nested `if preview-visible` rebuilds the panel every switch.
@@ -59,6 +73,34 @@ int main() {
   // viewport every idle tick while preview is up double-renders the scene.
   expect_true("idle camera preview does not force every main viewport frame",
               !contains(render, "if (shouldForceViewportForCameraPreview())"));
+
+  // Camera Preview runs in the same command buffer as Viewport; GPU-driven
+  // per-view UBOs/descriptor sets must be isolated so preview never overwrites
+  // the viewport camera matrices.
+  expect_true("gpu_driven isolates camera preview view slot",
+              contains(gpu_driven_h, "k_camera_preview_view_slot = 1u") &&
+                  contains(deferred, "GpuDrivenRenderer::viewSlotForCameraPreview(") &&
+                  contains(deferred, "stream == SecondaryStream::camera_preview)"));
+
+  // Camera Preview must stay shadows-off, never defer display to volumetric
+  // fog, and never run the Viewport froxel clustered lighting pass.
+  expect_true("camera preview disables shadows and defer_display_to_fog",
+              contains(render, "preview_state.shadows_enabled = false;") &&
+                  contains(render, "preview_state.defer_display_to_fog = false;") &&
+                  contains(render, "preview_state.mesh_shadows = nullptr;"));
+  expect_true("deferred lighting scopes froxel clustering to viewport stream",
+              contains(deferred,
+                       "const bool use_clustered_froxels = stream == "
+                       "SecondaryStream::viewport;") &&
+                  contains(deferred,
+                           "ForwardRenderPath::cameraPreviewDescriptorFrame("
+                           "frame_index)"));
+
+  // Slint's Image holds a CoW SharedPixelBuffer; mutating a retained buffer
+  // without re-binding freezes Camera Preview on the first frame ever shown.
+  expect_true("setCameraPreviewImage binds fresh SharedPixelBuffer every upload",
+              !contains(slint_cpp, "m_camera_preview_slint_image_bound") &&
+                  contains(slint_cpp, "ui->set_camera_preview_image(image);"));
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

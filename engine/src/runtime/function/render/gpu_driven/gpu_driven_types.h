@@ -19,16 +19,16 @@ class GpuMesh;
 class MaterialAsset;
 class VulkanTexture;
 
-inline constexpr uint32_t k_max_gpu_driven_instances = 16128u;
+inline constexpr uint32_t k_max_gpu_driven_instances = 32768u;
 inline constexpr uint32_t k_max_gpu_driven_meshlets = 262144u;
 inline constexpr uint32_t k_gpu_driven_cpu_receiver_slots = 256u;
 inline constexpr uint32_t k_gpu_driven_receiver_slot_count =
     k_gpu_driven_cpu_receiver_slots + k_max_gpu_driven_instances;
-inline constexpr uint32_t k_gpu_driven_receiver_slot_mask = 0x3FFFu;
-static_assert(k_gpu_driven_receiver_slot_count ==
+inline constexpr uint32_t k_gpu_driven_receiver_slot_mask = 0x3FFFFFFFu;
+static_assert(k_gpu_driven_receiver_slot_count <=
               k_gpu_driven_receiver_slot_mask + 1u);
-inline constexpr uint32_t k_gpu_driven_receiver_unlit_bit = 0x4000u;
-inline constexpr uint32_t k_gpu_driven_receiver_two_sided_bit = 0x8000u;
+inline constexpr uint32_t k_gpu_driven_receiver_unlit_bit = 0x40000000u;
+inline constexpr uint32_t k_gpu_driven_receiver_two_sided_bit = 0x80000000u;
 inline constexpr uint32_t k_gpu_driven_flag_two_sided = 1u;
 inline constexpr uint32_t k_gpu_driven_flag_skip_cone = 2u;
 inline constexpr uint32_t k_gpu_driven_flag_early = 4u;

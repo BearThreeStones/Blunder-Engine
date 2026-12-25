@@ -1,7 +1,5 @@
 #include "volumetric_fog_common.slang"
 
-// Cache key is this file only — bump when heightDensity in common.slang changes.
-
 [[vk::binding(0, 0)]]
 ConstantBuffer<VolumetricFogUniforms> ubo;
 

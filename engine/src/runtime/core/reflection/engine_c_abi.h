@@ -98,6 +98,8 @@ BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_pad(float* out_x,
                                                         int* out_active);
 BLUNDER_ENGINE_C_API int blunder_gameplay_input_set_locomotion(
     float move_x, float move_y, float aim_x, float aim_y, int active);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_is_key_down(
+    int sdl_scancode, int* out_down, int* out_virtual_active);
 
 typedef uint32_t BlunderMessageId;
 
@@ -435,6 +437,27 @@ BLUNDER_ENGINE_C_API int blunder_camera_set_view(BlunderObjectId id, float fov_d
                                                  float near_clip, float far_clip,
                                                  int dof_enabled, float dof_near,
                                                  float dof_transition, float dof_amount);
+BLUNDER_ENGINE_C_API int blunder_camera_get_view(BlunderObjectId id,
+                                                 float* out_fov_degrees,
+                                                 float* out_near_clip,
+                                                 float* out_far_clip,
+                                                 int* out_dof_enabled,
+                                                 float* out_dof_near,
+                                                 float* out_dof_transition,
+                                                 float* out_dof_amount);
+BLUNDER_ENGINE_C_API int blunder_camera_get_follow(
+    BlunderObjectId id, float* out_floats_16, int* out_flags_2, char* out_mode,
+    int mode_cap, char* out_primary_group, int primary_cap,
+    char* out_secondary_group, int secondary_cap);
+BLUNDER_ENGINE_C_API int blunder_leash_get_config(
+    BlunderObjectId id, float* out_floats_7, int* out_flags_2,
+    char* out_primary_group, int primary_cap, char* out_handler_group,
+    int handler_cap, char* out_pivot_group, int pivot_cap,
+    char* out_anchor_entity, int anchor_cap);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_frame_id(
+    uint64_t* out_frame_id);
+BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_settings(
+    float* out_floats_4, char* out_cursor_mode, int mode_cap);
 BLUNDER_ENGINE_C_API int blunder_scene_create_object(
     const char* name, float x, float y, float z, float qx, float qy, float qz, float qw,
     float sx, float sy, float sz, BlunderObjectId* out_id);
@@ -572,6 +595,7 @@ BLUNDER_ENGINE_C_API int blunder_shell_set_subtitle(const char* text,
 BLUNDER_ENGINE_C_API int blunder_shell_take_command(int* out_command);
 BLUNDER_ENGINE_C_API int blunder_shell_set_quit_label(const char* text);
 BLUNDER_ENGINE_C_API int blunder_shell_prefs_line(char* out, int capacity);
+BLUNDER_ENGINE_C_API int blunder_shell_save_directory(char* out, int capacity);
 BLUNDER_ENGINE_C_API int blunder_shell_quit(void);
 BLUNDER_ENGINE_C_API int blunder_shell_set_flag(int kind, int value);
 BLUNDER_ENGINE_C_API int blunder_shell_query(int kind, int* out_int, float* out_float);
@@ -579,6 +603,22 @@ BLUNDER_ENGINE_C_API int blunder_play_set_paused(int paused);
 BLUNDER_ENGINE_C_API int blunder_audio_play(const char* key, int bus, float x,
                                             float y, float z, int spatial,
                                             int loop);
+BLUNDER_ENGINE_C_API int blunder_object_get_bone_world_transform(
+    BlunderObjectId id, const char* bone_name, float* out_pos_3,
+    float* out_rot_4);
+BLUNDER_ENGINE_C_API int blunder_object_get_bone_world_rest_transform(
+    BlunderObjectId id, const char* bone_name, float* out_pos_3,
+    float* out_rot_4);
+BLUNDER_ENGINE_C_API int blunder_camera_cycle_debug_override(
+    char* out_name, int name_cap, float* out_fov_degrees);
+BLUNDER_ENGINE_C_API int blunder_camera_get_debug_override(
+    int* out_active, char* out_name, int name_cap, float* out_fov_degrees);
+BLUNDER_ENGINE_C_API int blunder_shell_play_video(const char* virtual_path,
+                                                  int loop);
+BLUNDER_ENGINE_C_API int blunder_shell_stop_video(void);
+BLUNDER_ENGINE_C_API int blunder_shell_set_world_prompt(
+    int slot, int visible, const char* texture_path,
+    float wx, float wy, float wz, float size_px);
 
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
@@ -933,6 +973,41 @@ typedef struct BlunderNativeAbi {
   int (*gameplay_input_get_pad)(float* out_x, float* out_y, int* out_active);
   int (*gameplay_input_set_locomotion)(float move_x, float move_y, float aim_x,
                                        float aim_y, int active);
+  int (*camera_get_view)(BlunderObjectId id, float* out_fov_degrees,
+                         float* out_near_clip, float* out_far_clip,
+                         int* out_dof_enabled, float* out_dof_near,
+                         float* out_dof_transition, float* out_dof_amount);
+  int (*camera_get_follow)(BlunderObjectId id, float* out_floats_16,
+                           int* out_flags_2, char* out_mode, int mode_cap,
+                           char* out_primary_group, int primary_cap,
+                           char* out_secondary_group, int secondary_cap);
+  int (*leash_get_config)(BlunderObjectId id, float* out_floats_7,
+                          int* out_flags_2, char* out_primary_group,
+                          int primary_cap, char* out_handler_group,
+                          int handler_cap, char* out_pivot_group, int pivot_cap,
+                          char* out_anchor_entity, int anchor_cap);
+  int (*gameplay_input_get_frame_id)(uint64_t* out_frame_id);
+  int (*gameplay_input_get_settings)(float* out_floats_4,
+                                     char* out_cursor_mode, int mode_cap);
+  int (*object_get_bone_world_transform)(BlunderObjectId id,
+                                         const char* bone_name,
+                                         float* out_pos_3, float* out_rot_4);
+  int (*camera_cycle_debug_override)(char* out_name, int name_cap,
+                                     float* out_fov_degrees);
+  int (*camera_get_debug_override)(int* out_active, char* out_name,
+                                   int name_cap, float* out_fov_degrees);
+  int (*shell_play_video)(const char* virtual_path, int loop);
+  int (*shell_stop_video)(void);
+  int (*shell_set_world_prompt)(int slot, int visible,
+                                const char* texture_path,
+                                float wx, float wy, float wz, float size_px);
+  int (*object_get_bone_world_rest_transform)(BlunderObjectId id,
+                                              const char* bone_name,
+                                              float* out_pos_3,
+                                              float* out_rot_4);
+  int (*gameplay_input_is_key_down)(int sdl_scancode, int* out_down,
+                                      int* out_virtual_active);
+  int (*shell_save_directory)(char* out, int capacity);
 } BlunderNativeAbi;
 
 // Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).

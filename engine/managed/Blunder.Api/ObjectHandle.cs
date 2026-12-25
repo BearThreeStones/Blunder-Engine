@@ -10,6 +10,8 @@ public sealed class ObjectHandle
     const string ObjectClass = "Object";
     const string PositionProperty = "position";
     const string RotationProperty = "rotation";
+    const string ScaleProperty = "scale";
+    const string EnabledProperty = "enabled";
 
     static readonly Dictionary<ulong, ObjectHandle> s_byId = new();
 
@@ -82,6 +84,41 @@ public sealed class ObjectHandle
         set =>
             Native.blunder_object_set_quat_property(
                 Id, ObjectClass, RotationProperty, value.X, value.Y, value.Z, value.W);
+    }
+
+    public Vec3 Scale
+    {
+        get
+        {
+            if (Native.blunder_object_get_vec3_property(
+                    Id, ObjectClass, ScaleProperty, out float x, out float y, out float z) !=
+                Native.Ok)
+            {
+                return new Vec3(1f, 1f, 1f);
+            }
+
+            return new Vec3(x, y, z);
+        }
+        set =>
+            Native.blunder_object_set_vec3_property(
+                Id, ObjectClass, ScaleProperty, value.X, value.Y, value.Z);
+    }
+
+    public bool Enabled
+    {
+        get
+        {
+            if (Native.blunder_object_get_bool_property(
+                    Id, ObjectClass, EnabledProperty, out int value) != Native.Ok)
+            {
+                return true;
+            }
+
+            return value != 0;
+        }
+        set =>
+            Native.blunder_object_set_bool_property(
+                Id, ObjectClass, EnabledProperty, value ? 1 : 0);
     }
 
     /// <summary>
@@ -290,6 +327,50 @@ public sealed class ObjectHandle
     /// <summary>Cached co-located AnimationTree façade for this Object.</summary>
     public AnimationTree EnsureAnimationTree() =>
         _animationTree ??= new AnimationTree(this);
+
+    /// <summary>
+    /// Looks up the world-space pose of a named bone on this object's skeleton.
+    /// </summary>
+    public bool TryGetBoneWorldPose(string boneName, out Vec3 position, out Quat rotation)
+    {
+        if (Native.IsRegistered &&
+            !string.IsNullOrEmpty(boneName) &&
+            Native.blunder_object_get_bone_world_transform(
+                Id, boneName,
+                out float px, out float py, out float pz,
+                out float rx, out float ry, out float rz, out float rw) == Native.Ok)
+        {
+            position = new Vec3(px, py, pz);
+            rotation = new Quat(rx, ry, rz, rw);
+            return true;
+        }
+
+        position = default;
+        rotation = Quat.Identity;
+        return false;
+    }
+
+    /// <summary>
+    /// Looks up the world-space rest pose of a named bone on this object's skeleton.
+    /// </summary>
+    public bool TryGetBoneWorldRestPose(string boneName, out Vec3 position, out Quat rotation)
+    {
+        if (Native.IsRegistered &&
+            !string.IsNullOrEmpty(boneName) &&
+            Native.blunder_object_get_bone_world_rest_transform(
+                Id, boneName,
+                out float px, out float py, out float pz,
+                out float rx, out float ry, out float rz, out float rw) == Native.Ok)
+        {
+            position = new Vec3(px, py, pz);
+            rotation = new Quat(rx, ry, rz, rw);
+            return true;
+        }
+
+        position = default;
+        rotation = Quat.Identity;
+        return false;
+    }
 
     public CharacterController? CharacterController
     {

@@ -33,6 +33,7 @@ class IEditorViewportCamera;
 class OverlaySystem;
 class SceneInstance;
 class SsaOPass;
+class DofPass;
 class SdfgiCascadePass;
 class VolumetricFogPass;
 class GpuMesh;
@@ -311,6 +312,7 @@ class RenderSystem final {
   eastl::unique_ptr<DeferredRenderPath> m_deferred_path;
   eastl::unique_ptr<SsaOPass> m_ssao_pass;
   eastl::unique_ptr<VolumetricFogPass> m_volumetric_fog_pass;
+  eastl::unique_ptr<DofPass> m_dof_pass;
   eastl::unique_ptr<SdfgiCascadePass> m_sdfgi_cascade_pass;
   eastl::unique_ptr<GpuDrivenRenderer> m_gpu_driven_renderer;
   eastl::unique_ptr<TextureLoader> m_texture_loader;
@@ -338,6 +340,12 @@ class RenderSystem final {
   uint32_t m_last_rendered_viewport_generation{0};
   bool m_last_rendered_froxel_heatmap{false};
   bool m_last_rendered_vrs_rate_mask{false};
+  bool m_last_rendered_dof_enabled{false};
+  float m_last_rendered_dof_amount{0.0f};
+  float m_last_rendered_dof_near{0.0f};
+  bool m_last_rendered_dof_far_enabled{false};
+  float m_last_rendered_dof_far_distance{13.0f};
+  float m_last_rendered_dof_far_transition{2.0f};
   SdfgiSliceDebugSettings m_sdfgi_slice_debug{};
   SdfgiSliceDebugSettings m_last_rendered_sdfgi_slice_debug{};
   bool m_force_viewport_render{true};
@@ -390,8 +398,10 @@ class RenderSystem final {
 
   eastl::unique_ptr<rhi::IOffscreenRenderTarget> m_camera_preview_offscreen;
   eastl::unique_ptr<DeferredRenderPath> m_camera_preview_deferred;
-  eastl::unique_ptr<VulkanBuffer> m_camera_preview_staging;
-  void* m_camera_preview_staging_map{nullptr};
+  eastl::array<eastl::unique_ptr<VulkanBuffer>, VulkanSync::k_max_frames_in_flight>
+      m_camera_preview_staging;
+  eastl::array<void*, VulkanSync::k_max_frames_in_flight>
+      m_camera_preview_staging_map{};
   uint32_t m_camera_preview_staging_w{0};
   uint32_t m_camera_preview_staging_h{0};
   bool m_camera_preview_readback_pending{false};

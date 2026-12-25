@@ -1,6 +1,7 @@
 #include "runtime/function/slint/generated/ui_bindings.gen.h"
 #include "runtime/function/slint/slint_binding_generator.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +29,28 @@ std::string readText(const std::filesystem::path& path) {
 }
 
 struct FakePlayerHudUi {
+  std::string ui_font_family{""};
+  float ui_ref_width{3840.0f};
+  float ui_ref_height{2160.0f};
+  float ui_default_font_size{120.0f};
+  float ui_version_font_size{92.0f};
+  float ui_credits_title_font_size{240.0f};
+  float ui_pause_title_font_size{240.0f};
+  float ui_settings_title_font_size{180.0f};
+  float ui_settings_label_font_size{96.0f};
+  float ui_group_credits_font_size{22.0f};
+  float ui_group_credits_scale{1.4f};
+  float ui_popup_menu_scale_divisor{2160.0f};
+  float ui_menu_left_fraction{0.068f};
+  float ui_menu_center_x_fraction{0.0f};
+  bool ui_menu_align_center{false};
+  float ui_menu_top_fraction{0.4f};
+  float ui_menu_separation{25.0f};
+  std::uint32_t ui_text_color{0xFF836D48u};
+  std::uint32_t ui_hover_color{0xFFF3EADCu};
+  std::uint32_t ui_outline_color{0xFF292114u};
+  std::uint32_t ui_popup_bg_color{0xFF434343u};
+  std::uint32_t ui_pause_scrim_color{0x96C7BFB3u};
   bool viewport_image_ready{false};
   bool frame_timing_hud_visible{false};
   int hud_fps{0};
@@ -104,6 +127,7 @@ struct FakePlayerHudUi {
   float settings_bass_freq{70.0f};
   bool settings_mono{false};
   float settings_mouse_sensitivity{1.0f};
+  int shell_open_option_popup{0};
   float hud_box_height{110.0f};
   int set_calls{0};
 
@@ -125,7 +149,66 @@ struct FakePlayerHudUi {
   float get_settings_bass_freq() const { return settings_bass_freq; }
   bool get_settings_mono() const { return settings_mono; }
   float get_settings_mouse_sensitivity() const { return settings_mouse_sensitivity; }
+  int get_shell_open_option_popup() const { return shell_open_option_popup; }
 
+  void set_ui_font_family(std::string_view v) { ui_font_family = v; ++set_calls; }
+  void set_ui_ref_width(float v) { ui_ref_width = v; ++set_calls; }
+  void set_ui_ref_height(float v) { ui_ref_height = v; ++set_calls; }
+  void set_ui_default_font_size(float v) { ui_default_font_size = v; ++set_calls; }
+  void set_ui_version_font_size(float v) { ui_version_font_size = v; ++set_calls; }
+  void set_ui_credits_title_font_size(float v) { ui_credits_title_font_size = v; ++set_calls; }
+  void set_ui_pause_title_font_size(float v) { ui_pause_title_font_size = v; ++set_calls; }
+  void set_ui_settings_title_font_size(float v) { ui_settings_title_font_size = v; ++set_calls; }
+  void set_ui_settings_label_font_size(float v) { ui_settings_label_font_size = v; ++set_calls; }
+  void set_ui_group_credits_font_size(float v) { ui_group_credits_font_size = v; ++set_calls; }
+  void set_ui_group_credits_scale(float v) { ui_group_credits_scale = v; ++set_calls; }
+  void set_ui_popup_menu_scale_divisor(float v) { ui_popup_menu_scale_divisor = v; ++set_calls; }
+  void set_ui_menu_left_fraction(float v) { ui_menu_left_fraction = v; ++set_calls; }
+  void set_ui_menu_center_x_fraction(float v) { ui_menu_center_x_fraction = v; ++set_calls; }
+  void set_ui_menu_align_center(bool v) { ui_menu_align_center = v; ++set_calls; }
+  void set_ui_menu_top_fraction(float v) { ui_menu_top_fraction = v; ++set_calls; }
+  void set_ui_menu_separation(float v) { ui_menu_separation = v; ++set_calls; }
+  void set_ui_text_color(std::uint32_t v) { ui_text_color = v; ++set_calls; }
+  void set_ui_hover_color(std::uint32_t v) { ui_hover_color = v; ++set_calls; }
+  void set_ui_outline_color(std::uint32_t v) { ui_outline_color = v; ++set_calls; }
+  void set_ui_popup_bg_color(std::uint32_t v) { ui_popup_bg_color = v; ++set_calls; }
+  void set_ui_pause_scrim_color(std::uint32_t v) { ui_pause_scrim_color = v; ++set_calls; }
+  void set_ui_has_settings_backdrop(bool) { ++set_calls; }
+  void set_ui_settings_backdrop_left_bleed(float) { ++set_calls; }
+  void set_ui_has_tab_selection(bool) { ++set_calls; }
+  void set_ui_has_tab_cycle(bool) { ++set_calls; }
+  void set_ui_has_checkbox_empty(bool) { ++set_calls; }
+  void set_ui_has_checkbox_checked(bool) { ++set_calls; }
+  void set_ui_has_toggle_on(bool) { ++set_calls; }
+  void set_ui_has_toggle_off(bool) { ++set_calls; }
+  void set_ui_has_slider_base(bool) { ++set_calls; }
+  void set_ui_has_slider_fill(bool) { ++set_calls; }
+  void set_ui_has_slider_handle(bool) { ++set_calls; }
+  void set_ui_has_dropdown_bg(bool) { ++set_calls; }
+  void set_ui_has_dropdown_hover(bool) { ++set_calls; }
+  void set_ui_has_keycap_back(bool) { ++set_calls; }
+  void set_ui_has_keycap_reset(bool) { ++set_calls; }
+  void set_ui_has_controls_diagram(bool) { ++set_calls; }
+  void set_shell_video_active(bool) { ++set_calls; }
+  void set_shell_has_gameplay_cursor_image(bool) { ++set_calls; }
+  void set_shell_cursor_angle_rad(float) { ++set_calls; }
+  void set_shell_settings_from_pause(bool) { ++set_calls; }
+  void set_shell_prompt_0_visible(bool) { ++set_calls; }
+  void set_shell_prompt_0_x(float) { ++set_calls; }
+  void set_shell_prompt_0_y(float) { ++set_calls; }
+  void set_shell_prompt_0_size(float) { ++set_calls; }
+  void set_shell_prompt_1_visible(bool) { ++set_calls; }
+  void set_shell_prompt_1_x(float) { ++set_calls; }
+  void set_shell_prompt_1_y(float) { ++set_calls; }
+  void set_shell_prompt_1_size(float) { ++set_calls; }
+  void set_shell_prompt_2_visible(bool) { ++set_calls; }
+  void set_shell_prompt_2_x(float) { ++set_calls; }
+  void set_shell_prompt_2_y(float) { ++set_calls; }
+  void set_shell_prompt_2_size(float) { ++set_calls; }
+  void set_shell_prompt_3_visible(bool) { ++set_calls; }
+  void set_shell_prompt_3_x(float) { ++set_calls; }
+  void set_shell_prompt_3_y(float) { ++set_calls; }
+  void set_shell_prompt_3_size(float) { ++set_calls; }
   void set_viewport_image_ready(bool v) { viewport_image_ready = v; ++set_calls; }
   void set_frame_timing_hud_visible(bool v) { frame_timing_hud_visible = v; ++set_calls; }
   void set_hud_fps(int v) { hud_fps = v; ++set_calls; }
@@ -202,6 +285,7 @@ struct FakePlayerHudUi {
   void set_settings_bass_freq(float v) { settings_bass_freq = v; ++set_calls; }
   void set_settings_mono(bool v) { settings_mono = v; ++set_calls; }
   void set_settings_mouse_sensitivity(float v) { settings_mouse_sensitivity = v; ++set_calls; }
+  void set_shell_open_option_popup(int v) { shell_open_option_popup = v; ++set_calls; }
   void set_hud_box_height(float v) { hud_box_height = v; ++set_calls; }
 };
 
@@ -282,7 +366,7 @@ int main() {
   {
     expect("PlayerHudWindow covers HUD, title, pause, and settings",
            PlayerHudWindowViewModel::k_property_count >= 49 &&
-               PlayerHudWindowViewModel::k_two_way_count == 18);
+               PlayerHudWindowViewModel::k_two_way_count == 19);
     expect("MainEditorWindow covers docked editor panels",
            MainEditorWindowViewModel::k_property_count > 200 &&
                MainEditorWindowViewModel::k_two_way_count > 100);

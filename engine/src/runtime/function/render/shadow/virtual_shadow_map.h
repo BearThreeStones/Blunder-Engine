@@ -246,13 +246,81 @@ inline uint32_t vsmSampleTableSlot(const glm::mat4& light_view,
   return k_vsm_unmarked_page;
 }
 
-/// Keep 2x2 PCF taps inside the physical page. Border-white is fully lit.
+/// Keep single-page 2x2 PCF taps (offset +/- 1 texel) strictly inside the
+/// physical page's outermost texel centers [0.5 * texel, 1.0 - 0.5 * texel].
+/// Border-white is fully lit.
 inline glm::vec2 vsmInsetPageUv(glm::vec2 page_uv, float texel) {
-  const float lo = texel;
-  const float hi = 1.0f - texel;
+  const float lo = 1.55f * texel;
+  const float hi = 1.0f - lo;
   page_uv.x = std::clamp(page_uv.x, lo, hi);
   page_uv.y = std::clamp(page_uv.y, lo, hi);
   return page_uv;
+}
+
+/// Clamp a single hardware-filtered VSM comparison tap strictly inside the
+/// outermost texel centers [0.5 * texel, 1.0 - 0.5 * texel] with a 0.05-texel
+/// rounding guard so CLAMP_TO_BORDER white has identically 0.0 weight.
+inline glm::vec2 vsmSafeSingleTapUv(glm::vec2 page_uv, float texel) {
+  const float lo = 0.55f * texel;
+  const float hi = 1.0f - lo;
+  page_uv.x = std::clamp(page_uv.x, lo, hi);
+  page_uv.y = std::clamp(page_uv.y, lo, hi);
+  return page_uv;
+}
+
+struct VsmCrossPageTap {
+  uint32_t physical_slot{k_vsm_unmarked_page};
+  glm::vec2 page_uv{0.0f};
+  bool crossed_page{false};
+  bool used_fallback{false};
+};
+
+/// Host mirror of cross-page tap resolution inside `sampleVsmPages`.
+/// Resolves `scaled + offset_texels * texel` into an adjacent mapped page
+/// when crossing a boundary, or clamps into the current physical page if the
+/// neighbor is out of bounds or unmapped.
+inline VsmCrossPageTap vsmCrossPageTap(glm::vec2 scaled,
+                                       glm::vec2 offset_texels,
+                                       uint32_t level,
+                                       uint32_t page_x,
+                                       uint32_t page_y,
+                                       uint32_t physical_slot,
+                                       const uint32_t* page_table,
+                                       float texel) {
+  VsmCrossPageTap out{};
+  out.physical_slot = physical_slot;
+  const glm::vec2 tap_scaled = scaled + offset_texels * texel;
+  const int32_t tap_x = static_cast<int32_t>(std::floor(tap_scaled.x));
+  const int32_t tap_y = static_cast<int32_t>(std::floor(tap_scaled.y));
+  if (tap_x == static_cast<int32_t>(page_x) &&
+      tap_y == static_cast<int32_t>(page_y)) {
+    const float lx = tap_scaled.x - static_cast<float>(page_x);
+    const float ly = tap_scaled.y - static_cast<float>(page_y);
+    out.page_uv = vsmSafeSingleTapUv(glm::vec2(lx, 1.0f - ly), texel);
+    return out;
+  }
+  if (page_table != nullptr && tap_x >= 0 && tap_y >= 0 &&
+      tap_x < static_cast<int32_t>(k_vsm_pages_per_axis) &&
+      tap_y < static_cast<int32_t>(k_vsm_pages_per_axis)) {
+    const uint32_t virt = vsmVirtualPageIndex(
+        level, static_cast<uint32_t>(tap_x), static_cast<uint32_t>(tap_y));
+    const uint32_t neighbor_slot = page_table[virt];
+    if (neighbor_slot != k_vsm_unmarked_page) {
+      out.physical_slot = neighbor_slot;
+      out.crossed_page = true;
+      const float lx = tap_scaled.x - std::floor(tap_scaled.x);
+      const float ly = tap_scaled.y - std::floor(tap_scaled.y);
+      out.page_uv = vsmSafeSingleTapUv(glm::vec2(lx, 1.0f - ly), texel);
+      return out;
+    }
+  }
+  out.used_fallback = true;
+  const float lx =
+      std::clamp(tap_scaled.x - static_cast<float>(page_x), 0.0f, 1.0f);
+  const float ly =
+      std::clamp(tap_scaled.y - static_cast<float>(page_y), 0.0f, 1.0f);
+  out.page_uv = vsmSafeSingleTapUv(glm::vec2(lx, 1.0f - ly), texel);
+  return out;
 }
 
 struct VsmCompactResult {

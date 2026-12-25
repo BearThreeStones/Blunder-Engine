@@ -98,6 +98,7 @@ struct DeferredLightingUniformData {
   glm::vec4 glow_lut{0.0f};
   glm::vec4 sky_sun{0.0f};
   glm::vec4 sdfgi_cascade_origin_cell[k_sdfgi_cascade_count]{};
+  glm::vec4 sky_cover{0.0f};
 };
 
 static_assert(sizeof(DeferredLightingUniformData) <= 16384,
@@ -141,13 +142,13 @@ class DeferredRenderPath final {
   static constexpr uint32_t k_max_receiver_slots =
       ForwardRenderPath::k_max_opaque_draws;
   static constexpr uint32_t k_gbuffer_plane_count = 3;
-  /// R16_UINT receiver clear: no opaque geometry wrote this pixel.
-  static constexpr uint32_t k_receiver_no_geometry = 0xFFFFu;
+  /// R32_UINT receiver clear: no opaque geometry wrote this pixel.
+  static constexpr uint32_t k_receiver_no_geometry = 0xFFFFFFFFu;
   static constexpr VkFormat k_albedo_ao_format = VK_FORMAT_R8G8B8A8_UNORM;
   static constexpr VkFormat k_normal_metal_rough_format =
       VK_FORMAT_R8G8B8A8_UNORM;
-  /// Preferred receiver format. Runtime may fall back to R32_UINT.
-  static constexpr VkFormat k_receiver_format = VK_FORMAT_R16_UINT;
+  /// Preferred receiver format (supports >16k GPU-driven instances + flag bits).
+  static constexpr VkFormat k_receiver_format = VK_FORMAT_R32_UINT;
 
   DeferredRenderPath() = default;
   ~DeferredRenderPath();
@@ -191,6 +192,27 @@ class DeferredRenderPath final {
                           SecondaryStream stream = SecondaryStream::viewport,
                           bool draw_overlays = true);
 
+  /// Records lit 3D ribbons into the pre-fog HDR scene buffer (depth-tested
+  /// LessOrEqual against scene depth, no depth write) so they participate in
+  /// volumetric fog, AgX tonemapping, and the 3D LUT.
+  void recordHdrLitRibbons(VkCommandBuffer command_buffer,
+                           const ForwardFrameState& frame_state,
+                           uint32_t frame_index);
+
+  /// Records the LOAD overlay + blend-transparent pass after an external
+  /// fog composite pass when `frame_state.defer_display_to_fog` was true.
+  void recordPostLightingPass(VkCommandBuffer command_buffer,
+                              const ForwardFrameState& frame_state,
+                              const ForwardOpaqueDraw* transparent_draws,
+                              uint32_t transparent_draw_count,
+                              uint32_t frame_index,
+                              SecondaryStream stream = SecondaryStream::viewport,
+                              bool draw_overlays = true);
+
+  VkImageView hdrSceneView(uint32_t frame_index) const;
+  VkImageView worldLutView() const;
+  VkSampler worldLutSampler() const { return m_world_lut_sampler; }
+
   VkRenderPass gbufferRenderPass() const { return m_gbuffer_render_pass; }
   VkRenderPass lightingRenderPass() const { return m_lighting_render_pass; }
 
@@ -216,6 +238,11 @@ class DeferredRenderPath final {
     VkImageView views[k_gbuffer_plane_count]{};
     VkFramebuffer gbuffer_framebuffer{VK_NULL_HANDLE};
     VkFramebuffer lighting_framebuffer{VK_NULL_HANDLE};
+    VkImage hdr_color_image{VK_NULL_HANDLE};
+    VmaAllocation hdr_color_allocation{VK_NULL_HANDLE};
+    VkImageView hdr_color_view{VK_NULL_HANDLE};
+    VkFramebuffer lighting_hdr_framebuffer{VK_NULL_HANDLE};
+    VkFramebuffer hdr_ribbon_framebuffer{VK_NULL_HANDLE};
     VkImage rate_image{VK_NULL_HANDLE};
     VmaAllocation rate_allocation{VK_NULL_HANDLE};
     VkImageView rate_view{VK_NULL_HANDLE};
@@ -231,7 +258,7 @@ class DeferredRenderPath final {
   void destroyPipelines();
   void createDescriptorResources();
   void destroyDescriptorResources();
-  void createWorldLutResources();
+  void createWorldLutResources(const eastl::string& lut_path = {});
   void destroyWorldLutResources();
   void createSdfgiFallbackResources();
   void destroySdfgiFallbackResources();
@@ -250,7 +277,8 @@ class DeferredRenderPath final {
   void uploadLightingUniforms(const ForwardFrameState& frame_state,
                               const ForwardOpaqueDraw* opaque_draws,
                               uint32_t opaque_draw_count, uint32_t frame_index,
-                              GpuDrivenRenderer* gpu_driven);
+                              GpuDrivenRenderer* gpu_driven,
+                              bool use_clustered_froxels);
   void barrierLightingHostWrites(VkCommandBuffer cmd, uint32_t frame_index) const;
   void writeLightingDescriptors(uint32_t frame_index, uint32_t slot_index);
   void writeFroxelDescriptors(uint32_t frame_index);
@@ -285,6 +313,8 @@ class DeferredRenderPath final {
   VkRenderPass m_gbuffer_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_gbuffer_load_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_lighting_hdr_render_pass{VK_NULL_HANDLE};
+  VkRenderPass m_hdr_ribbon_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_lighting_vrs_render_pass{VK_NULL_HANDLE};
   VkRenderPass m_rate_mask_render_pass{VK_NULL_HANDLE};
   eastl::array<GBufferSlot, OffscreenRenderTarget::k_buffer_count> m_slots{};
@@ -298,8 +328,20 @@ class DeferredRenderPath final {
       m_skinned_gbuffer_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_lighting_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
+      m_lighting_hdr_pipeline;
+  eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
+      m_lit_ribbon_pipeline;
+  eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline>
       m_lighting_vrs_pipeline;
   eastl::unique_ptr<vulkan_backend::VulkanGraphicsPipeline> m_rate_mask_pipeline;
+  VkDescriptorPool m_hdr_ribbon_descriptor_pool{VK_NULL_HANDLE};
+  eastl::array<VkDescriptorSet, VulkanSync::k_max_frames_in_flight>
+      m_hdr_ribbon_descriptor_sets{};
+  eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_hdr_ribbon_uniform_buffers;
+  eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_hdr_ribbon_segment_buffers;
+  void createHdrRibbonResources();
+  void destroyHdrRibbonResources();
+  void ensureHdrRibbonCapacity(uint32_t frame_slot, uint32_t segment_count);
 
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_gbuffer_uniform_buffers;
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_skinned_gbuffer_uniform_buffers;
@@ -352,6 +394,7 @@ class DeferredRenderPath final {
   eastl::vector<eastl::unique_ptr<VulkanBuffer>> m_vrs_mask_ubos;
   eastl::unique_ptr<VulkanTexture> m_world_lut_texture;
   VkSampler m_world_lut_sampler{VK_NULL_HANDLE};
+  eastl::string m_loaded_lut_path;
   VkImage m_sdfgi_fallback_image{VK_NULL_HANDLE};
   VmaAllocation m_sdfgi_fallback_allocation{VK_NULL_HANDLE};
   VkImageView m_sdfgi_fallback_view{VK_NULL_HANDLE};

@@ -10,11 +10,14 @@
 #include <cgltf.h>
 #include <cstdlib>
 #include <filesystem>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "EASTL/hash_map.h"
 
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/physics_frame_trace.h"
+#include "runtime/core/object/object.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/overlay/overlay_system.h"
@@ -305,6 +308,29 @@ void patchOneDrawPose(RenderSystem* render_system, SceneInstance* scene_instance
                                     eastl::move(prepared.gpu_bone_palette));
 }
 
+uint64_t g_bone_sync_epoch = 1;
+
+struct BoneAttachedMeshEntry {
+  EntityId mesh_entity_id{k_invalid_entity_id};
+  EntityId host_entity_id{k_invalid_entity_id};
+  int bone_index{-1};
+  glm::mat4 rel_from_bone{1.0f};
+  uint64_t last_pose_revision{~uint64_t{0}};
+  uint64_t last_epoch{0};
+  glm::mat4 last_host_world{0.0f};
+};
+
+glm::mat4 entityLocalMatrix(const SceneInstance& scene, EntityId id) {
+  Vec3 pos(0.0f);
+  Quat rot = glm::identity<Quat>();
+  Vec3 scl(1.0f);
+  if (!scene.getTransform(id, pos, rot, scl)) {
+    return glm::mat4(1.0f);
+  }
+  return glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(rot) *
+         glm::scale(glm::mat4(1.0f), scl);
+}
+
 void patchSyncedSkinnedDraws(RenderSystem* render_system,
                              SceneInstance* scene_instance,
                              const PlayPoseOverlayMap* overlay,
@@ -313,14 +339,76 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
   static SceneInstance* cached_scene = nullptr;
   static uint64_t cached_generation = ~uint64_t{0};
   static eastl::vector<EntityId> skinned_ids;
+  static eastl::vector<BoneAttachedMeshEntry> bone_attached_meshes;
   const uint64_t generation = scene_instance->sceneGeneration();
   if (cached_scene != scene_instance || cached_generation != generation) {
     skinned_ids.clear();
+    bone_attached_meshes.clear();
     scene_instance->forEachMeshRenderer(
         [&](EntityId entity_id, const MeshRendererComponent& renderer) {
-          if (renderer.mesh && renderer.mesh->isSkinned()) {
-            skinned_ids.push_back(entity_id);
+          if (!renderer.mesh) {
+            return;
           }
+          if (renderer.mesh->isSkinned()) {
+            skinned_ids.push_back(entity_id);
+            return;
+          }
+          // Non-skinned glTF child meshes parented under Skeleton bone nodes
+          // (e.g. character head/prop/snowman parts) must follow the animated
+          // bone global pose instead of staying frozen at rest pose.
+          EntityId chain[24]{};
+          int chain_len = 0;
+          EntityId cursor = entity_id;
+          EntityId host_id = k_invalid_entity_id;
+          Skeleton* host_skeleton = nullptr;
+          while (isValid(cursor) && chain_len < 24) {
+            chain[chain_len++] = cursor;
+            if (cursor != entity_id) {
+              if (Object* obj = scene_instance->findBoundObject(cursor)) {
+                if (Skeleton* skel = obj->getSkeleton();
+                    skel != nullptr && skel->getBoneCount() > 0) {
+                  host_id = cursor;
+                  host_skeleton = skel;
+                  break;
+                }
+              }
+            }
+            const Entity* ent = scene_instance->getEntity(cursor);
+            if (ent == nullptr) {
+              break;
+            }
+            cursor = ent->getParentId();
+          }
+          if (!isValid(host_id) || host_skeleton == nullptr) {
+            return;
+          }
+          int matched_bone = -1;
+          int matched_depth = -1;
+          for (int d = 1; d < chain_len; ++d) {
+            const Entity* ent = scene_instance->getEntity(chain[d]);
+            if (ent == nullptr || ent->getName().empty()) {
+              continue;
+            }
+            const int b = host_skeleton->findBoneIndex(ent->getName());
+            if (b >= 0) {
+              matched_bone = b;
+              matched_depth = d;
+              break;
+            }
+          }
+          if (matched_bone < 0) {
+            return;
+          }
+          glm::mat4 rel(1.0f);
+          for (int d = matched_depth - 1; d >= 0; --d) {
+            rel = rel * entityLocalMatrix(*scene_instance, chain[d]);
+          }
+          BoneAttachedMeshEntry entry{};
+          entry.mesh_entity_id = entity_id;
+          entry.host_entity_id = host_id;
+          entry.bone_index = matched_bone;
+          entry.rel_from_bone = rel;
+          bone_attached_meshes.push_back(entry);
         });
     cached_scene = scene_instance;
     cached_generation = generation;
@@ -341,6 +429,35 @@ void patchSyncedSkinnedDraws(RenderSystem* render_system,
     patchOneDrawPose(render_system, scene_instance, entity_id, *renderer,
                      overlay, skinned_vertices_scratch,
                      gpu_skinned_vertices_scratch, bone_palette_scratch);
+  }
+  for (BoneAttachedMeshEntry& entry : bone_attached_meshes) {
+    if (!scene_instance->isActiveInHierarchy(entry.mesh_entity_id)) {
+      continue;
+    }
+    Object* host_obj = scene_instance->findBoundObject(entry.host_entity_id);
+    Skeleton* skeleton = host_obj != nullptr ? host_obj->getSkeleton() : nullptr;
+    if (skeleton == nullptr || entry.bone_index < 0 ||
+        static_cast<size_t>(entry.bone_index) >= skeleton->getBoneCount()) {
+      continue;
+    }
+    if (!skeleton->hasValidPoseBuffers()) {
+      skeleton->rebuildPoseBuffers();
+    }
+    const glm::mat4 host_world = worldMatrixWithPlayPoseOverlay(
+        *scene_instance, entry.host_entity_id, overlay);
+    const uint64_t rev = skeleton->poseRevision();
+    if (entry.last_epoch == g_bone_sync_epoch &&
+        entry.last_pose_revision == rev &&
+        entry.last_host_world == host_world) {
+      continue;
+    }
+    const glm::mat4 bone_global =
+        skeleton->getBoneGlobalPoseMatrix(static_cast<size_t>(entry.bone_index));
+    const glm::mat4 model = host_world * bone_global * entry.rel_from_bone;
+    render_system->updateMeshDrawPose(entry.mesh_entity_id, model, nullptr, {});
+    entry.last_epoch = g_bone_sync_epoch;
+    entry.last_pose_revision = rev;
+    entry.last_host_world = host_world;
   }
   for (EntityId entity_id : extra_mesh_ids) {
     const MeshRendererComponent* renderer =
@@ -488,6 +605,8 @@ void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instanc
   render_system->recordMeshDrawListSync(scene_instance,
                                         scene_instance->sceneGeneration(),
                                         pose_overlay, preview_visible);
+  ++g_bone_sync_epoch;
+  patchSyncedSkinnedDraws(render_system, scene_instance, overlay, {});
 }
 
 }  // namespace Blunder

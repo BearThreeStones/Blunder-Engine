@@ -80,7 +80,11 @@ bool isDataUri(const char* uri) {
 
 bool copyGltfMaterialExtrasJson(const cgltf_data* data, const cgltf_extras& extras,
                                 eastl::string& out_json) {
-  if (data == nullptr) {
+  if (extras.data != nullptr && extras.data[0] != '\0') {
+    out_json.assign(extras.data);
+    return !out_json.empty();
+  }
+  if (data == nullptr || data->json == nullptr) {
     return false;
   }
   cgltf_size size = 0;
@@ -261,8 +265,20 @@ bool readGltfPrimitiveGeometry(const cgltf_primitive& primitive,
       findPrimitiveAttribute(primitive, cgltf_attribute_type_position, 0);
   const cgltf_attribute* normal_attribute =
       findPrimitiveAttribute(primitive, cgltf_attribute_type_normal, 0);
-  const cgltf_attribute* uv_attribute =
-      findPrimitiveAttribute(primitive, cgltf_attribute_type_texcoord, 0);
+  cgltf_int base_color_texcoord = 0;
+  if (primitive.material != nullptr &&
+      primitive.material->has_pbr_metallic_roughness &&
+      primitive.material->pbr_metallic_roughness.base_color_texture.texture !=
+          nullptr) {
+    base_color_texcoord =
+        primitive.material->pbr_metallic_roughness.base_color_texture.texcoord;
+  }
+  const cgltf_attribute* uv_attribute = findPrimitiveAttribute(
+      primitive, cgltf_attribute_type_texcoord, base_color_texcoord);
+  if (uv_attribute == nullptr && base_color_texcoord != 0) {
+    uv_attribute =
+        findPrimitiveAttribute(primitive, cgltf_attribute_type_texcoord, 0);
+  }
   const cgltf_attribute* tangent_attribute =
       findPrimitiveAttribute(primitive, cgltf_attribute_type_tangent, 0);
   const cgltf_attribute* color_attribute =
@@ -530,6 +546,20 @@ eastl::shared_ptr<MaterialAsset> AssetManager::loadGltfMaterial(
   eastl::string extras_json;
   if (copyGltfMaterialExtrasJson(data, material.extras, extras_json)) {
     parseGltfMaterialExtrasJson(extras_json.c_str(), extras_json.size(), extras);
+  }
+  if (!material.has_pbr_metallic_roughness &&
+      !material.has_pbr_specular_glossiness && !base_color_texture_asset &&
+      extras.has_albedo_color) {
+    const auto srgbChannelToLinear = [](float c) -> float {
+      const float clamped = std::clamp(c, 0.0f, 1.0f);
+      return clamped <= 0.04045f
+                 ? (clamped / 12.92f)
+                 : std::pow((clamped + 0.055f) / 1.055f, 2.4f);
+    };
+    base_color_factor = glm::vec4(srgbChannelToLinear(extras.albedo_color[0]),
+                                  srgbChannelToLinear(extras.albedo_color[1]),
+                                  srgbChannelToLinear(extras.albedo_color[2]),
+                                  std::clamp(extras.albedo_color[3], 0.0f, 1.0f));
   }
   metallic_factor = resolveImportedMetallicFactor(
       metallic_factor, extras, metallic_roughness_uri);

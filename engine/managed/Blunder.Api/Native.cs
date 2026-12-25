@@ -239,7 +239,21 @@ internal static unsafe class Native
         abi.gameplay_input_get_mouse_delta != null &&
         abi.gameplay_input_get_pan != null &&
         abi.gameplay_input_get_pad != null &&
-        abi.gameplay_input_set_locomotion != null;
+        abi.gameplay_input_set_locomotion != null &&
+        abi.camera_get_view != null &&
+        abi.camera_get_follow != null &&
+        abi.leash_get_config != null &&
+        abi.gameplay_input_get_frame_id != null &&
+        abi.gameplay_input_get_settings != null &&
+        abi.object_get_bone_world_transform != null &&
+        abi.camera_cycle_debug_override != null &&
+        abi.camera_get_debug_override != null &&
+        abi.shell_play_video != null &&
+        abi.shell_stop_video != null &&
+        abi.shell_set_world_prompt != null &&
+        abi.object_get_bone_world_rest_transform != null &&
+        abi.gameplay_input_is_key_down != null &&
+        abi.shell_save_directory != null;
 
     static void EnsureRegistered()
     {
@@ -490,6 +504,13 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         return s_abi.gameplay_input_set_locomotion(moveX, moveY, aimX, aimY, active);
+    }
+
+    public static int blunder_gameplay_input_is_key_down(
+        int sdlScancode, int* outDown, int* outVirtualActive)
+    {
+        EnsureRegistered();
+        return s_abi.gameplay_input_is_key_down(sdlScancode, outDown, outVirtualActive);
     }
 
     public static int blunder_gameplay_input_get_move(float* outX, float* outY)
@@ -1531,6 +1552,72 @@ internal static unsafe class Native
             id, fovDegrees, nearClip, farClip, dofEnabled, dofNear, dofTransition, dofAmount);
     }
 
+    public static int blunder_camera_get_view(
+        ulong id, out float fovDegrees, out float nearClip, out float farClip,
+        out int dofEnabled, out float dofNear, out float dofTransition, out float dofAmount)
+    {
+        EnsureRegistered();
+        float f = 45f, n = 0.1f, fa = 100f, dn = 5.25f, dt = 2f, da = 0.55f;
+        int de = 0;
+        int rc = s_abi.camera_get_view(id, &f, &n, &fa, &de, &dn, &dt, &da);
+        fovDegrees = f;
+        nearClip = n;
+        farClip = fa;
+        dofEnabled = de;
+        dofNear = dn;
+        dofTransition = dt;
+        dofAmount = da;
+        return rc;
+    }
+
+    public static int blunder_camera_get_follow(
+        ulong id,
+        Span<float> floats16,
+        Span<int> flags2,
+        out string mode,
+        out string primaryGroup,
+        out string secondaryGroup)
+    {
+        EnsureRegistered();
+        mode = "follow";
+        primaryGroup = string.Empty;
+        secondaryGroup = string.Empty;
+        if (floats16.Length < 16 || flags2.Length < 2)
+        {
+            return Error;
+        }
+
+        byte[] modeBuf = new byte[64];
+        byte[] priBuf = new byte[128];
+        byte[] secBuf = new byte[128];
+        int rc;
+        fixed (float* fp = floats16)
+        fixed (int* ip = flags2)
+        fixed (byte* mp = modeBuf)
+        fixed (byte* pp = priBuf)
+        fixed (byte* sp = secBuf)
+        {
+            rc = s_abi.camera_get_follow(
+                id, fp, ip, mp, modeBuf.Length, pp, priBuf.Length, sp, secBuf.Length);
+        }
+
+        if (rc == Ok)
+        {
+            mode = FromUtf8(modeBuf);
+            primaryGroup = FromUtf8(priBuf);
+            secondaryGroup = FromUtf8(secBuf);
+        }
+
+        return rc;
+    }
+
+    static string FromUtf8(byte[] bytes)
+    {
+        int len = Array.IndexOf(bytes, (byte)0);
+        if (len < 0) len = bytes.Length;
+        return len == 0 ? string.Empty : Encoding.UTF8.GetString(bytes, 0, len);
+    }
+
     public static int blunder_scene_create_object(
         string name, float x, float y, float z, float qx, float qy, float qz, float qw,
         float sx, float sy, float sz, out ulong id)
@@ -2154,6 +2241,31 @@ internal static unsafe class Native
         }
     }
 
+    public static int blunder_shell_save_directory(out string directory)
+    {
+        EnsureRegistered();
+        directory = "";
+        const int capacity = 1024;
+        byte[] buffer = new byte[capacity];
+        fixed (byte* ptr = buffer)
+        {
+            int rc = s_abi.shell_save_directory(ptr, capacity);
+            if (rc != Ok)
+            {
+                return rc;
+            }
+
+            int length = 0;
+            while (length < capacity - 1 && buffer[length] != 0)
+            {
+                ++length;
+            }
+
+            directory = Encoding.UTF8.GetString(buffer, 0, length);
+            return rc;
+        }
+    }
+
     public static int blunder_shell_quit()
     {
         EnsureRegistered();
@@ -2339,6 +2451,209 @@ internal static unsafe class Native
 
         translated = Encoding.UTF8.GetString(outBytes, 0, len);
         return rc;
+    }
+
+    public static int blunder_leash_get_config(
+        ulong id,
+        out float maxLength,
+        out float lockingThreshold,
+        out float ribbonWidth,
+        out float fixedHeight,
+        out float colorR,
+        out float colorG,
+        out float colorB,
+        out bool enabled,
+        out bool startSecured,
+        out string primaryGroup,
+        out string handlerGroup,
+        out string pivotGroup,
+        out string securedAnchorEntity)
+    {
+        EnsureRegistered();
+        float* floats = stackalloc float[7];
+        int* flags = stackalloc int[2];
+        byte[] primaryBuf = new byte[128];
+        byte[] handlerBuf = new byte[128];
+        byte[] pivotBuf = new byte[128];
+        byte[] anchorBuf = new byte[128];
+        int rc;
+        fixed (byte* pPtr = primaryBuf)
+        fixed (byte* hPtr = handlerBuf)
+        fixed (byte* vPtr = pivotBuf)
+        fixed (byte* aPtr = anchorBuf)
+        {
+            rc = s_abi.leash_get_config(
+                id, floats, flags,
+                pPtr, primaryBuf.Length,
+                hPtr, handlerBuf.Length,
+                vPtr, pivotBuf.Length,
+                aPtr, anchorBuf.Length);
+        }
+
+        maxLength = floats[0];
+        lockingThreshold = floats[1];
+        ribbonWidth = floats[2];
+        fixedHeight = floats[3];
+        colorR = floats[4];
+        colorG = floats[5];
+        colorB = floats[6];
+        enabled = flags[0] != 0;
+        startSecured = flags[1] != 0;
+        primaryGroup = DecodeCString(primaryBuf);
+        handlerGroup = DecodeCString(handlerBuf);
+        pivotGroup = DecodeCString(pivotBuf);
+        securedAnchorEntity = DecodeCString(anchorBuf);
+        return rc;
+    }
+
+    public static int blunder_gameplay_input_get_frame_id(out ulong frameId)
+    {
+        EnsureRegistered();
+        ulong value = 0;
+        int rc = s_abi.gameplay_input_get_frame_id(&value);
+        frameId = value;
+        return rc;
+    }
+
+    public static int blunder_gameplay_input_get_settings(
+        out float innerDeadzone,
+        out float outerDeadzone,
+        out float mouseSensitivity,
+        out float panSmoothing,
+        out string cursorMode)
+    {
+        EnsureRegistered();
+        float* floats = stackalloc float[4];
+        byte[] modeBuf = new byte[64];
+        int rc;
+        fixed (byte* mPtr = modeBuf)
+        {
+            rc = s_abi.gameplay_input_get_settings(floats, mPtr, modeBuf.Length);
+        }
+
+        innerDeadzone = floats[0];
+        outerDeadzone = floats[1];
+        mouseSensitivity = floats[2];
+        panSmoothing = floats[3];
+        cursorMode = DecodeCString(modeBuf);
+        return rc;
+    }
+
+    public static int blunder_object_get_bone_world_transform(
+        ulong id, string boneName, out float px, out float py, out float pz,
+        out float rx, out float ry, out float rz, out float rw)
+    {
+        EnsureRegistered();
+        float* pos = stackalloc float[3];
+        float* rot = stackalloc float[4];
+        byte[] nameBuf = ToUtf8(boneName);
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.object_get_bone_world_transform(id, nPtr, pos, rot);
+        }
+
+        px = pos[0]; py = pos[1]; pz = pos[2];
+        rx = rot[0]; ry = rot[1]; rz = rot[2]; rw = rot[3];
+        return rc;
+    }
+
+    public static int blunder_object_get_bone_world_rest_transform(
+        ulong id, string boneName, out float px, out float py, out float pz,
+        out float rx, out float ry, out float rz, out float rw)
+    {
+        EnsureRegistered();
+        float* pos = stackalloc float[3];
+        float* rot = stackalloc float[4];
+        byte[] nameBuf = ToUtf8(boneName);
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.object_get_bone_world_rest_transform(id, nPtr, pos, rot);
+        }
+
+        px = pos[0]; py = pos[1]; pz = pos[2];
+        rx = rot[0]; ry = rot[1]; rz = rot[2]; rw = rot[3];
+        return rc;
+    }
+
+    public static int blunder_camera_cycle_debug_override(
+        out string cameraName, out float fovDegrees)
+    {
+        EnsureRegistered();
+        byte[] nameBuf = new byte[128];
+        float fov = 45f;
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.camera_cycle_debug_override(nPtr, nameBuf.Length, &fov);
+        }
+
+        cameraName = DecodeCString(nameBuf);
+        fovDegrees = fov;
+        return rc;
+    }
+
+    public static int blunder_camera_get_debug_override(
+        out int active, out string cameraName, out float fovDegrees)
+    {
+        EnsureRegistered();
+        int act = 0;
+        byte[] nameBuf = new byte[128];
+        float fov = 0f;
+        int rc;
+        fixed (byte* nPtr = nameBuf)
+        {
+            rc = s_abi.camera_get_debug_override(&act, nPtr, nameBuf.Length, &fov);
+        }
+
+        active = act;
+        cameraName = DecodeCString(nameBuf);
+        fovDegrees = fov;
+        return rc;
+    }
+
+    public static int blunder_shell_play_video(string virtualPath, int loop)
+    {
+        EnsureRegistered();
+        byte[] utf8 = ToUtf8(virtualPath);
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_play_video(ptr, loop);
+        }
+    }
+
+    public static int blunder_shell_stop_video()
+    {
+        EnsureRegistered();
+        return s_abi.shell_stop_video();
+    }
+
+    public static int blunder_shell_set_world_prompt(
+        int slot, int visible, string? texturePath, float wx, float wy, float wz, float sizePx)
+    {
+        EnsureRegistered();
+        if (string.IsNullOrEmpty(texturePath))
+        {
+            return s_abi.shell_set_world_prompt(slot, visible, null, wx, wy, wz, sizePx);
+        }
+
+        byte[] utf8 = ToUtf8(texturePath);
+        fixed (byte* ptr = utf8)
+        {
+            return s_abi.shell_set_world_prompt(slot, visible, ptr, wx, wy, wz, sizePx);
+        }
+    }
+
+    static string DecodeCString(byte[] bytes)
+    {
+        int len = Array.IndexOf(bytes, (byte)0);
+        if (len < 0)
+        {
+            len = bytes.Length;
+        }
+
+        return len == 0 ? "" : Encoding.UTF8.GetString(bytes, 0, len);
     }
 
     static byte[] ToUtf8(string value)

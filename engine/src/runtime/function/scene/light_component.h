@@ -32,6 +32,15 @@ struct LightComponent final {
   float outer_cone_degrees{45.0f};
   float width{1.0f};
   float height{1.0f};
+  /// Godot `light_volumetric_fog_energy`. Multiplier for light scatter in
+  /// volumetric fog (0 disables fog contribution from this light).
+  float volumetric_fog_energy{1.0f};
+  /// Godot `shadow_blur`. Soft PCF filter radius multiplier for directional
+  /// VSM shadows (defaults to 1.0 when omitted).
+  float shadow_blur{1.0f};
+  /// Godot `light_angular_distance` (degrees). Defaults to 0 (PCF path using
+  /// directional shadow quality radius); > 0 reserves angular shadow spread.
+  float angular_distance{0.0f};
   /// Godot `light_negative`. Inspector intensity stays >= 0; this inverts
   /// evaluated radiance.
   bool negative{false};

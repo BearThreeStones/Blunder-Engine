@@ -3,6 +3,7 @@
 #include "runtime/function/ui/layout/player_shell_chrome.h"
 #include "runtime/platform/input/gameplay_input.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +31,7 @@
 #include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/platform/file_system/file_system.h"
 #include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
@@ -147,8 +149,19 @@ void GameShell::onPlayerBoot() {
     return;
   }
   m_booted = true;
+  reloadProjectConfig();
   ensureDir(saveDirectory());
+  const bool had_settings_file = !readFile(settingsPath()).empty();
   loadSettingsFile();
+  if (WindowSystem* windows = g_runtime_global_context.m_window_system.get()) {
+    if (!had_settings_file || windows->hasLockedClientSize()) {
+      const eastl::array<int, 2> drawable = windows->getDrawableSize();
+      if (drawable[0] > 0 && drawable[1] > 0) {
+        m_settings.resolution_x = drawable[0];
+        m_settings.resolution_y = drawable[1];
+      }
+    }
+  }
   applyWindowSettings();
   applyCameraSettings();
   {
@@ -177,6 +190,20 @@ void GameShell::onPlayerBoot() {
   }
 }
 
+void GameShell::reloadProjectConfig() {
+  m_ui_theme = ProjectUiTheme{};
+  m_input_settings = ProjectInputSettings{};
+  if (g_runtime_global_context.m_file_system) {
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    ProjectInfo info{};
+    if (!root.empty() && readProjectFile(root, info)) {
+      m_ui_theme = eastl::move(info.ui_theme);
+      m_input_settings = eastl::move(info.input_settings);
+    }
+  }
+}
+
 void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
                      float move_x, float move_y, float cursor_x, float cursor_y,
                      uint32_t window_w, uint32_t window_h) {
@@ -188,8 +215,10 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
     m_continue_enabled = saveExists();
   }
   m_cursor_anim_time += delta_time;
-  const bool stick_cursor = m_screen == GameShellScreen::gameplay && !m_cover &&
-                            gameplayInputState().locomotionActive();
+  const bool in_gameplay = m_screen == GameShellScreen::gameplay && !m_cover;
+  const bool stick_cursor =
+      in_gameplay && m_input_settings.cursor_mode == "virtual_stick" &&
+      gameplayInputState().locomotionActive();
   float mag_x = move_x;
   float mag_y = move_y;
   if (stick_cursor) {
@@ -202,16 +231,51 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
     mag_x = gameplayInputState().locomotionX();
     mag_y = gameplayInputState().locomotionY();
   } else {
+    // Always keep cursor coordinates aligned 1:1 with the real OS cursor.
     m_cursor_x = cursor_x;
     m_cursor_y = cursor_y;
+    if (in_gameplay && gameplayInputState().locomotionActive()) {
+      mag_x = gameplayInputState().locomotionX();
+      mag_y = gameplayInputState().locomotionY();
+    }
   }
   const float mag = glm::clamp(std::sqrt(mag_x * mag_x + mag_y * mag_y),
                                0.0f, 1.0f);
-  if ((m_walked || stick_cursor) && m_screen == GameShellScreen::gameplay &&
-      !m_cover) {
+  if ((m_walked || gameplayInputState().locomotionActive()) && in_gameplay) {
     m_cursor_frame = mag < 0.15f ? 1 : (mag < 0.45f ? 2 : 3);
   } else {
     m_cursor_frame = 0;
+  }
+  if (in_gameplay) {
+    float dir_x = mag_x;
+    float dir_y = mag_y;
+    if (stick_cursor) {
+      dir_x = gameplayInputState().aimX();
+      dir_y = gameplayInputState().aimY();
+    } else if (std::fabs(dir_x) + std::fabs(dir_y) < 0.01f &&
+               window_w > 0 && window_h > 0) {
+      dir_x = m_cursor_x - static_cast<float>(window_w) * 0.5f;
+      dir_y = m_cursor_y - static_cast<float>(window_h) * 0.5f;
+    }
+    const float dir_len = std::sqrt(dir_x * dir_x + dir_y * dir_y);
+    if (dir_len > 1e-3f) {
+      m_cursor_angle_rad = std::atan2(dir_y, dir_x) + 1.5707963f;
+    }
+    const float seq_mag =
+        mag > 0.01f
+            ? mag
+            : (window_w > 0 && window_h > 0
+                   ? glm::clamp(dir_len /
+                                    (static_cast<float>(
+                                         window_w < window_h ? window_w : window_h) *
+                                     0.5f),
+                                0.0f, 1.0f)
+                   : 0.0f);
+    m_cursor_seq_frame =
+        glm::clamp(static_cast<int>(std::ceil(seq_mag * 7.0f)), 0, 7);
+  } else {
+    m_cursor_seq_frame = 0;
+    m_cursor_angle_rad = 0.0f;
   }
   if (m_wordmark_rising) {
     m_wordmark_rise = glm::clamp(m_wordmark_rise + delta_time, 0.0f, 1.0f);
@@ -262,7 +326,8 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   if (g_runtime_global_context.m_window_system) {
     // Hide the OS arrow for the whole walk, including intro. Do not grab or
     // clip the cursor; relative mode freezes this window.
-    if (m_screen == GameShellScreen::gameplay && !m_cover) {
+    if (m_screen == GameShellScreen::gameplay && !m_cover &&
+        m_input_settings.cursor_mode != "system") {
       SDL_HideCursor();
     } else {
       SDL_ShowCursor();
@@ -281,14 +346,18 @@ void GameShell::newGame() {
   m_hold = false;
   m_fade = 0.0f;
   m_body.clear();
+  clearWorldPrompts();
   m_cover = false;
   m_focus_settings = false;
+  m_menu_focus_slot = -1;
   m_wordmark_visible = true;
   m_wordmark_rising = true;
   m_wordmark_rise = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
+  if (!flowOwned()) {
+    showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
+  }
 }
 
 void GameShell::continueGame() {
@@ -297,19 +366,24 @@ void GameShell::continueGame() {
     return;
   }
   writePendingContinue();
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
+  if (!flowOwned()) {
+    showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
+  }
 }
 
 void GameShell::openSettings() {
   m_settings_return = m_screen;
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::settings;
 }
 
 void GameShell::closeSettings() {
   m_screen = m_settings_return;
   m_focus_settings = m_screen == GameShellScreen::start;
+  m_menu_focus_slot = -1;
 }
 
 void GameShell::commitSettings() {
@@ -354,6 +428,7 @@ void GameShell::resetSettingsToDefaults() {
 }
 
 void GameShell::resume() {
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
 }
@@ -384,11 +459,13 @@ void GameShell::quitToMenu() {
   m_hold = false;
   m_fade = 0.0f;
   m_body.clear();
+  clearWorldPrompts();
   m_cover = false;
   m_walked = false;
   m_wordmark_visible = true;
   m_wordmark_rising = false;
   m_focus_settings = false;
+  m_menu_focus_slot = -1;
   m_screen = GameShellScreen::start;
   g_runtime_global_context.setPlayPaused(true);
 }
@@ -470,6 +547,111 @@ void GameShell::noteSupport() {
   m_settings.window_mode = "WINDOWED";
   applyWindowSettings();
   writeSettingsFile();
+}
+
+void GameShell::moveMenuFocus(int delta) {
+  if (delta == 0) {
+    return;
+  }
+  if (startVisible()) {
+    int slots[5];
+    int count = 0;
+    if (m_continue_enabled) {
+      slots[count++] = 0;
+    }
+    slots[count++] = 1;
+    slots[count++] = 2;
+    slots[count++] = 3;
+    slots[count++] = 4;
+    const int current =
+        m_menu_focus_slot >= 0
+            ? m_menu_focus_slot
+            : (m_focus_settings ? 2 : (m_continue_enabled ? 0 : 1));
+    int idx = 0;
+    for (int i = 0; i < count; ++i) {
+      if (slots[i] == current) {
+        idx = i;
+        break;
+      }
+    }
+    idx = std::max(0, std::min(count - 1, idx + delta));
+    m_menu_focus_slot = slots[idx];
+    return;
+  }
+  if (pauseVisible()) {
+    constexpr int kPauseSlots[4] = {1, 4, 5, 6};
+    const int current = m_menu_focus_slot >= 0 ? m_menu_focus_slot : 1;
+    int idx = 0;
+    for (int i = 0; i < 4; ++i) {
+      if (kPauseSlots[i] == current) {
+        idx = i;
+        break;
+      }
+    }
+    idx = std::max(0, std::min(3, idx + delta));
+    m_menu_focus_slot = kPauseSlots[idx];
+  }
+}
+
+bool GameShell::activateFocusedMenuItem() {
+  auto fire = [this](GameShellCommand command, auto fallback) {
+    if (flowOwned()) {
+      noteCommand(command);
+    } else {
+      fallback();
+    }
+  };
+  if (startVisible()) {
+    const int slot =
+        m_menu_focus_slot >= 0
+            ? m_menu_focus_slot
+            : (m_focus_settings ? 2 : (m_continue_enabled ? 0 : 1));
+    switch (slot) {
+      case 0:
+        if (!m_continue_enabled) {
+          return false;
+        }
+        fire(GameShellCommand::Continue, [this]() { continueGame(); });
+        return true;
+      case 1:
+        fire(GameShellCommand::NewGame, [this]() { newGame(); });
+        return true;
+      case 2:
+        fire(GameShellCommand::OpenSettings, [this]() { openSettings(); });
+        return true;
+      case 3:
+        setReturnFocusSettings(false);
+        if (flowOwned()) {
+          noteCommand(GameShellCommand::Credits);
+        }
+        return true;
+      case 4:
+        fire(GameShellCommand::Quit, [this]() { quitGame(); });
+        return true;
+      default:
+        return false;
+    }
+  }
+  if (pauseVisible()) {
+    const int slot = m_menu_focus_slot >= 0 ? m_menu_focus_slot : 1;
+    switch (slot) {
+      case 1:
+        fire(GameShellCommand::Resume, [this]() { resume(); });
+        return true;
+      case 4:
+        fire(GameShellCommand::QuitToMenu, [this]() { quitToMenu(); });
+        return true;
+      case 5:
+        fire(GameShellCommand::OpenSettings, [this]() { openSettings(); });
+        return true;
+      case 6:
+        pauseQuitAction();
+        return true;
+      default:
+        return false;
+    }
+  }
+  return false;
 }
 
 void GameShell::pauseQuitAction() {
@@ -666,13 +848,50 @@ void GameShell::writeSettingsFile() const {
   writeFile(settingsPath(), body);
 }
 
-void GameShell::applyWindowSettings() {
-  WindowSystem* windows = g_runtime_global_context.m_window_system.get();
-  if (windows == nullptr) {
+void GameShell::playVideo(const char* virtual_path, bool loop) {
+  m_video_path = virtual_path != nullptr ? virtual_path : "";
+  m_video_loop = loop;
+  m_video_active = !m_video_path.empty();
+  ++m_video_generation;
+}
+
+void GameShell::stopVideo() {
+  m_video_active = false;
+  m_video_path.clear();
+  m_video_loop = false;
+  ++m_video_generation;
+}
+
+void GameShell::setWorldPrompt(int slot, bool visible, const char* texture_path,
+                               float wx, float wy, float wz, float size_px) {
+  if (slot < 0 || slot >= kMaxWorldPrompts) {
     return;
   }
-  // Resolution is remembered and does not resize the picture.
-  windows->applyGameShellWindow(m_settings.window_mode.c_str(), 0, 0);
+  WorldPrompt& p = m_world_prompts[slot];
+  p.visible = visible && texture_path != nullptr && texture_path[0] != '\0';
+  p.texture_path = p.visible ? texture_path : "";
+  p.world_x = wx;
+  p.world_y = wy;
+  p.world_z = wz;
+  p.size_px = size_px > 4.0f ? size_px : 96.0f;
+}
+
+void GameShell::clearWorldPrompts() {
+  for (int i = 0; i < kMaxWorldPrompts; ++i) {
+    m_world_prompts[i] = WorldPrompt{};
+  }
+}
+
+void GameShell::applyWindowSettings() {
+  WindowSystem* windows = g_runtime_global_context.m_window_system.get();
+  if (windows == nullptr || windows->hasLockedClientSize()) {
+    return;
+  }
+  const bool windowed = m_settings.window_mode == "WINDOWED";
+  windows->applyGameShellWindow(
+      m_settings.window_mode.c_str(),
+      windowed ? m_settings.resolution_x : 0,
+      windowed ? m_settings.resolution_y : 0);
 }
 
 void GameShell::applyCameraSettings() const {

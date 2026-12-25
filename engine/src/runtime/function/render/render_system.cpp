@@ -26,6 +26,7 @@
 #include "runtime/function/render/player_authorship_input.h"
 #include "runtime/function/render/overlay/overlay_system.h"
 #include "runtime/function/render/post/ssao_pass.h"
+#include "runtime/function/render/post/dof_pass.h"
 #include "runtime/function/render/post/volumetric_fog_pass.h"
 #include "runtime/function/render/sdfgi/sdfgi_cascade_pass.h"
 #include "runtime/function/render/volumetric_fog_math.h"
@@ -702,6 +703,11 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_volumetric_fog_pass->initialize(vkCtx(this), vkAlloc(this),
                                     vkBackend(this)->nativeSlangCompiler());
 
+  m_dof_pass = eastl::make_unique<DofPass>();
+  m_dof_pass->initialize(vkCtx(this), vkAlloc(this),
+                         vkBackend(this)->nativeSlangCompiler());
+  m_dof_pass->resize(offscreen_desc.width, offscreen_desc.height);
+
   m_gpu_driven_renderer = eastl::make_unique<GpuDrivenRenderer>();
   m_gpu_driven_renderer->initialize(
       vkCtx(this), vkAlloc(this), vkBackend(this)->nativeSlangCompiler(),
@@ -1283,14 +1289,17 @@ void RenderSystem::shutdownCameraPreviewResources() {
     m_camera_preview_deferred->shutdown();
     m_camera_preview_deferred.reset();
   }
-  if (m_camera_preview_staging_map && m_camera_preview_staging && vkAlloc(this)) {
-    vmaUnmapMemory(vkAlloc(this)->getAllocator(),
-                   m_camera_preview_staging->getAllocation());
-    m_camera_preview_staging_map = nullptr;
-  }
-  if (m_camera_preview_staging) {
-    m_camera_preview_staging->destroy();
-    m_camera_preview_staging.reset();
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    if (m_camera_preview_staging_map[i] && m_camera_preview_staging[i] &&
+        vkAlloc(this)) {
+      vmaUnmapMemory(vkAlloc(this)->getAllocator(),
+                     m_camera_preview_staging[i]->getAllocation());
+      m_camera_preview_staging_map[i] = nullptr;
+    }
+    if (m_camera_preview_staging[i]) {
+      m_camera_preview_staging[i]->destroy();
+      m_camera_preview_staging[i].reset();
+    }
   }
   m_camera_preview_staging_w = 0;
   m_camera_preview_staging_h = 0;
@@ -1340,6 +1349,7 @@ void RenderSystem::ensureCameraPreviewOffscreen(uint32_t width, uint32_t height)
         vkBackend(this)->device().createOffscreenTarget(desc);
     resizeCameraPreviewReadback(width, height);
     ensure_deferred();
+    requestViewportRedraw();
     return;
   }
   const rhi::Extent2D current = m_camera_preview_offscreen->extent();
@@ -1357,31 +1367,38 @@ void RenderSystem::ensureCameraPreviewOffscreen(uint32_t width, uint32_t height)
   }
   resizeCameraPreviewReadback(width, height);
   ensure_deferred();
+  requestViewportRedraw();
 }
 
 void RenderSystem::resizeCameraPreviewReadback(uint32_t width, uint32_t height) {
   if (!isVulkanBackend() || !vkAlloc(this) || width == 0 || height == 0) {
     return;
   }
-  if (m_camera_preview_staging_map && m_camera_preview_staging) {
-    vmaUnmapMemory(vkAlloc(this)->getAllocator(),
-                   m_camera_preview_staging->getAllocation());
-    m_camera_preview_staging_map = nullptr;
-  }
-  if (m_camera_preview_staging) {
-    m_camera_preview_staging->destroy();
-    m_camera_preview_staging.reset();
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    if (m_camera_preview_staging_map[i] && m_camera_preview_staging[i]) {
+      vmaUnmapMemory(vkAlloc(this)->getAllocator(),
+                     m_camera_preview_staging[i]->getAllocation());
+      m_camera_preview_staging_map[i] = nullptr;
+    }
+    if (m_camera_preview_staging[i]) {
+      m_camera_preview_staging[i]->destroy();
+      m_camera_preview_staging[i].reset();
+    }
   }
   const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) * height * 4u;
-  m_camera_preview_staging = eastl::make_unique<VulkanBuffer>();
-  m_camera_preview_staging->create(vkAlloc(this), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                   VMA_MEMORY_USAGE_GPU_TO_CPU);
-  const VkResult map_result = vmaMapMemory(
-      vkAlloc(this)->getAllocator(), m_camera_preview_staging->getAllocation(),
-      &m_camera_preview_staging_map);
-  if (map_result != VK_SUCCESS) {
-    m_camera_preview_staging_map = nullptr;
-    m_camera_preview_readback_pending = false;
+  for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {
+    m_camera_preview_staging[i] = eastl::make_unique<VulkanBuffer>();
+    m_camera_preview_staging[i]->create(
+        vkAlloc(this), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VMA_MEMORY_USAGE_GPU_TO_CPU);
+    const VkResult map_result = vmaMapMemory(
+        vkAlloc(this)->getAllocator(),
+        m_camera_preview_staging[i]->getAllocation(),
+        &m_camera_preview_staging_map[i]);
+    if (map_result != VK_SUCCESS) {
+      m_camera_preview_staging_map[i] = nullptr;
+      m_camera_preview_readback_pending = false;
+    }
   }
   m_camera_preview_staging_w = width;
   m_camera_preview_staging_h = height;
@@ -1513,8 +1530,10 @@ bool RenderSystem::recordCameraPreviewPass(
     return false;
   }
 
-  if (!m_camera_preview_offscreen || !m_camera_preview_staging ||
-      !m_camera_preview_staging_map) {
+  const uint32_t preview_frame =
+      frame_index % VulkanSync::k_max_frames_in_flight;
+  if (!m_camera_preview_offscreen || !m_camera_preview_staging[preview_frame] ||
+      !m_camera_preview_staging_map[preview_frame]) {
     clearCameraPreviewPresentation();
     return false;
   }
@@ -1540,6 +1559,10 @@ bool RenderSystem::recordCameraPreviewPass(
   preview_state.vertical_fov = cam.vertical_fov_radians;
   preview_state.projection_mode = ProjectionMode::perspective;
   preview_state.shadows_enabled = false;
+  preview_state.mesh_shadows = nullptr;
+  preview_state.defer_display_to_fog = false;
+  preview_state.dof_enabled = false;
+  preview_state.dof_far_enabled = false;
   preview_state.viewport_width = rt_size.width;
   preview_state.viewport_height = rt_size.height;
   preview_state.shading.froxel_occupancy_heatmap = false;
@@ -1575,8 +1598,12 @@ bool RenderSystem::recordCameraPreviewPass(
     draw.index_buffer = index_buffer;
     draw.index_count = index_count;
     draw.model = model;
+    const glm::mat3 model3(model);
+    const float det = glm::determinant(model3);
     draw.normal_matrix =
-        glm::mat4(glm::transpose(glm::inverse(glm::mat3(model))));
+        std::fabs(det) > 1e-12f
+            ? glm::mat4(glm::transpose(glm::inverse(model3)))
+            : glm::mat4(1.0f);
     draw.material = mesh_draw.material.get();
     draw.base_color_texture = mesh_draw.base_color_texture;
     draw.metallic_roughness_texture = mesh_draw.metallic_roughness_texture;
@@ -1599,8 +1626,6 @@ bool RenderSystem::recordCameraPreviewPass(
     preview_rt->setActiveBufferIndex(frame_index %
                                     OffscreenRenderTarget::k_buffer_count);
   }
-  const uint32_t preview_frame =
-      frame_index % VulkanSync::k_max_frames_in_flight;
   m_camera_preview_deferred->recordGBufferPass(
       command_buffer, preview_state, opaque_draws.data(),
       static_cast<uint32_t>(opaque_draws.size()), preview_frame,
@@ -1629,7 +1654,20 @@ bool RenderSystem::recordCameraPreviewPass(
     copy_region.imageExtent = {rt_size.width, rt_size.height, 1};
     vkCmdCopyImageToBuffer(command_buffer, native_rt->getImage(),
                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           m_camera_preview_staging->getBuffer(), 1, &copy_region);
+                           m_camera_preview_staging[preview_frame]->getBuffer(),
+                           1, &copy_region);
+    VkBufferMemoryBarrier readback_barrier{};
+    readback_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    readback_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    readback_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    readback_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readback_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readback_barrier.buffer = m_camera_preview_staging[preview_frame]->getBuffer();
+    readback_barrier.offset = 0;
+    readback_barrier.size = VK_WHOLE_SIZE;
+    vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
+                         &readback_barrier, 0, nullptr);
   }
   m_camera_preview_offscreen->transitionToShaderRead(command_list);
 
@@ -1640,8 +1678,13 @@ bool RenderSystem::recordCameraPreviewPass(
 
 void RenderSystem::tryPresentCameraPreview() {
   if (!m_camera_preview_readback_pending || !m_viewport_layout_source ||
-      !m_camera_preview_staging_map || m_camera_preview_readback_w == 0 ||
-      m_camera_preview_readback_h == 0) {
+      m_camera_preview_readback_w == 0 || m_camera_preview_readback_h == 0) {
+    return;
+  }
+  const uint32_t slot =
+      m_camera_preview_readback_slot % VulkanSync::k_max_frames_in_flight;
+  if (!m_camera_preview_staging[slot] || !m_camera_preview_staging_map[slot]) {
+    m_camera_preview_readback_pending = false;
     return;
   }
   auto* slint = static_cast<SlintSystem*>(m_viewport_layout_source);
@@ -1652,10 +1695,15 @@ void RenderSystem::tryPresentCameraPreview() {
   if (!vkSync(this)->slotReached(m_camera_preview_readback_slot)) {
     return;
   }
+  if (vkAlloc(this)) {
+    vmaInvalidateAllocation(vkAlloc(this)->getAllocator(),
+                            m_camera_preview_staging[slot]->getAllocation(), 0,
+                            VK_WHOLE_SIZE);
+  }
   static_cast<SlintSystem*>(m_viewport_layout_source)
-      ->setCameraPreviewImage(static_cast<const uint8_t*>(m_camera_preview_staging_map),
-                              m_camera_preview_readback_w,
-                              m_camera_preview_readback_h);
+      ->setCameraPreviewImage(
+          static_cast<const uint8_t*>(m_camera_preview_staging_map[slot]),
+          m_camera_preview_readback_w, m_camera_preview_readback_h);
   m_camera_preview_readback_pending = false;
 }
 
@@ -1872,6 +1920,9 @@ void RenderSystem::applyDeferredOffscreenResize() {
     if (m_ssao_pass) {
       m_ssao_pass->resize(width, height);
     }
+    if (m_dof_pass) {
+      m_dof_pass->resize(width, height);
+    }
     if (m_gpu_driven_renderer) {
       m_gpu_driven_renderer->resizeHiZ(width, height);
     }
@@ -2024,6 +2075,11 @@ void RenderSystem::shutdown() {
   if (m_volumetric_fog_pass) {
     m_volumetric_fog_pass->shutdown();
     m_volumetric_fog_pass.reset();
+  }
+
+  if (m_dof_pass) {
+    m_dof_pass->shutdown();
+    m_dof_pass.reset();
   }
 
   if (m_deferred_path) {
@@ -2397,7 +2453,19 @@ void RenderSystem::recordViewportGraph(
     builder.read(pass, color, FrameGraphUsage::Sampled);
   };
 
+  ActiveFog active_fog{};
+  if (frame_state.lighting_scene != nullptr) {
+    active_fog = pickActiveFog(*frame_state.lighting_scene);
+  }
+  const bool run_volumetric_fog =
+      m_volumetric_fog_pass &&
+      shouldApplyVolumetricFog(g_runtime_global_context.hostMode(),
+                               isValid(active_fog.entity_id));
   const bool use_deferred = m_deferred_path != nullptr;
+  ForwardFrameState lighting_frame_state = frame_state;
+  lighting_frame_state.defer_display_to_fog =
+      use_deferred && run_volumetric_fog &&
+      m_deferred_path->hdrSceneView(frame_index) != VK_NULL_HANDLE;
   if (use_deferred) {
     const FrameGraphPassHandle gbuffer = builder.addPass("viewport.gbuffer");
     builder.write(gbuffer, depth, FrameGraphUsage::DepthAttachment);
@@ -2407,7 +2475,7 @@ void RenderSystem::recordViewportGraph(
                        GpuTimestampZone::viewport_gbuffer);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.gbuffer");
       m_deferred_path->recordGBufferPass(
-          command_buffer, frame_state, opaque_draws, opaque_draw_count,
+          command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
           frame_index, m_gpu_driven_renderer.get(), m_gpu_driven_draws.data(),
           static_cast<uint32_t>(m_gpu_driven_draws.size()),
           SecondaryStream::viewport);
@@ -2423,7 +2491,7 @@ void RenderSystem::recordViewportGraph(
                        GpuTimestampZone::viewport_lighting);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "viewport.lighting");
       m_deferred_path->recordLightingPass(
-          command_buffer, frame_state, opaque_draws, opaque_draw_count,
+          command_buffer, lighting_frame_state, opaque_draws, opaque_draw_count,
           transparent_draws, transparent_draw_count, frame_index,
           m_gpu_driven_renderer.get(), SecondaryStream::viewport,
           /*draw_overlays=*/!host_is_player);
@@ -2464,6 +2532,47 @@ void RenderSystem::recordViewportGraph(
       }
     });
   }
+  if (run_volumetric_fog) {
+    const FrameGraphPassHandle fog_pass = builder.addPass("viewport.volumetric_fog");
+    color_handshake(fog_pass);
+    builder.read(fog_pass, depth, FrameGraphUsage::Sampled);
+    builder.setExecute(fog_pass, [&, active_fog](IFrameGraphRecorder&) {
+      GpuPassScope gpu(frameGpuQueries(), command_buffer,
+                       GpuTimestampZone::viewport_volumetric_fog);
+      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer,
+                           "viewport.volumetric_fog");
+      VolumetricFogDisplayParams display{};
+      if (lighting_frame_state.defer_display_to_fog) {
+        display.hdr_scene_view = m_deferred_path->hdrSceneView(frame_index);
+        display.world_lut_view = m_deferred_path->worldLutView();
+        display.world_lut_sampler = m_deferred_path->worldLutSampler();
+        display.look_enabled = lighting_frame_state.world_look_enabled;
+        display.tonemap_mode = lighting_frame_state.world_look_enabled
+                                   ? std::clamp(lighting_frame_state.world_environment.tonemap_mode, 0, 3)
+                                   : 0;
+        display.lut_strength = (lighting_frame_state.world_look_enabled &&
+                                lighting_frame_state.world_environment.lut_enabled)
+                                   ? 1.0f
+                                   : 0.0f;
+      }
+      if (lighting_frame_state.defer_display_to_fog) {
+        m_deferred_path->recordHdrLitRibbons(
+            command_buffer, lighting_frame_state, frame_index);
+      }
+      m_volumetric_fog_pass->apply(
+          command_buffer, offscreen, lighting_frame_state, active_fog,
+          frame_index,
+          lighting_frame_state.defer_display_to_fog ? &display : nullptr);
+      if (lighting_frame_state.defer_display_to_fog) {
+        m_deferred_path->recordPostLightingPass(
+            command_buffer, lighting_frame_state, transparent_draws,
+            transparent_draw_count, frame_index, SecondaryStream::viewport,
+            /*draw_overlays=*/!host_is_player);
+      }
+    });
+  }
+  // Apply SSAO after volumetric fog compositing so defer_display_to_fog does
+  // not overwrite the offscreen target with the pre-SSAO HDR buffer.
   if (m_ssao_pass && frame_state.shading.ssao_enabled) {
     const FrameGraphPassHandle ssao = builder.addPass("viewport.ssao");
     color_handshake(ssao);
@@ -2477,24 +2586,12 @@ void RenderSystem::recordViewportGraph(
                          frame_state.far_clip, frame_index);
     });
   }
-
-  ActiveFog active_fog{};
-  if (frame_state.lighting_scene != nullptr) {
-    active_fog = pickActiveFog(*frame_state.lighting_scene);
-  }
-  if (m_volumetric_fog_pass &&
-      shouldApplyVolumetricFog(g_runtime_global_context.hostMode(),
-                               isValid(active_fog.entity_id))) {
-    const FrameGraphPassHandle fog_pass = builder.addPass("viewport.volumetric_fog");
-    color_handshake(fog_pass);
-    builder.read(fog_pass, depth, FrameGraphUsage::Sampled);
-    builder.setExecute(fog_pass, [&, active_fog](IFrameGraphRecorder&) {
-      GpuPassScope gpu(frameGpuQueries(), command_buffer,
-                       GpuTimestampZone::viewport_volumetric_fog);
-      BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer,
-                           "viewport.volumetric_fog");
-      m_volumetric_fog_pass->apply(command_buffer, offscreen, frame_state, active_fog,
-                                   frame_index);
+  if (m_dof_pass && frame_state.dof_enabled && frame_state.dof_amount > 0.001f) {
+    const FrameGraphPassHandle dof_pass = builder.addPass("viewport.dof");
+    color_handshake(dof_pass);
+    builder.read(dof_pass, depth, FrameGraphUsage::Sampled);
+    builder.setExecute(dof_pass, [&](IFrameGraphRecorder&) {
+      m_dof_pass->apply(command_buffer, offscreen, frame_state, frame_index);
     });
   }
   const bool run_sdfgi_cascade =
@@ -2538,6 +2635,19 @@ void RenderSystem::recordViewportGraph(
     color_handshake(debug_draw);
     builder.read(debug_draw, depth, FrameGraphUsage::Sampled);
     builder.setExecute(debug_draw, [&](IFrameGraphRecorder&) {
+      if (m_deferred_path) {
+        const bool look = frame_state.world_look_enabled;
+        const int tm = look
+                           ? std::clamp(frame_state.world_environment.tonemap_mode,
+                                        0, 3)
+                           : 0;
+        const float lut_strength =
+            (look && frame_state.world_environment.lut_enabled) ? 1.0f : 0.0f;
+        m_overlay_system->setWorldDisplayGrade(
+            look, tm, lut_strength,
+            reinterpret_cast<uint64_t>(m_deferred_path->worldLutView()),
+            reinterpret_cast<uint64_t>(m_deferred_path->worldLutSampler()));
+      }
       m_overlay_system->draw_debug_draw(command_buffer);
     });
   }
@@ -2680,6 +2790,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   float play_dof_near_distance = 5.25f;
   float play_dof_transition = 2.0f;
   float play_dof_amount = 0.55f;
+  bool play_dof_far_enabled = false;
+  float play_dof_far_distance = 13.0f;
+  float play_dof_far_transition = 2.0f;
   const bool player =
       g_runtime_global_context.hostMode() == EngineHostMode::Player;
   if (player) {
@@ -2775,6 +2888,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
       play_dof_near_distance = cam.dof_near_distance;
       play_dof_transition = cam.dof_transition;
       play_dof_amount = cam.dof_amount;
+      play_dof_far_enabled = cam.dof_far_enabled;
+      play_dof_far_distance = cam.dof_far_distance;
+      play_dof_far_transition = cam.dof_far_transition;
     }
   } else if (m_editor_viewport_camera) {
     ViewportRect vp_rect{};
@@ -2857,6 +2973,9 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   frame_state.dof_near_distance = play_dof_near_distance;
   frame_state.dof_transition = play_dof_transition;
   frame_state.dof_amount = play_dof_amount;
+  frame_state.dof_far_enabled = play_dof_far_enabled;
+  frame_state.dof_far_distance = play_dof_far_distance;
+  frame_state.dof_far_transition = play_dof_far_transition;
   frame_state.ortho_size = ortho_size;
   frame_state.projection_mode = projection_mode;
   frame_state.projection_transition_t = projection_transition_t;
@@ -3016,20 +3135,36 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
         [&](EntityId id, const LightComponent& light) {
           const uint32_t intensity_bits =
               *reinterpret_cast<const uint32_t*>(&light.intensity);
+          const uint32_t fog_energy_bits =
+              *reinterpret_cast<const uint32_t*>(&light.volumetric_fog_energy);
+          const uint32_t shadow_blur_bits =
+              *reinterpret_cast<const uint32_t*>(&light.shadow_blur);
+          const uint32_t angular_distance_bits =
+              *reinterpret_cast<const uint32_t*>(&light.angular_distance);
           light_fingerprint ^= static_cast<uint64_t>(id) ^
                                (light.enabled ? 1ull : 0ull) ^
                                (static_cast<uint64_t>(light.type) << 32) ^
-                               intensity_bits;
+                               intensity_bits ^
+                               (static_cast<uint64_t>(fog_energy_bits) << 16) ^
+                               (static_cast<uint64_t>(shadow_blur_bits) << 24) ^
+                               (static_cast<uint64_t>(angular_distance_bits) << 40);
           light_fingerprint *= 1099511628211ull;
         });
   }
   const bool lights_changed =
       light_fingerprint != m_recorded_light_fingerprint;
+  const bool dof_changed =
+      frame_state.dof_enabled != m_last_rendered_dof_enabled ||
+      std::fabs(frame_state.dof_amount - m_last_rendered_dof_amount) > 1e-4f ||
+      std::fabs(frame_state.dof_near_distance - m_last_rendered_dof_near) > 1e-3f ||
+      frame_state.dof_far_enabled != m_last_rendered_dof_far_enabled ||
+      std::fabs(frame_state.dof_far_distance - m_last_rendered_dof_far_distance) > 1e-3f ||
+      std::fabs(frame_state.dof_far_transition - m_last_rendered_dof_far_transition) > 1e-3f;
   const bool world_still = !textures_dirty && !m_force_viewport_render &&
                            !viewport_target_changed && !camera_changed &&
                            !scene_changed && !heatmap_changed &&
                            !vrs_mask_changed && !sdfgi_debug_changed &&
-                           !m_pose_dirty && !lights_changed;
+                           !m_pose_dirty && !lights_changed && !dof_changed;
   if (world_still) {
     m_pose_dirty = false;
     phases.flag("skip", 1);
@@ -3112,8 +3247,12 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
         draw.index_buffer = index_buffer;
         draw.index_count = index_count;
         draw.model = model;
+        const glm::mat3 model3(model);
+        const float det = glm::determinant(model3);
         draw.normal_matrix =
-            glm::mat4(glm::transpose(glm::inverse(glm::mat3(model))));
+            std::fabs(det) > 1e-12f
+                ? glm::mat4(glm::transpose(glm::inverse(model3)))
+                : glm::mat4(1.0f);
         draw.material = mesh_draw.material.get();
         draw.base_color_texture = mesh_draw.base_color_texture;
         draw.metallic_roughness_texture = mesh_draw.metallic_roughness_texture;
@@ -3249,6 +3388,12 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   m_last_rendered_viewport_generation = m_viewport_render_generation;
   m_last_rendered_froxel_heatmap = frame_state.shading.froxel_occupancy_heatmap;
   m_last_rendered_vrs_rate_mask = frame_state.shading.vrs_rate_mask;
+  m_last_rendered_dof_enabled = frame_state.dof_enabled;
+  m_last_rendered_dof_amount = frame_state.dof_amount;
+  m_last_rendered_dof_near = frame_state.dof_near_distance;
+  m_last_rendered_dof_far_enabled = frame_state.dof_far_enabled;
+  m_last_rendered_dof_far_distance = frame_state.dof_far_distance;
+  m_last_rendered_dof_far_transition = frame_state.dof_far_transition;
   m_last_rendered_sdfgi_slice_debug = m_sdfgi_slice_debug;
   m_last_rendered_scene_instance = active_scene;
   m_force_viewport_render = false;

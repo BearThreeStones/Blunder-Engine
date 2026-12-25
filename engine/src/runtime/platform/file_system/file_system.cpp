@@ -156,6 +156,35 @@ fs::path FileSystem::resolveShader(const fs::path& relative) const {
   return m_shader_root / relative;
 }
 
+fs::path FileSystem::resolveContentPath(const fs::path& path) const {
+  if (path.empty()) {
+    return {};
+  }
+  if (path.is_absolute()) {
+    return path.lexically_normal();
+  }
+  std::string generic = path.generic_string();
+  std::string lower = generic;
+  for (char& ch : lower) {
+    if (ch >= 'A' && ch <= 'Z') {
+      ch = static_cast<char>(ch - 'A' + 'a');
+    }
+  }
+  if (lower.rfind("assets/", 0) == 0) {
+    return resolveAsset(fs::path(generic.substr(7)));
+  }
+  if (lower.rfind("resources/", 0) == 0) {
+    return resolveResource(fs::path(generic.substr(10)));
+  }
+  if (lower.rfind("engine/shaders/", 0) == 0) {
+    return resolveShader(fs::path(generic.substr(15)));
+  }
+  if (lower.rfind("shaders/", 0) == 0) {
+    return resolveShader(fs::path(generic.substr(8)));
+  }
+  return resolve(path);
+}
+
 bool FileSystem::exists(const fs::path& path) const {
   std::error_code ec;
   return fs::exists(path, ec);

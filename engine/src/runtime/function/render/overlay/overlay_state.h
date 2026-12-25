@@ -34,6 +34,14 @@ struct OverlayState {
   TransformGizmoMode gizmo_mode{TransformGizmoMode::none};
   GizmoSpace gizmo_space{GizmoSpace::global};
 
+  // Optional world display transform for depth-tested gameplay ribbons
+  // (Line3DComponent). Populated from the active deferred render path.
+  uint64_t world_lut_view{0};
+  uint64_t world_lut_sampler{0};
+  bool world_look_enabled{false};
+  int world_tonemap_mode{0};
+  float world_lut_strength{0.0f};
+
   /// Populate from a ForwardFrameState.
   static OverlayState fromFrameState(const ForwardFrameState& fs,
                                      uint32_t current_frame) {

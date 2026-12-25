@@ -10,7 +10,7 @@
 
 namespace Blunder {
 
-constexpr uint32_t k_engine_gpu_cache_generation = 5;
+constexpr uint32_t k_engine_gpu_cache_generation = 6;
 constexpr const char* k_spirv_profile_name = "spirv_1_5";
 constexpr const char* k_gpu_cache_dir_env = "BLUNDER_GPU_CACHE_DIR";
 
@@ -31,6 +31,13 @@ struct CachedShaderSpirv {
   eastl::vector<uint8_t> spirv;
 };
 
+struct CachedMeshProgram {
+  eastl::vector<uint8_t> task_spirv;
+  eastl::vector<uint8_t> mesh_spirv;
+  eastl::vector<uint8_t> fragment_spirv;
+  ShaderResourceLayout layout;
+};
+
 bool tryLoadGraphicsBytecode(const uint8_t source_sha256[32],
                              const char* slang_tag, const char* spirv_profile,
                              const char* vertex_entry, const char* fragment_entry,
@@ -49,6 +56,17 @@ void tryStoreShaderBytecode(const uint8_t source_sha256[32],
                             const char* slang_tag, const char* spirv_profile,
                             const char* entry_point,
                             const CachedShaderSpirv& shader);
+
+bool tryLoadMeshBytecode(const uint8_t source_sha256[32], const char* slang_tag,
+                         const char* spirv_profile, const char* task_entry,
+                         const char* mesh_entry, const char* fragment_entry,
+                         CachedMeshProgram* out);
+
+void tryStoreMeshBytecode(const uint8_t source_sha256[32],
+                          const char* slang_tag, const char* spirv_profile,
+                          const char* task_entry, const char* mesh_entry,
+                          const char* fragment_entry,
+                          const CachedMeshProgram& program);
 
 eastl::vector<uint8_t> tryLoadPipelineCacheBlob(const uint8_t uuid[16],
                                                 const char* slang_tag);

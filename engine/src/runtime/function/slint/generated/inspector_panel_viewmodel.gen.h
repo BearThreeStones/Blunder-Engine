@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct InspectorPanelViewModel {
-  static constexpr std::size_t k_property_count = 141;
-  static constexpr std::size_t k_two_way_count = 97;
+  static constexpr std::size_t k_property_count = 220;
+  static constexpr std::size_t k_two_way_count = 173;
   bool has_selection{false};
   std::string entity_name{""};
   bool object_active{true};
@@ -60,7 +60,9 @@ struct InspectorPanelViewModel {
   std::string asset_intermediate_path{""};
   bool mesh_preview_has_image{false};
   bool mesh_material_section_visible{false};
+  bool mesh_expand_hierarchy{false};
   bool mesh_material_unlit{false};
+  bool mesh_material_double_sided{false};
   float mesh_base_color_r{1.0f};
   float mesh_base_color_g{1.0f};
   float mesh_base_color_b{1.0f};
@@ -94,7 +96,49 @@ struct InspectorPanelViewModel {
   float camera_near{0.1f};
   float camera_far{1000.0f};
   bool camera_is_main{false};
+  bool camera_dof_enabled{false};
+  float camera_dof_near{5.25f};
+  float camera_dof_transition{2.0f};
+  float camera_dof_amount{0.55f};
   bool camera_expanded{true};
+  bool has_camera_follow{false};
+  bool follow_enabled{true};
+  std::string follow_mode{"follow"};
+  float follow_hybrid_blend{1.0f};
+  float follow_smoothing{3.0f};
+  float follow_near_arm{8.625f};
+  float follow_far_arm{12.9375f};
+  float follow_near_pitch{40.0f};
+  float follow_far_pitch{52.0f};
+  float follow_near_fov{42.0f};
+  float follow_far_fov{38.0f};
+  float follow_look_height{0.55f};
+  float follow_zoom_threshold{2.0f};
+  float follow_max_leash{6.0f};
+  float follow_close_share{0.4f};
+  float follow_far_share{1.2f};
+  float follow_pan_limit{2.0f};
+  bool follow_dof_enabled{true};
+  float follow_dof_transition{2.0f};
+  float follow_dof_amount{0.55f};
+  std::string follow_primary_group{""};
+  std::string follow_secondary_group{""};
+  bool camera_follow_expanded{true};
+  bool has_leash{false};
+  bool leash_enabled{true};
+  std::string leash_primary_group{""};
+  std::string leash_handler_group{""};
+  std::string leash_pivot_group{""};
+  std::string leash_secured_anchor{""};
+  float leash_max_length{6.0f};
+  float leash_locking_threshold{4.5f};
+  float leash_ribbon_width{0.03f};
+  float leash_color_r{1.0f};
+  float leash_color_g{0.341333f};
+  float leash_color_b{0.24f};
+  float leash_fixed_height{0.35f};
+  bool leash_start_secured{false};
+  bool leash_expanded{true};
   bool has_light{false};
   int light_type{0};
   float light_comp_color_r{1.0f};
@@ -102,12 +146,14 @@ struct InspectorPanelViewModel {
   float light_comp_color_b{1.0f};
   float light_intensity{1.0f};
   bool light_enabled{true};
+  bool light_negative{false};
   int light_contribution{0};
   float light_range{10.0f};
   float light_inner_cone{0.0f};
   float light_outer_cone{45.0f};
   float light_width{1.0f};
   float light_height{1.0f};
+  float light_volumetric_fog_energy{1.0f};
   std::string light_linking_text{""};
   bool light_expanded{true};
   bool has_fog{false};
@@ -120,7 +166,41 @@ struct InspectorPanelViewModel {
   float fog_albedo_g{1.0f};
   float fog_albedo_b{1.0f};
   float fog_g{0.2f};
+  float fog_emission_r{0.0f};
+  float fog_emission_g{0.0f};
+  float fog_emission_b{0.0f};
+  float fog_emission_energy{0.0f};
+  float fog_ambient_inject{0.0f};
   bool fog_expanded{true};
+  bool has_environment{false};
+  bool env_enabled{true};
+  bool env_sky_enabled{true};
+  bool env_ssao_enabled{true};
+  bool env_sdfgi_enabled{true};
+  bool env_glow_enabled{true};
+  bool env_lut_enabled{true};
+  int env_tonemap_mode{1};
+  float env_sky_top_r{0.4042f};
+  float env_sky_top_g{0.502957f};
+  float env_sky_top_b{0.86f};
+  float env_sky_horizon_r{0.605372f};
+  float env_sky_horizon_g{0.847798f};
+  float env_sky_horizon_b{1.0f};
+  float env_sky_curve{0.166435f};
+  float env_sky_energy{5.0f};
+  float env_bg_color_r{0.28f};
+  float env_bg_color_g{0.484f};
+  float env_bg_color_b{1.0f};
+  float env_bg_energy{0.5f};
+  float env_ssao_radius{1.78f};
+  float env_ssao_intensity{2.09f};
+  float env_ssao_power{3.32871f};
+  float env_ssao_strength{0.77f};
+  float env_glow_strength{0.71f};
+  float env_glow_bloom{0.09f};
+  float env_glow_level3{1.43f};
+  std::string env_color_lut_path{""};
+  bool environment_expanded{true};
   bool has_collider{false};
   int collider_shape{0};
   int collider_body{0};
@@ -358,10 +438,26 @@ struct InspectorPanelBinding {
       }
     }
     {
+      const bool cur = ui.get_mesh_expand_hierarchy();
+      if (!UiBinding::sameScalar(cur, last.mesh_expand_hierarchy)) {
+        vm.mesh_expand_hierarchy = cur;
+        last.mesh_expand_hierarchy = cur;
+        changed = true;
+      }
+    }
+    {
       const bool cur = ui.get_mesh_material_unlit();
       if (!UiBinding::sameScalar(cur, last.mesh_material_unlit)) {
         vm.mesh_material_unlit = cur;
         last.mesh_material_unlit = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_mesh_material_double_sided();
+      if (!UiBinding::sameScalar(cur, last.mesh_material_double_sided)) {
+        vm.mesh_material_double_sided = cur;
+        last.mesh_material_double_sided = cur;
         changed = true;
       }
     }
@@ -558,10 +654,330 @@ struct InspectorPanelBinding {
       }
     }
     {
+      const bool cur = ui.get_camera_dof_enabled();
+      if (!UiBinding::sameScalar(cur, last.camera_dof_enabled)) {
+        vm.camera_dof_enabled = cur;
+        last.camera_dof_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_camera_dof_near();
+      if (!UiBinding::sameScalar(cur, last.camera_dof_near)) {
+        vm.camera_dof_near = cur;
+        last.camera_dof_near = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_camera_dof_transition();
+      if (!UiBinding::sameScalar(cur, last.camera_dof_transition)) {
+        vm.camera_dof_transition = cur;
+        last.camera_dof_transition = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_camera_dof_amount();
+      if (!UiBinding::sameScalar(cur, last.camera_dof_amount)) {
+        vm.camera_dof_amount = cur;
+        last.camera_dof_amount = cur;
+        changed = true;
+      }
+    }
+    {
       const bool cur = ui.get_camera_expanded();
       if (!UiBinding::sameScalar(cur, last.camera_expanded)) {
         vm.camera_expanded = cur;
         last.camera_expanded = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_follow_enabled();
+      if (!UiBinding::sameScalar(cur, last.follow_enabled)) {
+        vm.follow_enabled = cur;
+        last.follow_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_follow_mode());
+      if (!UiBinding::sameScalar(cur, last.follow_mode)) {
+        vm.follow_mode = cur;
+        last.follow_mode = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_hybrid_blend();
+      if (!UiBinding::sameScalar(cur, last.follow_hybrid_blend)) {
+        vm.follow_hybrid_blend = cur;
+        last.follow_hybrid_blend = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_smoothing();
+      if (!UiBinding::sameScalar(cur, last.follow_smoothing)) {
+        vm.follow_smoothing = cur;
+        last.follow_smoothing = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_near_arm();
+      if (!UiBinding::sameScalar(cur, last.follow_near_arm)) {
+        vm.follow_near_arm = cur;
+        last.follow_near_arm = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_far_arm();
+      if (!UiBinding::sameScalar(cur, last.follow_far_arm)) {
+        vm.follow_far_arm = cur;
+        last.follow_far_arm = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_near_pitch();
+      if (!UiBinding::sameScalar(cur, last.follow_near_pitch)) {
+        vm.follow_near_pitch = cur;
+        last.follow_near_pitch = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_far_pitch();
+      if (!UiBinding::sameScalar(cur, last.follow_far_pitch)) {
+        vm.follow_far_pitch = cur;
+        last.follow_far_pitch = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_near_fov();
+      if (!UiBinding::sameScalar(cur, last.follow_near_fov)) {
+        vm.follow_near_fov = cur;
+        last.follow_near_fov = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_far_fov();
+      if (!UiBinding::sameScalar(cur, last.follow_far_fov)) {
+        vm.follow_far_fov = cur;
+        last.follow_far_fov = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_look_height();
+      if (!UiBinding::sameScalar(cur, last.follow_look_height)) {
+        vm.follow_look_height = cur;
+        last.follow_look_height = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_zoom_threshold();
+      if (!UiBinding::sameScalar(cur, last.follow_zoom_threshold)) {
+        vm.follow_zoom_threshold = cur;
+        last.follow_zoom_threshold = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_max_leash();
+      if (!UiBinding::sameScalar(cur, last.follow_max_leash)) {
+        vm.follow_max_leash = cur;
+        last.follow_max_leash = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_close_share();
+      if (!UiBinding::sameScalar(cur, last.follow_close_share)) {
+        vm.follow_close_share = cur;
+        last.follow_close_share = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_far_share();
+      if (!UiBinding::sameScalar(cur, last.follow_far_share)) {
+        vm.follow_far_share = cur;
+        last.follow_far_share = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_pan_limit();
+      if (!UiBinding::sameScalar(cur, last.follow_pan_limit)) {
+        vm.follow_pan_limit = cur;
+        last.follow_pan_limit = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_follow_dof_enabled();
+      if (!UiBinding::sameScalar(cur, last.follow_dof_enabled)) {
+        vm.follow_dof_enabled = cur;
+        last.follow_dof_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_dof_transition();
+      if (!UiBinding::sameScalar(cur, last.follow_dof_transition)) {
+        vm.follow_dof_transition = cur;
+        last.follow_dof_transition = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_follow_dof_amount();
+      if (!UiBinding::sameScalar(cur, last.follow_dof_amount)) {
+        vm.follow_dof_amount = cur;
+        last.follow_dof_amount = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_follow_primary_group());
+      if (!UiBinding::sameScalar(cur, last.follow_primary_group)) {
+        vm.follow_primary_group = cur;
+        last.follow_primary_group = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_follow_secondary_group());
+      if (!UiBinding::sameScalar(cur, last.follow_secondary_group)) {
+        vm.follow_secondary_group = cur;
+        last.follow_secondary_group = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_camera_follow_expanded();
+      if (!UiBinding::sameScalar(cur, last.camera_follow_expanded)) {
+        vm.camera_follow_expanded = cur;
+        last.camera_follow_expanded = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_leash_enabled();
+      if (!UiBinding::sameScalar(cur, last.leash_enabled)) {
+        vm.leash_enabled = cur;
+        last.leash_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_leash_primary_group());
+      if (!UiBinding::sameScalar(cur, last.leash_primary_group)) {
+        vm.leash_primary_group = cur;
+        last.leash_primary_group = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_leash_handler_group());
+      if (!UiBinding::sameScalar(cur, last.leash_handler_group)) {
+        vm.leash_handler_group = cur;
+        last.leash_handler_group = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_leash_pivot_group());
+      if (!UiBinding::sameScalar(cur, last.leash_pivot_group)) {
+        vm.leash_pivot_group = cur;
+        last.leash_pivot_group = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_leash_secured_anchor());
+      if (!UiBinding::sameScalar(cur, last.leash_secured_anchor)) {
+        vm.leash_secured_anchor = cur;
+        last.leash_secured_anchor = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_max_length();
+      if (!UiBinding::sameScalar(cur, last.leash_max_length)) {
+        vm.leash_max_length = cur;
+        last.leash_max_length = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_locking_threshold();
+      if (!UiBinding::sameScalar(cur, last.leash_locking_threshold)) {
+        vm.leash_locking_threshold = cur;
+        last.leash_locking_threshold = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_ribbon_width();
+      if (!UiBinding::sameScalar(cur, last.leash_ribbon_width)) {
+        vm.leash_ribbon_width = cur;
+        last.leash_ribbon_width = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_color_r();
+      if (!UiBinding::sameScalar(cur, last.leash_color_r)) {
+        vm.leash_color_r = cur;
+        last.leash_color_r = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_color_g();
+      if (!UiBinding::sameScalar(cur, last.leash_color_g)) {
+        vm.leash_color_g = cur;
+        last.leash_color_g = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_color_b();
+      if (!UiBinding::sameScalar(cur, last.leash_color_b)) {
+        vm.leash_color_b = cur;
+        last.leash_color_b = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_leash_fixed_height();
+      if (!UiBinding::sameScalar(cur, last.leash_fixed_height)) {
+        vm.leash_fixed_height = cur;
+        last.leash_fixed_height = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_leash_start_secured();
+      if (!UiBinding::sameScalar(cur, last.leash_start_secured)) {
+        vm.leash_start_secured = cur;
+        last.leash_start_secured = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_leash_expanded();
+      if (!UiBinding::sameScalar(cur, last.leash_expanded)) {
+        vm.leash_expanded = cur;
+        last.leash_expanded = cur;
         changed = true;
       }
     }
@@ -614,6 +1030,14 @@ struct InspectorPanelBinding {
       }
     }
     {
+      const bool cur = ui.get_light_negative();
+      if (!UiBinding::sameScalar(cur, last.light_negative)) {
+        vm.light_negative = cur;
+        last.light_negative = cur;
+        changed = true;
+      }
+    }
+    {
       const int cur = ui.get_light_contribution();
       if (!UiBinding::sameScalar(cur, last.light_contribution)) {
         vm.light_contribution = cur;
@@ -658,6 +1082,14 @@ struct InspectorPanelBinding {
       if (!UiBinding::sameScalar(cur, last.light_height)) {
         vm.light_height = cur;
         last.light_height = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_light_volumetric_fog_energy();
+      if (!UiBinding::sameScalar(cur, last.light_volumetric_fog_energy)) {
+        vm.light_volumetric_fog_energy = cur;
+        last.light_volumetric_fog_energy = cur;
         changed = true;
       }
     }
@@ -750,10 +1182,274 @@ struct InspectorPanelBinding {
       }
     }
     {
+      const float cur = ui.get_fog_emission_r();
+      if (!UiBinding::sameScalar(cur, last.fog_emission_r)) {
+        vm.fog_emission_r = cur;
+        last.fog_emission_r = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_fog_emission_g();
+      if (!UiBinding::sameScalar(cur, last.fog_emission_g)) {
+        vm.fog_emission_g = cur;
+        last.fog_emission_g = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_fog_emission_b();
+      if (!UiBinding::sameScalar(cur, last.fog_emission_b)) {
+        vm.fog_emission_b = cur;
+        last.fog_emission_b = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_fog_emission_energy();
+      if (!UiBinding::sameScalar(cur, last.fog_emission_energy)) {
+        vm.fog_emission_energy = cur;
+        last.fog_emission_energy = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_fog_ambient_inject();
+      if (!UiBinding::sameScalar(cur, last.fog_ambient_inject)) {
+        vm.fog_ambient_inject = cur;
+        last.fog_ambient_inject = cur;
+        changed = true;
+      }
+    }
+    {
       const bool cur = ui.get_fog_expanded();
       if (!UiBinding::sameScalar(cur, last.fog_expanded)) {
         vm.fog_expanded = cur;
         last.fog_expanded = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_env_enabled();
+      if (!UiBinding::sameScalar(cur, last.env_enabled)) {
+        vm.env_enabled = cur;
+        last.env_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_env_sky_enabled();
+      if (!UiBinding::sameScalar(cur, last.env_sky_enabled)) {
+        vm.env_sky_enabled = cur;
+        last.env_sky_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_env_ssao_enabled();
+      if (!UiBinding::sameScalar(cur, last.env_ssao_enabled)) {
+        vm.env_ssao_enabled = cur;
+        last.env_ssao_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_env_sdfgi_enabled();
+      if (!UiBinding::sameScalar(cur, last.env_sdfgi_enabled)) {
+        vm.env_sdfgi_enabled = cur;
+        last.env_sdfgi_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_env_glow_enabled();
+      if (!UiBinding::sameScalar(cur, last.env_glow_enabled)) {
+        vm.env_glow_enabled = cur;
+        last.env_glow_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_env_lut_enabled();
+      if (!UiBinding::sameScalar(cur, last.env_lut_enabled)) {
+        vm.env_lut_enabled = cur;
+        last.env_lut_enabled = cur;
+        changed = true;
+      }
+    }
+    {
+      const int cur = ui.get_env_tonemap_mode();
+      if (!UiBinding::sameScalar(cur, last.env_tonemap_mode)) {
+        vm.env_tonemap_mode = cur;
+        last.env_tonemap_mode = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_top_r();
+      if (!UiBinding::sameScalar(cur, last.env_sky_top_r)) {
+        vm.env_sky_top_r = cur;
+        last.env_sky_top_r = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_top_g();
+      if (!UiBinding::sameScalar(cur, last.env_sky_top_g)) {
+        vm.env_sky_top_g = cur;
+        last.env_sky_top_g = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_top_b();
+      if (!UiBinding::sameScalar(cur, last.env_sky_top_b)) {
+        vm.env_sky_top_b = cur;
+        last.env_sky_top_b = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_horizon_r();
+      if (!UiBinding::sameScalar(cur, last.env_sky_horizon_r)) {
+        vm.env_sky_horizon_r = cur;
+        last.env_sky_horizon_r = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_horizon_g();
+      if (!UiBinding::sameScalar(cur, last.env_sky_horizon_g)) {
+        vm.env_sky_horizon_g = cur;
+        last.env_sky_horizon_g = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_horizon_b();
+      if (!UiBinding::sameScalar(cur, last.env_sky_horizon_b)) {
+        vm.env_sky_horizon_b = cur;
+        last.env_sky_horizon_b = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_curve();
+      if (!UiBinding::sameScalar(cur, last.env_sky_curve)) {
+        vm.env_sky_curve = cur;
+        last.env_sky_curve = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_sky_energy();
+      if (!UiBinding::sameScalar(cur, last.env_sky_energy)) {
+        vm.env_sky_energy = cur;
+        last.env_sky_energy = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_bg_color_r();
+      if (!UiBinding::sameScalar(cur, last.env_bg_color_r)) {
+        vm.env_bg_color_r = cur;
+        last.env_bg_color_r = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_bg_color_g();
+      if (!UiBinding::sameScalar(cur, last.env_bg_color_g)) {
+        vm.env_bg_color_g = cur;
+        last.env_bg_color_g = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_bg_color_b();
+      if (!UiBinding::sameScalar(cur, last.env_bg_color_b)) {
+        vm.env_bg_color_b = cur;
+        last.env_bg_color_b = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_bg_energy();
+      if (!UiBinding::sameScalar(cur, last.env_bg_energy)) {
+        vm.env_bg_energy = cur;
+        last.env_bg_energy = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_ssao_radius();
+      if (!UiBinding::sameScalar(cur, last.env_ssao_radius)) {
+        vm.env_ssao_radius = cur;
+        last.env_ssao_radius = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_ssao_intensity();
+      if (!UiBinding::sameScalar(cur, last.env_ssao_intensity)) {
+        vm.env_ssao_intensity = cur;
+        last.env_ssao_intensity = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_ssao_power();
+      if (!UiBinding::sameScalar(cur, last.env_ssao_power)) {
+        vm.env_ssao_power = cur;
+        last.env_ssao_power = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_ssao_strength();
+      if (!UiBinding::sameScalar(cur, last.env_ssao_strength)) {
+        vm.env_ssao_strength = cur;
+        last.env_ssao_strength = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_glow_strength();
+      if (!UiBinding::sameScalar(cur, last.env_glow_strength)) {
+        vm.env_glow_strength = cur;
+        last.env_glow_strength = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_glow_bloom();
+      if (!UiBinding::sameScalar(cur, last.env_glow_bloom)) {
+        vm.env_glow_bloom = cur;
+        last.env_glow_bloom = cur;
+        changed = true;
+      }
+    }
+    {
+      const float cur = ui.get_env_glow_level3();
+      if (!UiBinding::sameScalar(cur, last.env_glow_level3)) {
+        vm.env_glow_level3 = cur;
+        last.env_glow_level3 = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_env_color_lut_path());
+      if (!UiBinding::sameScalar(cur, last.env_color_lut_path)) {
+        vm.env_color_lut_path = cur;
+        last.env_color_lut_path = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_environment_expanded();
+      if (!UiBinding::sameScalar(cur, last.environment_expanded)) {
+        vm.environment_expanded = cur;
+        last.environment_expanded = cur;
         changed = true;
       }
     }
@@ -1190,9 +1886,19 @@ struct InspectorPanelBinding {
       last.mesh_material_section_visible = vm.mesh_material_section_visible;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.mesh_expand_hierarchy, last.mesh_expand_hierarchy)) {
+      ui.set_mesh_expand_hierarchy(vm.mesh_expand_hierarchy);
+      last.mesh_expand_hierarchy = vm.mesh_expand_hierarchy;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.mesh_material_unlit, last.mesh_material_unlit)) {
       ui.set_mesh_material_unlit(vm.mesh_material_unlit);
       last.mesh_material_unlit = vm.mesh_material_unlit;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.mesh_material_double_sided, last.mesh_material_double_sided)) {
+      ui.set_mesh_material_double_sided(vm.mesh_material_double_sided);
+      last.mesh_material_double_sided = vm.mesh_material_double_sided;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.mesh_base_color_r, last.mesh_base_color_r)) {
@@ -1360,9 +2066,219 @@ struct InspectorPanelBinding {
       last.camera_is_main = vm.camera_is_main;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.camera_dof_enabled, last.camera_dof_enabled)) {
+      ui.set_camera_dof_enabled(vm.camera_dof_enabled);
+      last.camera_dof_enabled = vm.camera_dof_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.camera_dof_near, last.camera_dof_near)) {
+      ui.set_camera_dof_near(vm.camera_dof_near);
+      last.camera_dof_near = vm.camera_dof_near;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.camera_dof_transition, last.camera_dof_transition)) {
+      ui.set_camera_dof_transition(vm.camera_dof_transition);
+      last.camera_dof_transition = vm.camera_dof_transition;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.camera_dof_amount, last.camera_dof_amount)) {
+      ui.set_camera_dof_amount(vm.camera_dof_amount);
+      last.camera_dof_amount = vm.camera_dof_amount;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.camera_expanded, last.camera_expanded)) {
       ui.set_camera_expanded(vm.camera_expanded);
       last.camera_expanded = vm.camera_expanded;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.has_camera_follow, last.has_camera_follow)) {
+      ui.set_has_camera_follow(vm.has_camera_follow);
+      last.has_camera_follow = vm.has_camera_follow;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_enabled, last.follow_enabled)) {
+      ui.set_follow_enabled(vm.follow_enabled);
+      last.follow_enabled = vm.follow_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_mode, last.follow_mode)) {
+      ui.set_follow_mode(UiBinding::toUiString(vm.follow_mode));
+      last.follow_mode = vm.follow_mode;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_hybrid_blend, last.follow_hybrid_blend)) {
+      ui.set_follow_hybrid_blend(vm.follow_hybrid_blend);
+      last.follow_hybrid_blend = vm.follow_hybrid_blend;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_smoothing, last.follow_smoothing)) {
+      ui.set_follow_smoothing(vm.follow_smoothing);
+      last.follow_smoothing = vm.follow_smoothing;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_near_arm, last.follow_near_arm)) {
+      ui.set_follow_near_arm(vm.follow_near_arm);
+      last.follow_near_arm = vm.follow_near_arm;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_far_arm, last.follow_far_arm)) {
+      ui.set_follow_far_arm(vm.follow_far_arm);
+      last.follow_far_arm = vm.follow_far_arm;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_near_pitch, last.follow_near_pitch)) {
+      ui.set_follow_near_pitch(vm.follow_near_pitch);
+      last.follow_near_pitch = vm.follow_near_pitch;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_far_pitch, last.follow_far_pitch)) {
+      ui.set_follow_far_pitch(vm.follow_far_pitch);
+      last.follow_far_pitch = vm.follow_far_pitch;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_near_fov, last.follow_near_fov)) {
+      ui.set_follow_near_fov(vm.follow_near_fov);
+      last.follow_near_fov = vm.follow_near_fov;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_far_fov, last.follow_far_fov)) {
+      ui.set_follow_far_fov(vm.follow_far_fov);
+      last.follow_far_fov = vm.follow_far_fov;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_look_height, last.follow_look_height)) {
+      ui.set_follow_look_height(vm.follow_look_height);
+      last.follow_look_height = vm.follow_look_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_zoom_threshold, last.follow_zoom_threshold)) {
+      ui.set_follow_zoom_threshold(vm.follow_zoom_threshold);
+      last.follow_zoom_threshold = vm.follow_zoom_threshold;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_max_leash, last.follow_max_leash)) {
+      ui.set_follow_max_leash(vm.follow_max_leash);
+      last.follow_max_leash = vm.follow_max_leash;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_close_share, last.follow_close_share)) {
+      ui.set_follow_close_share(vm.follow_close_share);
+      last.follow_close_share = vm.follow_close_share;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_far_share, last.follow_far_share)) {
+      ui.set_follow_far_share(vm.follow_far_share);
+      last.follow_far_share = vm.follow_far_share;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_pan_limit, last.follow_pan_limit)) {
+      ui.set_follow_pan_limit(vm.follow_pan_limit);
+      last.follow_pan_limit = vm.follow_pan_limit;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_dof_enabled, last.follow_dof_enabled)) {
+      ui.set_follow_dof_enabled(vm.follow_dof_enabled);
+      last.follow_dof_enabled = vm.follow_dof_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_dof_transition, last.follow_dof_transition)) {
+      ui.set_follow_dof_transition(vm.follow_dof_transition);
+      last.follow_dof_transition = vm.follow_dof_transition;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_dof_amount, last.follow_dof_amount)) {
+      ui.set_follow_dof_amount(vm.follow_dof_amount);
+      last.follow_dof_amount = vm.follow_dof_amount;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_primary_group, last.follow_primary_group)) {
+      ui.set_follow_primary_group(UiBinding::toUiString(vm.follow_primary_group));
+      last.follow_primary_group = vm.follow_primary_group;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.follow_secondary_group, last.follow_secondary_group)) {
+      ui.set_follow_secondary_group(UiBinding::toUiString(vm.follow_secondary_group));
+      last.follow_secondary_group = vm.follow_secondary_group;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.camera_follow_expanded, last.camera_follow_expanded)) {
+      ui.set_camera_follow_expanded(vm.camera_follow_expanded);
+      last.camera_follow_expanded = vm.camera_follow_expanded;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.has_leash, last.has_leash)) {
+      ui.set_has_leash(vm.has_leash);
+      last.has_leash = vm.has_leash;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_enabled, last.leash_enabled)) {
+      ui.set_leash_enabled(vm.leash_enabled);
+      last.leash_enabled = vm.leash_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_primary_group, last.leash_primary_group)) {
+      ui.set_leash_primary_group(UiBinding::toUiString(vm.leash_primary_group));
+      last.leash_primary_group = vm.leash_primary_group;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_handler_group, last.leash_handler_group)) {
+      ui.set_leash_handler_group(UiBinding::toUiString(vm.leash_handler_group));
+      last.leash_handler_group = vm.leash_handler_group;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_pivot_group, last.leash_pivot_group)) {
+      ui.set_leash_pivot_group(UiBinding::toUiString(vm.leash_pivot_group));
+      last.leash_pivot_group = vm.leash_pivot_group;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_secured_anchor, last.leash_secured_anchor)) {
+      ui.set_leash_secured_anchor(UiBinding::toUiString(vm.leash_secured_anchor));
+      last.leash_secured_anchor = vm.leash_secured_anchor;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_max_length, last.leash_max_length)) {
+      ui.set_leash_max_length(vm.leash_max_length);
+      last.leash_max_length = vm.leash_max_length;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_locking_threshold, last.leash_locking_threshold)) {
+      ui.set_leash_locking_threshold(vm.leash_locking_threshold);
+      last.leash_locking_threshold = vm.leash_locking_threshold;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_ribbon_width, last.leash_ribbon_width)) {
+      ui.set_leash_ribbon_width(vm.leash_ribbon_width);
+      last.leash_ribbon_width = vm.leash_ribbon_width;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_color_r, last.leash_color_r)) {
+      ui.set_leash_color_r(vm.leash_color_r);
+      last.leash_color_r = vm.leash_color_r;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_color_g, last.leash_color_g)) {
+      ui.set_leash_color_g(vm.leash_color_g);
+      last.leash_color_g = vm.leash_color_g;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_color_b, last.leash_color_b)) {
+      ui.set_leash_color_b(vm.leash_color_b);
+      last.leash_color_b = vm.leash_color_b;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_fixed_height, last.leash_fixed_height)) {
+      ui.set_leash_fixed_height(vm.leash_fixed_height);
+      last.leash_fixed_height = vm.leash_fixed_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_start_secured, last.leash_start_secured)) {
+      ui.set_leash_start_secured(vm.leash_start_secured);
+      last.leash_start_secured = vm.leash_start_secured;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.leash_expanded, last.leash_expanded)) {
+      ui.set_leash_expanded(vm.leash_expanded);
+      last.leash_expanded = vm.leash_expanded;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.has_light, last.has_light)) {
@@ -1400,6 +2316,11 @@ struct InspectorPanelBinding {
       last.light_enabled = vm.light_enabled;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.light_negative, last.light_negative)) {
+      ui.set_light_negative(vm.light_negative);
+      last.light_negative = vm.light_negative;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.light_contribution, last.light_contribution)) {
       ui.set_light_contribution(vm.light_contribution);
       last.light_contribution = vm.light_contribution;
@@ -1428,6 +2349,11 @@ struct InspectorPanelBinding {
     if (!initialized || !UiBinding::sameScalar(vm.light_height, last.light_height)) {
       ui.set_light_height(vm.light_height);
       last.light_height = vm.light_height;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.light_volumetric_fog_energy, last.light_volumetric_fog_energy)) {
+      ui.set_light_volumetric_fog_energy(vm.light_volumetric_fog_energy);
+      last.light_volumetric_fog_energy = vm.light_volumetric_fog_energy;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.light_linking_text, last.light_linking_text)) {
@@ -1490,9 +2416,179 @@ struct InspectorPanelBinding {
       last.fog_g = vm.fog_g;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.fog_emission_r, last.fog_emission_r)) {
+      ui.set_fog_emission_r(vm.fog_emission_r);
+      last.fog_emission_r = vm.fog_emission_r;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.fog_emission_g, last.fog_emission_g)) {
+      ui.set_fog_emission_g(vm.fog_emission_g);
+      last.fog_emission_g = vm.fog_emission_g;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.fog_emission_b, last.fog_emission_b)) {
+      ui.set_fog_emission_b(vm.fog_emission_b);
+      last.fog_emission_b = vm.fog_emission_b;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.fog_emission_energy, last.fog_emission_energy)) {
+      ui.set_fog_emission_energy(vm.fog_emission_energy);
+      last.fog_emission_energy = vm.fog_emission_energy;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.fog_ambient_inject, last.fog_ambient_inject)) {
+      ui.set_fog_ambient_inject(vm.fog_ambient_inject);
+      last.fog_ambient_inject = vm.fog_ambient_inject;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.fog_expanded, last.fog_expanded)) {
       ui.set_fog_expanded(vm.fog_expanded);
       last.fog_expanded = vm.fog_expanded;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.has_environment, last.has_environment)) {
+      ui.set_has_environment(vm.has_environment);
+      last.has_environment = vm.has_environment;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_enabled, last.env_enabled)) {
+      ui.set_env_enabled(vm.env_enabled);
+      last.env_enabled = vm.env_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_enabled, last.env_sky_enabled)) {
+      ui.set_env_sky_enabled(vm.env_sky_enabled);
+      last.env_sky_enabled = vm.env_sky_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_ssao_enabled, last.env_ssao_enabled)) {
+      ui.set_env_ssao_enabled(vm.env_ssao_enabled);
+      last.env_ssao_enabled = vm.env_ssao_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sdfgi_enabled, last.env_sdfgi_enabled)) {
+      ui.set_env_sdfgi_enabled(vm.env_sdfgi_enabled);
+      last.env_sdfgi_enabled = vm.env_sdfgi_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_glow_enabled, last.env_glow_enabled)) {
+      ui.set_env_glow_enabled(vm.env_glow_enabled);
+      last.env_glow_enabled = vm.env_glow_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_lut_enabled, last.env_lut_enabled)) {
+      ui.set_env_lut_enabled(vm.env_lut_enabled);
+      last.env_lut_enabled = vm.env_lut_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_tonemap_mode, last.env_tonemap_mode)) {
+      ui.set_env_tonemap_mode(vm.env_tonemap_mode);
+      last.env_tonemap_mode = vm.env_tonemap_mode;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_top_r, last.env_sky_top_r)) {
+      ui.set_env_sky_top_r(vm.env_sky_top_r);
+      last.env_sky_top_r = vm.env_sky_top_r;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_top_g, last.env_sky_top_g)) {
+      ui.set_env_sky_top_g(vm.env_sky_top_g);
+      last.env_sky_top_g = vm.env_sky_top_g;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_top_b, last.env_sky_top_b)) {
+      ui.set_env_sky_top_b(vm.env_sky_top_b);
+      last.env_sky_top_b = vm.env_sky_top_b;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_horizon_r, last.env_sky_horizon_r)) {
+      ui.set_env_sky_horizon_r(vm.env_sky_horizon_r);
+      last.env_sky_horizon_r = vm.env_sky_horizon_r;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_horizon_g, last.env_sky_horizon_g)) {
+      ui.set_env_sky_horizon_g(vm.env_sky_horizon_g);
+      last.env_sky_horizon_g = vm.env_sky_horizon_g;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_horizon_b, last.env_sky_horizon_b)) {
+      ui.set_env_sky_horizon_b(vm.env_sky_horizon_b);
+      last.env_sky_horizon_b = vm.env_sky_horizon_b;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_curve, last.env_sky_curve)) {
+      ui.set_env_sky_curve(vm.env_sky_curve);
+      last.env_sky_curve = vm.env_sky_curve;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_sky_energy, last.env_sky_energy)) {
+      ui.set_env_sky_energy(vm.env_sky_energy);
+      last.env_sky_energy = vm.env_sky_energy;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_bg_color_r, last.env_bg_color_r)) {
+      ui.set_env_bg_color_r(vm.env_bg_color_r);
+      last.env_bg_color_r = vm.env_bg_color_r;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_bg_color_g, last.env_bg_color_g)) {
+      ui.set_env_bg_color_g(vm.env_bg_color_g);
+      last.env_bg_color_g = vm.env_bg_color_g;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_bg_color_b, last.env_bg_color_b)) {
+      ui.set_env_bg_color_b(vm.env_bg_color_b);
+      last.env_bg_color_b = vm.env_bg_color_b;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_bg_energy, last.env_bg_energy)) {
+      ui.set_env_bg_energy(vm.env_bg_energy);
+      last.env_bg_energy = vm.env_bg_energy;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_ssao_radius, last.env_ssao_radius)) {
+      ui.set_env_ssao_radius(vm.env_ssao_radius);
+      last.env_ssao_radius = vm.env_ssao_radius;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_ssao_intensity, last.env_ssao_intensity)) {
+      ui.set_env_ssao_intensity(vm.env_ssao_intensity);
+      last.env_ssao_intensity = vm.env_ssao_intensity;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_ssao_power, last.env_ssao_power)) {
+      ui.set_env_ssao_power(vm.env_ssao_power);
+      last.env_ssao_power = vm.env_ssao_power;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_ssao_strength, last.env_ssao_strength)) {
+      ui.set_env_ssao_strength(vm.env_ssao_strength);
+      last.env_ssao_strength = vm.env_ssao_strength;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_glow_strength, last.env_glow_strength)) {
+      ui.set_env_glow_strength(vm.env_glow_strength);
+      last.env_glow_strength = vm.env_glow_strength;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_glow_bloom, last.env_glow_bloom)) {
+      ui.set_env_glow_bloom(vm.env_glow_bloom);
+      last.env_glow_bloom = vm.env_glow_bloom;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_glow_level3, last.env_glow_level3)) {
+      ui.set_env_glow_level3(vm.env_glow_level3);
+      last.env_glow_level3 = vm.env_glow_level3;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.env_color_lut_path, last.env_color_lut_path)) {
+      ui.set_env_color_lut_path(UiBinding::toUiString(vm.env_color_lut_path));
+      last.env_color_lut_path = vm.env_color_lut_path;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.environment_expanded, last.environment_expanded)) {
+      ui.set_environment_expanded(vm.environment_expanded);
+      last.environment_expanded = vm.environment_expanded;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.has_collider, last.has_collider)) {

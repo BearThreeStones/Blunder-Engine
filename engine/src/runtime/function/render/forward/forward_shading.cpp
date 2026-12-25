@@ -83,7 +83,7 @@ void packStudioLight(ForwardMeshUniformData& mesh_ubo,
   gpu.position_type = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
   gpu.color_flags = glm::vec4(editor.light_color, 1.0f);
   gpu.emit_range = glm::vec4(-light_dir, 0.0f);
-  gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+  gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 0.0f);
   gpu.axis_x = glm::vec4(1.0f, 0.0f, 0.0f, frame_state.shadows_enabled ? 1.0f : 0.0f);
 }
 
@@ -110,9 +110,13 @@ void packEvaluatedLight(GpuSceneLight& gpu, const EvaluatedLight& light,
       lightContributionIncludesIlluminate(light.contribution) ? 1.0f : 0.0f;
   gpu.color_flags = glm::vec4(light.color_times_intensity, illuminate);
   gpu.emit_range = glm::vec4(light.world_emit, light.range);
+  const float area_or_blur =
+      light.type == LightType::area ? light.width : light.shadow_blur;
+  const float height_or_angular =
+      light.type == LightType::area ? light.height : light.angular_distance;
   gpu.cone_area = glm::vec4(glm::cos(glm::radians(light.inner_cone_degrees)),
                             glm::cos(glm::radians(light.outer_cone_degrees)),
-                            light.width, light.height);
+                            area_or_blur, height_or_angular);
   float code = k_shadow_code_none;
   if (local_shadows != nullptr) {
     code = shadowCodeForLight(light, shadow_caster_id, *local_shadows,
@@ -226,11 +230,11 @@ void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
   const bool wall_snow = textureUriIsWallSnowAlbedo(albedo_uri);
   const bool creek_paper = textureUriIsCreekPaperAlbedo(albedo_uri);
   const bool water_film = textureUriIsWaterSurfaceFilm(albedo_uri);
-  const bool paper_card = !water_film &&
-                          (roughness_only || paper_grain || path_paper ||
-                           snow_paper || plateau_snow || wall_snow ||
-                           creek_paper || material->isPaperCard());
-  if (paper_card) {
+  const bool dielectric_card =
+      !water_film &&
+      (roughness_only || paper_grain || path_paper || snow_paper ||
+       plateau_snow || wall_snow || creek_paper || material->isPaperCard());
+  if (dielectric_card) {
     mesh_ubo.metallic_roughness_factors.x = resolveImportedMetallicFactor(
         mesh_ubo.metallic_roughness_factors.x, GltfMaterialExtras{}, mr_uri);
     if (mesh_ubo.metallic_roughness_factors.x > 0.999f) {
@@ -239,15 +243,9 @@ void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
     mesh_ubo.material_flags.z = 1.0f;
     mesh_ubo.pbr_texture_flags.w = 1.0f;
     mesh_ubo.pbr_texture_flags.y = 0.0f;
-    // Godot paper cards: albedo * paper_color, no Lambert. VSM overflow and
-    // paper_rough-as-normal used to zero the pond foliage even at metallic=0.
-    mesh_ubo.material_flags.x = 1.0f;
-    if (material->hasPaperColor()) {
-      const glm::vec3& paper = material->getPaperColor();
-      mesh_ubo.base_color_factor.x *= paper.x;
-      mesh_ubo.base_color_factor.y *= paper.y;
-      mesh_ubo.base_color_factor.z *= paper.z;
-    }
+    // Keep materials lit by default (only explicit MaterialAsset::isUnlit()
+    // sets material_flags.x) and preserve authored base_color_factor so
+    // directional/spot lights, shadows, sky, and SDFGI shade all geometry.
     if (material->hasBaseColorTexture()) {
       mesh_ubo.metallic_roughness_factors.w =
           static_cast<float>(cgltf_alpha_mode_mask);

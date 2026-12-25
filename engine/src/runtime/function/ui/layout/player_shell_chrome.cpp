@@ -244,21 +244,28 @@ const char* shellDogWalkFontFileName() { return "chocotini-regular.otf"; }
 
 const char* shellDogWalkFontFamily() { return "Chocotini"; }
 
-std::string shellDogWalkFontPath() {
-  const std::filesystem::path candidates[] = {
-      std::filesystem::path("E:/Godot Projects/dogwalk-repo/pro/game/source/user_interface") /
-          shellDogWalkFontFileName(),
-      std::filesystem::path("E:/Godot Projects/dogwalk-repo/pro/dogwalk-(4.4)/source/user_interface") /
-          shellDogWalkFontFileName(),
-  };
-  for (const std::filesystem::path& path : candidates) {
-    std::error_code error;
-    if (std::filesystem::is_regular_file(path, error)) {
-      return path.string();
-    }
+std::string resolveProjectUiFontPath(const std::string& project_root,
+                                     const std::string& configured_font_file) {
+  if (configured_font_file.empty()) {
+    return {};
+  }
+  const std::filesystem::path configured(configured_font_file);
+  std::filesystem::path candidate;
+  if (configured.is_absolute()) {
+    candidate = configured;
+  } else if (!project_root.empty()) {
+    candidate = std::filesystem::path(project_root) / configured;
+  } else {
+    return {};
+  }
+  std::error_code error;
+  if (std::filesystem::is_regular_file(candidate, error)) {
+    return candidate.generic_string();
   }
   return {};
 }
+
+std::string shellDogWalkFontPath() { return {}; }
 
 float shellTextWidth(const char* utf8, float font_px) {
   float width = 0.0f;

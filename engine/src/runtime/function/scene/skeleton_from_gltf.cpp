@@ -41,13 +41,17 @@ void decomposeCgltfNodeLocal(const cgltf_node* node, Vec3& out_position,
   out_scale = Vec3(glm::length(basis_x), glm::length(basis_y), glm::length(basis_z));
 
   constexpr float k_epsilon = 1e-6f;
-  const Vec3 inv_scale(
-      out_scale.x > k_epsilon ? 1.0f / out_scale.x : 1.0f,
-      out_scale.y > k_epsilon ? 1.0f / out_scale.y : 1.0f,
-      out_scale.z > k_epsilon ? 1.0f / out_scale.z : 1.0f);
-  const Mat3 rotation_matrix(glm::normalize(basis_x * inv_scale.x),
-                             glm::normalize(basis_y * inv_scale.y),
-                             glm::normalize(basis_z * inv_scale.z));
+  if (out_scale.x <= k_epsilon || out_scale.y <= k_epsilon ||
+      out_scale.z <= k_epsilon) {
+    out_rotation = glm::identity<Quat>();
+    return;
+  }
+  Mat3 rotation_matrix(basis_x / out_scale.x, basis_y / out_scale.y,
+                       basis_z / out_scale.z);
+  if (glm::determinant(rotation_matrix) < 0.0f) {
+    out_scale.x = -out_scale.x;
+    rotation_matrix[0] = -rotation_matrix[0];
+  }
   out_rotation = glm::normalize(glm::quat_cast(rotation_matrix));
 }
 

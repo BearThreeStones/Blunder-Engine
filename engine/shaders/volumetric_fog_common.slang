@@ -3,6 +3,7 @@
 
 static const uint kVolumetricFogSliceCount = 64;
 static const float kVolumetricFogS = 32.0;
+static const uint kMaxVolumetricFogDirLights = 4;
 static const uint kMaxVolumetricFogLocalLights = 8;
 static const float kVolumetricFogLocalSourceRadius = 1.25;
 
@@ -20,15 +21,17 @@ struct VolumetricFogUniforms
     float4x4 invViewProj;
     float4x4 viewProj;
     float4x4 prevViewProj;
-    float4 cameraPosFar;      // xyz camera world, w volume far
-    float4 gridZParams;       // xyz X/Y/S, w near
-    float4 densityParams;     // x density, y falloff, z fogHeight, w local source radius
-    float4 fogAlbedoG;        // rgb albedo, w g
-    float4 lightColor;        // rgb illuminance, w hasDirectional
-    float4 lightDir;          // xyz world emit (-Z), w unused
-    float4 gridSize;          // xyz counts, w unused
-    float4 jitterTemporal;    // xy Halton jitter, z current mix, w historyValid
-    float4 localLightCount;   // x packed point/spot count
+    float4 cameraPosFar;       // xyz camera world, w volume far
+    float4 gridZParams;        // xyz X/Y/S, w near
+    float4 densityParams;      // x density, y falloff, z fogHeight, w local source radius
+    float4 fogAlbedoG;         // rgb albedo, w g
+    float4 fogEmissionAmbient; // rgb emission*energy, w ambientInject
+    float4 skyAmbientRadiance; // rgb linear sky ambient radiance, w dirLightCount
+    float4 dirLightColors[kMaxVolumetricFogDirLights]; // rgb illuminance*fogEnergy, w active
+    float4 dirLightDirs[kMaxVolumetricFogDirLights];   // xyz world emit (-Z), w unused
+    float4 gridSize;           // xyz counts, w hdrMode
+    float4 jitterTemporal;     // xy Halton jitter, z current mix, w historyValid
+    float4 localLightCount;    // x packed point/spot count, y look, z tonemap, w lut
     FogLocalLight localLights[kMaxVolumetricFogLocalLights];
 };
 

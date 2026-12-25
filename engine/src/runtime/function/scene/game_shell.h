@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "EASTL/string.h"
+#include "runtime/project/project_file.h"
 
 namespace Blunder {
 
@@ -71,10 +72,21 @@ class GameShell final {
   }
   bool pauseVisible() const { return m_screen == GameShellScreen::pause; }
   bool settingsVisible() const { return m_screen == GameShellScreen::settings; }
+  bool settingsFromPause() const {
+    return m_screen == GameShellScreen::settings &&
+           m_settings_return == GameShellScreen::pause;
+  }
   /// Logos, credits, and an explicit hold freeze the simulation. The editor
   /// fly camera is a different host and is never locked from here.
   bool gameplayPaused() const {
     return m_screen != GameShellScreen::gameplay || m_hold;
+  }
+  /// Live 3D backdrop animations (title menu, title-opened settings) advance
+  /// even while gameplay scripts stay paused. Pause menu, pause-opened
+  /// settings, and full-screen video playback freeze 3D animations.
+  bool visualAnimationsActive() const {
+    return m_screen != GameShellScreen::pause && !settingsFromPause() &&
+           !m_video_active;
   }
   bool continueEnabled() const { return m_continue_enabled; }
   /// Game C# sets this. A hooked shell does not replace it from the save file.
@@ -94,7 +106,15 @@ class GameShell final {
   bool coverVisible() const { return m_cover; }
   float coverAge() const { return m_cover_age; }
   bool returnFocusSettings() const { return m_focus_settings; }
-  void setReturnFocusSettings(bool enabled) { m_focus_settings = enabled; }
+  void setReturnFocusSettings(bool enabled) {
+    if (enabled != m_focus_settings) {
+      m_menu_focus_slot = -1;
+    }
+    m_focus_settings = enabled;
+  }
+  int menuFocusSlot() const { return m_menu_focus_slot; }
+  void moveMenuFocus(int delta);
+  bool activateFocusedMenuItem();
   bool supportNoted() const { return m_support_noted; }
   const eastl::string& supportUrl() const { return m_support_url; }
   void noteSupport();
@@ -103,6 +123,9 @@ class GameShell final {
   void resetSettingsPage(int tab);
   const GameShellSettings& settings() const { return m_settings; }
   GameShellSettings& settings() { return m_settings; }
+  const ProjectUiTheme& uiTheme() const { return m_ui_theme; }
+  const ProjectInputSettings& inputSettings() const { return m_input_settings; }
+  void reloadProjectConfig();
 
   const eastl::string& subtitle() const { return m_subtitle; }
   float subtitleAge() const { return m_subtitle_age; }
@@ -113,6 +136,24 @@ class GameShell final {
   float cursorX() const { return m_cursor_x; }
   float cursorY() const { return m_cursor_y; }
   int cursorFrame() const { return m_cursor_frame; }
+  int cursorSequenceFrame() const { return m_cursor_seq_frame; }
+  float cursorAngleRad() const { return m_cursor_angle_rad; }
+
+  struct WorldPrompt {
+    bool visible{false};
+    eastl::string texture_path;
+    float world_x{0.0f};
+    float world_y{0.0f};
+    float world_z{0.0f};
+    float size_px{96.0f};
+  };
+  static constexpr int kMaxWorldPrompts = 4;
+  void setWorldPrompt(int slot, bool visible, const char* texture_path,
+                      float wx, float wy, float wz, float size_px);
+  void clearWorldPrompts();
+  const WorldPrompt& worldPrompt(int slot) const {
+    return m_world_prompts[(slot >= 0 && slot < kMaxWorldPrompts) ? slot : 0];
+  }
 
   void newGame();
   void continueGame();
@@ -152,7 +193,15 @@ class GameShell final {
     m_command = static_cast<int>(command);
   }
   int takeCommand();
-  void setScreen(GameShellScreen screen) { m_screen = screen; }
+  void setScreen(GameShellScreen screen) {
+    if (screen != m_screen) {
+      if (screen == GameShellScreen::settings) {
+        m_settings_return = m_screen;
+      }
+      m_menu_focus_slot = -1;
+    }
+    m_screen = screen;
+  }
   void setHold(bool hold) { m_hold = hold; }
   bool hold() const { return m_hold; }
   void setFade(float alpha);
@@ -162,6 +211,13 @@ class GameShell final {
   bool bodyVisible() const { return !m_body.empty(); }
   void setQuitLabel(const char* text);
   const eastl::string& quitLabel() const { return m_quit_label; }
+
+  void playVideo(const char* virtual_path, bool loop);
+  void stopVideo();
+  bool videoActive() const { return m_video_active; }
+  const eastl::string& videoPath() const { return m_video_path; }
+  bool videoLoop() const { return m_video_loop; }
+  uint32_t videoGeneration() const { return m_video_generation; }
 
  private:
   void loadSettingsFile();
@@ -180,7 +236,10 @@ class GameShell final {
   float m_cursor_x{0.0f};
   float m_cursor_y{0.0f};
   int m_cursor_frame{0};
+  int m_cursor_seq_frame{0};
+  float m_cursor_angle_rad{0.0f};
   float m_cursor_anim_time{0.0f};
+  WorldPrompt m_world_prompts[kMaxWorldPrompts]{};
   bool m_ending{false};
   float m_ending_blend{0.0f};
   bool m_hold{false};
@@ -198,8 +257,15 @@ class GameShell final {
   bool m_cover{true};
   float m_cover_age{0.0f};
   bool m_focus_settings{false};
+  int m_menu_focus_slot{-1};
   bool m_support_noted{false};
   eastl::string m_support_url;
+  ProjectUiTheme m_ui_theme{};
+  ProjectInputSettings m_input_settings{};
+  bool m_video_active{false};
+  bool m_video_loop{false};
+  eastl::string m_video_path;
+  uint32_t m_video_generation{0};
 };
 
 }  // namespace Blunder

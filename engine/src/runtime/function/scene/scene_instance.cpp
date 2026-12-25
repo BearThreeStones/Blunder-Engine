@@ -488,12 +488,26 @@ bool SceneInstance::instantiate(const Scene& scene) {
 
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
     const SceneEntityDefinition& definition = scene.getEntities()[i];
-    if (!definition.has_fog) {
-      continue;
+    if (definition.has_fog) {
+      FogComponent fog = definition.fog;
+      sanitizeFogComponent(fog);
+      setFog(ids[i], eastl::move(fog));
     }
-    FogComponent fog = definition.fog;
-    sanitizeFogComponent(fog);
-    setFog(ids[i], eastl::move(fog));
+    if (definition.has_environment) {
+      EnvironmentComponent env = definition.environment;
+      sanitizeEnvironmentComponent(env);
+      setEnvironment(ids[i], eastl::move(env));
+    }
+    if (definition.has_camera_follow) {
+      CameraFollowComponent follow = definition.camera_follow;
+      sanitizeCameraFollowComponent(follow);
+      setCameraFollow(ids[i], eastl::move(follow));
+    }
+    if (definition.has_leash) {
+      LeashComponent leash = definition.leash;
+      sanitizeLeashComponent(leash);
+      setLeash(ids[i], eastl::move(leash));
+    }
   }
 
   for (size_t i = 0; i < scene.getEntities().size(); ++i) {
@@ -539,6 +553,8 @@ void SceneInstance::clear() {
   m_name_to_id.clear();
   m_mesh_renderers.clear();
   m_cameras.clear();
+  m_camera_follows.clear();
+  m_leashes.clear();
   m_lights.clear();
   m_fogs.clear();
   m_colliders.clear();
@@ -779,6 +795,62 @@ CharacterControllerComponent* SceneInstance::getCharacterController(EntityId id)
     return nullptr;
   }
   return &it->second;
+}
+
+void SceneInstance::setCameraFollow(EntityId id, CameraFollowComponent follow) {
+  if (!isValid(id) || getEntity(id) == nullptr) {
+    return;
+  }
+  sanitizeCameraFollowComponent(follow);
+  m_camera_follows[id] = eastl::move(follow);
+}
+
+const CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) const {
+  const auto it = m_camera_follows.find(id);
+  if (it == m_camera_follows.end() || isTombstoned(id)) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) {
+  const auto it = m_camera_follows.find(id);
+  if (it == m_camera_follows.end() || isTombstoned(id)) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearCameraFollow(EntityId id) {
+  m_camera_follows.erase(id);
+}
+
+void SceneInstance::setLeash(EntityId id, LeashComponent leash) {
+  if (!isValid(id) || getEntity(id) == nullptr) {
+    return;
+  }
+  sanitizeLeashComponent(leash);
+  m_leashes[id] = eastl::move(leash);
+}
+
+const LeashComponent* SceneInstance::getLeash(EntityId id) const {
+  const auto it = m_leashes.find(id);
+  if (it == m_leashes.end() || isTombstoned(id)) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+LeashComponent* SceneInstance::getLeash(EntityId id) {
+  const auto it = m_leashes.find(id);
+  if (it == m_leashes.end() || isTombstoned(id)) {
+    return nullptr;
+  }
+  return &it->second;
+}
+
+void SceneInstance::clearLeash(EntityId id) {
+  m_leashes.erase(id);
 }
 
 void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
@@ -1131,6 +1203,39 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
   return true;
 }
 
+bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
+  Entity* entity = getEntity(id);
+  if (entity == nullptr) {
+    return false;
+  }
+  if (isValid(new_parent_id)) {
+    if (getEntity(new_parent_id) == nullptr) {
+      return false;
+    }
+    EntityId cursor = new_parent_id;
+    size_t depth = 0;
+    while (isValid(cursor)) {
+      if (cursor == id || depth > m_entities.size()) {
+        return false;
+      }
+      const Entity* parent_entity = getEntity(cursor);
+      if (parent_entity == nullptr) {
+        break;
+      }
+      cursor = parent_entity->getParentId();
+      ++depth;
+    }
+  }
+  if (entity->getParentId() == new_parent_id) {
+    return true;
+  }
+  entity->setParentId(new_parent_id);
+  markTransformsDirty();
+  bumpSceneGeneration();
+  markPhysicsDirty();
+  return true;
+}
+
 bool SceneInstance::softDeleteEntity(EntityId id) {
   Entity* entity = getEntity(id);
   if (entity == nullptr || entity->isTombstoned()) {
@@ -1350,6 +1455,20 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
     if (const FogComponent* fog = getFog(entity_id)) {
       definition.has_fog = true;
       definition.fog = *fog;
+    }
+
+    if (const EnvironmentComponent* env = getEnvironment(entity_id)) {
+      definition.has_environment = true;
+      definition.environment = *env;
+    }
+
+    if (const CameraFollowComponent* follow = getCameraFollow(entity_id)) {
+      definition.has_camera_follow = true;
+      definition.camera_follow = *follow;
+    }
+    if (const LeashComponent* leash = getLeash(entity_id)) {
+      definition.has_leash = true;
+      definition.leash = *leash;
     }
 
     if (const ColliderComponent* collider = getCollider(entity_id)) {

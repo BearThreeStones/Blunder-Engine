@@ -12,6 +12,8 @@
 #include "runtime/core/object/object_id.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/camera_follow_component.h"
+#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
@@ -68,6 +70,7 @@ class SceneInstance final : public IEntityStore {
                     Vec3& out_scale) const override;
   bool setTransform(EntityId id, const Vec3& position, const Quat& rotation,
                     const Vec3& scale) override;
+  bool setEntityParent(EntityId id, EntityId new_parent_id);
 
   /// Soft-delete: keep EntityId stable; hide from editable document.
   bool softDeleteEntity(EntityId id);
@@ -171,6 +174,34 @@ class SceneInstance final : public IEntityStore {
   template <typename Fn>
   void forEachCamera(const Fn& fn) const {
     for (const auto& entry : m_cameras) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setCameraFollow(EntityId id, CameraFollowComponent follow);
+  const CameraFollowComponent* getCameraFollow(EntityId id) const;
+  CameraFollowComponent* getCameraFollow(EntityId id);
+  void clearCameraFollow(EntityId id);
+  template <typename Fn>
+  void forEachCameraFollow(const Fn& fn) const {
+    for (const auto& entry : m_camera_follows) {
+      if (isTombstoned(entry.first)) {
+        continue;
+      }
+      fn(entry.first, entry.second);
+    }
+  }
+
+  void setLeash(EntityId id, LeashComponent leash);
+  const LeashComponent* getLeash(EntityId id) const;
+  LeashComponent* getLeash(EntityId id);
+  void clearLeash(EntityId id);
+  template <typename Fn>
+  void forEachLeash(const Fn& fn) const {
+    for (const auto& entry : m_leashes) {
       if (isTombstoned(entry.first)) {
         continue;
       }
@@ -417,6 +448,8 @@ class SceneInstance final : public IEntityStore {
   eastl::unordered_map<eastl::string, EntityId> m_name_to_id;
   eastl::unordered_map<EntityId, MeshRendererComponent> m_mesh_renderers;
   eastl::unordered_map<EntityId, CameraComponent> m_cameras;
+  eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
+  eastl::unordered_map<EntityId, LeashComponent> m_leashes;
   eastl::unordered_map<EntityId, LightComponent> m_lights;
   eastl::unordered_map<EntityId, FogComponent> m_fogs;
   eastl::unordered_map<EntityId, ColliderComponent> m_colliders;
@@ -484,7 +517,8 @@ inline ResolvedPlayCamera resolvePlayCameraFromScene(const SceneInstance& scene,
               [](const PlayCameraResolveInput& a, const PlayCameraResolveInput& b) {
                 return a.entity_id < b.entity_id;
               });
-  return resolvePlayCamera(cams.data(), cams.size(), aspect);
+  return resolvePlayCamera(cams.data(), cams.size(), aspect,
+                           getDebugCameraOverrideEntityId());
 }
 
 }  // namespace Blunder

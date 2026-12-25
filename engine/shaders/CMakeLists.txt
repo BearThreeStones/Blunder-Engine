@@ -16,6 +16,8 @@ set(SHADER_CANDIDATES
     shadow_depth_skinned.slang
     ssao_generate.slang
     ssao_apply.slang
+    dof.slang
+    display_transform.slang
     volumetric_fog_common.slang
     volumetric_fog_density.slang
     volumetric_fog_scatter.slang
@@ -34,6 +36,8 @@ set(SHADER_CANDIDATES
     pick_prepass.slang
     navigate_gizmo.slang
     ui_overlay.slang
+    line3d_ribbon.slang
+    line3d_ribbon_lit.slang
 )
 
 # Keep the deploy target resilient to optional/missing shader sources.

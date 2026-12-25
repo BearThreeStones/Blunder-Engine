@@ -16,6 +16,8 @@ public static class PlaytestReadings
     const float MaxMeasuredSpeed = 20f;
     const int VkF6 = 0x75;
     const int VkF7 = 0x76;
+    const int SdlScancodeF6 = 63;
+    const int SdlScancodeF7 = 64;
 
     internal struct SpeedSample
     {
@@ -116,6 +118,9 @@ public static class PlaytestReadings
             kidSpeed = MeasureHorizontalSpeed(ref s_kidSample, kid.Id, kidPos, deltaTime);
         }
 
+        string camInfo = CameraRig.TryGetDebugOverrideInfo(out string camName, out float camFov)
+            ? $" cam:{camName}({camFov:F0})"
+            : "";
         return Format(
             terrain,
             dogSpeed,
@@ -128,19 +133,31 @@ public static class PlaytestReadings
             LeashSim.SnappedPivots,
             CameraRig.Mode,
             GameSettings.Dof,
-            CameraRig.Magnet);
+            CameraRig.Magnet) + camInfo;
     }
 
     public static void PollHotkeys()
     {
-        if (!OperatingSystem.IsWindows())
+        bool focused;
+        bool f6;
+        bool f7;
+        if (Input.TryGetVirtualKeyDown(SdlScancodeF6, out bool vf6))
         {
-            return;
+            focused = true;
+            f6 = vf6;
+            _ = Input.TryGetVirtualKeyDown(SdlScancodeF7, out f7);
+        }
+        else
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+            focused = IsCurrentProcessWindowFocused();
+            f6 = (GetAsyncKeyState(VkF6) & 0x8000) != 0;
+            f7 = (GetAsyncKeyState(VkF7) & 0x8000) != 0;
         }
 
-        bool focused = IsCurrentProcessWindowFocused();
-        bool f6 = (GetAsyncKeyState(VkF6) & 0x8000) != 0;
-        bool f7 = (GetAsyncKeyState(VkF7) & 0x8000) != 0;
         if (focused && f6 && !s_wasF6)
         {
             CameraRig.Mode = CycleCameraMode(CameraRig.Mode);
@@ -148,7 +165,7 @@ public static class PlaytestReadings
 
         if (focused && f7 && !s_wasF7)
         {
-            GameSettings.Dof = !GameSettings.Dof;
+            CameraRig.CycleDebugCamera();
         }
 
         s_wasF6 = f6;

@@ -36,31 +36,143 @@ float paperNoise3(float3 p)
     return lerp(nxy0, nxy1, u.z);
 }
 
-float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve,
-                         float4 skySun, float3 sunDir, float sunDiscWeight)
+float3 skySrgbToLinear(float3 c)
+{
+    float3 s = saturate(c);
+    float3 lo = s / 12.92;
+    float3 hi = pow((s + 0.055) / 1.055, float3(2.4, 2.4, 2.4));
+    return select(s <= 0.04045, lo, hi);
+}
+
+float3 proceduralSkyRadiance(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve,
+                             float4 skySun, float3 sunDir, float sunDiscWeight,
+                             bool applyBackgroundEnergy,
+                             float skyCoverOpacity = 0.0)
 {
     float3 d = normalize(dir);
-    float height = saturate(d.z);
-    float curve = max(skyHorizonCurve.w, 0.01);
-    float t = pow(saturate(1.0 - height), 1.0 / curve);
-    float3 col = lerp(skyTopEnergy.rgb, skyHorizonCurve.rgb, t);
+    float energy = skyTopEnergy.w * (applyBackgroundEnergy ? max(skySun.z, 0.01) : 1.0);
 
-    // Subtle paper cloud wisps matching world.tscn ProceduralSkyMaterial sky_cover.
-    if (d.z > 0.02)
+    if (d.z < 0.0)
+    {
+        float vAngle = acos(clamp(d.z, -1.0, 1.0));
+        float gc = saturate((vAngle - 1.57079633) / 1.57079633);
+        float gt = clamp(1.0 - pow(saturate(1.0 - gc), 1.0 / 0.02), 0.0, 1.0);
+        float3 groundHorizonLin = skySrgbToLinear(float3(0.64625, 0.65575, 0.67075));
+        float3 groundBottomLin = skySrgbToLinear(float3(0.2, 0.169, 0.133));
+        float3 groundCol = lerp(groundHorizonLin, groundBottomLin, gt);
+        return groundCol * energy;
+    }
+
+    float vAngle = acos(clamp(d.z, -1.0, 1.0));
+    float c = saturate(1.0 - vAngle / 1.57079633);
+    float curve = max(skyHorizonCurve.w, 0.01);
+    float t = clamp(1.0 - pow(saturate(1.0 - c), 1.0 / curve), 0.0, 1.0);
+    float3 skyTopLin = skySrgbToLinear(skyTopEnergy.rgb);
+    float3 skyHorizonLin = skySrgbToLinear(skyHorizonCurve.rgb);
+    float3 col = lerp(skyHorizonLin, skyTopLin, t);
+
+    // Additive cloud layer matching Godot ProceduralSkyMaterial sky_cover
+    // (`sky_material.cpp`: `sky += sky_cover.rgb * sky_cover_modulate.rgb *
+    // sky_cover.a * sky_cover_modulate.a`). Coverage/alpha opacity is linear
+    // (never sRGB-decoded), and binary white clouds average linearly to `cover`.
+    if (skyCoverOpacity > 0.0 && d.z > 0.02)
     {
         float2 skyUv = d.xy / (d.z + 0.35);
         float cloud = paperNoise3(float3(skyUv * 1.4, 0.25));
-        float wisp = smoothstep(0.56, 0.78, cloud) * saturate(d.z * 2.5);
-        col = lerp(col, float3(0.95, 0.96, 0.99), wisp * 0.22);
+        float wisp = smoothstep(0.42, 0.72, cloud) * saturate(d.z * 2.5);
+        float cover = saturate(skyCoverOpacity);
+        col += float3(1.0, 1.0, 1.0) * (cover * lerp(0.5, 2.0, wisp));
     }
 
-    // Angular sun disc and warm atmospheric halo from sun_angle_max / sun_curve.
+    // Angular sun disc bounded inside sun_angle_max (matching Godot 4.4
+    // `sky_material.cpp`; no broad atmospheric halo outside sun_angle_max).
     float cosTheta = saturate(dot(d, sunDir));
     float angleRad = max(skySun.x, 0.5) * 0.01745329;
     float sunCos = cos(angleRad);
     float sunDisc = smoothstep(sunCos, min(sunCos + 0.012, 0.9999), cosTheta);
-    float sunHalo = pow(cosTheta, lerp(4.0, 24.0, saturate(skySun.y)));
-    col += float3(1.0, 0.93, 0.72) *
-           (sunDisc * 0.45 * sunDiscWeight + sunHalo * 0.14 * max(skySun.y, 0.05));
-    return col * skyTopEnergy.w * max(skySun.z, 0.01);
+    col += float3(1.0, 0.93, 0.72) * (sunDisc * 0.45 * sunDiscWeight);
+    return col * energy;
+}
+
+float3 proceduralSkyEval(float3 dir, float4 skyTopEnergy, float4 skyHorizonCurve,
+                         float4 skySun, float3 sunDir, float sunDiscWeight)
+{
+    return proceduralSkyRadiance(dir, skyTopEnergy, skyHorizonCurve, skySun,
+                                 sunDir, sunDiscWeight, true);
+}
+
+// Analytic sky/ground gradient without per-tap 3D noise for smooth hemisphere
+// irradiance convolution.
+float3 proceduralSkyBaseRadiance(float3 dir, float4 skyTopEnergy,
+                                 float4 skyHorizonCurve, float4 skySun,
+                                 float3 sunDir, bool applyBackgroundEnergy,
+                                 float skyCoverOpacity = 0.0)
+{
+    float3 d = normalize(dir);
+    float energy = skyTopEnergy.w * (applyBackgroundEnergy ? max(skySun.z, 0.01) : 1.0);
+
+    if (d.z < 0.0)
+    {
+        float vAngle = acos(clamp(d.z, -1.0, 1.0));
+        float gc = saturate((vAngle - 1.57079633) / 1.57079633);
+        float gt = clamp(1.0 - pow(saturate(1.0 - gc), 1.0 / 0.02), 0.0, 1.0);
+        float3 groundHorizonLin = skySrgbToLinear(float3(0.64625, 0.65575, 0.67075));
+        float3 groundBottomLin = skySrgbToLinear(float3(0.2, 0.169, 0.133));
+        float3 groundCol = lerp(groundHorizonLin, groundBottomLin, gt);
+        return groundCol * energy;
+    }
+
+    float vAngle = acos(clamp(d.z, -1.0, 1.0));
+    float c = saturate(1.0 - vAngle / 1.57079633);
+    float curve = max(skyHorizonCurve.w, 0.01);
+    float t = clamp(1.0 - pow(saturate(1.0 - c), 1.0 / curve), 0.0, 1.0);
+    float3 skyTopLin = skySrgbToLinear(skyTopEnergy.rgb);
+    float3 skyHorizonLin = skySrgbToLinear(skyHorizonCurve.rgb);
+    float3 col = lerp(skyHorizonLin, skyTopLin, t);
+
+    // Match Godot ProceduralSkyMaterial additive sky_cover across the upper
+    // hemisphere (`sky_material.cpp`: opacity/alpha and white-cloud area
+    // coverage add linearly in linear radiance space, never sRGB-decoded).
+    // No broad sun halo in diffuse irradiance because Godot bounds sun
+    // radiance inside sun_angle_max.
+    if (skyCoverOpacity > 0.0)
+    {
+        float cover = saturate(skyCoverOpacity);
+        col += float3(cover, cover, cover);
+    }
+
+    return col * energy;
+}
+
+// Smooth cosine-weighted hemisphere average sky radiance matching Godot 4.4
+// AMBIENT_SOURCE_SKY sampling of the baked ProceduralSky radiance cubemap
+// (`cubemap_filter.glsl` MAX_ROUGHNESS_LOD). Fixed world-space Fibonacci
+// directions avoid tangent-frame flips and horizon banding on curved geometry.
+float3 proceduralSkyHemisphereIrradiance(float3 normal, float4 skyTopEnergy,
+                                         float4 skyHorizonCurve, float4 skySun,
+                                         float3 sunDir,
+                                         float skyCoverOpacity = 0.0)
+{
+    float3 n = normalize(normal);
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float weightSum = 0.0;
+    const int kSamples = 32;
+    const float kGoldenAngle = 2.39996323;
+    for (int i = 0; i < kSamples; ++i)
+    {
+        float fi = float(i) + 0.5;
+        float z = 1.0 - 2.0 * fi / float(kSamples);
+        float r = sqrt(max(1.0 - z * z, 0.0));
+        float phi = kGoldenAngle * fi;
+        float3 d = float3(r * cos(phi), r * sin(phi), z);
+        float w = dot(n, d);
+        if (w > 0.0)
+        {
+            sum += proceduralSkyBaseRadiance(d, skyTopEnergy, skyHorizonCurve,
+                                             skySun, sunDir, true,
+                                             skyCoverOpacity) * w;
+            weightSum += w;
+        }
+    }
+    return weightSum > 1e-5 ? (sum / weightSum) : float3(0.0, 0.0, 0.0);
 }

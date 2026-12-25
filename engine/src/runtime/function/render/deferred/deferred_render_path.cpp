@@ -19,6 +19,7 @@
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
+#include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/rhi/rhi_desc.h"
 
@@ -45,6 +46,7 @@
 #include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/platform/window/window_system.h"
 #include "runtime/resource/asset/texture2d_asset.h"
 #include "runtime/function/debug/frame_timing_service.h"
 #include "runtime/function/debug/gpu_timestamp_queries.h"
@@ -195,7 +197,7 @@ void fillGpuSkinPalette(const eastl::vector<glm::mat4>& joint_matrices,
 }
 
 VkFormat pickDeferredReceiverFormat(VkPhysicalDevice physical_device) {
-  const VkFormat candidates[] = {VK_FORMAT_R16_UINT, VK_FORMAT_R32_UINT};
+  const VkFormat candidates[] = {VK_FORMAT_R32_UINT, VK_FORMAT_R16_UINT};
   const VkFormatFeatureFlags needed =
       VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
       VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
@@ -512,6 +514,88 @@ void DeferredRenderPath::createRenderPasses() {
       LOG_FATAL("[DeferredRenderPath] lighting vkCreateRenderPass failed: {}",
                 static_cast<int>(result));
     }
+
+    color.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    const VkResult hdr_result =
+        vkCreateRenderPass(device, &rp_info, nullptr, &m_lighting_hdr_render_pass);
+    if (hdr_result != VK_SUCCESS) {
+      LOG_FATAL("[DeferredRenderPath] HDR lighting vkCreateRenderPass failed: {}",
+                static_cast<int>(hdr_result));
+    }
+
+    // Lit pre-fog HDR ribbon pass: LOAD HDR color + LOAD read-only depth.
+    VkAttachmentDescription ribbon_attachments[2]{};
+    ribbon_attachments[0].format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    ribbon_attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    ribbon_attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    ribbon_attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    ribbon_attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    ribbon_attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    ribbon_attachments[0].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    ribbon_attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    ribbon_attachments[1].format = VK_FORMAT_D32_SFLOAT;
+    ribbon_attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    ribbon_attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    ribbon_attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    ribbon_attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    ribbon_attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    ribbon_attachments[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    ribbon_attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+
+    VkAttachmentReference ribbon_color_ref{};
+    ribbon_color_ref.attachment = 0;
+    ribbon_color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference ribbon_depth_ref{};
+    ribbon_depth_ref.attachment = 1;
+    ribbon_depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+
+    VkSubpassDescription ribbon_subpass{};
+    ribbon_subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    ribbon_subpass.colorAttachmentCount = 1;
+    ribbon_subpass.pColorAttachments = &ribbon_color_ref;
+    ribbon_subpass.pDepthStencilAttachment = &ribbon_depth_ref;
+
+    VkSubpassDependency ribbon_deps[2]{};
+    ribbon_deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    ribbon_deps[0].dstSubpass = 0;
+    ribbon_deps[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                  VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    ribbon_deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                  VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    ribbon_deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    ribbon_deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                                   VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+    ribbon_deps[0].dependencyFlags = 0;
+
+    ribbon_deps[1].srcSubpass = 0;
+    ribbon_deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    ribbon_deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    ribbon_deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                  VK_PIPELINE_STAGE_TRANSFER_BIT;
+    ribbon_deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    ribbon_deps[1].dstAccessMask =
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+    ribbon_deps[1].dependencyFlags = 0;
+
+    VkRenderPassCreateInfo ribbon_rp_info{};
+    ribbon_rp_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    ribbon_rp_info.attachmentCount = 2;
+    ribbon_rp_info.pAttachments = ribbon_attachments;
+    ribbon_rp_info.subpassCount = 1;
+    ribbon_rp_info.pSubpasses = &ribbon_subpass;
+    ribbon_rp_info.dependencyCount = 2;
+    ribbon_rp_info.pDependencies = ribbon_deps;
+
+    const VkResult ribbon_rp_result = vkCreateRenderPass(
+        device, &ribbon_rp_info, nullptr, &m_hdr_ribbon_render_pass);
+    if (ribbon_rp_result != VK_SUCCESS) {
+      LOG_FATAL("[DeferredRenderPath] HDR ribbon vkCreateRenderPass failed: {}",
+                static_cast<int>(ribbon_rp_result));
+    }
   }
 
   if (m_vrs_device) {
@@ -531,6 +615,14 @@ void DeferredRenderPath::destroyRenderPasses() {
   if (m_lighting_vrs_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(device, m_lighting_vrs_render_pass, nullptr);
     m_lighting_vrs_render_pass = VK_NULL_HANDLE;
+  }
+  if (m_hdr_ribbon_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(device, m_hdr_ribbon_render_pass, nullptr);
+    m_hdr_ribbon_render_pass = VK_NULL_HANDLE;
+  }
+  if (m_lighting_hdr_render_pass != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(device, m_lighting_hdr_render_pass, nullptr);
+    m_lighting_hdr_render_pass = VK_NULL_HANDLE;
   }
   if (m_lighting_render_pass != VK_NULL_HANDLE) {
     vkDestroyRenderPass(device, m_lighting_render_pass, nullptr);
@@ -834,6 +926,39 @@ void DeferredRenderPath::createPipelines() {
         "[DeferredRenderPath] deferred_lighting.slang must not bind the "
         "Bindless texture table");
   }
+  if (m_lighting_hdr_render_pass != VK_NULL_HANDLE) {
+    rhi::GraphicsPipelineDesc lighting_hdr_desc = lighting_desc;
+    lighting_hdr_desc.shared_descriptor_set_layout = reinterpret_cast<uint64_t>(
+        m_lighting_pipeline->nativePipeline()->getDescriptorSetLayout());
+    m_lighting_hdr_pipeline =
+        eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
+    m_lighting_hdr_pipeline->bind(m_vk_context, m_slang_compiler);
+    m_lighting_hdr_pipeline->initializeWithRenderPass(m_lighting_hdr_render_pass,
+                                                      lighting_hdr_desc);
+  }
+  if (m_hdr_ribbon_render_pass != VK_NULL_HANDLE) {
+    rhi::GraphicsPipelineDesc ribbon_desc{};
+    ribbon_desc.shader_path = "engine/shaders/line3d_ribbon_lit.slang";
+    ribbon_desc.enable_vertex_input = false;
+    ribbon_desc.topology = rhi::PrimitiveTopology::TriangleList;
+    ribbon_desc.cull_mode = rhi::CullMode::None;
+    ribbon_desc.enable_blend = true;
+    ribbon_desc.enable_depth_test = true;
+    ribbon_desc.enable_depth_write = false;
+    ribbon_desc.depth_compare_op = rhi::CompareOp::LessOrEqual;
+    ribbon_desc.color_attachment_count = 1;
+    ribbon_desc.expected_descriptor_binding_count = 2;
+    ribbon_desc.expected_descriptor_bindings[0] = 0;
+    ribbon_desc.expected_descriptor_bindings[1] = 1;
+    ribbon_desc.expected_descriptor_kinds[0] = ShaderDescriptorKind::UniformBuffer;
+    ribbon_desc.expected_descriptor_kinds[1] = ShaderDescriptorKind::StorageBuffer;
+    m_lit_ribbon_pipeline =
+        eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
+    m_lit_ribbon_pipeline->bind(m_vk_context, m_slang_compiler);
+    m_lit_ribbon_pipeline->initializeWithRenderPass(m_hdr_ribbon_render_pass,
+                                                    ribbon_desc);
+    createHdrRibbonResources();
+  }
   if (m_lighting_vrs_render_pass != VK_NULL_HANDLE) {
     rhi::GraphicsPipelineDesc lighting_vrs_desc = lighting_desc;
     lighting_vrs_desc.enable_fragment_shading_rate = true;
@@ -884,6 +1009,15 @@ void DeferredRenderPath::destroyPipelines() {
   if (m_lighting_vrs_pipeline) {
     m_lighting_vrs_pipeline->shutdown();
     m_lighting_vrs_pipeline.reset();
+  }
+  destroyHdrRibbonResources();
+  if (m_lit_ribbon_pipeline) {
+    m_lit_ribbon_pipeline->shutdown();
+    m_lit_ribbon_pipeline.reset();
+  }
+  if (m_lighting_hdr_pipeline) {
+    m_lighting_hdr_pipeline->shutdown();
+    m_lighting_hdr_pipeline.reset();
   }
   if (m_lighting_pipeline) {
     m_lighting_pipeline->shutdown();
@@ -1094,26 +1228,29 @@ void DeferredRenderPath::createDescriptorResources() {
   }
 }
 
-void DeferredRenderPath::createWorldLutResources() {
+void DeferredRenderPath::createWorldLutResources(const eastl::string& lut_path) {
   destroyWorldLutResources();
   if (m_vk_context == nullptr || m_vk_allocator == nullptr) {
     return;
   }
 
-  // Locate real DogWalk 33x33x33 LUT (`lut_world_01.png`, 1089x33 strip) from
-  // the open project first; fall back to identity 33^3 LUT when absent.
+  // Locate project-relative 3D LUT strip (e.g. "Resources/Textures/lut.png")
+  // configured on EnvironmentComponent; fall back to identity 33^3 LUT.
   eastl::vector<std::filesystem::path> candidates;
-  if (g_runtime_global_context.m_file_system) {
+  if (!lut_path.empty() && g_runtime_global_context.m_file_system) {
+    const std::filesystem::path configured(lut_path.c_str());
+    const std::filesystem::path resolved =
+        g_runtime_global_context.m_file_system->resolveContentPath(configured);
+    if (!resolved.empty()) {
+      candidates.push_back(resolved);
+    }
     const std::filesystem::path root =
         g_runtime_global_context.m_file_system->getProjectRoot();
-    if (!root.empty()) {
-      candidates.push_back(root / "Resources" / "Textures" / "lut_world_01.png");
-      candidates.push_back(root / "Resources" / "lut_world_01.png");
-      candidates.push_back(root / "Assets" / "Textures" / "lut_world_01.png");
+    if (!configured.is_absolute() && !root.empty()) {
+      candidates.push_back(root / configured);
     }
   }
-  candidates.push_back(
-      std::filesystem::path(R"(D:\Dev\dogwalk-repo\pro\game\assets\textures\lut_world_01.png)"));
+  m_loaded_lut_path = lut_path;
 
   uint32_t lut_w = 0;
   uint32_t lut_h = 0;
@@ -1422,6 +1559,48 @@ void DeferredRenderPath::createSlot(uint32_t slot_index) {
         slot_index, static_cast<int>(result));
   }
 
+  if (m_lighting_hdr_render_pass != VK_NULL_HANDLE) {
+    createColorImage(m_vk_context, m_vk_allocator, m_width, m_height,
+                     VK_FORMAT_R16G16B16A16_SFLOAT, "lighting_hdr",
+                     &slot.hdr_color_image, &slot.hdr_color_allocation,
+                     &slot.hdr_color_view);
+    VkFramebufferCreateInfo hdr_fb{};
+    hdr_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    hdr_fb.renderPass = m_lighting_hdr_render_pass;
+    hdr_fb.attachmentCount = 1;
+    hdr_fb.pAttachments = &slot.hdr_color_view;
+    hdr_fb.width = m_width;
+    hdr_fb.height = m_height;
+    hdr_fb.layers = 1;
+    result = vkCreateFramebuffer(device, &hdr_fb, nullptr,
+                                 &slot.lighting_hdr_framebuffer);
+    if (result != VK_SUCCESS) {
+      LOG_FATAL(
+          "[DeferredRenderPath] HDR lighting vkCreateFramebuffer failed (slot {}): {}",
+          slot_index, static_cast<int>(result));
+    }
+
+    if (m_hdr_ribbon_render_pass != VK_NULL_HANDLE) {
+      VkImageView ribbon_views[2] = {slot.hdr_color_view,
+                                     m_offscreen->getDepthImageView(slot_index)};
+      VkFramebufferCreateInfo ribbon_fb{};
+      ribbon_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+      ribbon_fb.renderPass = m_hdr_ribbon_render_pass;
+      ribbon_fb.attachmentCount = 2;
+      ribbon_fb.pAttachments = ribbon_views;
+      ribbon_fb.width = m_width;
+      ribbon_fb.height = m_height;
+      ribbon_fb.layers = 1;
+      result = vkCreateFramebuffer(device, &ribbon_fb, nullptr,
+                                   &slot.hdr_ribbon_framebuffer);
+      if (result != VK_SUCCESS) {
+        LOG_FATAL(
+            "[DeferredRenderPath] HDR ribbon vkCreateFramebuffer failed (slot {}): {}",
+            slot_index, static_cast<int>(result));
+      }
+    }
+  }
+
   if (m_vrs_device && m_lighting_vrs_render_pass != VK_NULL_HANDLE) {
     VkImageCreateInfo rate_info{};
     rate_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -1549,6 +1728,24 @@ void DeferredRenderPath::destroySlot(uint32_t slot_index) {
   if (slot.lighting_vrs_framebuffer != VK_NULL_HANDLE) {
     vkDestroyFramebuffer(device, slot.lighting_vrs_framebuffer, nullptr);
     slot.lighting_vrs_framebuffer = VK_NULL_HANDLE;
+  }
+  if (slot.hdr_ribbon_framebuffer != VK_NULL_HANDLE) {
+    vkDestroyFramebuffer(device, slot.hdr_ribbon_framebuffer, nullptr);
+    slot.hdr_ribbon_framebuffer = VK_NULL_HANDLE;
+  }
+  if (slot.lighting_hdr_framebuffer != VK_NULL_HANDLE) {
+    vkDestroyFramebuffer(device, slot.lighting_hdr_framebuffer, nullptr);
+    slot.lighting_hdr_framebuffer = VK_NULL_HANDLE;
+  }
+  if (slot.hdr_color_view != VK_NULL_HANDLE) {
+    vkDestroyImageView(device, slot.hdr_color_view, nullptr);
+    slot.hdr_color_view = VK_NULL_HANDLE;
+  }
+  if (slot.hdr_color_image != VK_NULL_HANDLE) {
+    vmaDestroyImage(m_vk_allocator->getAllocator(), slot.hdr_color_image,
+                    slot.hdr_color_allocation);
+    slot.hdr_color_image = VK_NULL_HANDLE;
+    slot.hdr_color_allocation = VK_NULL_HANDLE;
   }
   if (slot.lighting_framebuffer != VK_NULL_HANDLE) {
     vkDestroyFramebuffer(device, slot.lighting_framebuffer, nullptr);
@@ -1785,7 +1982,7 @@ void DeferredRenderPath::drawGBufferList(VkCommandBuffer cmd,
 void DeferredRenderPath::uploadLightingUniforms(
     const ForwardFrameState& frame_state, const ForwardOpaqueDraw* opaque_draws,
     uint32_t opaque_draw_count, uint32_t frame_index,
-    GpuDrivenRenderer* gpu_driven) {
+    GpuDrivenRenderer* gpu_driven, bool use_clustered_froxels) {
   DeferredLightingUniformData ubo{};
   ubo.inv_view_projection =
       glm::inverse(frame_state.projection * frame_state.view);
@@ -1835,7 +2032,9 @@ void DeferredRenderPath::uploadLightingUniforms(
   if (scene != nullptr) {
     list_count = buildDeferredFullscreenLightList(
         *scene, list, k_max_deferred_light_list);
-    ubo.light_count = glm::vec4(static_cast<float>(list_count), 0.0f, 0.0f, 0.0f);
+    ubo.light_count = glm::vec4(static_cast<float>(list_count), 0.0f,
+                                frame_state.defer_display_to_fog ? 1.0f : 0.0f,
+                                0.0f);
     for (size_t i = 0; i < list_count; ++i) {
       packEvaluatedLight(ubo.lights[i], list[i], frame_state.shadow_caster_id,
                          frame_state.shadows_enabled, &frame_state.local_shadows);
@@ -1850,31 +2049,43 @@ void DeferredRenderPath::uploadLightingUniforms(
     gpu.position_type = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
     gpu.color_flags = glm::vec4(frame_state.shading.light_color, 1.0f);
     gpu.emit_range = glm::vec4(-light_dir, 0.0f);
-    gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+    gpu.cone_area = glm::vec4(1.0f, 0.0f, 1.0f, 0.0f);
     gpu.axis_x = glm::vec4(1.0f, 0.0f, 0.0f,
                            frame_state.shadows_enabled ? 1.0f : 0.0f);
     list_count = 1;
-    ubo.light_count = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+    ubo.light_count = glm::vec4(1.0f, 0.0f,
+                                frame_state.defer_display_to_fog ? 1.0f : 0.0f,
+                                0.0f);
     ubo.ambient_color = glm::vec4(frame_state.shading.ambient_color, 0.0f);
   }
 
   EvaluatedLight clustered[k_max_clustered_lights];
   size_t clustered_count = 0;
-  if (scene != nullptr) {
+  if (use_clustered_froxels && scene != nullptr) {
     clustered_count = buildClusteredPointSpotList(
         *scene, clustered, k_max_clustered_lights, &frame_state.camera_position);
   }
   m_uploaded_clustered_light_count = static_cast<uint32_t>(clustered_count);
   ubo.clustered_params = glm::vec4(
       static_cast<float>(clustered_count),
-      frame_state.shading.froxel_occupancy_heatmap ? 1.0f : 0.0f,
+      (use_clustered_froxels && frame_state.shading.froxel_occupancy_heatmap)
+          ? 1.0f
+          : 0.0f,
       frame_state.dof_enabled ? frame_state.dof_amount : 0.0f,
       frame_state.dof_near_distance);
   ubo.view_projection = frame_state.projection * frame_state.view;
   m_last_sdfgi_look_flag = 0.0f;
   if (frame_state.world_look_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
+    const eastl::string effective_lut_path =
+        env.lut_enabled ? env.color_lut_path : eastl::string{};
+    if (effective_lut_path != m_loaded_lut_path && m_vk_context != nullptr) {
+      vkDeviceWaitIdle(m_vk_context->getDevice());
+      createWorldLutResources(effective_lut_path);
+      m_lighting_desc_slot = {~0u, ~0u};
+    }
     const PaperLookGlobals& paper = frame_state.paper_look;
+    ubo.light_count.y = static_cast<float>(std::clamp(env.tonemap_mode, 0, 3));
     ubo.paper_chocomel = glm::vec4(paper.chocomel_position, 1.0f);
     ubo.paper_pinda = glm::vec4(paper.pinda_position, 1.0f);
     ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
@@ -1895,6 +2106,10 @@ void DeferredRenderPath::uploadLightingUniforms(
                              env.lut_enabled ? 1.0f : 0.0f);
     ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
                             env.background_energy, env.sdfgi_bounce_feedback);
+    ubo.sky_cover = glm::vec4(std::clamp(env.sky_cover_opacity, 0.0f, 1.0f),
+                              0.0f, 0.0f, 0.0f);
+    ubo.ambient_color.w = std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
+                          std::max(env.background_energy, 0.0f);
     if (sdfgi_volumes_ready) {
       for (uint32_t c = 0; c < k_sdfgi_cascade_count; ++c) {
         ubo.sdfgi_cascade_origin_cell[c] = m_sdfgi_cascade->probeOriginCell(c);
@@ -1903,6 +2118,25 @@ void DeferredRenderPath::uploadLightingUniforms(
     if (env.sky_enabled) {
       ubo.background_color = glm::vec4(env.background_color, 1.0f);
     }
+  }
+  {
+    float ign_scale_x = 1.0f;
+    float ign_scale_y = 1.0f;
+    if (g_runtime_global_context.m_window_system != nullptr && m_width > 0u &&
+        m_height > 0u) {
+      const eastl::array<int, 2> drawable =
+          g_runtime_global_context.m_window_system->getDrawableSize();
+      if (drawable[0] > 0 && drawable[1] > 0 &&
+          static_cast<uint32_t>(drawable[0]) < m_width &&
+          static_cast<uint32_t>(drawable[1]) < m_height) {
+        ign_scale_x =
+            static_cast<float>(drawable[0]) / static_cast<float>(m_width);
+        ign_scale_y =
+            static_cast<float>(drawable[1]) / static_cast<float>(m_height);
+      }
+    }
+    ubo.sky_cover.y = ign_scale_x;
+    ubo.sky_cover.z = ign_scale_y;
   }
 
   GpuSceneLight clustered_gpu[k_max_clustered_lights]{};
@@ -2965,6 +3199,8 @@ void DeferredRenderPath::recordGBufferPass(
   const bool record_gpu = gpu_driven != nullptr && gpu_draws != nullptr &&
                           gpu_draw_count > 0;
   const bool viewport_stream = stream == SecondaryStream::viewport;
+  const uint32_t gpu_view_slot = GpuDrivenRenderer::viewSlotForCameraPreview(
+      stream == SecondaryStream::camera_preview);
   if (record_gpu) {
     if (viewport_stream) {
       GpuPassScope gpu(frameGpuQueries(), command_buffer,
@@ -2973,12 +3209,11 @@ void DeferredRenderPath::recordGBufferPass(
       gpu_driven->uploadAndCull(
           command_buffer, frame_index, gpu_draws, gpu_draw_count, frame_state,
           viewport_stream && frame_state.camera_distance < 2000.0f,
-          /*copy_hud_counts=*/true);
+          /*copy_hud_counts=*/true, gpu_view_slot);
     } else {
       gpu_driven->uploadAndCull(
           command_buffer, frame_index, gpu_draws, gpu_draw_count, frame_state,
-          viewport_stream && frame_state.camera_distance < 2000.0f,
-          /*copy_hud_counts=*/false);
+          false, /*copy_hud_counts=*/false, gpu_view_slot);
     }
   }
 
@@ -3029,7 +3264,8 @@ void DeferredRenderPath::recordGBufferPass(
                     opaque_draw_count, frame_index);
     if (record_gpu) {
       gpu_driven->recordGBufferIndirect(gbuffer_secondary, frame_index,
-                                        frame_state, false, m_fallback_texture);
+                                        frame_state, false, m_fallback_texture,
+                                        gpu_view_slot);
     }
     pool.end(stream, SecondaryPass::gbuffer_opaque, frame_index);
     SecondaryCommandBufferPool::execute(command_buffer, gbuffer_secondary);
@@ -3057,7 +3293,8 @@ void DeferredRenderPath::recordGBufferPass(
           VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
       bindViewportScissor(command_buffer, extent.width, extent.height);
       gpu_driven->recordGBufferIndirect(command_buffer, frame_index, frame_state,
-                                        true, m_fallback_texture);
+                                        true, m_fallback_texture,
+                                        gpu_view_slot);
       vkCmdEndRenderPass(command_buffer);
       m_offscreen->setDepthLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     }
@@ -3098,30 +3335,41 @@ void DeferredRenderPath::recordLightingPass(
   SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
   ASSERT(pool.isAllocated());
 
-  const bool use_vrs = vrsAttachmentEnabled() &&
+  const bool use_clustered_froxels = stream == SecondaryStream::viewport;
+  const bool use_hdr = frame_state.defer_display_to_fog &&
+                       m_lighting_hdr_render_pass != VK_NULL_HANDLE &&
+                       m_lighting_hdr_pipeline != nullptr &&
+                       slot.lighting_hdr_framebuffer != VK_NULL_HANDLE;
+  const bool use_vrs = !use_hdr && stream == SecondaryStream::viewport &&
+                       vrsAttachmentEnabled() &&
                        slot.lighting_vrs_framebuffer != VK_NULL_HANDLE &&
                        m_lighting_vrs_pipeline != nullptr;
   VkRenderPass lighting_rp =
-      use_vrs ? m_lighting_vrs_render_pass : m_lighting_render_pass;
+      use_hdr ? m_lighting_hdr_render_pass
+              : (use_vrs ? m_lighting_vrs_render_pass : m_lighting_render_pass);
   VkFramebuffer lighting_fb =
-      use_vrs ? slot.lighting_vrs_framebuffer : slot.lighting_framebuffer;
+      use_hdr ? slot.lighting_hdr_framebuffer
+              : (use_vrs ? slot.lighting_vrs_framebuffer : slot.lighting_framebuffer);
   vulkan_backend::VulkanGraphicsPipeline* lighting_pipe =
-      use_vrs ? m_lighting_vrs_pipeline.get() : m_lighting_pipeline.get();
+      use_hdr ? m_lighting_hdr_pipeline.get()
+              : (use_vrs ? m_lighting_vrs_pipeline.get() : m_lighting_pipeline.get());
   ASSERT(lighting_pipe != nullptr && lighting_pipe->nativePipeline() != nullptr);
 
   // Lighting: fullscreen triangle into the offscreen color (CLEAR).
   {
     uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
-                           frame_index, gpu_driven);
+                           frame_index, gpu_driven, use_clustered_froxels);
     barrierLightingHostWrites(command_buffer, frame_index);
     writeLightingDescriptors(frame_index, slot_index);
     writeFroxelDescriptors(frame_index);
-    if (stream == SecondaryStream::viewport) {
+    if (use_clustered_froxels) {
       GpuPassScope gpu(frameGpuQueries(), command_buffer,
                        GpuTimestampZone::internal_froxel);
       BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "froxel");
       recordFroxelFill(command_buffer, frame_state, frame_index);
     } else {
+      // Clear froxel light counts to 0 without dispatching clustered fill
+      // (m_uploaded_clustered_light_count == 0 when use_clustered_froxels is false).
       recordFroxelFill(command_buffer, frame_state, frame_index);
     }
 
@@ -3143,7 +3391,9 @@ void DeferredRenderPath::recordLightingPass(
       rp_begin.pClearValues = &clear;
       vkCmdBeginRenderPass(command_buffer, &rp_begin,
                            VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
-      m_offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      if (!use_hdr) {
+        m_offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      }
 
       const VkCommandBuffer lighting_secondary =
           pool.begin(stream, SecondaryPass::deferred_lighting, frame_index,
@@ -3168,8 +3418,14 @@ void DeferredRenderPath::recordLightingPass(
       pool.end(stream, SecondaryPass::deferred_lighting, frame_index);
       SecondaryCommandBufferPool::execute(command_buffer, lighting_secondary);
       vkCmdEndRenderPass(command_buffer);
-      m_offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+      if (!use_hdr) {
+        m_offscreen->setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+      }
     }
+  }
+
+  if (use_hdr) {
+    return;
   }
 
   const bool run_sobel = use_vrs && !frame_state.shading.froxel_occupancy_heatmap;
@@ -3189,11 +3445,313 @@ void DeferredRenderPath::recordLightingPass(
   cmdBarrierForLoadPass(command_buffer);
   m_offscreen->beginLoadRenderPass(command_buffer,
                                    VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const uint32_t forward_descriptor_frame =
+      (stream == SecondaryStream::camera_preview)
+          ? ForwardRenderPath::cameraPreviewDescriptorFrame(frame_index)
+          : frame_index;
   m_forward_path->recordSceneOverlayAndTransparent(
       command_buffer, m_offscreen->getLoadRenderPass(),
       m_offscreen->getFramebuffer(), extent, frame_state, transparent_draws,
-      transparent_draw_count, frame_index, draw_overlays, stream, frame_index);
+      transparent_draw_count, forward_descriptor_frame, draw_overlays, stream,
+      frame_index);
   m_offscreen->endLoadRenderPass(command_buffer);
+}
+
+void DeferredRenderPath::createHdrRibbonResources() {
+  if (m_vk_context == nullptr || m_vk_allocator == nullptr ||
+      m_lit_ribbon_pipeline == nullptr) {
+    return;
+  }
+  constexpr uint32_t k_min_segments = 256u;
+  constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
+  constexpr VkDeviceSize k_ubo_size = 272u;  // Line3DRibbonLitUniformData std140
+  m_hdr_ribbon_uniform_buffers.resize(k_frames);
+  m_hdr_ribbon_segment_buffers.resize(k_frames);
+  for (uint32_t i = 0; i < k_frames; ++i) {
+    m_hdr_ribbon_uniform_buffers[i] = eastl::make_unique<VulkanBuffer>();
+    m_hdr_ribbon_uniform_buffers[i]->create(
+        m_vk_allocator, k_ubo_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        VMA_MEMORY_USAGE_CPU_TO_GPU);
+    m_hdr_ribbon_segment_buffers[i] = eastl::make_unique<VulkanBuffer>();
+    m_hdr_ribbon_segment_buffers[i]->create(
+        m_vk_allocator,
+        static_cast<VkDeviceSize>(k_min_segments * sizeof(Line3DRibbonSegment)),
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+  }
+
+  VkDevice device = m_vk_context->getDevice();
+  VkDescriptorPoolSize pool_sizes[2]{};
+  pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  pool_sizes[0].descriptorCount = k_frames;
+  pool_sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+  pool_sizes[1].descriptorCount = k_frames;
+  VkDescriptorPoolCreateInfo pool_info{};
+  pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  pool_info.poolSizeCount = 2;
+  pool_info.pPoolSizes = pool_sizes;
+  pool_info.maxSets = k_frames;
+  const VkResult pool_res = vkCreateDescriptorPool(
+      device, &pool_info, nullptr, &m_hdr_ribbon_descriptor_pool);
+  if (pool_res != VK_SUCCESS) {
+    LOG_FATAL("[DeferredRenderPath] HDR ribbon descriptor pool failed: {}",
+              static_cast<int>(pool_res));
+  }
+
+  const VkDescriptorSetLayout layout =
+      m_lit_ribbon_pipeline->nativePipeline()->getDescriptorSetLayout();
+  VkDescriptorSetLayout layouts[k_frames];
+  for (uint32_t i = 0; i < k_frames; ++i) {
+    layouts[i] = layout;
+  }
+  VkDescriptorSetAllocateInfo alloc_info{};
+  alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  alloc_info.descriptorPool = m_hdr_ribbon_descriptor_pool;
+  alloc_info.descriptorSetCount = k_frames;
+  alloc_info.pSetLayouts = layouts;
+  const VkResult set_res = vkAllocateDescriptorSets(
+      device, &alloc_info, m_hdr_ribbon_descriptor_sets.data());
+  if (set_res != VK_SUCCESS) {
+    LOG_FATAL("[DeferredRenderPath] HDR ribbon descriptor sets failed: {}",
+              static_cast<int>(set_res));
+  }
+  for (uint32_t i = 0; i < k_frames; ++i) {
+    VkDescriptorBufferInfo ubo_info{};
+    ubo_info.buffer = m_hdr_ribbon_uniform_buffers[i]->getBuffer();
+    ubo_info.offset = 0;
+    ubo_info.range = k_ubo_size;
+    VkDescriptorBufferInfo ssbo_info{};
+    ssbo_info.buffer = m_hdr_ribbon_segment_buffers[i]->getBuffer();
+    ssbo_info.offset = 0;
+    ssbo_info.range = m_hdr_ribbon_segment_buffers[i]->getSize();
+    VkWriteDescriptorSet writes[2]{};
+    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstSet = m_hdr_ribbon_descriptor_sets[i];
+    writes[0].dstBinding = 0;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    writes[0].descriptorCount = 1;
+    writes[0].pBufferInfo = &ubo_info;
+    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[1].dstSet = m_hdr_ribbon_descriptor_sets[i];
+    writes[1].dstBinding = 1;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[1].descriptorCount = 1;
+    writes[1].pBufferInfo = &ssbo_info;
+    vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+  }
+}
+
+void DeferredRenderPath::destroyHdrRibbonResources() {
+  if (m_vk_context == nullptr) {
+    return;
+  }
+  for (auto& buf : m_hdr_ribbon_uniform_buffers) {
+    if (buf) {
+      buf->destroy();
+      buf.reset();
+    }
+  }
+  m_hdr_ribbon_uniform_buffers.clear();
+  for (auto& buf : m_hdr_ribbon_segment_buffers) {
+    if (buf) {
+      buf->destroy();
+      buf.reset();
+    }
+  }
+  m_hdr_ribbon_segment_buffers.clear();
+  if (m_hdr_ribbon_descriptor_pool != VK_NULL_HANDLE) {
+    vkDestroyDescriptorPool(m_vk_context->getDevice(),
+                            m_hdr_ribbon_descriptor_pool, nullptr);
+    m_hdr_ribbon_descriptor_pool = VK_NULL_HANDLE;
+  }
+  m_hdr_ribbon_descriptor_sets.fill(VK_NULL_HANDLE);
+}
+
+void DeferredRenderPath::ensureHdrRibbonCapacity(uint32_t frame_slot,
+                                                 uint32_t segment_count) {
+  const uint32_t needed = std::max(segment_count, 1u);
+  const VkDeviceSize bytes =
+      static_cast<VkDeviceSize>(needed * sizeof(Line3DRibbonSegment));
+  if (m_hdr_ribbon_segment_buffers[frame_slot] &&
+      m_hdr_ribbon_segment_buffers[frame_slot]->getSize() >= bytes) {
+    return;
+  }
+  uint32_t cap = 256u;
+  while (cap < needed && cap < (1u << 28)) {
+    cap *= 2u;
+  }
+  m_hdr_ribbon_segment_buffers[frame_slot]->destroy();
+  m_hdr_ribbon_segment_buffers[frame_slot]->create(
+      m_vk_allocator,
+      static_cast<VkDeviceSize>(cap * sizeof(Line3DRibbonSegment)),
+      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+  VkDescriptorBufferInfo ssbo_info{};
+  ssbo_info.buffer = m_hdr_ribbon_segment_buffers[frame_slot]->getBuffer();
+  ssbo_info.offset = 0;
+  ssbo_info.range = m_hdr_ribbon_segment_buffers[frame_slot]->getSize();
+  VkWriteDescriptorSet write{};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.dstSet = m_hdr_ribbon_descriptor_sets[frame_slot];
+  write.dstBinding = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+  write.descriptorCount = 1;
+  write.pBufferInfo = &ssbo_info;
+  vkUpdateDescriptorSets(m_vk_context->getDevice(), 1, &write, 0, nullptr);
+}
+
+void DeferredRenderPath::recordHdrLitRibbons(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    uint32_t frame_index) {
+  const uint32_t count = DebugDraw::litRibbonCount();
+  if (count == 0u || m_lit_ribbon_pipeline == nullptr ||
+      m_hdr_ribbon_render_pass == VK_NULL_HANDLE ||
+      m_hdr_ribbon_descriptor_pool == VK_NULL_HANDLE) {
+    return;
+  }
+  VkExtent2D extent{};
+  uint32_t slot_index = 0;
+  if (!prepareViewportRecord(frame_index, &extent, &slot_index)) {
+    return;
+  }
+  const GBufferSlot& slot = m_slots[slot_index];
+  if (slot.hdr_ribbon_framebuffer == VK_NULL_HANDLE) {
+    return;
+  }
+  const uint32_t fslot = frame_index % VulkanSync::k_max_frames_in_flight;
+  ensureHdrRibbonCapacity(fslot, count);
+  m_hdr_ribbon_segment_buffers[fslot]->upload(
+      DebugDraw::litRibbonData(),
+      static_cast<VkDeviceSize>(count * sizeof(Line3DRibbonSegment)));
+
+  struct Line3DRibbonLitUniformData {
+    glm::mat4 view_proj{1.0f};
+    glm::vec4 camera_pos{0.0f};
+    glm::vec4 sky_top_energy{0.0f};
+    glm::vec4 sky_horizon_curve{0.0f};
+    glm::vec4 sky_sun{0.0f};
+    glm::vec4 ambient_light_params{0.0f};
+    glm::vec4 dir_light_colors[4]{};
+    glm::vec4 dir_light_dirs[4]{};
+  };
+  static_assert(sizeof(Line3DRibbonLitUniformData) == 272u,
+                "Line3DRibbonLitUniformData must match line3d_ribbon_lit.slang");
+
+  Line3DRibbonLitUniformData r_ubo{};
+  r_ubo.view_proj = frame_state.projection * frame_state.view;
+  r_ubo.camera_pos =
+      glm::vec4(frame_state.camera_position, static_cast<float>(count));
+  const bool world_look = frame_state.world_look_enabled;
+  if (world_look) {
+    const EnvironmentComponent& env = frame_state.world_environment;
+    r_ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
+    r_ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
+    r_ubo.sky_sun = glm::vec4(env.sun_angle_max, env.sun_curve,
+                              env.background_energy,
+                              std::clamp(env.sky_cover_opacity, 0.0f, 1.0f));
+    const float sky_scale =
+        std::clamp(env.ambient_sky_contribution, 0.0f, 1.0f) *
+        std::max(env.background_energy, 0.0f);
+    r_ubo.ambient_light_params =
+        glm::vec4(env.sky_enabled ? 1.0f : 0.0f, sky_scale, 0.0f, 1.0f);
+  } else {
+    const float amb = (frame_state.shading.ambient_color.x +
+                       frame_state.shading.ambient_color.y +
+                       frame_state.shading.ambient_color.z) /
+                      3.0f;
+    r_ubo.ambient_light_params = glm::vec4(0.0f, amb, 0.0f, 0.0f);
+  }
+
+  const SceneInstance* scene =
+      frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
+  if (scene != nullptr) {
+    EvaluatedLight list[k_max_deferred_light_list]{};
+    const size_t list_count =
+        buildDeferredFullscreenLightList(*scene, list, k_max_deferred_light_list);
+    uint32_t dir_written = 0;
+    for (size_t i = 0; i < list_count && dir_written < 4u; ++i) {
+      if (list[i].type != LightType::directional ||
+          !lightContributionIncludesIlluminate(list[i].contribution)) {
+        continue;
+      }
+      r_ubo.dir_light_colors[dir_written] =
+          glm::vec4(list[i].color_times_intensity, 1.0f);
+      r_ubo.dir_light_dirs[dir_written] = glm::vec4(list[i].world_emit, 0.0f);
+      ++dir_written;
+    }
+    r_ubo.ambient_light_params.z = static_cast<float>(dir_written);
+  }
+  m_hdr_ribbon_uniform_buffers[fslot]->upload(&r_ubo, sizeof(r_ubo));
+
+  cmdImageBarrier(command_buffer, slot.hdr_color_image,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+                  VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+  VkRenderPassBeginInfo rp_begin{};
+  rp_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  rp_begin.renderPass = m_hdr_ribbon_render_pass;
+  rp_begin.framebuffer = slot.hdr_ribbon_framebuffer;
+  rp_begin.renderArea.extent = extent;
+  vkCmdBeginRenderPass(command_buffer, &rp_begin, VK_SUBPASS_CONTENTS_INLINE);
+  VulkanPipeline* native = m_lit_ribbon_pipeline->nativePipeline();
+  vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    native->getGraphicsPipeline());
+  vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          native->getPipelineLayout(), 0, 1,
+                          &m_hdr_ribbon_descriptor_sets[fslot], 0, nullptr);
+  bindViewportScissor(command_buffer, extent.width, extent.height);
+  vkCmdDraw(command_buffer, 6u, count, 0u, 0u);
+  vkCmdEndRenderPass(command_buffer);
+
+  cmdImageBarrier(command_buffer, slot.hdr_color_image,
+                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT,
+                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                      VK_PIPELINE_STAGE_TRANSFER_BIT);
+}
+
+void DeferredRenderPath::recordPostLightingPass(
+    VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
+    const ForwardOpaqueDraw* transparent_draws,
+    uint32_t transparent_draw_count, uint32_t frame_index,
+    SecondaryStream stream, bool draw_overlays) {
+  VkExtent2D extent{};
+  uint32_t slot_index = 0;
+  if (!prepareViewportRecord(frame_index, &extent, &slot_index)) {
+    return;
+  }
+  cmdBarrierForLoadPass(command_buffer);
+  m_offscreen->beginLoadRenderPass(command_buffer,
+                                   VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+  const uint32_t forward_descriptor_frame =
+      (stream == SecondaryStream::camera_preview)
+          ? ForwardRenderPath::cameraPreviewDescriptorFrame(frame_index)
+          : frame_index;
+  m_forward_path->recordSceneOverlayAndTransparent(
+      command_buffer, m_offscreen->getLoadRenderPass(),
+      m_offscreen->getFramebuffer(), extent, frame_state, transparent_draws,
+      transparent_draw_count, forward_descriptor_frame, draw_overlays, stream,
+      frame_index);
+  m_offscreen->endLoadRenderPass(command_buffer);
+}
+
+VkImageView DeferredRenderPath::hdrSceneView(uint32_t frame_index) const {
+  const uint32_t slot_index = m_offscreen != nullptr
+                                  ? m_offscreen->getActiveBufferIndex()
+                                  : (frame_index % OffscreenRenderTarget::k_buffer_count);
+  return m_slots[slot_index].hdr_color_view;
+}
+
+VkImageView DeferredRenderPath::worldLutView() const {
+  return m_world_lut_texture ? m_world_lut_texture->getImageView()
+                             : VK_NULL_HANDLE;
 }
 
 }  // namespace Blunder

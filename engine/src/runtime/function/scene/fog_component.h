@@ -16,6 +16,9 @@ struct FogComponent final {
   float view_distance{60.0f};
   Vec3 albedo{1.0f, 1.0f, 1.0f};
   float scattering_g{0.2f};
+  Vec3 emission{0.0f, 0.0f, 0.0f};
+  float emission_energy{0.0f};
+  float ambient_inject{0.0f};
 };
 
 inline void sanitizeFogComponent(FogComponent& fog) {
@@ -23,13 +26,17 @@ inline void sanitizeFogComponent(FogComponent& fog) {
   fog.height_falloff = std::max(fog.height_falloff, 0.0f);
   fog.view_distance = std::max(fog.view_distance, 1e-3f);
   fog.scattering_g = glm::clamp(fog.scattering_g, -0.99f, 0.99f);
+  fog.emission_energy = std::max(fog.emission_energy, 0.0f);
+  fog.ambient_inject = std::max(fog.ambient_inject, 0.0f);
 }
 
 inline bool fogComponentsEqual(const FogComponent& a, const FogComponent& b) {
   return a.enabled == b.enabled && a.volumetric_enabled == b.volumetric_enabled &&
          a.density == b.density && a.height_falloff == b.height_falloff &&
          a.view_distance == b.view_distance && a.albedo == b.albedo &&
-         a.scattering_g == b.scattering_g;
+         a.scattering_g == b.scattering_g && a.emission == b.emission &&
+         a.emission_energy == b.emission_energy &&
+         a.ambient_inject == b.ambient_inject;
 }
 
 }  // namespace Blunder

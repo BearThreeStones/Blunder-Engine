@@ -54,7 +54,17 @@ bool hashFile(const std::filesystem::path& path, uint8_t out[32]) {
   }
   std::string bytes((std::istreambuf_iterator<char>(in)),
                     std::istreambuf_iterator<char>());
-  Blunder::sha256(bytes.data(), bytes.size(), out);
+  const std::string name = path.filename().generic_string();
+  std::string buf;
+  buf.reserve(name.size() + 1u + 8u + bytes.size());
+  buf.append(name);
+  buf.push_back('\0');
+  const uint64_t len = static_cast<uint64_t>(bytes.size());
+  for (int i = 0; i < 8; ++i) {
+    buf.push_back(static_cast<char>((len >> (i * 8)) & 0xffu));
+  }
+  buf.append(bytes);
+  Blunder::sha256(buf.data(), buf.size(), out);
   return true;
 }
 
@@ -304,6 +314,95 @@ int main() {
     expect_true("corrupt bytecode is miss and still compiles",
                 !compiler.lastBytecodeCacheHit() &&
                     !recovered.vertex.spirv_code.empty());
+  }
+
+  {
+    const std::filesystem::path inc_dir = cache_root / "inc_direct";
+    std::filesystem::create_directories(inc_dir, ec);
+    const std::filesystem::path common_a = inc_dir / "common_a.slang";
+    const std::filesystem::path root_a = inc_dir / "root_a.slang";
+    auto writeText = [](const std::filesystem::path& p, const char* txt) {
+      std::ofstream out(p, std::ios::binary | std::ios::trunc);
+      out << txt;
+      return static_cast<bool>(out);
+    };
+    expect_true("write common_a v1",
+                writeText(common_a,
+                          "static const float kVal = 0.25;\n"));
+    expect_true("write root_a",
+                writeText(root_a,
+                          "#include \"common_a.slang\"\n"
+                          "[shader(\"vertex\")]\n"
+                          "float4 vsMain() : SV_Position { return float4(0,0,0,1); }\n"
+                          "[shader(\"fragment\")]\n"
+                          "float4 fsMain() : SV_Target { return float4(kVal,0,0,1); }\n"));
+    const auto r1 = compiler.compileGraphicsProgram(
+        root_a.string().c_str(), "vsMain", "fsMain");
+    expect_true("direct include first compile miss",
+                !compiler.lastBytecodeCacheHit() && !r1.fragment.spirv_code.empty());
+    const auto r2 = compiler.compileGraphicsProgram(
+        root_a.string().c_str(), "vsMain", "fsMain");
+    expect_true("direct include warm cache hit",
+                compiler.lastBytecodeCacheHit());
+    expect_true("modify common_a only",
+                writeText(common_a,
+                          "static const float kVal = 0.75;\n"));
+    const auto r3 = compiler.compileGraphicsProgram(
+        root_a.string().c_str(), "vsMain", "fsMain");
+    expect_true("direct include change invalidates cache",
+                !compiler.lastBytecodeCacheHit());
+    const bool spirv_changed =
+        (r3.fragment.spirv_code.size() != r1.fragment.spirv_code.size()) ||
+        (std::memcmp(r3.fragment.spirv_code.data(),
+                     r1.fragment.spirv_code.data(),
+                     r1.fragment.spirv_code.size()) != 0);
+    expect_true("direct include change produces new SPIR-V", spirv_changed);
+    (void)r2;
+  }
+
+  {
+    const std::filesystem::path inc_dir = cache_root / "inc_nested";
+    std::filesystem::create_directories(inc_dir, ec);
+    const std::filesystem::path leaf = inc_dir / "leaf.slang";
+    const std::filesystem::path mid = inc_dir / "mid.slang";
+    const std::filesystem::path root = inc_dir / "root.slang";
+    auto writeText = [](const std::filesystem::path& p, const char* txt) {
+      std::ofstream out(p, std::ios::binary | std::ios::trunc);
+      out << txt;
+      return static_cast<bool>(out);
+    };
+    expect_true("write leaf v1",
+                writeText(leaf, "float leafValue() { return 0.1; }\n"));
+    expect_true("write mid",
+                writeText(mid,
+                          "#include \"leaf.slang\"\n"
+                          "float midValue() { return leafValue() * 2.0; }\n"));
+    expect_true("write root",
+                writeText(root,
+                          "#include \"mid.slang\"\n"
+                          "[shader(\"vertex\")]\n"
+                          "float4 vsMain() : SV_Position { return float4(0,0,0,1); }\n"
+                          "[shader(\"fragment\")]\n"
+                          "float4 fsMain() : SV_Target { return float4(midValue(),0,0,1); }\n"));
+    const auto r1 = compiler.compileGraphicsProgram(
+        root.string().c_str(), "vsMain", "fsMain");
+    expect_true("nested include first compile miss",
+                !compiler.lastBytecodeCacheHit() && !r1.fragment.spirv_code.empty());
+    compiler.compileGraphicsProgram(root.string().c_str(), "vsMain", "fsMain");
+    expect_true("nested include warm cache hit",
+                compiler.lastBytecodeCacheHit());
+    expect_true("modify leaf only",
+                writeText(leaf, "float leafValue() { return 0.9; }\n"));
+    const auto r3 = compiler.compileGraphicsProgram(
+        root.string().c_str(), "vsMain", "fsMain");
+    expect_true("nested include change invalidates cache",
+                !compiler.lastBytecodeCacheHit());
+    const bool spirv_changed =
+        (r3.fragment.spirv_code.size() != r1.fragment.spirv_code.size()) ||
+        (std::memcmp(r3.fragment.spirv_code.data(),
+                     r1.fragment.spirv_code.data(),
+                     r1.fragment.spirv_code.size()) != 0);
+    expect_true("nested include change produces new SPIR-V", spirv_changed);
   }
 
   compiler.shutdown();

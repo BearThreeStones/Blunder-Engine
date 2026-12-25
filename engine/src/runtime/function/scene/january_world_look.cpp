@@ -193,6 +193,12 @@ void ensureJanuaryWorldLook(SceneInstance& scene) {
   if (isValid(scene.findEntityByName("JanuaryWorldLook"))) {
     return;
   }
+  // If the scene already authors a generic EnvironmentComponent (e.g. via
+  // Blunder Editor / .scene.asset), respect the authored world look rather
+  // than injecting hardcoded DogWalk lights, fog, and environment.
+  if (pickEnvironment(scene) != nullptr) {
+    return;
+  }
   EntityId choc_id = k_invalid_entity_id;
   Vec3 choc_pos{0.0f};
   if (!findNamedOrGroup(scene, "Chocomel", choc_id, choc_pos)) {

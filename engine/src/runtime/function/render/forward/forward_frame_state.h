@@ -37,6 +37,9 @@ struct ForwardFrameState {
   float dof_near_distance{5.25f};
   float dof_transition{2.0f};
   float dof_amount{0.55f};
+  bool dof_far_enabled{false};
+  float dof_far_distance{13.0f};
+  float dof_far_transition{2.0f};
   float ortho_size{10.0f};
   ProjectionMode projection_mode{ProjectionMode::perspective};
   float projection_transition_t{0.0f};
@@ -58,6 +61,7 @@ struct ForwardFrameState {
   /// unchanged, so skip CPU gather / caster rebuild / descriptor rewrites.
   bool scene_static{false};
   bool world_look_enabled{false};
+  bool defer_display_to_fog{false};
   PaperLookGlobals paper_look{};
   EnvironmentComponent world_environment{};
 };

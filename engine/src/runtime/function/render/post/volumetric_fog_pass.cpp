@@ -10,6 +10,7 @@
 
 #include "EASTL/unique_ptr.h"
 #include "runtime/core/base/macro.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/function/render/forward/forward_shading.h"
 #include "runtime/function/render/offscreen_render_target.h"
 #include "runtime/function/render/slang/slang_compiler.h"
@@ -23,6 +24,7 @@
 #include "runtime/function/scene/gltf_unit_scale.h"
 #include "runtime/function/scene/light_eval.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/platform/window/window_system.h"
 
 namespace Blunder {
 
@@ -36,8 +38,10 @@ struct VolumetricFogUniformData {
   glm::vec4 grid_z_params{0.0f};
   glm::vec4 density_params{0.0f};
   glm::vec4 fog_albedo_g{1.0f, 1.0f, 1.0f, 0.2f};
-  glm::vec4 light_color{0.0f};
-  glm::vec4 light_dir{0.0f, 0.0f, -1.0f, 0.0f};
+  glm::vec4 fog_emission_ambient{0.0f, 0.0f, 0.0f, 0.0f};
+  glm::vec4 sky_ambient_radiance{0.25f, 0.25f, 0.25f, 0.0f};
+  glm::vec4 dir_light_colors[k_max_volumetric_fog_dir_lights]{};
+  glm::vec4 dir_light_dirs[k_max_volumetric_fog_dir_lights]{};
   glm::vec4 grid_size{1.0f};
   glm::vec4 jitter_temporal{0.0f, 0.0f, k_volumetric_fog_temporal_current, 0.0f};
   glm::vec4 local_light_count{0.0f};
@@ -46,7 +50,7 @@ struct VolumetricFogUniformData {
 
 static_assert(sizeof(GpuSceneLight) == 80,
               "FogLocalLight / GpuSceneLight must stay 5 float4s");
-static_assert(sizeof(VolumetricFogUniformData) == 976,
+static_assert(sizeof(VolumetricFogUniformData) == 1104,
               "VolumetricFogUniforms CPU/GPU size must match slang std140");
 static_assert(OffscreenRenderTarget::k_buffer_count == 2 &&
                   VulkanSync::k_max_frames_in_flight == 2,
@@ -285,6 +289,9 @@ void VolumetricFogPass::invalidateSlotCaches() {
     m_scatter_desc_current[slot] = ~0u;
     m_integrate_desc_scatter[slot] = ~0u;
     m_composite_depth_view[slot] = VK_NULL_HANDLE;
+    m_composite_scene_view[slot] = VK_NULL_HANDLE;
+    m_composite_lut_view[slot] = VK_NULL_HANDLE;
+    m_composite_lut_sampler[slot] = VK_NULL_HANDLE;
   }
 }
 
@@ -348,7 +355,7 @@ void VolumetricFogPass::createDescriptorResources() {
                     nullptr};
   make_layout(integrate_b, 4, &m_integrate_layout);
 
-  VkDescriptorSetLayoutBinding composite_b[7]{};
+  VkDescriptorSetLayoutBinding composite_b[9]{};
   composite_b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
                     VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, nullptr};
   composite_b[1] = {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -360,7 +367,10 @@ void VolumetricFogPass::createDescriptorResources() {
   composite_b[5] = {5, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
                     nullptr};
   composite_b[6] = {6, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-  make_layout(composite_b, 7, &m_composite_layout);
+  composite_b[7] = {7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+                    nullptr};
+  composite_b[8] = {8, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+  make_layout(composite_b, 9, &m_composite_layout);
 
   auto make_pipeline_layout = [&](VkDescriptorSetLayout set_layout,
                                   VkPipelineLayout* out) {
@@ -378,8 +388,8 @@ void VolumetricFogPass::createDescriptorResources() {
   VkDescriptorPoolSize pool_sizes[4]{};
   pool_sizes[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4u * k_fog_frames};
   pool_sizes[1] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4u * k_fog_frames};
-  pool_sizes[2] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8u * k_fog_frames};
-  pool_sizes[3] = {VK_DESCRIPTOR_TYPE_SAMPLER, 8u * k_fog_frames};
+  pool_sizes[2] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 10u * k_fog_frames};
+  pool_sizes[3] = {VK_DESCRIPTOR_TYPE_SAMPLER, 10u * k_fog_frames};
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool_info.poolSizeCount = 4;
@@ -760,12 +770,15 @@ void VolumetricFogPass::writeIntegrateDescriptors(uint32_t slot,
 }
 
 void VolumetricFogPass::writeCompositeDescriptors(uint32_t slot,
-                                                  OffscreenRenderTarget* offscreen) {
+                                                  OffscreenRenderTarget* offscreen,
+                                                  VkImageView scene_view,
+                                                  VkImageView lut_view,
+                                                  VkSampler lut_sampler) {
   VkDescriptorBufferInfo ubo{};
   ubo.buffer = m_uniform_buffer[slot]->getBuffer();
   ubo.range = sizeof(VolumetricFogUniformData);
   VkDescriptorImageInfo scene{};
-  scene.imageView = m_scene_snapshot_view[slot];
+  scene.imageView = scene_view;
   scene.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo scene_sampler{};
   scene_sampler.sampler = m_linear_sampler;
@@ -779,9 +792,14 @@ void VolumetricFogPass::writeCompositeDescriptors(uint32_t slot,
   integrated.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   VkDescriptorImageInfo integrated_sampler{};
   integrated_sampler.sampler = m_linear_sampler;
+  VkDescriptorImageInfo lut{};
+  lut.imageView = lut_view != VK_NULL_HANDLE ? lut_view : scene_view;
+  lut.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  VkDescriptorImageInfo lut_samp{};
+  lut_samp.sampler = lut_sampler != VK_NULL_HANDLE ? lut_sampler : m_linear_sampler;
 
-  VkWriteDescriptorSet writes[7]{};
-  for (uint32_t i = 0; i < 7; ++i) {
+  VkWriteDescriptorSet writes[9]{};
+  for (uint32_t i = 0; i < 9; ++i) {
     writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[i].dstSet = m_composite_set[slot];
     writes[i].descriptorCount = 1;
@@ -807,7 +825,13 @@ void VolumetricFogPass::writeCompositeDescriptors(uint32_t slot,
   writes[6].dstBinding = 6;
   writes[6].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   writes[6].pImageInfo = &integrated_sampler;
-  vkUpdateDescriptorSets(m_context->getDevice(), 7, writes, 0, nullptr);
+  writes[7].dstBinding = 7;
+  writes[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+  writes[7].pImageInfo = &lut;
+  writes[8].dstBinding = 8;
+  writes[8].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+  writes[8].pImageInfo = &lut_samp;
+  vkUpdateDescriptorSets(m_context->getDevice(), 9, writes, 0, nullptr);
 }
 
 void VolumetricFogPass::copySceneSnapshot(VkCommandBuffer cmd,
@@ -888,7 +912,8 @@ void VolumetricFogPass::dispatchCompute(VkCommandBuffer cmd, VkPipeline pipeline
 
 void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                               const ForwardFrameState& frame_state, const ActiveFog& fog,
-                              uint32_t frame_index) {
+                              uint32_t frame_index,
+                              const VolumetricFogDisplayParams* display) {
   if (offscreen == nullptr || m_density_pipeline == VK_NULL_HANDLE ||
       !isValid(fog.entity_id)) {
     return;
@@ -923,37 +948,94 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
       glm::vec4(volumetricFogDensity(fog.fog.density, centimetre_world),
                 volumetricFogHeightFalloff(fog.fog.height_falloff, centimetre_world),
                 fog.world_height_z, volumetricFogLocalSourceRadius(centimetre_world));
-  ubo.fog_albedo_g = glm::vec4(fog.fog.albedo, fog.fog.scattering_g);
+  auto srgb_to_linear = [](float c) -> float {
+    c = std::clamp(c, 0.0f, 1.0f);
+    return (c <= 0.04045f) ? (c / 12.92f)
+                           : std::pow((c + 0.055f) / 1.055f, 2.4f);
+  };
+  const glm::vec3 fog_albedo_lin(srgb_to_linear(fog.fog.albedo.r),
+                                 srgb_to_linear(fog.fog.albedo.g),
+                                 srgb_to_linear(fog.fog.albedo.b));
+  const glm::vec3 fog_emission_lin(srgb_to_linear(fog.fog.emission.r),
+                                   srgb_to_linear(fog.fog.emission.g),
+                                   srgb_to_linear(fog.fog.emission.b));
+  ubo.fog_albedo_g = glm::vec4(fog_albedo_lin, fog.fog.scattering_g);
+  ubo.fog_emission_ambient = glm::vec4(
+      fog_emission_lin * std::max(fog.fog.emission_energy, 0.0f),
+      std::max(fog.fog.ambient_inject, 0.0f));
+  const bool hdr_mode =
+      display != nullptr && display->hdr_scene_view != VK_NULL_HANDLE;
   ubo.grid_size = glm::vec4(static_cast<float>(m_grid.x), static_cast<float>(m_grid.y),
-                            static_cast<float>(m_grid.z), 0.0f);
+                            static_cast<float>(m_grid.z), hdr_mode ? 1.0f : 0.0f);
   const float jitter_x = reuse_history ? (halton(frame_index + 1, 2) - 0.5f) : 0.0f;
   const float jitter_y = reuse_history ? (halton(frame_index + 1, 3) - 0.5f) : 0.0f;
   ubo.jitter_temporal =
       glm::vec4(jitter_x, jitter_y, k_volumetric_fog_temporal_current,
                 reuse_history ? 1.0f : 0.0f);
 
+  const float look_flag = (hdr_mode && display->look_enabled) ? 1.0f : 0.0f;
+  const float tonemap_flag =
+      hdr_mode ? static_cast<float>(display->tonemap_mode) : 0.0f;
+  const float lut_flag =
+      (hdr_mode && display->world_lut_view != VK_NULL_HANDLE)
+          ? display->lut_strength
+          : 0.0f;
+
+  const glm::vec3 sky_ambient_rgb =
+      (frame_state.world_look_enabled &&
+       frame_state.world_environment.sky_enabled)
+          ? computeProceduralSkyFogAmbientRadiance(frame_state.world_environment)
+          : glm::vec3(0.25f, 0.25f, 0.25f);
+  ubo.sky_ambient_radiance = glm::vec4(sky_ambient_rgb, 0.0f);
+
   if (frame_state.lighting_scene != nullptr) {
-    const EntityId dir_id = pickIlluminatingDirectional(*frame_state.lighting_scene);
-    if (isValid(dir_id)) {
-      if (const LightComponent* light = frame_state.lighting_scene->getLight(dir_id)) {
-        EvaluatedLight evaluated{};
-        fillEvaluatedLight(dir_id, *light,
-                           frame_state.lighting_scene->getWorldMatrix(dir_id), evaluated);
-        ubo.light_color = glm::vec4(evaluated.color_times_intensity, 1.0f);
-        ubo.light_dir = glm::vec4(evaluated.world_emit, 0.0f);
-      }
+    EvaluatedLight dirs[k_max_volumetric_fog_dir_lights];
+    const size_t dir_count = gatherFogDirectionalLights(
+        *frame_state.lighting_scene, dirs, k_max_volumetric_fog_dir_lights);
+    ubo.sky_ambient_radiance.w = static_cast<float>(dir_count);
+    for (size_t i = 0; i < dir_count; ++i) {
+      const float fog_energy = std::max(dirs[i].volumetric_fog_energy, 0.0f);
+      ubo.dir_light_colors[i] =
+          glm::vec4(dirs[i].color_times_intensity * fog_energy,
+                    fog_energy > 0.0f ? 1.0f : 0.0f);
+      ubo.dir_light_dirs[i] = glm::vec4(dirs[i].world_emit, 0.0f);
     }
 
     EvaluatedLight locals[k_max_volumetric_fog_local_lights];
     const size_t local_count = gatherFogLocalLights(
         *frame_state.lighting_scene, locals, k_max_volumetric_fog_local_lights);
-    ubo.local_light_count = glm::vec4(static_cast<float>(local_count), 0.0f, 0.0f, 0.0f);
+    ubo.local_light_count = glm::vec4(static_cast<float>(local_count), look_flag,
+                                      tonemap_flag, lut_flag);
     for (size_t i = 0; i < local_count; ++i) {
       EvaluatedLight fog_light = locals[i];
-      fog_light.color_times_intensity *= k_volumetric_fog_local_scatter_scale;
+      const float fog_energy = std::max(fog_light.volumetric_fog_energy, 0.0f);
+      fog_light.color_times_intensity *=
+          k_volumetric_fog_local_scatter_scale * fog_energy;
       packEvaluatedLight(ubo.local_lights[i], fog_light, k_invalid_entity_id, false,
                          nullptr);
     }
+  } else {
+    ubo.local_light_count = glm::vec4(0.0f, look_flag, tonemap_flag, lut_flag);
+  }
+
+  {
+    float present_scale_x = 1.0f;
+    float present_scale_y = 1.0f;
+    if (g_runtime_global_context.m_window_system != nullptr && extent.width > 0u &&
+        extent.height > 0u) {
+      const eastl::array<int, 2> drawable =
+          g_runtime_global_context.m_window_system->getDrawableSize();
+      if (drawable[0] > 0 && drawable[1] > 0 &&
+          static_cast<uint32_t>(drawable[0]) < extent.width &&
+          static_cast<uint32_t>(drawable[1]) < extent.height) {
+        present_scale_x =
+            static_cast<float>(drawable[0]) / static_cast<float>(extent.width);
+        present_scale_y =
+            static_cast<float>(drawable[1]) / static_cast<float>(extent.height);
+      }
+    }
+    ubo.dir_light_dirs[0].w = present_scale_x;
+    ubo.dir_light_dirs[1].w = present_scale_y;
   }
 
   m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
@@ -1006,12 +1088,33 @@ void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscr
 
   offscreen->cmdBarrierToShaderRead(cmd);
   offscreen->cmdBarrierDepthToShaderRead(cmd);
-  copySceneSnapshot(cmd, offscreen, slot);
+  VkImageView scene_view = VK_NULL_HANDLE;
+  if (hdr_mode) {
+    scene_view = display->hdr_scene_view;
+  } else {
+    copySceneSnapshot(cmd, offscreen, slot);
+    scene_view = m_scene_snapshot_view[slot];
+  }
+  const VkImageView lut_view =
+      (hdr_mode && display->world_lut_view != VK_NULL_HANDLE)
+          ? display->world_lut_view
+          : scene_view;
+  const VkSampler lut_sampler =
+      (hdr_mode && display->world_lut_sampler != VK_NULL_HANDLE)
+          ? display->world_lut_sampler
+          : m_linear_sampler;
   const VkImageView depth_view = offscreen->getDepthImageView();
-  if (!m_composite_desc_valid[slot] || m_composite_depth_view[slot] != depth_view) {
-    writeCompositeDescriptors(slot, offscreen);
+  if (!m_composite_desc_valid[slot] ||
+      m_composite_depth_view[slot] != depth_view ||
+      m_composite_scene_view[slot] != scene_view ||
+      m_composite_lut_view[slot] != lut_view ||
+      m_composite_lut_sampler[slot] != lut_sampler) {
+    writeCompositeDescriptors(slot, offscreen, scene_view, lut_view, lut_sampler);
     m_composite_desc_valid[slot] = true;
     m_composite_depth_view[slot] = depth_view;
+    m_composite_scene_view[slot] = scene_view;
+    m_composite_lut_view[slot] = lut_view;
+    m_composite_lut_sampler[slot] = lut_sampler;
   }
 
   VkImageView color_view = offscreen->getImageView();

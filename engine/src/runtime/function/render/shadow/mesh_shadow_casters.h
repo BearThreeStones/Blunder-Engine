@@ -71,6 +71,8 @@ void buildShadowMeshTaskDispatches(uint32_t meshlets_per_instance,
 
 struct LocalShadowCasters {
   EntityId directional{k_invalid_entity_id};
+  glm::vec3 directional_emit{0.0f};
+  bool has_directional_emit{false};
   EntityId points[k_max_point_shadow_maps]{};
   uint32_t point_count{0};
   uint32_t point_dropped{0};

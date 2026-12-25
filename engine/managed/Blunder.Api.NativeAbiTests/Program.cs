@@ -124,8 +124,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 189 * sizeof(nint),
-            "BlunderNativeAbi layout size is 189 pointers");
+            sizeof(BlunderNativeAbi) == 203 * sizeof(nint),
+            "BlunderNativeAbi layout size is 203 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -345,6 +345,7 @@ static unsafe class Program
         abi.shell_take_command = &StubShellTakeCommand;
         abi.shell_set_quit_label = &StubShellSetQuitLabel;
         abi.shell_prefs_line = &StubShellPrefsLine;
+        abi.shell_save_directory = &StubShellSaveDirectory;
         abi.shell_quit = &StubShellQuit;
         abi.shell_set_flag = &StubShellSetFlag;
         abi.shell_query = &StubShellQuery;
@@ -354,6 +355,19 @@ static unsafe class Program
         abi.gameplay_input_get_pan = &StubGetPan;
         abi.gameplay_input_get_pad = &StubGetPad;
         abi.gameplay_input_set_locomotion = &StubSetLocomotion;
+        abi.camera_get_view = &StubCameraGetView;
+        abi.camera_get_follow = &StubCameraGetFollow;
+        abi.leash_get_config = &StubLeashGetConfig;
+        abi.gameplay_input_get_frame_id = &StubGameplayInputGetFrameId;
+        abi.gameplay_input_get_settings = &StubGameplayInputGetSettings;
+        abi.object_get_bone_world_transform = &StubObjectGetBoneWorldTransform;
+        abi.camera_cycle_debug_override = &StubCameraCycleDebugOverride;
+        abi.camera_get_debug_override = &StubCameraGetDebugOverride;
+        abi.shell_play_video = &StubShellPlayVideo;
+        abi.shell_stop_video = &StubShellStopVideo;
+        abi.shell_set_world_prompt = &StubShellSetWorldPrompt;
+        abi.object_get_bone_world_rest_transform = &StubObjectGetBoneWorldTransform;
+        abi.gameplay_input_is_key_down = &StubIsKeyDown;
 
         Native.Register(in abi);
 
@@ -2518,6 +2532,17 @@ static unsafe class Program
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSaveDirectory(byte* text, int capacity)
+    {
+        if (text != null && capacity > 0)
+        {
+            text[0] = 0;
+        }
+
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubShellQuit() => Native.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -2549,6 +2574,14 @@ static unsafe class Program
     static int StubPlaySetPaused(int paused)
     {
         _ = paused;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubIsKeyDown(int sdlScancode, int* outDown, int* outVirtualActive)
+    {
+        if (outDown != null) *outDown = 0;
+        if (outVirtualActive != null) *outVirtualActive = 0;
         return Native.Ok;
     }
 
@@ -3244,4 +3277,91 @@ static unsafe class Program
         outBuf[copy] = 0;
         return Native.Ok;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetView(
+        ulong id, float* fov, float* nearClip, float* farClip,
+        int* dofEnabled, float* dofNear, float* dofTransition, float* dofAmount)
+    {
+        if (fov != null) *fov = 45f;
+        if (nearClip != null) *nearClip = 0.1f;
+        if (farClip != null) *farClip = 100f;
+        if (dofEnabled != null) *dofEnabled = 0;
+        if (dofNear != null) *dofNear = 5.25f;
+        if (dofTransition != null) *dofTransition = 2f;
+        if (dofAmount != null) *dofAmount = 0.55f;
+        return id != 0 ? Native.Ok : Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetFollow(
+        ulong id, float* floats16, int* flags2, byte* mode, int modeCap,
+        byte* primary, int primaryCap, byte* secondary, int secondaryCap)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubLeashGetConfig(
+        ulong id, float* floats7, int* flags2,
+        byte* primary, int primaryCap, byte* handler, int handlerCap,
+        byte* pivot, int pivotCap, byte* anchor, int anchorCap)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameplayInputGetFrameId(ulong* outFrameId)
+    {
+        if (outFrameId != null) *outFrameId = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGameplayInputGetSettings(
+        float* floats4, byte* cursorMode, int modeCap)
+    {
+        if (floats4 != null)
+        {
+            floats4[0] = 0.3f;
+            floats4[1] = 0.75f;
+            floats4[2] = 1.0f;
+            floats4[3] = 5.0f;
+        }
+        if (cursorMode != null && modeCap > 0) cursorMode[0] = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubObjectGetBoneWorldTransform(
+        ulong id, byte* boneName, float* pos3, float* rot4)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraCycleDebugOverride(
+        byte* name, int nameCap, float* fovDegrees)
+    {
+        return Native.Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubCameraGetDebugOverride(
+        int* active, byte* name, int nameCap, float* fovDegrees)
+    {
+        if (active != null) *active = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellPlayVideo(byte* path, int loop) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellStopVideo() => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellSetWorldPrompt(
+        int slot, int visible, byte* tex, float wx, float wy, float wz, float sizePx)
+        => Native.Ok;
 }

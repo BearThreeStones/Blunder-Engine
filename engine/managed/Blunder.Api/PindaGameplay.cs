@@ -72,6 +72,14 @@ public sealed class PindaGameplay
     public static int LatestLoco { get; private set; }
     public static string LatestMessage { get; private set; } = "none";
 
+    public static void SetLatestState(string state)
+    {
+        if (!string.IsNullOrEmpty(state))
+        {
+            LatestState = state;
+        }
+    }
+
     public PindaCharacterState CharacterState { get; private set; } =
         PindaCharacterState.CatchingUp;
 

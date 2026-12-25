@@ -18,6 +18,7 @@
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/project/authorship_issue.h"
+#include "runtime/project/input_replay_runtime.h"
 #include "runtime/project/play_authorship_patch.h"
 #include "runtime/project/play_frame.h"
 #include "runtime/project/play_ipc.h"
@@ -30,6 +31,7 @@ namespace {
 Blunder::BlunderEngine* g_engine = nullptr;
 Blunder::PlayerLaunch g_launch{};
 std::unique_ptr<Blunder::PlayIpcClient> g_play_ipc;
+std::unique_ptr<Blunder::InputReplayRuntime> g_replay;
 uint32_t g_pending_step_ticks = 0;
 bool g_pending_play_frame = false;
 bool g_pending_reload = false;
@@ -144,11 +146,42 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
       }
     }
 
+    if (!g_launch.save_dir.empty()) {
+      Blunder::GameShell::setSaveDirectoryOverride(g_launch.save_dir.c_str());
+    }
+
+    int launch_w = g_launch.resolution_w;
+    int launch_h = g_launch.resolution_h;
+    if (!g_launch.replay_script.empty()) {
+      g_replay = std::make_unique<Blunder::InputReplayRuntime>();
+      std::string replay_err;
+      if (!g_replay->initialize(g_launch.replay_script, g_launch.replay_out,
+                                g_launch.replay_capture_source,
+                                static_cast<double>(g_launch.replay_fixed_dt),
+                                replay_err)) {
+        std::cerr << "[engine_player] invalid replay script: "
+                  << replay_err.c_str() << '\n';
+        g_replay.reset();
+        return SDL_APP_FAILURE;
+      }
+      if (launch_w <= 0 || launch_h <= 0) {
+        launch_w = g_replay->resolutionWidth();
+        launch_h = g_replay->resolutionHeight();
+      }
+    }
+
     g_engine = new Blunder::BlunderEngine();
     *appstate = g_engine;
+    if (g_replay) {
+      g_engine->setInputReplayRuntime(g_replay.get());
+    }
+    if (g_launch.has_position) {
+      Blunder::g_runtime_global_context.setStartupWindowPosition(
+          g_launch.pos_x, g_launch.pos_y);
+    }
     g_engine->startEngine(g_launch.project_root, Blunder::EngineHostMode::Player,
                           eastl::string(g_launch.scene.c_str()),
-                          g_launch.headless);
+                          g_launch.headless, launch_w, launch_h);
     g_engine->initialize(eastl::string(g_launch.scene.c_str()));
     raisePlayerWindow();
 
@@ -247,7 +280,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
       }
     } else {
       engine->preparePlayerFirstFrames();
-      const float delta_time = engine->calculateDeltaTime();
+      const float delta_time =
+          (g_replay && g_replay->isActive() && g_replay->fixedDt() > 0.0)
+              ? static_cast<float>(g_replay->fixedDt())
+              : engine->calculateDeltaTime();
       if (!engine->tickOneFrame(delta_time)) {
         return SDL_APP_SUCCESS;
       }
@@ -298,6 +334,9 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
 
 void SDL_AppQuit(void* appstate, SDL_AppResult result) {
   (void)result;
+  if (g_replay) {
+    g_replay->finalize();
+  }
   g_play_ipc.reset();
   auto* engine = static_cast<Blunder::BlunderEngine*>(appstate);
   if (!engine) {
@@ -305,11 +344,13 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result) {
   }
   if (engine) {
     try {
+      engine->setInputReplayRuntime(nullptr);
       engine->clear();
       engine->shutdownEngine();
     } catch (...) {
     }
     delete engine;
   }
+  g_replay.reset();
   g_engine = nullptr;
 }

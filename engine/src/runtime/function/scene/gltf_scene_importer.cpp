@@ -307,6 +307,11 @@ GltfSceneImporter::ImportResult importGltfDocument(
               reused_ids);
           if (isValid(col_entity_id)) {
             reused_ids.insert(col_entity_id);
+            if (const Entity* existing = scene_instance.getEntity(col_entity_id);
+                existing != nullptr &&
+                existing->getParentId() != parent_entity_id) {
+              scene_instance.setEntityParent(col_entity_id, parent_entity_id);
+            }
             scene_instance.setTransform(col_entity_id, local_position, local_rotation,
                                         local_scale);
           } else {
@@ -340,6 +345,10 @@ GltfSceneImporter::ImportResult importGltfDocument(
         reused_ids);
     if (isValid(node_entity_id)) {
       reused_ids.insert(node_entity_id);
+      if (const Entity* existing = scene_instance.getEntity(node_entity_id);
+          existing != nullptr && existing->getParentId() != parent_entity_id) {
+        scene_instance.setEntityParent(node_entity_id, parent_entity_id);
+      }
       scene_instance.setTransform(node_entity_id, local_position, local_rotation,
                                   local_scale);
     } else {
@@ -405,6 +414,11 @@ GltfSceneImporter::ImportResult importGltfDocument(
             eastl::string(primitive_name), reused_ids);
         if (isValid(primitive_entity_id)) {
           reused_ids.insert(primitive_entity_id);
+          if (const Entity* existing =
+                  scene_instance.getEntity(primitive_entity_id);
+              existing != nullptr && existing->getParentId() != node_entity_id) {
+            scene_instance.setEntityParent(primitive_entity_id, node_entity_id);
+          }
         } else {
           primitive_entity_id = scene_instance.createEntity(
               primitive_name, Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f),
@@ -784,9 +798,376 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
   eastl::unordered_map<eastl::string, GltfImportDocument> open_documents;
   eastl::unordered_map<eastl::string, eastl::shared_ptr<MeshAsset>> mesh_by_ref;
   eastl::unordered_map<eastl::string, eastl::string> stream_key_by_ref;
+  eastl::unordered_map<eastl::string, bool> expand_hierarchy_by_ref;
+  auto endsWithInsensitive = [](const eastl::string& value, const char* suffix) {
+    const size_t suffix_len = std::strlen(suffix);
+    if (value.size() < suffix_len) {
+      return false;
+    }
+    const size_t start = value.size() - suffix_len;
+    for (size_t i = 0; i < suffix_len; ++i) {
+      char a = value[start + i];
+      char b = suffix[i];
+      if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+      if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+      if (a != b) return false;
+    }
+    return true;
+  };
+  auto meshDescriptorRequestsExpand = [&](const eastl::string& ref) -> bool {
+    if (auto it = expand_hierarchy_by_ref.find(ref);
+        it != expand_hierarchy_by_ref.end()) {
+      return it->second;
+    }
+    bool expand = false;
+    if (endsWithInsensitive(ref, ".mesh.yaml") ||
+        endsWithInsensitive(ref, ".mesh.asset")) {
+      FileSystem* fs = g_runtime_global_context.m_file_system.get();
+      if (fs != nullptr) {
+        eastl::string yaml_text;
+        const std::filesystem::path abs =
+            fs->resolveContentPath(std::filesystem::path(ref.c_str()));
+        if (!abs.empty() && fs->readText(abs, yaml_text)) {
+          MeshAssetDescriptor descriptor{};
+          if (AssetYaml::parseMeshDescriptor(yaml_text, descriptor)) {
+            expand = descriptor.import.expand_hierarchy;
+          }
+        }
+      }
+    }
+    expand_hierarchy_by_ref[ref] = expand;
+    return expand;
+  };
   size_t mesh_asset_binds = 0;
   size_t gltf_imports = 0;
   size_t stream_enqueues = 0;
+  size_t sibling_submeshes_attached = 0;
+
+  struct SiblingSubmeshEntry {
+    eastl::string virtual_path;
+    eastl::string suffix;
+    uint32_t mesh_index{0};
+    uint32_t primitive_index{0};
+  };
+  struct NodeTrs {
+    Vec3 position{0.0f};
+    Quat rotation{glm::identity<Quat>()};
+    Vec3 scale{1.0f};
+    Mat4 matrix{1.0f};
+  };
+  struct GltfNodeTransformCacheEntry {
+    bool has_mesh0{false};
+    bool has_skin{false};
+    Mat4 mesh0_engine{1.0f};
+    eastl::unordered_map<uint32_t, NodeTrs> by_mesh_index;
+  };
+  eastl::unordered_map<eastl::string,
+                       eastl::unordered_map<eastl::string, eastl::vector<SiblingSubmeshEntry>>>
+      siblings_by_dir;
+  eastl::unordered_map<eastl::string, eastl::string> gltf_source_by_ref;
+  eastl::unordered_map<eastl::string, GltfNodeTransformCacheEntry> node_trs_by_gltf;
+
+  auto parseMeshPrimSuffix = [](const eastl::string& stem,
+                                eastl::string& out_base,
+                                uint32_t& out_mesh_idx,
+                                uint32_t& out_prim_idx,
+                                eastl::string& out_suffix) -> bool {
+    const size_t p_pos = stem.rfind('p');
+    if (p_pos == eastl::string::npos || p_pos + 1 >= stem.size()) {
+      return false;
+    }
+    for (size_t i = p_pos + 1; i < stem.size(); ++i) {
+      if (stem[i] < '0' || stem[i] > '9') return false;
+    }
+    const size_t m_pos = stem.rfind("-m", p_pos);
+    if (m_pos == eastl::string::npos || m_pos + 2 >= p_pos) {
+      return false;
+    }
+    for (size_t i = m_pos + 2; i < p_pos; ++i) {
+      if (stem[i] < '0' || stem[i] > '9') return false;
+    }
+    out_base = stem.substr(0, m_pos);
+    out_suffix = stem.substr(m_pos);
+    out_mesh_idx = static_cast<uint32_t>(std::strtoul(stem.c_str() + m_pos + 2, nullptr, 10));
+    out_prim_idx = static_cast<uint32_t>(std::strtoul(stem.c_str() + p_pos + 1, nullptr, 10));
+    return true;
+  };
+
+  auto splitMeshYamlPath = [&](const eastl::string& ref,
+                               eastl::string& out_dir,
+                               eastl::string& out_stem) -> bool {
+    eastl::string lower_ext;
+    if (endsWithInsensitive(ref, ".mesh.yaml")) {
+      lower_ext = ref.substr(0, ref.size() - 10);
+    } else if (endsWithInsensitive(ref, ".mesh.asset")) {
+      lower_ext = ref.substr(0, ref.size() - 11);
+    } else {
+      return false;
+    }
+    const size_t slash = lower_ext.find_last_of("/\\");
+    if (slash == eastl::string::npos) {
+      return false;
+    }
+    out_dir = lower_ext.substr(0, slash);
+    out_stem = lower_ext.substr(slash + 1);
+    return !out_dir.empty() && !out_stem.empty();
+  };
+
+  auto getSiblings = [&](const eastl::string& dir,
+                         const eastl::string& base_stem)
+      -> const eastl::vector<SiblingSubmeshEntry>* {
+    auto dir_it = siblings_by_dir.find(dir);
+    if (dir_it == siblings_by_dir.end()) {
+      auto& map = siblings_by_dir[dir];
+      FileSystem* fs = g_runtime_global_context.m_file_system.get();
+      if (fs != nullptr) {
+        const std::filesystem::path abs_dir =
+            fs->resolveContentPath(std::filesystem::path(dir.c_str()));
+        std::error_code ec;
+        if (!abs_dir.empty() && std::filesystem::is_directory(abs_dir, ec)) {
+          for (const auto& entry : std::filesystem::directory_iterator(abs_dir, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            const std::string fname = entry.path().filename().generic_string();
+            eastl::string fn(fname.c_str());
+            if (!endsWithInsensitive(fn, ".mesh.yaml") &&
+                !endsWithInsensitive(fn, ".mesh.asset")) {
+              continue;
+            }
+            const size_t ext_len = endsWithInsensitive(fn, ".mesh.yaml") ? 10 : 11;
+            const eastl::string stem = fn.substr(0, fn.size() - ext_len);
+            eastl::string base, suffix;
+            uint32_t m_idx = 0, p_idx = 0;
+            if (!parseMeshPrimSuffix(stem, base, m_idx, p_idx, suffix)) {
+              continue;
+            }
+            if (m_idx == 0 && p_idx == 0) continue;
+            SiblingSubmeshEntry sib{};
+            sib.virtual_path = dir + "/" + fn;
+            sib.suffix = suffix;
+            sib.mesh_index = m_idx;
+            sib.primitive_index = p_idx;
+            map[base].push_back(eastl::move(sib));
+          }
+        }
+      }
+      dir_it = siblings_by_dir.find(dir);
+    }
+    auto it = dir_it->second.find(base_stem);
+    return it != dir_it->second.end() ? &it->second : nullptr;
+  };
+
+  auto getMeshSourceGltf = [&](const eastl::string& ref) -> eastl::string {
+    if (auto it = gltf_source_by_ref.find(ref); it != gltf_source_by_ref.end()) {
+      return it->second;
+    }
+    eastl::string source;
+    FileSystem* fs = g_runtime_global_context.m_file_system.get();
+    if (fs != nullptr) {
+      eastl::string yaml_text;
+      const std::filesystem::path abs =
+          fs->resolveContentPath(std::filesystem::path(ref.c_str()));
+      if (!abs.empty() && fs->readText(abs, yaml_text)) {
+        MeshAssetDescriptor descriptor{};
+        if (AssetYaml::parseMeshDescriptor(yaml_text, descriptor)) {
+          source = descriptor.source;
+        }
+      }
+    }
+    gltf_source_by_ref[ref] = source;
+    return source;
+  };
+
+  auto getNodeTransforms = [&](const eastl::string& gltf_virtual)
+      -> const GltfNodeTransformCacheEntry* {
+    if (gltf_virtual.empty()) {
+      return nullptr;
+    }
+    auto it = node_trs_by_gltf.find(gltf_virtual);
+    if (it != node_trs_by_gltf.end()) {
+      return &it->second;
+    }
+    GltfNodeTransformCacheEntry cache{};
+    GltfImportDocument doc{};
+    if (asset_manager->openGltfImportDocument(gltf_virtual, doc)) {
+      const cgltf_data* data = doc.data;
+      if (data != nullptr) {
+        for (cgltf_size ni = 0; ni < data->nodes_count; ++ni) {
+          const cgltf_node* node = &data->nodes[ni];
+          if (node->skin != nullptr) {
+            cache.has_skin = true;
+          }
+          if (node->mesh == nullptr) continue;
+          const uint32_t m_idx = static_cast<uint32_t>(node->mesh - data->meshes);
+          if (cache.by_mesh_index.find(m_idx) != cache.by_mesh_index.end()) {
+            continue;
+          }
+          float world_gltf_raw[16]{};
+          cgltf_node_transform_world(node, world_gltf_raw);
+          const Mat4 world_gltf = glm::make_mat4(world_gltf_raw);
+          const Mat4 world_eng = similarityGltfToEngine(world_gltf);
+          NodeTrs trs{};
+          trs.matrix = world_eng;
+          trs.position = Vec3(world_eng[3]);
+          trs.scale = Vec3(glm::length(Vec3(world_eng[0])),
+                           glm::length(Vec3(world_eng[1])),
+                           glm::length(Vec3(world_eng[2])));
+          if (trs.scale.x > 1e-6f && trs.scale.y > 1e-6f && trs.scale.z > 1e-6f) {
+            Mat3 rot_m(Vec3(world_eng[0]) / trs.scale.x,
+                       Vec3(world_eng[1]) / trs.scale.y,
+                       Vec3(world_eng[2]) / trs.scale.z);
+            trs.rotation = glm::normalize(glm::quat_cast(rot_m));
+          }
+          if (m_idx == 0) {
+            cache.has_mesh0 = true;
+            cache.mesh0_engine = world_eng;
+          }
+          cache.by_mesh_index[m_idx] = trs;
+        }
+      }
+      asset_manager->closeGltfImportDocument(doc);
+    }
+    return &node_trs_by_gltf.emplace(gltf_virtual, eastl::move(cache)).first->second;
+  };
+
+  auto decomposeTrs = [](const Mat4& m, Vec3& out_pos, Quat& out_rot,
+                         Vec3& out_scale) {
+    out_pos = Vec3(m[3]);
+    out_scale = Vec3(glm::length(Vec3(m[0])), glm::length(Vec3(m[1])),
+                     glm::length(Vec3(m[2])));
+    out_rot = glm::identity<Quat>();
+    if (out_scale.x > 1e-6f && out_scale.y > 1e-6f && out_scale.z > 1e-6f) {
+      Mat3 rot_m(Vec3(m[0]) / out_scale.x, Vec3(m[1]) / out_scale.y,
+                 Vec3(m[2]) / out_scale.z);
+      out_rot = glm::normalize(glm::quat_cast(rot_m));
+    }
+  };
+
+  auto shouldApplyLocalMesh0Transform = [&](const eastl::string& base_ref,
+                                            const Vec3& entity_pos,
+                                            const GltfNodeTransformCacheEntry** out_cache,
+                                            Vec3& out_pos, Quat& out_rot,
+                                            Vec3& out_scale) -> bool {
+    *out_cache = nullptr;
+    eastl::string dir, stem;
+    if (!splitMeshYamlPath(base_ref, dir, stem)) return false;
+    eastl::string dummy_base, dummy_suffix;
+    uint32_t dm = 0, dp = 0;
+    if (parseMeshPrimSuffix(stem, dummy_base, dm, dp, dummy_suffix)) {
+      return false;
+    }
+    const eastl::string gltf_src = getMeshSourceGltf(base_ref);
+    const auto* node_cache = getNodeTransforms(gltf_src);
+    if (node_cache == nullptr || node_cache->has_skin ||
+        !node_cache->has_mesh0) {
+      return false;
+    }
+    decomposeTrs(node_cache->mesh0_engine, out_pos, out_rot, out_scale);
+    // Apply mesh0's local glTF node transform for compact rotated props (e.g.
+    // angled foliage patches, grass cards, knotholes). World-space scene-layer
+    // glTFs (large mesh0 offsets) and entities whose position already equals
+    // mesh0's offset keep the existing path to avoid double-applying offsets.
+    const bool is_local = glm::length(out_pos) < 1.5f;
+    const bool has_rotation = std::fabs(std::fabs(out_rot.w) - 1.0f) > 0.05f;
+    const bool not_already_baked = glm::length(entity_pos - out_pos) > 0.05f;
+    if (!is_local || !has_rotation || !not_already_baked) {
+      return false;
+    }
+    *out_cache = node_cache;
+    return true;
+  };
+
+  auto resolveMesh0Target = [&](EntityId host_id,
+                                const eastl::string& host_name,
+                                const Vec3& entity_pos,
+                                const eastl::string& base_ref) -> EntityId {
+    const GltfNodeTransformCacheEntry* node_cache = nullptr;
+    Vec3 m0_pos(0.0f);
+    Quat m0_rot = glm::identity<Quat>();
+    Vec3 m0_scale(1.0f);
+    if (!shouldApplyLocalMesh0Transform(base_ref, entity_pos, &node_cache,
+                                        m0_pos, m0_rot, m0_scale)) {
+      return host_id;
+    }
+    return instance.createEntity(host_name + "-m0p0", m0_pos, m0_rot, m0_scale,
+                                 host_id);
+  };
+
+  auto attachSiblingSubmeshes = [&](EntityId host_id,
+                                    const eastl::string& host_name,
+                                    const Vec3& entity_pos,
+                                    const eastl::string& base_ref,
+                                    uint32_t stream_priority) {
+    eastl::string dir, stem;
+    if (!splitMeshYamlPath(base_ref, dir, stem)) return;
+    eastl::string dummy_base, dummy_suffix;
+    uint32_t dm = 0, dp = 0;
+    if (parseMeshPrimSuffix(stem, dummy_base, dm, dp, dummy_suffix)) return;
+    const auto* sibs = getSiblings(dir, stem);
+    if (sibs == nullptr || sibs->empty()) return;
+    const eastl::string gltf_src = getMeshSourceGltf(base_ref);
+    const auto* node_cache = getNodeTransforms(gltf_src);
+    if (node_cache != nullptr && node_cache->has_skin) return;
+
+    const GltfNodeTransformCacheEntry* direct_cache = nullptr;
+    Vec3 m0_pos(0.0f);
+    Quat m0_rot = glm::identity<Quat>();
+    Vec3 m0_scale(1.0f);
+    const bool use_direct = shouldApplyLocalMesh0Transform(
+        base_ref, entity_pos, &direct_cache, m0_pos, m0_rot, m0_scale);
+    const Mat4 inv_mesh0 =
+        (!use_direct && node_cache != nullptr && node_cache->has_mesh0)
+            ? glm::inverse(node_cache->mesh0_engine)
+            : Mat4(1.0f);
+
+    for (const SiblingSubmeshEntry& sib : *sibs) {
+      Vec3 local_pos(0.0f);
+      Quat local_rot = glm::identity<Quat>();
+      Vec3 local_scale(1.0f);
+      if (node_cache != nullptr) {
+        if (auto tit = node_cache->by_mesh_index.find(sib.mesh_index);
+            tit != node_cache->by_mesh_index.end()) {
+          const Mat4 rel =
+              use_direct ? tit->second.matrix : (inv_mesh0 * tit->second.matrix);
+          decomposeTrs(rel, local_pos, local_rot, local_scale);
+        }
+      }
+      const eastl::string child_name = host_name + sib.suffix;
+      const EntityId child_id = instance.createEntity(
+          child_name, local_pos, local_rot, local_scale, host_id);
+      if (auto streamed = stream_key_by_ref.find(sib.virtual_path);
+          streamed != stream_key_by_ref.end()) {
+        if (mesh_loader != nullptr) {
+          mesh_loader->boostPriority(streamed->second, stream_priority);
+        }
+        bindPendingMeshRenderer(instance, child_id, streamed->second);
+        ++sibling_submeshes_attached;
+        continue;
+      }
+      if (auto cached = mesh_by_ref.find(sib.virtual_path);
+          cached != mesh_by_ref.end()) {
+        bindMeshAssetRenderer(instance, child_id, cached->second);
+        ++sibling_submeshes_attached;
+        continue;
+      }
+      if (mesh_loader != nullptr) {
+        eastl::string stream_key;
+        if (enqueueUniqueMesh(asset_manager, mesh_loader, sib.virtual_path,
+                              sib.virtual_path, stream_priority, stream_key)) {
+          stream_key_by_ref[sib.virtual_path] = stream_key;
+          bindPendingMeshRenderer(instance, child_id, stream_key);
+          ++stream_enqueues;
+          ++sibling_submeshes_attached;
+          continue;
+        }
+      }
+      eastl::shared_ptr<MeshAsset> mesh = asset_manager->loadMesh(sib.virtual_path);
+      if (mesh) {
+        mesh_by_ref[sib.virtual_path] = mesh;
+        bindMeshAssetRenderer(instance, child_id, mesh);
+        ++sibling_submeshes_attached;
+      }
+    }
+  };
 
   LOG_INFO("[GltfSceneImporter] attachEntityMeshes begin (entities={})",
            scene.getEntities().size());
@@ -812,43 +1193,66 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
     const uint32_t stream_priority =
         streamPriorityForEntity(name, position, stream_focus);
 
+    auto resolveMeshRef = [&](const eastl::string& vpath) -> eastl::string {
+      eastl::string ref = vpath;
+      AssetRegistry* reg = g_runtime_global_context.m_asset_registry.get();
+      if (isValidGuidFormat(ref) && reg != nullptr) {
+        const eastl::string path = asset_manager->resolveGuidPath(ref, *reg);
+        if (!path.empty()) {
+          ref = path;
+        }
+      }
+      return ref;
+    };
+
     if (auto streamed = stream_key_by_ref.find(mesh_virtual_path);
         streamed != stream_key_by_ref.end()) {
       if (mesh_loader != nullptr) {
         mesh_loader->boostPriority(streamed->second, stream_priority);
       }
-      bindPendingMeshRenderer(instance, entity_id, streamed->second);
+      const eastl::string resolved_ref = resolveMeshRef(mesh_virtual_path);
+      const EntityId target_id =
+          resolveMesh0Target(entity_id, name, position, resolved_ref);
+      bindPendingMeshRenderer(instance, target_id, streamed->second);
+      attachSiblingSubmeshes(entity_id, name, position, resolved_ref,
+                             stream_priority);
       ++mesh_asset_binds;
       continue;
     }
 
     if (auto cached = mesh_by_ref.find(mesh_virtual_path);
         cached != mesh_by_ref.end()) {
-      bindMeshAssetRenderer(instance, entity_id, cached->second);
+      const eastl::string resolved_ref = resolveMeshRef(mesh_virtual_path);
+      const EntityId target_id =
+          resolveMesh0Target(entity_id, name, position, resolved_ref);
+      bindMeshAssetRenderer(instance, target_id, cached->second);
+      attachSiblingSubmeshes(entity_id, name, position, resolved_ref,
+                             stream_priority);
       ++mesh_asset_binds;
       continue;
     }
 
-    eastl::string mesh_ref = mesh_virtual_path;
+    eastl::string mesh_ref = resolveMeshRef(mesh_virtual_path);
     AssetRegistry* registry = g_runtime_global_context.m_asset_registry.get();
-    if (isValidGuidFormat(mesh_ref) && registry != nullptr) {
-      const eastl::string path = asset_manager->resolveGuidPath(mesh_ref, *registry);
-      if (!path.empty()) {
-        mesh_ref = path;
-      }
-    }
 
     // Flattened Scene Assets stamp a Mesh Asset GUID on each instance entity.
     // Re-importing the source glTF graph under every copy walks/ticks the
     // whole document ~N times (SE-world: ~10k) and never leaves AppInit.
-    if (meshRefLooksLikeAsset(mesh_virtual_path) ||
-        meshRefLooksLikeAsset(mesh_ref)) {
+    // Meshes whose descriptor explicitly sets `import.expandHierarchy: true`
+    // expand the full multi-mesh glTF hierarchy under the entity instead.
+    if (!meshDescriptorRequestsExpand(mesh_ref) &&
+        (meshRefLooksLikeAsset(mesh_virtual_path) ||
+         meshRefLooksLikeAsset(mesh_ref))) {
       if (mesh_loader != nullptr) {
         eastl::string stream_key;
         if (enqueueUniqueMesh(asset_manager, mesh_loader, mesh_virtual_path,
                               mesh_ref, stream_priority, stream_key)) {
           stream_key_by_ref[mesh_virtual_path] = stream_key;
-          bindPendingMeshRenderer(instance, entity_id, stream_key);
+          const EntityId target_id =
+              resolveMesh0Target(entity_id, name, position, mesh_ref);
+          bindPendingMeshRenderer(instance, target_id, stream_key);
+          attachSiblingSubmeshes(entity_id, name, position, mesh_ref,
+                                 stream_priority);
           ++mesh_asset_binds;
           ++stream_enqueues;
           continue;
@@ -863,7 +1267,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
       }
       if (mesh) {
         mesh_by_ref[mesh_virtual_path] = mesh;
-        bindMeshAssetRenderer(instance, entity_id, mesh);
+        const EntityId target_id =
+            resolveMesh0Target(entity_id, name, position, mesh_ref);
+        bindMeshAssetRenderer(instance, target_id, mesh);
+        attachSiblingSubmeshes(entity_id, name, position, mesh_ref,
+                               stream_priority);
         ++mesh_asset_binds;
         if (mesh_asset_binds % 1000 == 0) {
           LOG_INFO("[GltfSceneImporter] Mesh Asset binds so far: {}",
@@ -906,6 +1314,11 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
     ++gltf_imports;
   }
 
+  if (sibling_submeshes_attached > 0) {
+    instance.markTransformsDirty();
+    instance.tick(0.0f);
+  }
+
   for (auto& entry : open_documents) {
     asset_manager->closeGltfImportDocument(entry.second);
   }
@@ -918,9 +1331,10 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
 
   LOG_INFO(
       "[GltfSceneImporter] attached MeshRenderers in '{}' (mesh assets={}, "
-      "gltf imports={}, unique={}, streamed={}, deferred_hydrate={}, {:.1f}ms)",
+      "gltf imports={}, unique={}, streamed={}, siblings={}, deferred_hydrate={}, {:.1f}ms)",
       instance.getSourcePath().c_str(), mesh_asset_binds, gltf_imports,
-      mesh_by_ref.size() + stream_key_by_ref.size(), stream_enqueues, hydrated,
+      mesh_by_ref.size() + stream_key_by_ref.size(), stream_enqueues,
+      sibling_submeshes_attached, hydrated,
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - attach_begin)
           .count());

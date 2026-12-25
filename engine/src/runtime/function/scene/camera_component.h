@@ -13,6 +13,9 @@ struct CameraComponent final {
   float dof_near_distance{5.25f};
   float dof_transition{2.0f};
   float dof_amount{0.55f};
+  bool dof_far_enabled{false};
+  float dof_far_distance{13.0f};
+  float dof_far_transition{2.0f};
 };
 
 }  // namespace Blunder

@@ -1,5 +1,9 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
 namespace Blunder {
 
 struct GameplayInputKeys {
@@ -55,10 +59,18 @@ class GameplayInputState {
   float aimX() const { return m_aim_x; }
   float aimY() const { return m_aim_y; }
   bool locomotionActive() const { return m_loco_active; }
+  uint64_t frameId() const { return m_frame_id; }
+  void setVirtualKeysActive(bool active);
+  bool virtualKeysActive() const { return m_virtual_keys_active; }
+  void setVirtualKeyState(int sdl_scancode, bool down);
+  void clearVirtualKeys();
+  bool isVirtualKeyDown(int sdl_scancode) const;
   void reset();
 
  private:
+  static constexpr size_t kMaxVirtualScancodes = 512;
   GameplayInputSnapshot m_current{};
+  uint64_t m_frame_id{0};
   bool m_action_was_down{false};
   float m_pad_x{0.f};
   float m_pad_y{0.f};
@@ -68,6 +80,8 @@ class GameplayInputState {
   float m_aim_x{0.f};
   float m_aim_y{0.f};
   bool m_loco_active{false};
+  bool m_virtual_keys_active{false};
+  std::array<bool, kMaxVirtualScancodes> m_virtual_keys{};
 };
 
 GameplayInputState& gameplayInputState();

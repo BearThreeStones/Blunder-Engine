@@ -496,25 +496,28 @@ void GpuDrivenRenderer::createBuffers() {
     frame.late_compact_ids = make_device_buf(unique_bytes, id_usage);
     frame.shadow_compact_ids = make_device_buf(unique_bytes, id_usage);
     frame.dummy_compact_ids = make_device_buf(unique_bytes, id_usage);
-    frame.cull_ubo = make_host_buf(sizeof(GpuDrivenCullUniforms),
-                                   VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    for (uint32_t v = 0; v < k_view_slots; ++v) {
+      frame.cull_ubo[v] = make_host_buf(sizeof(GpuDrivenCullUniforms),
+                                        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+      frame.emit_ubo[v] = make_host_buf(sizeof(GpuDrivenEmitUniforms),
+                                        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+      frame.mesh_task_pack_ubo[v] = make_host_buf(
+          sizeof(GpuDrivenMeshTaskPackUniforms),
+          VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+      frame.gbuffer_ubo[v] = make_host_buf(sizeof(GpuDrivenGBufferUniformData),
+                                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    }
     frame.retest_ubo = make_host_buf(sizeof(GpuDrivenHizRetestUniforms),
                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.shadow_cull_ubo = make_host_buf(
         k_shadow_cull_stride * k_shadow_cull_slots,
         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    frame.emit_ubo = make_host_buf(sizeof(GpuDrivenEmitUniforms),
-                                   VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.shadow_emit_ubo = make_host_buf(sizeof(GpuDrivenEmitUniforms),
                                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    frame.mesh_task_pack_ubo = make_host_buf(
-        sizeof(GpuDrivenMeshTaskPackUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.shadow_mesh_task_pack_ubo = make_host_buf(
         sizeof(GpuDrivenMeshTaskPackUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.view_ubo = make_host_buf(sizeof(ForwardMeshUniformData),
                                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    frame.gbuffer_ubo = make_host_buf(sizeof(GpuDrivenGBufferUniformData),
-                                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.shadow_ubo = make_host_buf(
         k_shadow_page_ubo_stride * GpuDrivenRenderer::k_shadow_page_slots,
         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -566,15 +569,17 @@ void GpuDrivenRenderer::destroyBuffers() {
     drop(frame.late_compact_ids);
     drop(frame.shadow_compact_ids);
     drop(frame.dummy_compact_ids);
-    drop(frame.cull_ubo);
+    for (uint32_t v = 0; v < k_view_slots; ++v) {
+      drop(frame.cull_ubo[v]);
+      drop(frame.emit_ubo[v]);
+      drop(frame.mesh_task_pack_ubo[v]);
+      drop(frame.gbuffer_ubo[v]);
+    }
     drop(frame.shadow_cull_ubo);
     drop(frame.retest_ubo);
-    drop(frame.emit_ubo);
     drop(frame.shadow_emit_ubo);
-    drop(frame.mesh_task_pack_ubo);
     drop(frame.shadow_mesh_task_pack_ubo);
     drop(frame.view_ubo);
-    drop(frame.gbuffer_ubo);
     drop(frame.shadow_ubo);
     for (uint32_t mip = 0; mip < k_max_hiz_mips; ++mip) {
       drop(frame.hiz_ubos[mip]);
@@ -1078,20 +1083,22 @@ void GpuDrivenRenderer::createDescriptors() {
   VkDescriptorPoolSize sizes[6]{};
   sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   sizes[0].descriptorCount =
-      64u + hiz_set_count + k_frames * 12u + gbuffer_mesh_set_count +
-      k_frames * k_shadow_page_slots;
+      64u + hiz_set_count + k_frames * (12u + k_view_slots * 6u) +
+      gbuffer_mesh_set_count + k_frames * k_shadow_page_slots;
   sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   sizes[1].descriptorCount = 128u + mesh_set_count * 10u +
-                              gbuffer_mesh_set_count * 8u + k_frames * 128u;
+                              gbuffer_mesh_set_count * 8u +
+                              k_frames * (128u + k_view_slots * 40u);
   sizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   sizes[2].descriptorCount =
-      64u + hiz_set_count + mesh_set_count * 3u + k_frames * 16u;
+      64u + hiz_set_count + mesh_set_count * 3u + k_frames * (16u + k_view_slots * 2u);
   sizes[3].type = VK_DESCRIPTOR_TYPE_SAMPLER;
-  sizes[3].descriptorCount = 64u + hiz_set_count + k_frames * 8u;
+  sizes[3].descriptorCount =
+      64u + hiz_set_count + k_frames * (8u + k_view_slots * 2u);
   sizes[4].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
   sizes[4].descriptorCount = eastl::max(16u, hiz_set_count);
   sizes[5].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-  sizes[5].descriptorCount = k_frames * 2u;
+  sizes[5].descriptorCount = k_frames * (k_view_slots + 1u);
   VkDescriptorPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
@@ -1099,7 +1106,7 @@ void GpuDrivenRenderer::createDescriptors() {
   pool_info.pPoolSizes = sizes;
   pool_info.maxSets =
       32u + mesh_set_count + gbuffer_mesh_set_count + hiz_set_count +
-      k_frames * 16u + k_frames * k_shadow_page_slots;
+      k_frames * (16u + k_view_slots * 6u) + k_frames * k_shadow_page_slots;
   if (vkCreateDescriptorPool(device, &pool_info, nullptr, &m_descriptor_pool) !=
       VK_SUCCESS) {
     LOG_FATAL("[GpuDrivenRenderer] vkCreateDescriptorPool failed");
@@ -1116,11 +1123,13 @@ void GpuDrivenRenderer::createDescriptors() {
       LOG_FATAL("[GpuDrivenRenderer] vkAllocateDescriptorSets failed");
     }
   };
-  alloc(m_cull_layout, k_frames, m_cull_sets);
+  for (uint32_t f = 0; f < k_frames; ++f) {
+    alloc(m_cull_layout, k_view_slots, m_cull_sets[f]);
+    alloc(m_emit_layout, k_view_slots, m_emit_sets[f]);
+    alloc(m_mesh_task_pack_layout, k_view_slots, m_mesh_task_pack_sets[f]);
+  }
   alloc(m_cull_layout, k_frames, m_shadow_cull_sets);
-  alloc(m_emit_layout, k_frames, m_emit_sets);
   alloc(m_emit_layout, k_frames, m_shadow_emit_sets);
-  alloc(m_mesh_task_pack_layout, k_frames, m_mesh_task_pack_sets);
   alloc(m_mesh_task_pack_layout, k_frames, m_shadow_mesh_task_pack_sets);
   if (m_retest_layout != VK_NULL_HANDLE) {
     alloc(m_retest_layout, k_frames, m_retest_sets);
@@ -1130,7 +1139,12 @@ void GpuDrivenRenderer::createDescriptors() {
   }
   alloc(m_pbr_pipeline->getDescriptorSetLayout(), k_frames, m_pbr_sets);
   if (m_gbuffer_pipeline) {
-    alloc(m_gbuffer_pipeline->getDescriptorSetLayout(), k_frames, m_gbuffer_sets);
+    for (uint32_t f = 0; f < k_frames; ++f) {
+      for (uint32_t v = 0; v < k_view_slots; ++v) {
+        alloc(m_gbuffer_pipeline->getDescriptorSetLayout(), 2u,
+              m_gbuffer_sets[f][v]);
+      }
+    }
   }
   if (m_shadow_pipeline) {
     alloc(m_shadow_pipeline->getDescriptorSetLayout(), k_frames, m_shadow_sets);
@@ -1423,7 +1437,7 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
     const uint32_t batch_index = static_cast<uint32_t>(m_batches.size() - 1u);
     const uint32_t skip_cone_bit =
         draw.double_sided ? k_gpu_driven_flag_skip_cone : 0u;
-    const uint32_t not_caster_bit = draw.alpha_mode != cgltf_alpha_mode_opaque
+    const uint32_t not_caster_bit = draw.alpha_mode == cgltf_alpha_mode_blend
                                         ? k_gpu_driven_flag_not_shadow_caster
                                         : 0u;
     for (const GpuMeshletGpuRecord& rec : records) {
@@ -1618,12 +1632,14 @@ bool GpuDrivenRenderer::meshTaskSurvivingDispatchEnabled() const {
          m_context->cmdDrawMeshTasksIndirectEXT() != nullptr;
 }
 
-void GpuDrivenRenderer::updateMeshTaskPackDescriptors(uint32_t frame, bool shadow) {
+void GpuDrivenRenderer::updateMeshTaskPackDescriptors(uint32_t frame, bool shadow,
+                                                      uint32_t view_slot) {
+  view_slot %= k_view_slots;
   FrameBuffers& buffers = m_frames[frame];
   VkDescriptorSet set = shadow ? m_shadow_mesh_task_pack_sets[frame]
-                               : m_mesh_task_pack_sets[frame];
+                               : m_mesh_task_pack_sets[frame][view_slot];
   VulkanBuffer* pack_ubo = shadow ? buffers.shadow_mesh_task_pack_ubo.get()
-                                  : buffers.mesh_task_pack_ubo.get();
+                                  : buffers.mesh_task_pack_ubo[view_slot].get();
   if (set == VK_NULL_HANDLE || pack_ubo == nullptr) {
     return;
   }
@@ -1673,13 +1689,15 @@ void GpuDrivenRenderer::updateMeshTaskPackDescriptors(uint32_t frame, bool shado
 }
 
 void GpuDrivenRenderer::dispatchMeshTaskCmdPack(VkCommandBuffer cmd,
-                                                uint32_t frame) {
+                                                uint32_t frame,
+                                                uint32_t view_slot) {
   if (!meshTaskSurvivingDispatchEnabled()) {
     return;
   }
+  view_slot %= k_view_slots;
   FrameBuffers& buffers = m_frames[frame];
-  VkDescriptorSet set = m_mesh_task_pack_sets[frame];
-  VulkanBuffer* ubo = buffers.mesh_task_pack_ubo.get();
+  VkDescriptorSet set = m_mesh_task_pack_sets[frame][view_slot];
+  VulkanBuffer* ubo = buffers.mesh_task_pack_ubo[view_slot].get();
   if (set == VK_NULL_HANDLE || ubo == nullptr ||
       buffers.early_mesh_task_cmds == nullptr) {
     return;
@@ -1690,7 +1708,7 @@ void GpuDrivenRenderer::dispatchMeshTaskCmdPack(VkCommandBuffer cmd,
   uniforms.batch_count = batch_count;
   uniforms.pack_shadow = 0u;
   ubo->upload(&uniforms, sizeof(uniforms));
-  updateMeshTaskPackDescriptors(frame, false);
+  updateMeshTaskPackDescriptors(frame, false, view_slot);
 
   VkBuffer early_cmds = buffers.early_mesh_task_cmds->getBuffer();
   VkBuffer late_cmds = buffers.late_mesh_task_cmds->getBuffer();
@@ -1927,11 +1945,14 @@ void GpuDrivenRenderer::harvestHudCounts(uint32_t frame) {
   }
 }
 
-void GpuDrivenRenderer::updateEmitDescriptors(uint32_t frame, bool shadow) {
+void GpuDrivenRenderer::updateEmitDescriptors(uint32_t frame, bool shadow,
+                                              uint32_t view_slot) {
+  view_slot %= k_view_slots;
   FrameBuffers& buffers = m_frames[frame];
-  VkDescriptorSet set = shadow ? m_shadow_emit_sets[frame] : m_emit_sets[frame];
-  VulkanBuffer* ubo =
-      shadow ? buffers.shadow_emit_ubo.get() : buffers.emit_ubo.get();
+  VkDescriptorSet set =
+      shadow ? m_shadow_emit_sets[frame] : m_emit_sets[frame][view_slot];
+  VulkanBuffer* ubo = shadow ? buffers.shadow_emit_ubo.get()
+                             : buffers.emit_ubo[view_slot].get();
   ASSERT(set != VK_NULL_HANDLE);
   ASSERT(ubo != nullptr);
   auto ssbo = [](VulkanBuffer* buf) {
@@ -2127,14 +2148,16 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
 }
 
 void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
-                                     bool shadow) {
+                                     bool shadow, uint32_t view_slot) {
   if (m_unique_meshlet_count == 0 || m_emit_pipeline == VK_NULL_HANDLE) {
     return;
   }
+  view_slot %= k_view_slots;
   FrameBuffers& buffers = m_frames[frame];
-  VkDescriptorSet set = shadow ? m_shadow_emit_sets[frame] : m_emit_sets[frame];
-  VulkanBuffer* ubo =
-      shadow ? buffers.shadow_emit_ubo.get() : buffers.emit_ubo.get();
+  VkDescriptorSet set =
+      shadow ? m_shadow_emit_sets[frame] : m_emit_sets[frame][view_slot];
+  VulkanBuffer* ubo = shadow ? buffers.shadow_emit_ubo.get()
+                             : buffers.emit_ubo[view_slot].get();
   if (set == VK_NULL_HANDLE || ubo == nullptr) {
     return;
   }
@@ -2166,7 +2189,7 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
   cmdBufferBarrier(cmd, late_counts, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
                    fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-  updateEmitDescriptors(frame, shadow);
+  updateEmitDescriptors(frame, shadow, view_slot);
 
   GpuDrivenEmitUniforms uniforms{};
   uniforms.unique_count = m_unique_meshlet_count;
@@ -2234,7 +2257,7 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
   cmdBufferBarrier(cmd, late_counts, VK_ACCESS_SHADER_WRITE_BIT, count_dst_access,
                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, count_dst_stage);
   if (!shadow) {
-    dispatchMeshTaskCmdPack(cmd, frame);
+    dispatchMeshTaskCmdPack(cmd, frame, view_slot);
   } else {
     dispatchShadowMeshTaskPack(cmd, frame);
   }
@@ -2243,8 +2266,11 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
 void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                                       const GpuDrivenDraw* draws, uint32_t count,
                                       const ForwardFrameState& frame_state,
-                                      bool enable_hiz, bool copy_hud_counts) {
+                                      bool enable_hiz, bool copy_hud_counts,
+                                      uint32_t view_slot) {
   frame %= k_frames;
+  view_slot %= k_view_slots;
+  const bool primary_view = view_slot == k_viewport_view_slot;
   if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
     enable_hiz = false;
   }
@@ -2330,45 +2356,49 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
   EvaluatedLight scene_lights[k_max_forward_scene_lights];
   uint32_t scene_light_count = 0;
   ForwardMeshUniformData view_ubo{};
-  view_ubo.view = frame_state.view;
-  view_ubo.projection = frame_state.projection;
-  view_ubo.camera_position = glm::vec4(frame_state.camera_position, 1.0f);
-  applyPbrToMeshUniforms(view_ubo, nullptr, frame_state.shading, frame_state,
-                         cgltf_alpha_mode_opaque, 0.5f, false,
-                         k_invalid_entity_id);
-  if (frame_state.live_scene_lighting && frame_state.lighting_scene != nullptr) {
-    scene_light_count = static_cast<uint32_t>(buildDeferredLightList(
-        *frame_state.lighting_scene, scene_lights, k_max_forward_scene_lights,
-        &frame_state.camera_position));
-    view_ubo.light_count =
-        glm::vec4(static_cast<float>(scene_light_count), 0.0f, 0.0f, 0.0f);
-    for (uint32_t i = 0; i < scene_light_count; ++i) {
-      packEvaluatedLight(view_ubo.lights[i], scene_lights[i],
-                         frame_state.shadow_caster_id, frame_state.shadows_enabled,
-                         &frame_state.local_shadows);
-    }
-  }
-  if (frame_state.live_scene_lighting && !frame_state.world_look_enabled) {
-    view_ubo.ambient_color =
-        glm::max(view_ubo.ambient_color,
-                 glm::vec4(k_live_lighting_ambient_floor));
-  }
-
-  {
-    PhysicsFrameTimer cull_timer(&PhysicsFrameTrace::record_cull_ms);
-    const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
-    if (packed_identity_changed || lights != m_lights_fingerprint) {
-      uint64_t mask_hash = 14695981039346656037ull;
-      for (uint32_t i = 0; i < m_instance_count; ++i) {
-        const uint32_t mask = gpuDrivenLightMask(
-            frame_state, m_packed_draws[i].entity_id, scene_lights,
-            scene_light_count);
-        m_instance_cpu[i].light_mask = mask;
-        mask_hash = hashMix(mask_hash, mask);
+  if (primary_view) {
+    view_ubo.view = frame_state.view;
+    view_ubo.projection = frame_state.projection;
+    view_ubo.camera_position = glm::vec4(frame_state.camera_position, 1.0f);
+    applyPbrToMeshUniforms(view_ubo, nullptr, frame_state.shading, frame_state,
+                           cgltf_alpha_mode_opaque, 0.5f, false,
+                           k_invalid_entity_id);
+    if (frame_state.live_scene_lighting && frame_state.lighting_scene != nullptr) {
+      scene_light_count = static_cast<uint32_t>(buildDeferredLightList(
+          *frame_state.lighting_scene, scene_lights, k_max_forward_scene_lights,
+          &frame_state.camera_position));
+      view_ubo.light_count =
+          glm::vec4(static_cast<float>(scene_light_count), 0.0f, 0.0f, 0.0f);
+      for (uint32_t i = 0; i < scene_light_count; ++i) {
+        packEvaluatedLight(view_ubo.lights[i], scene_lights[i],
+                           frame_state.shadow_caster_id, frame_state.shadows_enabled,
+                           &frame_state.local_shadows);
       }
-      m_mask_fingerprint = mask_hash;
-      m_lights_fingerprint = lights;
     }
+    if (frame_state.live_scene_lighting && !frame_state.world_look_enabled) {
+      view_ubo.ambient_color =
+          glm::max(view_ubo.ambient_color,
+                   glm::vec4(k_live_lighting_ambient_floor));
+    }
+
+    {
+      PhysicsFrameTimer cull_timer(&PhysicsFrameTrace::record_cull_ms);
+      const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
+      if (packed_identity_changed || lights != m_lights_fingerprint) {
+        uint64_t mask_hash = 14695981039346656037ull;
+        for (uint32_t i = 0; i < m_instance_count; ++i) {
+          const uint32_t mask = gpuDrivenLightMask(
+              frame_state, m_packed_draws[i].entity_id, scene_lights,
+              scene_light_count);
+          m_instance_cpu[i].light_mask = mask;
+          mask_hash = hashMix(mask_hash, mask);
+        }
+        m_mask_fingerprint = mask_hash;
+        m_lights_fingerprint = lights;
+      }
+      m_packed_fingerprint = identity ^ transforms ^ m_mask_fingerprint;
+    }
+  } else if (m_packed_fingerprint == 0) {
     m_packed_fingerprint = identity ^ transforms ^ m_mask_fingerprint;
   }
 
@@ -2408,17 +2438,21 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
       m_uploaded_identity_fingerprint[frame] = m_identity_fingerprint;
     }
 
-    buffers.view_ubo->upload(&view_ubo, sizeof(view_ubo));
+    if (primary_view) {
+      buffers.view_ubo->upload(&view_ubo, sizeof(view_ubo));
+    }
 
     GpuDrivenGBufferUniformData gbuffer_ubo{};
     gbuffer_ubo.view = frame_state.view;
     gbuffer_ubo.projection = frame_state.projection;
-    buffers.gbuffer_ubo->upload(&gbuffer_ubo, sizeof(gbuffer_ubo));
+    buffers.gbuffer_ubo[view_slot]->upload(&gbuffer_ubo, sizeof(gbuffer_ubo));
 
-    GpuDrivenShadowUniformData shadow_ubo{};
-    shadow_ubo.light_view = frame_state.light_view;
-    shadow_ubo.light_projection = frame_state.light_projection;
-    buffers.shadow_ubo->upload(&shadow_ubo, sizeof(shadow_ubo));
+    if (primary_view) {
+      GpuDrivenShadowUniformData shadow_ubo{};
+      shadow_ubo.light_view = frame_state.light_view;
+      shadow_ubo.light_projection = frame_state.light_projection;
+      buffers.shadow_ubo->upload(&shadow_ubo, sizeof(shadow_ubo));
+    }
   }
 
   {
@@ -2427,12 +2461,16 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                          m_cull_pipeline != VK_NULL_HANDLE &&
                          m_emit_pipeline != VK_NULL_HANDLE;
     if (can_cull) {
-      logCpuFrustumCensus(frame_state, m_packed_draws, m_instance_cpu, m_meshlet_cpu);
-      dispatchCull(cmd, frame, m_cull_sets[frame], buffers.cull_ubo.get(),
+      if (primary_view) {
+        logCpuFrustumCensus(frame_state, m_packed_draws, m_instance_cpu,
+                            m_meshlet_cpu);
+      }
+      dispatchCull(cmd, frame, m_cull_sets[frame][view_slot],
+                   buffers.cull_ubo[view_slot].get(),
                    frame_state.projection * frame_state.view,
                    frame_state.camera_position, enable_hiz, false, false, false,
                    nullptr, 0u, 0u);
-      dispatchEmit(cmd, frame, false);
+      dispatchEmit(cmd, frame, false, view_slot);
       if (copy_hud_counts) {
         copyHudCounts(cmd, frame);
       }
@@ -2448,13 +2486,15 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
         VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
         VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
-    cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                     VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                     mesh_ubo_stages);
-    cmdBufferBarrier(cmd, buffers.gbuffer_ubo->getBuffer(),
-                     VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
-                     VK_PIPELINE_STAGE_HOST_BIT, mesh_ubo_stages);
-    cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
+    if (primary_view) {
+      cmdBufferBarrier(cmd, buffers.view_ubo->getBuffer(),
+                       VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                       VK_PIPELINE_STAGE_HOST_BIT, mesh_ubo_stages);
+      cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
+                       VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                       VK_PIPELINE_STAGE_HOST_BIT, mesh_ubo_stages);
+    }
+    cmdBufferBarrier(cmd, buffers.gbuffer_ubo[view_slot]->getBuffer(),
                      VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
                      VK_PIPELINE_STAGE_HOST_BIT, mesh_ubo_stages);
   }
@@ -2555,6 +2595,14 @@ void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           m_shadow_pipeline->getPipelineLayout(), 0, 1, &set, 0,
                           nullptr);
+  if (m_shadow_pipeline->usesBindlessTextureTable()) {
+    VkDescriptorSet table = m_context->bindlessTextureTable().descriptorSet();
+    if (table != VK_NULL_HANDLE) {
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              m_shadow_pipeline->getPipelineLayout(), 1, 1,
+                              &table, 0, nullptr);
+    }
+  }
   VkBuffer cmd_buffer = buffers.shadow_cmds->getBuffer();
   const uint32_t stride = sizeof(DrawIndexedIndirectCommand);
   const bool multi_draw = m_context->multiDrawIndirectEnabled();
@@ -2824,13 +2872,16 @@ void GpuDrivenRenderer::writePbrDescriptors(uint32_t frame, ShadowMapTarget* sha
   }
 }
 
-void GpuDrivenRenderer::writeGBufferDescriptors(uint32_t frame, bool late) {
-  if (m_gbuffer_sets[frame] == VK_NULL_HANDLE) {
+void GpuDrivenRenderer::writeGBufferDescriptors(uint32_t frame, bool late,
+                                                uint32_t view_slot) {
+  view_slot %= k_view_slots;
+  VkDescriptorSet set = m_gbuffer_sets[frame][view_slot][late ? 1u : 0u];
+  if (set == VK_NULL_HANDLE) {
     return;
   }
   FrameBuffers& buffers = m_frames[frame];
   VkDescriptorBufferInfo ubo{};
-  ubo.buffer = buffers.gbuffer_ubo->getBuffer();
+  ubo.buffer = buffers.gbuffer_ubo[view_slot]->getBuffer();
   ubo.range = sizeof(GpuDrivenGBufferUniformData);
   VkDescriptorBufferInfo instances{};
   instances.buffer = buffers.instances->getBuffer();
@@ -2841,7 +2892,7 @@ void GpuDrivenRenderer::writeGBufferDescriptors(uint32_t frame, bool late) {
   compact.range = VK_WHOLE_SIZE;
   VkWriteDescriptorSet writes[3]{};
   writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  writes[0].dstSet = m_gbuffer_sets[frame];
+  writes[0].dstSet = set;
   writes[0].dstBinding = 0;
   writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   writes[0].descriptorCount = 1;
@@ -2889,10 +2940,12 @@ void GpuDrivenRenderer::writeShadowDescriptors(uint32_t frame) {
 
 void GpuDrivenRenderer::recordIndirectBatches(
     VkCommandBuffer cmd, uint32_t frame, bool late, bool gbuffer, bool shadow,
-    ShadowMapTarget* shadow_map, VulkanTexture* fallback, bool draw_all_unique) {
+    ShadowMapTarget* shadow_map, VulkanTexture* fallback, bool draw_all_unique,
+    uint32_t view_slot) {
   if (m_packed_draws.empty() || m_meshlet_count == 0 || m_batches.empty()) {
     return;
   }
+  view_slot %= k_view_slots;
   FrameBuffers& buffers = m_frames[frame];
   VulkanPipeline* pipeline = shadow ? m_shadow_pipeline.get()
                                     : (gbuffer ? m_gbuffer_pipeline.get()
@@ -2903,12 +2956,14 @@ void GpuDrivenRenderer::recordIndirectBatches(
   if (!gbuffer && !shadow) {
     writePbrDescriptors(frame, shadow_map, fallback, late);
   } else if (gbuffer) {
-    writeGBufferDescriptors(frame, late);
+    writeGBufferDescriptors(frame, late, view_slot);
   } else {
     writeShadowDescriptors(frame);
   }
-  VkDescriptorSet set = shadow ? m_shadow_sets[frame]
-                               : (gbuffer ? m_gbuffer_sets[frame] : m_pbr_sets[frame]);
+  VkDescriptorSet set =
+      shadow ? m_shadow_sets[frame]
+             : (gbuffer ? m_gbuffer_sets[frame][view_slot][late ? 1u : 0u]
+                        : m_pbr_sets[frame]);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                     pipeline->getGraphicsPipeline());
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -3091,7 +3146,8 @@ void GpuDrivenRenderer::recordOpaqueIndirect(VkCommandBuffer cmd, uint32_t frame
 
 void GpuDrivenRenderer::recordGBufferIndirect(VkCommandBuffer cmd, uint32_t frame,
                                               const ForwardFrameState&, bool late,
-                                              VulkanTexture* fallback) {
+                                              VulkanTexture* fallback,
+                                              uint32_t view_slot) {
   frame %= k_frames;
   // Mesh-task G-buffer draws on this GPU packed the forest (10k instances)
   // and then wrote no fragments: the amplification shader's payload never
@@ -3100,7 +3156,7 @@ void GpuDrivenRenderer::recordGBufferIndirect(VkCommandBuffer cmd, uint32_t fram
   // instanceCount 0 is a no-op, so a later shadow pack cannot retarget one
   // shared group count and blank the picture.
   recordIndirectBatches(cmd, frame, late, true, false, nullptr, fallback,
-                        /*draw_all_unique=*/true);
+                        /*draw_all_unique=*/true, view_slot);
 }
 
 void GpuDrivenRenderer::recordGBufferMeshIndirect(VkCommandBuffer cmd,
@@ -3125,7 +3181,7 @@ void GpuDrivenRenderer::recordGBufferMeshIndirect(VkCommandBuffer cmd,
     }
     VkDescriptorSet set = m_gbuffer_mesh_sets[frame][late ? 1u : 0u][batch_i];
     VkDescriptorBufferInfo ubo{};
-    ubo.buffer = buffers.gbuffer_ubo->getBuffer();
+    ubo.buffer = buffers.gbuffer_ubo[k_viewport_view_slot]->getBuffer();
     ubo.range = sizeof(GpuDrivenGBufferUniformData);
     VkDescriptorBufferInfo instances{};
     instances.buffer = buffers.instances->getBuffer();

@@ -133,12 +133,23 @@ class MeshShadowSystem final {
   void logVsmFrame();
   void recordMeshTarget(VkCommandBuffer cmd, VkFramebuffer fb, VkExtent2D extent,
                         const ShadowMeshUniformCpu& ubo, uint32_t layer_override,
-                        GpuDrivenRenderer* gpu_driven);
+                        GpuDrivenRenderer* gpu_driven,
+                        const ForwardOpaqueDraw* opaque_draws,
+                        uint32_t opaque_draw_count,
+                        const uint32_t* draw_palette_slots,
+                        const LightComponent* light);
+  void drawOpaqueShadowDraws(VkCommandBuffer cmd, const glm::mat4& view_proj,
+                             const ForwardOpaqueDraw* opaque_draws,
+                             uint32_t opaque_draw_count,
+                             const uint32_t* draw_palette_slots,
+                             const LightComponent* light);
   void writeCulledMeshSets(GpuDrivenRenderer* gpu_driven);
   void recordVsTarget(VkCommandBuffer cmd, VkFramebuffer fb, VkExtent2D extent,
                       const glm::mat4& view_proj,
                       const ForwardOpaqueDraw* opaque_draws,
-                      uint32_t opaque_draw_count, uint32_t frame_index);
+                      uint32_t opaque_draw_count,
+                      const uint32_t* draw_palette_slots,
+                      const LightComponent* light, uint32_t frame_index);
   void fillLinkIds(const LightComponent* light, ShadowMeshUniformCpu& ubo) const;
   void writeBatchMeshSets();
   void uploadUboSlot(uint32_t slot, const void* data, VkDeviceSize size);
@@ -166,22 +177,33 @@ class MeshShadowSystem final {
   eastl::unique_ptr<VulkanBuffer> m_instances;
   eastl::unique_ptr<VulkanBuffer> m_meshlets;
   eastl::unique_ptr<VulkanBuffer> m_shadow_ubo;
+  eastl::unique_ptr<VulkanBuffer> m_skinned_palettes[k_frames];
   eastl::unique_ptr<VulkanBuffer> m_mark_ubos[k_frames];
 
   VkDescriptorSetLayout m_mesh_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_mesh_pipe_layout{VK_NULL_HANDLE};
   VkPipeline m_mesh_pipeline{VK_NULL_HANDLE};
   VkPipeline m_mesh_layered_pipeline{VK_NULL_HANDLE};
+  VkDescriptorSetLayout m_opaque_vs_layout{VK_NULL_HANDLE};
+  VkPipelineLayout m_opaque_vs_pipe_layout{VK_NULL_HANDLE};
+  VkPipeline m_opaque_vs_pipeline{VK_NULL_HANDLE};
+  VkDescriptorSetLayout m_skinned_vs_layout{VK_NULL_HANDLE};
+  VkPipelineLayout m_skinned_vs_pipe_layout{VK_NULL_HANDLE};
+  VkPipeline m_skinned_vs_pipeline{VK_NULL_HANDLE};
   VkDescriptorSetLayout m_mark_layout{VK_NULL_HANDLE};
   VkPipelineLayout m_mark_pipe_layout{VK_NULL_HANDLE};
   VkPipeline m_mark_pipeline{VK_NULL_HANDLE};
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
   eastl::vector<VkDescriptorSet> m_mesh_sets;
+  VkDescriptorSet m_opaque_vs_sets[k_frames]{};
+  VkDescriptorSet m_skinned_vs_sets[k_frames]{};
   VkDescriptorSet m_mark_sets[k_frames]{};
   VkDescriptorSet m_vs_set{VK_NULL_HANDLE};
   uint32_t m_ubo_cursor{0};
   uint32_t m_ubo_stride{256};
+  uint32_t m_skinned_palette_stride{32768};
   uint32_t m_record_frame{0};
+  float m_world_per_metre{1.0f};
   uint32_t m_physical_capacity{k_vsm_physical_pages};
 
   eastl::unique_ptr<VulkanPipeline> m_vs_pipeline;
@@ -204,6 +226,7 @@ class MeshShadowSystem final {
   eastl::vector<uint32_t> m_physical_to_virtual;
   eastl::vector<VsmCacheSlot> m_vsm_cache_slots;
   eastl::vector<uint32_t> m_redraw_pages;
+  eastl::vector<uint32_t> m_prev_dynamic_vsm_virts;
   glm::vec2 m_vsm_snap_xy{0.0f};
   glm::vec3 m_cached_light_dir{0.0f};
   uint64_t m_shadow_content_hash{0};

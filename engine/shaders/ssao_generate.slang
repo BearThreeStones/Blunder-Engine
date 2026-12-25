@@ -114,8 +114,12 @@ float computeRawAo(float2 uv, float3 origin, float3 n)
 
         float sampleDepth = depthTexture.Sample(depthSampler, sampleUv).r;
         float3 sampleView = reconstructViewPos(sampleUv, sampleDepth);
-        float rangeCheck = smoothstep(0.0, 1.0, radius / abs(origin.z - sampleView.z));
-        occlusion += (sampleView.z >= samplePos.z + bias ? 1.0 : 0.0) * rangeCheck;
+        float dz = sampleView.z - samplePos.z;
+        float rangeCheck = smoothstep(0.0, 1.0, radius / max(abs(origin.z - sampleView.z), 1e-4));
+        // Smooth depth threshold prevents sharp dashed lines along shallow
+        // coplanar decal/path lips while preserving true contact shadows.
+        float occ = smoothstep(bias + 0.04, bias + 0.14, dz);
+        occlusion += occ * rangeCheck;
     }
 
     return 1.0 - (occlusion / float(kSampleCount));
@@ -141,7 +145,7 @@ float fragmentMain(VertexOutput input) : SV_Target
 
     float ao = computeRawAo(uv, origin, n);
 
-    float2 texel = ubo.screenParams.xy;
+    float2 texel = ubo.screenParams.xy * 1.5;
     float2 offsets[4] = {
         float2(texel.x, 0.0),
         float2(-texel.x, 0.0),
@@ -149,6 +153,7 @@ float fragmentMain(VertexOutput input) : SV_Target
         float2(0.0, -texel.y),
     };
     float blurred = ao;
+    float weight = 1.0;
     for (int j = 0; j < 4; ++j)
     {
         float2 sampleUv = uv + offsets[j];
@@ -158,9 +163,14 @@ float fragmentMain(VertexOutput input) : SV_Target
             continue;
         }
         float3 sampleOrigin = reconstructViewPos(sampleUv, sampleDepth);
+        if (abs(sampleOrigin.z - origin.z) > max(ubo.clipParams.z * 0.5, 0.25))
+        {
+            continue;
+        }
         blurred += computeRawAo(sampleUv, sampleOrigin, n);
+        weight += 1.0;
     }
-    blurred *= 0.2;
+    blurred /= weight;
 
     return pow(saturate(blurred), ubo.effectParams.z);
 }

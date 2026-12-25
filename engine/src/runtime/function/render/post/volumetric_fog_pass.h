@@ -20,6 +20,15 @@ class VulkanAllocator;
 class VulkanBuffer;
 class VulkanContext;
 
+struct VolumetricFogDisplayParams {
+  VkImageView hdr_scene_view{VK_NULL_HANDLE};
+  VkImageView world_lut_view{VK_NULL_HANDLE};
+  VkSampler world_lut_sampler{VK_NULL_HANDLE};
+  bool look_enabled{false};
+  int tonemap_mode{1};
+  float lut_strength{0.0f};
+};
+
 /// Viewport / Player volumetric fog: density / scatter / temporal / integrate /
 /// composite on the presented color (`color * T + inscatter`). Same pass for
 /// editor Deferred lighting and Player Forward. Hand-written layouts; 3D volumes
@@ -35,7 +44,8 @@ class VolumetricFogPass final {
 
   void apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
              const ForwardFrameState& frame_state, const ActiveFog& fog,
-             uint32_t frame_index);
+             uint32_t frame_index,
+             const VolumetricFogDisplayParams* display = nullptr);
 
   /// Drop scatter history so a new scene does not reproject the previous volume.
   void invalidateHistory();
@@ -64,7 +74,9 @@ class VolumetricFogPass final {
   void writeScatterDescriptors(uint32_t slot, uint32_t history_index,
                                uint32_t current_index);
   void writeIntegrateDescriptors(uint32_t slot, uint32_t scatter_index);
-  void writeCompositeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen);
+  void writeCompositeDescriptors(uint32_t slot, OffscreenRenderTarget* offscreen,
+                                 VkImageView scene_view,
+                                 VkImageView lut_view, VkSampler lut_sampler);
   void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                          uint32_t slot);
   void dispatchCompute(VkCommandBuffer cmd, VkPipeline pipeline,
@@ -117,6 +129,12 @@ class VolumetricFogPass final {
   VkFramebuffer m_composite_framebuffer[k_fog_frames]{};
   VkImageView m_composite_color_view[k_fog_frames]{};
   VkImageView m_composite_depth_view[k_fog_frames]{};
+  VkImageView m_composite_scene_view[k_fog_frames]{};
+  VkImageView m_composite_lut_view[k_fog_frames]{};
+  VkSampler m_composite_lut_sampler[k_fog_frames]{};
+  VkImage m_fallback_lut_image{VK_NULL_HANDLE};
+  VmaAllocation m_fallback_lut_allocation{VK_NULL_HANDLE};
+  VkImageView m_fallback_lut_view{VK_NULL_HANDLE};
   bool m_density_desc_valid[k_fog_frames]{};
   bool m_composite_desc_valid[k_fog_frames]{};
   uint32_t m_scatter_desc_history[k_fog_frames]{~0u, ~0u};

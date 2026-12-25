@@ -199,6 +199,26 @@ int main() {
     cine.resetForTests();
   }
 
+  // Virtual key override storage (used by deterministic replay)
+  {
+    state.reset();
+    expect_true("virtual keys off by default", !state.virtualKeysActive());
+    expect_true("virtual key false when inactive", !state.isVirtualKeyDown(64));
+    state.setVirtualKeysActive(true);
+    state.setVirtualKeyState(64, true);
+    expect_true("virtual keys active", state.virtualKeysActive());
+    expect_true("virtual F7 down", state.isVirtualKeyDown(64));
+    expect_true("virtual F6 up", !state.isVirtualKeyDown(63));
+    expect_true("virtual out-of-range safe", !state.isVirtualKeyDown(-1) &&
+                                                !state.isVirtualKeyDown(999));
+    state.clearVirtualKeys();
+    expect_true("virtual cleared", !state.isVirtualKeyDown(64));
+    state.setVirtualKeyState(63, true);
+    state.reset();
+    expect_true("reset clears virtual state",
+                !state.virtualKeysActive() && !state.isVirtualKeyDown(63));
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

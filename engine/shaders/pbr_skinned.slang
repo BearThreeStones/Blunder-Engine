@@ -7,6 +7,7 @@ struct GpuSceneLight
     float4 axisX;
 };
 
+#include "display_transform.slang"
 #include "shadow_sampling_ubo.slang"
 #include "vertex_color.slang"
 #include "gpu_skin_palette.slang"
@@ -245,14 +246,14 @@ float3 lightDirAndAtten(GpuSceneLight light, float3 worldPos, out float atten)
 float3 shadePbrLight(float3 L, float3 radiance, float3 normal, float3 viewDir,
                      float3 albedo, float metallic, float roughness, float ao)
 {
-    // The mesh pipeline rasterizes both sides, so a two-sided material must
-    // shade its back faces with the mirrored normal. abs() does that without
-    // depending on the camera, unlike flipping the normal to face the viewer.
+    // Flip back-face normals to face the viewer (glTF 2.0 section 3.7.4 / Godot
+    // `cull_disabled`) so lights behind a double-sided surface do not bleed through.
     bool twoSided = ubo.pbrTextureFlags.w > 0.5;
+    float3 n = (twoSided && dot(normal, viewDir) < 0.0) ? -normal : normal;
     float3 halfDir = normalize(L + viewDir);
-    float ndotl = twoSided ? abs(dot(normal, L)) : saturate(dot(normal, L));
-    float ndotv = twoSided ? abs(dot(normal, viewDir)) : saturate(dot(normal, viewDir));
-    float ndoth = twoSided ? abs(dot(normal, halfDir)) : saturate(dot(normal, halfDir));
+    float ndotl = saturate(dot(n, L));
+    float ndotv = saturate(dot(n, viewDir));
+    float ndoth = saturate(dot(n, halfDir));
     float hdotv = saturate(dot(halfDir, viewDir));
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
     float d = distributionGGX(ndoth, roughness);
@@ -304,7 +305,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float4 sampledMr = sampleBindless(ubo.bindlessTextureIndices.y, input.uv);
     float4 sampledNormal = sampleBindless(ubo.bindlessTextureIndices.z, input.uv);
     float4 sampledAo = sampleBindless(ubo.bindlessTextureIndices.w, input.uv);
-    float4 baseSample = ubo.materialFlags.y > 0.5 ? sampledAlbedo : float4(1.0, 1.0, 1.0, 1.0);
+    float4 baseSample = ubo.materialFlags.y > 0.5
+                            ? float4(srgbToLinear(sampledAlbedo.rgb), sampledAlbedo.a)
+                            : float4(1.0, 1.0, 1.0, 1.0);
     float3 albedo = applyVertexColorToAlbedo(
         baseSample.rgb * ubo.baseColorFactor.rgb, input.color,
         ubo.materialFlags.y, ubo.materialFlags.z);

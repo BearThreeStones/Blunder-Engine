@@ -53,10 +53,18 @@ class GpuDrivenRenderer final {
   /// Pose-only update of one packed / sorted instance. Does not change identity.
   void patchInstanceWorld(EntityId entity_id, const glm::mat4& model);
 
+  static constexpr uint32_t k_viewport_view_slot = 0u;
+  static constexpr uint32_t k_camera_preview_view_slot = 1u;
+  static constexpr uint32_t k_view_slots = 2u;
+
+  static uint32_t viewSlotForCameraPreview(bool is_camera_preview) {
+    return is_camera_preview ? k_camera_preview_view_slot : k_viewport_view_slot;
+  }
+
   void uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
                      const GpuDrivenDraw* draws, uint32_t count,
                      const ForwardFrameState& frame_state, bool enable_hiz,
-                     bool copy_hud_counts);
+                     bool copy_hud_counts, uint32_t view_slot = k_viewport_view_slot);
   void recordShadowCull(VkCommandBuffer cmd, uint32_t frame,
                         const ForwardFrameState& frame_state);
 
@@ -65,7 +73,8 @@ class GpuDrivenRenderer final {
                             ShadowMapTarget* shadow, VulkanTexture* fallback);
   void recordGBufferIndirect(VkCommandBuffer cmd, uint32_t frame,
                              const ForwardFrameState& frame_state, bool late,
-                             VulkanTexture* fallback);
+                             VulkanTexture* fallback,
+                             uint32_t view_slot = k_viewport_view_slot);
   void recordShadowIndirect(VkCommandBuffer cmd, uint32_t frame,
                             const ForwardFrameState& frame_state);
   /// Frustum-cull opaque casters for one shadow view into the shadow compact
@@ -132,7 +141,7 @@ class GpuDrivenRenderer final {
   static constexpr uint32_t k_frames = VulkanSync::k_max_frames_in_flight;
   static constexpr uint32_t k_shadow_page_slots = 640u;
   static constexpr uint32_t k_max_hiz_mips = 12u;
-  static constexpr uint32_t k_max_mesh_batches = 512u;
+  static constexpr uint32_t k_max_mesh_batches = 1024u;
 
   struct MeshBatch {
     GpuMesh* mesh{nullptr};
@@ -178,15 +187,15 @@ class GpuDrivenRenderer final {
     eastl::unique_ptr<VulkanBuffer> late_compact_ids;
     eastl::unique_ptr<VulkanBuffer> shadow_compact_ids;
     eastl::unique_ptr<VulkanBuffer> dummy_compact_ids;
-    eastl::unique_ptr<VulkanBuffer> cull_ubo;
+    eastl::unique_ptr<VulkanBuffer> cull_ubo[k_view_slots];
     eastl::unique_ptr<VulkanBuffer> shadow_cull_ubo;
     eastl::unique_ptr<VulkanBuffer> retest_ubo;
-    eastl::unique_ptr<VulkanBuffer> emit_ubo;
+    eastl::unique_ptr<VulkanBuffer> emit_ubo[k_view_slots];
     eastl::unique_ptr<VulkanBuffer> shadow_emit_ubo;
-    eastl::unique_ptr<VulkanBuffer> mesh_task_pack_ubo;
+    eastl::unique_ptr<VulkanBuffer> mesh_task_pack_ubo[k_view_slots];
     eastl::unique_ptr<VulkanBuffer> shadow_mesh_task_pack_ubo;
     eastl::unique_ptr<VulkanBuffer> view_ubo;
-    eastl::unique_ptr<VulkanBuffer> gbuffer_ubo;
+    eastl::unique_ptr<VulkanBuffer> gbuffer_ubo[k_view_slots];
     eastl::unique_ptr<VulkanBuffer> shadow_ubo;
     eastl::unique_ptr<VulkanBuffer> hiz_ubos[k_max_hiz_mips];
   };
@@ -223,7 +232,8 @@ class GpuDrivenRenderer final {
   void updateInstanceTransforms(const GpuDrivenDraw* draws, uint32_t count);
   void updateCullDescriptors(uint32_t frame, VkDescriptorSet set, VulkanBuffer* ubo,
                              VkImageView hiz_view, bool hiz_enabled, bool shadow);
-  void updateEmitDescriptors(uint32_t frame, bool shadow);
+  void updateEmitDescriptors(uint32_t frame, bool shadow,
+                             uint32_t view_slot = k_viewport_view_slot);
   void dispatchCull(VkCommandBuffer cmd, uint32_t frame, VkDescriptorSet set,
                     VulkanBuffer* ubo, const glm::mat4& view_projection,
                     const glm::vec3& camera, bool hiz_enabled, bool skip_cone,
@@ -233,9 +243,12 @@ class GpuDrivenRenderer final {
                          const glm::mat4& view_projection, const glm::vec3& camera);
   void dispatchShadowMeshTaskPack(VkCommandBuffer cmd, uint32_t frame);
   bool compactIndirectEnabled() const;
-  void dispatchEmit(VkCommandBuffer cmd, uint32_t frame, bool shadow);
-  void updateMeshTaskPackDescriptors(uint32_t frame, bool shadow);
-  void dispatchMeshTaskCmdPack(VkCommandBuffer cmd, uint32_t frame);
+  void dispatchEmit(VkCommandBuffer cmd, uint32_t frame, bool shadow,
+                    uint32_t view_slot = k_viewport_view_slot);
+  void updateMeshTaskPackDescriptors(uint32_t frame, bool shadow,
+                                     uint32_t view_slot = k_viewport_view_slot);
+  void dispatchMeshTaskCmdPack(VkCommandBuffer cmd, uint32_t frame,
+                               uint32_t view_slot = k_viewport_view_slot);
   bool meshTaskSurvivingDispatchEnabled() const;
   void recordMeshTasksForBatch(VkCommandBuffer cmd, uint32_t frame, bool late,
                                uint32_t batch_i, uint32_t meshlet_count,
@@ -243,11 +256,13 @@ class GpuDrivenRenderer final {
   void copyHudCounts(VkCommandBuffer cmd, uint32_t frame);
   void recordIndirectBatches(VkCommandBuffer cmd, uint32_t frame, bool late,
                              bool gbuffer, bool shadow, ShadowMapTarget* shadow_map,
-                             VulkanTexture* fallback, bool draw_all_unique = false);
+                             VulkanTexture* fallback, bool draw_all_unique = false,
+                             uint32_t view_slot = k_viewport_view_slot);
   void recordGBufferMeshIndirect(VkCommandBuffer cmd, uint32_t frame, bool late);
   void writePbrDescriptors(uint32_t frame, ShadowMapTarget* shadow,
                            VulkanTexture* fallback, bool late);
-  void writeGBufferDescriptors(uint32_t frame, bool late);
+  void writeGBufferDescriptors(uint32_t frame, bool late,
+                               uint32_t view_slot = k_viewport_view_slot);
   void writeShadowDescriptors(uint32_t frame);
 
   VulkanContext* m_context{nullptr};
@@ -283,16 +298,16 @@ class GpuDrivenRenderer final {
   VkPipeline m_gbuffer_mesh_pipeline{VK_NULL_HANDLE};
 
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
-  VkDescriptorSet m_cull_sets[k_frames]{};
+  VkDescriptorSet m_cull_sets[k_frames][k_view_slots]{};
   VkDescriptorSet m_shadow_cull_sets[k_frames]{};
-  VkDescriptorSet m_emit_sets[k_frames]{};
+  VkDescriptorSet m_emit_sets[k_frames][k_view_slots]{};
   VkDescriptorSet m_shadow_emit_sets[k_frames]{};
-  VkDescriptorSet m_mesh_task_pack_sets[k_frames]{};
+  VkDescriptorSet m_mesh_task_pack_sets[k_frames][k_view_slots]{};
   VkDescriptorSet m_shadow_mesh_task_pack_sets[k_frames]{};
   VkDescriptorSet m_hiz_sets[k_frames][k_max_hiz_mips]{};
   VkDescriptorSet m_retest_sets[k_frames]{};
   VkDescriptorSet m_pbr_sets[k_frames]{};
-  VkDescriptorSet m_gbuffer_sets[k_frames]{};
+  VkDescriptorSet m_gbuffer_sets[k_frames][k_view_slots][2]{};
   VkDescriptorSet m_shadow_sets[k_frames]{};
   VkDescriptorSet m_shadow_page_sets[k_frames][k_shadow_page_slots]{};
   uint32_t m_shadow_page_cursor[k_frames]{};
@@ -341,7 +356,7 @@ class GpuDrivenRenderer final {
   uint64_t m_uploaded_identity_fingerprint[k_frames]{};
   VkImageView m_hiz_bound_src[k_frames][k_max_hiz_mips]{};
   VkImageView m_hiz_bound_dst[k_frames][k_max_hiz_mips]{};
-  VkImageView m_cull_hiz_bound[k_frames]{};
+  VkImageView m_cull_hiz_bound[k_frames][k_view_slots]{};
   VkImageView m_shadow_cull_hiz_bound[k_frames]{};
 };
 

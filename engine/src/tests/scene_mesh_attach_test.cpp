@@ -1,12 +1,17 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/gltf_scene_importer.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/function/scene/skeleton_from_gltf.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 
+#include <cgltf.h>
+
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -236,6 +241,130 @@ int main() {
     expect_true("mesh.yaml entity received MeshRenderer",
                 isValid(box0) && reused->getMeshRenderer(box0) != nullptr &&
                     reused->getMeshRenderer(box0)->mesh);
+  }
+
+  // Generic regression: decomposeCgltfNodeLocal handles zero scale without NaN
+  // and preserves negative-determinant reflection sign.
+  {
+    cgltf_node zero_node{};
+    zero_node.has_scale = 1;
+    zero_node.scale[0] = 0.0f;
+    zero_node.scale[1] = 0.0f;
+    zero_node.scale[2] = 0.0f;
+    Vec3 z_pos{};
+    Quat z_rot{};
+    Vec3 z_scale{};
+    decomposeCgltfNodeLocal(&zero_node, z_pos, z_rot, z_scale);
+    const bool z_finite =
+        std::isfinite(z_rot.x) && std::isfinite(z_rot.y) &&
+        std::isfinite(z_rot.z) && std::isfinite(z_rot.w);
+    expect_true("decomposeCgltfNodeLocal zero scale produces finite rotation",
+                z_finite && std::fabs(z_rot.w - 1.0f) < 1e-5f &&
+                    std::fabs(z_rot.x) < 1e-5f && std::fabs(z_rot.y) < 1e-5f &&
+                    std::fabs(z_rot.z) < 1e-5f);
+
+    cgltf_node neg_node{};
+    neg_node.has_scale = 1;
+    neg_node.scale[0] = -1.0f;
+    neg_node.scale[1] = -1.0f;
+    neg_node.scale[2] = -1.0f;
+    Vec3 n_pos{};
+    Quat n_rot{};
+    Vec3 n_scale{};
+    decomposeCgltfNodeLocal(&neg_node, n_pos, n_rot, n_scale);
+    const bool n_finite =
+        std::isfinite(n_rot.x) && std::isfinite(n_rot.y) &&
+        std::isfinite(n_rot.z) && std::isfinite(n_rot.w);
+    const Mat4 n_recomposed =
+        glm::mat4_cast(n_rot) * glm::scale(Mat4(1.0f), n_scale);
+    const float n_det = glm::determinant(Mat3(n_recomposed));
+    expect_true("decomposeCgltfNodeLocal negative scale preserves det < 0",
+                n_finite && n_det < -0.99f &&
+                    std::fabs(n_det + 1.0f) < 1e-4f);
+    expect_true("decomposeCgltfNodeLocal negative scale diag matches -1",
+                std::fabs(n_recomposed[0][0] + 1.0f) < 1e-4f &&
+                    std::fabs(n_recomposed[1][1] + 1.0f) < 1e-4f &&
+                    std::fabs(n_recomposed[2][2] + 1.0f) < 1e-4f);
+  }
+
+  // Generic regression: setEntityParent rejects cycles and importUnderEntity
+  // reparents a stale reused descendant under its updated glTF parent.
+  {
+    constexpr char kReparentGltf[] = R"({
+      "asset": { "version": "2.0" },
+      "scene": 0,
+      "scenes": [{ "nodes": [0] }],
+      "nodes": [
+        { "name": "RigRoot", "children": [1] },
+        { "name": "NegBone", "scale": [-1, -1, -1], "children": [2] },
+        { "name": "ChildNode", "scale": [10, 10, 10], "mesh": 0 }
+      ],
+      "meshes": [{
+        "primitives": [{
+          "attributes": { "POSITION": 1 },
+          "indices": 0
+        }]
+      }],
+      "accessors": [
+        { "bufferView": 0, "componentType": 5123, "count": 3, "type": "SCALAR" },
+        { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3",
+          "max": [1.0, 1.0, 0.0], "min": [0.0, 0.0, 0.0] }
+      ],
+      "bufferViews": [
+        { "buffer": 0, "byteOffset": 0, "byteLength": 6 },
+        { "buffer": 0, "byteOffset": 8, "byteLength": 36 }
+      ],
+      "buffers": [{
+        "byteLength": 44,
+        "uri": "data:application/octet-stream;base64,AAABAAIAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"
+      }]
+    })";
+    writeTextFile(project / "Resources" / "Models" / "reparent_test.gltf",
+                  kReparentGltf);
+
+    SceneInstance reparent_scene;
+    const EntityId attach_root = reparent_scene.createEntity(
+        "Host", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    const EntityId stale_rig = reparent_scene.createEntity(
+        "RigRoot", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), attach_root);
+    const EntityId stale_bone = reparent_scene.createEntity(
+        "NegBone", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), stale_rig);
+    // Simulate stale serialized hierarchy: ChildNode parented directly under RigRoot.
+    const EntityId stale_child = reparent_scene.createEntity(
+        "ChildNode", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), stale_rig);
+    const EntityId stale_prim = reparent_scene.createEntity(
+        "ChildNode_prim0", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f), stale_rig);
+
+    expect_true("setEntityParent rejects self-parenting",
+                !reparent_scene.setEntityParent(stale_rig, stale_rig));
+    expect_true("setEntityParent rejects ancestor cycle",
+                !reparent_scene.setEntityParent(stale_rig, stale_bone));
+
+    const uint64_t gen_before = reparent_scene.sceneGeneration();
+    const GltfSceneImporter::ImportResult reparent_result =
+        GltfSceneImporter::importUnderEntity(
+            &manager, eastl::string("resources/Models/reparent_test.gltf"),
+            reparent_scene, attach_root);
+    expect_true("reparent importUnderEntity succeeded",
+                reparent_result.success);
+    expect_eq_size("reparent import reuses existing entities",
+                   reparent_scene.getEntityCount(), 5u);
+    const Entity* child_after = reparent_scene.getEntity(stale_child);
+    expect_true("reused descendant reparented to NegBone",
+                child_after != nullptr &&
+                    child_after->getParentId() == stale_bone);
+    const Entity* prim_after = reparent_scene.getEntity(stale_prim);
+    expect_true("reused primitive reparented to ChildNode",
+                prim_after != nullptr &&
+                    prim_after->getParentId() == stale_child);
+    expect_true("reparent bumped scene generation",
+                reparent_scene.sceneGeneration() > gen_before);
+
+    const Mat4 child_world = reparent_scene.getWorldMatrix(stale_child);
+    const float world_det = glm::determinant(Mat3(child_world));
+    expect_true("neg-scale parent * 10x child yields finite det=-1000",
+                std::isfinite(world_det) &&
+                    std::fabs(world_det + 1000.0f) < 1e-2f);
   }
 
   reused_system.shutdown();

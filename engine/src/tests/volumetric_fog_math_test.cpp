@@ -358,6 +358,83 @@ int main() {
   }
 
   {
+    // Height falloff 0.0 preserves full density at elevated world altitudes.
+    expect_true("zero height falloff keeps density at altitude",
+                float_near(volumetricHeightDensity(0.01f, 0.0f, 8.5f, 0.0f),
+                           0.01f));
+
+    // Multi-directional fog light filter skips volumetric_fog_energy == 0.
+    SceneInstance scene;
+    const EntityId sun_zero = scene.createEntity(
+        "SunZero", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LightComponent zero_dir{};
+    zero_dir.type = LightType::directional;
+    zero_dir.enabled = true;
+    zero_dir.contribution = LightContribution::illuminateOnly;
+    zero_dir.volumetric_fog_energy = 0.0f;
+    scene.setLight(sun_zero, zero_dir);
+
+    const EntityId env1 = scene.createEntity(
+        "EnvDir1", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LightComponent dir1{};
+    dir1.type = LightType::directional;
+    dir1.enabled = true;
+    dir1.contribution = LightContribution::illuminateOnly;
+    dir1.volumetric_fog_energy = 1.0f;
+    scene.setLight(env1, dir1);
+
+    const EntityId env2 = scene.createEntity(
+        "EnvDir2", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LightComponent dir2{};
+    dir2.type = LightType::directional;
+    dir2.enabled = true;
+    dir2.contribution = LightContribution::illuminateOnly;
+    dir2.volumetric_fog_energy = 0.75f;
+    scene.setLight(env2, dir2);
+
+    scene.tick(0.0f);
+    EvaluatedLight dirs[k_max_volumetric_fog_dir_lights];
+    const size_t dir_count =
+        gatherFogDirectionalLights(scene, dirs, k_max_volumetric_fog_dir_lights);
+    expect_true("fog dir gather skips zero volumetric_fog_energy",
+                dir_count == 2 &&
+                    float_near(dirs[0].volumetric_fog_energy, 1.0f) &&
+                    float_near(dirs[1].volumetric_fog_energy, 0.75f));
+
+    // Sky radiance scales with background_energy (matching Godot 4.4
+    // render_forward_clustered.cpp), sky_energy, and ambient controls.
+    EnvironmentComponent env{};
+    env.sky_energy = 5.0f;
+    env.background_energy = 0.5f;
+    env.ambient_sky_contribution = 1.0f;
+    env.ambient_energy = 1.0f;
+    const glm::vec3 rad_a = computeProceduralSkyFogAmbientRadiance(env);
+    env.background_energy = 0.25f;
+    const glm::vec3 rad_b = computeProceduralSkyFogAmbientRadiance(env);
+    expect_true("sky fog ambient scales with background_energy",
+                float_near(rad_a.x, rad_b.x * 2.0f) &&
+                    float_near(rad_a.y, rad_b.y * 2.0f) &&
+                    float_near(rad_a.z, rad_b.z * 2.0f));
+    expect_true("sky fog ambient is positive blue-tinted linear radiance",
+                rad_a.z > rad_a.y && rad_a.y > rad_a.x && rad_a.z > 0.5f);
+    env.ambient_sky_contribution = 0.0f;
+    const glm::vec3 rad_zero = computeProceduralSkyFogAmbientRadiance(env);
+    expect_true("sky fog ambient respects ambient_sky_contribution 0",
+                float_near(rad_zero.x, 0.0f) &&
+                    float_near(rad_zero.y, 0.0f) &&
+                    float_near(rad_zero.z, 0.0f));
+    env.ambient_sky_contribution = 1.0f;
+    env.background_energy = 0.5f;
+    env.sky_cover_opacity = 0.15f;
+    const glm::vec3 rad_cover = computeProceduralSkyFogAmbientRadiance(env);
+    const float expected_add = 0.15f * env.sky_energy * env.background_energy;
+    expect_true("sky fog ambient adds linear sky_cover opacity uniformly",
+                float_near(rad_cover.x - rad_a.x, expected_add) &&
+                    float_near(rad_cover.y - rad_a.y, expected_add) &&
+                    float_near(rad_cover.z - rad_a.z, expected_add));
+  }
+
+  {
     SlangCompiler compiler;
     compiler.initialize();
     const auto density = compiler.compileComputeProgram(
@@ -366,6 +443,11 @@ int main() {
         "engine/shaders/volumetric_fog_scatter.slang");
     const auto integrate = compiler.compileComputeProgram(
         "engine/shaders/volumetric_fog_integrate.slang");
+    const auto lit_ribbon = compiler.compileGraphicsProgram(
+        "engine/shaders/line3d_ribbon_lit.slang");
+    expect_true("lit ribbon spirv",
+                !lit_ribbon.vertex.spirv_code.empty() &&
+                    !lit_ribbon.fragment.spirv_code.empty());
     // Covering triangle: uv 0 at NDC -1, uv 2 at NDC +3. Visible NDC +1
     // must sample 1.0; uv*0.5 would stretch only the top-left quarter.
     const float t_ndc_pos1 = (1.0f - (-1.0f)) / (3.0f - (-1.0f));

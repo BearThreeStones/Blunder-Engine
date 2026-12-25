@@ -31,6 +31,8 @@ public static class CameraRig
     public static float DofTransition { get; set; } = 2f;
     public static float DofAmount { get; set; } = 0.55f;
     public static CameraFollowMode Mode { get; set; } = CameraFollowMode.Follow;
+    public static string PrimaryGroup { get; set; } = "Chocomel";
+    public static string SecondaryGroup { get; set; } = "Pinda";
     public static ulong CameraId { get; private set; }
     public static ulong PrimaryId { get; set; }
     public static ulong SecondaryId { get; set; }
@@ -48,31 +50,232 @@ public static class CameraRig
     static Vec3 s_lagLook;
     static float s_lagZoom;
     static bool s_lagReady;
+    static ulong s_syncedFollowCameraId;
 
-    public static void BindCamera(ulong id) => CameraId = id;
+    public static void BindCamera(ulong id)
+    {
+        if (CameraId != id)
+        {
+            CameraId = id;
+            s_syncedFollowCameraId = 0;
+        }
+    }
+
+    public static void SyncFromCameraFollow(ulong cameraId)
+    {
+        if (!Native.IsRegistered || cameraId == 0 || s_syncedFollowCameraId == cameraId)
+        {
+            return;
+        }
+
+        s_syncedFollowCameraId = cameraId;
+        Span<float> f = stackalloc float[16];
+        Span<int> flags = stackalloc int[2];
+        if (Native.blunder_camera_get_follow(
+                cameraId, f, flags, out string mode, out string primaryGroup, out string secondaryGroup) != Native.Ok)
+        {
+            return;
+        }
+
+        Enabled = flags[0] != 0;
+        HybridBlend = f[0];
+        Smoothing = f[1];
+        NearArm = f[2];
+        FarArm = f[3];
+        NearPitch = f[4];
+        FarPitch = f[5];
+        NearFov = f[6];
+        FarFov = f[7];
+        LookHeight = f[8];
+        ZoomOutThreshold = f[9];
+        MaxLeashLength = f[10];
+        CloseShare = f[11];
+        FarShare = f[12];
+        PanLimit = f[13];
+        DofEnabled = flags[1] != 0;
+        DofTransition = f[14];
+        DofAmount = f[15];
+        GameSettings.Dof = DofEnabled;
+        if (!string.IsNullOrEmpty(primaryGroup))
+        {
+            PrimaryGroup = primaryGroup;
+        }
+
+        if (!string.IsNullOrEmpty(secondaryGroup))
+        {
+            SecondaryGroup = secondaryGroup;
+        }
+
+        Mode = mode switch
+        {
+            "action" => CameraFollowMode.Action,
+            "pan" => CameraFollowMode.Pan,
+            _ => CameraFollowMode.Follow,
+        };
+    }
+
+    /// <summary>
+    /// Copies transform and lens/DoF settings from a scene shot camera onto the
+    /// active camera (e.g. menu or ending shot).
+    /// </summary>
+    public static bool ApplyShotFrom(ObjectHandle camera, ObjectHandle shot)
+    {
+        if (camera == null || shot == null)
+        {
+            return false;
+        }
+
+        camera.Position = shot.WorldPosition;
+        camera.Rotation = shot.Rotation;
+        if (Native.IsRegistered &&
+            Native.blunder_camera_get_view(
+                shot.Id,
+                out float fov,
+                out float nearClip,
+                out float farClip,
+                out int dofEnabled,
+                out float dofNear,
+                out float dofTransition,
+                out float dofAmount) == Native.Ok)
+        {
+            Native.blunder_camera_set_view(
+                camera.Id, fov, nearClip, farClip, dofEnabled, dofNear, dofTransition, dofAmount);
+        }
+
+        return true;
+    }
+
+    public static bool IsDebugOverrideActive
+    {
+        get
+        {
+            if (!Native.IsRegistered)
+            {
+                return false;
+            }
+
+            return Native.blunder_camera_get_debug_override(out int active, out _, out _) ==
+                       Native.Ok &&
+                   active != 0;
+        }
+    }
+
+    public static bool TryGetDebugOverrideInfo(out string name, out float fovDegrees)
+    {
+        name = "";
+        fovDegrees = 0f;
+        if (!Native.IsRegistered)
+        {
+            return false;
+        }
+
+        return Native.blunder_camera_get_debug_override(out int active, out name, out fovDegrees) ==
+                   Native.Ok &&
+               active != 0;
+    }
+
+    public static void CycleDebugCamera()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        if (Native.blunder_camera_cycle_debug_override(out string name, out _) == Native.Ok)
+        {
+            ObjectHandle? camera = ResolveCamera();
+            if (camera != null && string.Equals(camera.Name, name, StringComparison.Ordinal))
+            {
+                // Ensure the follow rig immediately evaluates a live pose on Main Camera.
+                ForceEvaluateFollowPose(camera);
+            }
+        }
+    }
+
+    public static void SeedFromCurrentCameraPose(ObjectHandle? camera)
+    {
+        if (camera == null)
+        {
+            s_lagReady = false;
+            return;
+        }
+
+        ObjectHandle? primary = Resolve(PrimaryId, PrimaryGroup);
+        if (primary == null)
+        {
+            s_lagReady = false;
+            return;
+        }
+
+        s_lagLook = primary.WorldPosition;
+        s_lagZoom = 0.25f;
+        s_lagReady = true;
+    }
+
+    static void ForceEvaluateFollowPose(ObjectHandle camera)
+    {
+        ObjectHandle? primary = Resolve(PrimaryId, PrimaryGroup);
+        if (primary == null)
+        {
+            return;
+        }
+
+        ObjectHandle? secondary = string.IsNullOrEmpty(SecondaryGroup) && SecondaryId == 0
+            ? null
+            : Resolve(SecondaryId, SecondaryGroup);
+        Vec3 primaryPos = primary.WorldPosition;
+        Vec3 secondaryPos = secondary?.WorldPosition ?? default;
+        float leash = secondary == null ? 0f : SimMath.Len3(SimMath.Sub(primaryPos, secondaryPos));
+        float zoom = SimMath.Remap(leash, ZoomOutThreshold, MaxLeashLength, 0f, 1f);
+        Vec3 look = secondary == null
+            ? primaryPos
+            : SimMath.Lerp(secondaryPos, primaryPos, CloseShare + ((FarShare - CloseShare) * zoom));
+        EvaluatePose(look, zoom, Mode, PanX, PanY, out Vec3 eye, out Vec3 aim, out float fov, out float dofNear);
+        camera.Position = eye;
+        camera.Rotation = SimMath.LookNegZ(eye, aim);
+        Native.blunder_camera_set_view(
+            camera.Id, fov, 0.1f, 100f, DofEnabled ? 1 : 0, dofNear, DofTransition, DofAmount);
+    }
 
     public static void Tick(float deltaTime, bool paused)
     {
-        if (!Native.IsRegistered || !Enabled || paused)
+        if (!Native.IsRegistered || paused)
+        {
+            return;
+        }
+
+        ObjectHandle? camera = ResolveCamera();
+        if (camera != null)
+        {
+            SyncFromCameraFollow(camera.Id);
+        }
+
+        if (!Enabled)
         {
             return;
         }
 
         DofEnabled = GameSettings.Dof;
 
-        if (ShellScreen() == 0)
+        bool followOverride =
+            camera != null &&
+            TryGetDebugOverrideInfo(out string overrideName, out _) &&
+            string.Equals(camera.Name, overrideName, StringComparison.Ordinal);
+
+        if (ShellScreen() == 0 && !followOverride)
         {
             return;
         }
 
-        ObjectHandle? camera = ResolveCamera();
-        ObjectHandle? primary = Resolve(PrimaryId, "Chocomel");
+        ObjectHandle? primary = Resolve(PrimaryId, PrimaryGroup);
         if (camera == null || primary == null)
         {
             return;
         }
 
-        ObjectHandle? secondary = Resolve(SecondaryId, "Pinda");
+        ObjectHandle? secondary = string.IsNullOrEmpty(SecondaryGroup) && SecondaryId == 0
+            ? null
+            : Resolve(SecondaryId, SecondaryGroup);
         Vec3 primaryPos = primary.WorldPosition;
         Vec3 secondaryPos = secondary?.WorldPosition ?? default;
         float leash = LeashOverride

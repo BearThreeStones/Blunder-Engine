@@ -116,6 +116,37 @@ int blunder_shell_quit(void) {
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_shell_save_directory(char* out, int capacity) {
+  if (out == nullptr || capacity <= 1) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const eastl::string dir = Blunder::GameShell::saveDirectory();
+  if (static_cast<int>(dir.size()) + 1 > capacity) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  std::snprintf(out, static_cast<size_t>(capacity), "%s", dir.c_str());
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_play_video(const char* virtual_path, int loop) {
+  Blunder::GameShell::instance().playVideo(virtual_path, loop != 0);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_stop_video(void) {
+  Blunder::GameShell::instance().stopVideo();
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_set_world_prompt(int slot, int visible,
+                                   const char* texture_path,
+                                   float wx, float wy, float wz,
+                                   float size_px) {
+  Blunder::GameShell::instance().setWorldPrompt(
+      slot, visible != 0, texture_path, wx, wy, wz, size_px);
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_shell_set_flag(int kind, int value) {
   using Blunder::GameShell;
   GameShell& shell = GameShell::instance();

@@ -229,9 +229,12 @@ RuntimeGlobalContext g_runtime_global_context;
 
 void RuntimeGlobalContext::startSystems(
     const std::filesystem::path& project_root, EngineHostMode host_mode,
-    const eastl::string& play_scene, bool headless) {
+    const eastl::string& play_scene, bool headless, int window_width,
+    int window_height) {
   m_host_mode = host_mode;
   m_headless = headless;
+  m_locked_render_width = (window_width > 0 && window_height > 0) ? window_width : 0;
+  m_locked_render_height = (window_width > 0 && window_height > 0) ? window_height : 0;
   m_headless_sdl_owned = false;
   m_quit_requested = false;
   const bool player_host = host_mode == EngineHostMode::Player;
@@ -449,7 +452,20 @@ void RuntimeGlobalContext::startSystems(
     if (player_host) {
       window_create_info.title = "Blunder Player";
     }
+    if (m_locked_render_width > 0 && m_locked_render_height > 0) {
+      window_create_info.width = m_locked_render_width;
+      window_create_info.height = m_locked_render_height;
+    }
+    if (m_has_startup_window_pos) {
+      window_create_info.has_position = true;
+      window_create_info.pos_x = m_startup_window_pos_x;
+      window_create_info.pos_y = m_startup_window_pos_y;
+    }
     m_window_system->initialize(window_create_info);
+    if (m_locked_render_width > 0 && m_locked_render_height > 0) {
+      m_window_system->setLockedClientSize(m_locked_render_width,
+                                           m_locked_render_height);
+    }
   } else if (!create_os_window && !SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
       LOG_FATAL("[RuntimeGlobalContext] Headless SDL_Init failed: {}",
@@ -693,14 +709,17 @@ void RuntimeGlobalContext::shutdownSystems() {
     m_input_system.reset();
   }
 
-  m_window_system.reset();
+  // Tear down SDL audio streams before WindowSystem::shutdown() calls SDL_Quit().
   AudioSystem::instance().shutdown();
+  m_window_system.reset();
 
   if (m_headless_sdl_owned) {
     SDL_Quit();
     m_headless_sdl_owned = false;
   }
   m_headless = false;
+  m_locked_render_width = 0;
+  m_locked_render_height = 0;
   m_quit_requested = false;
 
   // m_world_manager->clear();

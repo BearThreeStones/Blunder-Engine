@@ -4,6 +4,7 @@ export component ImportMeshDialog inherits Rectangle {
     in property <bool> show-dialog: false;
     in-out property <bool> import-materials: true;
     in-out property <bool> import-animations: true;
+    in-out property <bool> import-expand-hierarchy: false;
     in-out property <float> import-scale: 1.0;
 
     callback confirmed();
@@ -21,7 +22,7 @@ export component ImportMeshDialog inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         panel-width: 320px;
-        panel-height: 232px;
+        panel-height: 264px;
 
         dialog__body := FlexboxLayout {
             flex-direction: column;
@@ -43,6 +44,10 @@ export component ImportMeshDialog inherits Rectangle {
             EditorToggle {
                 text: "Import Animations";
                 checked <=> root.import-animations;
+            }
+            EditorToggle {
+                text: "Expand Hierarchy (Multi-Mesh glTF)";
+                checked <=> root.import-expand-hierarchy;
             }
             dialog__scale-row := FlexboxLayout {
                 flex-direction: row;

@@ -35,6 +35,7 @@ public static class InputController
 
     public static float InnerDeadzone { get; set; } = DefaultInnerDeadzone;
     public static float OuterDeadzone { get; set; } = DefaultOuterDeadzone;
+    public static float PanSmoothing { get; set; } = 5f;
     public static Vec2 MovementVector { get; private set; }
 
     /// <summary>Pre-deadzone mouse stick, limited to the outer deadzone. Places the move cursor.</summary>
@@ -49,6 +50,37 @@ public static class InputController
     public static Vec2 GetMove()
     {
         return MovementVector;
+    }
+
+    public static void SyncSettingsFromNative()
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        if (Native.blunder_gameplay_input_get_settings(
+                out float innerDz, out float outerDz, out float sens,
+                out float panSmooth, out _) != Native.Ok)
+        {
+            return;
+        }
+
+        if (innerDz >= 0f && outerDz > innerDz)
+        {
+            InnerDeadzone = innerDz;
+            OuterDeadzone = outerDz;
+        }
+
+        if (sens >= 0f)
+        {
+            MouseSensitivity = sens;
+        }
+
+        if (panSmooth > 0f)
+        {
+            PanSmoothing = panSmooth;
+        }
     }
 
     public static void SampleFrame()
@@ -122,7 +154,7 @@ public static class InputController
     public static void TickPan(float deltaTime)
     {
         Vec2 keys = Input.GetPan();
-        float weight = Math.Clamp(deltaTime, 0f, 1f);
+        float weight = Math.Clamp(deltaTime * MathF.Max(PanSmoothing, 0.1f), 0f, 1f);
         s_pan = new Vec2(
             s_pan.X + (keys.X - s_pan.X) * weight,
             s_pan.Y + (keys.Y - s_pan.Y) * weight);

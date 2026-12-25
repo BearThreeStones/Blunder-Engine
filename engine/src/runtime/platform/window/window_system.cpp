@@ -8,6 +8,7 @@
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
+#include <stb_image.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -55,6 +56,9 @@ void WindowSystem::initialize(WindowCreateInfo create_info) {
   if (!m_window) {
     LOG_FATAL("[WindowSystem::initialize] failed to create SDL window: {}",
               SDL_GetError());
+  }
+  if (create_info.has_position && !create_info.is_fullscreen) {
+    SDL_SetWindowPosition(m_window, create_info.pos_x, create_info.pos_y);
   }
 
   if (!SDL_GetWindowSize(m_window, &m_width, &m_height)) {
@@ -406,6 +410,47 @@ void WindowSystem::setSystemCursor(const SDL_SystemCursor cursor) {
   m_system_cursor = sdl_cursor;
 }
 
+bool WindowSystem::setCustomCursorFromFile(const char* file_path, int hotspot_x,
+                                           int hotspot_y) {
+  if (file_path == nullptr || file_path[0] == '\0') {
+    return false;
+  }
+  int w = 0, h = 0, channels = 0;
+  unsigned char* pixels = stbi_load(file_path, &w, &h, &channels, 4);
+  if (pixels == nullptr || w <= 0 || h <= 0) {
+    if (pixels != nullptr) {
+      stbi_image_free(pixels);
+    }
+    LOG_WARN("[WindowSystem::setCustomCursorFromFile] failed to load '{}'",
+             file_path);
+    return false;
+  }
+  // Cap oversized authoring cursors to a crisp hardware cursor size.
+  SDL_Surface* surface = SDL_CreateSurfaceFrom(
+      w, h, SDL_PIXELFORMAT_RGBA32, pixels, w * 4);
+  if (surface == nullptr) {
+    stbi_image_free(pixels);
+    return false;
+  }
+  const int hx = std::clamp(hotspot_x, 0, std::max(0, w - 1));
+  const int hy = std::clamp(hotspot_y, 0, std::max(0, h - 1));
+  SDL_Cursor* sdl_cursor = SDL_CreateColorCursor(surface, hx, hy);
+  SDL_DestroySurface(surface);
+  stbi_image_free(pixels);
+  if (sdl_cursor == nullptr) {
+    LOG_WARN("[WindowSystem::setCustomCursorFromFile] SDL_CreateColorCursor failed: {}",
+             SDL_GetError());
+    return false;
+  }
+  SDL_Cursor* old_cursor = m_system_cursor;
+  SDL_SetCursor(sdl_cursor);
+  if (old_cursor != nullptr) {
+    SDL_DestroyCursor(old_cursor);
+  }
+  m_system_cursor = sdl_cursor;
+  return true;
+}
+
 void WindowSystem::clearSystemCursor() {
   if (m_system_cursor != nullptr) {
     SDL_SetCursor(SDL_GetDefaultCursor());
@@ -684,9 +729,34 @@ void WindowSystem::handleDropEvent(const SDL_Event& event) {
   LOG_INFO("[WindowSystem] drop event: {}", event.drop.data);
 }
 
+void WindowSystem::setLockedClientSize(int width, int height) {
+  if (width > 0 && height > 0) {
+    m_locked_client_w = width;
+    m_locked_client_h = height;
+    if (m_window) {
+      SDL_SetWindowFullscreen(m_window, false);
+      SDL_SetWindowBordered(m_window, true);
+      SDL_SetWindowSize(m_window, width, height);
+      refreshWindowPixelSize();
+    }
+  }
+}
+
+void WindowSystem::clearLockedClientSize() {
+  m_locked_client_w = 0;
+  m_locked_client_h = 0;
+}
+
 void WindowSystem::applyGameShellWindow(const char* window_mode, int width,
                                         int height) {
   if (!m_window) {
+    return;
+  }
+  if (hasLockedClientSize()) {
+    SDL_SetWindowFullscreen(m_window, false);
+    SDL_SetWindowBordered(m_window, true);
+    SDL_SetWindowSize(m_window, m_locked_client_w, m_locked_client_h);
+    refreshWindowPixelSize();
     return;
   }
   const char* mode = window_mode != nullptr ? window_mode : "WINDOWED";

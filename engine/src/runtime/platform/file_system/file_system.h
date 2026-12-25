@@ -89,6 +89,12 @@ class FileSystem final {
   std::filesystem::path resolveShader(
       const std::filesystem::path& relative) const;
 
+  /// Resolve a virtual content path (`Assets/...`, `Resources/...`,
+  /// `shaders/...`, `engine/shaders/...`), project-relative path, or absolute
+  /// path into a normalized filesystem path. Returns empty for empty input.
+  std::filesystem::path resolveContentPath(
+      const std::filesystem::path& path) const;
+
   // ---- Queries ------------------------------------------------------------
 
   bool exists(const std::filesystem::path& path) const;

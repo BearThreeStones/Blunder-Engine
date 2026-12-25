@@ -280,4 +280,95 @@ ScriptsBuildResult buildProjectScripts(const fs::path& project_root) {
   return result;
 }
 
+bool ensureProjectBehaviourCatalog(const fs::path& project_root) {
+  if (project_root.empty() || !isProjectDirectory(project_root)) {
+    return false;
+  }
+  const fs::path csproj = findScriptsCsproj(project_root);
+  if (csproj.empty()) {
+    return false;
+  }
+  const fs::path catalog_json =
+      project_root / ".blunder" / "behaviour_catalog.json";
+  std::error_code ec;
+  bool stale = !fs::is_regular_file(catalog_json, ec);
+  if (!stale) {
+    const auto catalog_time = fs::last_write_time(catalog_json, ec);
+    if (ec) {
+      stale = true;
+    } else {
+      const auto csproj_time = fs::last_write_time(csproj, ec);
+      if (!ec && csproj_time > catalog_time) {
+        stale = true;
+      }
+      const fs::path scripts_dir = csproj.parent_path();
+      if (!stale && fs::is_directory(scripts_dir, ec)) {
+        for (const auto& entry :
+             fs::recursive_directory_iterator(scripts_dir, ec)) {
+          if (ec || !entry.is_regular_file(ec)) continue;
+          if (entry.path().extension() == ".cs") {
+            const auto t = fs::last_write_time(entry.path(), ec);
+            if (!ec && t > catalog_time) {
+              stale = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!stale) {
+    return true;
+  }
+
+  // Try inspecting an already-built DLL before invoking a full dotnet build.
+  const fs::path search_dirs[] = {
+      project_root / ".blunder" / "scripts_bin",
+      csproj.parent_path() / "bin" / "Release" / "net8.0",
+      csproj.parent_path() / "bin" / "Debug" / "net8.0",
+  };
+  const fs::path engine_dir = queryExecutableDir();
+  const fs::path catalog_dll = engine_dir / "Blunder.ScriptsCatalog.dll";
+  if (fs::is_regular_file(catalog_dll, ec)) {
+    fs::path best_dll;
+    fs::file_time_type best_time{};
+    for (const fs::path& dir : search_dirs) {
+      if (!fs::is_directory(dir, ec)) continue;
+      const fs::path candidate = findBuiltDll(dir, csproj);
+      if (candidate.empty() || !fs::is_regular_file(candidate, ec)) continue;
+      const auto t = fs::last_write_time(candidate, ec);
+      if (best_dll.empty() || t > best_time) {
+        best_dll = candidate;
+        best_time = t;
+      }
+    }
+    if (!best_dll.empty()) {
+      bool dll_fresh = true;
+      const fs::path scripts_dir = csproj.parent_path();
+      if (fs::is_directory(scripts_dir, ec)) {
+        for (const auto& entry :
+             fs::recursive_directory_iterator(scripts_dir, ec)) {
+          if (ec || !entry.is_regular_file(ec)) continue;
+          if (entry.path().extension() == ".cs") {
+            const auto t = fs::last_write_time(entry.path(), ec);
+            if (!ec && t > best_time) {
+              dll_fresh = false;
+              break;
+            }
+          }
+        }
+      }
+      if (dll_fresh) {
+        fs::create_directories(catalog_json.parent_path(), ec);
+        if (runDotnetCatalog(catalog_dll, best_dll, catalog_json)) {
+          return fs::is_regular_file(catalog_json, ec);
+        }
+      }
+    }
+  }
+
+  const ScriptsBuildResult built = buildProjectScripts(project_root);
+  return built.ok && fs::is_regular_file(catalog_json, ec);
+}
+
 }  // namespace Blunder

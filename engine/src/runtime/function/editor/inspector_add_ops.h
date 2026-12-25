@@ -5,8 +5,11 @@
 
 #include "runtime/core/object/animation_player.h"
 #include "runtime/function/scene/camera_component.h"
+#include "runtime/function/scene/camera_follow_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
+#include "runtime/function/scene/environment_component.h"
+#include "runtime/function/scene/leash_component.h"
 #include "runtime/function/scene/fog_component.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/entity_id.h"
@@ -19,8 +22,11 @@ class SceneInstance;
 
 enum class InspectorUniqueKind {
   Camera,
+  CameraFollow,
+  Leash,
   Light,
   Fog,
+  Environment,
   Collider,
   CharacterController,
   Skeleton,
@@ -34,8 +40,11 @@ struct InspectorUniqueAddResult {
   bool created_player{false};
   bool created_tree{false};
   bool created_camera{false};
+  bool created_camera_follow{false};
+  bool created_leash{false};
   bool created_light{false};
   bool created_fog{false};
+  bool created_environment{false};
   bool created_collider{false};
   bool created_character_controller{false};
   bool already_present{false};
@@ -43,8 +52,11 @@ struct InspectorUniqueAddResult {
 
 struct InspectorUniqueRemoveSnapshot {
   CameraComponent camera{};
+  CameraFollowComponent camera_follow{};
+  LeashComponent leash{};
   LightComponent light{};
   FogComponent fog{};
+  EnvironmentComponent environment{};
   ColliderComponent collider{};
   CharacterControllerComponent character_controller{};
   eastl::vector<AnimationPlayer::ClipBinding> player_clips;

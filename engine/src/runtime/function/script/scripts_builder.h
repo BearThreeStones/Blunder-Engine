@@ -19,4 +19,9 @@ struct ScriptsBuildResult {
 ScriptsBuildResult buildProjectScripts(
     const std::filesystem::path& project_root);
 
+/// Ensures `<project>/.blunder/behaviour_catalog.json` exists and is up to date
+/// relative to `Scripts/*.cs` / `*.csproj`. Reuses an existing built game DLL
+/// when possible, or invokes `buildProjectScripts` if none exists yet.
+bool ensureProjectBehaviourCatalog(const std::filesystem::path& project_root);
+
 }  // namespace Blunder

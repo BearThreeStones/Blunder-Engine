@@ -921,17 +921,78 @@ void importExplicitMetallicFactorZero() {
   fs::remove_all(project);
 }
 
+void parserHonorsMaterialInfoAlbedoColorAndPartialMetallic() {
+  using namespace Blunder;
+  const char* json =
+      R"({"material_info":{"albedo_color":[0.158,0.158,0.158,1.0],"metallic":0.41453,"roughness":0.84615,"paper_color":[1.0,1.0,1.0,1.0]}})";
+  GltfMaterialExtras extras{};
+  expect_true("extras parsed albedo_color",
+              parseGltfMaterialExtrasJson(json, std::strlen(json), extras));
+  expect_true("extras has_albedo_color", extras.has_albedo_color);
+  expect_true("extras albedo_color r",
+              std::fabs(extras.albedo_color[0] - 0.158f) < 1e-4f);
+  expect_true("extras albedo_color a",
+              std::fabs(extras.albedo_color[3] - 1.0f) < 1e-4f);
+  expect_true("extras preserves partial metallic",
+              extras.has_metallic &&
+                  std::fabs(extras.metallic - 0.41453f) < 1e-4f);
+}
+
+void importNoPbrAppliesExtrasAlbedoColorLinear() {
+  using namespace Blunder;
+  ensureLogger();
+  const fs::path project = makeTempProject("no_pbr_albedo");
+  const std::string gltf = std::string(R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 1}, "indices": 0, "material": 0}]}],
+  "materials": [{
+    "name": "metal_handle",
+    "extras": {
+      "material_info": {
+        "albedo_color": [0.158, 0.158, 0.158, 1.0],
+        "paper_color": [1.0, 1.0, 1.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    }
+  }],
+)") + kTriangleAccessors + "\n}\n";
+  writeFoliageProject(project, gltf);
+  const eastl::shared_ptr<MeshAsset> mesh =
+      loadMeshFromProject(project, "assets/Meshes/pine.mesh.yaml");
+  expect_true("no-pbr mesh loads", mesh != nullptr);
+  const MaterialAsset* material =
+      mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
+  expect_true("no-pbr material", material != nullptr);
+  if (material != nullptr) {
+    const glm::vec4 factor = material->getBaseColorFactor();
+    // sRGB 0.158 -> linear ~0.0212
+    expect_true("no-pbr baseColorFactor converted to linear",
+                factor.r > 0.015f && factor.r < 0.03f &&
+                    factor.g > 0.015f && factor.g < 0.03f &&
+                    factor.b > 0.015f && factor.b < 0.03f &&
+                    std::fabs(factor.a - 1.0f) < 1e-3f);
+  }
+  g_runtime_global_context.m_logger_system.reset();
+  fs::remove_all(project);
+}
+
 }  // namespace
 
 int main() {
   parserHonorsMaterialInfoMetallic();
   parserHonorsTopLevelMetallic();
   parserIgnoresMetallicFactorKey();
+  parserHonorsMaterialInfoAlbedoColorAndPartialMetallic();
   resolvePolicy();
   maskPromotion();
   importExtrasMetallicZero();
   importRoughnessAtlasWithoutExtras();
   importExplicitMetallicFactorZero();
+  importNoPbrAppliesExtrasAlbedoColorLinear();
   importDummyPathBindsAlbedo();
   importDummyPathFallbackDirtFactor();
   importDummySnowBindsAlbedo();
