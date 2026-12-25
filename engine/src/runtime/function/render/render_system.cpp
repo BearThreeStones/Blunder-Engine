@@ -918,11 +918,29 @@ bool RenderSystem::addOpaqueMeshDraw(
     return false;
   }
 
+  bool replacing_forward = false;
+  if (isValid(entity_id)) {
+    const size_t slot_idx = entitySlotIndex(entity_id);
+    if (slot_idx < m_draw_slot_by_entity.size()) {
+      const MeshDrawBucket existing_bucket =
+          m_draw_slot_by_entity[slot_idx].bucket;
+      replacing_forward = existing_bucket == MeshDrawBucket::Opaque ||
+                          existing_bucket == MeshDrawBucket::Transparent;
+    }
+  }
   if (m_opaque_mesh_draws.size() + m_transparent_mesh_draws.size() >=
-      ForwardRenderPath::k_max_opaque_draws) {
+          ForwardRenderPath::k_max_opaque_draws &&
+      !replacing_forward) {
     LOG_ERROR("[RenderSystem] mesh draw limit reached ({})",
               ForwardRenderPath::k_max_opaque_draws);
     return false;
+  }
+  if (isValid(entity_id)) {
+    const size_t slot_idx = entitySlotIndex(entity_id);
+    if (slot_idx < m_draw_slot_by_entity.size() &&
+        m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None) {
+      removeMeshDraw(m_draw_slot_by_entity[slot_idx].entity_id);
+    }
   }
 
   OpaqueMeshDraw draw{};
@@ -960,11 +978,29 @@ bool RenderSystem::addTransparentMeshDraw(
     return false;
   }
 
+  bool replacing_forward = false;
+  if (isValid(entity_id)) {
+    const size_t slot_idx = entitySlotIndex(entity_id);
+    if (slot_idx < m_draw_slot_by_entity.size()) {
+      const MeshDrawBucket existing_bucket =
+          m_draw_slot_by_entity[slot_idx].bucket;
+      replacing_forward = existing_bucket == MeshDrawBucket::Opaque ||
+                          existing_bucket == MeshDrawBucket::Transparent;
+    }
+  }
   if (m_opaque_mesh_draws.size() + m_transparent_mesh_draws.size() >=
-      ForwardRenderPath::k_max_opaque_draws) {
+          ForwardRenderPath::k_max_opaque_draws &&
+      !replacing_forward) {
     LOG_ERROR("[RenderSystem] mesh draw limit reached ({})",
               ForwardRenderPath::k_max_opaque_draws);
     return false;
+  }
+  if (isValid(entity_id)) {
+    const size_t slot_idx = entitySlotIndex(entity_id);
+    if (slot_idx < m_draw_slot_by_entity.size() &&
+        m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None) {
+      removeMeshDraw(m_draw_slot_by_entity[slot_idx].entity_id);
+    }
   }
 
   OpaqueMeshDraw draw{};
@@ -1000,10 +1036,26 @@ bool RenderSystem::addGpuDrivenDraw(
       gpu_mesh->getMeshletIndexBuffer() == nullptr) {
     return false;
   }
-  if (m_gpu_driven_draws.size() >= k_max_gpu_driven_instances) {
+  bool replacing_gpu_driven = false;
+  if (isValid(entity_id)) {
+    const size_t slot_idx = entitySlotIndex(entity_id);
+    if (slot_idx < m_draw_slot_by_entity.size()) {
+      replacing_gpu_driven =
+          m_draw_slot_by_entity[slot_idx].bucket == MeshDrawBucket::GpuDriven;
+    }
+  }
+  if (m_gpu_driven_draws.size() >= k_max_gpu_driven_instances &&
+      !replacing_gpu_driven) {
     LOG_ERROR("[RenderSystem] GPU-driven instance limit reached ({})",
               k_max_gpu_driven_instances);
     return false;
+  }
+  if (isValid(entity_id)) {
+    const size_t slot_idx = entitySlotIndex(entity_id);
+    if (slot_idx < m_draw_slot_by_entity.size() &&
+        m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None) {
+      removeMeshDraw(m_draw_slot_by_entity[slot_idx].entity_id);
+    }
   }
   GpuDrivenDraw draw{};
   draw.gpu_mesh = gpu_mesh;
@@ -1236,19 +1288,20 @@ void RenderSystem::setDrawSlot(EntityId entity_id, MeshDrawBucket bucket,
   if (!isValid(entity_id)) {
     return;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     m_draw_slot_by_entity.resize(slot_idx + 1u);
   }
-  m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{bucket, index};
+  m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{bucket, index, entity_id};
 }
 
 void RenderSystem::clearDrawSlot(EntityId entity_id) {
   if (!isValid(entity_id)) {
     return;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
-  if (slot_idx < m_draw_slot_by_entity.size()) {
+  const size_t slot_idx = entitySlotIndex(entity_id);
+  if (slot_idx < m_draw_slot_by_entity.size() &&
+      m_draw_slot_by_entity[slot_idx].entity_id == entity_id) {
     m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{};
   }
 }
@@ -1337,21 +1390,22 @@ bool RenderSystem::hasMeshDraw(EntityId entity_id) const {
   if (!isValid(entity_id)) {
     return false;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   return slot_idx < m_draw_slot_by_entity.size() &&
-         m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None;
+         m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None &&
+         m_draw_slot_by_entity[slot_idx].entity_id == entity_id;
 }
 
 bool RenderSystem::removeMeshDraw(EntityId entity_id) {
   if (!isValid(entity_id)) {
     return false;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     return false;
   }
   const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.bucket == MeshDrawBucket::None) {
+  if (slot.bucket == MeshDrawBucket::None || slot.entity_id != entity_id) {
     return false;
   }
   m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{};
@@ -1398,11 +1452,14 @@ bool RenderSystem::findDrawModelForEntity(EntityId entity_id,
   if (!isValid(entity_id)) {
     return false;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     return false;
   }
   const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
+  if (slot.entity_id != entity_id) {
+    return false;
+  }
   switch (slot.bucket) {
     case MeshDrawBucket::Opaque:
       out_model = m_opaque_mesh_draws[slot.index].model;
@@ -1423,11 +1480,14 @@ const GpuMesh* RenderSystem::findDrawGpuMeshForEntity(EntityId entity_id) const 
   if (!isValid(entity_id)) {
     return nullptr;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     return nullptr;
   }
   const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
+  if (slot.entity_id != entity_id) {
+    return nullptr;
+  }
   switch (slot.bucket) {
     case MeshDrawBucket::Opaque:
       return m_opaque_mesh_draws[slot.index].gpu_mesh;
@@ -1446,11 +1506,14 @@ const MaterialAsset* RenderSystem::findDrawMaterialForEntity(
   if (!isValid(entity_id)) {
     return nullptr;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     return nullptr;
   }
   const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
+  if (slot.entity_id != entity_id) {
+    return nullptr;
+  }
   switch (slot.bucket) {
     case MeshDrawBucket::Opaque:
       return m_opaque_mesh_draws[slot.index].material.get();
@@ -1469,11 +1532,14 @@ bool RenderSystem::findForwardSlotIndexForEntity(EntityId entity_id,
   if (!isValid(entity_id)) {
     return false;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     return false;
   }
   const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
+  if (slot.entity_id != entity_id) {
+    return false;
+  }
   if (slot.bucket == MeshDrawBucket::Opaque) {
     out_slot_index = m_opaque_mesh_draws[slot.index].slot_index;
     return true;
@@ -1496,12 +1562,12 @@ bool RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
   if (!isValid(entity_id)) {
     return false;
   }
-  const size_t slot_idx = static_cast<size_t>(entity_id);
+  const size_t slot_idx = entitySlotIndex(entity_id);
   if (slot_idx >= m_draw_slot_by_entity.size()) {
     return false;
   }
   const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.bucket == MeshDrawBucket::None) {
+  if (slot.bucket == MeshDrawBucket::None || slot.entity_id != entity_id) {
     return false;
   }
   PhysicsFrameTrace& trace = PhysicsFrameTrace::current();

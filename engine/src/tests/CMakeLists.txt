@@ -4411,6 +4411,48 @@ endif()
 add_test(NAME slint_readonly_preview_test
          COMMAND slint_readonly_preview_test)
 
+add_executable(component_pool_test
+    "component_pool_test.cpp"
+)
+
+target_link_libraries(component_pool_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(component_pool_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(component_pool_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME component_pool_test
+         COMMAND component_pool_test)
+
+add_executable(scene_generational_entity_test
+    "scene_generational_entity_test.cpp"
+)
+
+target_link_libraries(scene_generational_entity_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(scene_generational_entity_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_generational_entity_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_generational_entity_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME scene_generational_entity_test
+         COMMAND scene_generational_entity_test)
+
 # GNU ld is left-to-right on static archives and includes whole TUs.
 # global_context.cpp calls blunder_native_abi_fill_from_process, so the
 # C-ABI archive must appear *after* engine_runtime on the link line.

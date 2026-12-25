@@ -1479,18 +1479,28 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
     }
   }
   ASSERT(compact_cursor <= k_max_gpu_driven_meshlets);
-  uint32_t max_id = 0;
+  uint32_t max_slot = 0;
+  bool any_valid = false;
   for (const GpuDrivenDraw& packed : m_packed_draws) {
-    if (packed.entity_id > max_id) {
-      max_id = packed.entity_id;
+    if (!isValid(packed.entity_id)) {
+      continue;
+    }
+    const uint32_t slot = entitySlotIndex(packed.entity_id);
+    if (!any_valid || slot > max_slot) {
+      max_slot = slot;
+      any_valid = true;
     }
   }
-  if (max_id > 0) {
-    m_packed_index_by_entity.assign(max_id + 1u, ~0u);
+  m_packed_index_by_entity.clear();
+  if (any_valid) {
+    m_packed_index_by_entity.assign(static_cast<size_t>(max_slot) + 1u, ~0u);
     for (uint32_t i = 0; i < static_cast<uint32_t>(m_packed_draws.size()); ++i) {
       const EntityId id = m_packed_draws[i].entity_id;
-      if (id <= max_id) {
-        m_packed_index_by_entity[id] = i;
+      if (isValid(id)) {
+        const uint32_t slot = entitySlotIndex(id);
+        if (slot <= max_slot) {
+          m_packed_index_by_entity[slot] = i;
+        }
       }
     }
   }
@@ -1504,12 +1514,17 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
 
 void GpuDrivenRenderer::patchInstanceWorld(EntityId entity_id,
                                            const glm::mat4& model) {
-  if (entity_id >= m_packed_index_by_entity.size()) {
+  if (!isValid(entity_id)) {
     return;
   }
-  const uint32_t index = m_packed_index_by_entity[entity_id];
+  const uint32_t slot = entitySlotIndex(entity_id);
+  if (slot >= m_packed_index_by_entity.size()) {
+    return;
+  }
+  const uint32_t index = m_packed_index_by_entity[slot];
   if (index == ~0u || index >= m_instance_count ||
-      index >= m_packed_draws.size() || index >= m_instance_cpu.size()) {
+      index >= m_packed_draws.size() || index >= m_instance_cpu.size() ||
+      m_packed_draws[index].entity_id != entity_id) {
     return;
   }
   m_packed_draws[index].model = model;

@@ -195,6 +195,11 @@ class AssetManager final {
   /// recurse into another cook request.
   void requestCookAfterFastPath(const eastl::string& guid);
 
+  /// Parses, loads buffers, and validates a glTF/GLB document without bumping
+  /// m_gltf_document_open_count (used by the uncooked .mesh.yaml fast path).
+  bool openGltfDocumentRaw(const eastl::string& virtual_path,
+                           GltfImportDocument& out_document);
+
   bool applyCookedMeshMaterialSidecar(const eastl::shared_ptr<MeshAsset>& mesh,
                                       const eastl::string& guid);
   void writeCookedMeshMaterialSidecar(const eastl::shared_ptr<MeshAsset>& mesh,

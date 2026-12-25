@@ -298,6 +298,9 @@ bool SceneInstance::instantiate(const Scene& scene) {
     }
     const EntityId id = createEntity(definition.name, definition.position,
                                      definition.rotation, definition.scale);
+    if (!isValid(id)) {
+      return false;
+    }
     ids.push_back(id);
     if (Entity* entity = getEntity(id)) {
       entity->setActive(definition.active);
@@ -324,8 +327,7 @@ bool SceneInstance::instantiate(const Scene& scene) {
       object->setName(definition.name);
       object->setEntityId(id);
       object->setEnabled(definition.active);
-      m_bound_object_ids.push_back(object_id);
-      m_bound_object_ids_by_entity[id] = object_id;
+      m_bound_objects.emplaceOrReplace(id, object_id);
       if (definition.has_skeleton) {
         object->ensureSkeleton();
       }
@@ -339,11 +341,9 @@ bool SceneInstance::instantiate(const Scene& scene) {
             continue;
           }
           player->setClipGuid(binding.name, binding.guid);
-          if (m_default_animation_clip_names.find(id) ==
-              m_default_animation_clip_names.end()) {
-            if (!binding.name.empty()) {
-              m_default_animation_clip_names[id] = binding.name;
-            }
+          if (!m_default_animation_clip_names.has(id) &&
+              !binding.name.empty()) {
+            m_default_animation_clip_names.emplaceOrReplace(id, binding.name);
           }
         }
         if (!definition.animation_player_clips.empty()) {
@@ -477,8 +477,10 @@ bool SceneInstance::instantiate(const Scene& scene) {
       continue;
     }
 
-    const size_t parent_index = idToIndex(parent_id);
-    if (parent_index >= entity_count || dsu_find(parent_index) == dsu_find(i)) {
+    uint32_t parent_slot = 0u;
+    if (!tryResolveSlot(parent_id, parent_slot) ||
+        parent_slot >= entity_count ||
+        dsu_find(parent_slot) == dsu_find(i)) {
       LOG_ERROR(
           "[SceneInstance] parent cycle detected for entity '{}' -> '{}' in "
           "scene '{}'; leaving unparented",
@@ -487,11 +489,13 @@ bool SceneInstance::instantiate(const Scene& scene) {
       continue;
     }
 
+    uint32_t child_slot = 0u;
     Entity* entity = getEntity(ids[i]);
-    if (entity != nullptr) {
-      dsu_parent[dsu_find(i)] = static_cast<uint32_t>(dsu_find(parent_index));
+    if (entity != nullptr && tryResolveSlot(ids[i], child_slot)) {
+      dsu_parent[dsu_find(child_slot)] =
+          static_cast<uint32_t>(dsu_find(parent_slot));
       entity->setParentId(parent_id);
-      linkChild(i, parent_id);
+      linkChild(child_slot, parent_id);
     }
   }
 
@@ -574,16 +578,20 @@ const SceneDocument* SceneInstance::sceneDocument() const {
 void SceneInstance::clear() {
   // Destroy Objects bound for Behaviour slots so findByEntityId cannot return
   // stale process-global entries after re-instantiate (EntityId is local).
-  for (ObjectId object_id : m_bound_object_ids) {
+  for (ObjectId object_id : m_bound_objects.components()) {
     ObjectDB::destroy(object_id);
   }
-  m_bound_object_ids.clear();
-  m_bound_object_ids_by_entity.clear();
+  m_bound_objects.clear();
   m_default_animation_clip_names.clear();
 
   m_scene_document.reset();
   m_entities.clear();
   m_world_matrices.clear();
+  m_slot_generations.clear();
+  m_slot_alive.clear();
+  m_slot_to_live_index.clear();
+  m_live_entities.clear();
+  m_free_slots.clear();
   m_first_child.clear();
   m_last_child.clear();
   m_next_sibling.clear();
@@ -593,9 +601,7 @@ void SceneInstance::clear() {
   m_traversal_scratch.clear();
   m_name_to_id.clear();
   m_next_same_name.clear();
-  m_mesh_renderer_entities.clear();
-  m_mesh_renderer_data.clear();
-  m_mesh_renderer_slot_by_entity.clear();
+  m_mesh_renderers.clear();
   m_pending_mesh_renderer_count = 0;
   m_cameras.clear();
   m_camera_follows.clear();
@@ -632,102 +638,64 @@ void SceneInstance::clear() {
 }
 
 void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
-  }
-  const size_t entity_index = idToIndex(id);
-  if (entity_index >= m_entities.size()) {
-    return;
-  }
-  if (entity_index >= m_mesh_renderer_slot_by_entity.size()) {
-    m_mesh_renderer_slot_by_entity.resize(m_entities.size(), k_invalid_slot);
   }
   const bool new_pending = !renderer.mesh && !renderer.pending_mesh_key.empty();
-  const uint32_t slot = m_mesh_renderer_slot_by_entity[entity_index];
-  if (slot == k_invalid_slot) {
-    const uint32_t new_slot =
-        static_cast<uint32_t>(m_mesh_renderer_entities.size());
-    m_mesh_renderer_entities.push_back(id);
-    m_mesh_renderer_data.push_back(eastl::move(renderer));
-    m_mesh_renderer_slot_by_entity[entity_index] = new_slot;
-    if (new_pending) {
-      ++m_pending_mesh_renderer_count;
-    }
-  } else {
-    MeshRendererComponent& existing = m_mesh_renderer_data[slot];
+  if (MeshRendererComponent* existing = m_mesh_renderers.tryGet(id)) {
     const bool old_pending =
-        !existing.mesh && !existing.pending_mesh_key.empty();
+        !existing->mesh && !existing->pending_mesh_key.empty();
     if (old_pending && !new_pending && m_pending_mesh_renderer_count > 0u) {
       --m_pending_mesh_renderer_count;
     } else if (!old_pending && new_pending) {
       ++m_pending_mesh_renderer_count;
     }
-    existing = eastl::move(renderer);
+    *existing = eastl::move(renderer);
+  } else {
+    m_mesh_renderers.emplaceOrReplace(id, eastl::move(renderer));
+    if (new_pending) {
+      ++m_pending_mesh_renderer_count;
+    }
   }
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
 }
 
 void SceneInstance::clearMeshRenderer(EntityId id) {
-  if (!isValid(id)) {
+  const MeshRendererComponent* removed = m_mesh_renderers.tryGet(id);
+  if (removed == nullptr) {
     return;
   }
-  const size_t entity_index = idToIndex(id);
-  if (entity_index >= m_mesh_renderer_slot_by_entity.size()) {
-    return;
-  }
-  const uint32_t slot = m_mesh_renderer_slot_by_entity[entity_index];
-  if (slot == k_invalid_slot) {
-    return;
-  }
-  const MeshRendererComponent& removed = m_mesh_renderer_data[slot];
-  if (!removed.mesh && !removed.pending_mesh_key.empty() &&
+  if (!removed->mesh && !removed->pending_mesh_key.empty() &&
       m_pending_mesh_renderer_count > 0u) {
     --m_pending_mesh_renderer_count;
   }
-  const uint32_t last_slot =
-      static_cast<uint32_t>(m_mesh_renderer_entities.size() - 1u);
-  if (slot != last_slot) {
-    const EntityId moved_id = m_mesh_renderer_entities[last_slot];
-    m_mesh_renderer_entities[slot] = moved_id;
-    m_mesh_renderer_data[slot] = eastl::move(m_mesh_renderer_data[last_slot]);
-    m_mesh_renderer_slot_by_entity[idToIndex(moved_id)] = slot;
-  }
-  m_mesh_renderer_entities.pop_back();
-  m_mesh_renderer_data.pop_back();
-  m_mesh_renderer_slot_by_entity[entity_index] = k_invalid_slot;
+  m_mesh_renderers.remove(id);
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
 }
 
 bool SceneInstance::hasMeshRenderer(EntityId id) const {
-  if (!isValid(id)) {
-    return false;
-  }
-  const size_t entity_index = idToIndex(id);
-  return entity_index < m_mesh_renderer_slot_by_entity.size() &&
-         m_mesh_renderer_slot_by_entity[entity_index] != k_invalid_slot;
+  return m_mesh_renderers.has(id);
 }
 
 void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
   if (m_pending_mesh_renderer_count == 0u) {
     return;
   }
-  const size_t count = m_mesh_renderer_entities.size();
-  for (size_t i = 0; i < count; ++i) {
-    MeshRendererComponent& renderer = m_mesh_renderer_data[i];
+  m_mesh_renderers.forEach([&](EntityId id, MeshRendererComponent& renderer) {
     if (renderer.mesh || renderer.pending_mesh_key.empty()) {
-      continue;
+      return;
     }
-    if (isOmittedFromDocument(m_mesh_renderer_entities[i])) {
-      continue;
+    if (isOmittedFromDocument(id)) {
+      return;
     }
     if (loader.isFailed(renderer.pending_mesh_key)) {
-      continue;
+      return;
     }
     eastl::shared_ptr<MeshAsset> mesh = loader.cpuMesh(renderer.pending_mesh_key);
     if (!mesh) {
-      continue;
+      return;
     }
     renderer.mesh = mesh;
     if (m_pending_mesh_renderer_count > 0u) {
@@ -741,44 +709,41 @@ void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
       renderer.alpha_cutoff = renderer.material->getAlphaCutoff();
       renderer.double_sided = renderer.material->isDoubleSided();
     }
-  }
+  });
 }
 
 void SceneInstance::requeuePendingMeshes(MeshLoader& loader) {
   if (m_pending_mesh_renderer_count == 0u) {
     return;
   }
-  const size_t count = m_mesh_renderer_entities.size();
-  for (size_t i = 0; i < count; ++i) {
-    if (isOmittedFromDocument(m_mesh_renderer_entities[i])) {
-      continue;
-    }
-    const MeshRendererComponent& renderer = m_mesh_renderer_data[i];
-    if (renderer.mesh || renderer.pending_mesh_key.empty()) {
-      continue;
-    }
-    loader.requeue(renderer.pending_mesh_key);
-  }
+  m_mesh_renderers.forEach(
+      [&](EntityId id, const MeshRendererComponent& renderer) {
+        if (isOmittedFromDocument(id)) {
+          return;
+        }
+        if (renderer.mesh || renderer.pending_mesh_key.empty()) {
+          return;
+        }
+        loader.requeue(renderer.pending_mesh_key);
+      });
 }
 
 void SceneInstance::rebindMeshRendererMaterialsFromMeshes() {
-  const size_t count = m_mesh_renderer_data.size();
-  for (size_t i = 0; i < count; ++i) {
-    MeshRendererComponent& renderer = m_mesh_renderer_data[i];
+  m_mesh_renderers.forEach([&](EntityId, MeshRendererComponent& renderer) {
     if (!renderer.mesh) {
-      continue;
+      return;
     }
     const eastl::shared_ptr<MaterialAsset>& mesh_material =
         renderer.mesh->getMaterialAsset();
     if (!mesh_material) {
-      continue;
+      return;
     }
     if (renderer.material == mesh_material) {
-      continue;
+      return;
     }
     if (renderer.material && renderer.material->hasBaseColorTexture() &&
         renderer.material.get() != mesh_material.get()) {
-      continue;
+      return;
     }
     renderer.material = mesh_material;
     renderer.alpha_mode = mesh_material->getAlphaMode();
@@ -786,398 +751,303 @@ void SceneInstance::rebindMeshRendererMaterialsFromMeshes() {
     renderer.double_sided = mesh_material->isDoubleSided();
     bumpSceneGeneration();
     bumpMeshTopologyGeneration();
-  }
+  });
 }
 
 const MeshRendererComponent* SceneInstance::getMeshRenderer(EntityId id) const {
-  if (!isValid(id)) {
-    return nullptr;
-  }
-  const size_t entity_index = idToIndex(id);
-  if (entity_index >= m_mesh_renderer_slot_by_entity.size()) {
-    return nullptr;
-  }
-  const uint32_t slot = m_mesh_renderer_slot_by_entity[entity_index];
-  if (slot == k_invalid_slot) {
-    return nullptr;
-  }
-  return &m_mesh_renderer_data[slot];
+  return m_mesh_renderers.tryGet(id);
 }
 
 void SceneInstance::setCamera(EntityId id, CameraComponent camera) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_cameras[id] = eastl::move(camera);
+  m_cameras.emplaceOrReplace(id, eastl::move(camera));
 }
 
 const CameraComponent* SceneInstance::getCamera(EntityId id) const {
-  const auto it = m_cameras.find(id);
-  if (it == m_cameras.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_cameras.tryGet(id);
 }
 
 CameraComponent* SceneInstance::getCamera(EntityId id) {
-  const auto it = m_cameras.find(id);
-  if (it == m_cameras.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_cameras.tryGet(id);
 }
 
 void SceneInstance::clearCamera(EntityId id) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_cameras.erase(id);
+  m_cameras.remove(id);
 }
 
 void SceneInstance::setLight(EntityId id, LightComponent light) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_lights[id] = eastl::move(light);
+  m_lights.emplaceOrReplace(id, eastl::move(light));
 }
 
 const LightComponent* SceneInstance::getLight(EntityId id) const {
-  const auto it = m_lights.find(id);
-  if (it == m_lights.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_lights.tryGet(id);
 }
 
 LightComponent* SceneInstance::getLight(EntityId id) {
-  const auto it = m_lights.find(id);
-  if (it == m_lights.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_lights.tryGet(id);
 }
 
 void SceneInstance::clearLight(EntityId id) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_lights.erase(id);
+  m_lights.remove(id);
 }
 
 void SceneInstance::setFog(EntityId id, FogComponent fog) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
   sanitizeFogComponent(fog);
-  m_fogs[id] = eastl::move(fog);
+  m_fogs.emplaceOrReplace(id, eastl::move(fog));
 }
 
 const FogComponent* SceneInstance::getFog(EntityId id) const {
-  const auto it = m_fogs.find(id);
-  if (it == m_fogs.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_fogs.tryGet(id);
 }
 
 void SceneInstance::clearFog(EntityId id) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_fogs.erase(id);
+  m_fogs.remove(id);
 }
 
 void SceneInstance::setCollider(EntityId id, ColliderComponent collider) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
   sanitizeColliderComponent(collider);
-  m_colliders[id] = eastl::move(collider);
+  m_colliders.emplaceOrReplace(id, eastl::move(collider));
   markPhysicsDirty();
 }
 
 const ColliderComponent* SceneInstance::getCollider(EntityId id) const {
-  const auto it = m_colliders.find(id);
-  if (it == m_colliders.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_colliders.tryGet(id);
 }
 
 void SceneInstance::clearCollider(EntityId id) {
-  if (!isValid(id)) {
-    return;
+  if (m_colliders.remove(id)) {
+    markPhysicsDirty();
   }
-  m_colliders.erase(id);
-  markPhysicsDirty();
 }
 
 void SceneInstance::setCharacterController(EntityId id, CharacterControllerComponent cct) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
   sanitizeCharacterControllerComponent(cct);
-  m_character_controllers[id] = eastl::move(cct);
+  m_character_controllers.emplaceOrReplace(id, eastl::move(cct));
   markPhysicsDirty();
 }
 
 const CharacterControllerComponent* SceneInstance::getCharacterController(EntityId id) const {
-  const auto it = m_character_controllers.find(id);
-  if (it == m_character_controllers.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_character_controllers.tryGet(id);
 }
 
 CharacterControllerComponent* SceneInstance::getCharacterController(EntityId id) {
-  const auto it = m_character_controllers.find(id);
-  if (it == m_character_controllers.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_character_controllers.tryGet(id);
 }
 
 void SceneInstance::setCameraFollow(EntityId id, CameraFollowComponent follow) {
-  if (!isValid(id) || getEntity(id) == nullptr) {
+  if (!isValidEntity(id)) {
     return;
   }
   sanitizeCameraFollowComponent(follow);
-  m_camera_follows[id] = eastl::move(follow);
+  m_camera_follows.emplaceOrReplace(id, eastl::move(follow));
 }
 
 const CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) const {
-  const auto it = m_camera_follows.find(id);
-  if (it == m_camera_follows.end() || isTombstoned(id)) {
+  if (isTombstoned(id)) {
     return nullptr;
   }
-  return &it->second;
+  return m_camera_follows.tryGet(id);
 }
 
 CameraFollowComponent* SceneInstance::getCameraFollow(EntityId id) {
-  const auto it = m_camera_follows.find(id);
-  if (it == m_camera_follows.end() || isTombstoned(id)) {
+  if (isTombstoned(id)) {
     return nullptr;
   }
-  return &it->second;
+  return m_camera_follows.tryGet(id);
 }
 
 void SceneInstance::clearCameraFollow(EntityId id) {
-  m_camera_follows.erase(id);
+  m_camera_follows.remove(id);
 }
 
 void SceneInstance::setLeash(EntityId id, LeashComponent leash) {
-  if (!isValid(id) || getEntity(id) == nullptr) {
+  if (!isValidEntity(id)) {
     return;
   }
   sanitizeLeashComponent(leash);
-  m_leashes[id] = eastl::move(leash);
+  m_leashes.emplaceOrReplace(id, eastl::move(leash));
 }
 
 const LeashComponent* SceneInstance::getLeash(EntityId id) const {
-  const auto it = m_leashes.find(id);
-  if (it == m_leashes.end() || isTombstoned(id)) {
+  if (isTombstoned(id)) {
     return nullptr;
   }
-  return &it->second;
+  return m_leashes.tryGet(id);
 }
 
 LeashComponent* SceneInstance::getLeash(EntityId id) {
-  const auto it = m_leashes.find(id);
-  if (it == m_leashes.end() || isTombstoned(id)) {
+  if (isTombstoned(id)) {
     return nullptr;
   }
-  return &it->second;
+  return m_leashes.tryGet(id);
 }
 
 void SceneInstance::clearLeash(EntityId id) {
-  m_leashes.erase(id);
+  m_leashes.remove(id);
 }
 
 void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_environments[id] = eastl::move(environment);
+  m_environments.emplaceOrReplace(id, eastl::move(environment));
 }
 
 const EnvironmentComponent* SceneInstance::getEnvironment(EntityId id) const {
-  const auto it = m_environments.find(id);
-  if (it == m_environments.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_environments.tryGet(id);
 }
 
 void SceneInstance::clearEnvironment(EntityId id) {
-  if (!isValid(id)) {
-    return;
-  }
-  m_environments.erase(id);
+  m_environments.remove(id);
 }
 
 void SceneInstance::setLightArea(EntityId id, LightAreaComponent area) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_light_areas[id] = eastl::move(area);
+  m_light_areas.emplaceOrReplace(id, eastl::move(area));
 }
 
 LightAreaComponent* SceneInstance::getLightArea(EntityId id) {
-  const auto it = m_light_areas.find(id);
-  if (it == m_light_areas.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_light_areas.tryGet(id);
 }
 
 const LightAreaComponent* SceneInstance::getLightArea(EntityId id) const {
-  const auto it = m_light_areas.find(id);
-  if (it == m_light_areas.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_light_areas.tryGet(id);
 }
 
 void SceneInstance::setGpuParticle(EntityId id, GpuParticleComponent particles) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_gpu_particles[id] = eastl::move(particles);
+  m_gpu_particles.emplaceOrReplace(id, eastl::move(particles));
 }
 
 GpuParticleComponent* SceneInstance::getGpuParticle(EntityId id) {
-  const auto it = m_gpu_particles.find(id);
-  if (it == m_gpu_particles.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_gpu_particles.tryGet(id);
 }
 
 const GpuParticleComponent* SceneInstance::getGpuParticle(EntityId id) const {
-  const auto it = m_gpu_particles.find(id);
-  if (it == m_gpu_particles.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_gpu_particles.tryGet(id);
 }
 
 void SceneInstance::setGpuParticleCollisionBox(
     EntityId id, GpuParticleCollisionBoxComponent box) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_particle_collision_boxes[id] = eastl::move(box);
+  m_particle_collision_boxes.emplaceOrReplace(id, eastl::move(box));
 }
 
 const GpuParticleCollisionBoxComponent* SceneInstance::getGpuParticleCollisionBox(
     EntityId id) const {
-  const auto it = m_particle_collision_boxes.find(id);
-  if (it == m_particle_collision_boxes.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_particle_collision_boxes.tryGet(id);
 }
 
 void SceneInstance::setMultiMesh(EntityId id, MultiMeshComponent mesh) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_multimeshes[id] = eastl::move(mesh);
+  m_multimeshes.emplaceOrReplace(id, eastl::move(mesh));
 }
 
 MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) {
-  const auto it = m_multimeshes.find(id);
-  if (it == m_multimeshes.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_multimeshes.tryGet(id);
 }
 
 const MultiMeshComponent* SceneInstance::getMultiMesh(EntityId id) const {
-  const auto it = m_multimeshes.find(id);
-  if (it == m_multimeshes.end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return m_multimeshes.tryGet(id);
 }
 
 void SceneInstance::setLine3D(EntityId id, int slot, Line3DComponent line) {
-  if (!isValid(id) || slot < 0 || slot > 7) {
+  if (!isValidEntity(id) || slot < 0 || slot > 7) {
     return;
   }
   if (line.width < 1e-3f) {
     line.width = 1e-3f;
   }
-  eastl::vector<Line3DSlot>& slots = m_lines[id];
-  if (slots.size() <= static_cast<size_t>(slot)) {
-    slots.resize(static_cast<size_t>(slot) + 1);
+  eastl::vector<Line3DSlot>* slots = m_lines.tryGet(id);
+  if (slots == nullptr) {
+    slots = m_lines.emplaceOrReplace(id);
   }
-  slots[static_cast<size_t>(slot)].used = true;
-  slots[static_cast<size_t>(slot)].line = eastl::move(line);
+  if (slots->size() <= static_cast<size_t>(slot)) {
+    slots->resize(static_cast<size_t>(slot) + 1u);
+  }
+  (*slots)[static_cast<size_t>(slot)].used = true;
+  (*slots)[static_cast<size_t>(slot)].line = eastl::move(line);
 }
 
 Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) {
-  const auto it = m_lines.find(id);
-  if (it == m_lines.end() || slot < 0 ||
-      static_cast<size_t>(slot) >= it->second.size() ||
-      !it->second[static_cast<size_t>(slot)].used) {
+  eastl::vector<Line3DSlot>* slots = m_lines.tryGet(id);
+  if (slots == nullptr || slot < 0 ||
+      static_cast<size_t>(slot) >= slots->size() ||
+      !(*slots)[static_cast<size_t>(slot)].used) {
     return nullptr;
   }
-  return &it->second[static_cast<size_t>(slot)].line;
+  return &(*slots)[static_cast<size_t>(slot)].line;
 }
 
 const Line3DComponent* SceneInstance::getLine3D(EntityId id, int slot) const {
-  const auto it = m_lines.find(id);
-  if (it == m_lines.end() || slot < 0 ||
-      static_cast<size_t>(slot) >= it->second.size() ||
-      !it->second[static_cast<size_t>(slot)].used) {
+  const eastl::vector<Line3DSlot>* slots = m_lines.tryGet(id);
+  if (slots == nullptr || slot < 0 ||
+      static_cast<size_t>(slot) >= slots->size() ||
+      !(*slots)[static_cast<size_t>(slot)].used) {
     return nullptr;
   }
-  return &it->second[static_cast<size_t>(slot)].line;
+  return &(*slots)[static_cast<size_t>(slot)].line;
 }
 
 void SceneInstance::setPath3D(EntityId id, Path3DComponent path) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_paths[id] = eastl::move(path);
+  m_paths.emplaceOrReplace(id, eastl::move(path));
 }
 
 const Path3DComponent* SceneInstance::getPath3D(EntityId id) const {
-  const auto it = m_paths.find(id);
-  return it == m_paths.end() ? nullptr : &it->second;
+  return m_paths.tryGet(id);
 }
 
 void SceneInstance::setPathFollow(EntityId id, PathFollowComponent follow) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_path_follows[id] = follow;
+  m_path_follows.emplaceOrReplace(id, eastl::move(follow));
 }
 
 PathFollowComponent* SceneInstance::getPathFollow(EntityId id) {
-  const auto it = m_path_follows.find(id);
-  return it == m_path_follows.end() ? nullptr : &it->second;
+  return m_path_follows.tryGet(id);
 }
 
 void SceneInstance::setLabel3D(EntityId id, Label3DComponent label) {
-  if (!isValid(id)) {
+  if (!isValidEntity(id)) {
     return;
   }
-  m_labels[id] = eastl::move(label);
+  m_labels.emplaceOrReplace(id, eastl::move(label));
 }
 
 Label3DComponent* SceneInstance::getLabel3D(EntityId id) {
-  const auto it = m_labels.find(id);
-  return it == m_labels.end() ? nullptr : &it->second;
+  return m_labels.tryGet(id);
 }
 
 void SceneInstance::clearCharacterController(EntityId id) {
-  if (!isValid(id)) {
-    return;
+  if (m_character_controllers.remove(id)) {
+    markPhysicsDirty();
   }
-  m_character_controllers.erase(id);
-  markPhysicsDirty();
 }
 
 const eastl::vector<eastl::string>& SceneInstance::getGroups(EntityId id) const {
@@ -1292,55 +1162,223 @@ Mat4 SceneInstance::getSceneToWorldMatrix() const {
 EntityId SceneInstance::createEntity(eastl::string name, const Vec3& position,
                                      const Quat& rotation, const Vec3& scale,
                                      EntityId parent_id) {
+  uint32_t parent_slot = 0u;
+  const bool valid_parent =
+      isValid(parent_id) && tryResolveSlot(parent_id, parent_slot);
+
   Entity entity;
   entity.setName(eastl::move(name));
   entity.setPosition(position);
   entity.setRotation(rotation);
   entity.setScale(scale);
-  entity.setParentId(parent_id);
+  entity.setParentId(valid_parent ? parent_id : k_invalid_entity_id);
 
-  m_entities.push_back(entity);
-  const size_t new_index = m_entities.size() - 1u;
-  const EntityId id = indexToId(new_index);
-  m_next_same_name.push_back(k_invalid_slot);
-  if (!m_entities.back().getName().empty()) {
-    const auto inserted = m_name_to_id.emplace(m_entities.back().getName(), id);
+  uint32_t slot = 0u;
+  if (!m_free_slots.empty()) {
+    slot = m_free_slots.back();
+    m_free_slots.pop_back();
+    m_entities[slot] = eastl::move(entity);
+    m_world_matrices[slot] = Mat4(1.0f);
+    m_slot_alive[slot] = 1u;
+    m_first_child[slot] = k_invalid_slot;
+    m_last_child[slot] = k_invalid_slot;
+    m_next_sibling[slot] = k_invalid_slot;
+    m_prev_sibling[slot] = k_invalid_slot;
+    m_next_same_name[slot] = k_invalid_slot;
+    m_mesh_world_change_queued[slot] = 0u;
+    m_mesh_visibility_change_queued[slot] = 0u;
+  } else {
+    if (m_slot_generations.size() >
+        static_cast<size_t>(k_max_entity_slot_index)) {
+      LOG_ERROR("[SceneInstance] Entity slot capacity (%u) exhausted",
+                k_max_entity_slot_index + 1u);
+      return k_invalid_entity_id;
+    }
+    slot = static_cast<uint32_t>(m_entities.size());
+    m_entities.push_back(eastl::move(entity));
+    m_world_matrices.push_back(Mat4(1.0f));
+    m_slot_generations.push_back(1u);
+    m_slot_alive.push_back(1u);
+    m_slot_to_live_index.push_back(k_invalid_slot);
+    m_first_child.push_back(k_invalid_slot);
+    m_last_child.push_back(k_invalid_slot);
+    m_next_sibling.push_back(k_invalid_slot);
+    m_prev_sibling.push_back(k_invalid_slot);
+    m_next_same_name.push_back(k_invalid_slot);
+    m_mesh_world_change_queued.push_back(0u);
+    m_mesh_visibility_change_queued.push_back(0u);
+    m_omitted_from_document.push_back(0u);
+    m_active_in_hierarchy.push_back(0u);
+  }
+
+  const EntityId id = slotToId(slot);
+  m_slot_to_live_index[slot] = static_cast<uint32_t>(m_live_entities.size());
+  m_live_entities.push_back(id);
+
+  if (!m_entities[slot].getName().empty()) {
+    const auto inserted = m_name_to_id.emplace(m_entities[slot].getName(), id);
     if (!inserted.second) {
-      const size_t head = idToIndex(inserted.first->second);
-      if (head < m_next_same_name.size()) {
-        m_next_same_name[new_index] = m_next_same_name[head];
-        m_next_same_name[head] = static_cast<uint32_t>(new_index);
+      uint32_t head_slot = 0u;
+      if (tryResolveSlot(inserted.first->second, head_slot)) {
+        m_next_same_name[slot] = m_next_same_name[head_slot];
+        m_next_same_name[head_slot] = slot;
+      } else {
+        inserted.first->second = id;
       }
     }
   }
 
-  m_world_matrices.push_back(Mat4(1.0f));
-  m_first_child.push_back(k_invalid_slot);
-  m_last_child.push_back(k_invalid_slot);
-  m_next_sibling.push_back(k_invalid_slot);
-  m_prev_sibling.push_back(k_invalid_slot);
-  m_mesh_renderer_slot_by_entity.push_back(k_invalid_slot);
-  m_mesh_world_change_queued.push_back(0u);
-  m_mesh_visibility_change_queued.push_back(0u);
-
   uint8_t parent_active = 1u;
   uint8_t parent_omitted = 0u;
-  if (isValid(parent_id)) {
-    const size_t parent_index = idToIndex(parent_id);
-    if (parent_index < new_index) {
-      parent_active = m_active_in_hierarchy[parent_index];
-      parent_omitted = m_omitted_from_document[parent_index];
-      linkChild(new_index, parent_id);
-    }
+  if (valid_parent) {
+    parent_active = m_active_in_hierarchy[parent_slot];
+    parent_omitted = m_omitted_from_document[parent_slot];
+    linkChild(slot, parent_id);
   }
-  m_omitted_from_document.push_back(parent_omitted);
-  m_active_in_hierarchy.push_back(
+  m_omitted_from_document[slot] = parent_omitted;
+  m_active_in_hierarchy[slot] =
       (parent_omitted == 0u && parent_active != 0u &&
-       m_entities.back().isActive())
+       m_entities[slot].isActive())
           ? 1u
-          : 0u);
+          : 0u;
   m_world_matrices_dirty = true;
   return id;
+}
+
+bool SceneInstance::destroyEntity(EntityId id) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
+    return false;
+  }
+
+  unlinkChild(slot);
+
+  const size_t max_steps = m_entities.size();
+  eastl::vector<uint32_t> detached_children;
+  uint32_t child_slot = m_first_child[slot];
+  size_t steps = 0u;
+  while (child_slot != k_invalid_slot && child_slot < max_steps &&
+         steps < max_steps) {
+    const uint32_t next_child = m_next_sibling[child_slot];
+    m_prev_sibling[child_slot] = k_invalid_slot;
+    m_next_sibling[child_slot] = k_invalid_slot;
+    m_entities[child_slot].setParentId(k_invalid_entity_id);
+    detached_children.push_back(child_slot);
+    child_slot = next_child;
+    ++steps;
+  }
+  m_first_child[slot] = k_invalid_slot;
+  m_last_child[slot] = k_invalid_slot;
+  for (uint32_t detached_slot : detached_children) {
+    updateSubtreeHierarchyFlags(detached_slot,
+                                /*queue_visibility_changes=*/false);
+  }
+
+  unlinkEntityName(slot);
+
+  const bool had_children = !detached_children.empty();
+  const bool had_mesh = m_mesh_renderers.has(id);
+  const bool had_physics =
+      m_colliders.has(id) || m_character_controllers.has(id);
+  const bool had_light = m_lights.has(id);
+
+  releaseBoundObject(id);
+  m_default_animation_clip_names.remove(id);
+
+  if (const MeshRendererComponent* mr = m_mesh_renderers.tryGet(id)) {
+    if (!mr->mesh && !mr->pending_mesh_key.empty() &&
+        m_pending_mesh_renderer_count > 0u) {
+      --m_pending_mesh_renderer_count;
+    }
+  }
+  m_mesh_renderers.remove(id);
+  m_cameras.remove(id);
+  m_camera_follows.remove(id);
+  m_leashes.remove(id);
+  m_lights.remove(id);
+  m_fogs.remove(id);
+  m_colliders.remove(id);
+  m_character_controllers.remove(id);
+  m_environments.remove(id);
+  m_light_areas.remove(id);
+  m_gpu_particles.remove(id);
+  m_particle_collision_boxes.remove(id);
+  m_multimeshes.remove(id);
+  m_lines.remove(id);
+  m_paths.remove(id);
+  m_path_follows.remove(id);
+  m_labels.remove(id);
+
+  if (slot < m_mesh_world_change_queued.size() &&
+      m_mesh_world_change_queued[slot] != 0u) {
+    for (size_t i = 0u; i < m_changed_mesh_world_ids.size(); ++i) {
+      if (m_changed_mesh_world_ids[i] == id) {
+        m_changed_mesh_world_ids[i] = m_changed_mesh_world_ids.back();
+        m_changed_mesh_world_ids.pop_back();
+        break;
+      }
+    }
+    m_mesh_world_change_queued[slot] = 0u;
+  }
+  if (slot < m_mesh_visibility_change_queued.size() &&
+      m_mesh_visibility_change_queued[slot] != 0u) {
+    for (size_t i = 0u; i < m_changed_mesh_visibility_ids.size(); ++i) {
+      if (m_changed_mesh_visibility_ids[i] == id) {
+        m_changed_mesh_visibility_ids[i] =
+            m_changed_mesh_visibility_ids.back();
+        m_changed_mesh_visibility_ids.pop_back();
+        break;
+      }
+    }
+    m_mesh_visibility_change_queued[slot] = 0u;
+  }
+  if (!m_changed_collider_world_ids.empty()) {
+    size_t i = 0u;
+    while (i < m_changed_collider_world_ids.size()) {
+      if (m_changed_collider_world_ids[i] == id) {
+        m_changed_collider_world_ids[i] = m_changed_collider_world_ids.back();
+        m_changed_collider_world_ids.pop_back();
+      } else {
+        ++i;
+      }
+    }
+  }
+
+  const uint32_t live_idx = m_slot_to_live_index[slot];
+  if (live_idx != k_invalid_slot && live_idx < m_live_entities.size()) {
+    const uint32_t last_idx =
+        static_cast<uint32_t>(m_live_entities.size() - 1u);
+    if (live_idx != last_idx) {
+      const EntityId moved_id = m_live_entities[last_idx];
+      m_live_entities[live_idx] = moved_id;
+      m_slot_to_live_index[entitySlotIndex(moved_id)] = live_idx;
+    }
+    m_live_entities.pop_back();
+  }
+  m_slot_to_live_index[slot] = k_invalid_slot;
+
+  m_entities[slot] = Entity{};
+  m_world_matrices[slot] = Mat4(1.0f);
+  m_active_in_hierarchy[slot] = 0u;
+  m_omitted_from_document[slot] = 0u;
+  m_slot_alive[slot] = 0u;
+  m_slot_generations[slot] =
+      static_cast<uint16_t>(nextEntityGeneration(m_slot_generations[slot]));
+  m_free_slots.push_back(slot);
+
+  if (had_children) {
+    m_world_matrices_dirty = true;
+  }
+  if (had_mesh || had_light || had_children) {
+    bumpSceneGeneration();
+  }
+  if (had_mesh || had_children) {
+    bumpMeshTopologyGeneration();
+  }
+  if (had_physics || had_children) {
+    markPhysicsDirty();
+  }
+  return true;
 }
 
 bool SceneInstance::getTransform(EntityId id, Vec3& out_position,
@@ -1377,18 +1415,20 @@ bool SceneInstance::setTransform(EntityId id, const Vec3& position,
 }
 
 bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
-  Entity* entity = getEntity(id);
-  if (entity == nullptr) {
+  uint32_t entity_slot = 0u;
+  if (!tryResolveSlot(id, entity_slot)) {
     return false;
   }
+  Entity& entity = m_entities[entity_slot];
   if (isValid(new_parent_id)) {
-    if (getEntity(new_parent_id) == nullptr) {
+    if (!isValidEntity(new_parent_id)) {
       return false;
     }
     EntityId cursor = new_parent_id;
     size_t depth = 0;
+    const size_t max_depth = m_live_entities.size();
     while (isValid(cursor)) {
-      if (cursor == id || depth > m_entities.size()) {
+      if (cursor == id || depth > max_depth) {
         return false;
       }
       const Entity* parent_entity = getEntity(cursor);
@@ -1399,14 +1439,13 @@ bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
       ++depth;
     }
   }
-  if (entity->getParentId() == new_parent_id) {
+  if (entity.getParentId() == new_parent_id) {
     return true;
   }
-  const size_t entity_index = idToIndex(id);
-  unlinkChild(entity_index);
-  entity->setParentId(new_parent_id);
-  linkChild(entity_index, new_parent_id);
-  updateSubtreeHierarchyFlags(entity_index, /*queue_visibility_changes=*/false);
+  unlinkChild(entity_slot);
+  entity.setParentId(new_parent_id);
+  linkChild(entity_slot, new_parent_id);
+  updateSubtreeHierarchyFlags(entity_slot, /*queue_visibility_changes=*/false);
   markTransformsDirty();
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
@@ -1415,13 +1454,17 @@ bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
 }
 
 bool SceneInstance::softDeleteEntity(EntityId id) {
-  Entity* entity = getEntity(id);
-  if (entity == nullptr || entity->isTombstoned()) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
     return false;
   }
-  entity->setTombstoned(true);
-  entity->setEnabled(false);
-  updateSubtreeHierarchyFlags(idToIndex(id), /*queue_visibility_changes=*/false);
+  Entity& entity = m_entities[slot];
+  if (entity.isTombstoned()) {
+    return false;
+  }
+  entity.setTombstoned(true);
+  entity.setEnabled(false);
+  updateSubtreeHierarchyFlags(slot, /*queue_visibility_changes=*/false);
   m_world_matrices_dirty = true;
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
@@ -1430,13 +1473,17 @@ bool SceneInstance::softDeleteEntity(EntityId id) {
 }
 
 bool SceneInstance::restoreEntity(EntityId id) {
-  Entity* entity = getEntity(id);
-  if (entity == nullptr || !entity->isTombstoned()) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
     return false;
   }
-  entity->setTombstoned(false);
-  entity->setEnabled(true);
-  updateSubtreeHierarchyFlags(idToIndex(id), /*queue_visibility_changes=*/false);
+  Entity& entity = m_entities[slot];
+  if (!entity.isTombstoned()) {
+    return false;
+  }
+  entity.setTombstoned(false);
+  entity.setEnabled(true);
+  updateSubtreeHierarchyFlags(slot, /*queue_visibility_changes=*/false);
   m_world_matrices_dirty = true;
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
@@ -1450,15 +1497,16 @@ bool SceneInstance::isObjectActive(EntityId id) const {
 }
 
 void SceneInstance::setObjectActive(EntityId id, bool active) {
-  Entity* entity = getEntity(id);
-  if (entity == nullptr) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
     return;
   }
-  if (entity->isActive() == active) {
+  Entity& entity = m_entities[slot];
+  if (entity.isActive() == active) {
     return;
   }
-  entity->setActive(active);
-  updateSubtreeHierarchyFlags(idToIndex(id), /*queue_visibility_changes=*/true);
+  entity.setActive(active);
+  updateSubtreeHierarchyFlags(slot, /*queue_visibility_changes=*/true);
   bumpSceneGeneration();
   if (Object* object = findBoundObject(id)) {
     object->setEnabled(active);
@@ -1470,11 +1518,11 @@ bool SceneInstance::isActiveInHierarchy(EntityId id) const {
   if (!isValid(id)) {
     return true;
   }
-  const size_t index = idToIndex(id);
-  if (index >= m_active_in_hierarchy.size()) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot) || slot >= m_active_in_hierarchy.size()) {
     return false;
   }
-  return m_active_in_hierarchy[index] != 0u;
+  return m_active_in_hierarchy[slot] != 0u;
 }
 
 bool SceneInstance::isTombstoned(EntityId id) const {
@@ -1483,36 +1531,27 @@ bool SceneInstance::isTombstoned(EntityId id) const {
 }
 
 bool SceneInstance::isOmittedFromDocument(EntityId id) const {
-  if (!isValid(id)) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot) || slot >= m_omitted_from_document.size()) {
     return false;
   }
-  const size_t index = idToIndex(id);
-  if (index >= m_omitted_from_document.size()) {
-    return false;
-  }
-  return m_omitted_from_document[index] != 0u;
+  return m_omitted_from_document[slot] != 0u;
 }
 
 const Entity* SceneInstance::getEntity(EntityId id) const {
-  if (!isValid(id)) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
     return nullptr;
   }
-  const size_t index = idToIndex(id);
-  if (index >= m_entities.size()) {
-    return nullptr;
-  }
-  return &m_entities[index];
+  return &m_entities[slot];
 }
 
 Entity* SceneInstance::getEntity(EntityId id) {
-  if (!isValid(id)) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot)) {
     return nullptr;
   }
-  const size_t index = idToIndex(id);
-  if (index >= m_entities.size()) {
-    return nullptr;
-  }
-  return &m_entities[index];
+  return &m_entities[slot];
 }
 
 EntityId SceneInstance::findEntityByName(const eastl::string& name) const {
@@ -1520,24 +1559,30 @@ EntityId SceneInstance::findEntityByName(const eastl::string& name) const {
   if (it == m_name_to_id.end()) {
     return k_invalid_entity_id;
   }
-  return it->second;
+  return isValidEntity(it->second) ? it->second : k_invalid_entity_id;
 }
 
 EntityId SceneInstance::getEntityIdAtIndex(size_t index) const {
-  if (index >= m_entities.size()) {
+  if (index >= m_live_entities.size()) {
     return k_invalid_entity_id;
   }
-  return indexToId(index);
+  return m_live_entities[index];
 }
 
 bool SceneInstance::exportToScene(Scene& out_scene) const {
   out_scene.getEntities().clear();
 
-  for (size_t i = 0; i < m_entities.size(); ++i) {
-    const Entity& entity = m_entities[i];
-    if (isOmittedFromDocument(indexToId(i))) {
+  eastl::vector<EntityId> ordered_ids = m_live_entities;
+  eastl::sort(ordered_ids.begin(), ordered_ids.end(),
+              [](EntityId a, EntityId b) {
+                return entitySlotIndex(a) < entitySlotIndex(b);
+              });
+
+  for (EntityId entity_id : ordered_ids) {
+    if (isOmittedFromDocument(entity_id)) {
       continue;
     }
+    const Entity& entity = m_entities[entitySlotIndex(entity_id)];
     SceneEntityDefinition definition;
     definition.name = entity.getName();
     definition.position = entity.getPosition();
@@ -1554,7 +1599,6 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
       }
     }
 
-    const EntityId entity_id = indexToId(i);
     Object* bound = findBoundObject(entity_id);
     if (bound != nullptr) {
       if (bound->hasSkeleton()) {
@@ -1667,14 +1711,11 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
 }
 
 Mat4 SceneInstance::getWorldMatrix(EntityId id) const {
-  if (!isValid(id)) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot) || slot >= m_world_matrices.size()) {
     return Mat4(1.0f);
   }
-  const size_t index = idToIndex(id);
-  if (index >= m_world_matrices.size()) {
-    return Mat4(1.0f);
-  }
-  return m_world_matrices[index];
+  return m_world_matrices[slot];
 }
 
 void SceneInstance::tick(float delta_time) {
@@ -1686,22 +1727,19 @@ void SceneInstance::tick(float delta_time) {
 
 eastl::string SceneInstance::getDefaultAnimationClipName(
     EntityId entity_id) const {
-  const auto it = m_default_animation_clip_names.find(entity_id);
-  if (it == m_default_animation_clip_names.end()) {
+  const eastl::string* clip = m_default_animation_clip_names.tryGet(entity_id);
+  if (clip == nullptr) {
     return eastl::string();
   }
-  return it->second;
+  return *clip;
 }
 
 Object* SceneInstance::findBoundObject(EntityId entity_id) const {
-  if (!isValid(entity_id)) {
+  const ObjectId* object_id = m_bound_objects.tryGet(entity_id);
+  if (object_id == nullptr) {
     return nullptr;
   }
-  const auto it = m_bound_object_ids_by_entity.find(entity_id);
-  if (it == m_bound_object_ids_by_entity.end()) {
-    return nullptr;
-  }
-  Object* object = ObjectDB::get(it->second);
+  Object* object = ObjectDB::get(*object_id);
   if (object == nullptr || object->getEntityId() != entity_id) {
     return nullptr;
   }
@@ -1711,9 +1749,6 @@ Object* SceneInstance::findBoundObject(EntityId entity_id) const {
 Object* SceneInstance::ensureBoundObject(EntityId entity_id) {
   if (Object* existing = findBoundObject(entity_id)) {
     return existing;
-  }
-  if (!isValid(entity_id)) {
-    return nullptr;
   }
   Entity* entity = getEntity(entity_id);
   if (entity == nullptr || entity->isTombstoned()) {
@@ -1730,17 +1765,16 @@ Object* SceneInstance::ensureBoundObject(EntityId entity_id) {
   object->setName(entity->getName());
   object->setEntityId(entity_id);
   object->setEnabled(entity->isActive());
-  m_bound_object_ids.push_back(object_id);
-  m_bound_object_ids_by_entity[entity_id] = object_id;
+  m_bound_objects.emplaceOrReplace(entity_id, object_id);
   return object;
 }
 
 void SceneInstance::releaseBoundObject(EntityId entity_id) {
-  const auto bound_it = m_bound_object_ids_by_entity.find(entity_id);
-  if (bound_it == m_bound_object_ids_by_entity.end()) {
+  const ObjectId* bound = m_bound_objects.tryGet(entity_id);
+  if (bound == nullptr) {
     return;
   }
-  const ObjectId object_id = bound_it->second;
+  const ObjectId object_id = *bound;
 
   const auto detach_bound_descendants =
       [&](const auto& detach_self, ObjectId parent_id) -> void {
@@ -1760,10 +1794,9 @@ void SceneInstance::releaseBoundObject(EntityId entity_id) {
       if (child == nullptr) {
         continue;
       }
-      const auto tracked_child =
-          m_bound_object_ids_by_entity.find(child->getEntityId());
-      if (tracked_child != m_bound_object_ids_by_entity.end() &&
-          tracked_child->second == child_id) {
+      const ObjectId* tracked_child =
+          m_bound_objects.tryGet(child->getEntityId());
+      if (tracked_child != nullptr && *tracked_child == child_id) {
         child->setParent(nullptr);
         continue;
       }
@@ -1772,14 +1805,7 @@ void SceneInstance::releaseBoundObject(EntityId entity_id) {
   };
   detach_bound_descendants(detach_bound_descendants, object_id);
 
-  m_bound_object_ids_by_entity.erase(bound_it);
-  for (size_t index = 0; index < m_bound_object_ids.size(); ++index) {
-    if (m_bound_object_ids[index] == object_id) {
-      m_bound_object_ids.erase(m_bound_object_ids.begin() +
-                               static_cast<ptrdiff_t>(index));
-      break;
-    }
-  }
+  m_bound_objects.remove(entity_id);
   ObjectDB::destroy(object_id);
 }
 
@@ -1792,7 +1818,7 @@ Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id,
   Skeleton* matching_anim_host = nullptr;
   EntityId current = entity_id;
   size_t depth = 0;
-  const size_t max_depth = m_entities.size();
+  const size_t max_depth = m_live_entities.size();
   while (isValid(current)) {
     if (++depth > max_depth) {
       break;
@@ -1842,31 +1868,22 @@ Skeleton* SceneInstance::findSkeletonForEntity(EntityId entity_id,
   return empty_fallback;
 }
 
-EntityId SceneInstance::indexToId(size_t index) const {
-  return static_cast<EntityId>(index + 1u);
-}
-
-size_t SceneInstance::idToIndex(EntityId id) const {
-  ASSERT(isValid(id));
-  return static_cast<size_t>(id - 1u);
-}
-
 bool SceneInstance::validateParentChains() const {
-  for (size_t i = 0; i < m_entities.size(); ++i) {
-    const EntityId start_id = indexToId(i);
-    EntityId current = m_entities[i].getParentId();
+  const size_t max_depth = m_live_entities.size();
+  for (EntityId start_id : m_live_entities) {
+    EntityId current = m_entities[entitySlotIndex(start_id)].getParentId();
     size_t depth = 0;
     while (isValid(current)) {
       if (current == start_id) {
         return false;
       }
-      const size_t parent_index = idToIndex(current);
-      if (parent_index >= m_entities.size()) {
+      uint32_t parent_slot = 0u;
+      if (!tryResolveSlot(current, parent_slot)) {
         return false;
       }
-      current = m_entities[parent_index].getParentId();
+      current = m_entities[parent_slot].getParentId();
       ++depth;
-      if (depth > m_entities.size()) {
+      if (depth > max_depth) {
         return false;
       }
     }
@@ -1874,100 +1891,147 @@ bool SceneInstance::validateParentChains() const {
   return true;
 }
 
-void SceneInstance::linkChild(size_t child_index, EntityId parent_id) {
-  if (!isValid(parent_id) || child_index >= m_entities.size()) {
+void SceneInstance::linkChild(uint32_t child_slot, EntityId parent_id) {
+  if (!isValid(parent_id) || child_slot >= m_slot_alive.size() ||
+      m_slot_alive[child_slot] == 0u) {
     return;
   }
-  const size_t parent_index = idToIndex(parent_id);
-  if (parent_index >= m_entities.size() || parent_index == child_index) {
+  uint32_t parent_slot = 0u;
+  if (!tryResolveSlot(parent_id, parent_slot) || parent_slot == child_slot) {
     return;
   }
-  const uint32_t child_u32 = static_cast<uint32_t>(child_index);
-  if (m_prev_sibling[child_index] != k_invalid_slot ||
-      m_next_sibling[child_index] != k_invalid_slot ||
-      m_first_child[parent_index] == child_u32 ||
-      m_last_child[parent_index] == child_u32) {
-    LOG_ERROR("[SceneInstance] linkChild called for already-linked child %zu",
-              child_index);
+  if (m_prev_sibling[child_slot] != k_invalid_slot ||
+      m_next_sibling[child_slot] != k_invalid_slot ||
+      m_first_child[parent_slot] == child_slot ||
+      m_last_child[parent_slot] == child_slot) {
+    LOG_ERROR("[SceneInstance] linkChild called for already-linked child %u",
+              child_slot);
     return;
   }
-  const uint32_t old_tail = m_last_child[parent_index];
-  m_prev_sibling[child_index] = old_tail;
-  m_next_sibling[child_index] = k_invalid_slot;
+  const uint32_t old_tail = m_last_child[parent_slot];
+  m_prev_sibling[child_slot] = old_tail;
+  m_next_sibling[child_slot] = k_invalid_slot;
   if (old_tail != k_invalid_slot) {
-    m_next_sibling[old_tail] = child_u32;
+    m_next_sibling[old_tail] = child_slot;
   } else {
-    m_first_child[parent_index] = child_u32;
+    m_first_child[parent_slot] = child_slot;
   }
-  m_last_child[parent_index] = child_u32;
+  m_last_child[parent_slot] = child_slot;
 }
 
-void SceneInstance::unlinkChild(size_t child_index) {
-  if (child_index >= m_entities.size()) {
+void SceneInstance::unlinkChild(uint32_t child_slot) {
+  if (child_slot >= m_entities.size()) {
     return;
   }
-  const EntityId parent_id = m_entities[child_index].getParentId();
-  const uint32_t prev = m_prev_sibling[child_index];
-  const uint32_t next = m_next_sibling[child_index];
+  const EntityId parent_id = m_entities[child_slot].getParentId();
+  const uint32_t prev = m_prev_sibling[child_slot];
+  const uint32_t next = m_next_sibling[child_slot];
   if (prev != k_invalid_slot) {
     m_next_sibling[prev] = next;
   } else if (isValid(parent_id)) {
-    const size_t parent_index = idToIndex(parent_id);
-    if (parent_index < m_first_child.size() &&
-        m_first_child[parent_index] == static_cast<uint32_t>(child_index)) {
-      m_first_child[parent_index] = next;
+    uint32_t parent_slot = 0u;
+    if (tryResolveSlot(parent_id, parent_slot) &&
+        parent_slot < m_first_child.size() &&
+        m_first_child[parent_slot] == child_slot) {
+      m_first_child[parent_slot] = next;
     }
   }
   if (next != k_invalid_slot) {
     m_prev_sibling[next] = prev;
   } else if (isValid(parent_id)) {
-    const size_t parent_index = idToIndex(parent_id);
-    if (parent_index < m_last_child.size() &&
-        m_last_child[parent_index] == static_cast<uint32_t>(child_index)) {
-      m_last_child[parent_index] = prev;
+    uint32_t parent_slot = 0u;
+    if (tryResolveSlot(parent_id, parent_slot) &&
+        parent_slot < m_last_child.size() &&
+        m_last_child[parent_slot] == child_slot) {
+      m_last_child[parent_slot] = prev;
     }
   }
-  m_prev_sibling[child_index] = k_invalid_slot;
-  m_next_sibling[child_index] = k_invalid_slot;
+  m_prev_sibling[child_slot] = k_invalid_slot;
+  m_next_sibling[child_slot] = k_invalid_slot;
+}
+
+void SceneInstance::unlinkEntityName(uint32_t slot) {
+  const eastl::string& name = m_entities[slot].getName();
+  if (name.empty()) {
+    m_next_same_name[slot] = k_invalid_slot;
+    return;
+  }
+  const auto it = m_name_to_id.find(name);
+  if (it == m_name_to_id.end()) {
+    m_next_same_name[slot] = k_invalid_slot;
+    return;
+  }
+  uint32_t cur_slot = 0u;
+  if (!tryResolveSlot(it->second, cur_slot)) {
+    m_name_to_id.erase(it);
+    m_next_same_name[slot] = k_invalid_slot;
+    return;
+  }
+  if (cur_slot == slot) {
+    const uint32_t next_slot = m_next_same_name[slot];
+    if (next_slot != k_invalid_slot && next_slot < m_slot_alive.size() &&
+        m_slot_alive[next_slot] != 0u) {
+      it->second = slotToId(next_slot);
+    } else {
+      m_name_to_id.erase(it);
+    }
+    m_next_same_name[slot] = k_invalid_slot;
+    return;
+  }
+  uint32_t prev_slot = cur_slot;
+  size_t steps = 0u;
+  const size_t max_steps = m_entities.size();
+  while (prev_slot != k_invalid_slot && prev_slot < m_next_same_name.size() &&
+         steps < max_steps) {
+    const uint32_t next_slot = m_next_same_name[prev_slot];
+    if (next_slot == slot) {
+      m_next_same_name[prev_slot] = m_next_same_name[slot];
+      break;
+    }
+    prev_slot = next_slot;
+    ++steps;
+  }
+  m_next_same_name[slot] = k_invalid_slot;
 }
 
 void SceneInstance::queueMeshWorldChange(EntityId id) {
-  const size_t index = idToIndex(id);
-  if (index >= m_mesh_world_change_queued.size()) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot) || slot >= m_mesh_world_change_queued.size()) {
     return;
   }
-  if (m_mesh_world_change_queued[index] != 0u) {
+  if (m_mesh_world_change_queued[slot] != 0u) {
     return;
   }
-  m_mesh_world_change_queued[index] = 1u;
+  m_mesh_world_change_queued[slot] = 1u;
   m_changed_mesh_world_ids.push_back(id);
 }
 
 void SceneInstance::queueMeshVisibilityChange(EntityId id) {
-  const size_t index = idToIndex(id);
-  if (index >= m_mesh_visibility_change_queued.size()) {
+  uint32_t slot = 0u;
+  if (!tryResolveSlot(id, slot) ||
+      slot >= m_mesh_visibility_change_queued.size()) {
     return;
   }
-  if (m_mesh_visibility_change_queued[index] != 0u) {
+  if (m_mesh_visibility_change_queued[slot] != 0u) {
     return;
   }
-  m_mesh_visibility_change_queued[index] = 1u;
+  m_mesh_visibility_change_queued[slot] = 1u;
   m_changed_mesh_visibility_ids.push_back(id);
 }
 
 void SceneInstance::collectActiveMeshRendererIdsInSubtree(
     EntityId root_id, eastl::vector<EntityId>& out_ids,
     size_t max_out_size) const {
-  if (!isValid(root_id)) {
+  uint32_t root_slot = 0u;
+  if (!tryResolveSlot(root_id, root_slot)) {
     return;
   }
   const size_t n = m_entities.size();
-  const size_t root_index = idToIndex(root_id);
-  if (root_index >= n || m_active_in_hierarchy[root_index] == 0u) {
+  if (m_active_in_hierarchy[root_slot] == 0u) {
     return;
   }
   m_traversal_scratch.clear();
-  m_traversal_scratch.push_back(root_index);
+  m_traversal_scratch.push_back(root_slot);
   size_t visited_steps = 0;
   while (!m_traversal_scratch.empty()) {
     if (++visited_steps > n) {
@@ -1976,12 +2040,12 @@ void SceneInstance::collectActiveMeshRendererIdsInSubtree(
           "collectActiveMeshRendererIdsInSubtree");
       break;
     }
-    const size_t index = m_traversal_scratch.back();
+    const size_t slot = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
-    if (m_active_in_hierarchy[index] == 0u) {
+    if (m_slot_alive[slot] == 0u || m_active_in_hierarchy[slot] == 0u) {
       continue;
     }
-    const EntityId id = indexToId(index);
+    const EntityId id = slotToId(slot);
     if (hasMeshRenderer(id)) {
       out_ids.push_back(id);
       if (out_ids.size() >= max_out_size) {
@@ -1989,7 +2053,7 @@ void SceneInstance::collectActiveMeshRendererIdsInSubtree(
       }
     }
     size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
+    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
       if (++sibling_steps > n || child_idx >= n) {
         LOG_ERROR(
@@ -1997,61 +2061,62 @@ void SceneInstance::collectActiveMeshRendererIdsInSubtree(
             "collectActiveMeshRendererIdsInSubtree");
         break;
       }
-      if (child_idx != root_index && m_active_in_hierarchy[child_idx] != 0u) {
+      if (child_idx != root_slot && m_active_in_hierarchy[child_idx] != 0u) {
         m_traversal_scratch.push_back(child_idx);
       }
     }
   }
 }
 
-void SceneInstance::updateSubtreeHierarchyFlags(size_t root_index,
+void SceneInstance::updateSubtreeHierarchyFlags(uint32_t root_slot,
                                                 bool queue_visibility_changes) {
   const size_t n = m_entities.size();
-  if (root_index >= n) {
+  if (root_slot >= n || m_slot_alive[root_slot] == 0u) {
     return;
   }
   m_traversal_scratch.clear();
-  m_traversal_scratch.push_back(root_index);
+  m_traversal_scratch.push_back(root_slot);
   size_t visited_steps = 0;
   while (!m_traversal_scratch.empty()) {
     if (++visited_steps > n) {
       LOG_ERROR("[SceneInstance] Cycle detected in updateSubtreeHierarchyFlags");
       break;
     }
-    const size_t index = m_traversal_scratch.back();
+    const size_t slot = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
-    const Entity& entity = m_entities[index];
+    if (m_slot_alive[slot] == 0u) {
+      continue;
+    }
+    const Entity& entity = m_entities[slot];
     uint8_t parent_active = 1u;
     uint8_t parent_omitted = 0u;
     const EntityId parent_id = entity.getParentId();
-    if (isValid(parent_id)) {
-      const size_t parent_index = idToIndex(parent_id);
-      if (parent_index < n) {
-        parent_active = m_active_in_hierarchy[parent_index];
-        parent_omitted = m_omitted_from_document[parent_index];
-      }
+    uint32_t parent_slot = 0u;
+    if (tryResolveSlot(parent_id, parent_slot)) {
+      parent_active = m_active_in_hierarchy[parent_slot];
+      parent_omitted = m_omitted_from_document[parent_slot];
     }
-    const uint8_t old_active = m_active_in_hierarchy[index];
-    const uint8_t old_omitted = m_omitted_from_document[index];
+    const uint8_t old_active = m_active_in_hierarchy[slot];
+    const uint8_t old_omitted = m_omitted_from_document[slot];
     const uint8_t new_omitted =
         (parent_omitted != 0u || entity.isTombstoned()) ? 1u : 0u;
     const uint8_t new_active =
         (new_omitted == 0u && parent_active != 0u && entity.isActive()) ? 1u
                                                                         : 0u;
-    if (index != root_index && new_active == old_active &&
+    if (slot != root_slot && new_active == old_active &&
         new_omitted == old_omitted) {
       continue;
     }
-    m_active_in_hierarchy[index] = new_active;
-    m_omitted_from_document[index] = new_omitted;
+    m_active_in_hierarchy[slot] = new_active;
+    m_omitted_from_document[slot] = new_omitted;
     if (queue_visibility_changes && new_active != old_active) {
-      const EntityId id = indexToId(index);
+      const EntityId id = slotToId(slot);
       if (hasMeshRenderer(id)) {
         queueMeshVisibilityChange(id);
       }
     }
     size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
+    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
       if (++sibling_steps > n || child_idx >= n) {
         LOG_ERROR(
@@ -2059,7 +2124,7 @@ void SceneInstance::updateSubtreeHierarchyFlags(size_t root_index,
             "updateSubtreeHierarchyFlags");
         break;
       }
-      if (child_idx != root_index) {
+      if (child_idx != root_slot) {
         m_traversal_scratch.push_back(child_idx);
       }
     }
@@ -2072,10 +2137,12 @@ void SceneInstance::rebuildHierarchyFlags() {
   m_omitted_from_document.assign(n, 0u);
   eastl::vector<uint8_t> visited(n, 0u);
   m_traversal_scratch.clear();
-  for (size_t i = 0; i < n; ++i) {
-    const EntityId parent_id = m_entities[i].getParentId();
-    if (!isValid(parent_id) || idToIndex(parent_id) >= n) {
-      m_traversal_scratch.push_back(i);
+  for (EntityId id : m_live_entities) {
+    const uint32_t slot = entitySlotIndex(id);
+    const EntityId parent_id = m_entities[slot].getParentId();
+    uint32_t parent_slot = 0u;
+    if (!tryResolveSlot(parent_id, parent_slot)) {
+      m_traversal_scratch.push_back(slot);
     }
   }
   size_t visited_steps = 0;
@@ -2084,31 +2151,29 @@ void SceneInstance::rebuildHierarchyFlags() {
       LOG_ERROR("[SceneInstance] Cycle detected in rebuildHierarchyFlags");
       break;
     }
-    const size_t index = m_traversal_scratch.back();
+    const size_t slot = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
-    if (visited[index] != 0u) {
+    if (visited[slot] != 0u || m_slot_alive[slot] == 0u) {
       continue;
     }
-    visited[index] = 1u;
-    const Entity& entity = m_entities[index];
+    visited[slot] = 1u;
+    const Entity& entity = m_entities[slot];
     uint8_t parent_active = 1u;
     uint8_t parent_omitted = 0u;
     const EntityId parent_id = entity.getParentId();
-    if (isValid(parent_id)) {
-      const size_t parent_index = idToIndex(parent_id);
-      if (parent_index < n) {
-        parent_active = m_active_in_hierarchy[parent_index];
-        parent_omitted = m_omitted_from_document[parent_index];
-      }
+    uint32_t parent_slot = 0u;
+    if (tryResolveSlot(parent_id, parent_slot)) {
+      parent_active = m_active_in_hierarchy[parent_slot];
+      parent_omitted = m_omitted_from_document[parent_slot];
     }
     const uint8_t omitted =
         (parent_omitted != 0u || entity.isTombstoned()) ? 1u : 0u;
     const uint8_t active =
         (omitted == 0u && parent_active != 0u && entity.isActive()) ? 1u : 0u;
-    m_omitted_from_document[index] = omitted;
-    m_active_in_hierarchy[index] = active;
+    m_omitted_from_document[slot] = omitted;
+    m_active_in_hierarchy[slot] = active;
     size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
+    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
       if (++sibling_steps > n || child_idx >= n) {
         LOG_ERROR(
@@ -2121,16 +2186,17 @@ void SceneInstance::rebuildHierarchyFlags() {
       }
     }
   }
-  for (size_t i = 0; i < n; ++i) {
-    if (visited[i] == 0u) {
+  for (EntityId id : m_live_entities) {
+    const uint32_t slot = entitySlotIndex(id);
+    if (visited[slot] == 0u) {
       LOG_WARN(
           "[SceneInstance] unresolved hierarchy flags for entity '{}' in '{}'",
-          m_entities[i].getName().c_str(), m_source_path.c_str());
-      const Entity& entity = m_entities[i];
+          m_entities[slot].getName().c_str(), m_source_path.c_str());
+      const Entity& entity = m_entities[slot];
       const uint8_t omitted = entity.isTombstoned() ? 1u : 0u;
       const uint8_t active = (omitted == 0u && entity.isActive()) ? 1u : 0u;
-      m_omitted_from_document[i] = omitted;
-      m_active_in_hierarchy[i] = active;
+      m_omitted_from_document[slot] = omitted;
+      m_active_in_hierarchy[slot] = active;
     }
   }
 }
@@ -2140,13 +2206,17 @@ eastl::vector<EntityId> SceneInstance::consumeChangedMeshWorldIds() {
   if (m_changed_mesh_world_ids.empty()) {
     return changed;
   }
-  changed.swap(m_changed_mesh_world_ids);
-  for (EntityId id : changed) {
-    const size_t index = idToIndex(id);
-    if (index < m_mesh_world_change_queued.size()) {
-      m_mesh_world_change_queued[index] = 0u;
+  changed.reserve(m_changed_mesh_world_ids.size());
+  for (EntityId id : m_changed_mesh_world_ids) {
+    uint32_t slot = 0u;
+    if (tryResolveSlot(id, slot)) {
+      if (slot < m_mesh_world_change_queued.size()) {
+        m_mesh_world_change_queued[slot] = 0u;
+      }
+      changed.push_back(id);
     }
   }
+  m_changed_mesh_world_ids.clear();
   return changed;
 }
 
@@ -2155,19 +2225,32 @@ eastl::vector<EntityId> SceneInstance::consumeChangedMeshVisibilityIds() {
   if (m_changed_mesh_visibility_ids.empty()) {
     return changed;
   }
-  changed.swap(m_changed_mesh_visibility_ids);
-  for (EntityId id : changed) {
-    const size_t index = idToIndex(id);
-    if (index < m_mesh_visibility_change_queued.size()) {
-      m_mesh_visibility_change_queued[index] = 0u;
+  changed.reserve(m_changed_mesh_visibility_ids.size());
+  for (EntityId id : m_changed_mesh_visibility_ids) {
+    uint32_t slot = 0u;
+    if (tryResolveSlot(id, slot)) {
+      if (slot < m_mesh_visibility_change_queued.size()) {
+        m_mesh_visibility_change_queued[slot] = 0u;
+      }
+      changed.push_back(id);
     }
   }
+  m_changed_mesh_visibility_ids.clear();
   return changed;
 }
 
 eastl::vector<EntityId> SceneInstance::consumeChangedColliderWorldIds() {
   eastl::vector<EntityId> changed;
-  changed.swap(m_changed_collider_world_ids);
+  if (m_changed_collider_world_ids.empty()) {
+    return changed;
+  }
+  changed.reserve(m_changed_collider_world_ids.size());
+  for (EntityId id : m_changed_collider_world_ids) {
+    if (isValidEntity(id)) {
+      changed.push_back(id);
+    }
+  }
+  m_changed_collider_world_ids.clear();
   if (changed.size() > 1) {
     eastl::sort(changed.begin(), changed.end());
     changed.erase(eastl::unique(changed.begin(), changed.end()), changed.end());
@@ -2175,8 +2258,11 @@ eastl::vector<EntityId> SceneInstance::consumeChangedColliderWorldIds() {
   return changed;
 }
 
-void SceneInstance::noteChangedWorld(size_t index, const Mat4& previous,
+void SceneInstance::noteChangedWorld(size_t slot, const Mat4& previous,
                                      const Mat4& next) {
+  if (slot >= m_slot_alive.size() || m_slot_alive[slot] == 0u) {
+    return;
+  }
   const float* previous_cells = &previous[0][0];
   const float* next_cells = &next[0][0];
   bool same = true;
@@ -2189,7 +2275,7 @@ void SceneInstance::noteChangedWorld(size_t index, const Mat4& previous,
   if (same) {
     return;
   }
-  const EntityId id = indexToId(index);
+  const EntityId id = slotToId(slot);
   if (isOmittedFromDocument(id)) {
     return;
   }
@@ -2206,7 +2292,7 @@ void SceneInstance::noteChangedWorld(size_t index, const Mat4& previous,
     m_mesh_world_change_log.push_back(
         MeshWorldChange{id, m_mesh_world_generation});
   }
-  if (!m_physics_dirty && m_colliders.find(id) != m_colliders.end()) {
+  if (!m_physics_dirty && m_colliders.has(id)) {
     m_changed_collider_world_ids.push_back(id);
   }
 }
@@ -2225,7 +2311,9 @@ bool SceneInstance::collectMeshWorldChangesSince(
         return generation < change.generation;
       });
   for (auto it = first; it != m_mesh_world_change_log.end(); ++it) {
-    out_ids.push_back(it->id);
+    if (isValidEntity(it->id)) {
+      out_ids.push_back(it->id);
+    }
   }
   return true;
 }
@@ -2234,13 +2322,13 @@ Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {
   eastl::vector<size_t> chain;
   EntityId current = id;
   while (isValid(current)) {
-    const size_t index = idToIndex(current);
-    if (index >= m_entities.size()) {
+    uint32_t slot = 0u;
+    if (!tryResolveSlot(current, slot)) {
       break;
     }
-    chain.push_back(index);
-    current = m_entities[index].getParentId();
-    if (chain.size() > m_entities.size()) {
+    chain.push_back(slot);
+    current = m_entities[slot].getParentId();
+    if (chain.size() > m_live_entities.size()) {
       break;
     }
   }
@@ -2258,42 +2346,42 @@ Mat4 SceneInstance::composeWorldFromLocals(EntityId id) const {
 }
 
 void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
-  if (!isValid(id)) {
+  uint32_t root_slot = 0u;
+  if (!tryResolveSlot(id, root_slot)) {
     return;
   }
-  const size_t root_index = idToIndex(id);
   const size_t n = m_entities.size();
-  if (root_index >= n || root_index >= m_world_matrices.size()) {
+  if (root_slot >= m_world_matrices.size()) {
     return;
   }
 
   const Mat4 scene_to_world = getSceneToWorldMatrix();
-  auto write_index = [&](size_t index, const Mat4& parent_world) {
-    const Mat4 previous = m_world_matrices[index];
-    const Entity& entity = m_entities[index];
+  auto write_slot = [&](size_t slot, const Mat4& parent_world) {
+    const Mat4 previous = m_world_matrices[slot];
+    const Entity& entity = m_entities[slot];
     if (!entity.isEnabled()) {
-      m_world_matrices[index] = scene_to_world;
+      m_world_matrices[slot] = scene_to_world;
     } else {
-      m_world_matrices[index] = parent_world * entity.getLocalMatrix();
+      m_world_matrices[slot] = parent_world * entity.getLocalMatrix();
     }
-    noteChangedWorld(index, previous, m_world_matrices[index]);
+    noteChangedWorld(slot, previous, m_world_matrices[slot]);
   };
 
   Mat4 parent_world = scene_to_world;
-  const EntityId parent_id = m_entities[root_index].getParentId();
-  if (isValid(parent_id)) {
-    const size_t parent_index = idToIndex(parent_id);
-    if (m_world_matrices_dirty || parent_index >= m_world_matrices.size()) {
+  const EntityId parent_id = m_entities[root_slot].getParentId();
+  uint32_t parent_slot = 0u;
+  if (tryResolveSlot(parent_id, parent_slot)) {
+    if (m_world_matrices_dirty || parent_slot >= m_world_matrices.size()) {
       parent_world = composeWorldFromLocals(parent_id);
     } else {
-      parent_world = m_world_matrices[parent_index];
+      parent_world = m_world_matrices[parent_slot];
     }
   }
 
   // Persistent intrusive child links give O(subtree) traversal with zero
   // per-call O(N) graph construction or heap allocations.
   m_traversal_scratch.clear();
-  m_traversal_scratch.push_back(root_index);
+  m_traversal_scratch.push_back(root_slot);
   size_t visited_steps = 0;
   while (!m_traversal_scratch.empty()) {
     if (++visited_steps > n) {
@@ -2302,17 +2390,24 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
           "updateWorldMatricesForEntityAndDescendants");
       break;
     }
-    const size_t index = m_traversal_scratch.back();
+    const size_t slot = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
-    if (index == root_index) {
-      write_index(index, parent_world);
+    if (m_slot_alive[slot] == 0u) {
+      continue;
+    }
+    if (slot == root_slot) {
+      write_slot(slot, parent_world);
     } else {
-      const EntityId node_parent = m_entities[index].getParentId();
-      const size_t parent_index = idToIndex(node_parent);
-      write_index(index, m_world_matrices[parent_index]);
+      const EntityId node_parent = m_entities[slot].getParentId();
+      uint32_t node_parent_slot = 0u;
+      if (tryResolveSlot(node_parent, node_parent_slot)) {
+        write_slot(slot, m_world_matrices[node_parent_slot]);
+      } else {
+        write_slot(slot, scene_to_world);
+      }
     }
     size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[index]; child_idx != k_invalid_slot;
+    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
       if (++sibling_steps > n || child_idx >= n) {
         LOG_ERROR(
@@ -2320,7 +2415,7 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(EntityId id) {
             "updateWorldMatricesForEntityAndDescendants");
         break;
       }
-      if (child_idx != root_index) {
+      if (child_idx != root_slot) {
         m_traversal_scratch.push_back(child_idx);
       }
     }
@@ -2334,43 +2429,41 @@ void SceneInstance::rebuildWorldMatrices() {
 
   eastl::vector<uint8_t> resolved(n, 0u);
   m_traversal_scratch.clear();
-  for (size_t i = 0; i < n; ++i) {
-    const EntityId parent_id = m_entities[i].getParentId();
-    if (!isValid(parent_id) || idToIndex(parent_id) >= n) {
-      m_traversal_scratch.push_back(i);
+  for (EntityId id : m_live_entities) {
+    const uint32_t slot = entitySlotIndex(id);
+    const EntityId parent_id = m_entities[slot].getParentId();
+    uint32_t parent_slot = 0u;
+    if (!tryResolveSlot(parent_id, parent_slot)) {
+      m_traversal_scratch.push_back(slot);
     }
   }
 
   while (!m_traversal_scratch.empty()) {
-    const size_t i = m_traversal_scratch.back();
+    const size_t slot = m_traversal_scratch.back();
     m_traversal_scratch.pop_back();
-    if (resolved[i] != 0u) {
+    if (resolved[slot] != 0u || m_slot_alive[slot] == 0u) {
       continue;
     }
-    resolved[i] = 1u;
+    resolved[slot] = 1u;
 
-    const Entity& entity = m_entities[i];
-    const Mat4 previous = m_world_matrices[i];
+    const Entity& entity = m_entities[slot];
+    const Mat4 previous = m_world_matrices[slot];
     if (!entity.isEnabled()) {
-      m_world_matrices[i] = scene_to_world;
+      m_world_matrices[slot] = scene_to_world;
     } else {
       const EntityId parent_id = entity.getParentId();
-      if (isValid(parent_id)) {
-        const size_t parent_index = idToIndex(parent_id);
-        if (parent_index < n) {
-          m_world_matrices[i] =
-              m_world_matrices[parent_index] * entity.getLocalMatrix();
-        } else {
-          m_world_matrices[i] = scene_to_world * entity.getLocalMatrix();
-        }
+      uint32_t parent_slot = 0u;
+      if (tryResolveSlot(parent_id, parent_slot)) {
+        m_world_matrices[slot] =
+            m_world_matrices[parent_slot] * entity.getLocalMatrix();
       } else {
-        m_world_matrices[i] = scene_to_world * entity.getLocalMatrix();
+        m_world_matrices[slot] = scene_to_world * entity.getLocalMatrix();
       }
     }
-    noteChangedWorld(i, previous, m_world_matrices[i]);
+    noteChangedWorld(slot, previous, m_world_matrices[slot]);
 
     size_t sibling_steps = 0;
-    for (uint32_t child_idx = m_first_child[i]; child_idx != k_invalid_slot;
+    for (uint32_t child_idx = m_first_child[slot]; child_idx != k_invalid_slot;
          child_idx = m_next_sibling[child_idx]) {
       if (++sibling_steps > n || child_idx >= n) {
         LOG_ERROR(
@@ -2382,13 +2475,14 @@ void SceneInstance::rebuildWorldMatrices() {
     }
   }
 
-  for (size_t i = 0; i < n; ++i) {
-    if (resolved[i] == 0u) {
+  for (EntityId id : m_live_entities) {
+    const uint32_t slot = entitySlotIndex(id);
+    if (resolved[slot] == 0u) {
       LOG_WARN("[SceneInstance] unresolved transform for entity '{}' in '{}'",
-               m_entities[i].getName().c_str(), m_source_path.c_str());
-      const Mat4 previous = m_world_matrices[i];
-      m_world_matrices[i] = scene_to_world * m_entities[i].getLocalMatrix();
-      noteChangedWorld(i, previous, m_world_matrices[i]);
+               m_entities[slot].getName().c_str(), m_source_path.c_str());
+      const Mat4 previous = m_world_matrices[slot];
+      m_world_matrices[slot] = scene_to_world * m_entities[slot].getLocalMatrix();
+      noteChangedWorld(slot, previous, m_world_matrices[slot]);
     }
   }
 

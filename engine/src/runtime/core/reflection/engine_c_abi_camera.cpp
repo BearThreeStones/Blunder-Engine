@@ -425,7 +425,9 @@ int blunder_camera_cycle_debug_override(char* out_name, int name_cap,
   if (cams.empty()) {
     return BLUNDER_ENGINE_ERROR;
   }
-  eastl::sort(cams.begin(), cams.end());
+  eastl::sort(cams.begin(), cams.end(), [](EntityId a, EntityId b) {
+    return entitySlotIndex(a) < entitySlotIndex(b);
+  });
   const EntityId current = getDebugCameraOverrideEntityId();
   size_t next_idx = 0;
   bool found = false;
