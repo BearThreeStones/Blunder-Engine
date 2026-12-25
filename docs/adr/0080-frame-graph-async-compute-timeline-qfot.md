@@ -9,7 +9,7 @@ Building on [ADR 0060](0060-vulkan-timeline-semaphores.md) (Timeline Semaphores)
 1. **Device-free multi-queue scheduling in `frame_graph/`.**
    `engine/src/runtime/function/render/frame_graph/` remains strictly free of `vulkan.h`.
    `FrameGraph::compile(const FrameGraphCompileOptions&)` gains `dedicated_async_compute` (default `false` for backward compatibility).
-   When enabled, dead-pass culling and cycle detection run first using only true data dependencies (`RAW`, `WAR`, `WAW`), followed by inserting cross-queue reader-to-reader edges only between live passes accessing `EXCLUSIVE` resources (preventing dead `AsyncCompute` reader resurrection and allowing concurrent reads on `CONCURRENT` resources).
+   When enabled, dead-pass culling and cycle detection run first using only true data dependencies (`RAW`, `WAR`, `WAW`), followed by inserting cross-queue reader-to-reader edges only between live passes accessing `EXCLUSIVE` resources, or accessing `CONCURRENT` resources with different derived image layouts (preventing dead `AsyncCompute` reader resurrection, preserving overlap for same-layout reads on `CONCURRENT` resources, and ensuring layout transitions cannot race another queue's read).
    Deterministic wave-based batch partitioning then runs across `AsyncCompute` and `Graphics` (scheduling `AsyncCompute` before `Graphics` within each wave so drivers kick async work early). Passes whose dependencies include a cross-queue predecessor from the current wave are deferred to the next wave rather than merged into the current wave's other-queue submission, preserving Wave 0 overlap.
 
 2. **Per-queue monotonic Timeline sync points and per-stage transitive wait pruning.**

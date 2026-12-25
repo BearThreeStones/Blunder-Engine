@@ -1502,16 +1502,21 @@ FrameGraphCompileResult FrameGraph::compile(
     }
   }
 
-  // Add cross-queue Read -> Read serialization edges ONLY between live passes
-  // and ONLY for EXCLUSIVE resources, so dead AsyncCompute readers are never
-  // resurrected by a live Graphics reader (P1-3).
+  // Add cross-queue Read -> Read serialization edges ONLY between live passes,
+  // so dead AsyncCompute readers are never resurrected by a live Graphics
+  // reader (P1-3). For concurrent_queues resources, skip same-layout reads so
+  // they can overlap without QFOT, but serialize reads requiring different
+  // image layouts so a layout transition cannot race another queue's read.
   if (m_compile_options.dedicated_async_compute) {
+    struct ReaderState {
+      uint32_t pass_index{0};
+      FrameGraphImageLayout layout{FrameGraphImageLayout::Undefined};
+    };
+    std::vector<ReaderState> reader_states;
     for (uint32_t resource_index = 0; resource_index < resource_count;
          ++resource_index) {
-      if (m_resources[resource_index].concurrent_queues) {
-        continue;
-      }
-      reads_since_write.clear();
+      const Resource& res = m_resources[resource_index];
+      reader_states.clear();
       for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
         const Pass& pass = m_passes[pass_index];
         for (uint32_t a = pass.first_access; a != ~0u; a = m_accesses[a].next) {
@@ -1523,14 +1528,22 @@ FrameGraphCompileResult FrameGraph::compile(
             if (reach_sink[pass_index] == 0) {
               continue;
             }
-            for (uint32_t prev_reader : reads_since_write) {
-              if (eff_queue[prev_reader] != eff_queue[pass_index]) {
-                add_edge(prev_reader, pass_index);
+            FrameGraphResourceState state{};
+            state.undefined = false;
+            state.access = access.kind;
+            state.usage = access.usage;
+            const FrameGraphImageLayout layout =
+                deriveFrameGraphSyncState(state, res.shape, res.desc.format)
+                    .layout;
+            for (const ReaderState& prev : reader_states) {
+              if (eff_queue[prev.pass_index] != eff_queue[pass_index] &&
+                  (!res.concurrent_queues || prev.layout != layout)) {
+                add_edge(prev.pass_index, pass_index);
               }
             }
-            reads_since_write.push_back(pass_index);
+            reader_states.push_back(ReaderState{pass_index, layout});
           } else {
-            reads_since_write.clear();
+            reader_states.clear();
           }
         }
       }

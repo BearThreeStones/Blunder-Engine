@@ -502,6 +502,123 @@ int main() {
     expect_true("p1-2 emits zero QFOT barriers", !any_qfot);
   }
 
+  // 3f. Concurrent resource cross-queue Read->Read layout transition safety:
+  //     - Different layouts (Graphics Sampled vs AsyncCompute Storage) MUST be
+  //       serialized with a cross-queue timeline wait and layout transition
+  //       barrier (still zero QFOT), without resurrecting dead readers.
+  //     - Same layout (Graphics Sampled vs AsyncCompute Sampled) stays
+  //       unserialized for Wave 0 overlap with zero waits/signals/barriers.
+  //     - Concurrent buffers with different usages (both Undefined layout)
+  //       stay unserialized for Wave 0 overlap.
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    DummyTex tex;
+    const auto h_tex = b.importExternal(makeColorDesc(32, 32), &tex, "conc_tex",
+                                        /*concurrent_queues=*/true);
+    const auto p_ac_dead =
+        b.addPass("ac_dead_storage", FrameGraphQueueKind::AsyncCompute);
+    b.read(p_ac_dead, h_tex, FrameGraphUsage::Storage);
+
+    const auto p_g_read =
+        b.addPass("g_read_sampled", FrameGraphQueueKind::Graphics);
+    b.read(p_g_read, h_tex, FrameGraphUsage::Sampled);
+    b.markSink(p_g_read);
+
+    const auto p_ac_read =
+        b.addPass("ac_read_storage", FrameGraphQueueKind::AsyncCompute);
+    b.read(p_ac_read, h_tex, FrameGraphUsage::Storage);
+    b.markSink(p_ac_read);
+
+    expect_true("conc-rr-diff compile", g.compile({true}).ok);
+    expect_true("conc-rr-diff plan", g.planBarriers().ok);
+    expect_true("conc-rr-diff dead AC reader stays culled",
+                !g.isPassLive(p_ac_dead));
+    const uint32_t s_g = g.passSubmissionIndex(p_g_read);
+    const uint32_t s_ac = g.passSubmissionIndex(p_ac_read);
+    expect_true("conc-rr-diff serialized G before AC", s_g < s_ac);
+    const auto& subs = g.submissions();
+    expect_true("conc-rr-diff G signals timeline 1",
+                subs[s_g].signal_value == 1);
+    expect_true(
+        "conc-rr-diff AC waits on G#1 at ComputeShader",
+        subs[s_ac].waits.size() == 1 &&
+            subs[s_ac].waits[0].source_queue == FrameGraphQueueKind::Graphics &&
+            subs[s_ac].waits[0].timeline_value == 1 &&
+            (subs[s_ac].waits[0].dst_stages &
+             FrameGraphStage::k_compute_shader) != 0 &&
+            (subs[s_ac].waits[0].dst_stages &
+             ~FrameGraphStage::k_compute_queue_stage_mask) == 0);
+    bool found_transition = false;
+    bool any_qfot = false;
+    for (const auto& bar : g.barriers()) {
+      if (bar.qfot != FrameGraphQfotKind::None) {
+        any_qfot = true;
+      }
+      if (bar.resource.index == h_tex.index &&
+          bar.after.index == p_g_read.index &&
+          bar.before.index == p_ac_read.index) {
+        const auto sync = deriveFrameGraphBarrierSync(
+            bar, g.resourceShape(bar.resource),
+            g.resourceDesc(bar.resource).format);
+        found_transition =
+            (bar.qfot == FrameGraphQfotKind::None &&
+             sync.src.layout == FrameGraphImageLayout::ShaderReadOnlyOptimal &&
+             sync.dst.layout == FrameGraphImageLayout::General);
+      }
+    }
+    expect_true("conc-rr-diff emits non-QFOT layout transition barrier",
+                found_transition);
+    expect_true("conc-rr-diff emits zero QFOT barriers", !any_qfot);
+  }
+  {
+    FrameGraph g;
+    GraphBuilder b(g);
+    DummyTex tex;
+    DummyBuf buf;
+    const auto h_tex = b.importExternal(makeColorDesc(32, 32), &tex,
+                                        "conc_same_layout",
+                                        /*concurrent_queues=*/true);
+    const auto h_buf = b.importExternal(
+        FrameGraphBufferDesc{64}.toResourceDesc(), &buf, "conc_buf_rr",
+        /*concurrent_queues=*/true);
+
+    const auto p_g_read =
+        b.addPass("g_read_same", FrameGraphQueueKind::Graphics);
+    b.read(p_g_read, h_tex, FrameGraphUsage::Sampled);
+    b.read(p_g_read, h_buf, FrameGraphUsage::IndirectArgs);
+    b.markSink(p_g_read);
+
+    const auto p_ac_read =
+        b.addPass("ac_read_same", FrameGraphQueueKind::AsyncCompute);
+    b.read(p_ac_read, h_tex, FrameGraphUsage::Sampled);
+    b.read(p_ac_read, h_buf, FrameGraphUsage::Storage);
+    b.markSink(p_ac_read);
+
+    expect_true("conc-rr-same compile", g.compile({true}).ok);
+    expect_true("conc-rr-same plan", g.planBarriers().ok);
+    const auto& subs = g.submissions();
+    expect_true("conc-rr-same Wave 0 overlap (2 subs, AC first)",
+                subs.size() == 2 &&
+                    subs[0].queue == FrameGraphQueueKind::AsyncCompute &&
+                    subs[1].queue == FrameGraphQueueKind::Graphics);
+    expect_true("conc-rr-same zero waits and zero signals",
+                subs[0].waits.empty() && subs[1].waits.empty() &&
+                    subs[0].signal_value == 0 && subs[1].signal_value == 0);
+    bool any_qfot = false;
+    bool any_tex_barrier = false;
+    for (const auto& bar : g.barriers()) {
+      if (bar.qfot != FrameGraphQfotKind::None) {
+        any_qfot = true;
+      }
+      if (bar.resource.index == h_tex.index) {
+        any_tex_barrier = true;
+      }
+    }
+    expect_true("conc-rr-same zero QFOT and zero texture barriers",
+                !any_qfot && !any_tex_barrier);
+  }
+
   // 4. Cross-queue reader-to-reader serialization: G(write) -> AC(read, live) -> G(read, live).
   {
     FrameGraph g;
