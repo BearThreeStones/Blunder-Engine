@@ -523,6 +523,7 @@ void PlaySessionController::resetToStopped() {
   m_play_entry_scene.clear();
   m_play_entry_guid.clear();
   m_pose_overlay.clear();
+  ++m_pose_overlay_generation;
   m_headless_play = false;
 }
 
@@ -823,6 +824,7 @@ void PlaySessionController::ingestPlayReloads() {
   for (const PlayIpcReloadRecord& record : records) {
     if (record.ok) {
       m_pose_overlay.clear();
+      ++m_pose_overlay_generation;
     }
   }
 }
@@ -838,6 +840,7 @@ void PlaySessionController::ingestPlayPoses() {
   // Player sends TRS diffs after the first snapshot. Replace-all would drop
   // stopped movers back to the edit pose.
   const PlayIpcPosesRecord& latest = records.back();
+  bool any_applied = false;
   for (const PlayIpcPoseEntity& entity : latest.entities) {
     if (entity.name.empty()) {
       continue;
@@ -854,6 +857,10 @@ void PlaySessionController::ingestPlayPoses() {
     pose.s[1] = entity.s[1];
     pose.s[2] = entity.s[2];
     m_pose_overlay[eastl::string(entity.name.c_str())] = pose;
+    any_applied = true;
+  }
+  if (any_applied) {
+    ++m_pose_overlay_generation;
   }
 }
 

@@ -38,6 +38,8 @@ static_assert(offsetof(SkinnedMeshVertex, weights) == offsetof(SkinnedVertex, we
 static_assert(offsetof(SkinnedMeshVertex, color) == offsetof(SkinnedVertex, color),
               "SkinnedMeshVertex/SkinnedVertex color offset mismatch");
 
+GpuMesh::~GpuMesh() = default;
+
 eastl::unique_ptr<GpuMesh> GpuMesh::createInternal(
     VulkanAllocator* allocator, const void* vertex_bytes,
     VkDeviceSize vertex_byte_size, const uint32_t* indices, size_t index_count) {
@@ -89,6 +91,22 @@ eastl::unique_ptr<GpuMesh> GpuMesh::createFromGeometry(
     size_t index_count) {
   return createInternal(allocator, vertex_bytes, vertex_byte_size, indices,
                         index_count);
+}
+
+eastl::unique_ptr<GpuMesh> GpuMesh::createNullBackendStub(uint32_t index_count,
+                                                          bool with_meshlets) {
+  eastl::unique_ptr<GpuMesh> gpu_mesh(new GpuMesh());
+  gpu_mesh->m_vertex_buffer = eastl::make_unique<VulkanBuffer>();
+  gpu_mesh->m_index_buffer = eastl::make_unique<VulkanBuffer>();
+  gpu_mesh->m_index_count = index_count;
+  if (with_meshlets) {
+    gpu_mesh->m_meshlet_index_buffer = eastl::make_unique<VulkanBuffer>();
+    GpuMeshletGpuRecord record{};
+    record.first_index = 0u;
+    record.index_count = index_count;
+    gpu_mesh->m_meshlet_records.push_back(record);
+  }
+  return gpu_mesh;
 }
 
 bool GpuMesh::uploadVertices(const void* vertex_bytes, size_t vertex_byte_size) {

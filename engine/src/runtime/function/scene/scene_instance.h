@@ -96,9 +96,15 @@ class SceneInstance final : public IEntityStore {
   /// Topology / mesh-bind identity for draw-list reuse. Bumps when mesh
   /// renderers, streamed binds, or visibility change. Camera TRS and mesh
   /// pose changes do not bump: Player follow-cam / idle CCT would otherwise
-  /// rebuild every se-world draw every tick. Pose patches use
+  /// rebuild every draw every tick. Pose patches use
   /// consumeChangedMeshWorldIds().
   uint64_t sceneGeneration() const { return m_scene_generation; }
+  /// Structural mesh-topology generation. Bumped on clear, setMeshRenderer,
+  /// clearMeshRenderer, bindStreamedMeshes, rebindMeshRendererMaterialsFromMeshes,
+  /// setEntityParent, softDeleteEntity, and restoreEntity. NOT bumped by
+  /// setObjectActive alone so active toggles can use incremental visibility
+  /// patching via consumeChangedMeshVisibilityIds().
+  uint64_t meshTopologyGeneration() const { return m_mesh_topology_generation; }
   /// Non-consuming monotonic counter bumped whenever a mesh renderer's world
   /// matrix actually changes. Safe for observers (e.g. SDFGI) after
   /// consumeChangedMeshWorldIds() has already drained the per-entity list.
@@ -114,6 +120,9 @@ class SceneInstance final : public IEntityStore {
                                     eastl::vector<EntityId>& out_ids) const;
   /// Unique mesh renderer entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedMeshWorldIds();
+  /// Unique mesh renderer entities whose effective hierarchy visibility flipped
+  /// since last consume.
+  eastl::vector<EntityId> consumeChangedMeshVisibilityIds();
   /// Unique collider entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedColliderWorldIds();
   void markPhysicsDirty() { m_physics_dirty = true; }
@@ -139,16 +148,33 @@ class SceneInstance final : public IEntityStore {
 
   template <typename Fn>
   void forEachChild(EntityId parent_id, const Fn& fn) const {
-    for (size_t i = 0; i < m_entities.size(); ++i) {
-      if (m_entities[i].getParentId() == parent_id) {
-        fn(indexToId(i), m_entities[i]);
+    if (!isValid(parent_id)) {
+      for (size_t i = 0; i < m_entities.size(); ++i) {
+        if (!isValid(m_entities[i].getParentId())) {
+          fn(indexToId(i), m_entities[i]);
+        }
       }
+      return;
+    }
+    const size_t parent_index = idToIndex(parent_id);
+    if (parent_index >= m_first_child.size()) {
+      return;
+    }
+    for (uint32_t child_idx = m_first_child[parent_index];
+         child_idx != k_invalid_slot; child_idx = m_next_sibling[child_idx]) {
+      fn(indexToId(child_idx), m_entities[child_idx]);
     }
   }
 
   bool exportToScene(Scene& out_scene) const;
 
   void setMeshRenderer(EntityId id, MeshRendererComponent renderer);
+  void clearMeshRenderer(EntityId id);
+  bool hasMeshRenderer(EntityId id) const;
+  size_t meshRendererCount() const { return m_mesh_renderer_entities.size(); }
+  uint32_t pendingMeshRendererCount() const {
+    return m_pending_mesh_renderer_count;
+  }
   const MeshRendererComponent* getMeshRenderer(EntityId id) const;
   /// Bind pending Mesh Loader keys once those unique meshes are CPU-resident.
   void bindStreamedMeshes(MeshLoader& loader);
@@ -159,11 +185,13 @@ class SceneInstance final : public IEntityStore {
   void rebindMeshRendererMaterialsFromMeshes();
   template <typename Fn>
   void forEachMeshRenderer(const Fn& fn) const {
-    for (const auto& entry : m_mesh_renderers) {
-      if (isOmittedFromDocument(entry.first)) {
+    const size_t count = m_mesh_renderer_entities.size();
+    for (size_t i = 0; i < count; ++i) {
+      const EntityId id = m_mesh_renderer_entities[i];
+      if (isOmittedFromDocument(id)) {
         continue;
       }
-      fn(entry.first, entry.second);
+      fn(id, m_mesh_renderer_data[i]);
     }
   }
 
@@ -416,6 +444,7 @@ class SceneInstance final : public IEntityStore {
 
   void tick(float delta_time);
 
+  size_t boundObjectCount() const { return m_bound_object_ids_by_entity.size(); }
   Object* findBoundObject(EntityId entity_id) const;
   Object* ensureBoundObject(EntityId entity_id);
   void releaseBoundObject(EntityId entity_id);
@@ -428,9 +457,18 @@ class SceneInstance final : public IEntityStore {
                                   size_t required_bones = 0) const;
 
  private:
+  static constexpr uint32_t k_invalid_slot = ~0u;
+
   EntityId indexToId(size_t index) const;
   size_t idToIndex(EntityId id) const;
   bool validateParentChains() const;
+  void linkChild(size_t child_index, EntityId parent_id);
+  void unlinkChild(size_t child_index);
+  void rebuildHierarchyFlags();
+  void updateSubtreeHierarchyFlags(size_t root_index,
+                                   bool queue_visibility_changes);
+  void queueMeshWorldChange(EntityId id);
+  void queueMeshVisibilityChange(EntityId id);
   void rebuildWorldMatrices();
   void updateWorldMatricesForEntityAndDescendants(EntityId id);
   void noteChangedWorld(size_t index, const Mat4& previous, const Mat4& next);
@@ -445,8 +483,21 @@ class SceneInstance final : public IEntityStore {
 
   eastl::vector<Entity> m_entities;
   eastl::vector<Mat4> m_world_matrices;
+  // Persistent intrusive hierarchy links (indexed by entity index = id - 1).
+  eastl::vector<uint32_t> m_first_child;
+  eastl::vector<uint32_t> m_last_child;
+  eastl::vector<uint32_t> m_next_sibling;
+  eastl::vector<uint32_t> m_prev_sibling;
+  // Cached flat hierarchy flags (indexed by entity index = id - 1).
+  eastl::vector<uint8_t> m_active_in_hierarchy;
+  eastl::vector<uint8_t> m_omitted_from_document;
+  mutable eastl::vector<size_t> m_traversal_scratch;
   eastl::unordered_map<eastl::string, EntityId> m_name_to_id;
-  eastl::unordered_map<EntityId, MeshRendererComponent> m_mesh_renderers;
+  // Dense sparse-set storage for MeshRendererComponent.
+  eastl::vector<EntityId> m_mesh_renderer_entities;
+  eastl::vector<MeshRendererComponent> m_mesh_renderer_data;
+  eastl::vector<uint32_t> m_mesh_renderer_slot_by_entity;
+  uint32_t m_pending_mesh_renderer_count{0};
   eastl::unordered_map<EntityId, CameraComponent> m_cameras;
   eastl::unordered_map<EntityId, CameraFollowComponent> m_camera_follows;
   eastl::unordered_map<EntityId, LeashComponent> m_leashes;
@@ -478,8 +529,12 @@ class SceneInstance final : public IEntityStore {
   bool m_instantiate_completed{false};
   bool m_physics_dirty{true};
   uint64_t m_scene_generation{0};
+  uint64_t m_mesh_topology_generation{0};
   uint64_t m_mesh_world_generation{0};
   eastl::vector<EntityId> m_changed_mesh_world_ids;
+  eastl::vector<uint8_t> m_mesh_world_change_queued;
+  eastl::vector<EntityId> m_changed_mesh_visibility_ids;
+  eastl::vector<uint8_t> m_mesh_visibility_change_queued;
   eastl::vector<EntityId> m_changed_collider_world_ids;
   /// Second, non-consuming record of mesh-renderer world changes (each entry
   /// tagged with the meshWorldGeneration() it produced). Not cleared by
@@ -495,6 +550,7 @@ class SceneInstance final : public IEntityStore {
   uint64_t m_mesh_world_change_log_floor{0};
 
   void bumpSceneGeneration() { ++m_scene_generation; }
+  void bumpMeshTopologyGeneration() { ++m_mesh_topology_generation; }
 };
 
 /// Prefer Main camera; else first camera in ascending EntityId order (stable).

@@ -27,7 +27,12 @@ class GpuMesh final {
       VkDeviceSize vertex_byte_size, const uint32_t* indices,
       size_t index_count);
 
-  ~GpuMesh() = default;
+  /// Headless test seam: creates a stub GpuMesh with no Vulkan allocation so
+  /// draw-list submission and pose-patching execute without a GPU device.
+  static eastl::unique_ptr<GpuMesh> createNullBackendStub(
+      uint32_t index_count = 3u, bool with_meshlets = true);
+
+  ~GpuMesh();
 
   void destroy();
 

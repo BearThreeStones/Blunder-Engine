@@ -467,6 +467,49 @@ target_precompile_headers(scene_render_sync_test
 add_test(NAME scene_render_sync_test
          COMMAND scene_render_sync_test)
 
+add_executable(scene_render_sync_dod_test
+    "scene_render_sync_dod_test.cpp"
+)
+
+target_link_libraries(scene_render_sync_dod_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(scene_render_sync_dod_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_render_sync_dod_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_render_sync_dod_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME scene_render_sync_dod_test
+         COMMAND scene_render_sync_dod_test)
+
+add_executable(scene_render_sync_bench
+    "scene_render_sync_bench.cpp"
+)
+
+target_link_libraries(scene_render_sync_bench
+    PRIVATE engine_runtime
+)
+
+target_include_directories(scene_render_sync_bench
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(scene_render_sync_bench PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(scene_render_sync_bench
+    REUSE_FROM engine_runtime
+)
+
 add_executable(secondary_command_buffer_test
     "secondary_command_buffer_test.cpp"
 )

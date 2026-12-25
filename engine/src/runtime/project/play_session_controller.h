@@ -100,6 +100,7 @@ class PlaySessionController final {
   const std::string& playEntryScene() const { return m_play_entry_scene; }
   const std::string& playEntryGuid() const { return m_play_entry_guid; }
   const PlayPoseOverlayMap& poseOverlay() const { return m_pose_overlay; }
+  uint64_t poseOverlayGeneration() const { return m_pose_overlay_generation; }
 
   /// Surface a non-session error (e.g. Save and Play save failure) without
   /// starting Play.
@@ -155,6 +156,7 @@ class PlaySessionController final {
   std::string m_play_entry_scene;
   std::string m_play_entry_guid;
   PlayPoseOverlayMap m_pose_overlay;
+  uint64_t m_pose_overlay_generation{0};
   bool m_headless_play{false};
   bool m_has_starting_deadline{false};
   std::chrono::steady_clock::time_point m_starting_deadline{};
