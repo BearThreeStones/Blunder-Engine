@@ -51,38 +51,11 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          $pythonCmd = $null
-          $pythonArgs = @()
-          foreach ($candidate in @(
-            @{ Cmd = "py"; Args = @("-3") },
-            @{ Cmd = "python"; Args = @() },
-            @{ Cmd = "python3"; Args = @() }
-          )) {
-            if (-not (Get-Command $candidate.Cmd -ErrorAction SilentlyContinue)) {
-              continue
-            }
-            $probeArgs = $candidate.Args
-            try {
-              $global:LASTEXITCODE = 0
-              & $candidate.Cmd @probeArgs -c "import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)" *> $null
-              if ($LASTEXITCODE -eq 0) {
-                $pythonCmd = $candidate.Cmd
-                $pythonArgs = $probeArgs
-                break
-              }
-            } catch {
-              continue
-            }
-          }
-          if (-not $pythonCmd) {
-            throw "No working Python 3 interpreter found on PATH (tried: py -3, python, python3)."
-          }
-          Write-Host "Using Python: $pythonCmd $($pythonArgs -join ' ')"
           $global:LASTEXITCODE = 0
-          & $pythonCmd @pythonArgs scripts/guardrails/check_engine_hardcoding.py
+          & ./scripts/guardrails/check_engine_hardcoding.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $global:LASTEXITCODE = 0
-          & $pythonCmd @pythonArgs scripts/guardrails/check_local_state_files.py
+          & ./scripts/guardrails/check_local_state_files.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure, build, and run ClassDB tests
