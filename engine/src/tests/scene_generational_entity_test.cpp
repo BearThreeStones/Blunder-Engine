@@ -566,7 +566,7 @@ void test_dirty_queue_filters_destroyed_ids() {
               wrapped_col.size() == 1u && wrapped_col[0] == cycle);
 }
 
-void test_export_order_after_swap_and_pop() {
+void test_export_order_after_hard_delete() {
   using namespace Blunder;
   SceneInstance scene;
   const EntityId first =
@@ -577,12 +577,15 @@ void test_export_order_after_swap_and_pop() {
       scene.createEntity("Group", Vec3(2, 0, 0), glm::identity<Quat>(), Vec3(1));
   const EntityId child = scene.createEntity(
       "ChildOfSecond", Vec3(0, 1, 0), glm::identity<Quat>(), Vec3(1), g2);
-  (void)g1;
 
-  // Destroying slot 0 swap-and-pops `child` into index 0 in m_live_entities.
+  // Destroying slot 0 shifts remaining entries left while preserving order.
   expect_true("destroy first entity", scene.destroyEntity(first));
-  expect_true("child moved ahead of parent in live list",
-              scene.getEntityIdAtIndex(0u) == child);
+  expect_eq_size("live count 3 after destroy first", scene.getEntityCount(),
+                 3u);
+  expect_true("live order preserved (g1, g2, child)",
+              scene.getEntityIdAtIndex(0u) == g1 &&
+                  scene.getEntityIdAtIndex(1u) == g2 &&
+                  scene.getEntityIdAtIndex(2u) == child);
 
   Scene exported;
   expect_true("exportToScene ok", scene.exportToScene(exported));
@@ -594,6 +597,149 @@ void test_export_order_after_swap_and_pop() {
                   defs[1].position.x == 2.0f &&
                   defs[2].name == "ChildOfSecond" &&
                   defs[2].parent_name == "Group");
+}
+
+void test_hard_delete_preserves_live_order_and_group_target() {
+  using namespace Blunder;
+  SceneInstance scene;
+  const EntityId front_unrelated = scene.createEntity(
+      "FrontUnrelated", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+  const EntityId mid_unrelated = scene.createEntity(
+      "MidUnrelated", Vec3(1, 0, 0), glm::identity<Quat>(), Vec3(1));
+  const EntityId target_a = scene.createEntity(
+      "TargetA", Vec3(2, 0, 0), glm::identity<Quat>(), Vec3(1));
+  const EntityId between_unrelated = scene.createEntity(
+      "BetweenUnrelated", Vec3(3, 0, 0), glm::identity<Quat>(), Vec3(1));
+  const EntityId target_b = scene.createEntity(
+      "TargetB", Vec3(4, 0, 0), glm::identity<Quat>(), Vec3(1));
+  const EntityId target_c = scene.createEntity(
+      "TargetC", Vec3(5, 0, 0), glm::identity<Quat>(), Vec3(1));
+
+  scene.addGroup(target_a, "actors");
+  scene.addGroup(target_b, "actors");
+  scene.addGroup(target_c, "actors");
+
+  auto snapshot_live = [&]() {
+    eastl::vector<EntityId> ids;
+    const size_t count = scene.getEntityCount();
+    ids.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+      ids.push_back(scene.getEntityIdAtIndex(i));
+    }
+    return ids;
+  };
+  auto expect_live_eq = [&](const char* label,
+                            const eastl::vector<EntityId>& actual,
+                            const eastl::vector<EntityId>& expected) {
+    bool same = actual.size() == expected.size();
+    for (size_t i = 0; same && i < actual.size(); ++i) {
+      same = actual[i] == expected[i];
+    }
+    expect_true(label, same);
+  };
+  auto find_first_in_group = [&](const char* group) {
+    const size_t count = scene.getEntityCount();
+    for (size_t i = 0; i < count; ++i) {
+      const EntityId id = scene.getEntityIdAtIndex(i);
+      const Entity* entity = scene.getEntity(id);
+      if (entity != nullptr && entity->isInGroup(group)) {
+        return id;
+      }
+    }
+    return k_invalid_entity_id;
+  };
+
+  const eastl::vector<EntityId> initial = snapshot_live();
+  expect_live_eq("initial live order", initial,
+                 {front_unrelated, mid_unrelated, target_a, between_unrelated,
+                  target_b, target_c});
+  expect_true("initial first group member is target_a",
+              find_first_in_group("actors") == target_a);
+
+  // Hard-destroy non-final front unrelated entity.
+  expect_true("destroy front unrelated", scene.destroyEntity(front_unrelated));
+  expect_eq_size("live count 5 after front delete", scene.getEntityCount(), 5u);
+  expect_true("front unrelated invalid after delete",
+              !scene.isValidEntity(front_unrelated));
+  expect_live_eq("order preserved after front delete", snapshot_live(),
+                 {mid_unrelated, target_a, between_unrelated, target_b,
+                  target_c});
+  expect_true("first group member unchanged after front delete",
+              find_first_in_group("actors") == target_a);
+
+  // Hard-destroy non-final middle unrelated entity.
+  expect_true("destroy between unrelated",
+              scene.destroyEntity(between_unrelated));
+  expect_eq_size("live count 4 after middle delete", scene.getEntityCount(),
+                 4u);
+  expect_true("between unrelated invalid after delete",
+              !scene.isValidEntity(between_unrelated));
+  expect_live_eq("order preserved after middle delete", snapshot_live(),
+                 {mid_unrelated, target_a, target_b, target_c});
+  expect_true("first group member unchanged after middle delete",
+              find_first_in_group("actors") == target_a);
+
+  Scene exported;
+  expect_true("exportToScene after unrelated deletes ok",
+              scene.exportToScene(exported));
+  const auto& defs = exported.getEntities();
+  expect_eq_size("exported 4 entities after unrelated deletes", defs.size(),
+                 4u);
+  expect_true("exported slot order preserved after unrelated deletes",
+              defs.size() == 4u && defs[0].name == "MidUnrelated" &&
+                  defs[1].name == "TargetA" && defs[2].name == "TargetB" &&
+                  defs[3].name == "TargetC");
+
+  // Recycle freed slots: appended at the end, leaving group order intact.
+  const EntityId recycled_a = scene.createEntity(
+      "RecycledA", Vec3(6, 0, 0), glm::identity<Quat>(), Vec3(1));
+  scene.addGroup(recycled_a, "actors");
+  expect_eq_u32("recycled_a reused between_unrelated slot",
+                entitySlotIndex(recycled_a),
+                entitySlotIndex(between_unrelated));
+  expect_eq_u32("recycled_a gen bumped to 2", entityGeneration(recycled_a),
+                2u);
+  expect_true("stale front_unrelated still invalid",
+              !scene.isValidEntity(front_unrelated));
+  expect_true("stale between_unrelated still invalid",
+              !scene.isValidEntity(between_unrelated));
+  expect_live_eq("recycled_a appended at end", snapshot_live(),
+                 {mid_unrelated, target_a, target_b, target_c, recycled_a});
+  expect_true("first group member still target_a after recycle",
+              find_first_in_group("actors") == target_a);
+
+  // Destroy a middle entity after recycling, verifying shifted live indices.
+  expect_true("destroy middle target_b", scene.destroyEntity(target_b));
+  expect_true("target_b invalid after delete", !scene.isValidEntity(target_b));
+  expect_live_eq("order preserved after deleting target_b", snapshot_live(),
+                 {mid_unrelated, target_a, target_c, recycled_a});
+
+  // Recycle again and destroy recycled_a while it sits in the middle.
+  const EntityId recycled_b = scene.createEntity(
+      "RecycledB", Vec3(7, 0, 0), glm::identity<Quat>(), Vec3(1));
+  expect_live_eq("recycled_b appended at end", snapshot_live(),
+                 {mid_unrelated, target_a, target_c, recycled_a, recycled_b});
+  expect_true("destroy recycled_a in middle", scene.destroyEntity(recycled_a));
+  expect_true("recycled_a invalid after delete",
+              !scene.isValidEntity(recycled_a));
+  expect_live_eq("order preserved after deleting recycled_a", snapshot_live(),
+                 {mid_unrelated, target_a, target_c, recycled_b});
+  expect_true("stale between_unrelated still rejected",
+              scene.getEntity(between_unrelated) == nullptr);
+  expect_true("first group member still target_a",
+              find_first_in_group("actors") == target_a);
+
+  Scene exported_after_recycle;
+  expect_true("exportToScene after recycle ok",
+              scene.exportToScene(exported_after_recycle));
+  const auto& defs2 = exported_after_recycle.getEntities();
+  expect_eq_size("exported 4 entities after recycle", defs2.size(), 4u);
+  // Slot order is MidUnrelated(1), TargetA(2), RecycledB(4), TargetC(5),
+  // distinct from live order (MidUnrelated, TargetA, TargetC, RecycledB).
+  expect_true("exported slot order preserved after recycle",
+              defs2.size() == 4u && defs2[0].name == "MidUnrelated" &&
+                  defs2[1].name == "TargetA" && defs2[2].name == "RecycledB" &&
+                  defs2[3].name == "TargetC");
 }
 
 void test_tombstone_and_serialization_compat() {
@@ -743,7 +889,8 @@ int main() {
   test_hierarchy_and_name_chain_unlink();
   test_leaf_destroy_skips_rebuilds();
   test_dirty_queue_filters_destroyed_ids();
-  test_export_order_after_swap_and_pop();
+  test_export_order_after_hard_delete();
+  test_hard_delete_preserves_live_order_and_group_target();
   test_tombstone_and_serialization_compat();
   test_render_system_generational_draw_slot();
 

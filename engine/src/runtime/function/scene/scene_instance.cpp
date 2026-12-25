@@ -1346,14 +1346,11 @@ bool SceneInstance::destroyEntity(EntityId id) {
 
   const uint32_t live_idx = m_slot_to_live_index[slot];
   if (live_idx != k_invalid_slot && live_idx < m_live_entities.size()) {
-    const uint32_t last_idx =
-        static_cast<uint32_t>(m_live_entities.size() - 1u);
-    if (live_idx != last_idx) {
-      const EntityId moved_id = m_live_entities[last_idx];
-      m_live_entities[live_idx] = moved_id;
-      m_slot_to_live_index[entitySlotIndex(moved_id)] = live_idx;
+    m_live_entities.erase(m_live_entities.begin() + live_idx);
+    for (size_t i = live_idx; i < m_live_entities.size(); ++i) {
+      m_slot_to_live_index[entitySlotIndex(m_live_entities[i])] =
+          static_cast<uint32_t>(i);
     }
-    m_live_entities.pop_back();
   }
   m_slot_to_live_index[slot] = k_invalid_slot;
 
