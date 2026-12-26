@@ -99,3 +99,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0085](0085-frame-graph-node-editor-live-inspector.md) | Frame graph Slice 5b: Interactive Render Graph Node Editor and Live Inspector |
 | [0086](0086-animation-visual-editor-slice-1.md) | Animation Visual Editor Slice 1: StateMachine Crossfade, Document CRUD/Undo, and Live Snapshot |
 | [0087](0087-animation-visual-editor-slice-2.md) | Animation Visual Editor Slice 2: 2D Visual Canvas, Dual-Track Inspector, and Live Runtime Binding |
+| [0088](0088-animation-visual-editor-slice-3.md) | Animation Visual Editor Slice 3: TRS & Method Event Timeline Editing, Undo/Redo, and Read-Only glTF Duplicate Protection |

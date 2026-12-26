@@ -695,6 +695,30 @@ const char* animationInterpolationToString(AnimationInterpolation interpolation)
   return "Constant";
 }
 
+bool parseAnimationClipCoordinateSpace(
+    const std::string& text, AnimationClipCoordinateSpace& out_space) {
+  if (text == "gltf_y_up") {
+    out_space = AnimationClipCoordinateSpace::GltfYUp;
+    return true;
+  }
+  if (text == "engine_z_up") {
+    out_space = AnimationClipCoordinateSpace::EngineZUp;
+    return true;
+  }
+  return false;
+}
+
+const char* animationClipCoordinateSpaceToString(
+    AnimationClipCoordinateSpace space) {
+  switch (space) {
+    case AnimationClipCoordinateSpace::GltfYUp:
+      return "gltf_y_up";
+    case AnimationClipCoordinateSpace::EngineZUp:
+      return "engine_z_up";
+  }
+  return "gltf_y_up";
+}
+
 bool readKeyframeValue(const YAML::Node& value_node, AnimationChannel channel,
                        eastl::vector<float>& out_value) {
   if (!value_node || !value_node.IsSequence()) {
@@ -794,160 +818,113 @@ bool parseMethodKeys(const YAML::Node& keys_node,
   return true;
 }
 
-}  // namespace
-
-bool AssetYaml::parseAnimationClipDescriptor(
-    const eastl::string& yaml_text,
-    AnimationClipAssetDescriptor& out_descriptor) {
-  try {
-    const YAML::Node root = loadRoot(yaml_text);
-    if (!root || !root.IsMap()) {
-      return false;
-    }
-
-    const YAML::Node type_node = root["type"];
-    if (!type_node || type_node.as<std::string>() != "AnimationClip") {
-      return false;
-    }
-
-    if (!readStringField(root, "guid", out_descriptor.guid)) {
-      return false;
-    }
-    if (!readStringField(root, "source", out_descriptor.source)) {
-      return false;
-    }
-    readOptionalStringField(root, "archived_source",
-                            out_descriptor.archived_source);
-    return true;
-  } catch (const YAML::Exception& exception) {
-    LOG_WARN("[AssetYaml] parseAnimationClipDescriptor failed: {}",
-             exception.what());
+bool parseClipDataBody(const YAML::Node& root, AnimationClipData& out_data) {
+  const YAML::Node version_node = root["version"];
+  if (!version_node || !version_node.IsScalar() ||
+      version_node.as<int>() != AnimationClipData::kVersion) {
     return false;
   }
-}
 
-eastl::string AssetYaml::serializeAnimationClipDescriptor(
-    const AnimationClipAssetDescriptor& descriptor) {
-  YAML::Emitter emitter;
-  emitter << YAML::BeginMap;
-  emitter << YAML::Key << "type" << YAML::Value << "AnimationClip";
-  emitter << YAML::Key << "guid" << YAML::Value << descriptor.guid.c_str();
-  emitter << YAML::Key << "source" << YAML::Value << descriptor.source.c_str();
-  if (!descriptor.archived_source.empty()) {
-    emitter << YAML::Key << "archived_source" << YAML::Value
-            << descriptor.archived_source.c_str();
-  }
-  emitter << YAML::EndMap;
-  return eastl::string(emitter.c_str());
-}
-
-bool AssetYaml::parseAnimationClipData(const eastl::string& yaml_text,
-                                       AnimationClipData& out_data) {
-  try {
-    const YAML::Node root = loadRoot(yaml_text);
-    if (!root || !root.IsMap()) {
-      return false;
-    }
-
-    const YAML::Node version_node = root["version"];
-    if (!version_node || !version_node.IsScalar() ||
-        version_node.as<int>() != AnimationClipData::kVersion) {
-      return false;
-    }
-
-    if (!readStringField(root, "name", out_data.name)) {
-      return false;
-    }
-
-    const YAML::Node duration_node = root["duration"];
-    if (!duration_node || !duration_node.IsScalar()) {
-      return false;
-    }
-    out_data.duration = duration_node.as<float>();
-
-    out_data.tracks.clear();
-    const YAML::Node tracks = root["tracks"];
-    if (!tracks || !tracks.IsSequence()) {
-      return false;
-    }
-
-    for (const auto& track_node : tracks) {
-      if (!track_node || !track_node.IsMap()) {
-        return false;
-      }
-
-      AnimationTrack track;
-      if (!readStringField(track_node, "bone", track.bone)) {
-        return false;
-      }
-
-      const YAML::Node channel_node = track_node["channel"];
-      if (!channel_node || !channel_node.IsScalar() ||
-          !parseAnimationChannel(channel_node.as<std::string>(), track.channel)) {
-        return false;
-      }
-
-      const YAML::Node interpolation_node = track_node["interpolation"];
-      if (!interpolation_node || !interpolation_node.IsScalar() ||
-          !parseAnimationInterpolation(interpolation_node.as<std::string>(),
-                                       track.interpolation)) {
-        return false;
-      }
-
-      const YAML::Node keys = track_node["keys"];
-      if (!keys || !keys.IsSequence()) {
-        return false;
-      }
-
-      for (const auto& key_node : keys) {
-        if (!key_node || !key_node.IsMap()) {
-          return false;
-        }
-
-        const YAML::Node time_node = key_node["time"];
-        if (!time_node || !time_node.IsScalar()) {
-          return false;
-        }
-
-        AnimationKeyframe key;
-        key.time = time_node.as<float>();
-        if (!readKeyframeValue(key_node["value"], track.channel, key.value)) {
-          return false;
-        }
-        track.keys.push_back(key);
-      }
-
-      if (!validateTrackKeyTimes(track)) {
-        return false;
-      }
-      out_data.tracks.push_back(track);
-    }
-
-    out_data.method_keys.clear();
-    const YAML::Node method_keys = root["method_keys"];
-    if (method_keys) {
-      if (!parseMethodKeys(method_keys, out_data.method_keys)) {
-        return false;
-      }
-    }
-
-    if (!validateClipDuration(out_data)) {
-      return false;
-    }
-    return true;
-  } catch (const YAML::Exception& exception) {
-    LOG_WARN("[AssetYaml] parseAnimationClipData failed: {}", exception.what());
+  if (!readStringField(root, "name", out_data.name)) {
     return false;
   }
+
+  const YAML::Node duration_node = root["duration"];
+  if (!duration_node || !duration_node.IsScalar()) {
+    return false;
+  }
+  out_data.duration = duration_node.as<float>();
+
+  out_data.coordinate_space = AnimationClipCoordinateSpace::GltfYUp;
+  const YAML::Node space_node = root["coordinate_space"];
+  if (space_node) {
+    if (!space_node.IsScalar() ||
+        !parseAnimationClipCoordinateSpace(space_node.as<std::string>(),
+                                           out_data.coordinate_space)) {
+      return false;
+    }
+  }
+
+  out_data.tracks.clear();
+  const YAML::Node tracks = root["tracks"];
+  if (!tracks || !tracks.IsSequence()) {
+    return false;
+  }
+
+  for (const auto& track_node : tracks) {
+    if (!track_node || !track_node.IsMap()) {
+      return false;
+    }
+
+    AnimationTrack track;
+    if (!readStringField(track_node, "bone", track.bone)) {
+      return false;
+    }
+
+    const YAML::Node channel_node = track_node["channel"];
+    if (!channel_node || !channel_node.IsScalar() ||
+        !parseAnimationChannel(channel_node.as<std::string>(), track.channel)) {
+      return false;
+    }
+
+    const YAML::Node interpolation_node = track_node["interpolation"];
+    if (!interpolation_node || !interpolation_node.IsScalar() ||
+        !parseAnimationInterpolation(interpolation_node.as<std::string>(),
+                                     track.interpolation)) {
+      return false;
+    }
+
+    const YAML::Node keys = track_node["keys"];
+    if (!keys || !keys.IsSequence()) {
+      return false;
+    }
+
+    for (const auto& key_node : keys) {
+      if (!key_node || !key_node.IsMap()) {
+        return false;
+      }
+
+      const YAML::Node time_node = key_node["time"];
+      if (!time_node || !time_node.IsScalar()) {
+        return false;
+      }
+
+      AnimationKeyframe key;
+      key.time = time_node.as<float>();
+      if (!readKeyframeValue(key_node["value"], track.channel, key.value)) {
+        return false;
+      }
+      track.keys.push_back(key);
+    }
+
+    if (!validateTrackKeyTimes(track)) {
+      return false;
+    }
+    out_data.tracks.push_back(track);
+  }
+
+  out_data.method_keys.clear();
+  const YAML::Node method_keys = root["method_keys"];
+  if (method_keys) {
+    if (!parseMethodKeys(method_keys, out_data.method_keys)) {
+      return false;
+    }
+  }
+
+  if (!validateClipDuration(out_data)) {
+    return false;
+  }
+  return true;
 }
 
-eastl::string AssetYaml::serializeAnimationClipData(
-    const AnimationClipData& data) {
-  YAML::Emitter emitter;
-  emitter << YAML::BeginMap;
+void emitClipDataFields(YAML::Emitter& emitter, const AnimationClipData& data) {
   emitter << YAML::Key << "version" << YAML::Value << AnimationClipData::kVersion;
   emitter << YAML::Key << "name" << YAML::Value << data.name.c_str();
   emitter << YAML::Key << "duration" << YAML::Value << data.duration;
+  if (data.coordinate_space != AnimationClipCoordinateSpace::GltfYUp) {
+    emitter << YAML::Key << "coordinate_space" << YAML::Value
+            << animationClipCoordinateSpaceToString(data.coordinate_space);
+  }
   emitter << YAML::Key << "tracks" << YAML::Value << YAML::BeginSeq;
   for (const AnimationTrack& track : data.tracks) {
     emitter << YAML::BeginMap;
@@ -988,6 +965,155 @@ eastl::string AssetYaml::serializeAnimationClipData(
     }
     emitter << YAML::EndSeq;
   }
+}
+
+}  // namespace
+
+bool AssetYaml::parseAnimationClipDescriptor(
+    const eastl::string& yaml_text,
+    AnimationClipAssetDescriptor& out_descriptor) {
+  try {
+    const YAML::Node root = loadRoot(yaml_text);
+    if (!root || !root.IsMap()) {
+      return false;
+    }
+
+    const YAML::Node type_node = root["type"];
+    if (!type_node || type_node.as<std::string>() != "AnimationClip") {
+      return false;
+    }
+
+    if (!readStringField(root, "guid", out_descriptor.guid)) {
+      return false;
+    }
+    if (!readStringField(root, "source", out_descriptor.source)) {
+      return false;
+    }
+    out_descriptor.archived_source.clear();
+    readOptionalStringField(root, "archived_source",
+                            out_descriptor.archived_source);
+    out_descriptor.read_only = false;
+    const YAML::Node read_only_node = root["read_only"];
+    if (read_only_node && read_only_node.IsScalar()) {
+      out_descriptor.read_only = read_only_node.as<bool>();
+    }
+    out_descriptor.origin.clear();
+    readOptionalStringField(root, "origin", out_descriptor.origin);
+    return true;
+  } catch (const YAML::Exception& exception) {
+    LOG_WARN("[AssetYaml] parseAnimationClipDescriptor failed: {}",
+             exception.what());
+    return false;
+  }
+}
+
+eastl::string AssetYaml::serializeAnimationClipDescriptor(
+    const AnimationClipAssetDescriptor& descriptor) {
+  YAML::Emitter emitter;
+  emitter << YAML::BeginMap;
+  emitter << YAML::Key << "type" << YAML::Value << "AnimationClip";
+  emitter << YAML::Key << "guid" << YAML::Value << descriptor.guid.c_str();
+  emitter << YAML::Key << "source" << YAML::Value << descriptor.source.c_str();
+  if (!descriptor.archived_source.empty()) {
+    emitter << YAML::Key << "archived_source" << YAML::Value
+            << descriptor.archived_source.c_str();
+  }
+  if (descriptor.read_only) {
+    emitter << YAML::Key << "read_only" << YAML::Value << true;
+  }
+  if (!descriptor.origin.empty()) {
+    emitter << YAML::Key << "origin" << YAML::Value
+            << descriptor.origin.c_str();
+  }
+  emitter << YAML::EndMap;
+  return eastl::string(emitter.c_str());
+}
+
+bool AssetYaml::parseAnimationClipData(const eastl::string& yaml_text,
+                                       AnimationClipData& out_data) {
+  try {
+    const YAML::Node root = loadRoot(yaml_text);
+    if (!root || !root.IsMap()) {
+      return false;
+    }
+    return parseClipDataBody(root, out_data);
+  } catch (const YAML::Exception& exception) {
+    LOG_WARN("[AssetYaml] parseAnimationClipData failed: {}", exception.what());
+    return false;
+  }
+}
+
+eastl::string AssetYaml::serializeAnimationClipData(
+    const AnimationClipData& data) {
+  YAML::Emitter emitter;
+  emitter << YAML::BeginMap;
+  emitClipDataFields(emitter, data);
+  emitter << YAML::EndMap;
+  return eastl::string(emitter.c_str());
+}
+
+bool AssetYaml::parseNativeAnimationClipAsset(
+    const eastl::string& yaml_text, eastl::string& out_guid,
+    AnimationClipData& out_clip, bool* out_read_only,
+    eastl::string* out_duplicated_from_guid) {
+  try {
+    const YAML::Node root = loadRoot(yaml_text);
+    if (!root || !root.IsMap()) {
+      return false;
+    }
+    const YAML::Node type_node = root["type"];
+    if (!type_node || !type_node.IsScalar() ||
+        type_node.as<std::string>() != "AnimationClip") {
+      return false;
+    }
+    if (!readStringField(root, "guid", out_guid)) {
+      return false;
+    }
+    // Native `.anim.asset` files store engine Z-up coordinates directly unless
+    // explicitly tagged otherwise.
+    if (!parseClipDataBody(root, out_clip)) {
+      return false;
+    }
+    if (!root["coordinate_space"]) {
+      out_clip.coordinate_space = AnimationClipCoordinateSpace::EngineZUp;
+    }
+    if (out_read_only != nullptr) {
+      *out_read_only = false;
+      const YAML::Node ro_node = root["read_only"];
+      if (ro_node && ro_node.IsScalar()) {
+        *out_read_only = ro_node.as<bool>();
+      }
+    }
+    if (out_duplicated_from_guid != nullptr) {
+      out_duplicated_from_guid->clear();
+      readOptionalStringField(root, "duplicated_from",
+                              *out_duplicated_from_guid);
+    }
+    return true;
+  } catch (const YAML::Exception& exception) {
+    LOG_WARN("[AssetYaml] parseNativeAnimationClipAsset failed: {}",
+             exception.what());
+    return false;
+  }
+}
+
+eastl::string AssetYaml::serializeNativeAnimationClipAsset(
+    const eastl::string& guid, const AnimationClipData& clip,
+    const eastl::string& duplicated_from_guid) {
+  AnimationClipData engine_clip = clip;
+  engine_clip.coordinate_space = AnimationClipCoordinateSpace::EngineZUp;
+
+  YAML::Emitter emitter;
+  emitter << YAML::BeginMap;
+  emitter << YAML::Key << "type" << YAML::Value << "AnimationClip";
+  emitter << YAML::Key << "guid" << YAML::Value << guid.c_str();
+  emitter << YAML::Key << "read_only" << YAML::Value << false;
+  emitter << YAML::Key << "origin" << YAML::Value << "native";
+  if (!duplicated_from_guid.empty()) {
+    emitter << YAML::Key << "duplicated_from" << YAML::Value
+            << duplicated_from_guid.c_str();
+  }
+  emitClipDataFields(emitter, engine_clip);
   emitter << YAML::EndMap;
   return eastl::string(emitter.c_str());
 }

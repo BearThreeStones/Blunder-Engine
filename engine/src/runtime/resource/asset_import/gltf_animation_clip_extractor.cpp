@@ -438,6 +438,8 @@ ImportResult registerSingleAnimationClip(
   AnimationClipAssetDescriptor descriptor{};
   descriptor.guid = asset_registry->allocateGuid();
   descriptor.source = intermediate_virtual;
+  descriptor.read_only = true;
+  descriptor.origin = "gltf";
   normalizeVirtualPathSlashes(descriptor.source);
 
   const eastl::string descriptor_virtual =

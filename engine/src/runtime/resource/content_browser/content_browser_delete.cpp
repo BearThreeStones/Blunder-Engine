@@ -41,6 +41,7 @@ bool isDescriptorPath(const eastl::string& path) {
   return endsWithSuffix(path, ".mesh.yaml") ||
          endsWithSuffix(path, ".texture.yaml") ||
          endsWithSuffix(path, ".animation.yaml") ||
+         endsWithSuffix(path, ".anim.asset") ||
          endsWithSuffix(path, ".scene.asset");
 }
 

@@ -442,6 +442,55 @@ export component FloatingPanelWindow inherits Window {
     in property <bool> anim-preview-input-suppressed: false;
     in property <[ClipAnatomyRow]> anim-preview-anatomy-rows: [];
     in-out property <string> anim-preview-anatomy-filter: "";
+
+    // Slice 3 AnimationWindow clip authoring.
+    in property <bool> anim-clip-open: false;
+    in property <bool> anim-clip-read-only: false;
+    in property <string> anim-clip-read-only-reason: "";
+    in property <bool> anim-clip-dirty: false;
+    in property <bool> anim-clip-can-undo: false;
+    in property <bool> anim-clip-can-redo: false;
+    in property <bool> anim-clip-can-save: false;
+    in property <bool> anim-clip-can-duplicate: false;
+    in property <string> anim-clip-undo-label: "";
+    in property <string> anim-clip-redo-label: "";
+    in property <bool> anim-clip-snap-enabled: true;
+    in property <int> anim-clip-snap-fps: 30;
+    in property <int> anim-clip-inspector-kind: 0;
+    in property <string> anim-clip-inspector-header: "";
+    in property <int> anim-clip-inspector-channel: 0;
+    in property <int> anim-clip-inspector-interp: 1;
+    in-out property <string> anim-clip-inspector-time-text: "";
+    in-out property <string> anim-clip-inspector-x-text: "";
+    in-out property <string> anim-clip-inspector-y-text: "";
+    in-out property <string> anim-clip-inspector-z-text: "";
+    in-out property <string> anim-clip-inspector-w-text: "";
+    in property <bool> anim-clip-inspector-rot-euler: true;
+    in-out property <string> anim-clip-inspector-method-name: "";
+    in-out property <string> anim-clip-inspector-method-args: "";
+    in property <bool> anim-clip-inspector-method-args-over-cap: false;
+
+    callback anim-window-focus-changed(bool);
+    callback anim-clip-undo-requested();
+    callback anim-clip-redo-requested();
+    callback anim-clip-save-requested();
+    callback anim-clip-duplicate-requested();
+    callback anim-clip-snap-toggled();
+    callback anim-clip-snap-fps-changed(int);
+    callback anim-clip-add-key-requested();
+    callback anim-clip-add-event-requested();
+    callback anim-clip-delete-key-requested();
+    callback anim-clip-key-selected(bool, string, int, int);
+    callback anim-clip-key-drag-started(bool, string, int, int);
+    callback anim-clip-key-drag-moved(float);
+    callback anim-clip-key-drag-ended();
+    callback anim-clip-key-drag-cancelled();
+    callback anim-clip-inspector-time-committed(string);
+    callback anim-clip-inspector-interp-changed(int);
+    callback anim-clip-inspector-rot-mode-changed(bool);
+    callback anim-clip-inspector-value-committed(string, string, string, string);
+    callback anim-clip-inspector-method-name-committed(string);
+    callback anim-clip-inspector-method-args-committed(string);
     callback anim-preview-play-requested();
     callback anim-preview-pause-requested();
     callback anim-preview-stop-requested();
@@ -1029,6 +1078,52 @@ export component FloatingPanelWindow inherits Window {
                 timescale-committed => { root.anim-preview-params-edited(); }
                 seeked(t) => { root.anim-preview-seeked(t); }
                 fire-target-changed(name) => { root.anim-preview-fire-target-changed(name); }
+                clip-open: root.anim-clip-open;
+                clip-read-only: root.anim-clip-read-only;
+                clip-read-only-reason: root.anim-clip-read-only-reason;
+                clip-dirty: root.anim-clip-dirty;
+                clip-can-undo: root.anim-clip-can-undo;
+                clip-can-redo: root.anim-clip-can-redo;
+                clip-can-save: root.anim-clip-can-save;
+                clip-can-duplicate: root.anim-clip-can-duplicate;
+                clip-undo-label: root.anim-clip-undo-label;
+                clip-redo-label: root.anim-clip-redo-label;
+                clip-snap-enabled: root.anim-clip-snap-enabled;
+                clip-snap-fps: root.anim-clip-snap-fps;
+                inspector-kind: root.anim-clip-inspector-kind;
+                inspector-header: root.anim-clip-inspector-header;
+                inspector-channel: root.anim-clip-inspector-channel;
+                inspector-interp: root.anim-clip-inspector-interp;
+                inspector-time-text <=> root.anim-clip-inspector-time-text;
+                inspector-x-text <=> root.anim-clip-inspector-x-text;
+                inspector-y-text <=> root.anim-clip-inspector-y-text;
+                inspector-z-text <=> root.anim-clip-inspector-z-text;
+                inspector-w-text <=> root.anim-clip-inspector-w-text;
+                inspector-rot-euler: root.anim-clip-inspector-rot-euler;
+                inspector-method-name <=> root.anim-clip-inspector-method-name;
+                inspector-method-args <=> root.anim-clip-inspector-method-args;
+                inspector-method-args-over-cap: root.anim-clip-inspector-method-args-over-cap;
+                anim-window-focus-changed(f) => { root.anim-window-focus-changed(f); }
+                undo-requested => { root.anim-clip-undo-requested(); }
+                redo-requested => { root.anim-clip-redo-requested(); }
+                save-requested => { root.anim-clip-save-requested(); }
+                duplicate-requested => { root.anim-clip-duplicate-requested(); }
+                snap-toggled => { root.anim-clip-snap-toggled(); }
+                snap-fps-changed(fps) => { root.anim-clip-snap-fps-changed(fps); }
+                add-key-requested => { root.anim-clip-add-key-requested(); }
+                add-event-requested => { root.anim-clip-add-event-requested(); }
+                delete-key-requested => { root.anim-clip-delete-key-requested(); }
+                key-selected(m, b, c, i) => { root.anim-clip-key-selected(m, b, c, i); }
+                key-drag-started(m, b, c, i) => { root.anim-clip-key-drag-started(m, b, c, i); }
+                key-drag-moved(t) => { root.anim-clip-key-drag-moved(t); }
+                key-drag-ended => { root.anim-clip-key-drag-ended(); }
+                key-drag-cancelled => { root.anim-clip-key-drag-cancelled(); }
+                inspector-time-committed(t) => { root.anim-clip-inspector-time-committed(t); }
+                inspector-interp-changed(v) => { root.anim-clip-inspector-interp-changed(v); }
+                inspector-rot-mode-changed(e) => { root.anim-clip-inspector-rot-mode-changed(e); }
+                inspector-value-committed(x, y, z, w) => { root.anim-clip-inspector-value-committed(x, y, z, w); }
+                inspector-method-name-committed(n) => { root.anim-clip-inspector-method-name-committed(n); }
+                inspector-method-args-committed(a) => { root.anim-clip-inspector-method-args-committed(a); }
             }
 
             grip := Rectangle {

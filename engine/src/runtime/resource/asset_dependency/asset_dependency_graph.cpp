@@ -131,6 +131,11 @@ void AssetDependencyGraph::rebuildFromProject(FileSystem& file_system,
         leaves.intermediate_source_path = descriptor.source;
       }
       m_leaves[guid] = leaves;
+      continue;
+    }
+
+    if (endsWith(virtual_path, ".anim.asset")) {
+      m_leaves[guid] = leaves;
     }
   }
 }

@@ -174,10 +174,20 @@ enum class AnimationChannel {
   Scale,
 };
 
+enum class AnimationClipCoordinateSpace : uint8_t {
+  GltfYUp = 0,
+  EngineZUp = 1,
+};
+
 struct AnimationKeyframe {
   float time{0.0f};
   /// Translation/scale: 3 floats; rotation: 4 floats (quaternion xyzw).
   eastl::vector<float> value;
+
+  bool operator==(const AnimationKeyframe& o) const {
+    return time == o.time && value == o.value;
+  }
+  bool operator!=(const AnimationKeyframe& o) const { return !(*this == o); }
 };
 
 struct AnimationTrack {
@@ -185,6 +195,12 @@ struct AnimationTrack {
   AnimationChannel channel{AnimationChannel::Translation};
   AnimationInterpolation interpolation{AnimationInterpolation::Constant};
   eastl::vector<AnimationKeyframe> keys;
+
+  bool operator==(const AnimationTrack& o) const {
+    return bone == o.bone && channel == o.channel &&
+           interpolation == o.interpolation && keys == o.keys;
+  }
+  bool operator!=(const AnimationTrack& o) const { return !(*this == o); }
 };
 
 /// Timed logical event for method-track dispatch (Phase 5).
@@ -192,20 +208,36 @@ struct AnimationMethodKey {
   eastl::string name;
   float time{0.0f};
   eastl::vector<float> args;
+
+  bool operator==(const AnimationMethodKey& o) const {
+    return name == o.name && time == o.time && args == o.args;
+  }
+  bool operator!=(const AnimationMethodKey& o) const { return !(*this == o); }
 };
 
 struct AnimationClipData {
   static constexpr int kVersion = 1;
   eastl::string name;
   float duration{0.0f};
+  AnimationClipCoordinateSpace coordinate_space{
+      AnimationClipCoordinateSpace::GltfYUp};
   eastl::vector<AnimationTrack> tracks;
   eastl::vector<AnimationMethodKey> method_keys;
+
+  bool operator==(const AnimationClipData& o) const {
+    return name == o.name && duration == o.duration &&
+           coordinate_space == o.coordinate_space && tracks == o.tracks &&
+           method_keys == o.method_keys;
+  }
+  bool operator!=(const AnimationClipData& o) const { return !(*this == o); }
 };
 
 struct AnimationClipAssetDescriptor {
   eastl::string guid;
   eastl::string source;
   eastl::string archived_source;
+  bool read_only{false};
+  eastl::string origin;
 };
 
 /// Reusable AnimationTree topology body (Intermediate / Asset).

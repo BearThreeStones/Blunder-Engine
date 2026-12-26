@@ -96,6 +96,20 @@ void AnimationPlayer::injectClipData(const eastl::string& guid,
   if (guid.empty()) {
     return;
   }
+  const bool update_current =
+      m_has_current_clip && !m_current_clip_name.empty() &&
+      [&]() {
+        eastl::string current_guid;
+        return getClipGuid(m_current_clip_name, current_guid) &&
+               current_guid == guid;
+      }();
+  if (update_current) {
+    m_current_clip = clip;
+    m_clip_length = m_current_clip.duration;
+    if (m_position > m_clip_length) {
+      m_position = m_clip_length > 0.0f ? m_clip_length : 0.0f;
+    }
+  }
   m_injected_clips[guid] =
       eastl::make_unique<AnimationClipData>(eastl::move(clip));
 }

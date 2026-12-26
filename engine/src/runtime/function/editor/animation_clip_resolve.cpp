@@ -8,6 +8,7 @@
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/asset_registry/asset_registry.h"
 
+#include <cstring>
 #include <filesystem>
 
 namespace Blunder {
@@ -66,6 +67,12 @@ void convertClipTracksGltfToEngine(AnimationClipData& clip) {
   }
 }
 
+bool endsWithSuffix(const eastl::string& value, const char* suffix) {
+  const size_t suffix_len = std::strlen(suffix);
+  return value.size() >= suffix_len &&
+         value.compare(value.size() - suffix_len, suffix_len, suffix) == 0;
+}
+
 }  // namespace
 
 bool resolveAnimationClipFromAssets(void* /*userdata*/, const eastl::string& guid,
@@ -87,6 +94,20 @@ bool resolveAnimationClipFromAssets(void* /*userdata*/, const eastl::string& gui
     return false;
   }
 
+  if (endsWithSuffix(descriptor_virtual, ".anim.asset")) {
+    eastl::string file_guid;
+    const bool parsed = AssetYaml::parseNativeAnimationClipAsset(
+        descriptor_yaml, file_guid, out_clip);
+    if (!parsed) {
+      return false;
+    }
+    if (out_clip.coordinate_space == AnimationClipCoordinateSpace::GltfYUp) {
+      convertClipTracksGltfToEngine(out_clip);
+    }
+    out_clip.coordinate_space = AnimationClipCoordinateSpace::EngineZUp;
+    return true;
+  }
+
   AnimationClipAssetDescriptor descriptor{};
   if (!AssetYaml::parseAnimationClipDescriptor(descriptor_yaml, descriptor)) {
     return false;
@@ -102,7 +123,10 @@ bool resolveAnimationClipFromAssets(void* /*userdata*/, const eastl::string& gui
 
   const bool parsed = AssetYaml::parseAnimationClipData(clip_yaml, out_clip);
   if (parsed) {
-    convertClipTracksGltfToEngine(out_clip);
+    if (out_clip.coordinate_space == AnimationClipCoordinateSpace::GltfYUp) {
+      convertClipTracksGltfToEngine(out_clip);
+    }
+    out_clip.coordinate_space = AnimationClipCoordinateSpace::EngineZUp;
   }
   return parsed;
 }

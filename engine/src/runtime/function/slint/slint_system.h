@@ -49,6 +49,7 @@ namespace Blunder {
 
 class UiHost;
 class RenderGraphEditorController;
+class AnimationClipEditorController;
 class AnimationTreeEditorController;
 
 
@@ -681,6 +682,16 @@ class SlintSystem final : public IEditorUiPresentation {
   void bindAnimationTreePanelCallbacks(MainEditorWindow& component);
   void syncAnimationTreePanel(bool force = false);
   bool handleAnimationTreeShortcut(const SDL_Event& event);
+  void ensureAnimationClipController();
+  void notifyViewportAfterAnimationClipEdit();
+  void bindAnimationWindowEditorCallbacks(MainEditorWindow& component);
+  void bindFloatingAnimationWindowEditorCallbacks(
+      DockFloatingWindowHost::Callbacks& callbacks);
+  void syncAnimationWindowEditorPanel(bool force = false);
+  void fillFloatingAnimationEditorSnapshot(MainEditorWindow& main,
+                                           NativeFloatPanelSnapshot& snapshot);
+  bool handleAnimationWindowShortcut(const SDL_Event& event,
+                                     bool from_floating = false);
   void processPendingRenderGraphDialogs();
   void openRenderGraphOpenDialog();
   void openRenderGraphSaveAsDialog();
@@ -1012,6 +1023,10 @@ class SlintSystem final : public IEditorUiPresentation {
   bool m_anim_timescale_dragging{false};
   uint32_t m_anim_anatomy_revision{0};
   bool m_anim_anatomy_synced{false};
+  std::unique_ptr<AnimationClipEditorController> m_anim_clip_controller;
+  uint64_t m_anim_clip_last_doc_rev{0};
+  uint64_t m_anim_clip_last_ctrl_rev{0};
+  bool m_anim_window_focused{false};
   float m_shell_delta_time{0.0f};
   bool m_prev_settings_visible{false};
 };
