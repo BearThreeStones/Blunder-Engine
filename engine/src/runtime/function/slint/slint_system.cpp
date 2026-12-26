@@ -1,3 +1,4 @@
+#include "runtime/function/editor/render_graph_editor_controller.h"
 #include "runtime/function/slint/slint_system.h"
 
 #include <slint.h>
@@ -438,6 +439,7 @@ SDL_WindowID SlintSystem::SlintWindowAdapter::windowId() const {
   return window ? SDL_GetWindowID(window) : 0;
 }
 
+SlintSystem::SlintSystem() = default;
 SlintSystem::~SlintSystem() { shutdown(); }
 
 slint::platform::AbstractRenderer& SlintSystem::SlintWindowAdapter::renderer() {
@@ -1941,6 +1943,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
         host.enqueue(UiEvent::simple(UiEventKind::alignCameraToView));
       }));
   component.on_profiler_dock_toggled([this]() { toggleProfilerDock(); });
+  bindRenderGraphCallbacks(component);
   component.on_slint_preview_file_selected([this](int index) {
     m_slint_preview.selectFile(index);
   });
@@ -2587,6 +2590,17 @@ void SlintSystem::shutdown() {
   }
 
   m_floating_host.shutdown();
+  if (m_rg_dialog_state) {
+    std::lock_guard<std::mutex> lock(m_rg_dialog_state->mutex);
+    m_rg_dialog_state->alive = false;
+  }
+  m_rg_dialog_state.reset();
+  m_rg_capture_once_pending = false;
+  if (g_runtime_global_context.m_render_system) {
+    g_runtime_global_context.m_render_system->frameGraphLiveSnapshots()
+        .setCaptureEnabled(false);
+  }
+  m_rg_controller.reset();
 
   if (m_project_manager_component) {
     m_project_manager_component->operator->()->hide();
@@ -8711,6 +8725,7 @@ void SlintSystem::syncTransformToolbarFromEngine() {
     }
     syncHistoryPanel();
     syncConsolePanel();
+    syncRenderGraphPanel();
     if (PlaySessionController* session =
             g_runtime_global_context.m_play_session.get()) {
       session->poll();
@@ -13046,6 +13061,7 @@ void SlintSystem::beginFrame() {
     m_pending_file_dialog_is_import = false;
     openImportFileDialog();
   }
+  processPendingRenderGraphDialogs();
   phases.mark("sessionMs");
 
   try {

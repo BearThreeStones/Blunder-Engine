@@ -96,3 +96,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0082](0082-frame-graph-parallel-recording-worker-pools.md) | Frame graph Slice 4: Per-worker command pools and parallel wave pass recording |
 | [0083](0083-ecs-dod-jobified-hot-systems.md) | Jobified ECS/DOD hot systems with scoped parallel-for barrier |
 | [0084](0084-frame-graph-asset-registry-hot-reload.md) | Frame graph Slice 5a: .rendergraph asset format, node registry, custom passes, and atomic hot reload |
+| [0085](0085-frame-graph-node-editor-live-inspector.md) | Frame graph Slice 5b: Interactive Render Graph Node Editor and Live Inspector |

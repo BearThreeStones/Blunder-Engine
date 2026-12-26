@@ -88,15 +88,14 @@ bool pathsMatchNormalized(const std::filesystem::path& a,
 }
 
 std::filesystem::path resolveShaderPath(
-    const std::filesystem::path& graph_path, const std::string& shader_path) {
-  std::filesystem::path sp(shader_path);
+    const std::filesystem::path& base_dir, const std::string& shader_path) {
+  const std::filesystem::path sp = pathFromUtf8(shader_path);
   if (sp.is_absolute()) {
     return normalizePathForCompare(sp);
   }
   std::error_code ec;
-  if (!graph_path.empty()) {
-    const std::filesystem::path abs_graph = normalizePathForCompare(graph_path);
-    const std::filesystem::path rel = abs_graph.parent_path() / sp;
+  if (!base_dir.empty()) {
+    const std::filesystem::path rel = normalizePathForCompare(base_dir) / sp;
     if (std::filesystem::exists(rel, ec) && !ec) {
       return normalizePathForCompare(rel);
     }
@@ -105,9 +104,8 @@ std::filesystem::path resolveShaderPath(
   if (std::filesystem::exists(sp, ec) && !ec) {
     return normalizePathForCompare(sp);
   }
-  if (!graph_path.empty()) {
-    return normalizePathForCompare(
-        normalizePathForCompare(graph_path).parent_path() / sp);
+  if (!base_dir.empty()) {
+    return normalizePathForCompare(normalizePathForCompare(base_dir) / sp);
   }
   return normalizePathForCompare(sp);
 }
@@ -183,13 +181,15 @@ struct RenderGraphHotReloadManager::EfswBridge
   void start(const std::filesystem::path& graph_path,
              const std::vector<std::filesystem::path>& shader_paths) {
     stop();
-    if (graph_path.empty()) return;
+    if (graph_path.empty() && shader_paths.empty()) return;
     std::vector<std::filesystem::path> norm_shaders;
     norm_shaders.reserve(shader_paths.size());
     for (const auto& sp : shader_paths) {
       norm_shaders.push_back(normalizePathForCompare(sp));
     }
-    const std::filesystem::path norm_graph = normalizePathForCompare(graph_path);
+    const std::filesystem::path norm_graph =
+        graph_path.empty() ? std::filesystem::path{}
+                           : normalizePathForCompare(graph_path);
     const std::vector<std::filesystem::path> dirs =
         collectParentDirs(norm_graph, norm_shaders);
     {
@@ -237,7 +237,7 @@ struct RenderGraphHotReloadManager::EfswBridge
                         const std::string& filename, efsw::Action,
                         const std::string&) override {
     const std::filesystem::path changed =
-        normalizePathForCompare(std::filesystem::path(dir) / filename);
+        normalizePathForCompare(pathFromUtf8(dir) / pathFromUtf8(filename));
     bool hit = false;
     {
       std::lock_guard<std::mutex> lock(m_mutex);
@@ -300,11 +300,32 @@ void RenderGraphHotReloadManager::stopWatching() {
   m_watch_dirty.store(false, std::memory_order_release);
 }
 
+void RenderGraphHotReloadManager::reset() {
+  stopWatching();
+  m_active_asset.reset();
+  m_active_generation = 0;
+  m_watched_graph_path.clear();
+  m_in_memory_text.clear();
+  m_in_memory_base_dir.clear();
+  m_graph_stamp = WatchedFileStamp{};
+  m_watched_shaders.clear();
+  m_last_diagnostics.clear();
+  m_last_reload_ok = false;
+  m_has_attempted_reload = false;
+  m_last_reload_unix_ms = 0;
+  m_reload_success_count = 0;
+  m_fallback_count = 0;
+}
+
 void RenderGraphHotReloadManager::refreshFileStamps() {
+  std::filesystem::path shader_base_dir;
   if (!m_watched_graph_path.empty()) {
     m_graph_stamp.path = m_watched_graph_path;
     m_graph_stamp.last_write_time = queryWriteTime(
         m_watched_graph_path, m_graph_stamp.file_size, m_graph_stamp.exists);
+    shader_base_dir = normalizePathForCompare(m_watched_graph_path).parent_path();
+  } else {
+    shader_base_dir = m_in_memory_base_dir;
   }
   m_watched_shaders.clear();
   std::vector<std::filesystem::path> shader_paths;
@@ -320,7 +341,7 @@ void RenderGraphHotReloadManager::refreshFileStamps() {
         continue;
       }
       WatchedFileStamp st{};
-      st.path = resolveShaderPath(m_watched_graph_path, sp->string_val);
+      st.path = resolveShaderPath(shader_base_dir, sp->string_val);
       st.last_write_time = queryWriteTime(st.path, st.file_size, st.exists);
       shader_paths.push_back(st.path);
       m_watched_shaders.push_back(std::move(st));
@@ -332,15 +353,14 @@ void RenderGraphHotReloadManager::refreshFileStamps() {
 }
 
 bool RenderGraphHotReloadManager::anyFileChanged() const {
-  if (m_watched_graph_path.empty()) {
-    return false;
-  }
-  uintmax_t sz = 0;
-  bool ex = false;
-  const auto wt = queryWriteTime(m_watched_graph_path, sz, ex);
-  if (ex != m_graph_stamp.exists || sz != m_graph_stamp.file_size ||
-      wt != m_graph_stamp.last_write_time) {
-    return true;
+  if (!m_watched_graph_path.empty()) {
+    uintmax_t sz = 0;
+    bool ex = false;
+    const auto wt = queryWriteTime(m_watched_graph_path, sz, ex);
+    if (ex != m_graph_stamp.exists || sz != m_graph_stamp.file_size ||
+        wt != m_graph_stamp.last_write_time) {
+      return true;
+    }
   }
   for (const auto& ws : m_watched_shaders) {
     uintmax_t ssz = 0;
@@ -357,6 +377,11 @@ bool RenderGraphHotReloadManager::tryApplyCandidate(
     std::string_view text, const FrameGraphNodeRegistry& registry,
     const RenderGraphBuildInputs& validation_inputs,
     const FrameGraphCompileOptions& compile_options) {
+  m_has_attempted_reload = true;
+  m_last_reload_unix_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+          .count();
   std::vector<RenderGraphDiagnostic> diags;
   RenderGraphAsset candidate{};
   if (!parseRenderGraphAsset(text, candidate, diags)) {
@@ -378,9 +403,13 @@ bool RenderGraphHotReloadManager::tryApplyCandidate(
   stage_inputs.staging_generation = staging_gen;
   stage_inputs.reuse_active_custom_passes = false;
   stage_inputs.defer_commit_custom_passes = true;
-  if (stage_inputs.asset_base_dir.empty() && !m_watched_graph_path.empty()) {
-    stage_inputs.asset_base_dir =
-        normalizePathForCompare(m_watched_graph_path).parent_path();
+  if (stage_inputs.asset_base_dir.empty()) {
+    if (!m_watched_graph_path.empty()) {
+      stage_inputs.asset_base_dir =
+          normalizePathForCompare(m_watched_graph_path).parent_path();
+    } else if (!m_in_memory_base_dir.empty()) {
+      stage_inputs.asset_base_dir = m_in_memory_base_dir;
+    }
   }
 
   FrameGraph staging_graph;
@@ -416,11 +445,36 @@ bool RenderGraphHotReloadManager::loadFromText(
   return tryApplyCandidate(text, registry, validation_inputs, compile_options);
 }
 
+bool RenderGraphHotReloadManager::loadFromTextWithBaseDir(
+    std::string_view text, const std::filesystem::path& base_dir,
+    const FrameGraphNodeRegistry& registry,
+    const RenderGraphBuildInputs& validation_inputs,
+    const FrameGraphCompileOptions& compile_options) {
+  stopWatching();
+  m_watched_graph_path.clear();
+  m_watched_shaders.clear();
+  m_graph_stamp = WatchedFileStamp{};
+  m_in_memory_text = std::string(text);
+  m_in_memory_base_dir = base_dir.empty() ? std::filesystem::path{}
+                                          : normalizePathForCompare(base_dir);
+  RenderGraphBuildInputs stage_inputs = validation_inputs;
+  if (!m_in_memory_base_dir.empty()) {
+    stage_inputs.asset_base_dir = m_in_memory_base_dir;
+  }
+  const bool ok =
+      tryApplyCandidate(text, registry, stage_inputs, compile_options);
+  refreshFileStamps();
+  startEfswWatch();
+  return ok;
+}
+
 bool RenderGraphHotReloadManager::watchFile(
     const std::filesystem::path& graph_path,
     const FrameGraphNodeRegistry& registry,
     const RenderGraphBuildInputs& validation_inputs,
     const FrameGraphCompileOptions& compile_options) {
+  m_in_memory_text.clear();
+  m_in_memory_base_dir.clear();
   m_watched_graph_path =
       graph_path.empty() ? std::filesystem::path{}
                          : normalizePathForCompare(graph_path);
@@ -436,6 +490,17 @@ bool RenderGraphHotReloadManager::reloadNow(
     const FrameGraphCompileOptions& compile_options) {
   m_watch_dirty.store(false, std::memory_order_release);
   if (m_watched_graph_path.empty()) {
+    if (!m_in_memory_text.empty()) {
+      const bool ok = tryApplyCandidate(m_in_memory_text, registry,
+                                        validation_inputs, compile_options);
+      refreshFileStamps();
+      return ok;
+    }
+    m_has_attempted_reload = true;
+    m_last_reload_unix_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count();
     RenderGraphDiagnostic d{};
     d.code = RenderGraphDiagCode::FileReadError;
     d.severity = RenderGraphDiagSeverity::Error;
@@ -449,6 +514,11 @@ bool RenderGraphHotReloadManager::reloadNow(
   std::string text;
   std::string err;
   if (!readTextFile(m_watched_graph_path, text, err)) {
+    m_has_attempted_reload = true;
+    m_last_reload_unix_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count();
     RenderGraphDiagnostic d{};
     d.code = RenderGraphDiagCode::FileReadError;
     d.severity = RenderGraphDiagSeverity::Error;

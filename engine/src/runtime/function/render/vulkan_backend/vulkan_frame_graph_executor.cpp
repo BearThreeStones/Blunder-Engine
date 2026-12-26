@@ -1,6 +1,7 @@
 #include "runtime/function/render/vulkan_backend/vulkan_frame_graph_executor.h"
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 #include "EASTL/unordered_map.h"
@@ -50,6 +51,7 @@ void VulkanFrameGraphExecutor::shutdown() {
   m_job_scratch.clear();
   m_wave_cmds.clear();
   m_wave_ok.clear();
+  m_wave_cpu_ms.clear();
   m_job_system = nullptr;
   m_sync = nullptr;
   m_context = nullptr;
@@ -150,8 +152,16 @@ void VulkanFrameGraphExecutor::recordPassJob(void* data) {
   VulkanFrameGraphRecorder local_recorder;
   local_recorder.bind(job->graph, cmd, job->queue, job->gfx_family,
                       job->comp_family, job->use_compute);
-  const FrameGraphExecuteResult exec_res =
-      job->graph->executePass(job->pass, local_recorder);
+  FrameGraphExecuteResult exec_res{};
+  if (job->capture_timing && job->out_cpu_ms != nullptr) {
+    const auto t0 = std::chrono::steady_clock::now();
+    exec_res = job->graph->executePass(job->pass, local_recorder);
+    const auto t1 = std::chrono::steady_clock::now();
+    *job->out_cpu_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count();
+  } else {
+    exec_res = job->graph->executePass(job->pass, local_recorder);
+  }
 
   const VkResult end_res = end_guard.end();
   if (end_res != VK_SUCCESS) {
@@ -319,11 +329,41 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
 
       owner_recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family,
                           use_compute);
-      const FrameGraphExecuteResult exec_res =
-          graph.executeSubmission(sub_idx, owner_recorder);
-      if (!exec_res.ok) {
-        vkEndCommandBuffer(cmd);
-        return result;
+      if (!params.capture_pass_timings) {
+        const FrameGraphExecuteResult exec_res =
+            graph.executeSubmission(sub_idx, owner_recorder);
+        if (!exec_res.ok) {
+          vkEndCommandBuffer(cmd);
+          return result;
+        }
+      } else {
+        owner_recorder.beginSubmission(sub);
+        for (size_t wi = 0; wi < sub.waves.size(); ++wi) {
+          const uint32_t wave_idx = static_cast<uint32_t>(wi);
+          const FrameGraphWave& wave = sub.waves[wi];
+          graph.emitWaveBarriers(sub_idx, wave_idx, owner_recorder);
+          for (const FrameGraphPassHandle pass : wave.passes) {
+            const auto t0 = std::chrono::steady_clock::now();
+            const FrameGraphExecuteResult pass_res =
+                graph.executePass(pass, owner_recorder);
+            const auto t1 = std::chrono::steady_clock::now();
+            if (!pass_res.ok) {
+              owner_recorder.endSubmission(sub);
+              vkEndCommandBuffer(cmd);
+              return result;
+            }
+            FrameGraphPassCpuTiming timing{};
+            timing.pass_index = pass.index;
+            timing.submission_index = sub_idx;
+            timing.wave_index = wave_idx;
+            timing.cpu_record_ms =
+                std::chrono::duration<double, std::milli>(t1 - t0).count();
+            timing.recorded_in_parallel = false;
+            result.pass_timings.push_back(timing);
+          }
+        }
+        graph.emitSubmissionReleaseBarriers(sub_idx, owner_recorder);
+        owner_recorder.endSubmission(sub);
       }
 
       if (!use_compute && sub_idx == last_graphics_sub &&
@@ -402,7 +442,25 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
                               use_compute);
           graph.emitWaveBarriers(sub_idx, wave_idx, owner_recorder);
           for (const FrameGraphPassHandle pass : wave.passes) {
-            if (!graph.executePass(pass, owner_recorder).ok) {
+            if (params.capture_pass_timings) {
+              const auto t0 = std::chrono::steady_clock::now();
+              const FrameGraphExecuteResult pass_res =
+                  graph.executePass(pass, owner_recorder);
+              const auto t1 = std::chrono::steady_clock::now();
+              if (!pass_res.ok) {
+                flushOwnerCmd();
+                owner_recorder.endSubmission(sub);
+                return result;
+              }
+              FrameGraphPassCpuTiming timing{};
+              timing.pass_index = pass.index;
+              timing.submission_index = sub_idx;
+              timing.wave_index = wave_idx;
+              timing.cpu_record_ms =
+                  std::chrono::duration<double, std::milli>(t1 - t0).count();
+              timing.recorded_in_parallel = false;
+              result.pass_timings.push_back(timing);
+            } else if (!graph.executePass(pass, owner_recorder).ok) {
               flushOwnerCmd();
               owner_recorder.endSubmission(sub);
               return result;
@@ -426,6 +484,9 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
         m_job_scratch.resize(pass_count);
         m_wave_cmds.assign(pass_count, VK_NULL_HANDLE);
         m_wave_ok.assign(pass_count, 0u);
+        if (params.capture_pass_timings) {
+          m_wave_cpu_ms.assign(pass_count, 0.0);
+        }
 
         JobCounter wave_counter;
         for (size_t k = 0; k < pass_count; ++k) {
@@ -441,6 +502,9 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
           job.use_compute = use_compute;
           job.out_cmd = &m_wave_cmds[k];
           job.out_ok = &m_wave_ok[k];
+          job.capture_timing = params.capture_pass_timings;
+          job.out_cpu_ms =
+              params.capture_pass_timings ? &m_wave_cpu_ms[k] : nullptr;
           jobs->submitPriority(&VulkanFrameGraphExecutor::recordPassJob, &job,
                                wave_counter);
         }
@@ -457,6 +521,15 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
             return result;
           }
           submit_cmds.push_back(m_wave_cmds[k]);
+          if (params.capture_pass_timings) {
+            FrameGraphPassCpuTiming timing{};
+            timing.pass_index = wave.passes[k].index;
+            timing.submission_index = sub_idx;
+            timing.wave_index = wave_idx;
+            timing.cpu_record_ms = m_wave_cpu_ms[k];
+            timing.recorded_in_parallel = true;
+            result.pass_timings.push_back(timing);
+          }
         }
 
         result.parallel_waves_dispatched += 1u;

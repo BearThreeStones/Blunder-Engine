@@ -14,6 +14,11 @@
 
 namespace Blunder {
 
+inline std::filesystem::path pathFromUtf8(std::string_view utf8) {
+  return std::filesystem::path(std::u8string_view(
+      reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
 class RenderGraphHotReloadManager final {
  public:
   RenderGraphHotReloadManager();
@@ -27,11 +32,18 @@ class RenderGraphHotReloadManager final {
                     const RenderGraphBuildInputs& validation_inputs,
                     const FrameGraphCompileOptions& compile_options = {});
 
+  bool loadFromTextWithBaseDir(
+      std::string_view text, const std::filesystem::path& base_dir,
+      const FrameGraphNodeRegistry& registry,
+      const RenderGraphBuildInputs& validation_inputs,
+      const FrameGraphCompileOptions& compile_options = {});
+
   bool watchFile(const std::filesystem::path& graph_path,
                  const FrameGraphNodeRegistry& registry,
                  const RenderGraphBuildInputs& validation_inputs,
                  const FrameGraphCompileOptions& compile_options = {});
   void stopWatching();
+  void reset();
 
   bool reloadNow(const FrameGraphNodeRegistry& registry,
                  const RenderGraphBuildInputs& validation_inputs,
@@ -51,6 +63,8 @@ class RenderGraphHotReloadManager final {
   }
   uint64_t activeGeneration() const { return m_active_generation; }
   bool lastReloadSucceeded() const { return m_last_reload_ok; }
+  bool hasAttemptedReload() const { return m_has_attempted_reload; }
+  int64_t lastReloadUnixMs() const { return m_last_reload_unix_ms; }
   uint64_t reloadSuccessCount() const { return m_reload_success_count; }
   uint64_t fallbackCount() const { return m_fallback_count; }
   const std::vector<RenderGraphDiagnostic>& lastDiagnostics() const {
@@ -82,10 +96,14 @@ class RenderGraphHotReloadManager final {
   uint64_t m_active_generation{0};
   uint64_t m_next_staging_generation{1};
   std::filesystem::path m_watched_graph_path;
+  std::string m_in_memory_text;
+  std::filesystem::path m_in_memory_base_dir;
   WatchedFileStamp m_graph_stamp{};
   std::vector<WatchedFileStamp> m_watched_shaders;
   std::vector<RenderGraphDiagnostic> m_last_diagnostics;
   bool m_last_reload_ok{false};
+  bool m_has_attempted_reload{false};
+  int64_t m_last_reload_unix_ms{0};
   uint64_t m_reload_success_count{0};
   uint64_t m_fallback_count{0};
 

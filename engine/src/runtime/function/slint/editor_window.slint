@@ -20,6 +20,20 @@ import { ConsolePanel, ConsoleRow } from "console_panel.slint";
 import { CameraPreviewPanel } from "camera_preview_panel.slint";
 import { FrameTimingHud, FrameTimingPassRow } from "frame_timing_hud.slint";
 import { ProfilerPanel, ProfilerFrameBar, ProfilerLaneRow } from "profiler_panel.slint";
+import {
+    RenderGraphEditorPanel,
+    RenderGraphPaletteItem,
+    RenderGraphCanvasNodeRow,
+    RenderGraphCanvasPortRow,
+    RenderGraphCanvasEdgeRow,
+    RenderGraphParamRow,
+    RenderGraphCustomPortRow,
+    RenderGraphPushConstRow,
+    RenderGraphDiagRow,
+    RenderGraphLivePassRow,
+    RenderGraphLiveResourceRow,
+    RenderGraphLiveSyncRow
+} from "render_graph_editor_panel.slint";
 import { SlintPreviewPanel, SlintDesignRow, SlintLengthRow } from "slint_preview_panel.slint";
 import { ExtensionPanel } from "extension_panel.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
@@ -566,6 +580,113 @@ export component MainEditorWindow inherits Window {
     in property <string> profiler-inspect-detail: "";
     callback profiler-dock-toggled();
     callback profiler-frame-clicked(int);
+
+    // Render Graph Node Editor + Live Inspector (DockPanelKind::render_graph = 11)
+    in-out property <bool> render-graph-dock-open: false;
+    in property <string> rg-file-label: "Untitled.rendergraph";
+    in property <bool> rg-is-dirty: false;
+    in property <bool> rg-can-undo: false;
+    in property <bool> rg-can-redo: false;
+    in property <string> rg-zoom-percent-text: "100%";
+    in property <int> rg-hot-reload-state: 0;
+    in property <string> rg-hot-reload-badge: "Default Pipeline";
+    in property <string> rg-hot-reload-error: "";
+    in-out property <string> rg-palette-search: "";
+    in-out property <string> rg-palette-category: "All";
+    in property <[string]> rg-palette-categories: ["All"];
+    in property <[RenderGraphPaletteItem]> rg-palette-items: [];
+    in property <[RenderGraphCanvasNodeRow]> rg-canvas-nodes: [];
+    in property <[RenderGraphCanvasPortRow]> rg-canvas-ports: [];
+    in property <[RenderGraphCanvasEdgeRow]> rg-canvas-edges: [];
+    in property <bool> rg-wire-active: false;
+    in property <length> rg-wire-x: 0px;
+    in property <length> rg-wire-y: 0px;
+    in property <length> rg-wire-w: 1px;
+    in property <length> rg-wire-h: 1px;
+    in property <string> rg-wire-commands: "";
+    in property <int> rg-selected-edge-index: -1;
+    in-out property <int> rg-right-tab: 0;
+    in-out property <int> rg-live-sub-tab: 0;
+    in property <string> rg-asset-summary-text: "";
+    in property <bool> rg-has-selected-node: false;
+    in property <string> rg-selected-node-id: "";
+    in property <string> rg-selected-node-type: "";
+    in property <string> rg-selected-node-label: "";
+    in property <bool> rg-selected-node-enabled: true;
+    in property <bool> rg-selected-node-sink: false;
+    in property <int> rg-selected-node-queue: 0;
+    in property <bool> rg-selected-node-parallel: true;
+    in property <bool> rg-selected-node-is-custom: false;
+    in property <bool> rg-selected-node-allows-custom-ports: false;
+    in property <[RenderGraphParamRow]> rg-selected-params: [];
+    in property <[RenderGraphCustomPortRow]> rg-selected-custom-ports: [];
+    in property <[RenderGraphPushConstRow]> rg-selected-push-constants: [];
+    in property <int> rg-push-const-bytes: 0;
+    in property <bool> rg-push-const-overflow: false;
+    in property <bool> rg-live-paused: false;
+    in property <bool> rg-live-has-snapshot: false;
+    in property <string> rg-live-parallel-badge: "Parallel: —";
+    in property <string> rg-live-async-badge: "AsyncCompute: —";
+    in property <string> rg-live-summary-line1: "";
+    in property <string> rg-live-summary-line2: "";
+    in property <string> rg-live-summary-line3: "";
+    in property <string> rg-live-summary-line4: "";
+    in property <[RenderGraphLivePassRow]> rg-live-passes: [];
+    in property <[RenderGraphLiveResourceRow]> rg-live-resources: [];
+    in property <[RenderGraphLiveSyncRow]> rg-live-syncs: [];
+    in-out property <bool> rg-diag-expanded: true;
+    in property <int> rg-diag-error-count: 0;
+    in property <int> rg-diag-warning-count: 0;
+    in property <[RenderGraphDiagRow]> rg-diagnostics: [];
+
+    callback render-graph-dock-toggled();
+    callback rg-new-requested();
+    callback rg-open-requested();
+    callback rg-save-requested();
+    callback rg-save-as-requested();
+    callback rg-undo-requested();
+    callback rg-redo-requested();
+    callback rg-fit-requested();
+    callback rg-zoom-step-requested(float);
+    callback rg-apply-requested();
+    callback rg-restore-default-requested();
+    callback rg-reload-requested();
+    callback rg-palette-filter-changed(string, string);
+    callback rg-palette-add-node(string);
+    callback rg-canvas-resized(float, float);
+    callback rg-canvas-pan(float, float);
+    callback rg-canvas-zoom(float, float, float);
+    callback rg-canvas-empty-clicked();
+    callback rg-canvas-cancel-wire();
+    callback rg-canvas-pointer-moved(float, float);
+    callback rg-node-selected(string);
+    callback rg-node-drag-start(string);
+    callback rg-node-drag-move(string, float, float);
+    callback rg-node-drag-end(string);
+    callback rg-node-delete-requested(string);
+    callback rg-port-clicked(string, string, bool, float, float);
+    callback rg-port-disconnect-requested(string, string, bool);
+    callback rg-edge-selected(int);
+    callback rg-edge-delete-requested(int);
+    callback rg-selected-label-committed(string);
+    callback rg-selected-enabled-toggled(bool);
+    callback rg-selected-sink-toggled(bool);
+    callback rg-selected-queue-changed(int);
+    callback rg-selected-parallel-toggled(bool);
+    callback rg-param-bool-toggled(string, bool);
+    callback rg-param-text-committed(string, string);
+    callback rg-shader-browse-requested();
+    callback rg-custom-port-add-requested();
+    callback rg-custom-port-remove-requested(int);
+    callback rg-custom-port-edited(int, string, string, string, string, string, string, string);
+    callback rg-push-const-add-requested();
+    callback rg-push-const-remove-requested(int);
+    callback rg-push-const-edited(int, string, string, string);
+    callback rg-live-pause-toggled();
+    callback rg-live-capture-now-requested();
+    callback rg-live-pass-selected(int);
+    callback rg-live-resource-selected(int);
+    callback rg-diagnostic-clicked(int);
 
     in property <[string]> slint-preview-files: [];
     in property <int> slint-preview-selected-index: -1;
@@ -1465,6 +1586,113 @@ export component MainEditorWindow inherits Window {
                         frame-clicked(index) => { root.profiler-frame-clicked(index); }
                     }
 
+                    if tile.active-panel-kind == 11: RenderGraphEditorPanel {
+                        width: 100%;
+                        height: 100%;
+                        file-label: root.rg-file-label;
+                        is-dirty: root.rg-is-dirty;
+                        can-undo: root.rg-can-undo;
+                        can-redo: root.rg-can-redo;
+                        zoom-percent-text: root.rg-zoom-percent-text;
+                        hot-reload-state: root.rg-hot-reload-state;
+                        hot-reload-badge: root.rg-hot-reload-badge;
+                        hot-reload-error: root.rg-hot-reload-error;
+                        palette-search <=> root.rg-palette-search;
+                        palette-category <=> root.rg-palette-category;
+                        palette-categories: root.rg-palette-categories;
+                        palette-items: root.rg-palette-items;
+                        canvas-nodes: root.rg-canvas-nodes;
+                        canvas-ports: root.rg-canvas-ports;
+                        canvas-edges: root.rg-canvas-edges;
+                        wire-active: root.rg-wire-active;
+                        wire-x: root.rg-wire-x;
+                        wire-y: root.rg-wire-y;
+                        wire-w: root.rg-wire-w;
+                        wire-h: root.rg-wire-h;
+                        wire-commands: root.rg-wire-commands;
+                        selected-edge-index: root.rg-selected-edge-index;
+                        right-tab <=> root.rg-right-tab;
+                        live-sub-tab <=> root.rg-live-sub-tab;
+                        asset-summary-text: root.rg-asset-summary-text;
+                        has-selected-node: root.rg-has-selected-node;
+                        selected-node-id: root.rg-selected-node-id;
+                        selected-node-type: root.rg-selected-node-type;
+                        selected-node-label: root.rg-selected-node-label;
+                        selected-node-enabled: root.rg-selected-node-enabled;
+                        selected-node-sink: root.rg-selected-node-sink;
+                        selected-node-queue: root.rg-selected-node-queue;
+                        selected-node-parallel: root.rg-selected-node-parallel;
+                        selected-node-is-custom: root.rg-selected-node-is-custom;
+                        selected-node-allows-custom-ports: root.rg-selected-node-allows-custom-ports;
+                        selected-params: root.rg-selected-params;
+                        selected-custom-ports: root.rg-selected-custom-ports;
+                        selected-push-constants: root.rg-selected-push-constants;
+                        push-const-bytes: root.rg-push-const-bytes;
+                        push-const-overflow: root.rg-push-const-overflow;
+                        live-paused: root.rg-live-paused;
+                        live-has-snapshot: root.rg-live-has-snapshot;
+                        live-parallel-badge: root.rg-live-parallel-badge;
+                        live-async-badge: root.rg-live-async-badge;
+                        live-summary-line1: root.rg-live-summary-line1;
+                        live-summary-line2: root.rg-live-summary-line2;
+                        live-summary-line3: root.rg-live-summary-line3;
+                        live-summary-line4: root.rg-live-summary-line4;
+                        live-passes: root.rg-live-passes;
+                        live-resources: root.rg-live-resources;
+                        live-syncs: root.rg-live-syncs;
+                        diag-expanded <=> root.rg-diag-expanded;
+                        diag-error-count: root.rg-diag-error-count;
+                        diag-warning-count: root.rg-diag-warning-count;
+                        diagnostics: root.rg-diagnostics;
+                        new-requested => { root.rg-new-requested(); }
+                        open-requested => { root.rg-open-requested(); }
+                        save-requested => { root.rg-save-requested(); }
+                        save-as-requested => { root.rg-save-as-requested(); }
+                        undo-requested => { root.rg-undo-requested(); }
+                        redo-requested => { root.rg-redo-requested(); }
+                        fit-requested => { root.rg-fit-requested(); }
+                        zoom-step-requested(d) => { root.rg-zoom-step-requested(d); }
+                        apply-requested => { root.rg-apply-requested(); }
+                        restore-default-requested => { root.rg-restore-default-requested(); }
+                        reload-requested => { root.rg-reload-requested(); }
+                        palette-filter-changed(q, c) => { root.rg-palette-filter-changed(q, c); }
+                        palette-add-node(t) => { root.rg-palette-add-node(t); }
+                        canvas-resized(w, h) => { root.rg-canvas-resized(w, h); }
+                        canvas-pan(dx, dy) => { root.rg-canvas-pan(dx, dy); }
+                        canvas-zoom(d, x, y) => { root.rg-canvas-zoom(d, x, y); }
+                        canvas-empty-clicked => { root.rg-canvas-empty-clicked(); }
+                        canvas-cancel-wire => { root.rg-canvas-cancel-wire(); }
+                        canvas-pointer-moved(x, y) => { root.rg-canvas-pointer-moved(x, y); }
+                        node-selected(id) => { root.rg-node-selected(id); }
+                        node-drag-start(id) => { root.rg-node-drag-start(id); }
+                        node-drag-move(id, dx, dy) => { root.rg-node-drag-move(id, dx, dy); }
+                        node-drag-end(id) => { root.rg-node-drag-end(id); }
+                        node-delete-requested(id) => { root.rg-node-delete-requested(id); }
+                        port-clicked(n, p, o, x, y) => { root.rg-port-clicked(n, p, o, x, y); }
+                        port-disconnect-requested(n, p, o) => { root.rg-port-disconnect-requested(n, p, o); }
+                        edge-selected(idx) => { root.rg-edge-selected(idx); }
+                        edge-delete-requested(idx) => { root.rg-edge-delete-requested(idx); }
+                        selected-label-committed(s) => { root.rg-selected-label-committed(s); }
+                        selected-enabled-toggled(b) => { root.rg-selected-enabled-toggled(b); }
+                        selected-sink-toggled(b) => { root.rg-selected-sink-toggled(b); }
+                        selected-queue-changed(q) => { root.rg-selected-queue-changed(q); }
+                        selected-parallel-toggled(b) => { root.rg-selected-parallel-toggled(b); }
+                        param-bool-toggled(k, b) => { root.rg-param-bool-toggled(k, b); }
+                        param-text-committed(k, v) => { root.rg-param-text-committed(k, v); }
+                        shader-browse-requested => { root.rg-shader-browse-requested(); }
+                        custom-port-add-requested => { root.rg-custom-port-add-requested(); }
+                        custom-port-remove-requested(i) => { root.rg-custom-port-remove-requested(i); }
+                        custom-port-edited(i, a, b, c, d, e, f, g) => { root.rg-custom-port-edited(i, a, b, c, d, e, f, g); }
+                        push-const-add-requested => { root.rg-push-const-add-requested(); }
+                        push-const-remove-requested(i) => { root.rg-push-const-remove-requested(i); }
+                        push-const-edited(i, n, t, v) => { root.rg-push-const-edited(i, n, t, v); }
+                        live-pause-toggled => { root.rg-live-pause-toggled(); }
+                        live-capture-now-requested => { root.rg-live-capture-now-requested(); }
+                        live-pass-selected(o) => { root.rg-live-pass-selected(o); }
+                        live-resource-selected(r) => { root.rg-live-resource-selected(r); }
+                        diagnostic-clicked(i) => { root.rg-diagnostic-clicked(i); }
+                    }
+
                     if tile.active-panel-kind == 8: SlintPreviewPanel {
                         width: 100%;
                         height: 100%;
@@ -1836,6 +2064,113 @@ export component MainEditorWindow inherits Window {
                             wrap: word-wrap;
                             overflow: elide;
                         }
+                    }
+
+                    if overlay.panel-kind == 11: RenderGraphEditorPanel {
+                        width: 100%;
+                        height: 100%;
+                        file-label: root.rg-file-label;
+                        is-dirty: root.rg-is-dirty;
+                        can-undo: root.rg-can-undo;
+                        can-redo: root.rg-can-redo;
+                        zoom-percent-text: root.rg-zoom-percent-text;
+                        hot-reload-state: root.rg-hot-reload-state;
+                        hot-reload-badge: root.rg-hot-reload-badge;
+                        hot-reload-error: root.rg-hot-reload-error;
+                        palette-search <=> root.rg-palette-search;
+                        palette-category <=> root.rg-palette-category;
+                        palette-categories: root.rg-palette-categories;
+                        palette-items: root.rg-palette-items;
+                        canvas-nodes: root.rg-canvas-nodes;
+                        canvas-ports: root.rg-canvas-ports;
+                        canvas-edges: root.rg-canvas-edges;
+                        wire-active: root.rg-wire-active;
+                        wire-x: root.rg-wire-x;
+                        wire-y: root.rg-wire-y;
+                        wire-w: root.rg-wire-w;
+                        wire-h: root.rg-wire-h;
+                        wire-commands: root.rg-wire-commands;
+                        selected-edge-index: root.rg-selected-edge-index;
+                        right-tab <=> root.rg-right-tab;
+                        live-sub-tab <=> root.rg-live-sub-tab;
+                        asset-summary-text: root.rg-asset-summary-text;
+                        has-selected-node: root.rg-has-selected-node;
+                        selected-node-id: root.rg-selected-node-id;
+                        selected-node-type: root.rg-selected-node-type;
+                        selected-node-label: root.rg-selected-node-label;
+                        selected-node-enabled: root.rg-selected-node-enabled;
+                        selected-node-sink: root.rg-selected-node-sink;
+                        selected-node-queue: root.rg-selected-node-queue;
+                        selected-node-parallel: root.rg-selected-node-parallel;
+                        selected-node-is-custom: root.rg-selected-node-is-custom;
+                        selected-node-allows-custom-ports: root.rg-selected-node-allows-custom-ports;
+                        selected-params: root.rg-selected-params;
+                        selected-custom-ports: root.rg-selected-custom-ports;
+                        selected-push-constants: root.rg-selected-push-constants;
+                        push-const-bytes: root.rg-push-const-bytes;
+                        push-const-overflow: root.rg-push-const-overflow;
+                        live-paused: root.rg-live-paused;
+                        live-has-snapshot: root.rg-live-has-snapshot;
+                        live-parallel-badge: root.rg-live-parallel-badge;
+                        live-async-badge: root.rg-live-async-badge;
+                        live-summary-line1: root.rg-live-summary-line1;
+                        live-summary-line2: root.rg-live-summary-line2;
+                        live-summary-line3: root.rg-live-summary-line3;
+                        live-summary-line4: root.rg-live-summary-line4;
+                        live-passes: root.rg-live-passes;
+                        live-resources: root.rg-live-resources;
+                        live-syncs: root.rg-live-syncs;
+                        diag-expanded <=> root.rg-diag-expanded;
+                        diag-error-count: root.rg-diag-error-count;
+                        diag-warning-count: root.rg-diag-warning-count;
+                        diagnostics: root.rg-diagnostics;
+                        new-requested => { root.rg-new-requested(); }
+                        open-requested => { root.rg-open-requested(); }
+                        save-requested => { root.rg-save-requested(); }
+                        save-as-requested => { root.rg-save-as-requested(); }
+                        undo-requested => { root.rg-undo-requested(); }
+                        redo-requested => { root.rg-redo-requested(); }
+                        fit-requested => { root.rg-fit-requested(); }
+                        zoom-step-requested(d) => { root.rg-zoom-step-requested(d); }
+                        apply-requested => { root.rg-apply-requested(); }
+                        restore-default-requested => { root.rg-restore-default-requested(); }
+                        reload-requested => { root.rg-reload-requested(); }
+                        palette-filter-changed(q, c) => { root.rg-palette-filter-changed(q, c); }
+                        palette-add-node(t) => { root.rg-palette-add-node(t); }
+                        canvas-resized(w, h) => { root.rg-canvas-resized(w, h); }
+                        canvas-pan(dx, dy) => { root.rg-canvas-pan(dx, dy); }
+                        canvas-zoom(d, x, y) => { root.rg-canvas-zoom(d, x, y); }
+                        canvas-empty-clicked => { root.rg-canvas-empty-clicked(); }
+                        canvas-cancel-wire => { root.rg-canvas-cancel-wire(); }
+                        canvas-pointer-moved(x, y) => { root.rg-canvas-pointer-moved(x, y); }
+                        node-selected(id) => { root.rg-node-selected(id); }
+                        node-drag-start(id) => { root.rg-node-drag-start(id); }
+                        node-drag-move(id, dx, dy) => { root.rg-node-drag-move(id, dx, dy); }
+                        node-drag-end(id) => { root.rg-node-drag-end(id); }
+                        node-delete-requested(id) => { root.rg-node-delete-requested(id); }
+                        port-clicked(n, p, o, x, y) => { root.rg-port-clicked(n, p, o, x, y); }
+                        port-disconnect-requested(n, p, o) => { root.rg-port-disconnect-requested(n, p, o); }
+                        edge-selected(idx) => { root.rg-edge-selected(idx); }
+                        edge-delete-requested(idx) => { root.rg-edge-delete-requested(idx); }
+                        selected-label-committed(s) => { root.rg-selected-label-committed(s); }
+                        selected-enabled-toggled(b) => { root.rg-selected-enabled-toggled(b); }
+                        selected-sink-toggled(b) => { root.rg-selected-sink-toggled(b); }
+                        selected-queue-changed(q) => { root.rg-selected-queue-changed(q); }
+                        selected-parallel-toggled(b) => { root.rg-selected-parallel-toggled(b); }
+                        param-bool-toggled(k, b) => { root.rg-param-bool-toggled(k, b); }
+                        param-text-committed(k, v) => { root.rg-param-text-committed(k, v); }
+                        shader-browse-requested => { root.rg-shader-browse-requested(); }
+                        custom-port-add-requested => { root.rg-custom-port-add-requested(); }
+                        custom-port-remove-requested(i) => { root.rg-custom-port-remove-requested(i); }
+                        custom-port-edited(i, a, b, c, d, e, f, g) => { root.rg-custom-port-edited(i, a, b, c, d, e, f, g); }
+                        push-const-add-requested => { root.rg-push-const-add-requested(); }
+                        push-const-remove-requested(i) => { root.rg-push-const-remove-requested(i); }
+                        push-const-edited(i, n, t, v) => { root.rg-push-const-edited(i, n, t, v); }
+                        live-pause-toggled => { root.rg-live-pause-toggled(); }
+                        live-capture-now-requested => { root.rg-live-capture-now-requested(); }
+                        live-pass-selected(o) => { root.rg-live-pass-selected(o); }
+                        live-resource-selected(r) => { root.rg-live-resource-selected(r); }
+                        diagnostic-clicked(i) => { root.rg-diagnostic-clicked(i); }
                     }
 
                     if overlay.panel-kind == 2: HierarchyPanel {
@@ -2458,7 +2793,7 @@ export component MainEditorWindow inherits Window {
             x: root.view-menu-anchor-x;
             y: root.view-menu-anchor-y;
             width: 240px;
-            height: 216px;
+            height: 242px;
             background: EditorTheme.window;
             border-color: EditorTheme.hairline;
             border-width: 1px;
@@ -2516,6 +2851,16 @@ export component MainEditorWindow inherits Window {
                     clicked => {
                         root.view-menu-visible = false;
                         root.profiler-dock-toggled();
+                    }
+                }
+
+                EditorMenuRow {
+                    height: 26px;
+                    vertical-stretch: 0;
+                    text: root.render-graph-dock-open ? "Render Graph Editor ✓" : "Render Graph Editor";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.render-graph-dock-toggled();
                     }
                 }
 

@@ -1366,6 +1366,62 @@ void runSuite(const char* suite_name, bool disable_async_compute,
     t5_sum.destroy();
   }
 
+  // GPU Test 6: Opt-in per-pass CPU timing capture (serial + parallel wave).
+  {
+    FrameGraph t6_graph;
+    build8PassGraph(t6_graph, 0u, 777u, {});
+    FrameGraphCompileOptions opts{};
+    opts.dedicated_async_compute = false;
+    opts.enable_parallel_waves = true;
+    expect_true("T6 compile ok", t6_graph.compile(opts).ok);
+    expect_true("T6 allocate ok",
+                transient_pool.allocateGraph(t6_graph, 0u).ok);
+    expect_true("T6 planBarriers ok", t6_graph.planBarriers().ok);
+
+    // Opt-in disabled: capture_pass_timings = false yields empty pass_timings.
+    executor.beginFrame(0u);
+    VulkanFrameGraphExecutor::ExecuteSubmitParams tp{};
+    tp.frame_slot = 0u;
+    tp.enable_parallel_recording = true;
+    tp.capture_pass_timings = false;
+    const auto off_res = executor.executeAndSubmit(t6_graph, tp);
+    expect_true("T6 disabled timing ok", off_res.ok);
+    expect_true("T6 disabled timing returns empty pass_timings",
+                off_res.pass_timings.empty());
+    sync.waitValue(off_res.final_graphics_timeline, UINT64_MAX);
+
+    // Parallel wave capture_pass_timings = true
+    executor.beginFrame(0u);
+    tp.capture_pass_timings = true;
+    const auto par_res = executor.executeAndSubmit(t6_graph, tp);
+    expect_true("T6 parallel timing ok", par_res.ok);
+    expect_true("T6 parallel pass_timings count matches live passes",
+                par_res.pass_timings.size() == t6_graph.livePasses().size());
+    bool saw_parallel_flag = false;
+    for (const auto& pt : par_res.pass_timings) {
+      expect_true("T6 parallel cpu_record_ms >= 0", pt.cpu_record_ms >= 0.0);
+      if (pt.recorded_in_parallel) {
+        saw_parallel_flag = true;
+      }
+    }
+    expect_true("T6 saw recorded_in_parallel flag", saw_parallel_flag);
+    sync.waitValue(par_res.final_graphics_timeline, UINT64_MAX);
+
+    // Serial single-CB fast-path capture_pass_timings = true
+    executor.beginFrame(0u);
+    tp.enable_parallel_recording = false;
+    const auto ser_res = executor.executeAndSubmit(t6_graph, tp);
+    expect_true("T6 serial timing ok", ser_res.ok);
+    expect_true("T6 serial pass_timings count matches live passes",
+                ser_res.pass_timings.size() == t6_graph.livePasses().size());
+    for (const auto& pt : ser_res.pass_timings) {
+      expect_true("T6 serial cpu_record_ms >= 0", pt.cpu_record_ms >= 0.0);
+      expect_true("T6 serial recorded_in_parallel == false",
+                  !pt.recorded_in_parallel);
+    }
+    sync.waitValue(ser_res.final_graphics_timeline, UINT64_MAX);
+  }
+
   vkDeviceWaitIdle(device);
   expect_true("zero validation errors", ctx.validationErrorCount() == 0u);
 

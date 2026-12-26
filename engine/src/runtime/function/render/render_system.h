@@ -16,6 +16,7 @@
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/frame_graph/frame_graph.h"
+#include "runtime/function/render/frame_graph/frame_graph_live_snapshot.h"
 #include "runtime/function/render/frame_graph/frame_graph_node_registry.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gizmo/transform_gizmo_types.h"
@@ -369,7 +370,25 @@ class RenderSystem final {
   /// Opt-in .rendergraph asset override for the main viewport graph.
   /// When unset or cleared, RenderSystem executes MainRenderGraphBuilder verbatim.
   bool setActiveRenderGraphAsset(const eastl::string& path);
+  bool setActiveRenderGraphAssetFromText(const eastl::string& text,
+                                         const eastl::string& base_dir = {});
   void clearActiveRenderGraphAsset();
+  const eastl::string& activeRenderGraphPath() const {
+    return m_active_render_graph_path;
+  }
+  bool isRenderGraphAssetOverrideActive() const {
+    return !m_active_render_graph_path.empty() || m_active_render_graph_in_memory;
+  }
+  MainRenderGraphConfig currentViewportGraphConfig() const;
+  FrameGraphLiveSnapshotStore& frameGraphLiveSnapshots() {
+    return m_fg_live_snapshot_store;
+  }
+  const FrameGraphLiveSnapshotStore& frameGraphLiveSnapshots() const {
+    return m_fg_live_snapshot_store;
+  }
+  const FrameGraphNodeRegistry& frameGraphNodeRegistry() const {
+    return m_fg_node_registry;
+  }
   const RenderGraphHotReloadManager* renderGraphHotReload() const {
     return m_render_graph_hot_reload.get();
   }
@@ -417,8 +436,13 @@ class RenderSystem final {
       m_custom_pass_runtime;
   eastl::unique_ptr<RenderGraphHotReloadManager> m_render_graph_hot_reload;
   eastl::string m_active_render_graph_path;
+  bool m_active_render_graph_in_memory{false};
   uint64_t m_last_logged_rg_fallback_count{0};
   uint64_t m_prev_frame_graphics_timeline{0};
+  uint64_t m_viewport_graph_frame_counter{0};
+  MainRenderGraphConfig m_last_viewport_graph_config{};
+  bool m_has_last_viewport_graph_config{false};
+  FrameGraphLiveSnapshotStore m_fg_live_snapshot_store;
   FrameGraph m_viewport_graphs[VulkanSync::k_max_frames_in_flight];
 
   eastl::unique_ptr<rhi::IOffscreenRenderTarget> m_offscreen;

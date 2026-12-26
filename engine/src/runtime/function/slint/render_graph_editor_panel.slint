@@ -1,0 +1,1659 @@
+import {
+    EditorTheme,
+    EditorButton,
+    EditorCompactField,
+    EditorToggle,
+    EditorSegmented,
+    EditorSearchField
+} from "editor_controls.slint";
+import { EditorGlyphs } from "editor_icons.slint";
+
+export struct RenderGraphPaletteItem {
+    type-id: string,
+    display-name: string,
+    category: string,
+    description: string,
+    is-custom: bool,
+}
+
+export struct RenderGraphCanvasNodeRow {
+    node-id: string,
+    type-id: string,
+    label: string,
+    category: string,
+    queue-label: string,
+    is-async-compute: bool,
+    enabled: bool,
+    sink: bool,
+    is-custom: bool,
+    selected: bool,
+    has-error: bool,
+    has-warning: bool,
+    live-highlighted: bool,
+    live-executed: bool,
+    live-badge: string,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+export struct RenderGraphCanvasPortRow {
+    node-id: string,
+    port-name: string,
+    is-output: bool,
+    shape-kind: int,
+    usage-kind: int,
+    connected: bool,
+    is-drag-source: bool,
+    is-compat-target: bool,
+    is-incompat-target: bool,
+    tooltip: string,
+    x: length,
+    y: length,
+}
+
+export struct RenderGraphCanvasEdgeRow {
+    edge-index: int,
+    resource-label: string,
+    is-buffer: bool,
+    selected: bool,
+    highlighted: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    mid-x: length,
+    mid-y: length,
+    commands: string,
+}
+
+export struct RenderGraphParamRow {
+    name: string,
+    type-kind: int,
+    bool-value: bool,
+    text-value: string,
+    enum-choices-hint: string,
+    is-shader-path: bool,
+}
+
+export struct RenderGraphCustomPortRow {
+    port-index: int,
+    name: string,
+    direction-text: string,
+    shape-text: string,
+    usage-text: string,
+    format-text: string,
+    set-index: int,
+    binding-index: int,
+}
+
+export struct RenderGraphPushConstRow {
+    pc-index: int,
+    name: string,
+    type-text: string,
+    value-text: string,
+    offset-bytes: int,
+    size-bytes: int,
+}
+
+export struct RenderGraphDiagRow {
+    diag-index: int,
+    severity: int,
+    source-tag: string,
+    code-text: string,
+    node-id: string,
+    message: string,
+}
+
+export struct RenderGraphLivePassRow {
+    live-order: int,
+    pass-name: string,
+    node-id: string,
+    queue-label: string,
+    is-async-compute: bool,
+    submission-index: int,
+    wave-index: int,
+    parallel-text: string,
+    cpu-ms-text: string,
+    gpu-ms-text: string,
+    selected: bool,
+    highlighted: bool,
+}
+
+export struct RenderGraphLiveResourceRow {
+    resource-index: int,
+    name: string,
+    kind-text: string,
+    shape-format-text: string,
+    lifetime-text: string,
+    pool-slot-text: string,
+    vram-text: string,
+    lifetime-start-t: float,
+    lifetime-span-t: float,
+    selected: bool,
+    highlighted: bool,
+}
+
+export struct RenderGraphLiveSyncRow {
+    submission-index: int,
+    queue-label: string,
+    signal-text: string,
+    waits-text: string,
+    barriers-text: string,
+}
+
+export component RenderGraphEditorPanel inherits Rectangle {
+    // Toolbar / Document state
+    in property <string> file-label: "Untitled.rendergraph";
+    in property <bool> is-dirty: false;
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <string> zoom-percent-text: "100%";
+
+    // Hot Reload status strip
+    in property <int> hot-reload-state: 0; // 0=Default, 1=ActiveOk, 2=Fallback, 3=Error
+    in property <string> hot-reload-badge: "Default Pipeline";
+    in property <string> hot-reload-error: "";
+
+    // Palette
+    in-out property <string> palette-search: "";
+    in-out property <string> palette-category: "All";
+    in property <[string]> palette-categories: ["All"];
+    in property <[RenderGraphPaletteItem]> palette-items: [];
+
+    // Canvas
+    in property <[RenderGraphCanvasNodeRow]> canvas-nodes: [];
+    in property <[RenderGraphCanvasPortRow]> canvas-ports: [];
+    in property <[RenderGraphCanvasEdgeRow]> canvas-edges: [];
+    in property <bool> wire-active: false;
+    in property <length> wire-x: 0px;
+    in property <length> wire-y: 0px;
+    in property <length> wire-w: 1px;
+    in property <length> wire-h: 1px;
+    in property <string> wire-commands: "";
+    in property <int> selected-edge-index: -1;
+
+    // Right pane tabs & Node Inspector
+    in-out property <int> right-tab: 0; // 0=Inspector, 1=Live Inspector
+    in-out property <int> live-sub-tab: 0; // 0=Passes, 1=Resources, 2=Sync
+    in property <string> asset-summary-text: "";
+    in property <bool> has-selected-node: false;
+    in property <string> selected-node-id: "";
+    in property <string> selected-node-type: "";
+    in property <string> selected-node-label: "";
+    in property <bool> selected-node-enabled: true;
+    in property <bool> selected-node-sink: false;
+    in property <int> selected-node-queue: 0; // 0=Graphics, 1=AsyncCompute
+    in property <bool> selected-node-parallel: true;
+    in property <bool> selected-node-is-custom: false;
+    in property <bool> selected-node-allows-custom-ports: false;
+    in property <[RenderGraphParamRow]> selected-params: [];
+    in property <[RenderGraphCustomPortRow]> selected-custom-ports: [];
+    in property <[RenderGraphPushConstRow]> selected-push-constants: [];
+    in property <int> push-const-bytes: 0;
+    in property <bool> push-const-overflow: false;
+
+    // Live Inspector
+    in property <bool> live-paused: false;
+    in property <bool> live-has-snapshot: false;
+    in property <string> live-parallel-badge: "Parallel: —";
+    in property <string> live-async-badge: "AsyncCompute: —";
+    in property <string> live-summary-line1: "";
+    in property <string> live-summary-line2: "";
+    in property <string> live-summary-line3: "";
+    in property <string> live-summary-line4: "";
+    in property <[RenderGraphLivePassRow]> live-passes: [];
+    in property <[RenderGraphLiveResourceRow]> live-resources: [];
+    in property <[RenderGraphLiveSyncRow]> live-syncs: [];
+
+    // Diagnostics
+    in-out property <bool> diag-expanded: true;
+    in property <int> diag-error-count: 0;
+    in property <int> diag-warning-count: 0;
+    in property <[RenderGraphDiagRow]> diagnostics: [];
+
+    // Callbacks — Authoring & Hot Reload
+    callback new-requested();
+    callback open-requested();
+    callback save-requested();
+    callback save-as-requested();
+    callback undo-requested();
+    callback redo-requested();
+    callback fit-requested();
+    callback zoom-step-requested(float);
+    callback apply-requested();
+    callback restore-default-requested();
+    callback reload-requested();
+
+    // Callbacks — Palette
+    callback palette-filter-changed(string, string);
+    callback palette-add-node(string);
+
+    // Callbacks — Canvas
+    callback canvas-resized(float, float);
+    callback canvas-pan(float, float);
+    callback canvas-zoom(float, float, float);
+    callback canvas-empty-clicked();
+    callback canvas-cancel-wire();
+    callback canvas-pointer-moved(float, float);
+    callback node-selected(string);
+    callback node-drag-start(string);
+    callback node-drag-move(string, float, float);
+    callback node-drag-end(string);
+    callback node-delete-requested(string);
+    callback port-clicked(string, string, bool, float, float);
+    callback port-disconnect-requested(string, string, bool);
+    callback edge-selected(int);
+    callback edge-delete-requested(int);
+
+    // Callbacks — Inspector edits
+    callback selected-label-committed(string);
+    callback selected-enabled-toggled(bool);
+    callback selected-sink-toggled(bool);
+    callback selected-queue-changed(int);
+    callback selected-parallel-toggled(bool);
+    callback param-bool-toggled(string, bool);
+    callback param-text-committed(string, string);
+    callback shader-browse-requested();
+    callback custom-port-add-requested();
+    callback custom-port-remove-requested(int);
+    callback custom-port-edited(int, string, string, string, string, string, string, string);
+    callback push-const-add-requested();
+    callback push-const-remove-requested(int);
+    callback push-const-edited(int, string, string, string);
+
+    // Callbacks — Live Inspector & Diagnostics
+    callback live-pause-toggled();
+    callback live-capture-now-requested();
+    callback live-pass-selected(int);
+    callback live-resource-selected(int);
+    callback diagnostic-clicked(int);
+
+    background: EditorTheme.window;
+    clip: true;
+
+    rg-editor__root := FlexboxLayout {
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        flex-wrap: no-wrap;
+        spacing: 0px;
+
+        // 1. Top Authoring Toolbar
+        rg-editor__toolbar := Rectangle {
+            height: 32px;
+            vertical-stretch: 0;
+            background: EditorTheme.toolbar;
+            border-width: 1px;
+            border-color: EditorTheme.hairline;
+
+            FlexboxLayout {
+                width: 100%;
+                height: 100%;
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+                cross-axis-alignment: center;
+
+                EditorButton { text: "New"; clicked => { root.new-requested(); } }
+                EditorButton { text: "Open…"; clicked => { root.open-requested(); } }
+                EditorButton { text: "Save"; clicked => { root.save-requested(); } }
+                EditorButton { text: "Save As…"; clicked => { root.save-as-requested(); } }
+                Rectangle { width: 6px; horizontal-stretch: 0; }
+                EditorButton { text: "Undo"; enabled: root.can-undo; clicked => { root.undo-requested(); } }
+                EditorButton { text: "Redo"; enabled: root.can-redo; clicked => { root.redo-requested(); } }
+                Rectangle { width: 6px; horizontal-stretch: 0; }
+                EditorButton { text: "Fit"; clicked => { root.fit-requested(); } }
+                EditorButton { text: "-"; clicked => { root.zoom-step-requested(-1.0); } }
+                Text {
+                    text: root.zoom-percent-text;
+                    color: EditorTheme.muted;
+                    font-size: EditorTheme.font-sm;
+                    width: 40px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+                EditorButton { text: "+"; clicked => { root.zoom-step-requested(1.0); } }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Text {
+                    text: root.file-label + (root.is-dirty ? " *" : "");
+                    color: root.is-dirty ? #E0A060 : EditorTheme.window-text;
+                    font-size: EditorTheme.font-sm;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 220px;
+                }
+                if root.selected-edge-index >= 0: EditorButton {
+                    text: "Del Edge";
+                    clicked => { root.edge-delete-requested(root.selected-edge-index); }
+                }
+                EditorButton { text: "Restore Default"; clicked => { root.restore-default-requested(); } }
+                EditorButton { text: "Apply"; primary: true; clicked => { root.apply-requested(); } }
+            }
+        }
+
+        // 2. Hot Reload Status Strip
+        rg-editor__status := Rectangle {
+            height: 24px;
+            vertical-stretch: 0;
+            background: EditorTheme.app-bar;
+            border-width: 1px;
+            border-color: EditorTheme.hairline;
+
+            FlexboxLayout {
+                width: 100%;
+                height: 100%;
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                padding-left: 8px;
+                padding-right: 6px;
+                spacing: 6px;
+                cross-axis-alignment: center;
+
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    horizontal-stretch: 0;
+                    background: root.hot-reload-state == 1 ? #57C278
+                        : root.hot-reload-state == 2 ? #E0A060
+                        : root.hot-reload-state == 3 ? #E06060
+                        : EditorTheme.muted;
+                }
+
+                Text {
+                    text: root.hot-reload-badge;
+                    color: root.hot-reload-state == 1 ? #57C278
+                        : root.hot-reload-state == 2 ? #E0A060
+                        : root.hot-reload-state == 3 ? #E06060
+                        : EditorTheme.window-text;
+                    font-size: EditorTheme.font-sm;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+
+                Text {
+                    text: root.hot-reload-error;
+                    color: #E08080;
+                    font-size: EditorTheme.font-sm;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                EditorButton {
+                    icon: EditorGlyphs.reload;
+                    ghost: true;
+                    tooltip: "Reload active .rendergraph file";
+                    clicked => { root.reload-requested(); }
+                }
+            }
+        }
+
+        // 3. Main 3-Column Body
+        rg-editor__body := FlexboxLayout {
+            vertical-stretch: 1;
+            flex-direction: row;
+            flex-wrap: no-wrap;
+            spacing: 0px;
+
+            // Left Column: Add-Node Palette
+            rg-palette := Rectangle {
+                width: 196px;
+                horizontal-stretch: 0;
+                background: EditorTheme.window;
+                border-width: 1px;
+                border-color: EditorTheme.hairline;
+
+                FlexboxLayout {
+                    width: 100%;
+                    height: 100%;
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    padding: 6px;
+                    spacing: 4px;
+
+                    Text {
+                        text: "Node Palette";
+                        color: EditorTheme.default-text;
+                        font-size: EditorTheme.font-sm;
+                        font-weight: 600;
+                        vertical-stretch: 0;
+                    }
+
+                    EditorSearchField {
+                        text <=> root.palette-search;
+                        placeholder: "Filter nodes...";
+                        edited => { root.palette-filter-changed(root.palette-search, root.palette-category); }
+                        accepted => { root.palette-filter-changed(root.palette-search, root.palette-category); }
+                    }
+
+                    // Category pills (scrollable horizontal row wrap)
+                    FlexboxLayout {
+                        flex-direction: row;
+                        flex-wrap: wrap;
+                        spacing: 3px;
+                        vertical-stretch: 0;
+
+                        for cat in root.palette-categories: Rectangle {
+                            height: 18px;
+                            border-radius: 3px;
+                            background: root.palette-category == cat ? EditorTheme.accent-sel-fill : EditorTheme.toolbar;
+                            border-width: 1px;
+                            border-color: root.palette-category == cat ? EditorTheme.accent-line : EditorTheme.hairline;
+
+                            FlexboxLayout {
+                                padding-left: 5px;
+                                padding-right: 5px;
+                                alignment: center;
+                                cross-axis-alignment: center;
+                                Text {
+                                    text: cat;
+                                    color: root.palette-category == cat ? EditorTheme.accent-sel-text : EditorTheme.muted;
+                                    font-size: 9px;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                }
+                            }
+
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.palette-category = cat;
+                                    root.palette-filter-changed(root.palette-search, cat);
+                                }
+                            }
+                        }
+                    }
+
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-width: self.width;
+                        content-height: palette-list.preferred-height;
+
+                        palette-list := FlexboxLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            spacing: 2px;
+
+                            for item in root.palette-items: Rectangle {
+                                height: 34px;
+                                vertical-stretch: 0;
+                                border-radius: 4px;
+                                background: pal-ta.has-hover ? EditorTheme.button-hover : (item.is-custom ? #28364A : EditorTheme.toolbar);
+                                border-width: 1px;
+                                border-color: item.is-custom ? EditorTheme.accent-line : EditorTheme.hairline;
+
+                                FlexboxLayout {
+                                    width: 100%;
+                                    height: 100%;
+                                    flex-direction: column;
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    alignment: center;
+                                    spacing: 1px;
+
+                                    Text {
+                                        text: item.display-name;
+                                        color: EditorTheme.default-text;
+                                        font-size: EditorTheme.font-sm;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: item.category;
+                                        color: EditorTheme.muted;
+                                        font-size: 9px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                pal-ta := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.palette-add-node(item.type-id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Center Column: Interactive Node Canvas
+            rg-canvas := Rectangle {
+                horizontal-stretch: 1;
+                background: EditorTheme.viewport;
+                clip: true;
+
+                private property <bool> is-panning: false;
+                private property <length> pan-last-x: 0px;
+                private property <length> pan-last-y: 0px;
+                private property <string> dragging-node-id: "";
+                private property <length> drag-start-x: 0px;
+                private property <length> drag-start-y: 0px;
+
+                init => {
+                    root.canvas-resized(self.width / 1px, self.height / 1px);
+                }
+                changed width => {
+                    root.canvas-resized(self.width / 1px, self.height / 1px);
+                }
+                changed height => {
+                    root.canvas-resized(self.width / 1px, self.height / 1px);
+                }
+
+                // Background pan / zoom / clear selection
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            if (event.button == PointerEventButton.right) {
+                                root.canvas-cancel-wire();
+                            } else if (event.button == PointerEventButton.left || event.button == PointerEventButton.middle) {
+                                rg-canvas.is-panning = true;
+                                rg-canvas.pan-last-x = self.mouse-x;
+                                rg-canvas.pan-last-y = self.mouse-y;
+                                if (event.button == PointerEventButton.left) {
+                                    root.canvas-empty-clicked();
+                                }
+                            }
+                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            rg-canvas.is-panning = false;
+                        }
+                    }
+                    moved => {
+                        if (rg-canvas.is-panning) {
+                            root.canvas-pan((self.mouse-x - rg-canvas.pan-last-x) / 1px,
+                                            (self.mouse-y - rg-canvas.pan-last-y) / 1px);
+                            rg-canvas.pan-last-x = self.mouse-x;
+                            rg-canvas.pan-last-y = self.mouse-y;
+                        } else if (root.wire-active) {
+                            root.canvas-pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px);
+                        }
+                    }
+                    scroll-event(event) => {
+                        root.canvas-zoom(event.delta-y / 1px, self.mouse-x / 1px, self.mouse-y / 1px);
+                        return accept;
+                    }
+                }
+
+                // Edges Layer
+                for edge in root.canvas-edges: Rectangle {
+                    x: edge.x;
+                    y: edge.y;
+                    width: edge.width;
+                    height: edge.height;
+                    background: transparent;
+
+                    Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: max(1, edge.width / 1px);
+                        viewbox-height: max(1, edge.height / 1px);
+                        commands: edge.commands;
+                        fill: transparent;
+                        stroke: edge.selected ? #FFCC55
+                            : edge.highlighted ? #5CE1E6
+                            : edge.is-buffer ? #E0A060
+                            : #7FA8D8;
+                        stroke-width: edge.selected ? 2.5px : (edge.highlighted ? 2.25px : 1.75px);
+                    }
+                }
+
+                // Edge midpoint hit pills
+                for edge in root.canvas-edges: Rectangle {
+                    x: edge.mid-x - 8px;
+                    y: edge.mid-y - 8px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: edge.selected ? #FFCC55 : (edge-ta.has-hover ? #4C8DFF88 : transparent);
+
+                    edge-ta := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => { root.edge-selected(edge.edge-index); }
+                        Tooltip { text: @markdown("\{edge.resource-label}"); }
+                    }
+                }
+
+                // Pending Wire Preview
+                if root.wire-active: Path {
+                    x: root.wire-x;
+                    y: root.wire-y;
+                    width: root.wire-w;
+                    height: root.wire-h;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: max(1, root.wire-w / 1px);
+                    viewbox-height: max(1, root.wire-h / 1px);
+                    commands: root.wire-commands;
+                    fill: transparent;
+                    stroke: #57C278;
+                    stroke-width: 2px;
+                    stroke-dash-array: [4px, 3px];
+                }
+
+                // Nodes Layer
+                for node in root.canvas-nodes: node-rect := Rectangle {
+                    x: node.x;
+                    y: node.y;
+                    width: node.width;
+                    height: node.height;
+                    border-radius: 6px;
+                    background: node.enabled ? #2B2F36 : #23262B;
+                    opacity: node.enabled ? 1.0 : 0.6;
+                    border-width: node.selected || node.live-highlighted || node.has-error ? 2px : 1px;
+                    border-color: node.has-error ? #E06060
+                        : node.selected ? EditorTheme.accent
+                        : node.live-highlighted ? #5CE1E6
+                        : node.has-warning ? #E0A060
+                        : EditorTheme.hairline;
+
+                    // Header bar (selection + drag)
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: 26px;
+                        border-top-left-radius: 5px;
+                        border-top-right-radius: 5px;
+                        background: node.is-async-compute ? #254852
+                            : node.is-custom ? #36325C
+                            : node.sink ? #2B4A38
+                            : #353C46;
+
+                        header-ta := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    rg-canvas.dragging-node-id = node.node-id;
+                                    rg-canvas.drag-start-x = self.absolute-position.x + self.mouse-x;
+                                    rg-canvas.drag-start-y = self.absolute-position.y + self.mouse-y;
+                                    root.node-drag-start(node.node-id);
+                                } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && rg-canvas.dragging-node-id == node.node-id) {
+                                    rg-canvas.dragging-node-id = "";
+                                    root.node-drag-end(node.node-id);
+                                }
+                            }
+                            moved => {
+                                if (rg-canvas.dragging-node-id == node.node-id) {
+                                    root.node-drag-move(
+                                        node.node-id,
+                                        ((self.absolute-position.x + self.mouse-x) - rg-canvas.drag-start-x) / 1px,
+                                        ((self.absolute-position.y + self.mouse-y) - rg-canvas.drag-start-y) / 1px);
+                                } else if (root.wire-active) {
+                                    root.canvas-pointer-moved(
+                                        ((self.absolute-position.x + self.mouse-x) - rg-canvas.absolute-position.x) / 1px,
+                                        ((self.absolute-position.y + self.mouse-y) - rg-canvas.absolute-position.y) / 1px);
+                                }
+                            }
+                        }
+
+                        FlexboxLayout {
+                            width: 100%;
+                            height: 100%;
+                            flex-direction: row;
+                            flex-wrap: no-wrap;
+                            padding-left: 7px;
+                            padding-right: 5px;
+                            spacing: 4px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: node.label;
+                                color: EditorTheme.default-text;
+                                font-size: 11px;
+                                font-weight: 600;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+
+                            Rectangle {
+                                height: 15px;
+                                border-radius: 3px;
+                                horizontal-stretch: 0;
+                                background: node.is-async-compute ? #1C7C8C : #46505E;
+                                FlexboxLayout {
+                                    padding-left: 4px;
+                                    padding-right: 4px;
+                                    alignment: center;
+                                    cross-axis-alignment: center;
+                                    Text {
+                                        text: node.queue-label;
+                                        color: #E8EBEF;
+                                        font-size: 9px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            if node.sink: Rectangle {
+                                height: 15px;
+                                border-radius: 3px;
+                                horizontal-stretch: 0;
+                                background: #3D8B5B;
+                                FlexboxLayout {
+                                    padding-left: 3px;
+                                    padding-right: 3px;
+                                    alignment: center;
+                                    cross-axis-alignment: center;
+                                    Text {
+                                        text: "SINK";
+                                        color: #FFFFFF;
+                                        font-size: 8px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Node Body click selection (below header, behind delete button)
+                    TouchArea {
+                        x: 0px;
+                        y: 26px;
+                        width: parent.width;
+                        height: max(0px, parent.height - 26px);
+                        mouse-cursor: pointer;
+                        clicked => { root.node-selected(node.node-id); }
+                        moved => {
+                            if (root.wire-active) {
+                                root.canvas-pointer-moved(
+                                    ((self.absolute-position.x + self.mouse-x) - rg-canvas.absolute-position.x) / 1px,
+                                    ((self.absolute-position.y + self.mouse-y) - rg-canvas.absolute-position.y) / 1px);
+                            }
+                        }
+                    }
+
+                    // Node Body
+                    Text {
+                        x: 8px;
+                        y: 30px;
+                        width: parent.width - 16px;
+                        text: node.type-id;
+                        color: EditorTheme.muted;
+                        font-size: 9px;
+                        overflow: elide;
+                    }
+
+                    if node.live-badge != "": Rectangle {
+                        x: 8px;
+                        y: parent.height - 20px;
+                        height: 15px;
+                        width: parent.width - 16px;
+                        border-radius: 3px;
+                        background: node.live-executed ? #1D352B : #3A2C2C;
+                        Text {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            height: 100%;
+                            text: node.live-badge;
+                            color: node.live-executed ? #76D69B : #E08080;
+                            font-size: 9px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    if node.selected: Rectangle {
+                        x: parent.width - 18px;
+                        y: 30px;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 3px;
+                        background: del-ta.has-hover ? #E06060 : #444A52;
+                        Text {
+                            text: "×";
+                            color: #FFFFFF;
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        del-ta := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => { root.node-delete-requested(node.node-id); }
+                        }
+                    }
+                }
+
+                // Ports Layer
+                for port in root.canvas-ports: Rectangle {
+                    x: port.x - 6px;
+                    y: port.y - 6px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: port.shape-kind == 1 ? 2px : 6px;
+                    background: port.is-drag-source ? #FFFFFF
+                        : port.connected ? (port.shape-kind == 1 ? #E0A060 : #5C9DFF)
+                        : #2A2D31;
+                    border-width: (port.is-compat-target || port.is-incompat-target || port.is-drag-source) ? 2px : 1.5px;
+                    border-color: port.is-compat-target ? #57C278
+                        : port.is-incompat-target ? #E06060
+                        : port.is-drag-source ? #FFFFFF
+                        : (port.shape-kind == 1 ? #E0A060 : #7FA8D8);
+
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                if (event.button == PointerEventButton.right) {
+                                    root.port-disconnect-requested(port.node-id, port.port-name, port.is-output);
+                                } else if (event.button == PointerEventButton.left) {
+                                    root.port-clicked(port.node-id, port.port-name, port.is-output, port.x / 1px, port.y / 1px);
+                                }
+                            }
+                        }
+                        Tooltip { text: @markdown("\{port.tooltip}"); }
+                    }
+                }
+
+                if root.wire-active: Rectangle {
+                    x: 10px;
+                    y: 10px;
+                    height: 22px;
+                    width: 250px;
+                    border-radius: 4px;
+                    background: #1A2420EE;
+                    border-width: 1px;
+                    border-color: #57C278;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: 100%;
+                        text: "Wiring: click compatible port (Right-click cancel)";
+                        color: #A0E6B6;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Right Column: Tabbed Node Inspector / Live Inspector
+            rg-inspector := Rectangle {
+                width: 310px;
+                horizontal-stretch: 0;
+                background: EditorTheme.window;
+                border-width: 1px;
+                border-color: EditorTheme.hairline;
+
+                FlexboxLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    flex-direction: column;
+                    flex-wrap: no-wrap;
+                    padding: 6px;
+                    spacing: 6px;
+
+                    EditorSegmented {
+                        segments: ["Inspector", "Live Inspector"];
+                        selected: root.right-tab;
+                        clicked(idx) => { root.right-tab = idx; }
+                    }
+
+                    // Tab 0: Node Inspector
+                    if root.right-tab == 0: Flickable {
+                        vertical-stretch: 1;
+                        content-width: 298px;
+
+                        insp-col := VerticalLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: 298px;
+                            spacing: 6px;
+                            alignment: start;
+
+                            if !root.has-selected-node: Text {
+                                width: 298px;
+                                text: root.asset-summary-text;
+                                color: EditorTheme.muted;
+                                font-size: EditorTheme.font-sm;
+                                wrap: word-wrap;
+                            }
+
+                            if root.has-selected-node: FlexboxLayout {
+                                flex-direction: column;
+                                flex-wrap: no-wrap;
+                                spacing: 5px;
+
+                                Text {
+                                    text: root.selected-node-id + " (" + root.selected-node-type + ")";
+                                    color: EditorTheme.default-text;
+                                    font-size: EditorTheme.font-sm;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+
+                                EditorCompactField {
+                                    text: root.selected-node-label;
+                                    placeholder-text: "Label";
+                                    accepted => { root.selected-label-committed(self.text); }
+                                }
+
+                                FlexboxLayout {
+                                    flex-direction: row;
+                                    spacing: 10px;
+                                    EditorToggle {
+                                        text: "Enabled";
+                                        checked: root.selected-node-enabled;
+                                        toggled => { root.selected-enabled-toggled(self.checked); }
+                                    }
+                                    EditorToggle {
+                                        text: "Sink";
+                                        checked: root.selected-node-sink;
+                                        toggled => { root.selected-sink-toggled(self.checked); }
+                                    }
+                                }
+
+                                EditorSegmented {
+                                    segments: ["Graphics", "AsyncCompute"];
+                                    selected: root.selected-node-queue;
+                                    clicked(idx) => { root.selected-queue-changed(idx); }
+                                }
+
+                                EditorToggle {
+                                    text: root.selected-node-is-custom
+                                        ? "Parallel Record (disabled for Custom)"
+                                        : "Allow Parallel Record";
+                                    checked: root.selected-node-parallel;
+                                    enabled: !root.selected-node-is-custom;
+                                    toggled => { root.selected-parallel-toggled(self.checked); }
+                                }
+
+                                EditorButton {
+                                    text: "Delete Node";
+                                    clicked => { root.node-delete-requested(root.selected-node-id); }
+                                }
+
+                                // Parameters
+                                Rectangle { height: 1px; background: EditorTheme.hairline; }
+                                Text {
+                                    text: "Parameters";
+                                    color: EditorTheme.muted;
+                                    font-size: 10px;
+                                    font-weight: 600;
+                                }
+
+                                for param in root.selected-params: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: param.name + (param.enum-choices-hint != "" ? " [" + param.enum-choices-hint + "]" : "");
+                                        color: EditorTheme.label;
+                                        font-size: 10px;
+                                        overflow: elide;
+                                    }
+
+                                    if param.type-kind == 0: EditorToggle {
+                                        checked: param.bool-value;
+                                        text: param.bool-value ? "true" : "false";
+                                        toggled => { root.param-bool-toggled(param.name, self.checked); }
+                                    }
+
+                                    if param.type-kind != 0: FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: param.text-value;
+                                            accepted => { root.param-text-committed(param.name, self.text); }
+                                        }
+
+                                        if param.is-shader-path: EditorButton {
+                                            text: "…";
+                                            tooltip: "Browse .slang shader";
+                                            clicked => { root.shader-browse-requested(); }
+                                        }
+                                    }
+                                }
+
+                                // Custom Ports
+                                if root.selected-node-allows-custom-ports: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+
+                                    Rectangle { height: 1px; background: EditorTheme.hairline; }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        cross-axis-alignment: center;
+                                        Text {
+                                            text: "Custom Ports";
+                                            color: EditorTheme.muted;
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            horizontal-stretch: 1;
+                                        }
+                                        EditorButton {
+                                            text: "+ Port";
+                                            clicked => { root.custom-port-add-requested(); }
+                                        }
+                                    }
+
+                                    for cp in root.selected-custom-ports: Rectangle {
+                                        border-radius: 4px;
+                                        background: EditorTheme.toolbar;
+                                        border-width: 1px;
+                                        border-color: EditorTheme.hairline;
+                                        height: 88px;
+
+                                        FlexboxLayout {
+                                            width: 100%;
+                                            height: 100%;
+                                            flex-direction: column;
+                                            padding: 4px;
+                                            spacing: 3px;
+
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 3px;
+                                                cp-name := EditorCompactField {
+                                                    horizontal-stretch: 1;
+                                                    text: cp.name;
+                                                    accepted => {
+                                                        root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                }
+                                                EditorButton {
+                                                    text: "×";
+                                                    clicked => { root.custom-port-remove-requested(cp.port-index); }
+                                                }
+                                            }
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 3px;
+                                                cross-axis-alignment: center;
+                                                EditorButton {
+                                                    text: cp.direction-text;
+                                                    horizontal-stretch: 1;
+                                                    tooltip: "Toggle Input/Output";
+                                                    clicked => {
+                                                        root.custom-port-edited(
+                                                            cp.port-index,
+                                                            cp-name.text,
+                                                            cp.direction-text == "Input" ? "Output" : "Input",
+                                                            cp.shape-text,
+                                                            cp-usage.text,
+                                                            cp-fmt.text,
+                                                            cp-set.text,
+                                                            cp-bind.text);
+                                                    }
+                                                }
+                                                EditorButton {
+                                                    text: cp.shape-text;
+                                                    horizontal-stretch: 1;
+                                                    tooltip: "Toggle Texture/Buffer";
+                                                    clicked => {
+                                                        root.custom-port-edited(
+                                                            cp.port-index,
+                                                            cp-name.text,
+                                                            cp.direction-text,
+                                                            cp.shape-text == "Texture" ? "Buffer" : "Texture",
+                                                            cp-usage.text,
+                                                            cp-fmt.text,
+                                                            cp-set.text,
+                                                            cp-bind.text);
+                                                    }
+                                                }
+                                                Text {
+                                                    text: "s";
+                                                    color: EditorTheme.muted;
+                                                    font-size: 9px;
+                                                    vertical-alignment: center;
+                                                }
+                                                cp-set := EditorCompactField {
+                                                    width: 34px;
+                                                    text: "\{cp.set-index}";
+                                                    accepted => {
+                                                        root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                }
+                                                Text {
+                                                    text: "b";
+                                                    color: EditorTheme.muted;
+                                                    font-size: 9px;
+                                                    vertical-alignment: center;
+                                                }
+                                                cp-bind := EditorCompactField {
+                                                    width: 34px;
+                                                    text: "\{cp.binding-index}";
+                                                    accepted => {
+                                                        root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                }
+                                            }
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 3px;
+                                                cp-usage := EditorCompactField {
+                                                    horizontal-stretch: 1;
+                                                    text: cp.usage-text;
+                                                    placeholder-text: "Usage";
+                                                    accepted => {
+                                                        root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                }
+                                                cp-fmt := EditorCompactField {
+                                                    horizontal-stretch: 1;
+                                                    text: cp.format-text;
+                                                    placeholder-text: "Format";
+                                                    accepted => {
+                                                        root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // std430 Push Constants
+                                if root.selected-node-is-custom: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+
+                                    Rectangle { height: 1px; background: EditorTheme.hairline; }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        cross-axis-alignment: center;
+                                        spacing: 4px;
+                                        Text {
+                                            text: "Push Constants (std430)";
+                                            color: EditorTheme.muted;
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            horizontal-stretch: 1;
+                                        }
+                                        Text {
+                                            text: "\{root.push-const-bytes} / 128 B";
+                                            color: root.push-const-overflow ? #E06060 : EditorTheme.window-text;
+                                            font-size: 10px;
+                                        }
+                                        EditorButton {
+                                            text: "+ PC";
+                                            clicked => { root.push-const-add-requested(); }
+                                        }
+                                    }
+
+                                    for pc in root.selected-push-constants: Rectangle {
+                                        border-radius: 4px;
+                                        background: EditorTheme.toolbar;
+                                        border-width: 1px;
+                                        border-color: EditorTheme.hairline;
+                                        height: 50px;
+
+                                        FlexboxLayout {
+                                            width: 100%;
+                                            height: 100%;
+                                            flex-direction: column;
+                                            padding: 4px;
+                                            spacing: 3px;
+
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 3px;
+                                                Text {
+                                                    text: "@\{pc.offset-bytes}+\{pc.size-bytes}";
+                                                    color: EditorTheme.muted;
+                                                    font-size: 9px;
+                                                    vertical-alignment: center;
+                                                    width: 44px;
+                                                }
+                                                pc-name := EditorCompactField {
+                                                    horizontal-stretch: 1;
+                                                    text: pc.name;
+                                                    accepted => { root.push-const-edited(pc.pc-index, pc-name.text, pc-type.text, pc-val.text); }
+                                                }
+                                                EditorButton {
+                                                    text: "×";
+                                                    clicked => { root.push-const-remove-requested(pc.pc-index); }
+                                                }
+                                            }
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 3px;
+                                                pc-type := EditorCompactField {
+                                                    width: 56px;
+                                                    text: pc.type-text;
+                                                    accepted => { root.push-const-edited(pc.pc-index, pc-name.text, pc-type.text, pc-val.text); }
+                                                }
+                                                pc-val := EditorCompactField {
+                                                    horizontal-stretch: 1;
+                                                    text: pc.value-text;
+                                                    accepted => { root.push-const-edited(pc.pc-index, pc-name.text, pc-type.text, pc-val.text); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Tab 1: Live Inspector
+                    if root.right-tab == 1: FlexboxLayout {
+                        vertical-stretch: 1;
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        spacing: 5px;
+
+                        FlexboxLayout {
+                            flex-direction: row;
+                            spacing: 4px;
+                            EditorButton {
+                                text: root.live-paused ? "Resume" : "Pause";
+                                checked: root.live-paused;
+                                clicked => { root.live-pause-toggled(); }
+                            }
+                            EditorButton {
+                                text: "Capture Now";
+                                clicked => { root.live-capture-now-requested(); }
+                            }
+                        }
+
+                        FlexboxLayout {
+                            flex-direction: row;
+                            spacing: 4px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 18px;
+                                border-radius: 3px;
+                                background: EditorTheme.app-bar;
+                                Text {
+                                    text: root.live-parallel-badge;
+                                    color: EditorTheme.window-text;
+                                    font-size: 9px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 18px;
+                                border-radius: 3px;
+                                background: EditorTheme.app-bar;
+                                Text {
+                                    text: root.live-async-badge;
+                                    color: EditorTheme.window-text;
+                                    font-size: 9px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if root.live-has-snapshot: Rectangle {
+                            border-radius: 4px;
+                            background: EditorTheme.app-bar;
+                            border-width: 1px;
+                            border-color: EditorTheme.hairline;
+                            height: 66px;
+
+                            FlexboxLayout {
+                                width: 100%;
+                                height: 100%;
+                                flex-direction: column;
+                                padding: 5px;
+                                spacing: 2px;
+                                Text { text: root.live-summary-line1; color: EditorTheme.default-text; font-size: 10px; overflow: elide; }
+                                Text { text: root.live-summary-line2; color: EditorTheme.window-text; font-size: 9px; overflow: elide; }
+                                Text { text: root.live-summary-line3; color: EditorTheme.window-text; font-size: 9px; overflow: elide; }
+                                Text { text: root.live-summary-line4; color: #76D69B; font-size: 9px; overflow: elide; }
+                            }
+                        }
+
+                        if !root.live-has-snapshot: Text {
+                            text: "Waiting for next viewport frame snapshot…";
+                            color: EditorTheme.muted;
+                            font-size: EditorTheme.font-sm;
+                        }
+
+                        EditorSegmented {
+                            segments: ["Passes", "Resources", "Sync"];
+                            selected: root.live-sub-tab;
+                            clicked(idx) => { root.live-sub-tab = idx; }
+                        }
+
+                        // Sub-tab 0: Passes
+                        if root.live-sub-tab == 0: Flickable {
+                            vertical-stretch: 1;
+                            content-width: self.width;
+                            content-height: live-passes-col.preferred-height;
+
+                            live-passes-col := FlexboxLayout {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                flex-direction: column;
+                                spacing: 2px;
+
+                                for lp in root.live-passes: Rectangle {
+                                    height: 28px;
+                                    border-radius: 3px;
+                                    background: lp.selected ? EditorTheme.accent-sel-fill
+                                        : lp.highlighted ? #233B3F
+                                        : EditorTheme.toolbar;
+                                    border-width: 1px;
+                                    border-color: lp.selected ? EditorTheme.accent-line : EditorTheme.hairline;
+
+                                    FlexboxLayout {
+                                        width: 100%;
+                                        height: 100%;
+                                        flex-direction: row;
+                                        padding-left: 5px;
+                                        padding-right: 5px;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+
+                                        Text {
+                                            text: "W\{lp.wave-index}";
+                                            color: EditorTheme.muted;
+                                            font-size: 9px;
+                                            width: 20px;
+                                        }
+                                        Text {
+                                            text: lp.queue-label;
+                                            color: lp.is-async-compute ? #5CE1E6 : #85B2FF;
+                                            font-size: 9px;
+                                            width: 22px;
+                                        }
+                                        Text {
+                                            text: lp.pass-name;
+                                            color: EditorTheme.default-text;
+                                            font-size: 10px;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                        Text {
+                                            text: lp.parallel-text;
+                                            color: lp.parallel-text == "PAR" ? #57C278 : EditorTheme.muted;
+                                            font-size: 8px;
+                                            width: 22px;
+                                        }
+                                        Text {
+                                            text: lp.cpu-ms-text;
+                                            color: EditorTheme.window-text;
+                                            font-size: 9px;
+                                            width: 40px;
+                                            horizontal-alignment: right;
+                                        }
+                                        Text {
+                                            text: lp.gpu-ms-text;
+                                            color: #E0A060;
+                                            font-size: 9px;
+                                            width: 36px;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+
+                                    TouchArea {
+                                        width: 100%;
+                                        height: 100%;
+                                        mouse-cursor: pointer;
+                                        clicked => { root.live-pass-selected(lp.live-order); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Sub-tab 1: Resources & Transient Pool
+                        if root.live-sub-tab == 1: Flickable {
+                            vertical-stretch: 1;
+                            content-width: self.width;
+                            content-height: live-res-col.preferred-height;
+
+                            live-res-col := FlexboxLayout {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                flex-direction: column;
+                                spacing: 3px;
+
+                                for lr in root.live-resources: Rectangle {
+                                    height: 44px;
+                                    border-radius: 3px;
+                                    background: lr.selected ? EditorTheme.accent-sel-fill
+                                        : lr.highlighted ? #233B3F
+                                        : EditorTheme.toolbar;
+                                    border-width: 1px;
+                                    border-color: lr.selected ? EditorTheme.accent-line
+                                        : lr.highlighted ? #5CE1E6
+                                        : EditorTheme.hairline;
+
+                                    FlexboxLayout {
+                                        width: 100%;
+                                        height: 100%;
+                                        flex-direction: column;
+                                        padding: 4px;
+                                        spacing: 2px;
+
+                                        FlexboxLayout {
+                                            flex-direction: row;
+                                            spacing: 4px;
+                                            Text { text: lr.name; color: EditorTheme.default-text; font-size: 10px; overflow: elide; horizontal-stretch: 1; }
+                                            Text { text: lr.vram-text; color: #76D69B; font-size: 9px; }
+                                        }
+                                        Text {
+                                            text: "\{lr.shape-format-text} · \{lr.pool-slot-text} · \{lr.lifetime-text}";
+                                            color: EditorTheme.muted;
+                                            font-size: 9px;
+                                            overflow: elide;
+                                        }
+                                        Rectangle {
+                                            height: 4px;
+                                            border-radius: 2px;
+                                            background: EditorTheme.app-bar;
+                                            Rectangle {
+                                                x: parent.width * lr.lifetime-start-t;
+                                                width: max(4px, parent.width * lr.lifetime-span-t);
+                                                height: 100%;
+                                                border-radius: 2px;
+                                                background: lr.kind-text == "Transient" ? #4C8DFF : #E0A060;
+                                            }
+                                        }
+                                    }
+
+                                    TouchArea {
+                                        width: 100%;
+                                        height: 100%;
+                                        mouse-cursor: pointer;
+                                        clicked => { root.live-resource-selected(lr.resource-index); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Sub-tab 2: Sync & Barriers
+                        if root.live-sub-tab == 2: Flickable {
+                            vertical-stretch: 1;
+                            content-width: self.width;
+                            content-height: live-sync-col.preferred-height;
+
+                            live-sync-col := FlexboxLayout {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                flex-direction: column;
+                                spacing: 3px;
+
+                                for ls in root.live-syncs: Rectangle {
+                                    height: 48px;
+                                    border-radius: 3px;
+                                    background: EditorTheme.toolbar;
+                                    border-width: 1px;
+                                    border-color: EditorTheme.hairline;
+
+                                    FlexboxLayout {
+                                        width: 100%;
+                                        height: 100%;
+                                        flex-direction: column;
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        Text {
+                                            text: "Sub #\{ls.submission-index} [\{ls.queue-label}]  Signal: \{ls.signal-text}";
+                                            color: EditorTheme.default-text;
+                                            font-size: 10px;
+                                            overflow: elide;
+                                        }
+                                        Text { text: ls.waits-text; color: #5CE1E6; font-size: 9px; overflow: elide; }
+                                        Text { text: ls.barriers-text; color: EditorTheme.muted; font-size: 9px; overflow: elide; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Bottom Inline Diagnostics Strip
+        rg-diag := Rectangle {
+            height: root.diag-expanded ? 108px : 24px;
+            vertical-stretch: 0;
+            background: EditorTheme.app-bar;
+            border-width: 1px;
+            border-color: EditorTheme.hairline;
+
+            FlexboxLayout {
+                width: 100%;
+                height: 100%;
+                flex-direction: column;
+                spacing: 0px;
+
+                Rectangle {
+                    height: 24px;
+                    vertical-stretch: 0;
+                    background: EditorTheme.toolbar;
+
+                    FlexboxLayout {
+                        width: 100%;
+                        height: 100%;
+                        flex-direction: row;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.diag-expanded ? "▾ Diagnostics" : "▸ Diagnostics";
+                            color: EditorTheme.default-text;
+                            font-size: 10px;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: "Errors: \{root.diag-error-count}";
+                            color: root.diag-error-count > 0 ? #E06060 : EditorTheme.muted;
+                            font-size: 10px;
+                        }
+                        Text {
+                            text: "Warnings: \{root.diag-warning-count}";
+                            color: root.diag-warning-count > 0 ? #E0A060 : EditorTheme.muted;
+                            font-size: 10px;
+                        }
+                    }
+
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => { root.diag-expanded = !root.diag-expanded; }
+                    }
+                }
+
+                if root.diag-expanded: Flickable {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    content-height: diag-col.preferred-height;
+
+                    diag-col := FlexboxLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        flex-direction: column;
+                        spacing: 1px;
+                        padding: 2px;
+
+                        for d in root.diagnostics: Rectangle {
+                            height: 20px;
+                            background: diag-ta.has-hover ? EditorTheme.toolbar : transparent;
+
+                            FlexboxLayout {
+                                width: 100%;
+                                height: 100%;
+                                flex-direction: row;
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: d.severity == 2 ? "ERR" : (d.severity == 1 ? "WRN" : "INF");
+                                    color: d.severity == 2 ? #E06060 : (d.severity == 1 ? #E0A060 : #7FA8D8);
+                                    font-size: 9px;
+                                    width: 28px;
+                                }
+                                Text {
+                                    text: d.source-tag;
+                                    color: EditorTheme.muted;
+                                    font-size: 9px;
+                                    width: 44px;
+                                }
+                                Text {
+                                    text: d.code-text;
+                                    color: EditorTheme.window-text;
+                                    font-size: 9px;
+                                    width: 110px;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: d.node-id;
+                                    color: #85B2FF;
+                                    font-size: 9px;
+                                    width: 100px;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: d.message;
+                                    color: EditorTheme.default-text;
+                                    font-size: 10px;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                            }
+
+                            diag-ta := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.diagnostic-clicked(d.diag-index); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

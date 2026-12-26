@@ -43,11 +43,14 @@ enum class DockPanelKind : uint8_t {
   slint_preview,
   extension,
   external_panel,
+  render_graph,
 };
 
-/// Viewport and Profiler stay in-host. Native OS float has no ProfilerPanel.
+/// Viewport, Profiler, and Render Graph stay in-host.
 inline bool dockPanelOpensNativeOsWindow(DockPanelKind kind) {
-  return kind != DockPanelKind::viewport && kind != DockPanelKind::profiler;
+  return kind != DockPanelKind::viewport &&
+         kind != DockPanelKind::profiler &&
+         kind != DockPanelKind::render_graph;
 }
 
 enum class DockDragState : uint8_t {

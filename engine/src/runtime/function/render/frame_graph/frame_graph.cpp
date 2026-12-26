@@ -1115,6 +1115,28 @@ const std::string& FrameGraph::resourceName(FrameGraphHandle resource) const {
   return m_resources[resource.index].debug_name;
 }
 
+void FrameGraph::passResourceAccesses(FrameGraphPassHandle pass,
+                                      std::vector<uint32_t>& out_reads,
+                                      std::vector<uint32_t>& out_writes) const {
+  out_reads.clear();
+  out_writes.clear();
+  if (!passIndexOk(pass)) {
+    return;
+  }
+  for (uint32_t a = m_passes[pass.index].first_access; a != ~0u;
+       a = m_accesses[a].next) {
+    const AccessNode& node = m_accesses[a];
+    if (!node.resource.valid()) {
+      continue;
+    }
+    if (node.kind == FrameGraphAccessKind::Read) {
+      out_reads.push_back(node.resource.index);
+    } else {
+      out_writes.push_back(node.resource.index);
+    }
+  }
+}
+
 bool FrameGraph::isResourceLive(FrameGraphHandle resource) const {
   if (!resourceIndexOk(resource)) {
     return false;
