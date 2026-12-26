@@ -72,19 +72,19 @@ VkFramebuffer OffscreenRenderTarget::getFramebuffer() const {
 }
 
 VkImageLayout OffscreenRenderTarget::getCurrentLayout() const {
-  return activeSlot().color_layout;
+  return activeSlot().color_layout.load(std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::setCurrentLayout(const VkImageLayout layout) {
-  activeSlot().color_layout = layout;
+  activeSlot().color_layout.store(layout, std::memory_order_relaxed);
 }
 
 VkImageLayout OffscreenRenderTarget::getDepthLayout() const {
-  return activeSlot().depth_layout;
+  return activeSlot().depth_layout.load(std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::setDepthLayout(const VkImageLayout layout) {
-  activeSlot().depth_layout = layout;
+  activeSlot().depth_layout.store(layout, std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::initialize(VulkanContext* context,
@@ -330,15 +330,19 @@ void OffscreenRenderTarget::beginLoadRenderPass(VkCommandBuffer cmd,
   rp_begin.renderArea.extent = {m_width, m_height};
   rp_begin.clearValueCount = 0;
   vkCmdBeginRenderPass(cmd, &rp_begin, contents);
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::endLoadRenderPass(VkCommandBuffer cmd) {
   vkCmdEndRenderPass(cmd);
   BufferSlot& slot = activeSlot();
-  slot.color_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::createFgRenderPass() {
@@ -605,15 +609,19 @@ void OffscreenRenderTarget::beginFgRenderPass(VkCommandBuffer cmd,
   rp_begin.clearValueCount = clear_value_count;
   rp_begin.pClearValues = clear_values;
   vkCmdBeginRenderPass(cmd, &rp_begin, contents);
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::endFgRenderPass(VkCommandBuffer cmd) {
   vkCmdEndRenderPass(cmd);
   BufferSlot& slot = activeSlot();
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::beginFgLoadRenderPass(VkCommandBuffer cmd,
@@ -630,15 +638,19 @@ void OffscreenRenderTarget::beginFgLoadRenderPass(VkCommandBuffer cmd,
   rp_begin.renderArea.extent = {m_width, m_height};
   rp_begin.clearValueCount = 0;
   vkCmdBeginRenderPass(cmd, &rp_begin, contents);
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::endFgLoadRenderPass(VkCommandBuffer cmd) {
   vkCmdEndRenderPass(cmd);
   BufferSlot& slot = activeSlot();
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::beginFgLoadDepthReadOnlyPass(
@@ -655,15 +667,19 @@ void OffscreenRenderTarget::beginFgLoadDepthReadOnlyPass(
   rp_begin.renderArea.extent = {m_width, m_height};
   rp_begin.clearValueCount = 0;
   vkCmdBeginRenderPass(cmd, &rp_begin, contents);
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::endFgLoadDepthReadOnlyPass(VkCommandBuffer cmd) {
   vkCmdEndRenderPass(cmd);
   BufferSlot& slot = activeSlot();
-  slot.color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::createBufferSlot(const uint32_t slot_index) {
@@ -778,8 +794,8 @@ void OffscreenRenderTarget::createBufferSlot(const uint32_t slot_index) {
         slot_index, static_cast<int>(result));
   }
 
-  slot.color_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-  slot.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_UNDEFINED, std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_UNDEFINED, std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::destroyBufferSlot(const uint32_t slot_index) {
@@ -815,8 +831,8 @@ void OffscreenRenderTarget::destroyBufferSlot(const uint32_t slot_index) {
     slot.depth_image = VK_NULL_HANDLE;
     slot.depth_allocation = VK_NULL_HANDLE;
   }
-  slot.color_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-  slot.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_UNDEFINED, std::memory_order_relaxed);
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_UNDEFINED, std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::createImageAndFramebuffer() {
@@ -836,13 +852,15 @@ void OffscreenRenderTarget::cmdBarrierToTransferSrc(VkCommandBuffer cmd) {
   if (slot.color_image == VK_NULL_HANDLE) {
     return;
   }
-  if (slot.color_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+  const VkImageLayout current_layout =
+      slot.color_layout.load(std::memory_order_relaxed);
+  if (current_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
     return;
   }
 
   VkImageMemoryBarrier barrier{};
   barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barrier.oldLayout = slot.color_layout;
+  barrier.oldLayout = current_layout;
   barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
   barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -853,19 +871,20 @@ void OffscreenRenderTarget::cmdBarrierToTransferSrc(VkCommandBuffer cmd) {
   barrier.subresourceRange.baseArrayLayer = 0;
   barrier.subresourceRange.layerCount = 1;
   barrier.srcAccessMask =
-      slot.color_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+      current_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
           ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
           : VK_ACCESS_SHADER_READ_BIT;
   barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 
   const VkPipelineStageFlags src_stage =
-      slot.color_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+      current_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
           ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
           : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
   vkCmdPipelineBarrier(cmd, src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
                        nullptr, 0, nullptr, 1, &barrier);
 
-  slot.color_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::cmdBarrierToShaderRead(VkCommandBuffer cmd) {
@@ -873,13 +892,15 @@ void OffscreenRenderTarget::cmdBarrierToShaderRead(VkCommandBuffer cmd) {
   if (slot.color_image == VK_NULL_HANDLE) {
     return;
   }
-  if (slot.color_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+  const VkImageLayout current_layout =
+      slot.color_layout.load(std::memory_order_relaxed);
+  if (current_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
     return;
   }
 
   VkImageMemoryBarrier barrier{};
   barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barrier.oldLayout = slot.color_layout;
+  barrier.oldLayout = current_layout;
   barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -890,19 +911,20 @@ void OffscreenRenderTarget::cmdBarrierToShaderRead(VkCommandBuffer cmd) {
   barrier.subresourceRange.baseArrayLayer = 0;
   barrier.subresourceRange.layerCount = 1;
   barrier.srcAccessMask =
-      slot.color_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+      current_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
           ? VK_ACCESS_TRANSFER_READ_BIT
           : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
   barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
   const VkPipelineStageFlags src_stage =
-      slot.color_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+      current_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
           ? VK_PIPELINE_STAGE_TRANSFER_BIT
           : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
   vkCmdPipelineBarrier(cmd, src_stage, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
                        0, nullptr, 0, nullptr, 1, &barrier);
 
-  slot.color_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  slot.color_layout.store(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 void OffscreenRenderTarget::cmdBarrierDepthToShaderRead(VkCommandBuffer cmd) {
@@ -910,13 +932,15 @@ void OffscreenRenderTarget::cmdBarrierDepthToShaderRead(VkCommandBuffer cmd) {
   if (slot.depth_image == VK_NULL_HANDLE) {
     return;
   }
-  if (slot.depth_layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL) {
+  const VkImageLayout current_layout =
+      slot.depth_layout.load(std::memory_order_relaxed);
+  if (current_layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL) {
     return;
   }
 
   VkImageMemoryBarrier barrier{};
   barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barrier.oldLayout = slot.depth_layout;
+  barrier.oldLayout = current_layout;
   barrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
   barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -934,7 +958,8 @@ void OffscreenRenderTarget::cmdBarrierDepthToShaderRead(VkCommandBuffer cmd) {
                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0,
                        nullptr, 1, &barrier);
 
-  slot.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  slot.depth_layout.store(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                          std::memory_order_relaxed);
 }
 
 }  // namespace Blunder

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -59,7 +60,7 @@ class GpuTimestampQueries final {
   float m_timestamp_period_ns{1.0f};
   uint64_t m_timestamp_mask{~0ull};
   uint32_t m_recording_slot{0};
-  uint32_t m_written_mask[VulkanSync::k_max_frames_in_flight]{};
+  std::atomic<uint32_t> m_written_mask[VulkanSync::k_max_frames_in_flight]{};
 };
 
 class GpuPassScope final {

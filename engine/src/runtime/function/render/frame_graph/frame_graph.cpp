@@ -831,6 +831,16 @@ void GraphBuilder::setQueue(FrameGraphPassHandle pass,
   m_graph->m_passes[pass.index].queue = queue;
 }
 
+void GraphBuilder::setAllowParallelRecord(FrameGraphPassHandle pass,
+                                          bool allow) {
+  m_graph->noteSetupMutation();
+  if (!m_graph->passIndexOk(pass)) {
+    m_graph->m_invalid_pass = true;
+    return;
+  }
+  m_graph->m_passes[pass.index].allow_parallel_record = allow;
+}
+
 void GraphBuilder::markSink(FrameGraphPassHandle pass) {
   m_graph->noteSetupMutation();
   if (!m_graph->passIndexOk(pass)) {
@@ -872,9 +882,12 @@ void FrameGraph::reset() {
   m_live_passes.clear();
   m_pass_live_pos.clear();
   m_pass_submission.clear();
+  m_pass_wave.clear();
+  m_pass_global_wave.clear();
   m_live_adj.clear();
   m_submissions.clear();
   m_barriers.clear();
+  m_pass_barrier_range.clear();
   m_transient_slots.clear();
   m_slot_textures.clear();
   m_slot_buffers.clear();
@@ -957,6 +970,8 @@ void FrameGraph::clearCompileOutput() {
   m_live_passes.clear();
   m_pass_live_pos.clear();
   m_pass_submission.clear();
+  m_pass_wave.clear();
+  m_pass_global_wave.clear();
   m_live_adj.clear();
   m_submissions.clear();
   m_transient_slots.clear();
@@ -1005,6 +1020,7 @@ void FrameGraph::detachPoolAllocation() {
 
 void FrameGraph::clearBarrierPlan() {
   m_barriers.clear();
+  m_pass_barrier_range.clear();
   for (FrameGraphSubmission& sub : m_submissions) {
     sub.waits.clear();
     sub.signal_value = 0;
@@ -1042,6 +1058,13 @@ bool FrameGraph::isPassLive(FrameGraphPassHandle pass) const {
   return m_pass_live_pos[pass.index] != ~0u;
 }
 
+bool FrameGraph::passAllowsParallelRecord(FrameGraphPassHandle pass) const {
+  if (!passIndexOk(pass)) {
+    return false;
+  }
+  return m_passes[pass.index].allow_parallel_record;
+}
+
 FrameGraphQueueKind FrameGraph::passQueue(FrameGraphPassHandle pass) const {
   if (!passIndexOk(pass)) {
     return FrameGraphQueueKind::Graphics;
@@ -1062,6 +1085,13 @@ uint32_t FrameGraph::passSubmissionIndex(FrameGraphPassHandle pass) const {
     return ~0u;
   }
   return m_pass_submission[pass.index];
+}
+
+uint32_t FrameGraph::passWaveIndex(FrameGraphPassHandle pass) const {
+  if (!passIndexOk(pass) || pass.index >= m_pass_wave.size()) {
+    return ~0u;
+  }
+  return m_pass_wave[pass.index];
 }
 
 const std::vector<FrameGraphSubmission>& FrameGraph::submissions() const {
@@ -1199,6 +1229,7 @@ FrameGraphCapacityStats FrameGraph::capacityStats() const {
   stats.barriers_capacity = m_barriers.capacity();
   stats.transient_slots_capacity = m_transient_slots.capacity();
   stats.submissions_capacity = m_submissions.capacity();
+  stats.pass_wave_capacity = m_pass_wave.capacity();
   return stats;
 }
 
@@ -1331,12 +1362,24 @@ void FrameGraph::planTransientPool() {
 
   std::vector<uint32_t> slot_queue_mask;
   slot_queue_mask.reserve(m_compile_candidates.size());
+  std::vector<uint32_t> slot_last_global_wave;
+  slot_last_global_wave.reserve(m_compile_candidates.size());
+
+  const bool wave_safe_aliasing = m_compile_options.enable_parallel_waves;
 
   for (uint32_t res_index : m_compile_candidates) {
     Resource& res = m_resources[res_index];
     const FrameGraphResourceDesc norm_desc =
         normalizeDescForPool(res.shape, res.desc);
     const uint32_t rmask = res_queue_mask[res_index];
+    const uint32_t first_global_wave =
+        wave_safe_aliasing
+            ? m_pass_global_wave[m_live_passes[res.lifetime.first].index]
+            : 0u;
+    const uint32_t last_global_wave =
+        wave_safe_aliasing
+            ? m_pass_global_wave[m_live_passes[res.lifetime.last].index]
+            : 0u;
 
     uint32_t matched_slot = k_invalid_pool_slot;
     for (uint32_t slot_index = 0;
@@ -1346,11 +1389,15 @@ void FrameGraph::planTransientPool() {
       const bool queue_safe =
           !m_compile_options.dedicated_async_compute ||
           (isSingleQueueMask(rmask) && slot_queue_mask[slot_index] == rmask);
-      if (queue_safe && slot.shape == res.shape &&
+      const bool wave_safe =
+          !wave_safe_aliasing ||
+          (slot_last_global_wave[slot_index] < first_global_wave);
+      if (queue_safe && wave_safe && slot.shape == res.shape &&
           descEqualForPool(res.shape, slot.desc, norm_desc) &&
           slot.last_use < res.lifetime.first) {
         matched_slot = slot_index;
         slot.last_use = res.lifetime.last;
+        slot_last_global_wave[slot_index] = last_global_wave;
         slot.combined_usage_mask |= res.usage_mask;
         slot.resources.push_back(FrameGraphHandle{res_index});
         break;
@@ -1369,6 +1416,7 @@ void FrameGraph::planTransientPool() {
       slot.resources.push_back(FrameGraphHandle{res_index});
       m_transient_slots.push_back(std::move(slot));
       slot_queue_mask.push_back(rmask);
+      slot_last_global_wave.push_back(last_global_wave);
     }
 
     res.pool_slot = matched_slot;
@@ -1502,14 +1550,18 @@ FrameGraphCompileResult FrameGraph::compile(
     }
   }
 
-  // Add cross-queue Read -> Read serialization edges ONLY between live passes,
-  // so dead AsyncCompute readers are never resurrected by a live Graphics
-  // reader (P1-3). For concurrent_queues resources, skip same-layout reads so
-  // they can overlap without QFOT, but serialize reads requiring different
-  // image layouts so a layout transition cannot race another queue's read.
-  if (m_compile_options.dedicated_async_compute) {
+  // Add Read -> Read serialization edges ONLY between live passes, so dead
+  // readers are never resurrected (P1-3):
+  // - Cross-queue (when dedicated_async_compute): serialize unless
+  //   concurrent_queues && same layout.
+  // - Intra-queue: serialize when usage differs (e.g. Sampled vs TransferSrc,
+  //   or Buffer Storage vs IndirectArgs) so planBarriers()'s layout/visibility
+  //   barrier always separates distinct waves.
+  // Same-queue, same-usage Read -> Read emits NO edge and stays parallel.
+  {
     struct ReaderState {
       uint32_t pass_index{0};
+      FrameGraphUsage usage{FrameGraphUsage::Sampled};
       FrameGraphImageLayout layout{FrameGraphImageLayout::Undefined};
     };
     std::vector<ReaderState> reader_states;
@@ -1536,12 +1588,19 @@ FrameGraphCompileResult FrameGraph::compile(
                 deriveFrameGraphSyncState(state, res.shape, res.desc.format)
                     .layout;
             for (const ReaderState& prev : reader_states) {
-              if (eff_queue[prev.pass_index] != eff_queue[pass_index] &&
-                  (!res.concurrent_queues || prev.layout != layout)) {
+              const bool cross_q =
+                  m_compile_options.dedicated_async_compute &&
+                  (eff_queue[prev.pass_index] != eff_queue[pass_index]);
+              if (cross_q) {
+                if (!res.concurrent_queues || prev.layout != layout) {
+                  add_edge(prev.pass_index, pass_index);
+                }
+              } else if (prev.usage != access.usage) {
                 add_edge(prev.pass_index, pass_index);
               }
             }
-            reader_states.push_back(ReaderState{pass_index, layout});
+            reader_states.push_back(
+                ReaderState{pass_index, access.usage, layout});
           } else {
             reader_states.clear();
           }
@@ -1567,42 +1626,132 @@ FrameGraphCompileResult FrameGraph::compile(
   std::vector<uint32_t> topo;
   topo.reserve(live_count);
   m_pass_submission.assign(pass_count, ~0u);
+  m_pass_wave.assign(pass_count, ~0u);
+  m_pass_global_wave.assign(pass_count, ~0u);
   m_submissions.clear();
 
+  uint32_t next_global_wave = 0u;
+  auto emit_level_waves = [&](FrameGraphSubmission& sub,
+                              const std::vector<uint32_t>& level_passes) {
+    std::vector<FrameGraphPassHandle> parallel_passes;
+    std::vector<uint32_t> serial_passes;
+    parallel_passes.reserve(level_passes.size());
+    for (uint32_t u : level_passes) {
+      if (m_passes[u].allow_parallel_record) {
+        parallel_passes.push_back(FrameGraphPassHandle{u});
+      } else {
+        serial_passes.push_back(u);
+      }
+    }
+    if (!parallel_passes.empty()) {
+      const uint32_t local_wave = static_cast<uint32_t>(sub.waves.size());
+      const uint32_t global_wave = next_global_wave++;
+      FrameGraphWave wave{};
+      wave.wave_index = local_wave;
+      wave.queue = sub.queue;
+      wave.allow_parallel = (parallel_passes.size() > 1u);
+      wave.passes = std::move(parallel_passes);
+      for (const FrameGraphPassHandle h : wave.passes) {
+        topo.push_back(h.index);
+        sub.passes.push_back(h);
+        m_pass_submission[h.index] = sub.submission_index;
+        m_pass_wave[h.index] = local_wave;
+        m_pass_global_wave[h.index] = global_wave;
+      }
+      sub.waves.push_back(std::move(wave));
+    }
+    for (uint32_t u : serial_passes) {
+      const uint32_t local_wave = static_cast<uint32_t>(sub.waves.size());
+      const uint32_t global_wave = next_global_wave++;
+      FrameGraphWave wave{};
+      wave.wave_index = local_wave;
+      wave.queue = sub.queue;
+      wave.allow_parallel = false;
+      wave.passes.push_back(FrameGraphPassHandle{u});
+      topo.push_back(u);
+      sub.passes.push_back(FrameGraphPassHandle{u});
+      m_pass_submission[u] = sub.submission_index;
+      m_pass_wave[u] = local_wave;
+      m_pass_global_wave[u] = global_wave;
+      sub.waves.push_back(std::move(wave));
+    }
+  };
+
   if (!m_compile_options.dedicated_async_compute) {
-    std::queue<uint32_t> ready;
-    for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
-      if (reach_sink[pass_index] != 0 && live_indegree[pass_index] == 0) {
-        ready.push(pass_index);
-      }
-    }
-    std::vector<uint32_t> remaining_indegree = live_indegree;
-    while (!ready.empty()) {
-      const uint32_t pass_index = ready.front();
-      ready.pop();
-      topo.push_back(pass_index);
-      for (uint32_t next : adj[pass_index]) {
-        if (reach_sink[next] == 0) {
-          continue;
-        }
-        --remaining_indegree[next];
-        if (remaining_indegree[next] == 0) {
-          ready.push(next);
+    if (!m_compile_options.enable_parallel_waves) {
+      std::queue<uint32_t> ready;
+      for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
+        if (reach_sink[pass_index] != 0 && live_indegree[pass_index] == 0) {
+          ready.push(pass_index);
         }
       }
+      std::vector<uint32_t> remaining_indegree = live_indegree;
+      while (!ready.empty()) {
+        const uint32_t pass_index = ready.front();
+        ready.pop();
+        topo.push_back(pass_index);
+        for (uint32_t next : adj[pass_index]) {
+          if (reach_sink[next] == 0) {
+            continue;
+          }
+          --remaining_indegree[next];
+          if (remaining_indegree[next] == 0) {
+            ready.push(next);
+          }
+        }
+      }
+      if (topo.size() != live_count) {
+        return fail(FrameGraphCompileReason::Cycle);
+      }
+      FrameGraphSubmission sub{};
+      sub.submission_index = 0;
+      sub.queue = FrameGraphQueueKind::Graphics;
+      sub.passes.reserve(topo.size());
+      for (uint32_t pass_index : topo) {
+        sub.passes.push_back(FrameGraphPassHandle{pass_index});
+        m_pass_submission[pass_index] = 0;
+      }
+      m_submissions.push_back(std::move(sub));
+    } else {
+      using MinHeap = std::priority_queue<uint32_t, std::vector<uint32_t>,
+                                          std::greater<uint32_t>>;
+      MinHeap ready;
+      for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
+        if (reach_sink[pass_index] != 0 && live_indegree[pass_index] == 0) {
+          ready.push(pass_index);
+        }
+      }
+      std::vector<uint32_t> remaining_indegree = live_indegree;
+      std::vector<uint32_t> level_passes;
+      FrameGraphSubmission sub{};
+      sub.submission_index = 0;
+      sub.queue = FrameGraphQueueKind::Graphics;
+      sub.passes.reserve(live_count);
+      while (!ready.empty()) {
+        MinHeap next_ready;
+        level_passes.clear();
+        while (!ready.empty()) {
+          const uint32_t u = ready.top();
+          ready.pop();
+          level_passes.push_back(u);
+          for (uint32_t next : adj[u]) {
+            if (reach_sink[next] == 0) {
+              continue;
+            }
+            --remaining_indegree[next];
+            if (remaining_indegree[next] == 0) {
+              next_ready.push(next);
+            }
+          }
+        }
+        emit_level_waves(sub, level_passes);
+        ready = std::move(next_ready);
+      }
+      if (topo.size() != live_count) {
+        return fail(FrameGraphCompileReason::Cycle);
+      }
+      m_submissions.push_back(std::move(sub));
     }
-    if (topo.size() != live_count) {
-      return fail(FrameGraphCompileReason::Cycle);
-    }
-    FrameGraphSubmission sub{};
-    sub.submission_index = 0;
-    sub.queue = FrameGraphQueueKind::Graphics;
-    sub.passes.reserve(topo.size());
-    for (uint32_t pass_index : topo) {
-      sub.passes.push_back(FrameGraphPassHandle{pass_index});
-      m_pass_submission[pass_index] = 0;
-    }
-    m_submissions.push_back(std::move(sub));
   } else {
     using MinHeap = std::priority_queue<uint32_t, std::vector<uint32_t>,
                                         std::greater<uint32_t>>;
@@ -1614,6 +1763,7 @@ FrameGraphCompileResult FrameGraph::compile(
     }
     std::vector<uint32_t> remaining_indegree = live_indegree;
     std::vector<uint8_t> cross_queue_blocked(pass_count, 0);
+    std::vector<uint32_t> level_passes;
     const FrameGraphQueueKind wave_order[2] = {
         FrameGraphQueueKind::AsyncCompute, FrameGraphQueueKind::Graphics};
     while (!ready[0].empty() || !ready[1].empty()) {
@@ -1627,31 +1777,62 @@ FrameGraphCompileResult FrameGraph::compile(
         FrameGraphSubmission sub{};
         sub.submission_index = static_cast<uint32_t>(m_submissions.size());
         sub.queue = q;
-        while (!ready[qi].empty()) {
-          const uint32_t u = ready[qi].top();
-          ready[qi].pop();
-          topo.push_back(u);
-          sub.passes.push_back(FrameGraphPassHandle{u});
-          m_pass_submission[u] = sub.submission_index;
-          for (uint32_t w : adj[u]) {
-            if (reach_sink[w] == 0) {
-              continue;
-            }
-            const uint32_t wi = static_cast<uint32_t>(eff_queue[w]);
-            if (wi != qi) {
-              // Defer passes with cross-queue predecessors from the current
-              // wave into next_ready so the current wave's other queue stays
-              // wait-free for Wave 0 overlap (P1-1).
-              cross_queue_blocked[w] = 1;
-            }
-            --remaining_indegree[w];
-            if (remaining_indegree[w] == 0) {
-              if (wi == qi && cross_queue_blocked[w] == 0) {
-                ready[wi].push(w);
-              } else {
-                next_ready[wi].push(w);
+        if (!m_compile_options.enable_parallel_waves) {
+          while (!ready[qi].empty()) {
+            const uint32_t u = ready[qi].top();
+            ready[qi].pop();
+            topo.push_back(u);
+            sub.passes.push_back(FrameGraphPassHandle{u});
+            m_pass_submission[u] = sub.submission_index;
+            for (uint32_t w : adj[u]) {
+              if (reach_sink[w] == 0) {
+                continue;
+              }
+              const uint32_t wi = static_cast<uint32_t>(eff_queue[w]);
+              if (wi != qi) {
+                // Defer passes with cross-queue predecessors from the current
+                // wave into next_ready so the current wave's other queue stays
+                // wait-free for Wave 0 overlap (P1-1).
+                cross_queue_blocked[w] = 1;
+              }
+              --remaining_indegree[w];
+              if (remaining_indegree[w] == 0) {
+                if (wi == qi && cross_queue_blocked[w] == 0) {
+                  ready[wi].push(w);
+                } else {
+                  next_ready[wi].push(w);
+                }
               }
             }
+          }
+        } else {
+          while (!ready[qi].empty()) {
+            MinHeap next_same_q;
+            level_passes.clear();
+            while (!ready[qi].empty()) {
+              const uint32_t u = ready[qi].top();
+              ready[qi].pop();
+              level_passes.push_back(u);
+              for (uint32_t w : adj[u]) {
+                if (reach_sink[w] == 0) {
+                  continue;
+                }
+                const uint32_t wi = static_cast<uint32_t>(eff_queue[w]);
+                if (wi != qi) {
+                  cross_queue_blocked[w] = 1;
+                }
+                --remaining_indegree[w];
+                if (remaining_indegree[w] == 0) {
+                  if (wi == qi && cross_queue_blocked[w] == 0) {
+                    next_same_q.push(w);
+                  } else {
+                    next_ready[wi].push(w);
+                  }
+                }
+              }
+            }
+            emit_level_waves(sub, level_passes);
+            ready[qi] = std::move(next_same_q);
           }
         }
         m_submissions.push_back(std::move(sub));
@@ -1699,6 +1880,83 @@ FrameGraphCompileResult FrameGraph::compile(
   }
 
   planTransientPool();
+
+  if (!m_compile_options.enable_parallel_waves) {
+    // Post-aliasing wave grouping preserves 100% Slice 1-3 transient slot
+    // aliasing while ensuring sub.waves is always populated and hazard-free.
+    std::vector<std::vector<uint32_t>> alias_adj(pass_count);
+    for (const FrameGraphTransientSlot& slot : m_transient_slots) {
+      for (std::size_t pos = 1; pos < slot.resources.size(); ++pos) {
+        const Resource& prev_res = m_resources[slot.resources[pos - 1].index];
+        const Resource& curr_res = m_resources[slot.resources[pos].index];
+        const uint32_t prev_pass = m_live_passes[prev_res.lifetime.last].index;
+        const uint32_t curr_pass = m_live_passes[curr_res.lifetime.first].index;
+        if (prev_pass != curr_pass) {
+          alias_adj[prev_pass].push_back(curr_pass);
+        }
+      }
+    }
+
+    auto has_edge_between = [&](uint32_t u, uint32_t v) -> bool {
+      for (uint32_t w : m_live_adj[u]) {
+        if (w == v) {
+          return true;
+        }
+      }
+      for (uint32_t w : alias_adj[u]) {
+        if (w == v) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (FrameGraphSubmission& sub : m_submissions) {
+      sub.waves.clear();
+      FrameGraphWave current{};
+      bool has_current = false;
+      auto flush_current = [&]() {
+        if (!has_current || current.passes.empty()) {
+          return;
+        }
+        current.wave_index = static_cast<uint32_t>(sub.waves.size());
+        current.queue = sub.queue;
+        current.allow_parallel =
+            (current.passes.size() > 1u) &&
+            m_passes[current.passes.front().index].allow_parallel_record;
+        for (const FrameGraphPassHandle h : current.passes) {
+          m_pass_wave[h.index] = current.wave_index;
+          m_pass_global_wave[h.index] = next_global_wave;
+        }
+        ++next_global_wave;
+        sub.waves.push_back(std::move(current));
+        current = FrameGraphWave{};
+        has_current = false;
+      };
+
+      for (const FrameGraphPassHandle p_handle : sub.passes) {
+        const uint32_t p = p_handle.index;
+        bool can_join =
+            has_current && m_passes[p].allow_parallel_record &&
+            m_passes[current.passes.front().index].allow_parallel_record;
+        if (can_join) {
+          for (const FrameGraphPassHandle existing : current.passes) {
+            if (has_edge_between(existing.index, p) ||
+                has_edge_between(p, existing.index)) {
+              can_join = false;
+              break;
+            }
+          }
+        }
+        if (!can_join) {
+          flush_current();
+        }
+        current.passes.push_back(p_handle);
+        has_current = true;
+      }
+      flush_current();
+    }
+  }
 
   m_compiled = true;
   return FrameGraphCompileResult{true, FrameGraphCompileReason::Ok};
@@ -1911,6 +2169,18 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
               });
   }
 
+  m_pass_barrier_range.assign(m_live_passes.size(), {0u, 0u});
+  for (uint32_t bi = 0; bi < static_cast<uint32_t>(m_barriers.size()); ++bi) {
+    const uint32_t pos = m_pass_live_pos[m_barriers[bi].before.index];
+    if (pos >= m_pass_barrier_range.size()) {
+      continue;
+    }
+    if (m_pass_barrier_range[pos].second == 0u) {
+      m_pass_barrier_range[pos].first = bi;
+    }
+    m_pass_barrier_range[pos].second = bi + 1u;
+  }
+
   if (m_compile_options.dedicated_async_compute && !m_submissions.empty()) {
     const std::size_t sub_count = m_submissions.size();
     struct ReqWait {
@@ -2063,6 +2333,96 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
   return FrameGraphPlanBarriersResult{true, FrameGraphPlanBarriersReason::Ok};
 }
 
+FrameGraphExecuteResult FrameGraph::executePass(
+    FrameGraphPassHandle pass, IFrameGraphRecorder& recorder) const {
+  if (!m_compiled) {
+    return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotCompiled};
+  }
+  if (!m_allocated) {
+    return FrameGraphExecuteResult{false,
+                                   FrameGraphExecuteReason::NotAllocated};
+  }
+  if (!m_barriers_planned) {
+    return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotPlanned};
+  }
+  if (!passIndexOk(pass)) {
+    return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotCompiled};
+  }
+  const Pass& target = m_passes[pass.index];
+  if (target.execute) {
+    target.execute(recorder);
+  }
+  return FrameGraphExecuteResult{true, FrameGraphExecuteReason::Ok};
+}
+
+bool FrameGraph::waveHasPreBarriers(uint32_t submission_index,
+                                    uint32_t wave_index) const {
+  if (!m_compiled || !m_barriers_planned ||
+      submission_index >= m_submissions.size()) {
+    return false;
+  }
+  const FrameGraphSubmission& sub = m_submissions[submission_index];
+  if (wave_index >= sub.waves.size()) {
+    return false;
+  }
+  for (const FrameGraphPassHandle pass : sub.waves[wave_index].passes) {
+    if (pass.index >= m_pass_live_pos.size()) {
+      continue;
+    }
+    const uint32_t pos = m_pass_live_pos[pass.index];
+    if (pos >= m_pass_barrier_range.size()) {
+      continue;
+    }
+    const auto range = m_pass_barrier_range[pos];
+    for (uint32_t bi = range.first; bi < range.second; ++bi) {
+      if (m_barriers[bi].qfot != FrameGraphQfotKind::Release) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void FrameGraph::emitWaveBarriers(uint32_t submission_index,
+                                  uint32_t wave_index,
+                                  IFrameGraphRecorder& recorder) const {
+  if (!m_compiled || !m_barriers_planned ||
+      submission_index >= m_submissions.size()) {
+    return;
+  }
+  const FrameGraphSubmission& sub = m_submissions[submission_index];
+  if (wave_index >= sub.waves.size()) {
+    return;
+  }
+  for (const FrameGraphPassHandle pass : sub.waves[wave_index].passes) {
+    if (pass.index >= m_pass_live_pos.size()) {
+      continue;
+    }
+    const uint32_t pos = m_pass_live_pos[pass.index];
+    if (pos >= m_pass_barrier_range.size()) {
+      continue;
+    }
+    const auto range = m_pass_barrier_range[pos];
+    for (uint32_t bi = range.first; bi < range.second; ++bi) {
+      if (m_barriers[bi].qfot != FrameGraphQfotKind::Release) {
+        recorder.pipelineBarrier(m_barriers[bi]);
+      }
+    }
+  }
+}
+
+void FrameGraph::emitSubmissionReleaseBarriers(
+    uint32_t submission_index, IFrameGraphRecorder& recorder) const {
+  if (!m_compiled || !m_barriers_planned ||
+      submission_index >= m_submissions.size()) {
+    return;
+  }
+  for (const FrameGraphBarrier& rel :
+       m_submissions[submission_index].release_barriers) {
+    recorder.pipelineBarrier(rel);
+  }
+}
+
 FrameGraphExecuteResult FrameGraph::executeSubmission(
     uint32_t submission_index, IFrameGraphRecorder& recorder) {
   if (!m_compiled) {
@@ -2137,6 +2497,7 @@ FrameGraphSnapshot FrameGraph::snapshot() const {
   snap.compiled = m_compiled;
   snap.barriers_planned = m_barriers_planned;
   snap.dedicated_async_compute = m_compile_options.dedicated_async_compute;
+  snap.enable_parallel_waves = m_compile_options.enable_parallel_waves;
 
   snap.passes.reserve(m_passes.size());
   for (uint32_t i = 0; i < static_cast<uint32_t>(m_passes.size()); ++i) {
@@ -2147,12 +2508,16 @@ FrameGraphSnapshot FrameGraph::snapshot() const {
     sp.queue = pass.queue;
     sp.effective_queue = effectivePassQueue(FrameGraphPassHandle{i});
     sp.sink = pass.sink;
+    sp.allow_parallel_record = pass.allow_parallel_record;
     if (m_compiled && i < m_pass_live_pos.size() &&
         m_pass_live_pos[i] != ~0u) {
       sp.live = true;
       sp.live_order = m_pass_live_pos[i];
       if (i < m_pass_submission.size()) {
         sp.submission_index = m_pass_submission[i];
+      }
+      if (i < m_pass_wave.size()) {
+        sp.wave_index = m_pass_wave[i];
       }
     }
     snap.passes.push_back(std::move(sp));
@@ -2215,6 +2580,11 @@ std::string FrameGraph::exportDot() const {
       } else if (!m_compile_options.dedicated_async_compute &&
                  pass.queue != FrameGraphQueueKind::Graphics) {
         label += " | eff=Graphics";
+      }
+      if (m_compile_options.enable_parallel_waves &&
+          i < m_pass_wave.size() && m_pass_wave[i] != ~0u) {
+        label += " | wave=";
+        label += std::to_string(m_pass_wave[i]);
       }
     }
     label += "]";
@@ -2363,6 +2733,9 @@ std::string FrameGraph::exportJson() const {
   out += "  \"dedicated_async_compute\": ";
   out += m_compile_options.dedicated_async_compute ? "true" : "false";
   out += ",\n";
+  out += "  \"enable_parallel_waves\": ";
+  out += m_compile_options.enable_parallel_waves ? "true" : "false";
+  out += ",\n";
 
   out += "  \"passes\": [";
   for (uint32_t i = 0; i < static_cast<uint32_t>(m_passes.size()); ++i) {
@@ -2389,6 +2762,8 @@ std::string FrameGraph::exportJson() const {
     }
     out += ",\"sink\":";
     out += pass.sink ? "true" : "false";
+    out += ",\"allow_parallel_record\":";
+    out += pass.allow_parallel_record ? "true" : "false";
     out += ",\"live\":";
     out += live ? "true" : "false";
     out += ",\"culled\":";
@@ -2396,6 +2771,12 @@ std::string FrameGraph::exportJson() const {
     out += ",\"live_order\":";
     if (live) {
       out += std::to_string(m_pass_live_pos[i]);
+    } else {
+      out += "null";
+    }
+    out += ",\"wave\":";
+    if (live && i < m_pass_wave.size() && m_pass_wave[i] != ~0u) {
+      out += std::to_string(m_pass_wave[i]);
     } else {
       out += "null";
     }
@@ -2577,6 +2958,25 @@ std::string FrameGraph::exportJson() const {
           out.push_back(',');
         }
         out += std::to_string(sub.passes[p].index);
+      }
+      out += "],\"waves\":[";
+      for (std::size_t wi = 0; wi < sub.waves.size(); ++wi) {
+        const FrameGraphWave& wave = sub.waves[wi];
+        if (wi > 0) {
+          out.push_back(',');
+        }
+        out += "{\"index\":";
+        out += std::to_string(wave.wave_index);
+        out += ",\"allow_parallel\":";
+        out += wave.allow_parallel ? "true" : "false";
+        out += ",\"passes\":[";
+        for (std::size_t wp = 0; wp < wave.passes.size(); ++wp) {
+          if (wp > 0) {
+            out.push_back(',');
+          }
+          out += std::to_string(wave.passes[wp].index);
+        }
+        out += "]}";
       }
       out += "],\"waits\":[";
       for (std::size_t w = 0; w < sub.waits.size(); ++w) {

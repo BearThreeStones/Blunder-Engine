@@ -231,6 +231,11 @@ bool editorShadowsForcedOff() {
   return env != nullptr && (env[0] == '0' || env[0] == 'f' || env[0] == 'F');
 }
 
+bool parallelRecordingDisabled() {
+  const char* env = std::getenv("BLUNDER_DISABLE_PARALLEL_RECORDING");
+  return env != nullptr && (env[0] == '1' || env[0] == 't' || env[0] == 'T');
+}
+
 bool sdfgiCascadeForcedOn() {
   const char* env = std::getenv("BLUNDER_SDFGI_CASCADE");
   return env != nullptr && (env[0] == '1' || env[0] == 't' || env[0] == 'T');
@@ -690,7 +695,8 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_fg_executor =
       eastl::make_unique<vulkan_backend::VulkanFrameGraphExecutor>();
   m_fg_executor->initialize(vkCtx(this), vkSync(this),
-                            VulkanSync::k_max_frames_in_flight);
+                            VulkanSync::k_max_frames_in_flight,
+                            g_runtime_global_context.m_job_system.get());
   m_prev_frame_graphics_timeline = 0u;
 
   m_ssao_pass = eastl::make_unique<SsaOPass>();
@@ -2690,6 +2696,9 @@ RenderSystem::recordAndSubmitViewportGraph(
     }
   }
   if (use_deferred) {
+    // Hoist world 3D LUT reload (vkDeviceWaitIdle) onto the owner thread before
+    // any FrameGraph wave recording starts (P0-2).
+    m_deferred_path->syncWorldLut(lighting_frame_state);
     uint64_t froxel_bytes = 0u;
     const VkBuffer froxel_buf =
         m_deferred_path->froxelIndexBuffer(frame_index, &froxel_bytes);
@@ -2753,6 +2762,11 @@ RenderSystem::recordAndSubmitViewportGraph(
   }
   if (m_sdfgi_cascade_pass &&
       (cfg.enable_sdfgi_update || cfg.enable_sdfgi_slice_debug)) {
+    if (cfg.enable_sdfgi_update) {
+      // Hoist scene geometry sync to owner thread so on_sdfgi_update stays
+      // pure AsyncCompute command recording safe for parallel wave fan-out.
+      m_sdfgi_cascade_pass->syncSceneGeometry(frame_state.lighting_scene);
+    }
     uint64_t sdfgi_bytes = 0u;
     const VkBuffer probe_ubo =
         m_sdfgi_cascade_pass->probeUniformBuffer(&sdfgi_bytes);
@@ -2856,7 +2870,6 @@ RenderSystem::recordAndSubmitViewportGraph(
                             const MainRenderGraphHandles&) {
     VkCommandBuffer cmd = active_cmd(rec);
     const bool on_async = active_async(rec);
-    m_sdfgi_cascade_pass->syncSceneGeometry(frame_state.lighting_scene);
     const float sdfgi_cell_size =
         frame_state.world_look_enabled &&
                 frame_state.world_environment.sdfgi_min_cell_size > 0.0f
@@ -3171,11 +3184,19 @@ RenderSystem::recordAndSubmitViewportGraph(
     }
   };
 
+  const bool parallel_enabled = !parallelRecordingDisabled();
+#ifdef TRACY_ENABLE
+  const bool tracy_vk_active = (frameTracyVk() != nullptr);
+#else
+  const bool tracy_vk_active = false;
+#endif
+  const bool run_parallel = parallel_enabled && !tracy_vk_active;
+
   {
     PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
     MainRenderGraphBuilder::build(viewport_graph, cfg, ext, cbs);
     const FrameGraphCompileOptions compile_opts{
-        vkCtx(this)->hasDedicatedComputeQueue()};
+        vkCtx(this)->hasDedicatedComputeQueue(), run_parallel};
     const FrameGraphCompileResult compiled =
         viewport_graph.compile(compile_opts);
     if (!compiled.ok) {
@@ -3199,6 +3220,7 @@ RenderSystem::recordAndSubmitViewportGraph(
   submit_params.frame_slot = frame_index % VulkanSync::k_max_frames_in_flight;
   submit_params.async_compute_external_wait_value =
       cfg.enable_sdfgi_update ? m_prev_frame_graphics_timeline : 0u;
+  submit_params.enable_parallel_recording = run_parallel;
   submit_params.graphics_prologue = std::move(graphics_prologue);
   submit_params.graphics_epilogue = std::move(graphics_epilogue);
 

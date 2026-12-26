@@ -1,8 +1,12 @@
 #include "runtime/function/render/vulkan_backend/vulkan_frame_graph_executor.h"
 
+#include <algorithm>
+#include <limits>
+
 #include "EASTL/unordered_map.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/function/job/job_system.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
 #include "runtime/function/render/vulkan_backend/vulkan_frame_graph_recorder.h"
 
@@ -12,137 +16,156 @@ VulkanFrameGraphExecutor::~VulkanFrameGraphExecutor() { shutdown(); }
 
 void VulkanFrameGraphExecutor::initialize(VulkanContext* context,
                                           VulkanSync* sync,
-                                          uint32_t frames_in_flight) {
+                                          uint32_t frames_in_flight,
+                                          JobSystem* job_system) {
   shutdown();
   if (context == nullptr || sync == nullptr ||
       context->getDevice() == VK_NULL_HANDLE) {
     return;
   }
 
+  const uint32_t slot_count =
+      frames_in_flight > 0u ? frames_in_flight
+                            : VulkanSync::k_max_frames_in_flight;
+  const uint32_t worker_slots =
+      (job_system != nullptr && job_system->isInitialized())
+          ? job_system->workerSlotCount()
+          : 1u;
+
   m_context = context;
   m_sync = sync;
-  m_slots.resize(frames_in_flight > 0u ? frames_in_flight
-                                       : VulkanSync::k_max_frames_in_flight);
-
-  VkDevice device = m_context->getDevice();
-  const uint32_t gfx_family = m_context->getGraphicsQueueFamily();
-  const uint32_t comp_family = m_context->getComputeQueueFamily();
-  const bool has_dedicated_compute = m_context->hasDedicatedComputeQueue();
-
-  for (FrameSlot& slot : m_slots) {
-    VkCommandPoolCreateInfo pool_info{};
-    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pool_info.queueFamilyIndex = gfx_family;
-    const VkResult gfx_res =
-        vkCreateCommandPool(device, &pool_info, nullptr, &slot.graphics_pool);
-    if (gfx_res != VK_SUCCESS) {
-      LOG_FATAL(
-          "[VulkanFrameGraphExecutor::initialize] create graphics pool "
-          "failed: {}",
-          static_cast<int>(gfx_res));
-    }
-
-    if (has_dedicated_compute) {
-      pool_info.queueFamilyIndex = comp_family;
-      const VkResult comp_res =
-          vkCreateCommandPool(device, &pool_info, nullptr, &slot.compute_pool);
-      if (comp_res != VK_SUCCESS) {
-        LOG_FATAL(
-            "[VulkanFrameGraphExecutor::initialize] create compute pool "
-            "failed: {}",
-            static_cast<int>(comp_res));
-      }
-    }
-  }
+  m_job_system = job_system;
+  m_warned_worker_mismatch = false;
+  m_warned_non_owner = false;
+  m_slot_sync.assign(slot_count, SlotSyncState{});
+  m_pool_bank.initialize(m_context, slot_count, worker_slots);
 }
 
 void VulkanFrameGraphExecutor::shutdown() {
   if (m_context != nullptr && m_context->getDevice() != VK_NULL_HANDLE) {
-    VkDevice device = m_context->getDevice();
-    vkDeviceWaitIdle(device);
-    for (FrameSlot& slot : m_slots) {
-      if (slot.graphics_pool != VK_NULL_HANDLE) {
-        vkDestroyCommandPool(device, slot.graphics_pool, nullptr);
-        slot.graphics_pool = VK_NULL_HANDLE;
-      }
-      slot.graphics_cmds.clear();
-      slot.graphics_cursor = 0;
-      if (slot.compute_pool != VK_NULL_HANDLE) {
-        vkDestroyCommandPool(device, slot.compute_pool, nullptr);
-        slot.compute_pool = VK_NULL_HANDLE;
-      }
-      slot.compute_cmds.clear();
-      slot.compute_cursor = 0;
-    }
+    vkDeviceWaitIdle(m_context->getDevice());
   }
-  m_slots.clear();
-  m_context = nullptr;
+  m_pool_bank.shutdown();
+  m_slot_sync.clear();
+  m_job_scratch.clear();
+  m_wave_cmds.clear();
+  m_wave_ok.clear();
+  m_job_system = nullptr;
   m_sync = nullptr;
+  m_context = nullptr;
+  m_warned_worker_mismatch = false;
+  m_warned_non_owner = false;
+}
+
+bool VulkanFrameGraphExecutor::isFrameSlotComplete(uint32_t frame_slot) const {
+  if (m_context == nullptr || m_sync == nullptr ||
+      frame_slot >= m_slot_sync.size()) {
+    return true;
+  }
+  const SlotSyncState& state = m_slot_sync[frame_slot];
+  if (state.recording) {
+    return false;
+  }
+  if (state.last_graphics_timeline > 0 &&
+      m_sync->waitValue(state.last_graphics_timeline, 0) != VK_SUCCESS) {
+    return false;
+  }
+  if (state.last_compute_timeline > 0 &&
+      m_sync->waitComputeValue(state.last_compute_timeline, 0) != VK_SUCCESS) {
+    return false;
+  }
+  return true;
 }
 
 void VulkanFrameGraphExecutor::beginFrame(uint32_t frame_slot) {
   if (m_context == nullptr || m_context->getDevice() == VK_NULL_HANDLE ||
-      frame_slot >= m_slots.size()) {
+      frame_slot >= m_slot_sync.size()) {
     return;
   }
-  VkDevice device = m_context->getDevice();
-  FrameSlot& slot = m_slots[frame_slot];
-  if (slot.graphics_pool != VK_NULL_HANDLE) {
-    const VkResult res = vkResetCommandPool(device, slot.graphics_pool, 0);
-    if (res != VK_SUCCESS) {
-      LOG_FATAL(
-          "[VulkanFrameGraphExecutor::beginFrame] reset graphics pool failed: "
-          "{}",
-          static_cast<int>(res));
-    }
-  }
-  slot.graphics_cursor = 0;
+  SlotSyncState& state = m_slot_sync[frame_slot];
+  ASSERT(!state.recording);
 
-  if (slot.compute_pool != VK_NULL_HANDLE) {
-    const VkResult res = vkResetCommandPool(device, slot.compute_pool, 0);
-    if (res != VK_SUCCESS) {
-      LOG_FATAL(
-          "[VulkanFrameGraphExecutor::beginFrame] reset compute pool failed: "
-          "{}",
-          static_cast<int>(res));
+  const uint64_t timeout = std::numeric_limits<uint64_t>::max();
+  if (m_sync != nullptr) {
+    if (state.last_graphics_timeline > 0) {
+      const VkResult res =
+          m_sync->waitValue(state.last_graphics_timeline, timeout);
+      if (res != VK_SUCCESS) {
+        LOG_FATAL(
+            "[VulkanFrameGraphExecutor::beginFrame] wait graphics timeline "
+            "failed: {}",
+            static_cast<int>(res));
+      }
+    }
+    if (state.last_compute_timeline > 0) {
+      const VkResult res =
+          m_sync->waitComputeValue(state.last_compute_timeline, timeout);
+      if (res != VK_SUCCESS) {
+        LOG_FATAL(
+            "[VulkanFrameGraphExecutor::beginFrame] wait compute timeline "
+            "failed: {}",
+            static_cast<int>(res));
+      }
     }
   }
-  slot.compute_cursor = 0;
+
+  m_pool_bank.resetFrame(frame_slot);
 }
 
-VkCommandBuffer VulkanFrameGraphExecutor::acquireCommandBuffer(
-    uint32_t frame_slot, bool is_compute) {
-  ASSERT(m_context != nullptr);
-  ASSERT(frame_slot < m_slots.size());
-  FrameSlot& slot = m_slots[frame_slot];
+void VulkanFrameGraphExecutor::recordPassJob(void* data) {
+  PassRecordJob* job = static_cast<PassRecordJob*>(data);
+  const uint32_t worker_slot = job->jobs->currentWorkerSlot();
+  VkCommandBuffer cmd = job->pools->acquirePrimary(job->frame_slot, worker_slot,
+                                                   job->use_compute);
 
-  VkCommandPool pool = is_compute ? slot.compute_pool : slot.graphics_pool;
-  eastl::vector<VkCommandBuffer>& cmds =
-      is_compute ? slot.compute_cmds : slot.graphics_cmds;
-  uint32_t& cursor = is_compute ? slot.compute_cursor : slot.graphics_cursor;
-
-  if (cursor < cmds.size()) {
-    return cmds[cursor++];
-  }
-
-  VkCommandBufferAllocateInfo alloc_info{};
-  alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-  alloc_info.commandPool = pool;
-  alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-  alloc_info.commandBufferCount = 1;
-
-  VkCommandBuffer cmd = VK_NULL_HANDLE;
-  const VkResult res =
-      vkAllocateCommandBuffers(m_context->getDevice(), &alloc_info, &cmd);
-  if (res != VK_SUCCESS) {
+  VkCommandBufferBeginInfo begin_info{};
+  begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  const VkResult begin_res = vkBeginCommandBuffer(cmd, &begin_info);
+  if (begin_res != VK_SUCCESS) {
     LOG_FATAL(
-        "[VulkanFrameGraphExecutor::acquireCommandBuffer] allocate failed: {}",
-        static_cast<int>(res));
+        "[VulkanFrameGraphExecutor::recordPassJob] vkBeginCommandBuffer "
+        "failed: {}",
+        static_cast<int>(begin_res));
+    return;
   }
-  cmds.push_back(cmd);
-  ++cursor;
-  return cmd;
+
+  struct CmdEndGuard {
+    VkCommandBuffer cmd{VK_NULL_HANDLE};
+    bool ended{false};
+    VkResult end() {
+      if (ended || cmd == VK_NULL_HANDLE) {
+        return VK_SUCCESS;
+      }
+      ended = true;
+      return vkEndCommandBuffer(cmd);
+    }
+    ~CmdEndGuard() {
+      if (!ended && cmd != VK_NULL_HANDLE) {
+        vkEndCommandBuffer(cmd);
+      }
+    }
+  } end_guard{cmd, false};
+
+  VulkanFrameGraphRecorder local_recorder;
+  local_recorder.bind(job->graph, cmd, job->queue, job->gfx_family,
+                      job->comp_family, job->use_compute);
+  const FrameGraphExecuteResult exec_res =
+      job->graph->executePass(job->pass, local_recorder);
+
+  const VkResult end_res = end_guard.end();
+  if (end_res != VK_SUCCESS) {
+    LOG_FATAL(
+        "[VulkanFrameGraphExecutor::recordPassJob] vkEndCommandBuffer "
+        "failed: {}",
+        static_cast<int>(end_res));
+    return;
+  }
+
+  if (exec_res.ok) {
+    *job->out_cmd = cmd;
+    *job->out_ok = 1u;
+  }
 }
 
 VulkanFrameGraphExecutor::ExecuteSubmitResult
@@ -150,7 +173,7 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
                                            const ExecuteSubmitParams& params) {
   ExecuteSubmitResult result{};
   if (m_context == nullptr || m_sync == nullptr ||
-      params.frame_slot >= m_slots.size()) {
+      params.frame_slot >= m_slot_sync.size()) {
     return result;
   }
 
@@ -166,6 +189,41 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
         "dedicated AsyncCompute, but device has no dedicated compute queue");
     return result;
   }
+
+  SlotSyncState& slot_sync = m_slot_sync[params.frame_slot];
+  ASSERT(!slot_sync.recording);
+  struct RecordingGuard {
+    bool* flag{nullptr};
+    explicit RecordingGuard(bool* f) : flag(f) { *flag = true; }
+    ~RecordingGuard() { *flag = false; }
+  } recording_guard(&slot_sync.recording);
+
+  JobSystem* jobs =
+      params.job_system != nullptr ? params.job_system : m_job_system;
+  bool can_parallel =
+      params.enable_parallel_recording && jobs != nullptr &&
+      jobs->isInitialized() && jobs->dedicatedWorkerCount() > 0u;
+  if (can_parallel && !jobs->isOwnerThread()) {
+    if (!m_warned_non_owner) {
+      LOG_WARN(
+          "[VulkanFrameGraphExecutor] executeAndSubmit called from non-owner "
+          "thread; falling back to single-threaded recording");
+      m_warned_non_owner = true;
+    }
+    can_parallel = false;
+  }
+  if (can_parallel && jobs->workerSlotCount() > m_pool_bank.workerSlotCount()) {
+    if (!m_warned_worker_mismatch) {
+      LOG_WARN(
+          "[VulkanFrameGraphExecutor] JobSystem workerSlotCount ({}) exceeds "
+          "pool bank workerSlotCount ({}); falling back to single-threaded "
+          "recording",
+          jobs->workerSlotCount(), m_pool_bank.workerSlotCount());
+      m_warned_worker_mismatch = true;
+    }
+    can_parallel = false;
+  }
+
   const uint32_t gfx_family = m_context->getGraphicsQueueFamily();
   const uint32_t comp_family = m_context->getComputeQueueFamily();
   VkQueue gfx_queue = m_context->getGraphicsQueue();
@@ -197,50 +255,222 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
   eastl::unordered_map<uint64_t, uint64_t> compute_sync_map;
   uint64_t max_graphics_waited_on_compute = 0;
   bool external_compute_wait_done = false;
-  VulkanFrameGraphRecorder recorder;
+  bool unsignaled_gfx_submitted = false;
+  bool unsignaled_comp_submitted = false;
+  struct PartialSubmitGuard {
+    VkDevice device{VK_NULL_HANDLE};
+    bool* ok{nullptr};
+    bool* unsignaled_gfx{nullptr};
+    bool* unsignaled_comp{nullptr};
+    ~PartialSubmitGuard() {
+      if (ok != nullptr && !(*ok) && device != VK_NULL_HANDLE &&
+          ((*unsignaled_gfx) || (*unsignaled_comp))) {
+        vkDeviceWaitIdle(device);
+      }
+    }
+  } partial_submit_guard{m_context->getDevice(), &result.ok,
+                           &unsignaled_gfx_submitted,
+                           &unsignaled_comp_submitted};
+  VulkanFrameGraphRecorder owner_recorder;
+  eastl::vector<VkCommandBuffer> submit_cmds;
 
   for (size_t i = 0; i < submissions.size(); ++i) {
+    const uint32_t sub_idx = static_cast<uint32_t>(i);
     const FrameGraphSubmission& sub = submissions[i];
     const bool use_compute =
         has_dedicated_compute &&
         (sub.queue == FrameGraphQueueKind::AsyncCompute);
-    VkCommandBuffer cmd = acquireCommandBuffer(params.frame_slot, use_compute);
 
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    const VkResult begin_res = vkBeginCommandBuffer(cmd, &begin_info);
-    if (begin_res != VK_SUCCESS) {
-      LOG_FATAL(
-          "[VulkanFrameGraphExecutor::executeAndSubmit] vkBeginCommandBuffer "
-          "failed: {}",
-          static_cast<int>(begin_res));
+    bool sub_has_parallel_wave = false;
+    if (can_parallel) {
+      for (const FrameGraphWave& wave : sub.waves) {
+        if (wave.allow_parallel && wave.passes.size() > 1u) {
+          sub_has_parallel_wave = true;
+          break;
+        }
+      }
     }
 
-    if (!use_compute && static_cast<uint32_t>(i) == first_graphics_sub &&
-        params.graphics_prologue) {
-      params.graphics_prologue(cmd);
-    }
+    submit_cmds.clear();
 
-    recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family, use_compute);
-    const FrameGraphExecuteResult exec_res =
-        graph.executeSubmission(static_cast<uint32_t>(i), recorder);
-    if (!exec_res.ok) {
-      vkEndCommandBuffer(cmd);
-      return result;
-    }
+    if (!sub_has_parallel_wave) {
+      // Single-CB fast path on worker slot 0 (identical to Slice 3).
+      VkCommandBuffer cmd =
+          m_pool_bank.acquirePrimary(params.frame_slot, 0u, use_compute);
 
-    if (!use_compute && static_cast<uint32_t>(i) == last_graphics_sub &&
-        params.graphics_epilogue) {
-      params.graphics_epilogue(cmd);
-    }
+      VkCommandBufferBeginInfo begin_info{};
+      begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+      begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+      const VkResult begin_res = vkBeginCommandBuffer(cmd, &begin_info);
+      if (begin_res != VK_SUCCESS) {
+        LOG_FATAL(
+            "[VulkanFrameGraphExecutor::executeAndSubmit] vkBeginCommandBuffer "
+            "failed: {}",
+            static_cast<int>(begin_res));
+      }
 
-    const VkResult end_res = vkEndCommandBuffer(cmd);
-    if (end_res != VK_SUCCESS) {
-      LOG_FATAL(
-          "[VulkanFrameGraphExecutor::executeAndSubmit] vkEndCommandBuffer "
-          "failed: {}",
-          static_cast<int>(end_res));
+      if (!use_compute && sub_idx == first_graphics_sub &&
+          params.graphics_prologue) {
+        params.graphics_prologue(cmd);
+      }
+
+      owner_recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family,
+                          use_compute);
+      const FrameGraphExecuteResult exec_res =
+          graph.executeSubmission(sub_idx, owner_recorder);
+      if (!exec_res.ok) {
+        vkEndCommandBuffer(cmd);
+        return result;
+      }
+
+      if (!use_compute && sub_idx == last_graphics_sub &&
+          params.graphics_epilogue) {
+        params.graphics_epilogue(cmd);
+      }
+
+      const VkResult end_res = vkEndCommandBuffer(cmd);
+      if (end_res != VK_SUCCESS) {
+        LOG_FATAL(
+            "[VulkanFrameGraphExecutor::executeAndSubmit] vkEndCommandBuffer "
+            "failed: {}",
+            static_cast<int>(end_res));
+      }
+
+      submit_cmds.push_back(cmd);
+    } else {
+      VkCommandBuffer owner_cmd = VK_NULL_HANDLE;
+
+      auto ensureOwnerCmd = [&]() -> VkCommandBuffer {
+        if (owner_cmd != VK_NULL_HANDLE) {
+          return owner_cmd;
+        }
+        owner_cmd =
+            m_pool_bank.acquirePrimary(params.frame_slot, 0u, use_compute);
+        VkCommandBufferBeginInfo begin_info{};
+        begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        const VkResult begin_res = vkBeginCommandBuffer(owner_cmd, &begin_info);
+        if (begin_res != VK_SUCCESS) {
+          LOG_FATAL(
+              "[VulkanFrameGraphExecutor::executeAndSubmit] "
+              "vkBeginCommandBuffer failed: {}",
+              static_cast<int>(begin_res));
+        }
+        return owner_cmd;
+      };
+
+      auto flushOwnerCmd = [&]() {
+        if (owner_cmd == VK_NULL_HANDLE) {
+          return;
+        }
+        const VkResult end_res = vkEndCommandBuffer(owner_cmd);
+        if (end_res != VK_SUCCESS) {
+          LOG_FATAL(
+              "[VulkanFrameGraphExecutor::executeAndSubmit] "
+              "vkEndCommandBuffer failed: {}",
+              static_cast<int>(end_res));
+        }
+        submit_cmds.push_back(owner_cmd);
+        owner_cmd = VK_NULL_HANDLE;
+      };
+
+      owner_recorder.bind(&graph, VK_NULL_HANDLE, sub.queue, gfx_family,
+                          comp_family, use_compute);
+      owner_recorder.beginSubmission(sub);
+
+      if (!use_compute && sub_idx == first_graphics_sub &&
+          params.graphics_prologue) {
+        params.graphics_prologue(ensureOwnerCmd());
+      }
+
+      for (size_t wi = 0; wi < sub.waves.size(); ++wi) {
+        const uint32_t wave_idx = static_cast<uint32_t>(wi);
+        const FrameGraphWave& wave = sub.waves[wi];
+        if (wave.passes.empty()) {
+          continue;
+        }
+
+        if (!wave.allow_parallel || wave.passes.size() <= 1u) {
+          VkCommandBuffer cmd = ensureOwnerCmd();
+          owner_recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family,
+                              use_compute);
+          graph.emitWaveBarriers(sub_idx, wave_idx, owner_recorder);
+          for (const FrameGraphPassHandle pass : wave.passes) {
+            if (!graph.executePass(pass, owner_recorder).ok) {
+              flushOwnerCmd();
+              owner_recorder.endSubmission(sub);
+              return result;
+            }
+          }
+          continue;
+        }
+
+        if (graph.waveHasPreBarriers(sub_idx, wave_idx)) {
+          VkCommandBuffer cmd = ensureOwnerCmd();
+          owner_recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family,
+                              use_compute);
+          graph.emitWaveBarriers(sub_idx, wave_idx, owner_recorder);
+        }
+
+        // End slot 0's owner CB strictly BEFORE submitting parallel jobs so
+        // the owner thread may safely wait-help on slot 0 inside jobs->wait().
+        flushOwnerCmd();
+
+        const size_t pass_count = wave.passes.size();
+        m_job_scratch.resize(pass_count);
+        m_wave_cmds.assign(pass_count, VK_NULL_HANDLE);
+        m_wave_ok.assign(pass_count, 0u);
+
+        JobCounter wave_counter;
+        for (size_t k = 0; k < pass_count; ++k) {
+          PassRecordJob& job = m_job_scratch[k];
+          job.graph = &graph;
+          job.pools = &m_pool_bank;
+          job.jobs = jobs;
+          job.frame_slot = params.frame_slot;
+          job.pass = wave.passes[k];
+          job.queue = sub.queue;
+          job.gfx_family = gfx_family;
+          job.comp_family = comp_family;
+          job.use_compute = use_compute;
+          job.out_cmd = &m_wave_cmds[k];
+          job.out_ok = &m_wave_ok[k];
+          jobs->submitPriority(&VulkanFrameGraphExecutor::recordPassJob, &job,
+                               wave_counter);
+        }
+
+        jobs->wait(wave_counter);
+
+        for (size_t k = 0; k < pass_count; ++k) {
+          if (m_wave_ok[k] == 0u || m_wave_cmds[k] == VK_NULL_HANDLE) {
+            LOG_ERROR(
+                "[VulkanFrameGraphExecutor::executeAndSubmit] parallel pass "
+                "record failed (sub={} wave={} pass={})",
+                sub_idx, wave_idx, wave.passes[k].index);
+            owner_recorder.endSubmission(sub);
+            return result;
+          }
+          submit_cmds.push_back(m_wave_cmds[k]);
+        }
+
+        result.parallel_waves_dispatched += 1u;
+        result.parallel_passes_recorded += static_cast<uint32_t>(pass_count);
+      }
+
+      if (!sub.release_barriers.empty()) {
+        VkCommandBuffer cmd = ensureOwnerCmd();
+        owner_recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family,
+                            use_compute);
+        graph.emitSubmissionReleaseBarriers(sub_idx, owner_recorder);
+      }
+
+      if (!use_compute && sub_idx == last_graphics_sub &&
+          params.graphics_epilogue) {
+        params.graphics_epilogue(ensureOwnerCmd());
+      }
+
+      flushOwnerCmd();
+      owner_recorder.endSubmission(sub);
     }
 
     eastl::vector<VulkanSync::TimelineWait> waits;
@@ -274,7 +504,7 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
 
     if (use_compute && !external_compute_wait_done &&
         params.async_compute_external_wait_value > 0 &&
-        static_cast<uint32_t>(i) == first_compute_sub) {
+        sub_idx == first_compute_sub) {
       constexpr VkPipelineStageFlags k_compute_legal_stages =
           VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT |
           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
@@ -291,7 +521,7 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
       external_compute_wait_done = true;
     }
 
-    if (!use_compute && static_cast<uint32_t>(i) == last_graphics_sub &&
+    if (!use_compute && sub_idx == last_graphics_sub &&
         result.final_compute_timeline > max_graphics_waited_on_compute) {
       waits.push_back(VulkanSync::TimelineWait{
           m_sync->computeTimelineSemaphore(), result.final_compute_timeline,
@@ -301,29 +531,48 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
 
     const bool need_signal =
         (sub.signal_value != 0) ||
-        (!use_compute && static_cast<uint32_t>(i) == last_graphics_sub) ||
-        (use_compute && static_cast<uint32_t>(i) == last_compute_sub);
+        (!use_compute && sub_idx == last_graphics_sub) ||
+        (use_compute && sub_idx == last_compute_sub);
 
     const uint64_t signaled = m_sync->queueSubmitTimeline(
-        use_compute ? comp_queue : gfx_queue, use_compute, &cmd, 1,
+        use_compute ? comp_queue : gfx_queue, use_compute,
+        submit_cmds.empty() ? nullptr : submit_cmds.data(),
+        static_cast<uint32_t>(submit_cmds.size()),
         waits.empty() ? nullptr : waits.data(),
         static_cast<uint32_t>(waits.size()), need_signal);
+
+    result.command_buffers_submitted +=
+        static_cast<uint32_t>(submit_cmds.size());
 
     if (use_compute) {
       ++result.compute_submissions;
       if (sub.signal_value != 0) {
         compute_sync_map[sub.signal_value] = signaled;
       }
-      if (signaled > result.final_compute_timeline) {
-        result.final_compute_timeline = signaled;
+      if (signaled > 0) {
+        if (signaled > result.final_compute_timeline) {
+          result.final_compute_timeline = signaled;
+        }
+        slot_sync.last_compute_timeline =
+            std::max(slot_sync.last_compute_timeline, signaled);
+        unsignaled_comp_submitted = false;
+      } else if (!submit_cmds.empty()) {
+        unsignaled_comp_submitted = true;
       }
     } else {
       ++result.graphics_submissions;
       if (sub.signal_value != 0) {
         graphics_sync_map[sub.signal_value] = signaled;
       }
-      if (signaled > result.final_graphics_timeline) {
-        result.final_graphics_timeline = signaled;
+      if (signaled > 0) {
+        if (signaled > result.final_graphics_timeline) {
+          result.final_graphics_timeline = signaled;
+        }
+        slot_sync.last_graphics_timeline =
+            std::max(slot_sync.last_graphics_timeline, signaled);
+        unsignaled_gfx_submitted = false;
+      } else if (!submit_cmds.empty()) {
+        unsignaled_gfx_submitted = true;
       }
     }
   }

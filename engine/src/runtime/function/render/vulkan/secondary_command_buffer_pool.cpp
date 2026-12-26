@@ -19,6 +19,14 @@ uint32_t SecondaryCommandBufferPool::slotIndex(SecondaryStream stream,
          frame_index;
 }
 
+uint32_t SecondaryCommandBufferPool::poolIndex(SecondaryPass pass,
+                                               uint32_t frame_index) {
+  ASSERT(static_cast<uint32_t>(pass) < k_pass_count);
+  ASSERT(frame_index < VulkanSync::k_max_frames_in_flight);
+  return static_cast<uint32_t>(pass) * VulkanSync::k_max_frames_in_flight +
+         frame_index;
+}
+
 VkSubpassContents SecondaryCommandBufferPool::toVkContents(
     rhi::SubpassContents contents) {
   return contents == rhi::SubpassContents::Secondary
@@ -33,50 +41,64 @@ void SecondaryCommandBufferPool::initialize(VulkanContext* context) {
   }
 
   m_context = context;
+  const uint32_t pool_count = k_pass_count * VulkanSync::k_max_frames_in_flight;
+  const uint32_t buffer_count = k_stream_count * pool_count;
+  m_pools.assign(pool_count, VK_NULL_HANDLE);
+  m_buffers.assign(buffer_count, VK_NULL_HANDLE);
+
   VkCommandPoolCreateInfo pool_info{};
   pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
   pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   pool_info.queueFamilyIndex = context->getGraphicsQueueFamily();
 
-  const VkResult pool_result = vkCreateCommandPool(
-      context->getDevice(), &pool_info, nullptr, &m_pool);
-  if (pool_result != VK_SUCCESS) {
-    m_pool = VK_NULL_HANDLE;
-    m_context = nullptr;
-    LOG_FATAL(
-        "[SecondaryCommandBufferPool::initialize] vkCreateCommandPool failed: "
-        "{}",
-        static_cast<int>(pool_result));
-  }
+  for (uint32_t pass = 0; pass < k_pass_count; ++pass) {
+    for (uint32_t frame = 0; frame < VulkanSync::k_max_frames_in_flight;
+         ++frame) {
+      const uint32_t pidx =
+          poolIndex(static_cast<SecondaryPass>(pass), frame);
+      const VkResult pool_result = vkCreateCommandPool(
+          context->getDevice(), &pool_info, nullptr, &m_pools[pidx]);
+      if (pool_result != VK_SUCCESS) {
+        shutdown();
+        LOG_FATAL(
+            "[SecondaryCommandBufferPool::initialize] vkCreateCommandPool "
+            "failed: {}",
+            static_cast<int>(pool_result));
+      }
 
-  const uint32_t buffer_count =
-      k_stream_count * k_pass_count * VulkanSync::k_max_frames_in_flight;
-  m_buffers.resize(buffer_count, VK_NULL_HANDLE);
-
-  VkCommandBufferAllocateInfo alloc_info{};
-  alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-  alloc_info.commandPool = m_pool;
-  alloc_info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
-  alloc_info.commandBufferCount = buffer_count;
-  const VkResult alloc_result = vkAllocateCommandBuffers(
-      context->getDevice(), &alloc_info, m_buffers.data());
-  if (alloc_result != VK_SUCCESS) {
-    vkDestroyCommandPool(context->getDevice(), m_pool, nullptr);
-    m_pool = VK_NULL_HANDLE;
-    m_buffers.clear();
-    LOG_FATAL(
-        "[SecondaryCommandBufferPool::initialize] vkAllocateCommandBuffers "
-        "failed: {}",
-        static_cast<int>(alloc_result));
+      for (uint32_t stream = 0; stream < k_stream_count; ++stream) {
+        const uint32_t sidx = slotIndex(static_cast<SecondaryStream>(stream),
+                                        static_cast<SecondaryPass>(pass),
+                                        frame);
+        VkCommandBufferAllocateInfo alloc_info{};
+        alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        alloc_info.commandPool = m_pools[pidx];
+        alloc_info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+        alloc_info.commandBufferCount = 1;
+        const VkResult alloc_result = vkAllocateCommandBuffers(
+            context->getDevice(), &alloc_info, &m_buffers[sidx]);
+        if (alloc_result != VK_SUCCESS) {
+          shutdown();
+          LOG_FATAL(
+              "[SecondaryCommandBufferPool::initialize] "
+              "vkAllocateCommandBuffers failed: {}",
+              static_cast<int>(alloc_result));
+        }
+      }
+    }
   }
 }
 
 void SecondaryCommandBufferPool::shutdown() {
-  if (m_context != nullptr && m_context->getDevice() != VK_NULL_HANDLE &&
-      m_pool != VK_NULL_HANDLE) {
-    vkDestroyCommandPool(m_context->getDevice(), m_pool, nullptr);
+  if (m_context != nullptr && m_context->getDevice() != VK_NULL_HANDLE) {
+    for (VkCommandPool& pool : m_pools) {
+      if (pool != VK_NULL_HANDLE) {
+        vkDestroyCommandPool(m_context->getDevice(), pool, nullptr);
+        pool = VK_NULL_HANDLE;
+      }
+    }
   }
-  m_pool = VK_NULL_HANDLE;
+  m_pools.clear();
   m_buffers.clear();
   m_context = nullptr;
 }

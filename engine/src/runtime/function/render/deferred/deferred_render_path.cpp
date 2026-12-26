@@ -2102,6 +2102,20 @@ void DeferredRenderPath::uploadFroxelUniforms(
   m_froxel_fill_ubos[frame_index]->upload(&fill, sizeof(fill));
 }
 
+void DeferredRenderPath::syncWorldLut(const ForwardFrameState& frame_state) {
+  if (!frame_state.world_look_enabled || m_vk_context == nullptr) {
+    return;
+  }
+  const EnvironmentComponent& env = frame_state.world_environment;
+  const eastl::string effective_lut_path =
+      env.lut_enabled ? env.color_lut_path : eastl::string{};
+  if (effective_lut_path != m_loaded_lut_path) {
+    vkDeviceWaitIdle(m_vk_context->getDevice());
+    createWorldLutResources(effective_lut_path);
+    m_lighting_desc_slot = {~0u, ~0u};
+  }
+}
+
 void DeferredRenderPath::uploadLightingUniforms(
     const ForwardFrameState& frame_state, const ForwardOpaqueDraw* opaque_draws,
     uint32_t opaque_draw_count, uint32_t frame_index,
@@ -2199,12 +2213,8 @@ void DeferredRenderPath::uploadLightingUniforms(
   m_last_sdfgi_look_flag = 0.0f;
   if (frame_state.world_look_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
-    const eastl::string effective_lut_path =
-        env.lut_enabled ? env.color_lut_path : eastl::string{};
-    if (effective_lut_path != m_loaded_lut_path && m_vk_context != nullptr) {
-      vkDeviceWaitIdle(m_vk_context->getDevice());
-      createWorldLutResources(effective_lut_path);
-      m_lighting_desc_slot = {~0u, ~0u};
+    if (!m_frame_graph_managed) {
+      syncWorldLut(frame_state);
     }
     const PaperLookGlobals& paper = frame_state.paper_look;
     ubo.light_count.y = static_cast<float>(std::clamp(env.tonemap_mode, 0, 3));

@@ -14,6 +14,26 @@
 
 namespace Blunder {
 
+namespace {
+
+struct ThreadWorkerBinding {
+  const JobSystem* system{nullptr};
+  uint32_t slot{0};
+};
+
+thread_local ThreadWorkerBinding t_worker_binding{};
+
+struct ScopedWorkerBinding {
+  ThreadWorkerBinding prev{};
+  ScopedWorkerBinding(const JobSystem* sys, uint32_t slot)
+      : prev(t_worker_binding) {
+    t_worker_binding = ThreadWorkerBinding{sys, slot};
+  }
+  ~ScopedWorkerBinding() { t_worker_binding = prev; }
+};
+
+}  // namespace
+
 JobSystem::~JobSystem() {
   try {
     shutdown();
@@ -59,6 +79,7 @@ void JobSystem::initialize(uint32_t dedicated_worker_count) {
     std::lock_guard lock(m_mutex);
     m_stop = false;
     m_outstanding = 0;
+    m_priority_queue.clear();
     m_queue.clear();
   }
   m_range_jobs.clear();
@@ -72,7 +93,7 @@ void JobSystem::initialize(uint32_t dedicated_worker_count) {
         std::snprintf(name, sizeof(name), "Job %u", i);
         tracy::SetThreadName(name);
 #endif
-        workerLoop();
+        workerLoop(i);
       });
     }
   } catch (...) {
@@ -91,6 +112,7 @@ void JobSystem::shutdown() {
     wait();
   }
   joinWorkers();
+  m_priority_queue.clear();
   m_queue.clear();
   m_range_jobs.clear();
   m_outstanding = 0;
@@ -104,7 +126,22 @@ void JobSystem::submit(JobFunction function, void* job_data) {
   {
     std::lock_guard lock(m_mutex);
     ASSERT(!m_stop);
-    m_queue.push_back(JobItem{function, job_data});
+    m_queue.push_back(JobItem{function, job_data, nullptr});
+    ++m_outstanding;
+  }
+  m_wake_cv.notify_one();
+}
+
+void JobSystem::submitPriority(JobFunction function, void* job_data,
+                               JobCounter& counter) {
+  ASSERT(m_initialized);
+  assertOwner();
+  ASSERT(function != nullptr);
+  {
+    std::lock_guard lock(m_mutex);
+    ASSERT(!m_stop);
+    counter.m_remaining.fetch_add(1u, std::memory_order_relaxed);
+    m_priority_queue.push_back(JobItem{function, job_data, &counter});
     ++m_outstanding;
   }
   m_wake_cv.notify_one();
@@ -120,12 +157,55 @@ void JobSystem::wait() {
       if (m_outstanding == 0) {
         return;
       }
-      if (m_queue.empty()) {
+      if (!m_priority_queue.empty()) {
+        item = m_priority_queue.front();
+        m_priority_queue.pop_front();
+      } else if (!m_queue.empty()) {
+        item = m_queue.front();
+        m_queue.pop_front();
+      } else {
         m_done_cv.wait(lock, [this]() { return m_outstanding == 0; });
         return;
       }
-      item = m_queue.front();
-      m_queue.pop_front();
+    }
+    runJob(item);
+  }
+}
+
+void JobSystem::wait(JobCounter& counter) {
+  ASSERT(m_initialized);
+  assertOwner();
+  for (;;) {
+    JobItem item{};
+    bool found = false;
+    {
+      std::unique_lock lock(m_mutex);
+      if (counter.isComplete()) {
+        return;
+      }
+      for (auto it = m_priority_queue.begin(); it != m_priority_queue.end();
+           ++it) {
+        if (it->counter == &counter) {
+          item = *it;
+          m_priority_queue.erase(it);
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        m_done_cv.wait(lock, [this, &counter]() {
+          if (counter.isComplete()) {
+            return true;
+          }
+          for (const JobItem& queued : m_priority_queue) {
+            if (queued.counter == &counter) {
+              return true;
+            }
+          }
+          return false;
+        });
+        continue;
+      }
     }
     runJob(item);
   }
@@ -170,21 +250,38 @@ void JobSystem::parallelFor(uint32_t begin, uint32_t end,
   m_range_jobs.clear();
 }
 
-void JobSystem::assertOwner() const {
-  ASSERT(std::this_thread::get_id() == m_owner_thread);
+uint32_t JobSystem::currentWorkerSlot() const {
+  if (t_worker_binding.system == this) {
+    return t_worker_binding.slot;
+  }
+  if (m_initialized) {
+    assertOwner();
+  }
+  return 0u;
 }
 
-void JobSystem::workerLoop() {
+void JobSystem::assertOwner() const {
+  ASSERT(isOwnerThread());
+}
+
+void JobSystem::workerLoop(uint32_t dedicated_index) {
+  ScopedWorkerBinding binding(this, dedicated_index + 1u);
   for (;;) {
     JobItem item{};
     {
       std::unique_lock lock(m_mutex);
-      m_wake_cv.wait(lock, [this]() { return m_stop || !m_queue.empty(); });
-      if (m_queue.empty()) {
+      m_wake_cv.wait(lock, [this]() {
+        return m_stop || !m_priority_queue.empty() || !m_queue.empty();
+      });
+      if (!m_priority_queue.empty()) {
+        item = m_priority_queue.front();
+        m_priority_queue.pop_front();
+      } else if (!m_queue.empty()) {
+        item = m_queue.front();
+        m_queue.pop_front();
+      } else {
         return;
       }
-      item = m_queue.front();
-      m_queue.pop_front();
     }
     runJob(item);
   }
@@ -223,7 +320,15 @@ void JobSystem::runJob(const JobItem& item) {
     std::lock_guard lock(m_mutex);
     ASSERT(m_outstanding > 0);
     --m_outstanding;
-    if (m_outstanding == 0) {
+    bool notify = (m_outstanding == 0);
+    if (item.counter != nullptr) {
+      ASSERT(item.counter->m_remaining.load(std::memory_order_relaxed) > 0u);
+      if (item.counter->m_remaining.fetch_sub(1u, std::memory_order_acq_rel) ==
+          1u) {
+        notify = true;
+      }
+    }
+    if (notify) {
       m_done_cv.notify_all();
     }
   }

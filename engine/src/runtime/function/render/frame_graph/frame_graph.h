@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "runtime/function/render/rhi/i_gpu_buffer.h"
@@ -227,6 +228,11 @@ struct FrameGraphResourceState {
 
 struct FrameGraphCompileOptions {
   bool dedicated_async_compute{false};
+  /// When true, intra-submission scheduling uses wave-first level ordering
+  /// and wave-safe transient pool aliasing (slot.last_wave < res.first_wave)
+  /// so independent passes in the same wave never alias transient memory.
+  /// Defaults to false for 100% backward compatibility with Slice 1-3 tests.
+  bool enable_parallel_waves{false};
 };
 
 struct FrameGraphSemaphoreWait {
@@ -249,10 +255,18 @@ struct FrameGraphBarrier {
   FrameGraphQueueKind dst_queue{FrameGraphQueueKind::Graphics};
 };
 
+struct FrameGraphWave {
+  uint32_t wave_index{0};
+  FrameGraphQueueKind queue{FrameGraphQueueKind::Graphics};
+  std::vector<FrameGraphPassHandle> passes;
+  bool allow_parallel{false};
+};
+
 struct FrameGraphSubmission {
   uint32_t submission_index{0};
   FrameGraphQueueKind queue{FrameGraphQueueKind::Graphics};
   std::vector<FrameGraphPassHandle> passes;
+  std::vector<FrameGraphWave> waves;
   std::vector<FrameGraphSemaphoreWait> waits;
   uint64_t signal_value{0};
   std::vector<FrameGraphBarrier> release_barriers;
@@ -409,6 +423,7 @@ struct FrameGraphCapacityStats {
   std::size_t barriers_capacity{0};
   std::size_t transient_slots_capacity{0};
   std::size_t submissions_capacity{0};
+  std::size_t pass_wave_capacity{0};
 };
 
 struct FrameGraphSnapshotPass {
@@ -418,8 +433,10 @@ struct FrameGraphSnapshotPass {
   FrameGraphQueueKind effective_queue{FrameGraphQueueKind::Graphics};
   bool sink{false};
   bool live{false};
+  bool allow_parallel_record{true};
   uint32_t live_order{~0u};
   uint32_t submission_index{~0u};
+  uint32_t wave_index{~0u};
 };
 
 struct FrameGraphSnapshotResource {
@@ -437,6 +454,7 @@ struct FrameGraphSnapshot {
   bool compiled{false};
   bool barriers_planned{false};
   bool dedicated_async_compute{false};
+  bool enable_parallel_waves{false};
   std::vector<FrameGraphSnapshotPass> passes;
   std::vector<uint32_t> live_pass_order;
   std::vector<FrameGraphSnapshotResource> resources;
@@ -467,6 +485,7 @@ class GraphBuilder final {
       const char* debug_name = nullptr,
       FrameGraphQueueKind queue = FrameGraphQueueKind::Graphics);
   void setQueue(FrameGraphPassHandle pass, FrameGraphQueueKind queue);
+  void setAllowParallelRecord(FrameGraphPassHandle pass, bool allow);
   void markSink(FrameGraphPassHandle pass);
   void read(FrameGraphPassHandle pass, FrameGraphHandle resource,
             FrameGraphUsage usage);
@@ -499,6 +518,14 @@ class FrameGraph final {
   FrameGraphExecuteResult execute(IFrameGraphRecorder& recorder);
   FrameGraphExecuteResult executeSubmission(uint32_t submission_index,
                                             IFrameGraphRecorder& recorder);
+  FrameGraphExecuteResult executePass(FrameGraphPassHandle pass,
+                                      IFrameGraphRecorder& recorder) const;
+
+  bool waveHasPreBarriers(uint32_t submission_index, uint32_t wave_index) const;
+  void emitWaveBarriers(uint32_t submission_index, uint32_t wave_index,
+                        IFrameGraphRecorder& recorder) const;
+  void emitSubmissionReleaseBarriers(uint32_t submission_index,
+                                     IFrameGraphRecorder& recorder) const;
 
   const std::vector<FrameGraphPassHandle>& livePasses() const {
     return m_live_passes;
@@ -509,13 +536,18 @@ class FrameGraph final {
   bool dedicatedAsyncComputeEnabled() const {
     return m_compile_options.dedicated_async_compute;
   }
+  bool enableParallelWaves() const {
+    return m_compile_options.enable_parallel_waves;
+  }
 
   uint32_t passCount() const;
   uint32_t resourceCount() const;
   bool isPassLive(FrameGraphPassHandle pass) const;
+  bool passAllowsParallelRecord(FrameGraphPassHandle pass) const;
   FrameGraphQueueKind passQueue(FrameGraphPassHandle pass) const;
   FrameGraphQueueKind effectivePassQueue(FrameGraphPassHandle pass) const;
   uint32_t passSubmissionIndex(FrameGraphPassHandle pass) const;
+  uint32_t passWaveIndex(FrameGraphPassHandle pass) const;
   const std::string& passName(FrameGraphPassHandle pass) const;
   const std::string& resourceName(FrameGraphHandle resource) const;
 
@@ -569,6 +601,7 @@ class FrameGraph final {
     std::string debug_name;
     FrameGraphQueueKind queue{FrameGraphQueueKind::Graphics};
     bool sink{false};
+    bool allow_parallel_record{true};
     uint32_t first_access{~0u};
     uint32_t last_access{~0u};
     std::function<void(IFrameGraphRecorder&)> execute;
@@ -601,11 +634,14 @@ class FrameGraph final {
   std::vector<FrameGraphPassHandle> m_live_passes;
   std::vector<uint32_t> m_pass_live_pos;
   std::vector<uint32_t> m_pass_submission;
+  std::vector<uint32_t> m_pass_wave;
+  std::vector<uint32_t> m_pass_global_wave;
   std::vector<std::vector<uint32_t>> m_live_adj;
   std::vector<FrameGraphSubmission> m_submissions;
   std::vector<FrameGraphSubmission> m_empty_submissions;
   std::vector<FrameGraphBarrier> m_barriers;
   std::vector<FrameGraphBarrier> m_empty_barriers;
+  std::vector<std::pair<uint32_t, uint32_t>> m_pass_barrier_range;
   std::vector<FrameGraphTransientSlot> m_transient_slots;
   std::vector<rhi::IGpuTexture*> m_slot_textures;
   std::vector<rhi::IGpuBuffer*> m_slot_buffers;

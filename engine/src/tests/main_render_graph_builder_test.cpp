@@ -438,6 +438,163 @@ int main() {
                 rate_cross_queue_barrier_count == 1);
   }
 
+  // 7. Slice 4: AsyncCompute + enable_parallel_waves = true.
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.vrs_rate_width = 80;
+    cfg.vrs_rate_height = 45;
+    cfg.fog_grid_x = 160;
+    cfg.fog_grid_y = 90;
+    cfg.fog_grid_z = 64;
+    cfg.use_deferred = true;
+    cfg.use_hdr_for_fog = true;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_volumetric_fog = true;
+    cfg.enable_sdfgi_update = true;
+    cfg.enable_post_lighting = true;
+    cfg.enable_outline = true;
+    cfg.enable_overlay_lines = true;
+    cfg.enable_overlay_aa = true;
+    cfg.enable_ssao = true;
+    cfg.enable_dof = true;
+
+    FrameGraph graph;
+    const auto h = MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                                 MainRenderGraphCallbacks{});
+    expect_true("parallel waves compile", graph.compile({true, true}).ok);
+    expect_true("parallel waves plan", graph.planBarriers().ok);
+
+    // Sub 0 (AsyncCompute): Wave 0 = {sdfgi_update, froxel_fill, volumetric_fog_compute}.
+    const auto& subs = graph.submissions();
+    expect_true("pw sub0 AC", subs.size() >= 2 &&
+                                  subs[0].queue == FrameGraphQueueKind::AsyncCompute);
+    expect_true("pw ac wave0 has 3 parallel passes",
+                !subs[0].waves.empty() && subs[0].waves[0].allow_parallel &&
+                    subs[0].waves[0].passes.size() == 3u &&
+                    graph.passWaveIndex(h.pass_sdfgi_update) == 0u &&
+                    graph.passWaveIndex(h.pass_froxel_fill) == 0u &&
+                    graph.passWaveIndex(h.pass_volumetric_fog_compute) == 0u);
+
+    // Sub 1 (Graphics front-end): shadow & gbuffer share a parallel wave.
+    expect_true("pw shadow & gbuffer same sub",
+                graph.passSubmissionIndex(h.pass_shadow) == 1u &&
+                    graph.passSubmissionIndex(h.pass_gbuffer) == 1u);
+    const uint32_t sg_wave = graph.passWaveIndex(h.pass_gbuffer);
+    expect_true("pw shadow & gbuffer parallel wave",
+                graph.passWaveIndex(h.pass_shadow) == sg_wave &&
+                    subs[1].waves[sg_wave].allow_parallel &&
+                    subs[1].waves[sg_wave].passes.size() == 2u);
+
+    // Post-lighting: overlay_lines + overlay_aa_snapshot parallel, and
+    // ssao_generate + ssao_snapshot parallel.
+    expect_true("pw overlay_lines & overlay_aa_snapshot parallel",
+                graph.passSubmissionIndex(h.pass_overlay_lines) ==
+                    graph.passSubmissionIndex(h.pass_overlay_aa_snapshot) &&
+                    graph.passWaveIndex(h.pass_overlay_lines) ==
+                        graph.passWaveIndex(h.pass_overlay_aa_snapshot));
+    expect_true("pw ssao_generate & ssao_snapshot parallel",
+                graph.passSubmissionIndex(h.pass_ssao_generate) ==
+                    graph.passSubmissionIndex(h.pass_ssao_snapshot) &&
+                    graph.passWaveIndex(h.pass_ssao_generate) ==
+                        graph.passWaveIndex(h.pass_ssao_snapshot));
+
+    // Transient slot aliasing preserved across waves.
+    expect_true("pw gbuffer.albedo_ao == ssao.snapshot",
+                graph.transientPoolSlot(h.gbuffer_albedo_ao) ==
+                    graph.transientPoolSlot(h.ssao_snapshot));
+    expect_true("pw ssao.snapshot == dof.snapshot",
+                graph.transientPoolSlot(h.ssao_snapshot) ==
+                    graph.transientPoolSlot(h.dof_snapshot));
+  }
+
+  // 8. P0-2 regression: Deferred + dedicated_async_compute = false keeps
+  //    depth_post and lighting strictly serial (never in parallel waves).
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.use_deferred = true;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_vsm_page_mark = true;
+    cfg.enable_ssao = true;
+
+    FrameGraph graph;
+    const auto h = MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                                 MainRenderGraphCallbacks{});
+    expect_true("pw_sq compile", graph.compile({false, true}).ok);
+    expect_true("pw_sq plan", graph.planBarriers().ok);
+    expect_true("pw_sq depth_post opt-out",
+                !graph.passAllowsParallelRecord(h.pass_depth_post));
+    expect_true("pw_sq lighting opt-out",
+                !graph.passAllowsParallelRecord(h.pass_lighting));
+    const auto& sub = graph.submissions()[graph.passSubmissionIndex(h.pass_depth_post)];
+    const auto& dp_wave = sub.waves[graph.passWaveIndex(h.pass_depth_post)];
+    const auto& lt_wave = sub.waves[graph.passWaveIndex(h.pass_lighting)];
+    expect_true("pw_sq depth_post serial singleton",
+                !dp_wave.allow_parallel && dp_wave.passes.size() == 1u);
+    expect_true("pw_sq lighting serial singleton",
+                !lt_wave.allow_parallel && lt_wave.passes.size() == 1u);
+    expect_true("pw_sq depth_post & lighting different waves",
+                graph.passWaveIndex(h.pass_depth_post) !=
+                    graph.passWaveIndex(h.pass_lighting));
+  }
+
+  // 9. P0-2 regression: Forward + enable_gpu_driven keeps depth_post strictly
+  //    serial against outline and ssao_generate (even with dedicated AC).
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.use_deferred = false;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_outline = true;
+    cfg.enable_ssao = true;
+
+    FrameGraph graph;
+    const auto h = MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                                 MainRenderGraphCallbacks{});
+    expect_true("pw_fwd_outline compile", graph.compile({true, true}).ok);
+    expect_true("pw_fwd_outline plan", graph.planBarriers().ok);
+    expect_true("pw_fwd_outline depth_post opt-out",
+                !graph.passAllowsParallelRecord(h.pass_depth_post));
+    const auto& sub =
+        graph.submissions()[graph.passSubmissionIndex(h.pass_depth_post)];
+    const auto& dp_wave = sub.waves[graph.passWaveIndex(h.pass_depth_post)];
+    expect_true("pw_fwd_outline depth_post serial singleton",
+                !dp_wave.allow_parallel && dp_wave.passes.size() == 1u);
+    expect_true("pw_fwd_outline depth_post != outline wave",
+                graph.passSubmissionIndex(h.pass_depth_post) !=
+                        graph.passSubmissionIndex(h.pass_outline) ||
+                    graph.passWaveIndex(h.pass_depth_post) !=
+                        graph.passWaveIndex(h.pass_outline));
+
+    // Also Forward without outline, with SSAO enabled.
+    cfg.enable_outline = false;
+    FrameGraph graph2;
+    const auto h2 = MainRenderGraphBuilder::build(
+        graph2, cfg, stubs.toExternals(), MainRenderGraphCallbacks{});
+    expect_true("pw_fwd_ssao compile", graph2.compile({true, true}).ok);
+    expect_true("pw_fwd_ssao plan", graph2.planBarriers().ok);
+    const auto& sub2 =
+        graph2.submissions()[graph2.passSubmissionIndex(h2.pass_depth_post)];
+    const auto& dp_wave2 = sub2.waves[graph2.passWaveIndex(h2.pass_depth_post)];
+    expect_true("pw_fwd_ssao depth_post serial singleton",
+                !dp_wave2.allow_parallel && dp_wave2.passes.size() == 1u);
+    expect_true("pw_fwd_ssao ssao_generate & ssao_snapshot stay parallel",
+                graph2.passSubmissionIndex(h2.pass_ssao_generate) ==
+                        graph2.passSubmissionIndex(h2.pass_ssao_snapshot) &&
+                    graph2.passWaveIndex(h2.pass_ssao_generate) ==
+                        graph2.passWaveIndex(h2.pass_ssao_snapshot));
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d FAIL\n", g_failures);
     return 1;

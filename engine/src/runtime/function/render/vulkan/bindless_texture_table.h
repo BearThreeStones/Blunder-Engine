@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 
 #include <vulkan/vulkan.h>
 
@@ -42,6 +43,7 @@ class BindlessTextureTable {
  private:
   bool writeSlot(uint32_t index, VulkanTexture* texture);
 
+  std::mutex m_mutex;
   BindlessTextureIndexTable m_indices;
   VkDevice m_device{VK_NULL_HANDLE};
   VkDescriptorSetLayout m_set_layout{VK_NULL_HANDLE};

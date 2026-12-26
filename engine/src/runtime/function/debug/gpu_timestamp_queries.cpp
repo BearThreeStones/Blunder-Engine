@@ -87,8 +87,8 @@ void GpuTimestampQueries::shutdown() {
   }
   m_pool = VK_NULL_HANDLE;
   m_context = nullptr;
-  for (uint32_t& mask : m_written_mask) {
-    mask = 0;
+  for (std::atomic<uint32_t>& mask : m_written_mask) {
+    mask.store(0u, std::memory_order_relaxed);
   }
 }
 
@@ -102,7 +102,8 @@ void GpuTimestampQueries::markWritten(GpuTimestampZone zone) {
   if (m_recording_slot >= VulkanSync::k_max_frames_in_flight) {
     return;
   }
-  m_written_mask[m_recording_slot] |= 1u << static_cast<uint32_t>(zone);
+  m_written_mask[m_recording_slot].fetch_or(
+      1u << static_cast<uint32_t>(zone), std::memory_order_relaxed);
 }
 
 void GpuTimestampQueries::resetSlot(VkCommandBuffer command_buffer,
@@ -112,7 +113,7 @@ void GpuTimestampQueries::resetSlot(VkCommandBuffer command_buffer,
     return;
   }
   m_recording_slot = slot;
-  m_written_mask[slot] = 0;
+  m_written_mask[slot].store(0u, std::memory_order_relaxed);
   vkCmdResetQueryPool(command_buffer, m_pool, slot * k_queries_per_slot,
                       k_queries_per_slot);
   // Reset is a transfer write. Timestamp writes have no implicit wait on it.
@@ -152,7 +153,7 @@ void GpuTimestampQueries::harvestSlot(uint32_t slot, FrameTimingSlot& dest) {
       slot >= VulkanSync::k_max_frames_in_flight) {
     return;
   }
-  const uint32_t written = m_written_mask[slot];
+  const uint32_t written = m_written_mask[slot].load(std::memory_order_relaxed);
   if (written == 0) {
     return;
   }

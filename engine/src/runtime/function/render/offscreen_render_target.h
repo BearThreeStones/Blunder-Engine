@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include "EASTL/array.h"
@@ -97,8 +98,8 @@ class OffscreenRenderTarget final {
     VmaAllocation depth_allocation{VK_NULL_HANDLE};
     VkImageView depth_view{VK_NULL_HANDLE};
     VkFramebuffer framebuffer{VK_NULL_HANDLE};
-    VkImageLayout color_layout{VK_IMAGE_LAYOUT_UNDEFINED};
-    VkImageLayout depth_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+    std::atomic<VkImageLayout> color_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+    std::atomic<VkImageLayout> depth_layout{VK_IMAGE_LAYOUT_UNDEFINED};
   };
 
   void createRenderPass();
