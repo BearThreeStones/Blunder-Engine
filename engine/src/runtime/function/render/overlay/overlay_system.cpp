@@ -50,16 +50,22 @@ void OverlaySystem::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
   m_debug_draw_pass.initialize(ctx, m_native_offscreen);
   m_resources.debug_draw_render_pass = m_debug_draw_pass.renderPass();
 
-  m_line_targets.initialize(ctx, alloc, m_native_offscreen);
-  m_line_pass.initialize(ctx, m_native_offscreen, &m_line_targets);
+  const bool overlays_active = authorshipOverlaysActive();
+  m_line_targets.initialize(ctx, alloc, m_native_offscreen, overlays_active);
+  m_line_pass.initialize(ctx, m_native_offscreen, &m_line_targets,
+                         overlays_active);
 
   const VkExtent2D extent = m_native_offscreen->getExtent();
   m_outline_targets.initialize(ctx, alloc);
-  m_outline_targets.resize(extent.width, extent.height);
+  if (overlays_active) {
+    m_outline_targets.resize(extent.width, extent.height);
+  }
   m_outline.initialize(ctx, alloc, m_native_offscreen, compiler, &m_outline_targets);
 
   m_pick_targets.initialize(ctx, alloc);
-  m_pick_targets.resize(extent.width, extent.height);
+  if (overlays_active) {
+    m_pick_targets.resize(extent.width, extent.height);
+  }
   m_pick.initialize(ctx, alloc, compiler, &m_pick_targets);
   m_hybrid_pick.initialize(ctx, alloc, compiler, &m_pick);
 
@@ -105,6 +111,9 @@ void OverlaySystem::shutdown() {
 }
 
 void OverlaySystem::resize(uint32_t width, uint32_t height) {
+  if (!authorshipOverlaysActive()) {
+    return;
+  }
   m_line_targets.resize(width, height);
   m_line_pass.resize(width, height);
   m_outline_targets.resize(width, height);
@@ -276,6 +285,11 @@ void OverlaySystem::draw_overlay_lines(VkCommandBuffer cmd) {
   if (!authorshipOverlaysActive()) {
     return;
   }
+  if (m_line_targets.framebuffer() == VK_NULL_HANDLE &&
+      m_native_offscreen != nullptr) {
+    const VkExtent2D extent = m_native_offscreen->getExtent();
+    m_line_pass.resize(extent.width, extent.height);
+  }
   m_line_pass.begin(cmd, rhi::SubpassContents::Secondary);
   SecondaryCommandBufferPool& pool =
       m_resources.vk_context->secondaryCommandBuffers();
@@ -371,6 +385,12 @@ EntityId OverlaySystem::pickAtWindowPosition(const float window_x,
                                              const RenderView& view,
                                              SceneInstance& scene,
                                              RenderSystem& render_system) {
+  if (m_pick_targets.prepassFramebuffer() == VK_NULL_HANDLE &&
+      m_native_offscreen != nullptr) {
+    const VkExtent2D extent = m_native_offscreen->getExtent();
+    m_pick_targets.resize(extent.width, extent.height);
+    m_pick.resize(extent.width, extent.height);
+  }
   rebuildPickInstancesIfNeeded(scene, render_system);
   return m_pick.pickAtWindowPosition(window_x, window_y, view, scene,
                                      render_system);
@@ -379,6 +399,12 @@ EntityId OverlaySystem::pickAtWindowPosition(const float window_x,
 eastl::vector<EntityId> OverlaySystem::pickAllAtWindowPosition(
     const float window_x, const float window_y, const RenderView& view,
     SceneInstance& scene, RenderSystem& render_system) {
+  if (m_pick_targets.prepassFramebuffer() == VK_NULL_HANDLE &&
+      m_native_offscreen != nullptr) {
+    const VkExtent2D extent = m_native_offscreen->getExtent();
+    m_pick_targets.resize(extent.width, extent.height);
+    m_pick.resize(extent.width, extent.height);
+  }
   rebuildPickInstancesIfNeeded(scene, render_system);
   return m_pick.pickAllAtWindowPosition(window_x, window_y, view, scene,
                                         render_system);
@@ -387,6 +413,12 @@ eastl::vector<EntityId> OverlaySystem::pickAllAtWindowPosition(
 void OverlaySystem::pollHybridPick(SceneInstance& scene,
                                    RenderSystem& render_system,
                                    ViewportPickSystem& viewport_pick) {
+  if (m_pick_targets.prepassFramebuffer() == VK_NULL_HANDLE &&
+      m_native_offscreen != nullptr) {
+    const VkExtent2D extent = m_native_offscreen->getExtent();
+    m_pick_targets.resize(extent.width, extent.height);
+    m_pick.resize(extent.width, extent.height);
+  }
   m_hybrid_pick.poll(scene, render_system, viewport_pick);
 }
 

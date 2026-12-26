@@ -43,7 +43,7 @@ void VulkanTexture::createFromTexture2DAsset(VulkanContext* context,
 
 void VulkanTexture::createEmpty(VulkanContext* context,
                                 VulkanAllocator* allocator, uint32_t width,
-                                uint32_t height) {
+                                uint32_t height, VkFormat format) {
   ASSERT(context);
   ASSERT(allocator);
   ASSERT(width > 0 && height > 0);
@@ -53,8 +53,7 @@ void VulkanTexture::createEmpty(VulkanContext* context,
   m_context = context;
   m_allocator = allocator;
 
-  m_image.create(m_context, m_allocator, width, height,
-                 VK_FORMAT_R8G8B8A8_UNORM,
+  m_image.create(m_context, m_allocator, width, height, format,
                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
 }
 

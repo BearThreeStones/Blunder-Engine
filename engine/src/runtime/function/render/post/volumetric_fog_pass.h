@@ -118,6 +118,7 @@ class VolumetricFogPass final {
                                uint32_t frame_index,
                                const VolumetricFogDisplayParams* display,
                                bool frame_graph_managed, uint32_t slot);
+  void ensureSceneSnapshot(uint32_t slot);
   void copySceneSnapshot(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                          uint32_t slot);
   void dispatchCompute(VkCommandBuffer cmd, VkPipeline pipeline,

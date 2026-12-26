@@ -193,8 +193,12 @@ void applyBlinnPhongToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
   mesh_ubo.light_view_projection = frame_state.light_view_projection;
   const float inv_shadow_map_size =
       1.0f / static_cast<float>(ShadowMapTarget::k_shadow_map_size);
+  const bool vsm_active =
+      frame_state.mesh_shadows != nullptr &&
+      frame_state.mesh_shadows->vsmEnabled();
   mesh_ubo.shadow_params = glm::vec4(
-      frame_state.shadow_bias, frame_state.shadows_enabled ? 1.0f : 0.0f,
+      frame_state.shadow_bias,
+      (frame_state.shadows_enabled && !vsm_active) ? 1.0f : 0.0f,
       inv_shadow_map_size, 0.0f);
   if (frame_state.mesh_shadows != nullptr) {
     frame_state.mesh_shadows->applySamplingUniforms(mesh_ubo.shadow_sampling);

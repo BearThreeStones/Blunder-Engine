@@ -2,6 +2,7 @@
 #include "runtime/core/math/geometry.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/forward/forward_shading.h"
+#include "runtime/function/render/gpu_driven/gpu_driven_cull.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/shadow/local_shadow_math.h"
 #include "runtime/function/render/shadow/mesh_shadow_casters.h"
@@ -320,6 +321,7 @@ int main() {
     vsmRetainCachedPages(keys, 1, table.data(), slots, 4, reverse, redraw, 4,
                          true, false, 0, 2);
     const uint32_t phys_first = table[first];
+    slots[phys_first].dirty = 0u;  // simulate frame 0 render completed
     VsmMarkedPageKey next[2]{keys[1], keys[2]};
     vsmRetainCachedPages(next, 2, table.data(), slots, 4, reverse, redraw, 4,
                          false, false, 1, 2);
@@ -357,6 +359,7 @@ int main() {
     vsmRetainCachedPages(&old_key, 1, table.data(), slots, 4, reverse, redraw, 4,
                          true, false, 0, 2);
     const uint32_t phys_old = table[virt];
+    slots[phys_old].dirty = 0u;  // simulate frame 0 render completed
     vsmRetainCachedPages(&snapped, 1, table.data(), slots, 4, reverse, redraw, 4,
                          false, false, 1, 2);
     expect_true("snap reuse does not clobber the live virt",
@@ -832,6 +835,322 @@ int main() {
     expect_true("zero meshlets dispatch nothing", dispatches.empty());
     buildShadowMeshTaskDispatches(4u, 0u, 1u, 64u, 64u, dispatches);
     expect_true("zero instances dispatch nothing", dispatches.empty());
+  }
+
+  // Stage 2 Track A/B regression tests:
+  // 1) O(N) stack-hashed vsmRetainCachedPages parity with reference linear scan.
+  {
+    constexpr uint32_t k_cap = k_vsm_physical_pages;
+    std::vector<uint32_t> pt_fast(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    std::vector<VsmCacheSlot> slots_fast(k_cap);
+    std::vector<uint32_t> p2v_fast(k_cap, k_vsm_unmarked_page);
+    std::vector<uint32_t> redraw_fast(k_cap, 0u);
+
+    std::vector<VsmMarkedPageKey> marked;
+    marked.reserve(560u);
+    for (uint32_t i = 0; i < 560u; ++i) {
+      const uint32_t level = (i < 48u) ? k_vsm_last_level : k_vsm_first_level;
+      const uint32_t px = i % k_vsm_pages_per_axis;
+      const uint32_t py = (i / k_vsm_pages_per_axis) + 10u;
+      VsmMarkedPageKey key{};
+      key.virt = vsmVirtualPageIndex(level, px, py);
+      key.abs_x = static_cast<int32_t>(px);
+      key.abs_y = static_cast<int32_t>(py);
+      key.level = level;
+      marked.push_back(key);
+    }
+    const VsmCacheResult r0 = vsmRetainCachedPages(
+        marked.data(), static_cast<uint32_t>(marked.size()), pt_fast.data(),
+        slots_fast.data(), k_cap, p2v_fast.data(), redraw_fast.data(), k_cap,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/0u,
+        k_vsm_reuse_delay_frames);
+    expect_true("hashed vsmRetain fills physical pool with overflow",
+                r0.assigned == k_cap && r0.overflow == 48u &&
+                    r0.redraw_count == k_cap);
+    bool all_last_level_resident = true;
+    for (uint32_t i = 0; i < 48u; ++i) {
+      if (pt_fast[marked[i].virt] == k_vsm_unmarked_page) {
+        all_last_level_resident = false;
+      }
+    }
+    expect_true("hashed vsmRetain prioritizes level-10 fallback pages",
+                all_last_level_resident);
+
+    // Next frame with identical keys: 0 redraws, 512 hits.
+    const VsmCacheResult r1 = vsmRetainCachedPages(
+        marked.data(), static_cast<uint32_t>(marked.size()), pt_fast.data(),
+        slots_fast.data(), k_cap, p2v_fast.data(), redraw_fast.data(), k_cap,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/1u,
+        k_vsm_reuse_delay_frames);
+    expect_true("hashed vsmRetain retains all cached pages with 0 redraws",
+                r1.assigned == k_cap && r1.redraw_count == 0u);
+    // Invalidate content: all 512 redraw.
+    const VsmCacheResult r2 = vsmRetainCachedPages(
+        marked.data(), static_cast<uint32_t>(marked.size()), pt_fast.data(),
+        slots_fast.data(), k_cap, p2v_fast.data(), redraw_fast.data(), k_cap,
+        /*drop_cache=*/false, /*invalidate_content=*/true, /*frame=*/2u,
+        k_vsm_reuse_delay_frames);
+    expect_true("hashed vsmRetain redraws all on invalidate_content",
+                r2.assigned == k_cap && r2.redraw_count == k_cap);
+  }
+
+  // 2) Exact-AABB dynamic VSM page invalidation (vsmCollectAabbPages).
+  {
+    const glm::mat4 light_view =
+        makeVsmLightView(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f));
+    std::vector<uint32_t> page_table(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    // Mark a 16x16 patch centered around origin at level 6 (page size = 2.0 m).
+    for (uint32_t py = 56u; py < 72u; ++py) {
+      for (uint32_t px = 56u; px < 72u; ++px) {
+        page_table[vsmVirtualPageIndex(k_vsm_first_level, px, py)] = 1u;
+      }
+    }
+    uint32_t virts[64]{};
+    // Small 0.5 m caster well inside one 2 m page -> 1 page (not 5x5=25).
+    const uint32_t small_n = vsmCollectAabbPages(
+        light_view, glm::vec3(0.5f, 0.5f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f),
+        page_table.data(), page_table.size(), 0.15f, virts, 64u);
+    expect_true("small 0.5m AABB marks 1-4 pages (not 25)",
+                small_n >= 1u && small_n <= 4u);
+    // Large 6 m caster straddling multiple 2 m pages -> at least 9 pages.
+    const uint32_t large_n = vsmCollectAabbPages(
+        light_view, glm::vec3(-3.0f, -3.0f, 0.0f), glm::vec3(3.0f, 3.0f, 2.0f),
+        page_table.data(), page_table.size(), 0.15f, virts, 64u);
+    expect_true("large 6m AABB marks every straddled page",
+                large_n >= 9u && large_n <= 25u);
+  }
+
+  // 3) Static page redraw budget & level-10 fallback guarantee.
+  {
+    std::vector<uint32_t> pt(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    std::vector<VsmCacheSlot> slots(40u);
+    for (uint32_t s = 0; s < 40u; ++s) {
+      const uint32_t level = (s < 4u) ? k_vsm_last_level : k_vsm_first_level;
+      const uint32_t virt = vsmVirtualPageIndex(level, s, 10u);
+      slots[s].occupied = 1u;
+      slots[s].dirty = 1u;
+      slots[s].level = level;
+      slots[s].virt = virt;
+      pt[virt] = s;
+    }
+    std::vector<uint32_t> out;
+    vsmSelectBudgetedStaticRedraws(slots.data(), 40u, pt.data(), pt.size(),
+                                   /*allow_budget=*/true,
+                                   /*max_fine_static_redraws=*/10u, out);
+    expect_true("budget draws all 4 coarse fallback + 10 fine pages",
+                out.size() == 14u);
+    bool coarse_mapped = true;
+    for (uint32_t s = 0; s < 4u; ++s) {
+      if (pt[slots[s].virt] != s) {
+        coarse_mapped = false;
+      }
+    }
+    uint32_t deferred_unmapped = 0u;
+    for (uint32_t s = 4u; s < 40u; ++s) {
+      if (pt[slots[s].virt] == k_vsm_unmarked_page) {
+        ++deferred_unmapped;
+      }
+    }
+    expect_true("coarse fallback pages stay mapped", coarse_mapped);
+    expect_true("deferred fine pages stay unmapped until rendered",
+                deferred_unmapped == 26u);
+  }
+
+  // 4) vsmOrthoPageOverlapsAabb & aabbInsideFrustum culling tests.
+  {
+    const glm::mat4 light_view =
+        makeVsmLightView(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f));
+    const glm::mat4 page_vp =
+        vsmPageViewProjection(light_view, k_vsm_first_level, 64u, 64u);
+    // Page (64,64) at level 6 covers [0, 2] x [0, 2] in light XY.
+    expect_true("ortho page accepts overlapping AABB",
+                vsmOrthoPageOverlapsAabb(page_vp, glm::vec3(0.2f, 0.2f, -1.0f),
+                                         glm::vec3(0.8f, 0.8f, 2.0f)));
+    expect_true("ortho page rejects distant AABB",
+                !vsmOrthoPageOverlapsAabb(page_vp, glm::vec3(6.0f, 6.0f, -1.0f),
+                                          glm::vec3(7.0f, 7.0f, 2.0f)));
+    glm::vec4 planes[6]{};
+    extractFrustumPlanes(page_vp, planes);
+    expect_true("aabbInsideFrustum accepts inside box",
+                aabbInsideFrustum(glm::vec3(0.3f, 0.3f, -5.0f),
+                                  glm::vec3(1.2f, 1.2f, 5.0f), planes));
+    expect_true("aabbInsideFrustum accepts straddling tall box",
+                aabbInsideFrustum(glm::vec3(-1.0f, 0.5f, -50.0f),
+                                  glm::vec3(0.1f, 3.0f, 50.0f), planes));
+    expect_true("aabbInsideFrustum rejects outside XY box",
+                !aabbInsideFrustum(glm::vec3(5.0f, 5.0f, -5.0f),
+                                   glm::vec3(7.0f, 7.0f, 5.0f), planes));
+    expect_true("aabbInsideFrustum rejects negative X box",
+                !aabbInsideFrustum(glm::vec3(-5.0f, 0.2f, -2.0f),
+                                   glm::vec3(-3.0f, 1.5f, 2.0f), planes));
+  }
+
+  // 5) C4 & M1: reuse_delay dirty eviction, live page_table guard, and
+  //    table_changed reporting on clipmap-snap remaps & evictions.
+  {
+    // 5a) Unmarked dirty slot must NOT be kept in reuse_delay.
+    std::vector<uint32_t> pt(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    std::vector<VsmCacheSlot> slots(4u);
+    std::vector<uint32_t> p2v(4u, k_vsm_unmarked_page);
+    std::vector<uint32_t> redraw(4u, 0u);
+    const uint32_t v0 = vsmVirtualPageIndex(k_vsm_first_level, 10u, 10u);
+    VsmMarkedPageKey k0{v0, 10, 10, k_vsm_first_level};
+    const VsmCacheResult r0 = vsmRetainCachedPages(
+        &k0, 1u, pt.data(), slots.data(), 4u, p2v.data(), redraw.data(), 4u,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/0u,
+        k_vsm_reuse_delay_frames);
+    expect_true("C4 initial dirty slot assigned",
+                r0.assigned == 1u && slots[0].dirty == 1u && pt[v0] == 0u &&
+                    r0.table_changed);
+    // Still dirty on frame 1 and unmarked: must be evicted immediately.
+    const VsmCacheResult r1 = vsmRetainCachedPages(
+        nullptr, 0u, pt.data(), slots.data(), 4u, p2v.data(), redraw.data(), 4u,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/1u,
+        k_vsm_reuse_delay_frames);
+    expect_true("C4 unmarked dirty slot evicted immediately",
+                slots[0].occupied == 0u && slots[0].dirty == 0u &&
+                    pt[v0] == k_vsm_unmarked_page && r1.table_changed);
+
+    // 5b) Clean slot IS retained in reuse_delay, remapped on snap with
+    //     table_changed == true and 0 redraws, then evicted with table_changed.
+    const VsmCacheResult r2 = vsmRetainCachedPages(
+        &k0, 1u, pt.data(), slots.data(), 4u, p2v.data(), redraw.data(), 4u,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/2u,
+        k_vsm_reuse_delay_frames);
+    expect_true("M1 re-acquire slot 0", r2.assigned == 1u && pt[v0] == 0u);
+    slots[0].dirty = 0u;  // simulated render completed
+    const VsmCacheResult r_keep = vsmRetainCachedPages(
+        nullptr, 0u, pt.data(), slots.data(), 4u, p2v.data(), redraw.data(), 4u,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/3u,
+        k_vsm_reuse_delay_frames);
+    expect_true("C4 clean unmarked slot kept in reuse_delay",
+                slots[0].occupied == 1u && pt[v0] == 0u &&
+                    !r_keep.table_changed);
+    const uint32_t v1 = vsmVirtualPageIndex(k_vsm_first_level, 11u, 10u);
+    VsmMarkedPageKey k_snap{v1, 10, 10, k_vsm_first_level};
+    const VsmCacheResult r_snap = vsmRetainCachedPages(
+        &k_snap, 1u, pt.data(), slots.data(), 4u, p2v.data(), redraw.data(), 4u,
+        /*drop_cache=*/false, /*invalidate_content=*/false, /*frame=*/4u,
+        k_vsm_reuse_delay_frames);
+    expect_true("M1 snap remap sets table_changed with 0 redraws",
+                r_snap.redraw_count == 0u && r_snap.table_changed &&
+                    pt[v0] == k_vsm_unmarked_page && pt[v1] == 0u);
+    const VsmCacheResult r_evict = vsmRetainCachedPages(
+        nullptr, 0u, pt.data(), slots.data(), 4u, p2v.data(), redraw.data(), 4u,
+        /*drop_cache=*/false, /*invalidate_content=*/false,
+        /*frame=*/4u + k_vsm_reuse_delay_frames, k_vsm_reuse_delay_frames);
+    expect_true("M1 delayed eviction sets table_changed",
+                r_evict.table_changed && slots[0].occupied == 0u &&
+                    pt[v1] == k_vsm_unmarked_page);
+
+    // 5c) vsmSelectBudgetedStaticRedraws ignores unreferenced dirty slots so
+    //     they neither clobber live page_table entries nor consume budget.
+    std::fill(pt.begin(), pt.end(), k_vsm_unmarked_page);
+    std::vector<VsmCacheSlot> bslots(3u);
+    const uint32_t v_live = vsmVirtualPageIndex(k_vsm_first_level, 20u, 20u);
+    const uint32_t v_other = vsmVirtualPageIndex(k_vsm_first_level, 21u, 20u);
+    // Slot 0: stale/unreferenced dirty slot pointing to v_live.
+    bslots[0].occupied = 1u;
+    bslots[0].dirty = 1u;
+    bslots[0].level = k_vsm_first_level;
+    bslots[0].virt = v_live;
+    // Slot 1: live clean slot actually owning v_live.
+    bslots[1].occupied = 1u;
+    bslots[1].dirty = 0u;
+    bslots[1].level = k_vsm_first_level;
+    bslots[1].virt = v_live;
+    pt[v_live] = 1u;
+    // Slot 2: live dirty slot owning v_other.
+    bslots[2].occupied = 1u;
+    bslots[2].dirty = 1u;
+    bslots[2].level = k_vsm_first_level;
+    bslots[2].virt = v_other;
+    pt[v_other] = 2u;
+
+    std::vector<uint32_t> out;
+    const bool unmapped_zero = vsmSelectBudgetedStaticRedraws(
+        bslots.data(), 3u, pt.data(), pt.size(), /*allow_budget=*/true,
+        /*max_fine_static_redraws=*/0u, out);
+    expect_true("C4 budget=0 does not clobber live slot 1",
+                out.empty() && unmapped_zero && pt[v_live] == 1u &&
+                    pt[v_other] == k_vsm_unmarked_page);
+
+    pt[v_other] = 2u;
+    const bool unmapped_one = vsmSelectBudgetedStaticRedraws(
+        bslots.data(), 3u, pt.data(), pt.size(), /*allow_budget=*/true,
+        /*max_fine_static_redraws=*/1u, out);
+    expect_true("C4 unreferenced dirty slot does not waste budget",
+                !unmapped_one && out.size() == 1u && out[0] == 2u &&
+                    pt[v_live] == 1u && pt[v_other] == 2u);
+  }
+
+  // 6) M4: vsmCollectAabbPages collects across all clipmap levels (no early
+  //    return on the first level with a single resident page).
+  {
+    const glm::mat4 light_view =
+        makeVsmLightView(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f));
+    std::vector<uint32_t> pt(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    // Mark only 1 of 4 level-6 pages overlapping [-1, 1] x [-1, 1] (simulating
+    // B5 budget deferring the other 3), plus resident level-7 & level-10 pages.
+    const uint32_t v_l6 = vsmVirtualPageIndex(6u, 64u, 64u);
+    const uint32_t v_l7 = vsmVirtualPageIndex(7u, 64u, 64u);
+    const uint32_t v_l10 = vsmVirtualPageIndex(10u, 64u, 64u);
+    pt[v_l6] = 1u;
+    pt[v_l7] = 2u;
+    pt[v_l10] = 3u;
+    uint32_t virts[64]{};
+    const uint32_t n = vsmCollectAabbPages(
+        light_view, glm::vec3(-1.0f, -1.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f),
+        pt.data(), pt.size(), 0.15f, virts, 64u);
+    bool has_l6 = false;
+    bool has_l7 = false;
+    bool has_l10 = false;
+    for (uint32_t i = 0u; i < n; ++i) {
+      if (virts[i] == v_l6) has_l6 = true;
+      if (virts[i] == v_l7) has_l7 = true;
+      if (virts[i] == v_l10) has_l10 = true;
+    }
+    expect_true("M4 vsmCollectAabbPages invalidates fine + fallback levels",
+                has_l6 && has_l7 && has_l10);
+  }
+
+  // 7) Uncapped invalidation visits every overlapped resident page (> 256).
+  {
+    const glm::mat4 light_view =
+        makeVsmLightView(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f));
+    std::vector<uint32_t> pt(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    // Level 6 page size = 2.0 m; 20x20 patch = 400 resident pages around origin.
+    uint32_t expected_total = 0u;
+    for (uint32_t py = 54u; py < 74u; ++py) {
+      for (uint32_t px = 54u; px < 74u; ++px) {
+        pt[vsmVirtualPageIndex(k_vsm_first_level, px, py)] = 1u;
+        ++expected_total;
+      }
+    }
+    const uint32_t coarse_virt = vsmVirtualPageIndex(k_vsm_last_level, 64u, 64u);
+    pt[coarse_virt] = 2u;
+    ++expected_total;
+    std::vector<uint32_t> visited;
+    vsmForEachAabbPage(light_view, glm::vec3(-25.0f, -25.0f, -1.0f),
+                       glm::vec3(25.0f, 25.0f, 2.0f), pt.data(), pt.size(),
+                       0.15f,
+                       [&](uint32_t virt) { visited.push_back(virt); });
+    const bool saw_coarse =
+        std::find(visited.begin(), visited.end(), coarse_virt) != visited.end();
+    const uint32_t last_l6 = vsmVirtualPageIndex(k_vsm_first_level, 73u, 73u);
+    const bool saw_last_l6 =
+        std::find(visited.begin(), visited.end(), last_l6) != visited.end();
+    expect_true("vsmForEachAabbPage visits all >256 resident pages without cap",
+                visited.size() == expected_total && expected_total == 401u &&
+                    saw_last_l6 && saw_coarse);
+    // Legacy fixed-buffer wrapper still respects max_out.
+    std::vector<uint32_t> capped(256u, 0u);
+    const uint32_t capped_n = vsmCollectAabbPages(
+        light_view, glm::vec3(-25.0f, -25.0f, -1.0f),
+        glm::vec3(25.0f, 25.0f, 2.0f), pt.data(), pt.size(), 0.15f,
+        capped.data(), 256u);
+    expect_true("vsmCollectAabbPages still respects caller buffer capacity",
+                capped_n == 256u);
   }
 
   g_runtime_global_context.m_logger_system.reset();

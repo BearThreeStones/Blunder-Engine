@@ -39,7 +39,7 @@ inline constexpr uint32_t k_gpu_driven_meshlet_batch_shift = 16u;
 struct GpuDrivenEmitUniforms {
   uint32_t unique_count{0};
   uint32_t compact_commands{0};
-  uint32_t pad0{0};
+  uint32_t skip_late{0};
   uint32_t pad1{0};
 };
 

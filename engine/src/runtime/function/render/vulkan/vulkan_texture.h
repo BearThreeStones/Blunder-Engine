@@ -25,7 +25,8 @@ class VulkanTexture final {
                                 VulkanAllocator* allocator,
                                 const Texture2DAsset& asset);
   void createEmpty(VulkanContext* context, VulkanAllocator* allocator,
-                   uint32_t width, uint32_t height);
+                   uint32_t width, uint32_t height,
+                   VkFormat format = VK_FORMAT_R8G8B8A8_UNORM);
   void destroy();
 
   VulkanImage& image() { return m_image; }

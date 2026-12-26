@@ -92,6 +92,9 @@ class VulkanContext final {
   bool isSamplerAnisotropyEnabled() const {
     return m_sampler_anisotropy_enabled;
   }
+  bool textureCompressionBCEnabled() const {
+    return m_texture_compression_bc_enabled;
+  }
   bool meshShadersEnabled() const { return m_mesh_shaders_enabled; }
   bool shaderOutputLayerEnabled() const { return m_shader_output_layer_enabled; }
   bool multiDrawIndirectEnabled() const { return m_multi_draw_indirect_enabled; }
@@ -184,6 +187,7 @@ class VulkanContext final {
   bool m_disable_async_compute{false};
   bool m_has_dedicated_compute_queue{false};
   bool m_sampler_anisotropy_enabled{false};
+  bool m_texture_compression_bc_enabled{false};
   bool m_mesh_shaders_enabled{false};
   bool m_shader_output_layer_enabled{false};
   bool m_multi_draw_indirect_enabled{false};

@@ -858,6 +858,10 @@ void VulkanContext::createLogicalDevice() {
       supported_features2.features.multiDrawIndirect;
   enabled_features.drawIndirectFirstInstance =
       supported_features2.features.drawIndirectFirstInstance;
+  enabled_features.textureCompressionBC =
+      supported_features2.features.textureCompressionBC;
+  m_texture_compression_bc_enabled =
+      enabled_features.textureCompressionBC == VK_TRUE;
   m_multi_draw_indirect_enabled =
       enabled_features.multiDrawIndirect == VK_TRUE &&
       enabled_features.drawIndirectFirstInstance == VK_TRUE;

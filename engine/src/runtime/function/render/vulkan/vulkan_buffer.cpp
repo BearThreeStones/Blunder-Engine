@@ -167,6 +167,9 @@ void VulkanBuffer::createConcurrent(VulkanAllocator* allocator,
 }
 
 void VulkanBuffer::destroy() {
+  if (m_mapped != nullptr) {
+    unmapPersistent();
+  }
   if (m_allocator && m_buffer != VK_NULL_HANDLE &&
       m_allocation != VK_NULL_HANDLE) {
     vmaDestroyBuffer(m_allocator->getAllocator(), m_buffer, m_allocation);
@@ -174,8 +177,43 @@ void VulkanBuffer::destroy() {
 
   m_buffer = VK_NULL_HANDLE;
   m_allocation = VK_NULL_HANDLE;
+  m_mapped = nullptr;
   m_allocator = nullptr;
   m_size = 0;
+}
+
+void* VulkanBuffer::mapPersistent() {
+  if (m_mapped != nullptr) {
+    return m_mapped;
+  }
+  ASSERT(m_allocator);
+  ASSERT(m_allocation != VK_NULL_HANDLE);
+  void* mapped = nullptr;
+  const VkResult res =
+      vmaMapMemory(m_allocator->getAllocator(), m_allocation, &mapped);
+  if (res != VK_SUCCESS) {
+    LOG_FATAL("[VulkanBuffer::mapPersistent] vmaMapMemory failed: {}",
+              static_cast<int>(res));
+  }
+  m_mapped = mapped;
+  return m_mapped;
+}
+
+void VulkanBuffer::unmapPersistent() {
+  if (m_mapped == nullptr) {
+    return;
+  }
+  if (m_allocator != nullptr && m_allocation != VK_NULL_HANDLE) {
+    vmaUnmapMemory(m_allocator->getAllocator(), m_allocation);
+  }
+  m_mapped = nullptr;
+}
+
+void VulkanBuffer::flushRange(VkDeviceSize offset, VkDeviceSize size) const {
+  if (size == 0 || m_allocator == nullptr || m_allocation == VK_NULL_HANDLE) {
+    return;
+  }
+  vmaFlushAllocation(m_allocator->getAllocator(), m_allocation, offset, size);
 }
 
 void VulkanBuffer::upload(const void* data, VkDeviceSize size) {
@@ -190,6 +228,13 @@ void VulkanBuffer::uploadAt(VkDeviceSize offset, const void* data,
   ASSERT(data);
   ASSERT(size > 0);
   ASSERT(offset + size <= m_size);
+
+  if (m_mapped != nullptr) {
+    std::memcpy(static_cast<uint8_t*>(m_mapped) + static_cast<size_t>(offset),
+                data, static_cast<size_t>(size));
+    vmaFlushAllocation(m_allocator->getAllocator(), m_allocation, offset, size);
+    return;
+  }
 
   void* mapped_data = nullptr;
   const VkResult map_result =
@@ -213,6 +258,23 @@ void VulkanBuffer::uploadRanges(const VulkanBufferUploadRange* ranges,
   ASSERT(m_allocator);
   ASSERT(m_buffer != VK_NULL_HANDLE);
   ASSERT(m_allocation != VK_NULL_HANDLE);
+
+  if (m_mapped != nullptr) {
+    uint8_t* dst_base = static_cast<uint8_t*>(m_mapped);
+    for (size_t i = 0; i < count; ++i) {
+      const VulkanBufferUploadRange& range = ranges[i];
+      if (range.size == 0) {
+        continue;
+      }
+      ASSERT(range.data != nullptr);
+      ASSERT(range.offset <= m_size && range.size <= m_size - range.offset);
+      std::memcpy(dst_base + static_cast<size_t>(range.offset), range.data,
+                  static_cast<size_t>(range.size));
+      vmaFlushAllocation(m_allocator->getAllocator(), m_allocation,
+                         range.offset, range.size);
+    }
+    return;
+  }
 
   void* mapped_data = nullptr;
   const VkResult map_result =

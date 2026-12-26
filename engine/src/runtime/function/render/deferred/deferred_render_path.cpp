@@ -2131,8 +2131,12 @@ void DeferredRenderPath::uploadLightingUniforms(
   ubo.camera_position = glm::vec4(frame_state.camera_position, 1.0f);
   const float inv_shadow_map_size =
       1.0f / static_cast<float>(ShadowMapTarget::k_shadow_map_size);
+  const bool vsm_active =
+      frame_state.mesh_shadows != nullptr &&
+      frame_state.mesh_shadows->vsmEnabled();
   ubo.shadow_params = glm::vec4(
-      frame_state.shadow_bias, frame_state.shadows_enabled ? 1.0f : 0.0f,
+      frame_state.shadow_bias,
+      (frame_state.shadows_enabled && !vsm_active) ? 1.0f : 0.0f,
       inv_shadow_map_size, 0.0f);
   if (frame_state.mesh_shadows != nullptr) {
     frame_state.mesh_shadows->applySamplingUniforms(ubo.shadow_sampling);

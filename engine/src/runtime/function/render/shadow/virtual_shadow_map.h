@@ -1,8 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <glm/mat4x4.hpp>
@@ -519,13 +521,147 @@ struct VsmCacheSlot {
   uint32_t level{0};
   uint32_t occupied{0};
   uint32_t used_frame{0};
+  uint8_t dirty{0};
 };
 
 struct VsmCacheResult {
   uint32_t assigned{0};
   uint32_t overflow{0};
   uint32_t redraw_count{0};
+  bool table_changed{false};
 };
+
+inline uint32_t vsmHashPageKey(int32_t abs_x, int32_t abs_y, uint32_t level) {
+  uint32_t h = static_cast<uint32_t>(abs_x) * 0x9e3779b1u;
+  h ^= static_cast<uint32_t>(abs_y) * 0x85ebca77u;
+  h ^= level * 0xc2b2ae3du;
+  h ^= h >> 16u;
+  h *= 0x7feb352du;
+  h ^= h >> 15u;
+  return h;
+}
+
+/// Test whether an orthographic shadow page frustum overlaps a world AABB.
+/// Returns true for non-ortho projections.
+inline bool vsmOrthoPageOverlapsAabb(const glm::mat4& view_proj,
+                                     const glm::vec3& world_min,
+                                     const glm::vec3& world_max) {
+  const bool is_ortho =
+      std::fabs(view_proj[3][3] - 1.0f) < 1e-4f &&
+      std::fabs(view_proj[0][3]) < 1e-4f &&
+      std::fabs(view_proj[1][3]) < 1e-4f &&
+      std::fabs(view_proj[2][3]) < 1e-4f;
+  if (!is_ortho) {
+    return true;
+  }
+  float min_x = std::numeric_limits<float>::max();
+  float max_x = -std::numeric_limits<float>::max();
+  float min_y = std::numeric_limits<float>::max();
+  float max_y = -std::numeric_limits<float>::max();
+  for (int i = 0; i < 8; ++i) {
+    const glm::vec3 corner((i & 1) ? world_max.x : world_min.x,
+                           (i & 2) ? world_max.y : world_min.y,
+                           (i & 4) ? world_max.z : world_min.z);
+    const glm::vec4 clip = view_proj * glm::vec4(corner, 1.0f);
+    min_x = std::min(min_x, clip.x);
+    max_x = std::max(max_x, clip.x);
+    min_y = std::min(min_y, clip.y);
+    max_y = std::max(max_y, clip.y);
+  }
+  return max_x >= -1.0f && min_x <= 1.0f && max_y >= -1.0f && min_y <= 1.0f;
+}
+
+/// Project a world AABB (padded by `margin_world` in light XY for PCF safety)
+/// across all clipmap levels and invoke `on_resident_virt(virt)` for every
+/// overlapping resident virtual page index without imposing a truncation cap.
+template <typename Callback>
+inline void vsmForEachAabbPage(const glm::mat4& light_view,
+                               const glm::vec3& world_min,
+                               const glm::vec3& world_max,
+                               const uint32_t* page_table,
+                               size_t page_table_size,
+                               float margin_world,
+                               Callback&& on_resident_virt) {
+  if (page_table == nullptr) {
+    return;
+  }
+  float min_lx = std::numeric_limits<float>::max();
+  float max_lx = -std::numeric_limits<float>::max();
+  float min_ly = std::numeric_limits<float>::max();
+  float max_ly = -std::numeric_limits<float>::max();
+  for (int i = 0; i < 8; ++i) {
+    const glm::vec3 corner((i & 1) ? world_max.x : world_min.x,
+                           (i & 2) ? world_max.y : world_min.y,
+                           (i & 4) ? world_max.z : world_min.z);
+    const glm::vec3 lp = vsmWorldToLight(light_view, corner);
+    min_lx = std::min(min_lx, lp.x);
+    max_lx = std::max(max_lx, lp.x);
+    min_ly = std::min(min_ly, lp.y);
+    max_ly = std::max(max_ly, lp.y);
+  }
+  min_lx -= margin_world;
+  max_lx += margin_world;
+  min_ly -= margin_world;
+  max_ly += margin_world;
+
+  for (uint32_t level = k_vsm_first_level; level <= k_vsm_last_level; ++level) {
+    const float radius = vsmClipmapRadius(level);
+    if (max_lx < -radius || min_lx > radius || max_ly < -radius ||
+        min_ly > radius) {
+      continue;
+    }
+    const float inv_page =
+        static_cast<float>(k_vsm_pages_per_axis) / (2.0f * radius);
+    const int32_t axis_max = static_cast<int32_t>(k_vsm_pages_per_axis) - 1;
+    const int32_t min_px = std::clamp(
+        static_cast<int32_t>(std::floor((min_lx + radius) * inv_page)), 0,
+        axis_max);
+    const int32_t max_px = std::clamp(
+        static_cast<int32_t>(std::floor((max_lx + radius) * inv_page)), 0,
+        axis_max);
+    const int32_t min_py = std::clamp(
+        static_cast<int32_t>(std::floor((min_ly + radius) * inv_page)), 0,
+        axis_max);
+    const int32_t max_py = std::clamp(
+        static_cast<int32_t>(std::floor((max_ly + radius) * inv_page)), 0,
+        axis_max);
+
+    for (int32_t py = min_py; py <= max_py; ++py) {
+      for (int32_t px = min_px; px <= max_px; ++px) {
+        const uint32_t virt = vsmVirtualPageIndex(
+            level, static_cast<uint32_t>(px), static_cast<uint32_t>(py));
+        if (virt < page_table_size &&
+            page_table[virt] != k_vsm_unmarked_page) {
+          on_resident_virt(virt);
+        }
+      }
+    }
+  }
+}
+
+/// Project a world AABB (padded by `margin_world` in light XY for PCF safety)
+/// across all clipmap levels and return up to `max_out` overlapping resident
+/// virtual page indices (use `vsmForEachAabbPage` to avoid truncation).
+inline uint32_t vsmCollectAabbPages(const glm::mat4& light_view,
+                                    const glm::vec3& world_min,
+                                    const glm::vec3& world_max,
+                                    const uint32_t* page_table,
+                                    size_t page_table_size,
+                                    float margin_world,
+                                    uint32_t* out_virts,
+                                    uint32_t max_out) {
+  if (page_table == nullptr || out_virts == nullptr || max_out == 0u) {
+    return 0u;
+  }
+  uint32_t count = 0u;
+  vsmForEachAabbPage(light_view, world_min, world_max, page_table,
+                     page_table_size, margin_world, [&](uint32_t virt) {
+                       if (count < max_out) {
+                         out_virts[count++] = virt;
+                       }
+                     });
+  return count;
+}
 
 inline bool vsmPageKeyEqual(const VsmCacheSlot& slot, const VsmMarkedPageKey& key) {
   return slot.occupied != 0u && slot.abs_x == key.abs_x && slot.abs_y == key.abs_y &&
@@ -557,7 +693,27 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
   if (page_table == nullptr || slots == nullptr || physical_capacity == 0u) {
     return result;
   }
+  std::array<uint32_t, k_vsm_physical_pages> old_virt_stack{};
+  std::array<uint8_t, k_vsm_physical_pages> was_mapped_stack{};
+  std::vector<uint32_t> old_virt_heap;
+  std::vector<uint8_t> was_mapped_heap;
+  uint32_t* old_virt = nullptr;
+  uint8_t* was_mapped = nullptr;
+  if (physical_capacity <= k_vsm_physical_pages) {
+    old_virt = old_virt_stack.data();
+    was_mapped = was_mapped_stack.data();
+  } else {
+    old_virt_heap.assign(physical_capacity, k_vsm_unmarked_page);
+    was_mapped_heap.assign(physical_capacity, 0u);
+    old_virt = old_virt_heap.data();
+    was_mapped = was_mapped_heap.data();
+  }
   for (uint32_t i = 0; i < physical_capacity; ++i) {
+    const uint32_t prev_v =
+        slots[i].occupied != 0u ? slots[i].virt : k_vsm_unmarked_page;
+    old_virt[i] = prev_v;
+    was_mapped[i] =
+        (prev_v < k_vsm_virtual_pages && page_table[prev_v] == i) ? 1u : 0u;
     if (slots[i].occupied != 0u && slots[i].virt < k_vsm_virtual_pages) {
       page_table[slots[i].virt] = k_vsm_unmarked_page;
     }
@@ -567,6 +723,7 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     if (drop_cache) {
       slots[i].occupied = 0u;
       slots[i].virt = k_vsm_unmarked_page;
+      slots[i].dirty = 0u;
     }
   }
   struct Item {
@@ -613,18 +770,70 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
                                      physical_capacity);
   result.assigned = resident;
   result.overflow = static_cast<uint32_t>(items.size()) - resident;
-  std::vector<uint8_t> reserved(physical_capacity, 0u);
-  std::vector<int32_t> hit(resident, -1);
-  for (uint32_t r = 0; r < resident; ++r) {
+
+  // Fixed-size stack open-addressed hash table for O(N) lookup when
+  // physical_capacity fits k_vsm_physical_pages (512 -> 1024 buckets).
+  constexpr uint32_t k_stack_buckets = k_vsm_physical_pages * 2u;
+  constexpr uint32_t k_stack_mask = k_stack_buckets - 1u;
+  std::array<uint8_t, k_vsm_physical_pages> reserved_stack{};
+  std::array<int32_t, k_vsm_physical_pages> hit_stack{};
+  std::vector<uint8_t> reserved_heap;
+  std::vector<int32_t> hit_heap;
+  uint8_t* reserved = nullptr;
+  int32_t* hit = nullptr;
+  if (physical_capacity <= k_vsm_physical_pages) {
+    reserved = reserved_stack.data();
+    hit = hit_stack.data();
+    std::fill_n(hit, resident, -1);
+  } else {
+    reserved_heap.assign(physical_capacity, 0u);
+    hit_heap.assign(resident, -1);
+    reserved = reserved_heap.data();
+    hit = hit_heap.data();
+  }
+
+  if (!drop_cache && physical_capacity <= k_vsm_physical_pages) {
+    std::array<int32_t, k_stack_buckets> bucket_slot;
+    bucket_slot.fill(-1);
     for (uint32_t s = 0; s < physical_capacity; ++s) {
-      if (reserved[s] != 0u || !vsmPageKeyEqual(slots[s], items[r].key)) {
+      if (slots[s].occupied == 0u) {
         continue;
       }
-      hit[r] = static_cast<int32_t>(s);
-      reserved[s] = 1u;
-      break;
+      uint32_t b =
+          vsmHashPageKey(slots[s].abs_x, slots[s].abs_y, slots[s].level) &
+          k_stack_mask;
+      while (bucket_slot[b] >= 0) {
+        b = (b + 1u) & k_stack_mask;
+      }
+      bucket_slot[b] = static_cast<int32_t>(s);
+    }
+    for (uint32_t r = 0; r < resident; ++r) {
+      const VsmMarkedPageKey& key = items[r].key;
+      uint32_t b =
+          vsmHashPageKey(key.abs_x, key.abs_y, key.level) & k_stack_mask;
+      while (bucket_slot[b] >= 0) {
+        const uint32_t s = static_cast<uint32_t>(bucket_slot[b]);
+        if (reserved[s] == 0u && vsmPageKeyEqual(slots[s], key)) {
+          hit[r] = static_cast<int32_t>(s);
+          reserved[s] = 1u;
+          break;
+        }
+        b = (b + 1u) & k_stack_mask;
+      }
+    }
+  } else if (!drop_cache) {
+    for (uint32_t r = 0; r < resident; ++r) {
+      for (uint32_t s = 0; s < physical_capacity; ++s) {
+        if (reserved[s] != 0u || !vsmPageKeyEqual(slots[s], items[r].key)) {
+          continue;
+        }
+        hit[r] = static_cast<int32_t>(s);
+        reserved[s] = 1u;
+        break;
+      }
     }
   }
+  uint32_t free_cursor = 0u;
   for (uint32_t r = 0; r < resident; ++r) {
     uint32_t phys = 0;
     bool redraw = false;
@@ -633,16 +842,17 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
       redraw = invalidate_content;
     } else {
       bool found = false;
-      for (uint32_t s = 0; s < physical_capacity; ++s) {
-        if (reserved[s] != 0u) {
+      for (; free_cursor < physical_capacity; ++free_cursor) {
+        if (reserved[free_cursor] != 0u) {
           continue;
         }
-        if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
-            (frame - slots[s].used_frame) < reuse_delay) {
+        if (!drop_cache && reuse_delay > 0u && slots[free_cursor].occupied != 0u &&
+            slots[free_cursor].dirty == 0u &&
+            (frame - slots[free_cursor].used_frame) < reuse_delay) {
           continue;
         }
-        phys = s;
-        reserved[s] = 1u;
+        phys = free_cursor++;
+        reserved[phys] = 1u;
         found = true;
         break;
       }
@@ -662,6 +872,12 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     slot.level = items[r].key.level;
     slot.occupied = 1u;
     slot.used_frame = frame;
+    if (redraw) {
+      slot.dirty = 1u;
+    }
+    if (old_virt[phys] != slot.virt || was_mapped[phys] == 0u) {
+      result.table_changed = true;
+    }
     page_table[slot.virt] = phys;
     if (physical_to_virtual != nullptr) {
       physical_to_virtual[phys] = slot.virt;
@@ -674,24 +890,89 @@ inline VsmCacheResult vsmRetainCachedPages(const VsmMarkedPageKey* marked,
     if (reserved[s] != 0u) {
       continue;
     }
+    // Never retain an unmarked dirty slot in reuse_delay: it has no valid
+    // rendered depth and could be restored onto an unrelated virtual cell.
     if (!drop_cache && reuse_delay > 0u && slots[s].occupied != 0u &&
+        slots[s].dirty == 0u &&
         (frame - slots[s].used_frame) < reuse_delay) {
+      bool now_mapped = false;
       if (slots[s].virt < k_vsm_virtual_pages &&
           page_table[slots[s].virt] == k_vsm_unmarked_page) {
         page_table[slots[s].virt] = s;
+        now_mapped = true;
         if (physical_to_virtual != nullptr) {
           physical_to_virtual[s] = slots[s].virt;
         }
       }
+      if (now_mapped != (was_mapped[s] != 0u)) {
+        result.table_changed = true;
+      }
       continue;
+    }
+    if (was_mapped[s] != 0u) {
+      result.table_changed = true;
     }
     slots[s].occupied = 0u;
     slots[s].virt = k_vsm_unmarked_page;
+    slots[s].dirty = 0u;
     if (physical_to_virtual != nullptr) {
       physical_to_virtual[s] = k_vsm_unmarked_page;
     }
   }
   return result;
+}
+
+/// Partition dirty physical slots into pages to redraw this frame versus fine
+/// static pages deferred to keep frame spikes bounded.
+/// - Only slots actively mapped in `page_table[slots[s].virt] == s` are
+///   eligible so unreferenced `reuse_delay` slots cannot clobber live entries.
+/// - When `allow_budget` is false (e.g. frame 0), every dirty slot is queued.
+/// - Level `k_vsm_last_level` fallback pages always bypass the budget so
+///   receivers never fall through to unmapped holes.
+/// - Deferred fine pages are temporarily unmapped in `page_table` until
+///   rendered so receivers sample the resident coarse fallback instead of
+///   stale/cleared depth. Returns true if any `page_table` entry was unmapped.
+inline bool vsmSelectBudgetedStaticRedraws(VsmCacheSlot* slots,
+                                           uint32_t physical_capacity,
+                                           uint32_t* page_table,
+                                           size_t page_table_size,
+                                           bool allow_budget,
+                                           uint32_t max_fine_static_redraws,
+                                           std::vector<uint32_t>& out_redraw) {
+  out_redraw.clear();
+  if (slots == nullptr || physical_capacity == 0u || page_table == nullptr) {
+    return false;
+  }
+  auto is_live_dirty = [&](uint32_t s) -> bool {
+    return slots[s].occupied != 0u && slots[s].dirty != 0u &&
+           slots[s].virt < page_table_size &&
+           page_table[slots[s].virt] == s;
+  };
+  bool unmapped_any = false;
+  uint32_t fine_drawn = 0u;
+  // Pass 1: coarse fallback pages always draw immediately.
+  for (uint32_t s = 0; s < physical_capacity; ++s) {
+    if (!is_live_dirty(s)) {
+      continue;
+    }
+    if (slots[s].level == k_vsm_last_level) {
+      out_redraw.push_back(s);
+    }
+  }
+  // Pass 2: fine pages up to budget; defer the rest and keep them unmapped.
+  for (uint32_t s = 0; s < physical_capacity; ++s) {
+    if (!is_live_dirty(s) || slots[s].level == k_vsm_last_level) {
+      continue;
+    }
+    if (!allow_budget || fine_drawn < max_fine_static_redraws) {
+      out_redraw.push_back(s);
+      ++fine_drawn;
+    } else {
+      page_table[slots[s].virt] = k_vsm_unmarked_page;
+      unmapped_any = true;
+    }
+  }
+  return unmapped_any;
 }
 
 }  // namespace Blunder

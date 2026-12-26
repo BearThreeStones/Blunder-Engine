@@ -91,6 +91,9 @@ class MeshShadowSystem final {
   VkImageView vsmPageView() const { return m_vsm.array_view; }
   VkImageView pointCubeView() const { return m_points.cube_view; }
   VkImageView spotArrayView() const { return m_spots.array_view; }
+  uint64_t samplingDescriptorVersion() const {
+    return m_sampling_descriptor_version;
+  }
   VulkanBuffer* pageTableBuffer() const {
     return m_page_table[m_record_frame % k_frames].get();
   }
@@ -133,6 +136,9 @@ class MeshShadowSystem final {
   void destroyDepthArray(DepthArray& target);
   void createPipelines();
   void destroyPipelines();
+  void ensureLocalShadowArray(bool points, uint32_t required_count);
+  void ensureLegacyMeshBuffers();
+  void flushShadowUboRange(uint32_t begin_slot, uint32_t end_slot);
   void createBuffers();
   void destroyBuffers();
   void createDescriptors();
@@ -241,6 +247,17 @@ class MeshShadowSystem final {
   eastl::vector<VsmCacheSlot> m_vsm_cache_slots;
   eastl::vector<uint32_t> m_redraw_pages;
   eastl::vector<uint32_t> m_prev_dynamic_vsm_virts;
+  eastl::vector<uint8_t> m_dynamic_virt_seen;
+  struct StaticOpaqueTrack {
+    EntityId entity_id{k_invalid_entity_id};
+    const VulkanBuffer* vertex_buffer{nullptr};
+    const VulkanBuffer* index_buffer{nullptr};
+    glm::mat4 model{1.0f};
+    glm::vec3 world_bounds_min{0.0f};
+    glm::vec3 world_bounds_max{0.0f};
+    bool has_world_bounds{false};
+  };
+  eastl::vector<StaticOpaqueTrack> m_prev_static_opaque;
   glm::vec2 m_vsm_snap_xy{0.0f};
   glm::vec3 m_cached_light_dir{0.0f};
   uint64_t m_shadow_content_hash{0};
@@ -248,6 +265,11 @@ class MeshShadowSystem final {
   bool m_vsm_snap_valid{false};
   bool m_vsm_drop_cache{false};
   bool m_vsm_invalidate_content{false};
+  bool m_points_full{false};
+  bool m_spots_full{false};
+  uint64_t m_sampling_descriptor_version{1};
+  uint64_t m_page_table_version{1};
+  uint64_t m_page_table_uploaded_version[k_frames]{};
   uint32_t m_vsm_epoch{0};
   uint32_t m_instance_count{0};
   uint32_t m_meshlet_count{0};
@@ -258,6 +280,7 @@ class MeshShadowSystem final {
   uint32_t m_last_caster_draw_count{0};
   bool m_casters_ready{false};
   bool m_caster_instances_dirty{false};
+  bool m_static_casters_patched{false};
   bool m_mesh_sets_written[k_frames]{};
   bool m_logged_point_drop{false};
   bool m_logged_spot_drop{false};

@@ -18,7 +18,8 @@ class OverlayLineTargets final {
   ~OverlayLineTargets();
 
   void initialize(VulkanContext* ctx, VulkanAllocator* alloc,
-                    OffscreenRenderTarget* offscreen);
+                    OffscreenRenderTarget* offscreen,
+                    bool allocate_images = true);
   void shutdown();
   void resize(uint32_t width, uint32_t height);
   void recreateFramebuffer(VkRenderPass render_pass);

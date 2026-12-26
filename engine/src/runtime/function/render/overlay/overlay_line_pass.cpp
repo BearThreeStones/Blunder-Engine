@@ -14,7 +14,8 @@ OverlayLinePass::~OverlayLinePass() {
 
 void OverlayLinePass::initialize(VulkanContext* ctx,
                                  OffscreenRenderTarget* offscreen,
-                                 OverlayLineTargets* targets) {
+                                 OverlayLineTargets* targets,
+                                 bool allocate_images) {
   ASSERT(ctx);
   ASSERT(offscreen);
   ASSERT(targets);
@@ -22,9 +23,10 @@ void OverlayLinePass::initialize(VulkanContext* ctx,
   m_offscreen = offscreen;
   m_targets = targets;
   createRenderPass();
-  const VkExtent2D extent = offscreen->getExtent();
-  resize(extent.width, extent.height);
-  m_targets->recreateFramebuffer(m_render_pass);
+  if (allocate_images) {
+    const VkExtent2D extent = offscreen->getExtent();
+    resize(extent.width, extent.height);
+  }
 }
 
 void OverlayLinePass::shutdown() {

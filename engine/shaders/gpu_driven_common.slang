@@ -59,7 +59,7 @@ struct GpuDrivenEmitUniforms
 {
     uint uniqueCount;
     uint compactCommands;
-    uint pad0;
+    uint skipLate;
     uint pad1;
 };
 

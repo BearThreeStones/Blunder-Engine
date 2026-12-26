@@ -89,12 +89,17 @@ file(WRITE "${STB_IMPL_FILE}"
 "#define STB_IMAGE_IMPLEMENTATION\n"
 "#include \"stb_image.h\"\n"
 "#define STB_IMAGE_WRITE_IMPLEMENTATION\n"
-"#include \"stb_image_write.h\"\n")
+"#include \"stb_image_write.h\"\n"
+"#define STB_DXT_IMPLEMENTATION\n"
+"#include \"stb_dxt.h\"\n")
 add_library(stb STATIC
     "${STB_IMPL_FILE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_vorbis.c"
 )
 target_include_directories(stb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/stb)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(stb PUBLIC m)
+endif()
 if(MSVC)
     # stb's C sources do not bother with the "secure" CRT helpers.
     target_compile_definitions(stb PRIVATE _CRT_SECURE_NO_WARNINGS)

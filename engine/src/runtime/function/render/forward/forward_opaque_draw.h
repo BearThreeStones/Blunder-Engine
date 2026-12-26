@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 
 #include <cgltf.h>
 
@@ -33,6 +34,9 @@ struct ForwardOpaqueDraw {
   cgltf_alpha_mode alpha_mode{cgltf_alpha_mode_opaque};
   bool double_sided{false};
   EntityId entity_id{k_invalid_entity_id};
+  glm::vec3 world_bounds_min{0.0f};
+  glm::vec3 world_bounds_max{0.0f};
+  bool has_world_bounds{false};
   eastl::vector<glm::mat4> gpu_bone_palette;
 };
 
