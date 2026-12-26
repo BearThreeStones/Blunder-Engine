@@ -19,7 +19,7 @@ namespace Blunder {
 
 namespace {
 
-constexpr uint32_t k_bytecode_magic = 0x31434742u;  // 'BGC1' LE
+constexpr uint32_t k_bytecode_magic = 0x32434742u;  // 'BGC2' LE
 constexpr size_t k_max_cache_file_bytes = 64u * 1024u * 1024u;
 
 std::filesystem::path cacheRootFromKnownFolders() {
@@ -280,6 +280,7 @@ void deleteIfExists(const std::filesystem::path& path) {
 void appendLayout(eastl::vector<uint8_t>& out,
                   const ShaderResourceLayout& layout) {
   appendU32(out, layout.count);
+  appendU32(out, layout.push_constant_size);
   for (uint32_t i = 0; i < layout.count; ++i) {
     const ShaderResourceBinding& b = layout.bindings[i];
     appendU32(out, b.set);
@@ -292,13 +293,16 @@ void appendLayout(eastl::vector<uint8_t>& out,
 bool readLayout(const uint8_t*& cursor, const uint8_t* end,
                 ShaderResourceLayout* layout) {
   uint32_t count = 0;
-  if (!readU32(cursor, end, &count)) {
+  uint32_t push_constant_size = 0;
+  if (!readU32(cursor, end, &count) ||
+      !readU32(cursor, end, &push_constant_size)) {
     return false;
   }
   if (count > k_max_expected_descriptor_bindings) {
     return false;
   }
   layout->count = count;
+  layout->push_constant_size = push_constant_size;
   for (uint32_t i = 0; i < count; ++i) {
     uint32_t set = 0;
     uint32_t binding = 0;

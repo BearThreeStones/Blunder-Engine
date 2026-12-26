@@ -16,6 +16,7 @@
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/frame_graph/frame_graph.h"
+#include "runtime/function/render/frame_graph/frame_graph_node_registry.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gizmo/transform_gizmo_types.h"
 #include "runtime/function/render/render_draw_table.h"
@@ -44,6 +45,7 @@ class VolumetricFogPass;
 class GpuMesh;
 class MeshShadowSystem;
 class RenderDocCapture;
+class RenderGraphHotReloadManager;
 class ShadowMapTarget;
 class MaterialAsset;
 class MeshAsset;
@@ -67,6 +69,7 @@ class IRenderBackend;
 }  // namespace rhi
 
 namespace vulkan_backend {
+class VulkanCustomPassRuntime;
 class VulkanFrameGraphExecutor;
 class VulkanGraphicsPipeline;
 class VulkanTransientPool;
@@ -363,6 +366,14 @@ class RenderSystem final {
     return m_sdfgi_cascade_pass.get();
   }
 
+  /// Opt-in .rendergraph asset override for the main viewport graph.
+  /// When unset or cleared, RenderSystem executes MainRenderGraphBuilder verbatim.
+  bool setActiveRenderGraphAsset(const eastl::string& path);
+  void clearActiveRenderGraphAsset();
+  const RenderGraphHotReloadManager* renderGraphHotReload() const {
+    return m_render_graph_hot_reload.get();
+  }
+
  private:
   void initializeVulkanPath(const RenderSystemInitInfo& info);
   void initializeD3D12SkeletonPath(const RenderSystemInitInfo& info);
@@ -401,6 +412,12 @@ class RenderSystem final {
   eastl::unique_ptr<rhi::IRenderBackend> m_backend;
   eastl::unique_ptr<vulkan_backend::VulkanTransientPool> m_transient_pool;
   eastl::unique_ptr<vulkan_backend::VulkanFrameGraphExecutor> m_fg_executor;
+  FrameGraphNodeRegistry m_fg_node_registry;
+  eastl::unique_ptr<vulkan_backend::VulkanCustomPassRuntime>
+      m_custom_pass_runtime;
+  eastl::unique_ptr<RenderGraphHotReloadManager> m_render_graph_hot_reload;
+  eastl::string m_active_render_graph_path;
+  uint64_t m_last_logged_rg_fallback_count{0};
   uint64_t m_prev_frame_graphics_timeline{0};
   FrameGraph m_viewport_graphs[VulkanSync::k_max_frames_in_flight];
 

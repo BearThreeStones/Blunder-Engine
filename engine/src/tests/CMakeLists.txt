@@ -516,6 +516,82 @@ target_precompile_headers(main_render_graph_builder_test
 add_test(NAME main_render_graph_builder_test
          COMMAND main_render_graph_builder_test)
 
+add_executable(render_graph_asset_test
+    "render_graph_asset_test.cpp"
+)
+
+target_link_libraries(render_graph_asset_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(render_graph_asset_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(render_graph_asset_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME render_graph_asset_test
+         COMMAND render_graph_asset_test)
+
+add_executable(frame_graph_node_registry_test
+    "frame_graph_node_registry_test.cpp"
+)
+
+target_link_libraries(frame_graph_node_registry_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(frame_graph_node_registry_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(frame_graph_node_registry_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME frame_graph_node_registry_test
+         COMMAND frame_graph_node_registry_test)
+
+add_executable(render_graph_compiler_hot_reload_test
+    "render_graph_compiler_hot_reload_test.cpp"
+)
+
+target_link_libraries(render_graph_compiler_hot_reload_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(render_graph_compiler_hot_reload_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(render_graph_compiler_hot_reload_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME render_graph_compiler_hot_reload_test
+         COMMAND render_graph_compiler_hot_reload_test)
+
+add_executable(vulkan_render_graph_custom_pass_test
+    "vulkan_render_graph_custom_pass_test.cpp"
+)
+
+target_link_libraries(vulkan_render_graph_custom_pass_test
+    PRIVATE engine_runtime vma
+)
+
+if(MSVC)
+    target_compile_options(vulkan_render_graph_custom_pass_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(vulkan_render_graph_custom_pass_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME vulkan_render_graph_custom_pass_test
+         COMMAND vulkan_render_graph_custom_pass_test)
+
 add_executable(texture_loader_test
     "texture_loader_test.cpp"
 )

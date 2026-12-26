@@ -9,6 +9,9 @@
 #include "runtime/function/render/deferred/deferred_render_path.h"
 #include "runtime/function/render/frame_graph/frame_graph.h"
 #include "runtime/function/render/frame_graph/main_render_graph_builder.h"
+#include "runtime/function/render/frame_graph/render_graph_compiler.h"
+#include "runtime/function/render/frame_graph/render_graph_hot_reload.h"
+#include "runtime/function/render/vulkan_backend/vulkan_custom_pass_runtime.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_renderer.h"
@@ -41,6 +44,7 @@
 #include <slang.h>
 
 #include <algorithm>
+#include <optional>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -692,6 +696,18 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
   m_transient_pool->initialize(vkCtx(this), vkAlloc(this),
                                VulkanSync::k_max_frames_in_flight, 8u);
 
+  m_fg_node_registry = FrameGraphNodeRegistry::createDefault();
+  m_custom_pass_runtime =
+      eastl::make_unique<vulkan_backend::VulkanCustomPassRuntime>();
+  m_custom_pass_runtime->initialize(vkCtx(this),
+                                    vkBackend(this)->nativeSlangCompiler(),
+                                    VulkanSync::k_max_frames_in_flight);
+  m_render_graph_hot_reload = eastl::make_unique<RenderGraphHotReloadManager>();
+  if (const char* env_rg = std::getenv("BLUNDER_RENDER_GRAPH");
+      env_rg != nullptr && env_rg[0] != '\0') {
+    setActiveRenderGraphAsset(eastl::string(env_rg));
+  }
+
   m_fg_executor =
       eastl::make_unique<vulkan_backend::VulkanFrameGraphExecutor>();
   m_fg_executor->initialize(vkCtx(this), vkSync(this),
@@ -1225,9 +1241,16 @@ bool RenderSystem::tryBeginRecordingSlot(const uint32_t slot) {
     m_gpu_driven_renderer->harvestHudCounts(slot);
   }
   vkCtx(this)->onInFlightFenceRetired(slot);
+  const uint64_t completed_gfx =
+      std::max(vkSync(this)->slotValue(slot), vkSync(this)->completedValue());
+  const uint64_t completed_comp =
+      std::max(vkSync(this)->computeSlotValue(slot),
+               vkSync(this)->completedComputeValue());
   if (m_transient_pool) {
-    m_transient_pool->beginFrame(slot, vkSync(this)->slotValue(slot),
-                               vkSync(this)->computeSlotValue(slot));
+    m_transient_pool->beginFrame(slot, completed_gfx, completed_comp);
+  }
+  if (m_custom_pass_runtime) {
+    m_custom_pass_runtime->beginFrame(slot, completed_gfx, completed_comp);
   }
   if (m_fg_executor) {
     m_fg_executor->beginFrame(slot);
@@ -2057,6 +2080,9 @@ void RenderSystem::applyDeferredOffscreenResize() {
   if (m_transient_pool) {
     m_transient_pool->onResize(/*wait_idle_done=*/true);
   }
+  if (m_custom_pass_runtime) {
+    m_custom_pass_runtime->onResize(/*wait_idle_done=*/true);
+  }
   m_offscreen->resize(width, height);
   if (isVulkanBackend()) {
     if (auto* vk_target =
@@ -2314,6 +2340,15 @@ void RenderSystem::shutdown() {
     m_fg_executor.reset();
   }
   m_prev_frame_graphics_timeline = 0u;
+  if (m_render_graph_hot_reload) {
+    m_render_graph_hot_reload->stopWatching();
+    m_render_graph_hot_reload.reset();
+  }
+  m_active_render_graph_path.clear();
+  if (m_custom_pass_runtime) {
+    m_custom_pass_runtime->shutdown();
+    m_custom_pass_runtime.reset();
+  }
   if (m_transient_pool) {
     m_transient_pool->shutdown();
     m_transient_pool.reset();
@@ -2341,6 +2376,56 @@ void RenderSystem::requestSceneCameraFocus() {
 void RenderSystem::invalidateGpuDrivenOcclusion() {
   if (m_gpu_driven_renderer) {
     m_gpu_driven_renderer->invalidateSceneOcclusion();
+  }
+}
+
+bool RenderSystem::setActiveRenderGraphAsset(const eastl::string& path) {
+  if (!m_render_graph_hot_reload) {
+    return false;
+  }
+  if (path.empty()) {
+    clearActiveRenderGraphAsset();
+    return true;
+  }
+  if (m_fg_node_registry.size() == 0u) {
+    m_fg_node_registry = FrameGraphNodeRegistry::createDefault();
+  }
+  RenderGraphBuildInputs val_inputs{};
+  if (m_offscreen) {
+    const rhi::Extent2D ext = m_offscreen->extent();
+    val_inputs.width = ext.width > 0u ? ext.width : 1u;
+    val_inputs.height = ext.height > 0u ? ext.height : 1u;
+  }
+  val_inputs.custom_pass_runtime = m_custom_pass_runtime.get();
+  val_inputs.use_transient_for_missing_externals = true;
+  const FrameGraphCompileOptions compile_opts{
+      isVulkanBackend() && vkCtx(this) && vkCtx(this)->hasDedicatedComputeQueue(),
+      !parallelRecordingDisabled()};
+  const bool ok = m_render_graph_hot_reload->watchFile(
+      std::filesystem::path(path.c_str()), m_fg_node_registry, val_inputs,
+      compile_opts);
+  // Keep the path armed so subsequent edits recover even if the initial file
+  // had syntax/validation errors.
+  m_active_render_graph_path = path;
+  m_last_logged_rg_fallback_count = 0u;
+  if (!ok && !m_render_graph_hot_reload->lastDiagnostics().empty()) {
+    m_last_logged_rg_fallback_count =
+        m_render_graph_hot_reload->fallbackCount();
+    LOG_WARN("[RenderSystem] failed to load render graph '{}': {}",
+             path.c_str(),
+             m_render_graph_hot_reload->lastDiagnostics()[0].message.c_str());
+  }
+  return ok;
+}
+
+void RenderSystem::clearActiveRenderGraphAsset() {
+  m_active_render_graph_path.clear();
+  m_last_logged_rg_fallback_count = 0u;
+  if (m_render_graph_hot_reload) {
+    m_render_graph_hot_reload->stopWatching();
+  }
+  if (m_custom_pass_runtime) {
+    m_custom_pass_runtime->commitPreparedPasses(0u);
   }
 }
 
@@ -3255,14 +3340,153 @@ RenderSystem::recordAndSubmitViewportGraph(
 
   {
     PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
-    MainRenderGraphBuilder::build(viewport_graph, cfg, ext, cbs);
     const FrameGraphCompileOptions compile_opts{
         vkCtx(this)->hasDedicatedComputeQueue(), run_parallel};
-    const FrameGraphCompileResult compiled =
-        viewport_graph.compile(compile_opts);
-    if (!compiled.ok) {
-      LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
-                static_cast<int>(compiled.reason));
+    bool built_from_asset = false;
+    std::optional<FrameGraphUsage> viewport_color_custom_init_usage;
+    if (!m_active_render_graph_path.empty() && m_render_graph_hot_reload) {
+      RenderGraphBuildInputs val_inputs{};
+      val_inputs.populateExternalsFromMain(cfg, ext);
+      val_inputs.populateCallbacksFromMain(cbs);
+      val_inputs.custom_pass_runtime = m_custom_pass_runtime.get();
+      val_inputs.frame_slot = frame_index % VulkanSync::k_max_frames_in_flight;
+      val_inputs.use_transient_for_missing_externals = true;
+      const bool reloaded = m_render_graph_hot_reload->pollAndReloadIfChanged(
+          m_fg_node_registry, val_inputs, compile_opts);
+      const uint64_t fb_count = m_render_graph_hot_reload->fallbackCount();
+      if (!reloaded && !m_render_graph_hot_reload->lastReloadSucceeded() &&
+          fb_count != m_last_logged_rg_fallback_count &&
+          !m_render_graph_hot_reload->lastDiagnostics().empty()) {
+        m_last_logged_rg_fallback_count = fb_count;
+        LOG_WARN("[RenderSystem] render graph reload kept last known-good: {}",
+                 m_render_graph_hot_reload->lastDiagnostics()[0]
+                     .message.c_str());
+      }
+
+      if (m_render_graph_hot_reload->hasActiveAsset()) {
+        const RenderGraphAsset* active_asset =
+            m_render_graph_hot_reload->activeAsset();
+        RenderGraphAsset synced_asset;
+        const std::string expected_surface_out =
+            zero_copy_viewport ? "ZeroCopyShaderRead"
+                               : "CpuReadbackTransferSrc";
+        bool needs_copy_sync = false;
+        for (const auto& n : active_asset->nodes) {
+          if (n.type == "viewport.copy" && n.enabled) {
+            const RenderGraphParamValue* sv = n.findParam("surface_output");
+            if (sv && sv->type == RenderGraphParamType::String &&
+                sv->string_val != expected_surface_out) {
+              needs_copy_sync = true;
+              break;
+            }
+          }
+        }
+        if (needs_copy_sync) {
+          synced_asset = *active_asset;
+          for (auto& n : synced_asset.nodes) {
+            if (n.type == "viewport.copy" && n.enabled) {
+              bool updated = false;
+              for (auto& kv : n.parameters) {
+                if (kv.first == "surface_output") {
+                  kv.second =
+                      RenderGraphParamValue::makeString(expected_surface_out);
+                  updated = true;
+                  break;
+                }
+              }
+              if (!updated) {
+                n.parameters.emplace_back(
+                    "surface_output",
+                    RenderGraphParamValue::makeString(expected_surface_out));
+              }
+            }
+          }
+          active_asset = &synced_asset;
+        }
+
+        RenderGraphBuildInputs live_inputs{};
+        live_inputs.populateExternalsFromMain(cfg, ext);
+        live_inputs.populateCallbacksFromMain(cbs);
+        live_inputs.custom_pass_runtime = m_custom_pass_runtime.get();
+        live_inputs.frame_slot = frame_index % VulkanSync::k_max_frames_in_flight;
+        live_inputs.reuse_active_custom_passes = true;
+        live_inputs.use_transient_for_missing_externals = true;
+        live_inputs.staging_generation =
+            m_render_graph_hot_reload->activeGeneration();
+        const RenderGraphCompileOutput asset_out =
+            RenderGraphCompiler::buildAndCompile(viewport_graph, *active_asset,
+                                                 m_fg_node_registry, live_inputs,
+                                                 compile_opts);
+        if (asset_out.ok) {
+          built_from_asset = true;
+          auto cu_it =
+              asset_out.first_custom_external_usages.find("viewport.color");
+          if (cu_it != asset_out.first_custom_external_usages.end()) {
+            viewport_color_custom_init_usage = cu_it->second;
+          }
+        } else {
+          LOG_WARN(
+              "[RenderSystem] active render graph asset compile failed; "
+              "falling back to MainRenderGraphBuilder ({})",
+              asset_out.diagnostics.empty()
+                  ? "unknown"
+                  : asset_out.diagnostics[0].message.c_str());
+        }
+      }
+    }
+    if (viewport_color_custom_init_usage.has_value()) {
+      const FrameGraphUsage first_usage = *viewport_color_custom_init_usage;
+      VkImageLayout dst_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+      VkAccessFlags dst_access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+      VkPipelineStageFlags dst_stage =
+          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+      if (first_usage == FrameGraphUsage::Storage) {
+        dst_layout = VK_IMAGE_LAYOUT_GENERAL;
+        dst_access = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+        dst_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+      } else if (first_usage == FrameGraphUsage::Sampled) {
+        dst_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        dst_access = VK_ACCESS_SHADER_READ_BIT;
+        dst_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+      }
+      auto prev_prologue = std::move(graphics_prologue);
+      graphics_prologue = [prev_prologue = std::move(prev_prologue), offscreen,
+                           dst_layout, dst_access,
+                           dst_stage](VkCommandBuffer cmd) mutable {
+        if (prev_prologue) prev_prologue(cmd);
+        const VkImageLayout old_layout = offscreen->getCurrentLayout();
+        if (old_layout != dst_layout) {
+          VkImageMemoryBarrier b{};
+          b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+          b.srcAccessMask =
+              old_layout == VK_IMAGE_LAYOUT_UNDEFINED ? 0u : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+          b.dstAccessMask = dst_access;
+          b.oldLayout = old_layout;
+          b.newLayout = dst_layout;
+          b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+          b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+          b.image = offscreen->getImage();
+          b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+          b.subresourceRange.levelCount = 1;
+          b.subresourceRange.layerCount = 1;
+          vkCmdPipelineBarrier(cmd,
+                               old_layout == VK_IMAGE_LAYOUT_UNDEFINED
+                                   ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                                   : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                               dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
+          offscreen->setCurrentLayout(dst_layout);
+        }
+      };
+    }
+    if (!built_from_asset) {
+      MainRenderGraphBuilder::build(viewport_graph, cfg, ext, cbs);
+      const FrameGraphCompileResult compiled =
+          viewport_graph.compile(compile_opts);
+      if (!compiled.ok) {
+        LOG_FATAL("[RenderSystem] viewport graph compile failed: {}",
+                  static_cast<int>(compiled.reason));
+      }
     }
     const FrameGraphAllocateResult allocated =
         m_transient_pool->allocateGraph(viewport_graph, slot_index);
@@ -3869,6 +4093,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   if (m_transient_pool) {
     m_transient_pool->notifySubmitted(exec_result.final_graphics_timeline,
                                       exec_result.final_compute_timeline);
+  }
+  if (m_custom_pass_runtime) {
+    m_custom_pass_runtime->notifySubmitted(exec_result.final_graphics_timeline,
+                                           exec_result.final_compute_timeline);
   }
   phases.mark("submitMs");
 

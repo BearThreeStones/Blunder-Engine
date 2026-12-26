@@ -1,0 +1,99 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "runtime/function/render/frame_graph/render_graph_compiler.h"
+
+namespace Blunder {
+
+class RenderGraphHotReloadManager final {
+ public:
+  RenderGraphHotReloadManager();
+  ~RenderGraphHotReloadManager();
+  RenderGraphHotReloadManager(const RenderGraphHotReloadManager&) = delete;
+  RenderGraphHotReloadManager& operator=(const RenderGraphHotReloadManager&) =
+      delete;
+
+  bool loadFromText(std::string_view text,
+                    const FrameGraphNodeRegistry& registry,
+                    const RenderGraphBuildInputs& validation_inputs,
+                    const FrameGraphCompileOptions& compile_options = {});
+
+  bool watchFile(const std::filesystem::path& graph_path,
+                 const FrameGraphNodeRegistry& registry,
+                 const RenderGraphBuildInputs& validation_inputs,
+                 const FrameGraphCompileOptions& compile_options = {});
+  void stopWatching();
+
+  bool reloadNow(const FrameGraphNodeRegistry& registry,
+                 const RenderGraphBuildInputs& validation_inputs,
+                 const FrameGraphCompileOptions& compile_options = {});
+
+  /// Checks efsw dirty flag and file mtime/size for both the .rendergraph asset
+  /// and all referenced .slang shader files. Returns true iff a reload ran and
+  /// succeeded; on failure retains the last known-good asset & runtime handles.
+  bool pollAndReloadIfChanged(
+      const FrameGraphNodeRegistry& registry,
+      const RenderGraphBuildInputs& validation_inputs,
+      const FrameGraphCompileOptions& compile_options = {});
+
+  bool hasActiveAsset() const { return m_active_asset.has_value(); }
+  const RenderGraphAsset* activeAsset() const {
+    return m_active_asset.has_value() ? &(*m_active_asset) : nullptr;
+  }
+  uint64_t activeGeneration() const { return m_active_generation; }
+  bool lastReloadSucceeded() const { return m_last_reload_ok; }
+  uint64_t reloadSuccessCount() const { return m_reload_success_count; }
+  uint64_t fallbackCount() const { return m_fallback_count; }
+  const std::vector<RenderGraphDiagnostic>& lastDiagnostics() const {
+    return m_last_diagnostics;
+  }
+  const std::filesystem::path& watchedPath() const {
+    return m_watched_graph_path;
+  }
+
+ private:
+  struct EfswBridge;
+
+  struct WatchedFileStamp {
+    std::filesystem::path path;
+    std::filesystem::file_time_type last_write_time{};
+    uintmax_t file_size{0};
+    bool exists{false};
+  };
+
+  void refreshFileStamps();
+  bool anyFileChanged() const;
+  bool tryApplyCandidate(std::string_view text,
+                         const FrameGraphNodeRegistry& registry,
+                         const RenderGraphBuildInputs& validation_inputs,
+                         const FrameGraphCompileOptions& compile_options);
+  void startEfswWatch();
+
+  std::optional<RenderGraphAsset> m_active_asset;
+  uint64_t m_active_generation{0};
+  uint64_t m_next_staging_generation{1};
+  std::filesystem::path m_watched_graph_path;
+  WatchedFileStamp m_graph_stamp{};
+  std::vector<WatchedFileStamp> m_watched_shaders;
+  std::vector<RenderGraphDiagnostic> m_last_diagnostics;
+  bool m_last_reload_ok{false};
+  uint64_t m_reload_success_count{0};
+  uint64_t m_fallback_count{0};
+
+  std::atomic<bool> m_watch_dirty{false};
+  std::atomic<int64_t> m_last_event_time_ns{0};
+  // Must remain the last member so EfswBridge stops/joins before other state
+  // accessed by handleFileAction() is destroyed.
+  std::unique_ptr<EfswBridge> m_efsw;
+};
+
+}  // namespace Blunder

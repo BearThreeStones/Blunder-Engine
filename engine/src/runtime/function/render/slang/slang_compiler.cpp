@@ -78,8 +78,14 @@ struct SlangFile {
   eastl::string directory;
 };
 
-SlangFile loadSlangFile(const char* path) {
+bool tryLoadSlangFile(const char* path, SlangFile& out_file,
+                      eastl::string* out_error = nullptr) {
   namespace fs = std::filesystem;
+
+  if (path == nullptr || path[0] == '\0') {
+    if (out_error) *out_error = "Shader path is empty";
+    return false;
+  }
 
   const fs::path file_path(path);
   eastl::vector<fs::path> candidates;
@@ -111,13 +117,26 @@ SlangFile loadSlangFile(const char* path) {
       if (file) {
         loaded.resolved = pathToUtf8(candidate);
         loaded.directory = pathToUtf8(candidate.parent_path());
-        return loaded;
+        out_file = std::move(loaded);
+        return true;
       }
     }
   }
 
-  LOG_FATAL("[SlangCompiler] failed to open shader file: {}", path);
-  return {};
+  if (out_error) {
+    *out_error = "failed to open shader file: ";
+    *out_error += path;
+  }
+  return false;
+}
+
+SlangFile loadSlangFile(const char* path) {
+  SlangFile loaded;
+  eastl::string err;
+  if (!tryLoadSlangFile(path, loaded, &err)) {
+    LOG_FATAL("[SlangCompiler] {}", err.c_str());
+  }
+  return loaded;
 }
 
 void applySlangSearchPath(slang::SessionDesc& session_desc,
@@ -519,10 +538,13 @@ bool isDescriptorParameter(slang::VariableLayoutReflection* var) {
          category == slang::ParameterCategory::SamplerState;
 }
 
-ShaderDescriptorKind descriptorKindFromType(slang::TypeReflection* type,
-                                            const char* parameter_name) {
+bool tryDescriptorKindFromType(slang::TypeReflection* type,
+                               const char* parameter_name,
+                               ShaderDescriptorKind& out_kind,
+                               eastl::string* out_error) {
   if (type == nullptr) {
-    LOG_FATAL("[SlangCompiler] Shader resource layout type is null");
+    if (out_error) *out_error = "Shader resource layout type is null";
+    return false;
   }
   slang::TypeReflection* unwrapped = type->unwrapArray();
   if (unwrapped == nullptr) {
@@ -532,9 +554,11 @@ ShaderDescriptorKind descriptorKindFromType(slang::TypeReflection* type,
   switch (kind) {
     case slang::TypeReflection::Kind::ConstantBuffer:
     case slang::TypeReflection::Kind::ParameterBlock:
-      return ShaderDescriptorKind::UniformBuffer;
+      out_kind = ShaderDescriptorKind::UniformBuffer;
+      return true;
     case slang::TypeReflection::Kind::SamplerState:
-      return ShaderDescriptorKind::Sampler;
+      out_kind = ShaderDescriptorKind::Sampler;
+      return true;
     case slang::TypeReflection::Kind::Resource:
     case slang::TypeReflection::Kind::TextureBuffer: {
       const SlangResourceShape shape = unwrapped->getResourceShape();
@@ -545,35 +569,39 @@ ShaderDescriptorKind descriptorKindFromType(slang::TypeReflection* type,
                        access == SLANG_RESOURCE_ACCESS_WRITE;
       if (base == SLANG_STRUCTURED_BUFFER || base == SLANG_BYTE_ADDRESS_BUFFER ||
           base == SLANG_TEXTURE_BUFFER) {
-        return ShaderDescriptorKind::StorageBuffer;
+        out_kind = ShaderDescriptorKind::StorageBuffer;
+        return true;
       }
-      return uav ? ShaderDescriptorKind::StorageImage
-                 : ShaderDescriptorKind::SampledImage;
+      out_kind = uav ? ShaderDescriptorKind::StorageImage
+                     : ShaderDescriptorKind::SampledImage;
+      return true;
     }
     default:
-      LOG_FATAL(
-          "[SlangCompiler] unsupported Shader resource layout type kind {} "
-          "for '{}'",
-          static_cast<int>(kind),
-          parameter_name != nullptr ? parameter_name : "<unnamed>");
-      return ShaderDescriptorKind::UniformBuffer;
+      if (out_error) {
+        *out_error = "unsupported Shader resource layout type kind for '";
+        *out_error += (parameter_name != nullptr ? parameter_name : "<unnamed>");
+        *out_error += "'";
+      }
+      return false;
   }
 }
 
-ShaderDescriptorKind descriptorKindFromParameter(
-    slang::VariableLayoutReflection* var) {
+bool tryDescriptorKindFromParameter(slang::VariableLayoutReflection* var,
+                                    ShaderDescriptorKind& out_kind,
+                                    eastl::string* out_error) {
   const char* name = var != nullptr ? var->getName() : nullptr;
   if (var != nullptr) {
     slang::TypeLayoutReflection* type_layout = var->getTypeLayout();
     if (type_layout != nullptr) {
       slang::TypeReflection* layout_type = type_layout->getType();
       if (layout_type != nullptr) {
-        return descriptorKindFromType(layout_type, name);
+        return tryDescriptorKindFromType(layout_type, name, out_kind,
+                                         out_error);
       }
     }
   }
   slang::TypeReflection* type = var != nullptr ? var->getType() : nullptr;
-  return descriptorKindFromType(type, name);
+  return tryDescriptorKindFromType(type, name, out_kind, out_error);
 }
 
 uint32_t stageMaskFromSlang(SlangStage stage) {
@@ -593,19 +621,76 @@ uint32_t stageMaskFromSlang(SlangStage stage) {
   }
 }
 
-ShaderResourceLayout extractShaderResourceLayout(slang::IComponentType* linked) {
-  ASSERT(linked);
+bool isPushConstantParameter(slang::VariableLayoutReflection* var) {
+  if (var == nullptr || var->getTypeLayout() == nullptr) {
+    return false;
+  }
+  const slang::ParameterCategory category = var->getCategory();
+  if (category == slang::ParameterCategory::PushConstantBuffer) {
+    return true;
+  }
+  if (category == slang::ParameterCategory::Mixed) {
+    const unsigned count = var->getCategoryCount();
+    for (unsigned i = 0; i < count; ++i) {
+      if (var->getCategoryByIndex(i) ==
+          slang::ParameterCategory::PushConstantBuffer) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+uint32_t pushConstantByteSizeFromVar(slang::VariableLayoutReflection* var) {
+  if (!var) return 0u;
+  slang::TypeLayoutReflection* tl = var->getTypeLayout();
+  if (!tl) return 0u;
+  slang::TypeLayoutReflection* elem = tl->getElementTypeLayout();
+  if (elem != nullptr) {
+    const size_t sz = elem->getSize(slang::ParameterCategory::Uniform);
+    if (sz != SLANG_UNBOUNDED_SIZE && sz > 0u) {
+      return static_cast<uint32_t>(sz);
+    }
+  }
+  const size_t sz = tl->getSize(slang::ParameterCategory::Uniform);
+  if (sz != SLANG_UNBOUNDED_SIZE && sz > 0u) {
+    return static_cast<uint32_t>(sz);
+  }
+  return 0u;
+}
+
+bool tryExtractShaderResourceLayout(slang::IComponentType* linked,
+                                    ShaderResourceLayout& out_layout,
+                                    eastl::string* out_error) {
+  if (!linked) {
+    if (out_error) *out_error = "linked Slang program is null";
+    return false;
+  }
   Slang::ComPtr<slang::IBlob> diagnostics;
   slang::ProgramLayout* program_layout = linked->getLayout(0, diagnostics.writeRef());
   logDiagnostics("layout diagnostics", diagnostics.get());
   if (program_layout == nullptr) {
-    LOG_FATAL("[SlangCompiler] failed to get ProgramLayout from linked program");
+    if (out_error) {
+      *out_error = "failed to get ProgramLayout from linked program";
+      const eastl::string d = diagnosticsToString(diagnostics.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   ShaderResourceLayout layout;
   const unsigned param_count = program_layout->getParameterCount();
   for (unsigned i = 0; i < param_count; ++i) {
     slang::VariableLayoutReflection* var = program_layout->getParameterByIndex(i);
+    if (isPushConstantParameter(var)) {
+      const uint32_t pc_sz = pushConstantByteSizeFromVar(var);
+      if (pc_sz > layout.push_constant_size) {
+        layout.push_constant_size = pc_sz;
+      }
+    }
     if (!isDescriptorParameter(var)) {
       continue;
     }
@@ -618,43 +703,95 @@ ShaderResourceLayout extractShaderResourceLayout(slang::IComponentType* linked) 
       const size_t slot_binding =
           var->getOffset(slang::ParameterCategory::DescriptorTableSlot);
       if (slot_set == SLANG_UNKNOWN_SIZE || slot_binding == SLANG_UNKNOWN_SIZE) {
-        LOG_FATAL("[SlangCompiler] Shader resource layout has unresolved binding");
+        if (out_error) {
+          *out_error = "Shader resource layout has unresolved binding";
+        }
+        return false;
       }
       set = static_cast<unsigned>(slot_set);
       binding = static_cast<unsigned>(slot_binding);
     }
     if (set > 1) {
-      LOG_FATAL(
-          "[SlangCompiler] Shader resource layout set {} is not 0 or 1",
-          set);
+      if (out_error) {
+        *out_error = "Shader resource layout set must be 0 or 1";
+      }
+      return false;
     }
     ShaderResourceBinding resource{};
     resource.set = set;
     resource.binding = binding;
-    resource.kind = descriptorKindFromParameter(var);
+    if (!tryDescriptorKindFromParameter(var, resource.kind, out_error)) {
+      return false;
+    }
     resource.stage_mask = stageMaskFromSlang(var->getStage());
     if (layout.count >= k_max_expected_descriptor_bindings) {
-      LOG_FATAL(
-          "[SlangCompiler] Shader resource layout exceeds {} descriptor "
-          "bindings",
-          k_max_expected_descriptor_bindings);
+      if (out_error) {
+        *out_error =
+            "Shader resource layout exceeds max descriptor bindings";
+      }
+      return false;
     }
     layout.bindings[layout.count++] = resource;
+  }
+  const SlangUInt ep_count = program_layout->getEntryPointCount();
+  for (SlangUInt ei = 0; ei < ep_count; ++ei) {
+    slang::EntryPointReflection* ep = program_layout->getEntryPointByIndex(ei);
+    if (!ep) continue;
+    slang::VariableLayoutReflection* ep_var = ep->getVarLayout();
+    if (isPushConstantParameter(ep_var)) {
+      const uint32_t pc_sz = pushConstantByteSizeFromVar(ep_var);
+      if (pc_sz > layout.push_constant_size) {
+        layout.push_constant_size = pc_sz;
+      }
+    }
+    slang::TypeLayoutReflection* ep_tl = ep_var ? ep_var->getTypeLayout() : nullptr;
+    if (ep_tl && ep_tl->getKind() == slang::TypeReflection::Kind::Struct) {
+      const unsigned fc = ep_tl->getFieldCount();
+      for (unsigned fi = 0; fi < fc; ++fi) {
+        slang::VariableLayoutReflection* fv = ep_tl->getFieldByIndex(fi);
+        if (isPushConstantParameter(fv)) {
+          const uint32_t pc_sz = pushConstantByteSizeFromVar(fv);
+          if (pc_sz > layout.push_constant_size) {
+            layout.push_constant_size = pc_sz;
+          }
+        }
+      }
+    }
+  }
+  out_layout = layout;
+  return true;
+}
+
+ShaderResourceLayout extractShaderResourceLayout(slang::IComponentType* linked) {
+  ShaderResourceLayout layout{};
+  eastl::string err;
+  if (!tryExtractShaderResourceLayout(linked, layout, &err)) {
+    LOG_FATAL("[SlangCompiler] {}", err.c_str());
   }
   return layout;
 }
 
-SlangCompiler::ShaderResult copyEntryPointSpirv(slang::IComponentType* linked,
-                                                SlangInt entry_index,
-                                                const char* entry_name) {
+bool tryCopyEntryPointSpirv(slang::IComponentType* linked, SlangInt entry_index,
+                            const char* entry_name,
+                            SlangCompiler::ShaderResult& out_result,
+                            eastl::string* out_error) {
   Slang::ComPtr<slang::IBlob> diagnostics;
   Slang::ComPtr<slang::IBlob> spirv_blob;
   const SlangResult result = linked->getEntryPointCode(
       entry_index, 0, spirv_blob.writeRef(), diagnostics.writeRef());
   logDiagnostics("code generation diagnostics", diagnostics.get());
   if (SLANG_FAILED(result) || !spirv_blob) {
-    LOG_FATAL("[SlangCompiler] failed to generate SPIR-V for entry '{}'",
-              entry_name);
+    if (out_error) {
+      *out_error = "failed to generate SPIR-V for entry '";
+      *out_error += entry_name;
+      *out_error += "'";
+      const eastl::string d = diagnosticsToString(diagnostics.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   SlangCompiler::ShaderResult shader_result;
@@ -664,7 +801,19 @@ SlangCompiler::ShaderResult copyEntryPointSpirv(slang::IComponentType* linked,
   shader_result.spirv_code.resize(spirv_size);
   std::memcpy(shader_result.spirv_code.data(), spirv_blob->getBufferPointer(),
               spirv_size);
-  return shader_result;
+  out_result = std::move(shader_result);
+  return true;
+}
+
+SlangCompiler::ShaderResult copyEntryPointSpirv(slang::IComponentType* linked,
+                                                SlangInt entry_index,
+                                                const char* entry_name) {
+  SlangCompiler::ShaderResult result{};
+  eastl::string err;
+  if (!tryCopyEntryPointSpirv(linked, entry_index, entry_name, result, &err)) {
+    LOG_FATAL("[SlangCompiler] {}", err.c_str());
+  }
+  return result;
 }
 
 }  // namespace
@@ -812,15 +961,24 @@ SlangCompiler::ShaderResult SlangCompiler::compileShader(
   return shader_result;
 }
 
-SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
+bool SlangCompiler::tryCompileGraphicsProgram(
     const char* source_path, const char* vertex_entry,
-    const char* fragment_entry) {
-  ASSERT(m_global_session);
-  ASSERT(source_path);
-  ASSERT(vertex_entry);
-  ASSERT(fragment_entry);
+    const char* fragment_entry, GraphicsProgramResult& out_program,
+    eastl::string* out_error) {
+  out_program = {};
+  if (!m_global_session) {
+    if (out_error) *out_error = "SlangCompiler is not initialized";
+    return false;
+  }
+  if (!source_path || !vertex_entry || !fragment_entry) {
+    if (out_error) *out_error = "Shader path or entry point is null";
+    return false;
+  }
 
-  const SlangFile slang_file = loadSlangFile(source_path);
+  SlangFile slang_file;
+  if (!tryLoadSlangFile(source_path, slang_file, out_error)) {
+    return false;
+  }
 
   m_last_bytecode_hit = false;
   uint8_t source_hash[32]{};
@@ -832,20 +990,19 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
       tryLoadGraphicsBytecode(source_hash, slang_tag, k_spirv_profile_name,
                               vertex_entry, fragment_entry, &cached)) {
     m_last_bytecode_hit = true;
-    GraphicsProgramResult program;
-    program.vertex.entry_point_name =
+    out_program.vertex.entry_point_name =
         eastl::string(vertex_entry, std::strlen(vertex_entry));
-    program.vertex.spirv_code = cached.vertex_spirv;
-    program.fragment.entry_point_name =
+    out_program.vertex.spirv_code = cached.vertex_spirv;
+    out_program.fragment.entry_point_name =
         eastl::string(fragment_entry, std::strlen(fragment_entry));
-    program.fragment.spirv_code = cached.fragment_spirv;
-    program.layout = cached.layout;
+    out_program.fragment.spirv_code = cached.fragment_spirv;
+    out_program.layout = cached.layout;
     LOG_INFO(
         "[SlangCompiler] bytecode cache hit graphics '{}' VS {} bytes FS {} "
         "bytes, {} descriptor bindings",
-        source_path, program.vertex.spirv_code.size(),
-        program.fragment.spirv_code.size(), program.layout.count);
-    return program;
+        source_path, out_program.vertex.spirv_code.size(),
+        out_program.fragment.spirv_code.size(), out_program.layout.count);
+    return true;
   }
   LOG_INFO("[SlangCompiler] bytecode cache miss graphics '{}'", source_path);
 
@@ -873,9 +1030,8 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
   SlangResult result =
       m_global_session->createSession(session_desc, session.writeRef());
   if (SLANG_FAILED(result) || !session) {
-    LOG_FATAL(
-        "[SlangCompiler::compileGraphicsProgram] failed to create Slang "
-        "session");
+    if (out_error) *out_error = "failed to create Slang session";
+    return false;
   }
 
   Slang::ComPtr<slang::IBlob> diagnostics_blob;
@@ -884,34 +1040,49 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
                                           slang_file.code.c_str(),
                                           diagnostics_blob.writeRef()));
   logDiagnostics("compilation diagnostics", diagnostics_blob.get());
-  agentLogSlangInclude("Q", "slang_compiler.cpp:compileGraphicsProgram",
+  agentLogSlangInclude("Q", "slang_compiler.cpp:tryCompileGraphicsProgram",
                        "slang-include", slang_file,
                        shader_module ? 1 : 0);
   if (!shader_module) {
-    LOG_FATAL(
-        "[SlangCompiler::compileGraphicsProgram] failed to load module from: "
-        "{}",
-        source_path);
+    if (out_error) {
+      *out_error = "failed to load Slang module from '";
+      *out_error += source_path;
+      *out_error += "'";
+      const eastl::string d = diagnosticsToString(diagnostics_blob.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   Slang::ComPtr<slang::IEntryPoint> vertex_obj;
   result = shader_module->findEntryPointByName(vertex_entry,
                                                vertex_obj.writeRef());
   if (SLANG_FAILED(result) || !vertex_obj) {
-    LOG_FATAL(
-        "[SlangCompiler::compileGraphicsProgram] entry point '{}' not found "
-        "in: {}",
-        vertex_entry, source_path);
+    if (out_error) {
+      *out_error = "entry point '";
+      *out_error += vertex_entry;
+      *out_error += "' not found in '";
+      *out_error += source_path;
+      *out_error += "'";
+    }
+    return false;
   }
 
   Slang::ComPtr<slang::IEntryPoint> fragment_obj;
   result = shader_module->findEntryPointByName(fragment_entry,
                                                fragment_obj.writeRef());
   if (SLANG_FAILED(result) || !fragment_obj) {
-    LOG_FATAL(
-        "[SlangCompiler::compileGraphicsProgram] entry point '{}' not found "
-        "in: {}",
-        fragment_entry, source_path);
+    if (out_error) {
+      *out_error = "entry point '";
+      *out_error += fragment_entry;
+      *out_error += "' not found in '";
+      *out_error += source_path;
+      *out_error += "'";
+    }
+    return false;
   }
 
   slang::IComponentType* components[] = {shader_module, vertex_obj,
@@ -922,10 +1093,15 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
       components, 3, composed_program.writeRef(), diagnostics_blob.writeRef());
   logDiagnostics("composition diagnostics", diagnostics_blob.get());
   if (SLANG_FAILED(result) || !composed_program) {
-    LOG_FATAL(
-        "[SlangCompiler::compileGraphicsProgram] failed to compose program "
-        "for: {}",
-        source_path);
+    if (out_error) {
+      *out_error = "failed to compose graphics program";
+      const eastl::string d = diagnosticsToString(diagnostics_blob.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   Slang::ComPtr<slang::IComponentType> linked_program;
@@ -934,16 +1110,30 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
                                   diagnostics_blob.writeRef());
   logDiagnostics("link diagnostics", diagnostics_blob.get());
   if (SLANG_FAILED(result) || !linked_program) {
-    LOG_FATAL(
-        "[SlangCompiler::compileGraphicsProgram] failed to link program for: "
-        "{}",
-        source_path);
+    if (out_error) {
+      *out_error = "failed to link graphics program";
+      const eastl::string d = diagnosticsToString(diagnostics_blob.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   GraphicsProgramResult program;
-  program.layout = extractShaderResourceLayout(linked_program);
-  program.vertex = copyEntryPointSpirv(linked_program, 0, vertex_entry);
-  program.fragment = copyEntryPointSpirv(linked_program, 1, fragment_entry);
+  if (!tryExtractShaderResourceLayout(linked_program, program.layout,
+                                      out_error)) {
+    return false;
+  }
+  if (!tryCopyEntryPointSpirv(linked_program, 0, vertex_entry, program.vertex,
+                              out_error)) {
+    return false;
+  }
+  if (!tryCopyEntryPointSpirv(linked_program, 1, fragment_entry,
+                              program.fragment, out_error)) {
+    return false;
+  }
 
   if (cache_key_valid) {
     CachedGraphicsProgram stored;
@@ -959,16 +1149,39 @@ SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
       "descriptor bindings",
       source_path, program.vertex.spirv_code.size(),
       program.fragment.spirv_code.size(), program.layout.count);
+  out_program = std::move(program);
+  return true;
+}
+
+SlangCompiler::GraphicsProgramResult SlangCompiler::compileGraphicsProgram(
+    const char* source_path, const char* vertex_entry,
+    const char* fragment_entry) {
+  GraphicsProgramResult program;
+  eastl::string err;
+  if (!tryCompileGraphicsProgram(source_path, vertex_entry, fragment_entry,
+                                 program, &err)) {
+    LOG_FATAL("[SlangCompiler::compileGraphicsProgram] {}", err.c_str());
+  }
   return program;
 }
 
-SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
-    const char* source_path, const char* entry_point) {
-  ASSERT(m_global_session);
-  ASSERT(source_path);
-  ASSERT(entry_point);
+bool SlangCompiler::tryCompileComputeProgram(
+    const char* source_path, const char* entry_point,
+    ComputeProgramResult& out_program, eastl::string* out_error) {
+  out_program = {};
+  if (!m_global_session) {
+    if (out_error) *out_error = "SlangCompiler is not initialized";
+    return false;
+  }
+  if (!source_path || !entry_point) {
+    if (out_error) *out_error = "Shader path or entry point is null";
+    return false;
+  }
 
-  const SlangFile slang_file = loadSlangFile(source_path);
+  SlangFile slang_file;
+  if (!tryLoadSlangFile(source_path, slang_file, out_error)) {
+    return false;
+  }
 
   m_last_bytecode_hit = false;
   uint8_t source_hash[32]{};
@@ -981,16 +1194,16 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
                               entry_point, "__compute__", &cached) &&
       cached.fragment_spirv.empty()) {
     m_last_bytecode_hit = true;
-    ComputeProgramResult program;
-    program.compute.entry_point_name =
+    out_program.compute.entry_point_name =
         eastl::string(entry_point, std::strlen(entry_point));
-    program.compute.spirv_code = cached.vertex_spirv;
-    program.layout = cached.layout;
+    out_program.compute.spirv_code = cached.vertex_spirv;
+    out_program.layout = cached.layout;
     LOG_INFO(
         "[SlangCompiler] bytecode cache hit compute '{}' {} bytes, {} "
         "descriptor bindings",
-        source_path, program.compute.spirv_code.size(), program.layout.count);
-    return program;
+        source_path, out_program.compute.spirv_code.size(),
+        out_program.layout.count);
+    return true;
   }
   LOG_INFO("[SlangCompiler] bytecode cache miss compute '{}'", source_path);
 
@@ -1018,9 +1231,8 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
   SlangResult result =
       m_global_session->createSession(session_desc, session.writeRef());
   if (SLANG_FAILED(result) || !session) {
-    LOG_FATAL(
-        "[SlangCompiler::compileComputeProgram] failed to create Slang "
-        "session");
+    if (out_error) *out_error = "failed to create Slang session";
+    return false;
   }
 
   Slang::ComPtr<slang::IBlob> diagnostics_blob;
@@ -1030,21 +1242,32 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
                                           diagnostics_blob.writeRef()));
   logDiagnostics("compilation diagnostics", diagnostics_blob.get());
   if (!shader_module) {
-    agentLogSlangInclude("Q", "slang_compiler.cpp:compileComputeProgram",
+    agentLogSlangInclude("Q", "slang_compiler.cpp:tryCompileComputeProgram",
                          "slang-include", slang_file, 0);
-    LOG_FATAL(
-        "[SlangCompiler::compileComputeProgram] failed to load module from: "
-        "{}",
-        source_path);
+    if (out_error) {
+      *out_error = "failed to load Slang module from '";
+      *out_error += source_path;
+      *out_error += "'";
+      const eastl::string d = diagnosticsToString(diagnostics_blob.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   Slang::ComPtr<slang::IEntryPoint> entry_obj;
   result = shader_module->findEntryPointByName(entry_point, entry_obj.writeRef());
   if (SLANG_FAILED(result) || !entry_obj) {
-    LOG_FATAL(
-        "[SlangCompiler::compileComputeProgram] entry point '{}' not found "
-        "in: {}",
-        entry_point, source_path);
+    if (out_error) {
+      *out_error = "entry point '";
+      *out_error += entry_point;
+      *out_error += "' not found in '";
+      *out_error += source_path;
+      *out_error += "'";
+    }
+    return false;
   }
 
   slang::IComponentType* components[] = {shader_module, entry_obj};
@@ -1054,10 +1277,15 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
       components, 2, composed_program.writeRef(), diagnostics_blob.writeRef());
   logDiagnostics("composition diagnostics", diagnostics_blob.get());
   if (SLANG_FAILED(result) || !composed_program) {
-    LOG_FATAL(
-        "[SlangCompiler::compileComputeProgram] failed to compose program "
-        "for: {}",
-        source_path);
+    if (out_error) {
+      *out_error = "failed to compose compute program";
+      const eastl::string d = diagnosticsToString(diagnostics_blob.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   Slang::ComPtr<slang::IComponentType> linked_program;
@@ -1066,15 +1294,26 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
                                   diagnostics_blob.writeRef());
   logDiagnostics("link diagnostics", diagnostics_blob.get());
   if (SLANG_FAILED(result) || !linked_program) {
-    LOG_FATAL(
-        "[SlangCompiler::compileComputeProgram] failed to link program for: "
-        "{}",
-        source_path);
+    if (out_error) {
+      *out_error = "failed to link compute program";
+      const eastl::string d = diagnosticsToString(diagnostics_blob.get());
+      if (!d.empty()) {
+        *out_error += ": ";
+        *out_error += d;
+      }
+    }
+    return false;
   }
 
   ComputeProgramResult program;
-  program.layout = extractShaderResourceLayout(linked_program);
-  program.compute = copyEntryPointSpirv(linked_program, 0, entry_point);
+  if (!tryExtractShaderResourceLayout(linked_program, program.layout,
+                                      out_error)) {
+    return false;
+  }
+  if (!tryCopyEntryPointSpirv(linked_program, 0, entry_point, program.compute,
+                              out_error)) {
+    return false;
+  }
 
   if (cache_key_valid) {
     CachedGraphicsProgram stored;
@@ -1087,6 +1326,17 @@ SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
   LOG_INFO(
       "[SlangCompiler] compiled compute '{}' {} bytes, {} descriptor bindings",
       source_path, program.compute.spirv_code.size(), program.layout.count);
+  out_program = std::move(program);
+  return true;
+}
+
+SlangCompiler::ComputeProgramResult SlangCompiler::compileComputeProgram(
+    const char* source_path, const char* entry_point) {
+  ComputeProgramResult program;
+  eastl::string err;
+  if (!tryCompileComputeProgram(source_path, entry_point, program, &err)) {
+    LOG_FATAL("[SlangCompiler::compileComputeProgram] {}", err.c_str());
+  }
   return program;
 }
 
