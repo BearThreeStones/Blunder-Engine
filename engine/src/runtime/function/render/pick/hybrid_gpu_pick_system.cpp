@@ -55,11 +55,12 @@ void HybridGpuPickSystem::cancelInFlight() {
   m_request_active = false;
   m_result_ready = false;
   m_active_pass = ActivePickPass::none;
-  m_cached_draws.clear();
   m_narrow_draws.clear();
   m_sorted_broad_hits.clear();
   m_broad_promoted_hits.clear();
   m_render_system = nullptr;
+  m_request_scene_uid = 0;
+  m_request_catalog_gen = 0;
 }
 
 void HybridGpuPickSystem::requestPick(const float window_x, const float window_y,
@@ -81,10 +82,14 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
   m_request_active = true;
   m_result_ready = false;
   m_render_system = &render_system;
+  m_request_scene_uid = scene.instanceUid();
+  m_request_catalog_gen = render_system.gpuMeshCatalogGeneration();
 
   if (!beginPickRequest(view, scene, render_system)) {
     m_request_active = false;
     m_render_system = nullptr;
+    m_request_scene_uid = 0;
+    m_request_catalog_gen = 0;
     return;
   }
 
@@ -94,6 +99,8 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
   if (instance_buffer == VK_NULL_HANDLE || instance_count == 0) {
     m_request_active = false;
     m_render_system = nullptr;
+    m_request_scene_uid = 0;
+    m_request_catalog_gen = 0;
     return;
   }
 
@@ -115,8 +122,7 @@ bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
   }
   overlay->rebuildPickInstancesIfNeeded(scene, render_system);
 
-  m_cached_draws = overlay->pickInstances().pickDraws();
-  if (m_cached_draws.empty()) {
+  if (overlay->pickInstances().gpuInstanceCount() == 0) {
     return false;
   }
 
@@ -174,6 +180,8 @@ void HybridGpuPickSystem::finishPickRequest() {
   m_request_active = false;
   m_active_pass = ActivePickPass::none;
   m_render_system = nullptr;
+  m_request_scene_uid = 0;
+  m_request_catalog_gen = 0;
   resetGpuPass();
 }
 
@@ -190,7 +198,7 @@ PickFetchStatus HybridGpuPickSystem::tryFetch(PickResult& out) {
 }
 
 void HybridGpuPickSystem::poll(SceneInstance& scene,
-                               RenderSystem& /*render_system*/,
+                               RenderSystem& render_system,
                                ViewportPickSystem& viewport_pick) {
   if (m_context == nullptr || m_pick_overlay == nullptr) {
     return;
@@ -202,6 +210,20 @@ void HybridGpuPickSystem::poll(SceneInstance& scene,
     }
 
     m_gpu_pass.active = false;
+
+    // Abort cleanly with a miss if scene identity or GPU mesh catalog changed
+    // while this pick pass was in flight (prevents cross-scene hits and UAF).
+    if (m_request_scene_uid != scene.instanceUid() ||
+        m_request_catalog_gen != render_system.gpuMeshCatalogGeneration()) {
+      m_broad_promoted_hits.clear();
+      m_narrow_draws.clear();
+      finishPickRequest();
+      PickResult result{};
+      if (tryFetch(result) == PickFetchStatus::ready) {
+        viewport_pick.deliverPickResult(result, scene);
+      }
+      return;
+    }
 
     if (m_active_pass == ActivePickPass::broad) {
       eastl::vector<BroadHit> broad_hits;
@@ -233,8 +255,26 @@ void HybridGpuPickSystem::poll(SceneInstance& scene,
       for (const BroadHit& hit : m_sorted_broad_hits) {
         broad_leaf_ids.push_back(hit.entity_id);
       }
-      m_narrow_draws =
-          PickOverlay::filterPickDrawsToEntities(m_cached_draws, broad_leaf_ids);
+      OverlaySystem* overlay = render_system.getOverlaySystem();
+      if (overlay != nullptr) {
+        if (!overlay->pickInstances().isSyncedWith(scene, &render_system)) {
+          overlay->rebuildPickInstancesIfNeeded(scene, render_system);
+        }
+        if (!overlay->pickInstances().isSyncedWith(scene, &render_system)) {
+          m_broad_promoted_hits.clear();
+          m_narrow_draws.clear();
+          finishPickRequest();
+          PickResult result{};
+          if (tryFetch(result) == PickFetchStatus::ready) {
+            viewport_pick.deliverPickResult(result, scene);
+          }
+          return;
+        }
+        overlay->pickInstances().extractPickDrawsForEntities(broad_leaf_ids,
+                                                             m_narrow_draws);
+      } else {
+        m_narrow_draws.clear();
+      }
       if (m_narrow_draws.empty()) {
         finishPickRequest();
         PickResult result{};

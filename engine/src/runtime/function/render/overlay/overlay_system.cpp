@@ -73,8 +73,9 @@ void OverlaySystem::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
 }
 
 void OverlaySystem::shutdown() {
-  m_pick_instances.shutdownGpu();
   m_hybrid_pick.shutdown();
+  m_pick_instances.shutdownGpu(m_resources.vk_context ? m_resources.vk_context->sync()
+                                                      : nullptr);
   m_anti_aliasing.shutdown();
   m_pick.shutdown();
   m_pick_targets.shutdown();
@@ -115,11 +116,17 @@ void OverlaySystem::resize(uint32_t width, uint32_t height) {
 
 void OverlaySystem::rebuildPickInstancesIfNeeded(SceneInstance& scene,
                                                  RenderSystem& render_system) {
-  if (!m_pick_instances_dirty && !scene.isWorldMatricesDirty()) {
+  VulkanSync* sync =
+      m_resources.vk_context ? m_resources.vk_context->sync() : nullptr;
+  if (m_pick_instances.hasRetiredGpuBuffers()) {
+    m_pick_instances.reclaimGpu(sync);
+  }
+  if (!m_pick_instances_dirty && !scene.isWorldMatricesDirty() &&
+      m_pick_instances.isSyncedWith(scene, &render_system)) {
     return;
   }
-  m_pick_instances.rebuild(scene, &render_system);
-  m_pick_instances.uploadToGpu(m_resources.vk_allocator);
+  m_pick_instances.syncIncremental(scene, &render_system);
+  m_pick_instances.uploadToGpu(m_resources.vk_allocator, sync);
   m_pick_instances_dirty = false;
 }
 

@@ -17,7 +17,6 @@
 #include "runtime/function/render/i_editor_viewport_camera.h"
 #include "runtime/function/render/mesh_loader.h"
 #include "runtime/function/render/viewport_unproject.h"
-#include "runtime/function/render/opaque_mesh_draw.h"
 #include "runtime/function/render/forward/forward_render_path.h"
 #include "runtime/function/render/forward/forward_shading.h"
 #include "runtime/function/render/overlay/debug_draw.h"
@@ -768,6 +767,7 @@ GpuMesh* RenderSystem::getOrUploadGpuMesh(const MeshAsset* mesh_asset) {
   GpuMesh* uploaded_mesh_ptr = uploaded_mesh.get();
   m_gpu_meshes[cache_key] = eastl::move(uploaded_mesh);
   m_gpu_mesh_by_asset_id[asset_id] = uploaded_mesh_ptr;
+  ++m_gpu_mesh_catalog_generation;
   LOG_INFO("[RenderSystem] GpuMesh uploaded {} (indices={}, meshlets={})",
            cache_key.c_str(), uploaded_mesh_ptr->getIndexCount(),
            uploaded_mesh_ptr->getMeshletRecords().size());
@@ -803,6 +803,7 @@ GpuMesh* RenderSystem::registerGpuMeshForHeadlessTest(
   GpuMesh* ptr = gpu_mesh.get();
   m_gpu_meshes[cache_key] = eastl::move(gpu_mesh);
   m_gpu_mesh_by_asset_id[mesh_asset->runtimeId()] = ptr;
+  ++m_gpu_mesh_catalog_generation;
   invalidateMeshDrawListSync();
   return ptr;
 }
@@ -856,6 +857,7 @@ GpuMesh* RenderSystem::getOrUploadGpuMeshByKey(const eastl::string& cache_key,
 
   GpuMesh* uploaded_mesh_ptr = uploaded_mesh.get();
   m_gpu_meshes[cache_key] = eastl::move(uploaded_mesh);
+  ++m_gpu_mesh_catalog_generation;
   LOG_INFO("[RenderSystem] GpuMesh uploaded {} (indices={})", cache_key.c_str(),
            index_count);
 
@@ -915,57 +917,39 @@ bool RenderSystem::addOpaqueMeshDraw(
     VulkanTexture* normal_texture, VulkanTexture* occlusion_texture,
     const glm::mat4& model, float alpha_cutoff, cgltf_alpha_mode alpha_mode,
     bool double_sided, eastl::vector<glm::mat4> gpu_bone_palette,
-    EntityId entity_id) {
+    EntityId entity_id, const AABB* local_bounds) {
   if (gpu_mesh == nullptr || gpu_mesh->getVertexBuffer() == nullptr ||
       gpu_mesh->getIndexBuffer() == nullptr || gpu_mesh->getIndexCount() == 0) {
     return false;
   }
 
-  bool replacing_forward = false;
-  if (isValid(entity_id)) {
-    const size_t slot_idx = entitySlotIndex(entity_id);
-    if (slot_idx < m_draw_slot_by_entity.size()) {
-      const MeshDrawBucket existing_bucket =
-          m_draw_slot_by_entity[slot_idx].bucket;
-      replacing_forward = existing_bucket == MeshDrawBucket::Opaque ||
-                          existing_bucket == MeshDrawBucket::Transparent;
-    }
-  }
-  if (m_opaque_mesh_draws.size() + m_transparent_mesh_draws.size() >=
+  RenderDrawSlot existing_slot{};
+  const bool had_existing =
+      m_draw_table.findSlotOccupantByIndex(entity_id, existing_slot);
+  const bool replacing_forward =
+      had_existing && (existing_slot.bucket == DrawBucket::Opaque ||
+                       existing_slot.bucket == DrawBucket::Transparent);
+  if (m_draw_table.opaqueCount() + m_draw_table.transparentCount() >=
           ForwardRenderPath::k_max_opaque_draws &&
       !replacing_forward) {
     LOG_ERROR("[RenderSystem] mesh draw limit reached ({})",
               ForwardRenderPath::k_max_opaque_draws);
     return false;
   }
-  if (isValid(entity_id)) {
-    const size_t slot_idx = entitySlotIndex(entity_id);
-    if (slot_idx < m_draw_slot_by_entity.size() &&
-        m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None) {
-      removeMeshDraw(m_draw_slot_by_entity[slot_idx].entity_id);
+  if (had_existing && existing_slot.bucket == DrawBucket::GpuDriven) {
+    if (m_in_gpu_driven_draw_batch) {
+      m_gpu_driven_draw_batch_dirty = true;
+    } else {
+      bumpGpuDrivenDrawGeneration();
     }
   }
 
-  OpaqueMeshDraw draw{};
-  draw.gpu_mesh = gpu_mesh;
-  draw.material = eastl::move(material);
-  draw.base_color_texture = base_color_texture;
-  draw.metallic_roughness_texture = metallic_roughness_texture;
-  draw.normal_texture = normal_texture;
-  draw.occlusion_texture = occlusion_texture;
-  draw.model = model;
-  draw.alpha_cutoff = alpha_cutoff;
-  draw.alpha_mode = alpha_mode;
-  draw.double_sided = double_sided;
-  draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
-  draw.entity_id = entity_id;
-  draw.slot_index = static_cast<uint32_t>(m_opaque_mesh_draws.size());
-  m_opaque_mesh_draws.push_back(eastl::move(draw));
-  setDrawSlot(entity_id, MeshDrawBucket::Opaque,
-              static_cast<uint32_t>(m_opaque_mesh_draws.size() - 1u));
-  if (!m_transparent_mesh_draws.empty()) {
-    renumberForwardDrawSlots();
-  }
+  const RenderDrawTextures tex{base_color_texture, metallic_roughness_texture,
+                               normal_texture, occlusion_texture};
+  m_draw_table.addOpaque(gpu_mesh, eastl::move(material), tex, model,
+                         alpha_cutoff, alpha_mode, double_sided,
+                         eastl::move(gpu_bone_palette), entity_id,
+                         local_bounds);
   markViewportRenderDirty();
   return true;
 }
@@ -975,56 +959,40 @@ bool RenderSystem::addTransparentMeshDraw(
     VulkanTexture* base_color_texture, VulkanTexture* metallic_roughness_texture,
     VulkanTexture* normal_texture, VulkanTexture* occlusion_texture,
     const glm::mat4& model, float alpha_cutoff, bool double_sided,
-    eastl::vector<glm::mat4> gpu_bone_palette, EntityId entity_id) {
+    eastl::vector<glm::mat4> gpu_bone_palette, EntityId entity_id,
+    const AABB* local_bounds) {
   if (gpu_mesh == nullptr || gpu_mesh->getVertexBuffer() == nullptr ||
       gpu_mesh->getIndexBuffer() == nullptr || gpu_mesh->getIndexCount() == 0) {
     return false;
   }
 
-  bool replacing_forward = false;
-  if (isValid(entity_id)) {
-    const size_t slot_idx = entitySlotIndex(entity_id);
-    if (slot_idx < m_draw_slot_by_entity.size()) {
-      const MeshDrawBucket existing_bucket =
-          m_draw_slot_by_entity[slot_idx].bucket;
-      replacing_forward = existing_bucket == MeshDrawBucket::Opaque ||
-                          existing_bucket == MeshDrawBucket::Transparent;
-    }
-  }
-  if (m_opaque_mesh_draws.size() + m_transparent_mesh_draws.size() >=
+  RenderDrawSlot existing_slot{};
+  const bool had_existing =
+      m_draw_table.findSlotOccupantByIndex(entity_id, existing_slot);
+  const bool replacing_forward =
+      had_existing && (existing_slot.bucket == DrawBucket::Opaque ||
+                       existing_slot.bucket == DrawBucket::Transparent);
+  if (m_draw_table.opaqueCount() + m_draw_table.transparentCount() >=
           ForwardRenderPath::k_max_opaque_draws &&
       !replacing_forward) {
     LOG_ERROR("[RenderSystem] mesh draw limit reached ({})",
               ForwardRenderPath::k_max_opaque_draws);
     return false;
   }
-  if (isValid(entity_id)) {
-    const size_t slot_idx = entitySlotIndex(entity_id);
-    if (slot_idx < m_draw_slot_by_entity.size() &&
-        m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None) {
-      removeMeshDraw(m_draw_slot_by_entity[slot_idx].entity_id);
+  if (had_existing && existing_slot.bucket == DrawBucket::GpuDriven) {
+    if (m_in_gpu_driven_draw_batch) {
+      m_gpu_driven_draw_batch_dirty = true;
+    } else {
+      bumpGpuDrivenDrawGeneration();
     }
   }
 
-  OpaqueMeshDraw draw{};
-  draw.gpu_mesh = gpu_mesh;
-  draw.material = eastl::move(material);
-  draw.base_color_texture = base_color_texture;
-  draw.metallic_roughness_texture = metallic_roughness_texture;
-  draw.normal_texture = normal_texture;
-  draw.occlusion_texture = occlusion_texture;
-  draw.model = model;
-  draw.alpha_cutoff = alpha_cutoff;
-  draw.alpha_mode = cgltf_alpha_mode_blend;
-  draw.double_sided = double_sided;
-  draw.is_transparent = true;
-  draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
-  draw.entity_id = entity_id;
-  draw.slot_index =
-      static_cast<uint32_t>(m_opaque_mesh_draws.size() + m_transparent_mesh_draws.size());
-  m_transparent_mesh_draws.push_back(eastl::move(draw));
-  setDrawSlot(entity_id, MeshDrawBucket::Transparent,
-              static_cast<uint32_t>(m_transparent_mesh_draws.size() - 1u));
+  const RenderDrawTextures tex{base_color_texture, metallic_roughness_texture,
+                               normal_texture, occlusion_texture};
+  m_draw_table.addTransparent(gpu_mesh, eastl::move(material), tex, model,
+                              alpha_cutoff, double_sided,
+                              eastl::move(gpu_bone_palette), entity_id,
+                              local_bounds);
   markViewportRenderDirty();
   return true;
 }
@@ -1034,47 +1002,27 @@ bool RenderSystem::addGpuDrivenDraw(
     VulkanTexture* base_color_texture, VulkanTexture* metallic_roughness_texture,
     VulkanTexture* normal_texture, VulkanTexture* occlusion_texture,
     const glm::mat4& model, float alpha_cutoff, cgltf_alpha_mode alpha_mode,
-    bool double_sided, EntityId entity_id) {
+    bool double_sided, EntityId entity_id, const AABB* local_bounds) {
   if (gpu_mesh == nullptr || !gpu_mesh->hasMeshlets() ||
       gpu_mesh->getMeshletIndexBuffer() == nullptr) {
     return false;
   }
-  bool replacing_gpu_driven = false;
-  if (isValid(entity_id)) {
-    const size_t slot_idx = entitySlotIndex(entity_id);
-    if (slot_idx < m_draw_slot_by_entity.size()) {
-      replacing_gpu_driven =
-          m_draw_slot_by_entity[slot_idx].bucket == MeshDrawBucket::GpuDriven;
-    }
-  }
-  if (m_gpu_driven_draws.size() >= k_max_gpu_driven_instances &&
+  RenderDrawSlot existing_slot{};
+  const bool replacing_gpu_driven =
+      m_draw_table.findSlotOccupantByIndex(entity_id, existing_slot) &&
+      existing_slot.bucket == DrawBucket::GpuDriven;
+  if (m_draw_table.gpuDrivenCount() >= k_max_gpu_driven_instances &&
       !replacing_gpu_driven) {
     LOG_ERROR("[RenderSystem] GPU-driven instance limit reached ({})",
               k_max_gpu_driven_instances);
     return false;
   }
-  if (isValid(entity_id)) {
-    const size_t slot_idx = entitySlotIndex(entity_id);
-    if (slot_idx < m_draw_slot_by_entity.size() &&
-        m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None) {
-      removeMeshDraw(m_draw_slot_by_entity[slot_idx].entity_id);
-    }
-  }
-  GpuDrivenDraw draw{};
-  draw.gpu_mesh = gpu_mesh;
-  draw.material = eastl::move(material);
-  draw.base_color_texture = base_color_texture;
-  draw.metallic_roughness_texture = metallic_roughness_texture;
-  draw.normal_texture = normal_texture;
-  draw.occlusion_texture = occlusion_texture;
-  draw.model = model;
-  draw.alpha_cutoff = alpha_cutoff;
-  draw.alpha_mode = alpha_mode;
-  draw.double_sided = double_sided;
-  draw.entity_id = entity_id;
-  m_gpu_driven_draws.push_back(eastl::move(draw));
-  setDrawSlot(entity_id, MeshDrawBucket::GpuDriven,
-              static_cast<uint32_t>(m_gpu_driven_draws.size() - 1u));
+
+  const RenderDrawTextures tex{base_color_texture, metallic_roughness_texture,
+                               normal_texture, occlusion_texture};
+  m_draw_table.addGpuDriven(gpu_mesh, eastl::move(material), tex, model,
+                            alpha_cutoff, alpha_mode, double_sided, entity_id,
+                            local_bounds);
   if (m_in_gpu_driven_draw_batch) {
     m_gpu_driven_draw_batch_dirty = true;
   } else {
@@ -1294,59 +1242,16 @@ void RenderSystem::pollViewportPresent() {
   }
 }
 
-void RenderSystem::setDrawSlot(EntityId entity_id, MeshDrawBucket bucket,
-                              uint32_t index) {
-  if (!isValid(entity_id)) {
-    return;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
-    m_draw_slot_by_entity.resize(slot_idx + 1u);
-  }
-  m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{bucket, index, entity_id};
-}
-
-void RenderSystem::clearDrawSlot(EntityId entity_id) {
-  if (!isValid(entity_id)) {
-    return;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx < m_draw_slot_by_entity.size() &&
-      m_draw_slot_by_entity[slot_idx].entity_id == entity_id) {
-    m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{};
-  }
-}
-
-void RenderSystem::renumberForwardDrawSlots() {
-  for (size_t i = 0; i < m_opaque_mesh_draws.size(); ++i) {
-    m_opaque_mesh_draws[i].slot_index = static_cast<uint32_t>(i);
-  }
-  const uint32_t base = static_cast<uint32_t>(m_opaque_mesh_draws.size());
-  for (size_t i = 0; i < m_transparent_mesh_draws.size(); ++i) {
-    m_transparent_mesh_draws[i].slot_index = base + static_cast<uint32_t>(i);
-  }
-}
-
 void RenderSystem::clearOpaqueMeshDraws() {
-  for (const OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
-    clearDrawSlot(draw.entity_id);
-  }
-  m_opaque_mesh_draws.clear();
-  renumberForwardDrawSlots();
+  m_draw_table.clearOpaque();
 }
 
 void RenderSystem::clearTransparentMeshDraws() {
-  for (const OpaqueMeshDraw& draw : m_transparent_mesh_draws) {
-    clearDrawSlot(draw.entity_id);
-  }
-  m_transparent_mesh_draws.clear();
+  m_draw_table.clearTransparent();
 }
 
 void RenderSystem::clearGpuDrivenDraws() {
-  for (const GpuDrivenDraw& draw : m_gpu_driven_draws) {
-    clearDrawSlot(draw.entity_id);
-  }
-  m_gpu_driven_draws.clear();
+  m_draw_table.clearGpuDriven();
   if (m_in_gpu_driven_draw_batch) {
     m_gpu_driven_draw_batch_dirty = true;
   } else {
@@ -1355,13 +1260,7 @@ void RenderSystem::clearGpuDrivenDraws() {
 }
 
 void RenderSystem::clearAllMeshDraws() {
-  const bool had_draws = !m_opaque_mesh_draws.empty() ||
-                         !m_transparent_mesh_draws.empty() ||
-                         !m_gpu_driven_draws.empty();
-  m_opaque_mesh_draws.clear();
-  m_transparent_mesh_draws.clear();
-  m_gpu_driven_draws.clear();
-  m_draw_slot_by_entity.clear();
+  const bool had_draws = m_draw_table.clearAll();
   if (m_in_gpu_driven_draw_batch) {
     if (had_draws) {
       m_gpu_driven_draw_batch_dirty = true;
@@ -1375,12 +1274,7 @@ void RenderSystem::clearAllMeshDraws() {
 }
 
 void RenderSystem::reserveMeshDraws(size_t expected_mesh_count) {
-  if (expected_mesh_count > m_gpu_driven_draws.capacity()) {
-    m_gpu_driven_draws.reserve(expected_mesh_count);
-  }
-  if (expected_mesh_count + 1u > m_draw_slot_by_entity.capacity()) {
-    m_draw_slot_by_entity.reserve(expected_mesh_count + 1u);
-  }
+  m_draw_table.reserve(expected_mesh_count);
 }
 
 void RenderSystem::beginGpuDrivenDrawBatch() {
@@ -1398,56 +1292,28 @@ void RenderSystem::endGpuDrivenDrawBatch() {
 }
 
 bool RenderSystem::hasMeshDraw(EntityId entity_id) const {
-  if (!isValid(entity_id)) {
-    return false;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  return slot_idx < m_draw_slot_by_entity.size() &&
-         m_draw_slot_by_entity[slot_idx].bucket != MeshDrawBucket::None &&
-         m_draw_slot_by_entity[slot_idx].entity_id == entity_id;
+  return m_draw_table.has(entity_id);
 }
 
 bool RenderSystem::removeMeshDraw(EntityId entity_id) {
-  if (!isValid(entity_id)) {
+  RenderDrawSlot slot{};
+  if (!m_draw_table.findSlot(entity_id, slot)) {
     return false;
   }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
+  const bool was_gpu_driven = (slot.bucket == DrawBucket::GpuDriven);
+  if (!m_draw_table.remove(entity_id)) {
     return false;
   }
-  const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.bucket == MeshDrawBucket::None || slot.entity_id != entity_id) {
-    return false;
-  }
-  m_draw_slot_by_entity[slot_idx] = MeshDrawSlot{};
-
-  if (slot.bucket == MeshDrawBucket::GpuDriven) {
-    const uint32_t last = static_cast<uint32_t>(m_gpu_driven_draws.size() - 1u);
-    if (slot.index != last) {
-      m_gpu_driven_draws[slot.index] = eastl::move(m_gpu_driven_draws[last]);
-      setDrawSlot(m_gpu_driven_draws[slot.index].entity_id,
-                  MeshDrawBucket::GpuDriven, slot.index);
-    }
-    m_gpu_driven_draws.pop_back();
+  if (was_gpu_driven) {
     if (m_in_gpu_driven_draw_batch) {
       m_gpu_driven_draw_batch_dirty = true;
     } else {
       bumpGpuDrivenDrawGeneration();
       markViewportRenderDirty();
     }
-    return true;
+  } else {
+    markViewportRenderDirty();
   }
-
-  auto& vec = (slot.bucket == MeshDrawBucket::Opaque) ? m_opaque_mesh_draws
-                                                      : m_transparent_mesh_draws;
-  const uint32_t last = static_cast<uint32_t>(vec.size() - 1u);
-  if (slot.index != last) {
-    vec[slot.index] = eastl::move(vec[last]);
-    setDrawSlot(vec[slot.index].entity_id, slot.bucket, slot.index);
-  }
-  vec.pop_back();
-  renumberForwardDrawSlots();
-  markViewportRenderDirty();
   return true;
 }
 
@@ -1460,106 +1326,25 @@ void RenderSystem::markPickInstancesDirty() {
 
 bool RenderSystem::findDrawModelForEntity(EntityId entity_id,
                                           glm::mat4& out_model) const {
-  if (!isValid(entity_id)) {
-    return false;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
-    return false;
-  }
-  const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.entity_id != entity_id) {
-    return false;
-  }
-  switch (slot.bucket) {
-    case MeshDrawBucket::Opaque:
-      out_model = m_opaque_mesh_draws[slot.index].model;
-      return true;
-    case MeshDrawBucket::Transparent:
-      out_model = m_transparent_mesh_draws[slot.index].model;
-      return true;
-    case MeshDrawBucket::GpuDriven:
-      out_model = m_gpu_driven_draws[slot.index].model;
-      return true;
-    case MeshDrawBucket::None:
-    default:
-      return false;
-  }
+  return m_draw_table.findModel(entity_id, out_model);
 }
 
 const GpuMesh* RenderSystem::findDrawGpuMeshForEntity(EntityId entity_id) const {
-  if (!isValid(entity_id)) {
-    return nullptr;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
-    return nullptr;
-  }
-  const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.entity_id != entity_id) {
-    return nullptr;
-  }
-  switch (slot.bucket) {
-    case MeshDrawBucket::Opaque:
-      return m_opaque_mesh_draws[slot.index].gpu_mesh;
-    case MeshDrawBucket::Transparent:
-      return m_transparent_mesh_draws[slot.index].gpu_mesh;
-    case MeshDrawBucket::GpuDriven:
-      return m_gpu_driven_draws[slot.index].gpu_mesh;
-    case MeshDrawBucket::None:
-    default:
-      return nullptr;
-  }
+  return m_draw_table.findGpuMesh(entity_id);
+}
+
+GpuMesh* RenderSystem::findDrawGpuMeshForEntityMutable(EntityId entity_id) {
+  return m_draw_table.findGpuMeshMutable(entity_id);
 }
 
 const MaterialAsset* RenderSystem::findDrawMaterialForEntity(
     EntityId entity_id) const {
-  if (!isValid(entity_id)) {
-    return nullptr;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
-    return nullptr;
-  }
-  const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.entity_id != entity_id) {
-    return nullptr;
-  }
-  switch (slot.bucket) {
-    case MeshDrawBucket::Opaque:
-      return m_opaque_mesh_draws[slot.index].material.get();
-    case MeshDrawBucket::Transparent:
-      return m_transparent_mesh_draws[slot.index].material.get();
-    case MeshDrawBucket::GpuDriven:
-      return m_gpu_driven_draws[slot.index].material.get();
-    case MeshDrawBucket::None:
-    default:
-      return nullptr;
-  }
+  return m_draw_table.findMaterial(entity_id);
 }
 
 bool RenderSystem::findForwardSlotIndexForEntity(EntityId entity_id,
                                                  uint32_t& out_slot_index) const {
-  if (!isValid(entity_id)) {
-    return false;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
-    return false;
-  }
-  const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.entity_id != entity_id) {
-    return false;
-  }
-  if (slot.bucket == MeshDrawBucket::Opaque) {
-    out_slot_index = m_opaque_mesh_draws[slot.index].slot_index;
-    return true;
-  }
-  if (slot.bucket == MeshDrawBucket::Transparent) {
-    out_slot_index = m_transparent_mesh_draws[slot.index].slot_index;
-    return true;
-  }
-  return false;
+  return m_draw_table.findForwardSlotIndex(entity_id, out_slot_index);
 }
 
 void RenderSystem::setSceneRenderSyncCache(
@@ -1570,85 +1355,35 @@ void RenderSystem::setSceneRenderSyncCache(
 bool RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                                       GpuMesh* gpu_mesh,
                                       eastl::vector<glm::mat4> gpu_bone_palette) {
-  if (!isValid(entity_id)) {
-    return false;
-  }
-  const size_t slot_idx = entitySlotIndex(entity_id);
-  if (slot_idx >= m_draw_slot_by_entity.size()) {
-    return false;
-  }
-  const MeshDrawSlot slot = m_draw_slot_by_entity[slot_idx];
-  if (slot.bucket == MeshDrawBucket::None || slot.entity_id != entity_id) {
+  if (!m_draw_table.has(entity_id)) {
     return false;
   }
   PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
   ++trace.sync_patch_scan_n;
-  auto same_matrix = [](const glm::mat4& a, const glm::mat4& b) {
-    const float* pa = &a[0][0];
-    const float* pb = &b[0][0];
-    for (int i = 0; i < 16; ++i) {
-      const float x = pa[i];
-      const float y = pb[i];
-      if (x != y) {
-        if (std::isnan(x) && std::isnan(y)) {
-          continue;
-        }
-        return false;
-      }
-    }
-    return true;
-  };
-  auto palette_unchanged = [&](const eastl::vector<glm::mat4>& palette) {
-    if (palette.size() != gpu_bone_palette.size()) {
-      return false;
-    }
-    for (size_t i = 0; i < palette.size(); ++i) {
-      if (!same_matrix(palette[i], gpu_bone_palette[i])) {
-        return false;
-      }
-    }
-    return true;
-  };
-  if (slot.bucket == MeshDrawBucket::Opaque ||
-      slot.bucket == MeshDrawBucket::Transparent) {
-    OpaqueMeshDraw& draw = (slot.bucket == MeshDrawBucket::Opaque)
-                               ? m_opaque_mesh_draws[slot.index]
-                               : m_transparent_mesh_draws[slot.index];
-    if (same_matrix(draw.model, model) &&
-        palette_unchanged(draw.gpu_bone_palette) &&
-        (gpu_mesh == nullptr || draw.gpu_mesh == gpu_mesh)) {
-      return false;
-    }
-    PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
-    draw.model = model;
-    if (gpu_mesh != nullptr) {
-      draw.gpu_mesh = gpu_mesh;
-    }
-    draw.gpu_bone_palette = eastl::move(gpu_bone_palette);
-    m_pose_dirty = true;
-    return true;
-  }
-  GpuDrivenDraw& draw = m_gpu_driven_draws[slot.index];
-  if (same_matrix(draw.model, model) &&
-      (gpu_mesh == nullptr || draw.gpu_mesh == gpu_mesh)) {
+  PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
+  bool was_gpu_driven = false;
+  if (!m_draw_table.updatePose(entity_id, model, gpu_mesh,
+                               eastl::move(gpu_bone_palette), was_gpu_driven)) {
     return false;
   }
-  PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
-  draw.model = model;
-  if (gpu_mesh != nullptr) {
-    draw.gpu_mesh = gpu_mesh;
-  }
   m_pose_dirty = true;
-  if (m_gpu_driven_renderer) {
-    m_gpu_driven_renderer->patchInstanceWorld(entity_id, model);
-  }
-  if (m_mesh_shadows) {
-    m_mesh_shadows->patchCasterWorld(entity_id, model);
+  if (was_gpu_driven) {
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->patchInstanceWorld(entity_id, model);
+    }
+    if (m_mesh_shadows) {
+      m_mesh_shadows->patchCasterWorld(entity_id, model);
+    }
   }
   return true;
 }
 
 void RenderSystem::clearGpuMeshes() {
+  if (m_overlay_system) {
+    m_overlay_system->hybridPick().cancelInFlight();
+    m_overlay_system->pickInstancesMutable().clear();
+    m_overlay_system->markPickInstancesDirty();
+  }
   clearAllMeshDraws();
   for (auto& [key, mesh] : m_gpu_meshes) {
     if (mesh) {
@@ -1660,6 +1395,7 @@ void RenderSystem::clearGpuMeshes() {
   m_gpu_mesh_by_asset_id.clear();
   m_gpu_skinned_mesh_by_asset_id.clear();
   m_gpu_cpu_skinned_mesh_by_asset_id.clear();
+  ++m_gpu_mesh_catalog_generation;
   if (m_scene_render_sync_cache) {
     m_scene_render_sync_cache->reset();
   }
@@ -1960,52 +1696,11 @@ bool RenderSystem::recordCameraPreviewPass(
   preview_state.shading.froxel_occupancy_heatmap = false;
   preview_state.shading.vrs_rate_mask = false;
 
-  eastl::vector<OpaqueMeshDraw> sorted_transparent = m_transparent_mesh_draws;
-  for (OpaqueMeshDraw& mesh_draw : sorted_transparent) {
-    const glm::vec3 world_position =
-        glm::vec3(mesh_draw.model * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
-    mesh_draw.sort_depth = glm::length(world_position - cam.position);
-  }
-  std::sort(sorted_transparent.begin(), sorted_transparent.end(),
-            [](const OpaqueMeshDraw& a, const OpaqueMeshDraw& b) {
-              return a.sort_depth > b.sort_depth;
-            });
-
   eastl::vector<ForwardOpaqueDraw> preview_transparent_draws;
-  preview_transparent_draws.reserve(sorted_transparent.size());
-  for (const OpaqueMeshDraw& mesh_draw : sorted_transparent) {
-    if (mesh_draw.gpu_mesh == nullptr) {
-      continue;
-    }
-    VulkanBuffer* vertex_buffer = mesh_draw.gpu_mesh->getVertexBuffer();
-    VulkanBuffer* index_buffer = mesh_draw.gpu_mesh->getIndexBuffer();
-    const uint32_t index_count = mesh_draw.gpu_mesh->getIndexCount();
-    if (vertex_buffer == nullptr || index_buffer == nullptr || index_count == 0) {
-      continue;
-    }
-    const glm::mat4& model = mesh_draw.model;
-    ForwardOpaqueDraw draw{};
-    draw.slot_index = mesh_draw.slot_index;
-    draw.vertex_buffer = vertex_buffer;
-    draw.index_buffer = index_buffer;
-    draw.index_count = index_count;
-    draw.model = model;
-    const glm::mat3 model3(model);
-    const float det = glm::determinant(model3);
-    draw.normal_matrix =
-        std::fabs(det) > 1e-12f
-            ? glm::mat4(glm::transpose(glm::inverse(model3)))
-            : glm::mat4(1.0f);
-    draw.material = mesh_draw.material.get();
-    draw.base_color_texture = mesh_draw.base_color_texture;
-    draw.metallic_roughness_texture = mesh_draw.metallic_roughness_texture;
-    draw.normal_texture = mesh_draw.normal_texture;
-    draw.occlusion_texture = mesh_draw.occlusion_texture;
-    draw.alpha_cutoff = mesh_draw.alpha_cutoff;
-    draw.alpha_mode = mesh_draw.alpha_mode;
-    draw.double_sided = mesh_draw.double_sided;
-    preview_transparent_draws.push_back(draw);
-  }
+  m_draw_table.buildSortedTransparentDraws(cam.position,
+                                           preview_transparent_draws,
+                                           m_transparent_sort_scratch,
+                                           /*include_bone_palette=*/false);
 
   if (!m_camera_preview_deferred) {
     clearCameraPreviewPresentation();
@@ -2021,8 +1716,8 @@ bool RenderSystem::recordCameraPreviewPass(
   m_camera_preview_deferred->recordGBufferPass(
       command_buffer, preview_state, opaque_draws.data(),
       static_cast<uint32_t>(opaque_draws.size()), preview_frame,
-      m_gpu_driven_renderer.get(), m_gpu_driven_draws.data(),
-      static_cast<uint32_t>(m_gpu_driven_draws.size()),
+      m_gpu_driven_renderer.get(), m_draw_table.gpuDrivenCompatData(),
+      static_cast<uint32_t>(m_draw_table.gpuDrivenCompatCount()),
       SecondaryStream::camera_preview);
   m_camera_preview_deferred->recordLightingPass(
       command_buffer, preview_state, opaque_draws.data(),
@@ -2583,6 +2278,11 @@ void RenderSystem::invalidateGpuDrivenOcclusion() {
 }
 
 void RenderSystem::notifyActiveSceneChanged() {
+  if (m_overlay_system) {
+    m_overlay_system->hybridPick().cancelInFlight();
+    m_overlay_system->pickInstancesMutable().clear();
+    m_overlay_system->markPickInstancesDirty();
+  }
   invalidateMeshDrawListSync();
   requestViewportRedraw();
   requestSceneCameraFocus();
@@ -2713,15 +2413,14 @@ void RenderSystem::invalidateMeshDrawListSync() {
 
 void RenderSystem::refreshMeshDrawTextures() {
   VulkanTexture* fallback = m_fallback_texture;
-  bool changed = false;
   uint32_t albedo_assets = 0;
   uint32_t albedo_bound = 0;
   uint32_t chocomel_miss = 0;
   auto resolve_slot =
       [&](const eastl::shared_ptr<Texture2DAsset>& asset, VulkanTexture*& slot,
-          bool is_albedo) {
+          bool is_albedo) -> bool {
         if (!asset) {
-          return;
+          return false;
         }
         if (is_albedo) {
           ++albedo_assets;
@@ -2750,32 +2449,27 @@ void RenderSystem::refreshMeshDrawTextures() {
         }
         if (next != slot) {
           slot = next;
-          changed = true;
+          return true;
         }
+        return false;
       };
-  auto refresh_draw = [&](auto& draw) {
-    if (!draw.material) {
-      return;
-    }
-    resolve_slot(draw.material->getBaseColorTextureAsset(),
-                 draw.base_color_texture, true);
-    resolve_slot(draw.material->getMetallicRoughnessTextureAsset(),
-                 draw.metallic_roughness_texture, false);
-    resolve_slot(draw.material->getNormalTextureAsset(), draw.normal_texture,
-                 false);
-    resolve_slot(draw.material->getOcclusionTextureAsset(),
-                 draw.occlusion_texture, false);
-  };
-  for (OpaqueMeshDraw& draw : m_opaque_mesh_draws) {
-    refresh_draw(draw);
-  }
-  for (OpaqueMeshDraw& draw : m_transparent_mesh_draws) {
-    refresh_draw(draw);
-  }
-  for (GpuDrivenDraw& draw : m_gpu_driven_draws) {
-    refresh_draw(draw);
-  }
+  const bool changed = m_draw_table.refreshTextures(
+      [&](const eastl::shared_ptr<MaterialAsset>& material,
+          RenderDrawTextures& tex) {
+        bool row_changed = false;
+        row_changed |= resolve_slot(material->getBaseColorTextureAsset(),
+                                    tex.base_color, true);
+        row_changed |=
+            resolve_slot(material->getMetallicRoughnessTextureAsset(),
+                         tex.metallic_roughness, false);
+        row_changed |= resolve_slot(material->getNormalTextureAsset(),
+                                    tex.normal, false);
+        row_changed |= resolve_slot(material->getOcclusionTextureAsset(),
+                                    tex.occlusion, false);
+        return row_changed;
+      });
   if (changed) {
+    ++m_texture_residency_generation;
     bumpGpuDrivenDrawGeneration();
     if (m_gpu_driven_renderer) {
       m_gpu_driven_renderer->invalidatePackedIdentity();
@@ -2787,8 +2481,8 @@ void RenderSystem::refreshMeshDrawTextures() {
         "[RenderSystem] draw textures albedo_assets={} bound={} "
         "chocomel_miss={} opaque={} gpu_driven={} changed={}",
         albedo_assets, albedo_bound, chocomel_miss,
-        static_cast<uint32_t>(m_opaque_mesh_draws.size()),
-        static_cast<uint32_t>(m_gpu_driven_draws.size()), changed ? 1 : 0);
+        static_cast<uint32_t>(m_draw_table.opaqueCount()),
+        static_cast<uint32_t>(m_draw_table.gpuDrivenCount()), changed ? 1 : 0);
   }
 }
 
@@ -2910,7 +2604,7 @@ RenderSystem::recordAndSubmitViewportGraph(
   lighting_frame_state.defer_display_to_fog = use_hdr_for_fog;
 
   const bool record_gpu =
-      m_gpu_driven_renderer != nullptr && !m_gpu_driven_draws.empty();
+      m_gpu_driven_renderer != nullptr && m_draw_table.gpuDrivenCount() > 0u;
   const bool enable_late_occlusion =
       record_gpu && m_gpu_driven_renderer->latePassEnabled();
   const bool enable_vsm_page_mark =
@@ -3140,8 +2834,8 @@ RenderSystem::recordAndSubmitViewportGraph(
     GpuPassScope gpu(frameGpuQueries(), cmd, GpuTimestampZone::internal_cull);
     BLUNDER_TRACY_VK_ZONE(frameTracyVk(), cmd, "cull");
     m_gpu_driven_renderer->uploadAndCull(
-        cmd, frame_index, m_gpu_driven_draws.data(),
-        static_cast<uint32_t>(m_gpu_driven_draws.size()), frame_state,
+        cmd, frame_index, m_draw_table.gpuDrivenCompatData(),
+        static_cast<uint32_t>(m_draw_table.gpuDrivenCompatCount()), frame_state,
         frame_state.camera_distance < 2000.0f, /*copy_hud_counts=*/true,
         GpuDrivenRenderer::k_viewport_view_slot);
   };
@@ -3154,8 +2848,8 @@ RenderSystem::recordAndSubmitViewportGraph(
         cmd, frame_state, opaque_draws, opaque_draw_count, frame_index,
         SecondaryStream::viewport, frame_index,
         record_gpu ? m_gpu_driven_renderer.get() : nullptr,
-        m_gpu_driven_draws.data(),
-        static_cast<uint32_t>(m_gpu_driven_draws.size()),
+        m_draw_table.gpuDrivenCompatData(),
+        static_cast<uint32_t>(m_draw_table.gpuDrivenCompatCount()),
         /*frame_graph_managed=*/true);
   };
   cbs.on_sdfgi_update = [&](IFrameGraphRecorder& rec,
@@ -3919,9 +3613,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     static uint32_t s_play_draw_log = 0;
     if (s_play_draw_log < 8u || (s_play_draw_log % 240u) == 0u) {
       LOG_INFO("[Play] opaque={} transparent={} gpu_draws={} packed_batches={}",
-               static_cast<uint32_t>(m_opaque_mesh_draws.size()),
-               static_cast<uint32_t>(m_transparent_mesh_draws.size()),
-               static_cast<uint32_t>(m_gpu_driven_draws.size()), packed_batches);
+               static_cast<uint32_t>(m_draw_table.opaqueCount()),
+               static_cast<uint32_t>(m_draw_table.transparentCount()),
+               static_cast<uint32_t>(m_draw_table.gpuDrivenCount()),
+               packed_batches);
     }
     ++s_play_draw_log;
   }
@@ -4026,77 +3721,17 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     offscreen->setActiveBufferIndex(m_current_frame);
   }
 
-  const auto append_forward_draw =
-      [&](const OpaqueMeshDraw& mesh_draw, eastl::vector<ForwardOpaqueDraw>& out) {
-        if (mesh_draw.gpu_mesh == nullptr) {
-          return;
-        }
+  eastl::vector<ForwardOpaqueDraw>& opaque_draws = m_opaque_forward_scratch;
+  opaque_draws.clear();
+  m_draw_table.buildForwardOpaqueDraws(opaque_draws);
 
-        VulkanBuffer* vertex_buffer = mesh_draw.gpu_mesh->getVertexBuffer();
-        VulkanBuffer* index_buffer = mesh_draw.gpu_mesh->getIndexBuffer();
-        const uint32_t index_count = mesh_draw.gpu_mesh->getIndexCount();
-        if (vertex_buffer == nullptr || index_buffer == nullptr || index_count == 0) {
-          return;
-        }
-
-        const glm::mat4& model = mesh_draw.model;
-        ForwardOpaqueDraw draw{};
-        draw.slot_index = mesh_draw.slot_index;
-        draw.vertex_buffer = vertex_buffer;
-        draw.index_buffer = index_buffer;
-        draw.index_count = index_count;
-        draw.model = model;
-        const glm::mat3 model3(model);
-        const float det = glm::determinant(model3);
-        draw.normal_matrix =
-            std::fabs(det) > 1e-12f
-                ? glm::mat4(glm::transpose(glm::inverse(model3)))
-                : glm::mat4(1.0f);
-        draw.material = mesh_draw.material.get();
-        draw.base_color_texture = mesh_draw.base_color_texture;
-        draw.metallic_roughness_texture = mesh_draw.metallic_roughness_texture;
-        draw.normal_texture = mesh_draw.normal_texture;
-        draw.occlusion_texture = mesh_draw.occlusion_texture;
-        draw.alpha_cutoff = mesh_draw.alpha_cutoff;
-        draw.alpha_mode = mesh_draw.alpha_mode;
-        draw.double_sided = mesh_draw.double_sided;
-        draw.entity_id = mesh_draw.entity_id;
-        draw.gpu_bone_palette = mesh_draw.gpu_bone_palette;
-        out.push_back(draw);
-      };
-
-  eastl::vector<ForwardOpaqueDraw> opaque_draws;
-  opaque_draws.reserve(m_opaque_mesh_draws.size());
-  for (const OpaqueMeshDraw& mesh_draw : m_opaque_mesh_draws) {
-    append_forward_draw(mesh_draw, opaque_draws);
-  }
-
-  struct TransparentSortEntry {
-    float depth;
-    uint32_t index;
-  };
-  eastl::vector<TransparentSortEntry> transparent_order;
-  transparent_order.reserve(m_transparent_mesh_draws.size());
-  for (uint32_t i = 0; i < static_cast<uint32_t>(m_transparent_mesh_draws.size());
-       ++i) {
-    OpaqueMeshDraw& mesh_draw = m_transparent_mesh_draws[i];
-    const glm::vec3 world_position =
-        glm::vec3(mesh_draw.model * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
-    mesh_draw.sort_depth =
-        glm::length(world_position - frame_state.camera_position);
-    transparent_order.push_back(TransparentSortEntry{mesh_draw.sort_depth, i});
-  }
-  std::sort(transparent_order.begin(), transparent_order.end(),
-            [](const TransparentSortEntry& a, const TransparentSortEntry& b) {
-              return a.depth > b.depth;
-            });
-
-  eastl::vector<ForwardOpaqueDraw> transparent_draws;
-  transparent_draws.reserve(transparent_order.size());
-  for (const TransparentSortEntry& entry : transparent_order) {
-    append_forward_draw(m_transparent_mesh_draws[entry.index],
-                        transparent_draws);
-  }
+  eastl::vector<ForwardOpaqueDraw>& transparent_draws =
+      m_transparent_forward_scratch;
+  transparent_draws.clear();
+  m_draw_table.buildSortedTransparentDraws(frame_state.camera_position,
+                                           transparent_draws,
+                                           m_transparent_sort_scratch,
+                                           /*include_bone_palette=*/true);
 
   phases.mark("drawListMs");
   uint32_t preview_width = 0;

@@ -566,6 +566,52 @@ target_precompile_headers(scene_render_sync_dod_test
 add_test(NAME scene_render_sync_dod_test
          COMMAND scene_render_sync_dod_test)
 
+add_executable(pick_instance_buffer_test
+    "pick_instance_buffer_test.cpp"
+)
+
+target_link_libraries(pick_instance_buffer_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(pick_instance_buffer_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(pick_instance_buffer_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(pick_instance_buffer_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME pick_instance_buffer_test
+         COMMAND pick_instance_buffer_test)
+
+add_executable(render_soa_draw_picking_test
+    "render_soa_draw_picking_test.cpp"
+)
+
+target_link_libraries(render_soa_draw_picking_test
+    PRIVATE engine_runtime
+)
+
+target_include_directories(render_soa_draw_picking_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+if(MSVC)
+    target_compile_options(render_soa_draw_picking_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(render_soa_draw_picking_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME render_soa_draw_picking_test
+         COMMAND render_soa_draw_picking_test)
+
 add_executable(scene_render_sync_bench
     "scene_render_sync_bench.cpp"
 )

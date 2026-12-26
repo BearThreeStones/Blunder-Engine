@@ -149,6 +149,9 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
   const ResolvedMaterialTextures textures =
       resolveMaterialTextures(render_system, material, fallback_texture, cache);
 
+  const AABB* local_bounds =
+      renderer.mesh ? &renderer.mesh->getLocalBounds() : nullptr;
+
   const bool is_blend = material
                             ? material->usesForwardTransparentPass()
                             : renderer.alpha_mode == cgltf_alpha_mode_blend;
@@ -157,7 +160,7 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
         gpu_mesh, material, textures.base_color, textures.metallic_roughness,
         textures.normal, textures.occlusion, world_matrix,
         renderer.alpha_cutoff, renderer.double_sided,
-        eastl::move(gpu_bone_palette), entity_id);
+        eastl::move(gpu_bone_palette), entity_id, local_bounds);
     return;
   }
 
@@ -169,7 +172,7 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
             textures.metallic_roughness, textures.normal, textures.occlusion,
             world_matrix, renderer.alpha_cutoff,
             material ? material->getAlphaMode() : renderer.alpha_mode,
-            renderer.double_sided, entity_id)) {
+            renderer.double_sided, entity_id, local_bounds)) {
       return;
     }
   }
@@ -178,7 +181,8 @@ void submitMeshDraw(RenderSystem* render_system, GpuMesh* gpu_mesh,
       gpu_mesh, material, textures.base_color, textures.metallic_roughness,
       textures.normal, textures.occlusion, world_matrix, renderer.alpha_cutoff,
       material ? material->getAlphaMode() : renderer.alpha_mode,
-      renderer.double_sided, eastl::move(gpu_bone_palette), entity_id);
+      renderer.double_sided, eastl::move(gpu_bone_palette), entity_id,
+      local_bounds);
 }
 
 struct PreparedMeshGpu {
