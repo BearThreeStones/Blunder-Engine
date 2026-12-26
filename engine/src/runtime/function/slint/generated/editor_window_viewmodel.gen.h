@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct MainEditorWindowViewModel {
-  static constexpr std::size_t k_property_count = 418;
-  static constexpr std::size_t k_two_way_count = 289;
+  static constexpr std::size_t k_property_count = 541;
+  static constexpr std::size_t k_two_way_count = 298;
   std::string window_title{"Blunder Editor"};
   std::string app_bar_wordmark{"Blunder Editor"};
   float viewport_origin_x{0.0f};
@@ -314,9 +314,87 @@ struct MainEditorWindowViewModel {
   bool anim_preview_enter_cine_enabled{false};
   bool anim_preview_end_cine_enabled{false};
   std::string anim_preview_anatomy_filter{""};
+  bool anim_tree_dock_open{false};
   bool anim_tree_canvas_open{false};
   std::string anim_tree_canvas_guid{""};
+  std::string anim_tree_doc_label{"No document"};
   bool anim_tree_canvas_dirty{false};
+  bool anim_tree_can_save{false};
+  bool anim_tree_can_undo{false};
+  bool anim_tree_can_redo{false};
+  std::string anim_tree_undo_label{""};
+  std::string anim_tree_redo_label{""};
+  std::string anim_tree_zoom_percent_text{"100%"};
+  int anim_tree_sub_graph_kind{0};
+  std::string anim_tree_grid_minor_commands{""};
+  std::string anim_tree_grid_major_commands{""};
+  bool anim_tree_bs_overlay_visible{false};
+  bool anim_tree_bs_overlay_is_2d{false};
+  std::string anim_tree_bs_axis_x_label{""};
+  std::string anim_tree_bs_axis_y_label{""};
+  float anim_tree_bs_domain_x{0.0f};
+  float anim_tree_bs_domain_y{0.0f};
+  float anim_tree_bs_domain_w{1.0f};
+  float anim_tree_bs_domain_h{1.0f};
+  bool anim_tree_bs_has_live_cursor{false};
+  float anim_tree_bs_cursor_x{0.0f};
+  float anim_tree_bs_cursor_y{0.0f};
+  bool anim_tree_wire_active{false};
+  float anim_tree_wire_x{0.0f};
+  float anim_tree_wire_y{0.0f};
+  float anim_tree_wire_w{1.0f};
+  float anim_tree_wire_h{1.0f};
+  std::string anim_tree_wire_commands{""};
+  int anim_tree_right_tab{0};
+  int anim_tree_selection_kind{0};
+  std::string anim_tree_inspector_title{"No Document"};
+  std::string anim_tree_inspector_subtitle{""};
+  bool anim_tree_inspector_renamable{false};
+  bool anim_tree_inspector_deletable{false};
+  std::string anim_tree_inspector_rename_value{""};
+  std::string anim_tree_inspector_start_state{""};
+  std::string anim_tree_inspector_base_summary{""};
+  bool anim_tree_inspector_time_seek_explicit{false};
+  std::string anim_tree_inspector_state_kind{"clip"};
+  std::string anim_tree_inspector_state_target{""};
+  bool anim_tree_inspector_state_is_start{false};
+  int anim_tree_inspector_edge_index{-1};
+  std::string anim_tree_inspector_edge_from{""};
+  std::string anim_tree_inspector_edge_to{""};
+  std::string anim_tree_inspector_edge_fade_text{"0.00"};
+  std::string anim_tree_inspector_edge_priority_text{"0"};
+  bool anim_tree_inspector_edge_at_end{false};
+  std::string anim_tree_inspector_bs_min_x_text{"0"};
+  std::string anim_tree_inspector_bs_max_x_text{"1"};
+  std::string anim_tree_inspector_bs_min_y_text{"-1"};
+  std::string anim_tree_inspector_bs_max_y_text{"1"};
+  std::string anim_tree_inspector_bs_default_x_text{"0"};
+  std::string anim_tree_inspector_bs_default_y_text{"0"};
+  std::string anim_tree_inspector_clip_a{""};
+  std::string anim_tree_inspector_clip_b{""};
+  float anim_tree_inspector_blend2_amount{0.0f};
+  std::string anim_tree_inspector_clip_name{""};
+  bool anim_tree_inspector_bone_filter_enabled{false};
+  std::string anim_tree_inspector_bone_filter_csv{""};
+  bool anim_tree_live_online{false};
+  bool anim_tree_live_pinned{false};
+  std::string anim_tree_live_entity_name{""};
+  bool anim_tree_live_playing{false};
+  std::string anim_tree_live_active_state{""};
+  float anim_tree_live_state_progress{0.0f};
+  std::string anim_tree_live_state_time_text{""};
+  bool anim_tree_live_in_crossfade{false};
+  std::string anim_tree_live_crossfade_text{""};
+  float anim_tree_live_crossfade_progress{0.0f};
+  bool anim_tree_live_crossfade_captured{false};
+  bool anim_tree_live_oneshot_active{false};
+  std::string anim_tree_live_oneshot_text{""};
+  float anim_tree_live_oneshot_progress{0.0f};
+  float anim_tree_live_add2_weight{0.0f};
+  std::string anim_tree_live_hot_apply_status{""};
+  std::string anim_tree_quick_edit_label{""};
+  std::string anim_tree_quick_edit_value{""};
+  std::string anim_tree_live_status{""};
   bool anim_tree_canvas_open_enabled{false};
   bool play_dirty_dialog_visible{false};
   std::string play_dirty_body_text{"Save before Play, play the last saved asset, or cancel."};
@@ -347,6 +425,50 @@ struct MainEditorWindowViewModel {
   int profiler_selected_index{-1};
   std::string profiler_inspect_name{""};
   std::string profiler_inspect_detail{""};
+  bool render_graph_dock_open{false};
+  std::string rg_file_label{"Untitled.rendergraph"};
+  bool rg_is_dirty{false};
+  bool rg_can_undo{false};
+  bool rg_can_redo{false};
+  std::string rg_zoom_percent_text{"100%"};
+  int rg_hot_reload_state{0};
+  std::string rg_hot_reload_badge{"Default Pipeline"};
+  std::string rg_hot_reload_error{""};
+  std::string rg_palette_search{""};
+  std::string rg_palette_category{"All"};
+  bool rg_wire_active{false};
+  float rg_wire_x{0.0f};
+  float rg_wire_y{0.0f};
+  float rg_wire_w{1.0f};
+  float rg_wire_h{1.0f};
+  std::string rg_wire_commands{""};
+  int rg_selected_edge_index{-1};
+  int rg_right_tab{0};
+  int rg_live_sub_tab{0};
+  std::string rg_asset_summary_text{""};
+  bool rg_has_selected_node{false};
+  std::string rg_selected_node_id{""};
+  std::string rg_selected_node_type{""};
+  std::string rg_selected_node_label{""};
+  bool rg_selected_node_enabled{true};
+  bool rg_selected_node_sink{false};
+  int rg_selected_node_queue{0};
+  bool rg_selected_node_parallel{true};
+  bool rg_selected_node_is_custom{false};
+  bool rg_selected_node_allows_custom_ports{false};
+  int rg_push_const_bytes{0};
+  bool rg_push_const_overflow{false};
+  bool rg_live_paused{false};
+  bool rg_live_has_snapshot{false};
+  std::string rg_live_parallel_badge{"Parallel: —"};
+  std::string rg_live_async_badge{"AsyncCompute: —"};
+  std::string rg_live_summary_line1{""};
+  std::string rg_live_summary_line2{""};
+  std::string rg_live_summary_line3{""};
+  std::string rg_live_summary_line4{""};
+  bool rg_diag_expanded{true};
+  int rg_diag_error_count{0};
+  int rg_diag_warning_count{0};
   int slint_preview_selected_index{-1};
   bool slint_preview_has_image{false};
   std::string slint_preview_error{""};
@@ -2196,6 +2318,22 @@ struct MainEditorWindowBinding {
       }
     }
     {
+      const bool cur = ui.get_anim_tree_dock_open();
+      if (!UiBinding::sameScalar(cur, last.anim_tree_dock_open)) {
+        vm.anim_tree_dock_open = cur;
+        last.anim_tree_dock_open = cur;
+        changed = true;
+      }
+    }
+    {
+      const int cur = ui.get_anim_tree_right_tab();
+      if (!UiBinding::sameScalar(cur, last.anim_tree_right_tab)) {
+        vm.anim_tree_right_tab = cur;
+        last.anim_tree_right_tab = cur;
+        changed = true;
+      }
+    }
+    {
       const bool cur = ui.get_play_dirty_dialog_visible();
       if (!UiBinding::sameScalar(cur, last.play_dirty_dialog_visible)) {
         vm.play_dirty_dialog_visible = cur;
@@ -2288,6 +2426,54 @@ struct MainEditorWindowBinding {
       if (!UiBinding::sameScalar(cur, last.profiler_dock_open)) {
         vm.profiler_dock_open = cur;
         last.profiler_dock_open = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_render_graph_dock_open();
+      if (!UiBinding::sameScalar(cur, last.render_graph_dock_open)) {
+        vm.render_graph_dock_open = cur;
+        last.render_graph_dock_open = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_rg_palette_search());
+      if (!UiBinding::sameScalar(cur, last.rg_palette_search)) {
+        vm.rg_palette_search = cur;
+        last.rg_palette_search = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_rg_palette_category());
+      if (!UiBinding::sameScalar(cur, last.rg_palette_category)) {
+        vm.rg_palette_category = cur;
+        last.rg_palette_category = cur;
+        changed = true;
+      }
+    }
+    {
+      const int cur = ui.get_rg_right_tab();
+      if (!UiBinding::sameScalar(cur, last.rg_right_tab)) {
+        vm.rg_right_tab = cur;
+        last.rg_right_tab = cur;
+        changed = true;
+      }
+    }
+    {
+      const int cur = ui.get_rg_live_sub_tab();
+      if (!UiBinding::sameScalar(cur, last.rg_live_sub_tab)) {
+        vm.rg_live_sub_tab = cur;
+        last.rg_live_sub_tab = cur;
+        changed = true;
+      }
+    }
+    {
+      const bool cur = ui.get_rg_diag_expanded();
+      if (!UiBinding::sameScalar(cur, last.rg_diag_expanded)) {
+        vm.rg_diag_expanded = cur;
+        last.rg_diag_expanded = cur;
         changed = true;
       }
     }
@@ -4282,6 +4468,11 @@ struct MainEditorWindowBinding {
       last.anim_preview_anatomy_filter = vm.anim_preview_anatomy_filter;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_dock_open, last.anim_tree_dock_open)) {
+      ui.set_anim_tree_dock_open(vm.anim_tree_dock_open);
+      last.anim_tree_dock_open = vm.anim_tree_dock_open;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.anim_tree_canvas_open, last.anim_tree_canvas_open)) {
       ui.set_anim_tree_canvas_open(vm.anim_tree_canvas_open);
       last.anim_tree_canvas_open = vm.anim_tree_canvas_open;
@@ -4292,9 +4483,394 @@ struct MainEditorWindowBinding {
       last.anim_tree_canvas_guid = vm.anim_tree_canvas_guid;
       changed = true;
     }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_doc_label, last.anim_tree_doc_label)) {
+      ui.set_anim_tree_doc_label(UiBinding::toUiString(vm.anim_tree_doc_label));
+      last.anim_tree_doc_label = vm.anim_tree_doc_label;
+      changed = true;
+    }
     if (!initialized || !UiBinding::sameScalar(vm.anim_tree_canvas_dirty, last.anim_tree_canvas_dirty)) {
       ui.set_anim_tree_canvas_dirty(vm.anim_tree_canvas_dirty);
       last.anim_tree_canvas_dirty = vm.anim_tree_canvas_dirty;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_can_save, last.anim_tree_can_save)) {
+      ui.set_anim_tree_can_save(vm.anim_tree_can_save);
+      last.anim_tree_can_save = vm.anim_tree_can_save;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_can_undo, last.anim_tree_can_undo)) {
+      ui.set_anim_tree_can_undo(vm.anim_tree_can_undo);
+      last.anim_tree_can_undo = vm.anim_tree_can_undo;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_can_redo, last.anim_tree_can_redo)) {
+      ui.set_anim_tree_can_redo(vm.anim_tree_can_redo);
+      last.anim_tree_can_redo = vm.anim_tree_can_redo;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_undo_label, last.anim_tree_undo_label)) {
+      ui.set_anim_tree_undo_label(UiBinding::toUiString(vm.anim_tree_undo_label));
+      last.anim_tree_undo_label = vm.anim_tree_undo_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_redo_label, last.anim_tree_redo_label)) {
+      ui.set_anim_tree_redo_label(UiBinding::toUiString(vm.anim_tree_redo_label));
+      last.anim_tree_redo_label = vm.anim_tree_redo_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_zoom_percent_text, last.anim_tree_zoom_percent_text)) {
+      ui.set_anim_tree_zoom_percent_text(UiBinding::toUiString(vm.anim_tree_zoom_percent_text));
+      last.anim_tree_zoom_percent_text = vm.anim_tree_zoom_percent_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_sub_graph_kind, last.anim_tree_sub_graph_kind)) {
+      ui.set_anim_tree_sub_graph_kind(vm.anim_tree_sub_graph_kind);
+      last.anim_tree_sub_graph_kind = vm.anim_tree_sub_graph_kind;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_grid_minor_commands, last.anim_tree_grid_minor_commands)) {
+      ui.set_anim_tree_grid_minor_commands(UiBinding::toUiString(vm.anim_tree_grid_minor_commands));
+      last.anim_tree_grid_minor_commands = vm.anim_tree_grid_minor_commands;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_grid_major_commands, last.anim_tree_grid_major_commands)) {
+      ui.set_anim_tree_grid_major_commands(UiBinding::toUiString(vm.anim_tree_grid_major_commands));
+      last.anim_tree_grid_major_commands = vm.anim_tree_grid_major_commands;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_overlay_visible, last.anim_tree_bs_overlay_visible)) {
+      ui.set_anim_tree_bs_overlay_visible(vm.anim_tree_bs_overlay_visible);
+      last.anim_tree_bs_overlay_visible = vm.anim_tree_bs_overlay_visible;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_overlay_is_2d, last.anim_tree_bs_overlay_is_2d)) {
+      ui.set_anim_tree_bs_overlay_is_2d(vm.anim_tree_bs_overlay_is_2d);
+      last.anim_tree_bs_overlay_is_2d = vm.anim_tree_bs_overlay_is_2d;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_axis_x_label, last.anim_tree_bs_axis_x_label)) {
+      ui.set_anim_tree_bs_axis_x_label(UiBinding::toUiString(vm.anim_tree_bs_axis_x_label));
+      last.anim_tree_bs_axis_x_label = vm.anim_tree_bs_axis_x_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_axis_y_label, last.anim_tree_bs_axis_y_label)) {
+      ui.set_anim_tree_bs_axis_y_label(UiBinding::toUiString(vm.anim_tree_bs_axis_y_label));
+      last.anim_tree_bs_axis_y_label = vm.anim_tree_bs_axis_y_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_domain_x, last.anim_tree_bs_domain_x)) {
+      ui.set_anim_tree_bs_domain_x(vm.anim_tree_bs_domain_x);
+      last.anim_tree_bs_domain_x = vm.anim_tree_bs_domain_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_domain_y, last.anim_tree_bs_domain_y)) {
+      ui.set_anim_tree_bs_domain_y(vm.anim_tree_bs_domain_y);
+      last.anim_tree_bs_domain_y = vm.anim_tree_bs_domain_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_domain_w, last.anim_tree_bs_domain_w)) {
+      ui.set_anim_tree_bs_domain_w(vm.anim_tree_bs_domain_w);
+      last.anim_tree_bs_domain_w = vm.anim_tree_bs_domain_w;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_domain_h, last.anim_tree_bs_domain_h)) {
+      ui.set_anim_tree_bs_domain_h(vm.anim_tree_bs_domain_h);
+      last.anim_tree_bs_domain_h = vm.anim_tree_bs_domain_h;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_has_live_cursor, last.anim_tree_bs_has_live_cursor)) {
+      ui.set_anim_tree_bs_has_live_cursor(vm.anim_tree_bs_has_live_cursor);
+      last.anim_tree_bs_has_live_cursor = vm.anim_tree_bs_has_live_cursor;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_cursor_x, last.anim_tree_bs_cursor_x)) {
+      ui.set_anim_tree_bs_cursor_x(vm.anim_tree_bs_cursor_x);
+      last.anim_tree_bs_cursor_x = vm.anim_tree_bs_cursor_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_bs_cursor_y, last.anim_tree_bs_cursor_y)) {
+      ui.set_anim_tree_bs_cursor_y(vm.anim_tree_bs_cursor_y);
+      last.anim_tree_bs_cursor_y = vm.anim_tree_bs_cursor_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_wire_active, last.anim_tree_wire_active)) {
+      ui.set_anim_tree_wire_active(vm.anim_tree_wire_active);
+      last.anim_tree_wire_active = vm.anim_tree_wire_active;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_wire_x, last.anim_tree_wire_x)) {
+      ui.set_anim_tree_wire_x(vm.anim_tree_wire_x);
+      last.anim_tree_wire_x = vm.anim_tree_wire_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_wire_y, last.anim_tree_wire_y)) {
+      ui.set_anim_tree_wire_y(vm.anim_tree_wire_y);
+      last.anim_tree_wire_y = vm.anim_tree_wire_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_wire_w, last.anim_tree_wire_w)) {
+      ui.set_anim_tree_wire_w(vm.anim_tree_wire_w);
+      last.anim_tree_wire_w = vm.anim_tree_wire_w;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_wire_h, last.anim_tree_wire_h)) {
+      ui.set_anim_tree_wire_h(vm.anim_tree_wire_h);
+      last.anim_tree_wire_h = vm.anim_tree_wire_h;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_wire_commands, last.anim_tree_wire_commands)) {
+      ui.set_anim_tree_wire_commands(UiBinding::toUiString(vm.anim_tree_wire_commands));
+      last.anim_tree_wire_commands = vm.anim_tree_wire_commands;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_right_tab, last.anim_tree_right_tab)) {
+      ui.set_anim_tree_right_tab(vm.anim_tree_right_tab);
+      last.anim_tree_right_tab = vm.anim_tree_right_tab;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_selection_kind, last.anim_tree_selection_kind)) {
+      ui.set_anim_tree_selection_kind(vm.anim_tree_selection_kind);
+      last.anim_tree_selection_kind = vm.anim_tree_selection_kind;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_title, last.anim_tree_inspector_title)) {
+      ui.set_anim_tree_inspector_title(UiBinding::toUiString(vm.anim_tree_inspector_title));
+      last.anim_tree_inspector_title = vm.anim_tree_inspector_title;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_subtitle, last.anim_tree_inspector_subtitle)) {
+      ui.set_anim_tree_inspector_subtitle(UiBinding::toUiString(vm.anim_tree_inspector_subtitle));
+      last.anim_tree_inspector_subtitle = vm.anim_tree_inspector_subtitle;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_renamable, last.anim_tree_inspector_renamable)) {
+      ui.set_anim_tree_inspector_renamable(vm.anim_tree_inspector_renamable);
+      last.anim_tree_inspector_renamable = vm.anim_tree_inspector_renamable;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_deletable, last.anim_tree_inspector_deletable)) {
+      ui.set_anim_tree_inspector_deletable(vm.anim_tree_inspector_deletable);
+      last.anim_tree_inspector_deletable = vm.anim_tree_inspector_deletable;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_rename_value, last.anim_tree_inspector_rename_value)) {
+      ui.set_anim_tree_inspector_rename_value(UiBinding::toUiString(vm.anim_tree_inspector_rename_value));
+      last.anim_tree_inspector_rename_value = vm.anim_tree_inspector_rename_value;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_start_state, last.anim_tree_inspector_start_state)) {
+      ui.set_anim_tree_inspector_start_state(UiBinding::toUiString(vm.anim_tree_inspector_start_state));
+      last.anim_tree_inspector_start_state = vm.anim_tree_inspector_start_state;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_base_summary, last.anim_tree_inspector_base_summary)) {
+      ui.set_anim_tree_inspector_base_summary(UiBinding::toUiString(vm.anim_tree_inspector_base_summary));
+      last.anim_tree_inspector_base_summary = vm.anim_tree_inspector_base_summary;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_time_seek_explicit, last.anim_tree_inspector_time_seek_explicit)) {
+      ui.set_anim_tree_inspector_time_seek_explicit(vm.anim_tree_inspector_time_seek_explicit);
+      last.anim_tree_inspector_time_seek_explicit = vm.anim_tree_inspector_time_seek_explicit;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_state_kind, last.anim_tree_inspector_state_kind)) {
+      ui.set_anim_tree_inspector_state_kind(UiBinding::toUiString(vm.anim_tree_inspector_state_kind));
+      last.anim_tree_inspector_state_kind = vm.anim_tree_inspector_state_kind;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_state_target, last.anim_tree_inspector_state_target)) {
+      ui.set_anim_tree_inspector_state_target(UiBinding::toUiString(vm.anim_tree_inspector_state_target));
+      last.anim_tree_inspector_state_target = vm.anim_tree_inspector_state_target;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_state_is_start, last.anim_tree_inspector_state_is_start)) {
+      ui.set_anim_tree_inspector_state_is_start(vm.anim_tree_inspector_state_is_start);
+      last.anim_tree_inspector_state_is_start = vm.anim_tree_inspector_state_is_start;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_edge_index, last.anim_tree_inspector_edge_index)) {
+      ui.set_anim_tree_inspector_edge_index(vm.anim_tree_inspector_edge_index);
+      last.anim_tree_inspector_edge_index = vm.anim_tree_inspector_edge_index;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_edge_from, last.anim_tree_inspector_edge_from)) {
+      ui.set_anim_tree_inspector_edge_from(UiBinding::toUiString(vm.anim_tree_inspector_edge_from));
+      last.anim_tree_inspector_edge_from = vm.anim_tree_inspector_edge_from;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_edge_to, last.anim_tree_inspector_edge_to)) {
+      ui.set_anim_tree_inspector_edge_to(UiBinding::toUiString(vm.anim_tree_inspector_edge_to));
+      last.anim_tree_inspector_edge_to = vm.anim_tree_inspector_edge_to;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_edge_fade_text, last.anim_tree_inspector_edge_fade_text)) {
+      ui.set_anim_tree_inspector_edge_fade_text(UiBinding::toUiString(vm.anim_tree_inspector_edge_fade_text));
+      last.anim_tree_inspector_edge_fade_text = vm.anim_tree_inspector_edge_fade_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_edge_priority_text, last.anim_tree_inspector_edge_priority_text)) {
+      ui.set_anim_tree_inspector_edge_priority_text(UiBinding::toUiString(vm.anim_tree_inspector_edge_priority_text));
+      last.anim_tree_inspector_edge_priority_text = vm.anim_tree_inspector_edge_priority_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_edge_at_end, last.anim_tree_inspector_edge_at_end)) {
+      ui.set_anim_tree_inspector_edge_at_end(vm.anim_tree_inspector_edge_at_end);
+      last.anim_tree_inspector_edge_at_end = vm.anim_tree_inspector_edge_at_end;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bs_min_x_text, last.anim_tree_inspector_bs_min_x_text)) {
+      ui.set_anim_tree_inspector_bs_min_x_text(UiBinding::toUiString(vm.anim_tree_inspector_bs_min_x_text));
+      last.anim_tree_inspector_bs_min_x_text = vm.anim_tree_inspector_bs_min_x_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bs_max_x_text, last.anim_tree_inspector_bs_max_x_text)) {
+      ui.set_anim_tree_inspector_bs_max_x_text(UiBinding::toUiString(vm.anim_tree_inspector_bs_max_x_text));
+      last.anim_tree_inspector_bs_max_x_text = vm.anim_tree_inspector_bs_max_x_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bs_min_y_text, last.anim_tree_inspector_bs_min_y_text)) {
+      ui.set_anim_tree_inspector_bs_min_y_text(UiBinding::toUiString(vm.anim_tree_inspector_bs_min_y_text));
+      last.anim_tree_inspector_bs_min_y_text = vm.anim_tree_inspector_bs_min_y_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bs_max_y_text, last.anim_tree_inspector_bs_max_y_text)) {
+      ui.set_anim_tree_inspector_bs_max_y_text(UiBinding::toUiString(vm.anim_tree_inspector_bs_max_y_text));
+      last.anim_tree_inspector_bs_max_y_text = vm.anim_tree_inspector_bs_max_y_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bs_default_x_text, last.anim_tree_inspector_bs_default_x_text)) {
+      ui.set_anim_tree_inspector_bs_default_x_text(UiBinding::toUiString(vm.anim_tree_inspector_bs_default_x_text));
+      last.anim_tree_inspector_bs_default_x_text = vm.anim_tree_inspector_bs_default_x_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bs_default_y_text, last.anim_tree_inspector_bs_default_y_text)) {
+      ui.set_anim_tree_inspector_bs_default_y_text(UiBinding::toUiString(vm.anim_tree_inspector_bs_default_y_text));
+      last.anim_tree_inspector_bs_default_y_text = vm.anim_tree_inspector_bs_default_y_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_clip_a, last.anim_tree_inspector_clip_a)) {
+      ui.set_anim_tree_inspector_clip_a(UiBinding::toUiString(vm.anim_tree_inspector_clip_a));
+      last.anim_tree_inspector_clip_a = vm.anim_tree_inspector_clip_a;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_clip_b, last.anim_tree_inspector_clip_b)) {
+      ui.set_anim_tree_inspector_clip_b(UiBinding::toUiString(vm.anim_tree_inspector_clip_b));
+      last.anim_tree_inspector_clip_b = vm.anim_tree_inspector_clip_b;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_blend2_amount, last.anim_tree_inspector_blend2_amount)) {
+      ui.set_anim_tree_inspector_blend2_amount(vm.anim_tree_inspector_blend2_amount);
+      last.anim_tree_inspector_blend2_amount = vm.anim_tree_inspector_blend2_amount;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_clip_name, last.anim_tree_inspector_clip_name)) {
+      ui.set_anim_tree_inspector_clip_name(UiBinding::toUiString(vm.anim_tree_inspector_clip_name));
+      last.anim_tree_inspector_clip_name = vm.anim_tree_inspector_clip_name;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bone_filter_enabled, last.anim_tree_inspector_bone_filter_enabled)) {
+      ui.set_anim_tree_inspector_bone_filter_enabled(vm.anim_tree_inspector_bone_filter_enabled);
+      last.anim_tree_inspector_bone_filter_enabled = vm.anim_tree_inspector_bone_filter_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_inspector_bone_filter_csv, last.anim_tree_inspector_bone_filter_csv)) {
+      ui.set_anim_tree_inspector_bone_filter_csv(UiBinding::toUiString(vm.anim_tree_inspector_bone_filter_csv));
+      last.anim_tree_inspector_bone_filter_csv = vm.anim_tree_inspector_bone_filter_csv;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_online, last.anim_tree_live_online)) {
+      ui.set_anim_tree_live_online(vm.anim_tree_live_online);
+      last.anim_tree_live_online = vm.anim_tree_live_online;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_pinned, last.anim_tree_live_pinned)) {
+      ui.set_anim_tree_live_pinned(vm.anim_tree_live_pinned);
+      last.anim_tree_live_pinned = vm.anim_tree_live_pinned;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_entity_name, last.anim_tree_live_entity_name)) {
+      ui.set_anim_tree_live_entity_name(UiBinding::toUiString(vm.anim_tree_live_entity_name));
+      last.anim_tree_live_entity_name = vm.anim_tree_live_entity_name;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_playing, last.anim_tree_live_playing)) {
+      ui.set_anim_tree_live_playing(vm.anim_tree_live_playing);
+      last.anim_tree_live_playing = vm.anim_tree_live_playing;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_active_state, last.anim_tree_live_active_state)) {
+      ui.set_anim_tree_live_active_state(UiBinding::toUiString(vm.anim_tree_live_active_state));
+      last.anim_tree_live_active_state = vm.anim_tree_live_active_state;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_state_progress, last.anim_tree_live_state_progress)) {
+      ui.set_anim_tree_live_state_progress(vm.anim_tree_live_state_progress);
+      last.anim_tree_live_state_progress = vm.anim_tree_live_state_progress;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_state_time_text, last.anim_tree_live_state_time_text)) {
+      ui.set_anim_tree_live_state_time_text(UiBinding::toUiString(vm.anim_tree_live_state_time_text));
+      last.anim_tree_live_state_time_text = vm.anim_tree_live_state_time_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_in_crossfade, last.anim_tree_live_in_crossfade)) {
+      ui.set_anim_tree_live_in_crossfade(vm.anim_tree_live_in_crossfade);
+      last.anim_tree_live_in_crossfade = vm.anim_tree_live_in_crossfade;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_crossfade_text, last.anim_tree_live_crossfade_text)) {
+      ui.set_anim_tree_live_crossfade_text(UiBinding::toUiString(vm.anim_tree_live_crossfade_text));
+      last.anim_tree_live_crossfade_text = vm.anim_tree_live_crossfade_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_crossfade_progress, last.anim_tree_live_crossfade_progress)) {
+      ui.set_anim_tree_live_crossfade_progress(vm.anim_tree_live_crossfade_progress);
+      last.anim_tree_live_crossfade_progress = vm.anim_tree_live_crossfade_progress;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_crossfade_captured, last.anim_tree_live_crossfade_captured)) {
+      ui.set_anim_tree_live_crossfade_captured(vm.anim_tree_live_crossfade_captured);
+      last.anim_tree_live_crossfade_captured = vm.anim_tree_live_crossfade_captured;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_oneshot_active, last.anim_tree_live_oneshot_active)) {
+      ui.set_anim_tree_live_oneshot_active(vm.anim_tree_live_oneshot_active);
+      last.anim_tree_live_oneshot_active = vm.anim_tree_live_oneshot_active;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_oneshot_text, last.anim_tree_live_oneshot_text)) {
+      ui.set_anim_tree_live_oneshot_text(UiBinding::toUiString(vm.anim_tree_live_oneshot_text));
+      last.anim_tree_live_oneshot_text = vm.anim_tree_live_oneshot_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_oneshot_progress, last.anim_tree_live_oneshot_progress)) {
+      ui.set_anim_tree_live_oneshot_progress(vm.anim_tree_live_oneshot_progress);
+      last.anim_tree_live_oneshot_progress = vm.anim_tree_live_oneshot_progress;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_add2_weight, last.anim_tree_live_add2_weight)) {
+      ui.set_anim_tree_live_add2_weight(vm.anim_tree_live_add2_weight);
+      last.anim_tree_live_add2_weight = vm.anim_tree_live_add2_weight;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_hot_apply_status, last.anim_tree_live_hot_apply_status)) {
+      ui.set_anim_tree_live_hot_apply_status(UiBinding::toUiString(vm.anim_tree_live_hot_apply_status));
+      last.anim_tree_live_hot_apply_status = vm.anim_tree_live_hot_apply_status;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_quick_edit_label, last.anim_tree_quick_edit_label)) {
+      ui.set_anim_tree_quick_edit_label(UiBinding::toUiString(vm.anim_tree_quick_edit_label));
+      last.anim_tree_quick_edit_label = vm.anim_tree_quick_edit_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_quick_edit_value, last.anim_tree_quick_edit_value)) {
+      ui.set_anim_tree_quick_edit_value(UiBinding::toUiString(vm.anim_tree_quick_edit_value));
+      last.anim_tree_quick_edit_value = vm.anim_tree_quick_edit_value;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_status, last.anim_tree_live_status)) {
+      ui.set_anim_tree_live_status(UiBinding::toUiString(vm.anim_tree_live_status));
+      last.anim_tree_live_status = vm.anim_tree_live_status;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.anim_tree_canvas_open_enabled, last.anim_tree_canvas_open_enabled)) {
@@ -4445,6 +5021,226 @@ struct MainEditorWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.profiler_inspect_detail, last.profiler_inspect_detail)) {
       ui.set_profiler_inspect_detail(UiBinding::toUiString(vm.profiler_inspect_detail));
       last.profiler_inspect_detail = vm.profiler_inspect_detail;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.render_graph_dock_open, last.render_graph_dock_open)) {
+      ui.set_render_graph_dock_open(vm.render_graph_dock_open);
+      last.render_graph_dock_open = vm.render_graph_dock_open;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_file_label, last.rg_file_label)) {
+      ui.set_rg_file_label(UiBinding::toUiString(vm.rg_file_label));
+      last.rg_file_label = vm.rg_file_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_is_dirty, last.rg_is_dirty)) {
+      ui.set_rg_is_dirty(vm.rg_is_dirty);
+      last.rg_is_dirty = vm.rg_is_dirty;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_can_undo, last.rg_can_undo)) {
+      ui.set_rg_can_undo(vm.rg_can_undo);
+      last.rg_can_undo = vm.rg_can_undo;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_can_redo, last.rg_can_redo)) {
+      ui.set_rg_can_redo(vm.rg_can_redo);
+      last.rg_can_redo = vm.rg_can_redo;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_zoom_percent_text, last.rg_zoom_percent_text)) {
+      ui.set_rg_zoom_percent_text(UiBinding::toUiString(vm.rg_zoom_percent_text));
+      last.rg_zoom_percent_text = vm.rg_zoom_percent_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_hot_reload_state, last.rg_hot_reload_state)) {
+      ui.set_rg_hot_reload_state(vm.rg_hot_reload_state);
+      last.rg_hot_reload_state = vm.rg_hot_reload_state;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_hot_reload_badge, last.rg_hot_reload_badge)) {
+      ui.set_rg_hot_reload_badge(UiBinding::toUiString(vm.rg_hot_reload_badge));
+      last.rg_hot_reload_badge = vm.rg_hot_reload_badge;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_hot_reload_error, last.rg_hot_reload_error)) {
+      ui.set_rg_hot_reload_error(UiBinding::toUiString(vm.rg_hot_reload_error));
+      last.rg_hot_reload_error = vm.rg_hot_reload_error;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_palette_search, last.rg_palette_search)) {
+      ui.set_rg_palette_search(UiBinding::toUiString(vm.rg_palette_search));
+      last.rg_palette_search = vm.rg_palette_search;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_palette_category, last.rg_palette_category)) {
+      ui.set_rg_palette_category(UiBinding::toUiString(vm.rg_palette_category));
+      last.rg_palette_category = vm.rg_palette_category;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_wire_active, last.rg_wire_active)) {
+      ui.set_rg_wire_active(vm.rg_wire_active);
+      last.rg_wire_active = vm.rg_wire_active;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_wire_x, last.rg_wire_x)) {
+      ui.set_rg_wire_x(vm.rg_wire_x);
+      last.rg_wire_x = vm.rg_wire_x;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_wire_y, last.rg_wire_y)) {
+      ui.set_rg_wire_y(vm.rg_wire_y);
+      last.rg_wire_y = vm.rg_wire_y;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_wire_w, last.rg_wire_w)) {
+      ui.set_rg_wire_w(vm.rg_wire_w);
+      last.rg_wire_w = vm.rg_wire_w;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_wire_h, last.rg_wire_h)) {
+      ui.set_rg_wire_h(vm.rg_wire_h);
+      last.rg_wire_h = vm.rg_wire_h;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_wire_commands, last.rg_wire_commands)) {
+      ui.set_rg_wire_commands(UiBinding::toUiString(vm.rg_wire_commands));
+      last.rg_wire_commands = vm.rg_wire_commands;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_edge_index, last.rg_selected_edge_index)) {
+      ui.set_rg_selected_edge_index(vm.rg_selected_edge_index);
+      last.rg_selected_edge_index = vm.rg_selected_edge_index;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_right_tab, last.rg_right_tab)) {
+      ui.set_rg_right_tab(vm.rg_right_tab);
+      last.rg_right_tab = vm.rg_right_tab;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_sub_tab, last.rg_live_sub_tab)) {
+      ui.set_rg_live_sub_tab(vm.rg_live_sub_tab);
+      last.rg_live_sub_tab = vm.rg_live_sub_tab;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_asset_summary_text, last.rg_asset_summary_text)) {
+      ui.set_rg_asset_summary_text(UiBinding::toUiString(vm.rg_asset_summary_text));
+      last.rg_asset_summary_text = vm.rg_asset_summary_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_has_selected_node, last.rg_has_selected_node)) {
+      ui.set_rg_has_selected_node(vm.rg_has_selected_node);
+      last.rg_has_selected_node = vm.rg_has_selected_node;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_id, last.rg_selected_node_id)) {
+      ui.set_rg_selected_node_id(UiBinding::toUiString(vm.rg_selected_node_id));
+      last.rg_selected_node_id = vm.rg_selected_node_id;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_type, last.rg_selected_node_type)) {
+      ui.set_rg_selected_node_type(UiBinding::toUiString(vm.rg_selected_node_type));
+      last.rg_selected_node_type = vm.rg_selected_node_type;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_label, last.rg_selected_node_label)) {
+      ui.set_rg_selected_node_label(UiBinding::toUiString(vm.rg_selected_node_label));
+      last.rg_selected_node_label = vm.rg_selected_node_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_enabled, last.rg_selected_node_enabled)) {
+      ui.set_rg_selected_node_enabled(vm.rg_selected_node_enabled);
+      last.rg_selected_node_enabled = vm.rg_selected_node_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_sink, last.rg_selected_node_sink)) {
+      ui.set_rg_selected_node_sink(vm.rg_selected_node_sink);
+      last.rg_selected_node_sink = vm.rg_selected_node_sink;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_queue, last.rg_selected_node_queue)) {
+      ui.set_rg_selected_node_queue(vm.rg_selected_node_queue);
+      last.rg_selected_node_queue = vm.rg_selected_node_queue;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_parallel, last.rg_selected_node_parallel)) {
+      ui.set_rg_selected_node_parallel(vm.rg_selected_node_parallel);
+      last.rg_selected_node_parallel = vm.rg_selected_node_parallel;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_is_custom, last.rg_selected_node_is_custom)) {
+      ui.set_rg_selected_node_is_custom(vm.rg_selected_node_is_custom);
+      last.rg_selected_node_is_custom = vm.rg_selected_node_is_custom;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_selected_node_allows_custom_ports, last.rg_selected_node_allows_custom_ports)) {
+      ui.set_rg_selected_node_allows_custom_ports(vm.rg_selected_node_allows_custom_ports);
+      last.rg_selected_node_allows_custom_ports = vm.rg_selected_node_allows_custom_ports;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_push_const_bytes, last.rg_push_const_bytes)) {
+      ui.set_rg_push_const_bytes(vm.rg_push_const_bytes);
+      last.rg_push_const_bytes = vm.rg_push_const_bytes;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_push_const_overflow, last.rg_push_const_overflow)) {
+      ui.set_rg_push_const_overflow(vm.rg_push_const_overflow);
+      last.rg_push_const_overflow = vm.rg_push_const_overflow;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_paused, last.rg_live_paused)) {
+      ui.set_rg_live_paused(vm.rg_live_paused);
+      last.rg_live_paused = vm.rg_live_paused;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_has_snapshot, last.rg_live_has_snapshot)) {
+      ui.set_rg_live_has_snapshot(vm.rg_live_has_snapshot);
+      last.rg_live_has_snapshot = vm.rg_live_has_snapshot;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_parallel_badge, last.rg_live_parallel_badge)) {
+      ui.set_rg_live_parallel_badge(UiBinding::toUiString(vm.rg_live_parallel_badge));
+      last.rg_live_parallel_badge = vm.rg_live_parallel_badge;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_async_badge, last.rg_live_async_badge)) {
+      ui.set_rg_live_async_badge(UiBinding::toUiString(vm.rg_live_async_badge));
+      last.rg_live_async_badge = vm.rg_live_async_badge;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_summary_line1, last.rg_live_summary_line1)) {
+      ui.set_rg_live_summary_line1(UiBinding::toUiString(vm.rg_live_summary_line1));
+      last.rg_live_summary_line1 = vm.rg_live_summary_line1;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_summary_line2, last.rg_live_summary_line2)) {
+      ui.set_rg_live_summary_line2(UiBinding::toUiString(vm.rg_live_summary_line2));
+      last.rg_live_summary_line2 = vm.rg_live_summary_line2;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_summary_line3, last.rg_live_summary_line3)) {
+      ui.set_rg_live_summary_line3(UiBinding::toUiString(vm.rg_live_summary_line3));
+      last.rg_live_summary_line3 = vm.rg_live_summary_line3;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_live_summary_line4, last.rg_live_summary_line4)) {
+      ui.set_rg_live_summary_line4(UiBinding::toUiString(vm.rg_live_summary_line4));
+      last.rg_live_summary_line4 = vm.rg_live_summary_line4;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_diag_expanded, last.rg_diag_expanded)) {
+      ui.set_rg_diag_expanded(vm.rg_diag_expanded);
+      last.rg_diag_expanded = vm.rg_diag_expanded;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_diag_error_count, last.rg_diag_error_count)) {
+      ui.set_rg_diag_error_count(vm.rg_diag_error_count);
+      last.rg_diag_error_count = vm.rg_diag_error_count;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.rg_diag_warning_count, last.rg_diag_warning_count)) {
+      ui.set_rg_diag_warning_count(vm.rg_diag_warning_count);
+      last.rg_diag_warning_count = vm.rg_diag_warning_count;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.slint_preview_selected_index, last.slint_preview_selected_index)) {

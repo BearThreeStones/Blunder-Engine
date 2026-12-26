@@ -44,13 +44,15 @@ enum class DockPanelKind : uint8_t {
   extension,
   external_panel,
   render_graph,
+  animation_tree,
 };
 
-/// Viewport, Profiler, and Render Graph stay in-host.
+/// Viewport, Profiler, Render Graph, and Animation Tree stay in-host.
 inline bool dockPanelOpensNativeOsWindow(DockPanelKind kind) {
   return kind != DockPanelKind::viewport &&
          kind != DockPanelKind::profiler &&
-         kind != DockPanelKind::render_graph;
+         kind != DockPanelKind::render_graph &&
+         kind != DockPanelKind::animation_tree;
 }
 
 enum class DockDragState : uint8_t {

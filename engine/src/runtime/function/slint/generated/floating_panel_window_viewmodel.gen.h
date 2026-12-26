@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct FloatingPanelWindowViewModel {
-  static constexpr std::size_t k_property_count = 293;
-  static constexpr std::size_t k_two_way_count = 200;
+  static constexpr std::size_t k_property_count = 294;
+  static constexpr std::size_t k_two_way_count = 201;
   int node_id{0};
   int panel_kind{0};
   std::string title_text{""};

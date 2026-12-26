@@ -79,6 +79,7 @@ add_library(engine_runtime STATIC
     "function/slint/slint_designer.cpp"
     "function/slint/slint_console_panel.cpp"
     "function/slint/slint_render_graph_panel.cpp"
+    "function/slint/slint_animation_tree_panel.cpp"
     "function/slint/slint_attachment_preview.cpp"
     "core/log/log_access.h"
     "core/log/log_access.cpp"
@@ -421,6 +422,8 @@ add_library(engine_runtime STATIC
     "function/editor/animation_tree_canvas_document.cpp"
     "function/editor/animation_tree_live_snapshot.h"
     "function/editor/animation_tree_live_snapshot.cpp"
+    "function/editor/animation_tree_editor_controller.h"
+    "function/editor/animation_tree_editor_controller.cpp"
     "function/editor/animation_sync_cine_preview_controller.h"
     "function/editor/animation_sync_cine_preview_controller.cpp"
     "function/editor/document_history_helpers.h"
@@ -496,6 +499,7 @@ if(MSVC)
         "function/slint/slint_preview_bind.cpp"
         "function/slint/slint_console_panel.cpp"
         "function/slint/slint_render_graph_panel.cpp"
+        "function/slint/slint_animation_tree_panel.cpp"
         PROPERTIES
             COMPILE_OPTIONS "/Zm400;/bigobj"
             SKIP_PRECOMPILE_HEADERS ON

@@ -372,7 +372,17 @@ export component InspectorPanel inherits Rectangle {
     callback pick-clip-choice(string, string, string);
 
     in property <bool> anim-tree-canvas-open-enabled: false;
+    in property <bool> anim-tree-canvas-open: false;
+    in property <bool> anim-tree-canvas-dirty: false;
+    in property <bool> anim-tree-can-save: false;
+    in property <string> anim-tree-selected-label: "";
+    in property <string> anim-tree-selected-detail: "";
+    in property <string> anim-tree-selected-edit-label: "";
+    in property <string> anim-tree-selected-edit-value: "";
+    in property <string> anim-tree-live-status: "";
     callback open-anim-tree-canvas-requested();
+    callback anim-tree-quick-edit-committed(string);
+    callback anim-tree-save-requested();
 
     background: EditorTheme.window;
     border-color: EditorTheme.hairline;
@@ -3746,6 +3756,64 @@ export component InspectorPanel inherits Rectangle {
                         text: "Select Object with AnimationTree Asset GUID";
                         color: EditorTheme.muted;
                         font-size: 11px;
+                    }
+                    if root.anim-tree-canvas-open: Rectangle {
+                        border-radius: 4px;
+                        background: EditorTheme.toolbar;
+                        border-width: 1px;
+                        border-color: EditorTheme.hairline;
+                        FlexboxLayout {
+                            flex-direction: column;
+                            padding: 6px;
+                            spacing: 4px;
+                            Text {
+                                text: root.anim-tree-selected-label;
+                                color: EditorTheme.default-text;
+                                font-size: 11px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if root.anim-tree-selected-detail != "": Text {
+                                text: root.anim-tree-selected-detail;
+                                color: EditorTheme.muted;
+                                font-size: 10px;
+                                overflow: elide;
+                            }
+                            if root.anim-tree-selected-edit-label != "": FlexboxLayout {
+                                flex-direction: row;
+                                spacing: 4px;
+                                cross-axis-alignment: center;
+                                Text {
+                                    text: root.anim-tree-selected-edit-label;
+                                    color: EditorTheme.muted;
+                                    font-size: 10px;
+                                    horizontal-stretch: 0;
+                                }
+                                EditorCompactField {
+                                    horizontal-stretch: 1;
+                                    text: root.anim-tree-selected-edit-value;
+                                    accepted => { root.anim-tree-quick-edit-committed(self.text); }
+                                }
+                            }
+                            FlexboxLayout {
+                                flex-direction: row;
+                                cross-axis-alignment: center;
+                                spacing: 6px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.anim-tree-live-status;
+                                    color: EditorTheme.muted;
+                                    font-size: 9px;
+                                    overflow: elide;
+                                }
+                                EditorButton {
+                                    text: "Save";
+                                    enabled: root.anim-tree-can-save;
+                                    primary: root.anim-tree-can-save;
+                                    clicked => { root.anim-tree-save-requested(); }
+                                }
+                            }
+                        }
                     }
             }
         }

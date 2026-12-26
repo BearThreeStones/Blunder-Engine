@@ -1,146 +1,1796 @@
-import { EditorButton } from "editor_controls.slint";
+import {
+    EditorTheme,
+    EditorButton,
+    EditorCompactField,
+    EditorToggle,
+    EditorSegmented,
+    EditorSlider,
+    EditorFoldout,
+    EditorMenuRow
+} from "editor_controls.slint";
 
 export struct AnimationTreeCanvasNodeRow {
     node-id: string,
-    kind: string,
-    x: float,
-    y: float,
+    title: string,
+    subtitle: string,
+    kind-badge: string,
+    kind-int: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    selected: bool,
+    is-start: bool,
+    can-drill-down: bool,
+    deletable: bool,
+    live-active: bool,
+    live-pulse: bool,
+    live-progress: float,
+    live-badge: string,
+}
+
+export struct AnimationTreeCanvasPortRow {
+    node-id: string,
+    port-name: string,
+    is-output: bool,
+    port-type: int,
+    connected: bool,
+    is-wire-source: bool,
+    is-compat-target: bool,
+    x: length,
+    y: length,
 }
 
 export struct AnimationTreeCanvasEdgeRow {
+    edge-index: int,
     label: string,
+    fade-badge: string,
+    is-transition: bool,
+    selected: bool,
+    deletable: bool,
+    live-crossfade: bool,
+    live-crossfade-progress: float,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    mid-x: length,
+    mid-y: length,
+    commands: string,
+    arrow-commands: string,
 }
 
-/// Lean Phase 7 Canvas: topology authorship surface (no bound live preview).
+export struct AnimationTreeBreadcrumbRow {
+    index: int,
+    label: string,
+    active: bool,
+}
+
+export struct AnimationTreeTransitionCondRow {
+    cond-index: int,
+    source: string,
+    param-name: string,
+    op: string,
+    value-text: string,
+    is-bool: bool,
+    is-int: bool,
+}
+
+export struct AnimationTreeBlendPointRow {
+    point-index: int,
+    clip-name: string,
+    x-text: string,
+    y-text: string,
+    live-weight-text: string,
+}
+
+export struct AnimationTreeParamRow {
+    name: string,
+    kind: string,
+    kind-int: int,
+    default-text: string,
+    bool-value: bool,
+    float-value: float,
+    int-value: int,
+    live-text: string,
+}
+
 export component AnimationTreeCanvasPanel inherits Rectangle {
+    // Document / toolbar state
     in property <bool> canvas-open: false;
     in property <string> asset-guid: "";
+    in property <string> doc-label: "No document";
     in property <bool> dirty: false;
+    in property <bool> can-save: false;
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <string> undo-label: "";
+    in property <string> redo-label: "";
+    in property <bool> open-from-selection-enabled: false;
+    in property <string> zoom-percent-text: "100%";
+
+    // Sub-graph & breadcrumbs
+    in property <int> sub-graph-kind: 0; // 0=Root, 1=SM, 2=BS1D, 3=BS2D, 4=Blend2
+    in property <[AnimationTreeBreadcrumbRow]> breadcrumbs: [];
+
+    // Grid & BlendSpace overlay
+    in property <string> grid-minor-commands: "";
+    in property <string> grid-major-commands: "";
+    in property <bool> bs-overlay-visible: false;
+    in property <bool> bs-overlay-is-2d: false;
+    in property <string> bs-axis-x-label: "";
+    in property <string> bs-axis-y-label: "";
+    in property <length> bs-domain-x: 0px;
+    in property <length> bs-domain-y: 0px;
+    in property <length> bs-domain-w: 1px;
+    in property <length> bs-domain-h: 1px;
+    in property <bool> bs-has-live-cursor: false;
+    in property <length> bs-cursor-x: 0px;
+    in property <length> bs-cursor-y: 0px;
+
+    // Graph data
     in property <[AnimationTreeCanvasNodeRow]> nodes: [];
+    in property <[AnimationTreeCanvasPortRow]> ports: [];
     in property <[AnimationTreeCanvasEdgeRow]> edges: [];
+    in property <bool> wire-active: false;
+    in property <length> wire-x: 0px;
+    in property <length> wire-y: 0px;
+    in property <length> wire-w: 1px;
+    in property <length> wire-h: 1px;
+    in property <string> wire-commands: "";
 
-    callback close-requested();
-    callback save-requested();
+    // Right pane tabs & Inspector
+    in-out property <int> right-tab: 0;
+    in property <int> selection-kind: 0;
+    in property <string> inspector-title: "No Document";
+    in property <string> inspector-subtitle: "";
+    in property <bool> inspector-renamable: false;
+    in property <bool> inspector-deletable: false;
+    in property <string> inspector-rename-value: "";
+    in property <string> inspector-start-state: "";
+    in property <string> inspector-base-summary: "";
+    in property <bool> inspector-time-seek-explicit: false;
+    in property <string> inspector-state-kind: "clip";
+    in property <string> inspector-state-target: "";
+    in property <bool> inspector-state-is-start: false;
+    in property <int> inspector-edge-index: -1;
+    in property <string> inspector-edge-from: "";
+    in property <string> inspector-edge-to: "";
+    in property <string> inspector-edge-fade-text: "0.00";
+    in property <string> inspector-edge-priority-text: "0";
+    in property <bool> inspector-edge-at-end: false;
+    in property <[AnimationTreeTransitionCondRow]> selected-transition-conditions: [];
+    in property <string> inspector-bs-min-x-text: "0";
+    in property <string> inspector-bs-max-x-text: "1";
+    in property <string> inspector-bs-min-y-text: "-1";
+    in property <string> inspector-bs-max-y-text: "1";
+    in property <string> inspector-bs-default-x-text: "0";
+    in property <string> inspector-bs-default-y-text: "0";
+    in property <[AnimationTreeBlendPointRow]> selected-blend-points: [];
+    in property <string> inspector-clip-a: "";
+    in property <string> inspector-clip-b: "";
+    in property <float> inspector-blend2-amount: 0.0;
+    in property <string> inspector-clip-name: "";
+    in property <bool> inspector-bone-filter-enabled: false;
+    in property <string> inspector-bone-filter-csv: "";
+    in property <[AnimationTreeParamRow]> authored-params: [];
+
+    // Live runtime panel
+    in property <bool> live-online: false;
+    in property <bool> live-pinned: false;
+    in property <string> live-entity-name: "";
+    in property <bool> live-playing: false;
+    in property <string> live-active-state: "";
+    in property <float> live-state-progress: 0.0;
+    in property <string> live-state-time-text: "";
+    in property <bool> live-in-crossfade: false;
+    in property <string> live-crossfade-text: "";
+    in property <float> live-crossfade-progress: 0.0;
+    in property <bool> live-crossfade-captured: false;
+    in property <bool> live-oneshot-active: false;
+    in property <string> live-oneshot-text: "";
+    in property <float> live-oneshot-progress: 0.0;
+    in property <float> live-add2-weight: 0.0;
+    in property <string> live-hot-apply-status: "";
+    in property <[AnimationTreeParamRow]> live-params: [];
+    in property <[string]> live-state-names: [];
+
+    // Local interaction state
+    private property <bool> is-panning: false;
+    private property <bool> right-pan-moved: false;
+    private property <bool> space-held: false;
+    private property <length> pan-last-x: 0px;
+    private property <length> pan-last-y: 0px;
+    private property <length> pan-down-x: 0px;
+    private property <length> pan-down-y: 0px;
+    private property <bool> context-menu-open: false;
+    private property <length> context-menu-x: 0px;
+    private property <length> context-menu-y: 0px;
+    private property <bool> params-expanded: true;
+    private property <bool> dragging-node: false;
+    private property <string> dragging-node-id: "";
+    private property <length> drag-start-x: 0px;
+    private property <length> drag-start-y: 0px;
+    private property <bool> scrubbing-bs: false;
+
+    out property <bool> canvas-focused: anim-tree__keys.has-focus;
+
+    // Document / toolbar callbacks
+    callback new-requested();
     callback open-from-selection-requested();
+    callback save-requested();
+    callback close-requested();
+    callback undo-requested();
+    callback redo-requested();
+    callback fit-requested();
+    callback reset-view-requested();
+    callback zoom-step-requested(float);
+    callback live-pin-toggled();
+    callback live-play-toggled();
+    callback live-step-requested();
 
-    visible: root.canvas-open;
-    background: #1e1e1ef2;
+    // Navigation & node creation
+    callback nav-up-requested();
+    callback breadcrumb-clicked(int);
+    callback add-node-requested(string, float, float);
+
+    // Canvas interaction
+    callback canvas-resized(float, float);
+    callback canvas-pan(float, float);
+    callback canvas-zoom(float, float, float);
+    callback canvas-empty-clicked();
+    callback canvas-cancel-wire();
+    callback canvas-pointer-moved(float, float);
+    callback canvas-focus-changed(bool);
+    callback bs-canvas-scrub(float, float);
+
+    // Nodes / ports / edges
+    callback node-selected(string);
+    callback node-double-clicked(string);
+    callback node-drag-start(string);
+    callback node-drag-move(string, float, float);
+    callback node-drag-end(string);
+    callback node-delete-requested(string);
+    callback port-clicked(string, string, bool, int, float, float);
+    callback port-disconnect-requested(string, string, bool, int);
+    callback edge-selected(int);
+    callback edge-delete-requested(int);
+
+    // Inspector mutations
+    callback inspector-rename-committed(string);
+    callback inspector-delete-selected();
+    callback inspector-set-start-state(string);
+    callback inspector-state-edited(string, string);
+    callback inspector-edge-fade-committed(string);
+    callback inspector-edge-priority-committed(string);
+    callback inspector-edge-at-end-toggled(bool);
+    callback inspector-edge-cond-add();
+    callback inspector-edge-cond-remove(int);
+    callback inspector-edge-cond-edited(int, string, string, string, string);
+    callback inspector-bs-range-committed(string, string, string, string);
+    callback inspector-bs-default-committed(string, string);
+    callback inspector-bs-point-add();
+    callback inspector-bs-point-remove(int);
+    callback inspector-bs-point-edited(int, string, string, string);
+    callback inspector-blend2-clips-committed(string, string);
+    callback inspector-blend2-amount-changed(float);
+    callback inspector-clip-name-committed(string);
+    callback inspector-bone-filter-toggled(bool);
+    callback inspector-bone-filter-csv-committed(string);
+    callback inspector-time-seek-toggled(bool);
+    callback inspector-param-add(string);
+    callback inspector-param-remove(string);
+    callback inspector-param-default-bool(string, bool);
+    callback inspector-param-default-text(string, string);
+
+    // Live scrubbing
+    callback live-param-bool-changed(string, bool);
+    callback live-param-float-changed(string, float);
+    callback live-param-int-changed(string, int);
+    callback live-param-trigger-fired(string);
+    callback live-add2-weight-changed(float);
+    callback live-oneshot-fired();
+    callback live-travel-requested(string);
+
+    background: EditorTheme.window;
     border-width: 1px;
-    border-color: #3a3a3a;
-    border-radius: 4px;
+    border-color: EditorTheme.hairline;
     clip: true;
 
-    anim-canvas__col := FlexboxLayout {
+    anim-tree__root-col := FlexboxLayout {
+        width: 100%;
+        height: 100%;
         flex-direction: column;
         flex-wrap: no-wrap;
-        padding: 8px;
-        spacing: 6px;
+        spacing: 0px;
 
-        anim-canvas__header := FlexboxLayout {
-            flex-direction: FlexboxLayoutDirection.row;
-            flex-wrap: no-wrap;
-            spacing: 8px;
-            alignment: stretch;
-            cross-axis-alignment: center;
-            height: 22px;
+        // 1. Top Toolbar
+            anim-tree__toolbar := Rectangle {
+                height: 32px;
+                vertical-stretch: 0;
+                background: EditorTheme.toolbar;
+                border-width: 1px;
+                border-color: EditorTheme.hairline;
 
-            Text {
-                horizontal-stretch: 1;
-                text: "AnimationTree Canvas";
-                color: #f0f0f0;
-                font-size: 13px;
-                font-weight: 700;
-                vertical-alignment: center;
-                overflow: elide;
+                FlexboxLayout {
+                    width: 100%;
+                    height: 100%;
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    cross-axis-alignment: center;
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+
+                    EditorButton {
+                        text: "New";
+                        height: 22px;
+                        clicked => { root.new-requested(); }
+                    }
+                    EditorButton {
+                        text: "Open Sel";
+                        height: 22px;
+                        enabled: root.open-from-selection-enabled;
+                        clicked => { root.open-from-selection-requested(); }
+                    }
+                    EditorButton {
+                        text: "Save";
+                        height: 22px;
+                        primary: root.can-save;
+                        enabled: root.can-save;
+                        clicked => { root.save-requested(); }
+                    }
+                    EditorButton {
+                        text: "Undo";
+                        height: 22px;
+                        enabled: root.can-undo;
+                        tooltip: root.undo-label;
+                        clicked => { root.undo-requested(); }
+                    }
+                    EditorButton {
+                        text: "Redo";
+                        height: 22px;
+                        enabled: root.can-redo;
+                        tooltip: root.redo-label;
+                        clicked => { root.redo-requested(); }
+                    }
+                    Rectangle { width: 1px; height: 16px; background: EditorTheme.hairline; horizontal-stretch: 0; }
+                    EditorButton {
+                        text: "Fit";
+                        height: 22px;
+                        clicked => { root.fit-requested(); }
+                    }
+                    EditorButton {
+                        text: "-";
+                        height: 22px;
+                        min-width: 22px;
+                        clicked => { root.zoom-step-requested(-1.0); }
+                    }
+                    Text {
+                        text: root.zoom-percent-text;
+                        color: EditorTheme.default-text;
+                        font-size: EditorTheme.font-sm;
+                        width: 40px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        horizontal-stretch: 0;
+                    }
+                    EditorButton {
+                        text: "+";
+                        height: 22px;
+                        min-width: 22px;
+                        clicked => { root.zoom-step-requested(1.0); }
+                    }
+                    EditorButton {
+                        text: "Reset";
+                        height: 22px;
+                        clicked => { root.reset-view-requested(); }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.dirty ? "\{root.doc-label} *" : root.doc-label;
+                        color: EditorTheme.muted;
+                        font-size: EditorTheme.font-sm;
+                        overflow: elide;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        height: 20px;
+                        border-radius: 3px;
+                        horizontal-stretch: 0;
+                        background: root.live-online ? #203b28 : #2b2d31;
+                        border-width: 1px;
+                        border-color: root.live-online ? #57C278 : EditorTheme.hairline;
+                        FlexboxLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            cross-axis-alignment: center;
+                            Text {
+                                text: root.live-online ? "Live: \{root.live-entity-name}" : "Offline";
+                                color: root.live-online ? #57C278 : EditorTheme.muted;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    EditorButton {
+                        text: root.live-pinned ? "Pinned" : "Follow";
+                        height: 22px;
+                        checked: root.live-pinned;
+                        clicked => { root.live-pin-toggled(); }
+                    }
+                    EditorButton {
+                        text: root.live-playing ? "Pause" : "Play";
+                        height: 22px;
+                        enabled: root.live-online;
+                        clicked => { root.live-play-toggled(); }
+                    }
+                    EditorButton {
+                        text: "Close";
+                        height: 22px;
+                        ghost: true;
+                        clicked => { root.close-requested(); }
+                    }
+                }
             }
-            if root.dirty: Text {
-                horizontal-stretch: 0;
-                text: "(dirty)";
-                color: #e0a060;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-            EditorButton {
-                text: "Save";
-                enabled: root.dirty;
-                clicked => { root.save-requested(); }
-            }
-            EditorButton {
-                text: "Close";
-                clicked => { root.close-requested(); }
-            }
-        }
 
-        Text {
-            height: 16px;
-            text: root.asset-guid != "" ? root.asset-guid : "(no Asset)";
-            color: #a8a8a8;
-            font-size: 11px;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        Text {
-            height: 16px;
-            text: "Nodes (topology-only — no live preview)";
-            color: #c8c8c8;
-            font-size: 11px;
-            vertical-alignment: center;
-        }
+            // 2. Breadcrumb & Quick-Add Bar
+            anim-tree__breadcrumb := Rectangle {
+                height: 26px;
+                vertical-stretch: 0;
+                background: EditorTheme.window;
+                border-width: 1px;
+                border-color: EditorTheme.hairline;
 
-        anim-canvas__nodes := FlexboxLayout {
-            flex-direction: column;
-            flex-wrap: no-wrap;
-            spacing: 2px;
+                FlexboxLayout {
+                    width: 100%;
+                    height: 100%;
+                    flex-direction: row;
+                    flex-wrap: no-wrap;
+                    cross-axis-alignment: center;
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
 
-            for row in root.nodes: FlexboxLayout {
-                flex-direction: FlexboxLayoutDirection.row;
+                    EditorButton {
+                        text: "Up";
+                        height: 20px;
+                        enabled: root.breadcrumbs.length > 1;
+                        clicked => { root.nav-up-requested(); }
+                    }
+
+                    for bc in root.breadcrumbs: FlexboxLayout {
+                        flex-direction: row;
+                        flex-wrap: no-wrap;
+                        cross-axis-alignment: center;
+                        spacing: 3px;
+                        horizontal-stretch: 0;
+                        if bc.index > 0: Text {
+                            text: ">";
+                            color: EditorTheme.muted;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                        EditorButton {
+                            text: bc.label;
+                            height: 20px;
+                            checked: bc.active;
+                            ghost: !bc.active;
+                            clicked => { root.breadcrumb-clicked(bc.index); }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if root.canvas-open && root.sub-graph-kind == 0: FlexboxLayout {
+                        flex-direction: row;
+                        spacing: 3px;
+                        horizontal-stretch: 0;
+                        EditorButton { text: "+ Blend1D"; height: 20px; clicked => { root.add-node-requested("BlendSpace1D", 140.0, 220.0); } }
+                        EditorButton { text: "+ Blend2D"; height: 20px; clicked => { root.add-node-requested("BlendSpace2D", 160.0, 260.0); } }
+                        EditorButton { text: "+ Blend2"; height: 20px; clicked => { root.add-node-requested("Blend2", 180.0, 300.0); } }
+                        EditorButton { text: "+ OneShot"; height: 20px; clicked => { root.add-node-requested("OneShot", 310.0, 40.0); } }
+                        EditorButton { text: "+ Add2"; height: 20px; clicked => { root.add-node-requested("Add2", 540.0, 40.0); } }
+                    }
+                    if root.canvas-open && root.sub-graph-kind == 1: FlexboxLayout {
+                        flex-direction: row;
+                        spacing: 3px;
+                        horizontal-stretch: 0;
+                        EditorButton { text: "+ Clip State"; height: 20px; clicked => { root.add-node-requested("StateClip", 160.0, 140.0); } }
+                        EditorButton { text: "+ BS1D State"; height: 20px; clicked => { root.add-node-requested("StateBlend1D", 220.0, 180.0); } }
+                        EditorButton { text: "+ BS2D State"; height: 20px; clicked => { root.add-node-requested("StateBlend2D", 260.0, 220.0); } }
+                        EditorButton { text: "+ Blend2 State"; height: 20px; clicked => { root.add-node-requested("StateBlend2", 300.0, 260.0); } }
+                    }
+                    if root.canvas-open && (root.sub-graph-kind == 2 || root.sub-graph-kind == 3): EditorButton {
+                        text: "+ Point";
+                        height: 20px;
+                        clicked => { root.add-node-requested("BlendPoint", 300.0, 170.0); }
+                    }
+                }
+            }
+
+            // 3. Body: Canvas + Right Tab Pane
+            anim-tree__body := FlexboxLayout {
+                vertical-stretch: 1;
+                flex-direction: row;
                 flex-wrap: no-wrap;
-                spacing: 8px;
-                alignment: stretch;
-                cross-axis-alignment: center;
-                height: 16px;
+                spacing: 0px;
 
-                Text {
-                    width: 100px;
-                    horizontal-stretch: 0;
-                    text: row.kind;
-                    color: #8ab4f8;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                Text {
+                // Center Interactive 2D Canvas (FocusScope wraps ONLY the canvas)
+                anim-tree__keys := FocusScope {
                     horizontal-stretch: 1;
-                    text: row.node-id;
-                    color: #e0e0e0;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                    overflow: elide;
+
+                    changed has-focus => {
+                        if (!self.has-focus) {
+                            root.space-held = false;
+                        }
+                        root.canvas-focus-changed(self.has-focus);
+                    }
+                    key-pressed(event) => {
+                        if (event.text == " ") {
+                            root.space-held = true;
+                            return accept;
+                        }
+                        if (!event.modifiers.control && (event.text == "f" || event.text == "F")) {
+                            root.fit-requested();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    key-released(event) => {
+                        if (event.text == " ") {
+                            root.space-held = false;
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    anim-tree__canvas := Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        background: #1a1d22;
+                        clip: true;
+
+                    init => {
+                        root.canvas-resized(self.width / 1px, self.height / 1px);
+                    }
+                    changed width => {
+                        root.canvas-resized(self.width / 1px, self.height / 1px);
+                    }
+                    changed height => {
+                        root.canvas-resized(self.width / 1px, self.height / 1px);
+                    }
+
+                    // Adaptive Grid Background
+                    Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: max(1, parent.width / 1px);
+                        viewbox-height: max(1, parent.height / 1px);
+                        commands: root.grid-minor-commands;
+                        fill: transparent;
+                        stroke: #252930;
+                        stroke-width: 1px;
+                    }
+                    Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: max(1, parent.width / 1px);
+                        viewbox-height: max(1, parent.height / 1px);
+                        commands: root.grid-major-commands;
+                        fill: transparent;
+                        stroke: #303640;
+                        stroke-width: 1px;
+                    }
+
+                    // Background Pan / Zoom / Context Menu
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                anim-tree__keys.focus();
+                                if (event.button == PointerEventButton.middle ||
+                                    (event.button == PointerEventButton.left && root.space-held)) {
+                                    root.context-menu-open = false;
+                                    root.is-panning = true;
+                                    root.pan-last-x = self.mouse-x;
+                                    root.pan-last-y = self.mouse-y;
+                                } else if (event.button == PointerEventButton.right) {
+                                    root.is-panning = true;
+                                    root.right-pan-moved = false;
+                                    root.pan-down-x = self.mouse-x;
+                                    root.pan-down-y = self.mouse-y;
+                                    root.pan-last-x = self.mouse-x;
+                                    root.pan-last-y = self.mouse-y;
+                                } else if (event.button == PointerEventButton.left) {
+                                    root.context-menu-open = false;
+                                    root.canvas-empty-clicked();
+                                }
+                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                if (event.button == PointerEventButton.right && !root.right-pan-moved) {
+                                    if (root.wire-active) {
+                                        root.canvas-cancel-wire();
+                                    } else {
+                                        root.context-menu-x = min(self.mouse-x, max(0px, anim-tree__canvas.width - 170px));
+                                        root.context-menu-y = min(self.mouse-y, max(0px, anim-tree__canvas.height - 200px));
+                                        root.context-menu-open = true;
+                                    }
+                                }
+                                root.is-panning = false;
+                                root.right-pan-moved = false;
+                            }
+                        }
+                        moved => {
+                            if (root.is-panning) {
+                                if (abs(self.mouse-x - root.pan-down-x) > 4px ||
+                                    abs(self.mouse-y - root.pan-down-y) > 4px) {
+                                    root.right-pan-moved = true;
+                                }
+                                root.canvas-pan((self.mouse-x - root.pan-last-x) / 1px,
+                                                (self.mouse-y - root.pan-last-y) / 1px);
+                                root.pan-last-x = self.mouse-x;
+                                root.pan-last-y = self.mouse-y;
+                            } else if (root.wire-active) {
+                                root.canvas-pointer-moved(self.mouse-x / 1px, self.mouse-y / 1px);
+                            }
+                        }
+                        scroll-event(event) => {
+                            root.canvas-zoom(event.delta-y / 1px, self.mouse-x / 1px, self.mouse-y / 1px);
+                            return accept;
+                        }
+                    }
+
+                    // BlendSpace 1D / 2D Domain Overlay
+                    if root.bs-overlay-visible: Rectangle {
+                        x: root.bs-domain-x;
+                        y: root.bs-domain-y;
+                        width: root.bs-domain-w;
+                        height: root.bs-domain-h;
+                        background: #222730cc;
+                        border-width: 1px;
+                        border-color: #465063;
+                        border-radius: 4px;
+
+                        if root.bs-overlay-is-2d: Rectangle {
+                            x: parent.width * 0.5;
+                            y: 0px;
+                            width: 1px;
+                            height: parent.height;
+                            background: #3a4252;
+                        }
+                        if root.bs-overlay-is-2d: Rectangle {
+                            x: 0px;
+                            y: parent.height * 0.5;
+                            width: parent.width;
+                            height: 1px;
+                            background: #3a4252;
+                        }
+                        if !root.bs-overlay-is-2d: Rectangle {
+                            x: 0px;
+                            y: parent.height * 0.5 - 1px;
+                            width: parent.width;
+                            height: 2px;
+                            background: #4f5c73;
+                        }
+
+                        Text {
+                            x: 6px;
+                            y: 4px;
+                            text: root.bs-axis-x-label;
+                            color: EditorTheme.muted;
+                            font-size: 10px;
+                        }
+                        if root.bs-overlay-is-2d: Text {
+                            x: 6px;
+                            y: 18px;
+                            text: root.bs-axis-y-label;
+                            color: EditorTheme.muted;
+                            font-size: 10px;
+                        }
+
+                        // Left-drag inside domain to scrub live cursor; middle/right drag pans; scroll zooms.
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    anim-tree__keys.focus();
+                                    if (event.button == PointerEventButton.left && !root.space-held && root.live-online) {
+                                        root.context-menu-open = false;
+                                        root.scrubbing-bs = true;
+                                        root.bs-canvas-scrub(
+                                            (root.bs-domain-x + self.mouse-x) / 1px,
+                                            (root.bs-domain-y + self.mouse-y) / 1px);
+                                    } else if (event.button == PointerEventButton.middle ||
+                                               (event.button == PointerEventButton.left && root.space-held)) {
+                                        root.context-menu-open = false;
+                                        root.is-panning = true;
+                                        root.pan-last-x = root.bs-domain-x + self.mouse-x;
+                                        root.pan-last-y = root.bs-domain-y + self.mouse-y;
+                                    } else if (event.button == PointerEventButton.right) {
+                                        root.is-panning = true;
+                                        root.right-pan-moved = false;
+                                        root.pan-down-x = root.bs-domain-x + self.mouse-x;
+                                        root.pan-down-y = root.bs-domain-y + self.mouse-y;
+                                        root.pan-last-x = root.bs-domain-x + self.mouse-x;
+                                        root.pan-last-y = root.bs-domain-y + self.mouse-y;
+                                    }
+                                } else if (event.kind == PointerEventKind.up ||
+                                           event.kind == PointerEventKind.cancel) {
+                                    if (event.button == PointerEventButton.right && !root.right-pan-moved) {
+                                        if (root.wire-active) {
+                                            root.canvas-cancel-wire();
+                                        } else {
+                                            root.context-menu-x = min(root.bs-domain-x + self.mouse-x, max(0px, anim-tree__canvas.width - 170px));
+                                            root.context-menu-y = min(root.bs-domain-y + self.mouse-y, max(0px, anim-tree__canvas.height - 200px));
+                                            root.context-menu-open = true;
+                                        }
+                                    }
+                                    root.scrubbing-bs = false;
+                                    root.is-panning = false;
+                                    root.right-pan-moved = false;
+                                }
+                            }
+                            moved => {
+                                if (root.scrubbing-bs && root.live-online) {
+                                    root.bs-canvas-scrub(
+                                        (root.bs-domain-x + self.mouse-x) / 1px,
+                                        (root.bs-domain-y + self.mouse-y) / 1px);
+                                } else if (root.is-panning) {
+                                    if (abs((root.bs-domain-x + self.mouse-x) - root.pan-down-x) > 4px ||
+                                        abs((root.bs-domain-y + self.mouse-y) - root.pan-down-y) > 4px) {
+                                        root.right-pan-moved = true;
+                                    }
+                                    root.canvas-pan(((root.bs-domain-x + self.mouse-x) - root.pan-last-x) / 1px,
+                                                    ((root.bs-domain-y + self.mouse-y) - root.pan-last-y) / 1px);
+                                    root.pan-last-x = root.bs-domain-x + self.mouse-x;
+                                    root.pan-last-y = root.bs-domain-y + self.mouse-y;
+                                } else if (root.wire-active) {
+                                    root.canvas-pointer-moved(
+                                        (root.bs-domain-x + self.mouse-x) / 1px,
+                                        (root.bs-domain-y + self.mouse-y) / 1px);
+                                }
+                            }
+                            scroll-event(event) => {
+                                root.canvas-zoom(event.delta-y / 1px,
+                                                 (root.bs-domain-x + self.mouse-x) / 1px,
+                                                 (root.bs-domain-y + self.mouse-y) / 1px);
+                                return accept;
+                            }
+                        }
+                    }
+
+                    // BlendSpace live cursor indicator
+                    if root.bs-overlay-visible && root.bs-has-live-cursor && !root.bs-overlay-is-2d: Rectangle {
+                        x: root.bs-cursor-x - 1px;
+                        y: root.bs-domain-y;
+                        width: 2px;
+                        height: root.bs-domain-h;
+                        background: #57C278;
+                    }
+                    if root.bs-overlay-visible && root.bs-has-live-cursor && root.bs-overlay-is-2d: Rectangle {
+                        x: root.bs-cursor-x - 7px;
+                        y: root.bs-cursor-y - 7px;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 7px;
+                        border-width: 2px;
+                        border-color: #57C278;
+                        background: #57C27844;
+                    }
+
+                    // Edges & Arrowheads
+                    for edge in root.edges: Rectangle {
+                        x: edge.x;
+                        y: edge.y;
+                        width: edge.width;
+                        height: edge.height;
+                        background: transparent;
+
+                        Path {
+                            width: 100%;
+                            height: 100%;
+                            viewbox-x: 0;
+                            viewbox-y: 0;
+                            viewbox-width: max(1, edge.width / 1px);
+                            viewbox-height: max(1, edge.height / 1px);
+                            commands: edge.commands;
+                            fill: transparent;
+                            stroke: edge.live-crossfade ? #57C278
+                                : edge.selected ? #FFCC55
+                                : #7FA8D8;
+                            stroke-width: edge.live-crossfade ? 3px : (edge.selected ? 2.5px : 1.75px);
+                        }
+                        Path {
+                            width: 100%;
+                            height: 100%;
+                            viewbox-x: 0;
+                            viewbox-y: 0;
+                            viewbox-width: max(1, edge.width / 1px);
+                            viewbox-height: max(1, edge.height / 1px);
+                            commands: edge.arrow-commands;
+                            fill: edge.live-crossfade ? #57C278
+                                : edge.selected ? #FFCC55
+                                : #7FA8D8;
+                            stroke: transparent;
+                        }
+                    }
+
+                    // Edge midpoint labels / hit pills
+                    for edge in root.edges: Rectangle {
+                        x: edge.mid-x - 56px;
+                        y: edge.mid-y - 10px;
+                        width: 112px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: edge.live-crossfade ? #203b28ee
+                            : edge.selected ? #4a3f1fee
+                            : #20242cee;
+                        border-width: 1px;
+                        border-color: edge.live-crossfade ? #57C278
+                            : edge.selected ? #FFCC55
+                            : #465063;
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: edge.is-transition
+                                ? (edge.live-crossfade
+                                    ? "\{round(edge.live-crossfade-progress * 100)}% \{edge.fade-badge}"
+                                    : "\{edge.label} · \{edge.fade-badge}")
+                                : edge.label;
+                            color: edge.live-crossfade ? #80e5a0
+                                : edge.selected ? #FFCC55
+                                : EditorTheme.default-text;
+                            font-size: 9px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            enabled: edge.is-transition;
+                            mouse-cursor: edge.is-transition ? pointer : default;
+                            clicked => {
+                                root.edge-selected(edge.edge-index);
+                            }
+                        }
+                    }
+
+                    // Pending Wire Preview
+                    if root.wire-active: Path {
+                        x: root.wire-x;
+                        y: root.wire-y;
+                        width: root.wire-w;
+                        height: root.wire-h;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: max(1, root.wire-w / 1px);
+                        viewbox-height: max(1, root.wire-h / 1px);
+                        commands: root.wire-commands;
+                        fill: transparent;
+                        stroke: #57C278;
+                        stroke-width: 2px;
+                        stroke-dash-array: [4px, 3px];
+                    }
+
+                    // Nodes Layer
+                    for node in root.nodes: Rectangle {
+                        x: node.x;
+                        y: node.y;
+                        width: node.width;
+                        height: node.height;
+                        border-radius: 6px;
+                        background: #252a33;
+                        border-width: node.selected || node.live-active || node.live-pulse ? 2px : 1px;
+                        border-color: node.live-pulse ? #FF9F43
+                            : node.live-active ? #57C278
+                            : node.selected ? EditorTheme.accent
+                            : #434b5a;
+                        clip: true;
+
+                        // Header bar
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: 22px;
+                            background: node.kind-int == 1 ? #2d4c6b
+                                : node.kind-int == 3 || node.kind-int == 4 ? #3c5442
+                                : node.kind-int == 5 ? #4e4268
+                                : node.kind-int == 6 ? #69492a
+                                : node.kind-int == 7 ? #5b3b4e
+                                : node.kind-int == 0 ? #3b3f47
+                                : node.kind-int == 10 || node.kind-int == 11 ? #315460
+                                : #354152;
+
+                            FlexboxLayout {
+                                width: 100%;
+                                height: 100%;
+                                flex-direction: row;
+                                flex-wrap: no-wrap;
+                                cross-axis-alignment: center;
+                                padding-left: 6px;
+                                padding-right: 4px;
+                                spacing: 4px;
+
+                                if node.is-start: Rectangle {
+                                    height: 14px;
+                                    width: 34px;
+                                    border-radius: 2px;
+                                    background: #57C278;
+                                    horizontal-stretch: 0;
+                                    Text {
+                                        width: 100%;
+                                        height: 100%;
+                                        text: "START";
+                                        color: #102015;
+                                        font-size: 8px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: node.title;
+                                    color: #f0f2f5;
+                                    font-size: 10px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: node.can-drill-down ? "\{node.kind-badge} ▸" : node.kind-badge;
+                                    color: #c7cedb;
+                                    font-size: 8px;
+                                    horizontal-stretch: 0;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        // Body subtitle & live badge
+                        Text {
+                            x: 6px;
+                            y: 26px;
+                            width: parent.width - 12px;
+                            height: 18px;
+                            text: node.subtitle;
+                            color: EditorTheme.muted;
+                            font-size: 10px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        if node.live-badge != "": Text {
+                            x: 6px;
+                            y: parent.height - 22px;
+                            width: parent.width - 12px;
+                            height: 16px;
+                            text: node.live-badge;
+                            color: node.live-pulse ? #FF9F43 : #57C278;
+                            font-size: 9px;
+                            overflow: elide;
+                        }
+
+                        // Live progress bar
+                        if node.live-active || node.live-pulse: Rectangle {
+                            x: 0px;
+                            y: parent.height - 4px;
+                            width: parent.width * max(0.0, min(1.0, node.live-progress));
+                            height: 4px;
+                            background: node.live-pulse ? #FF9F43 : #57C278;
+                        }
+
+                        // Node drag / select / double-click
+                        TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: grab;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down &&
+                                    event.button == PointerEventButton.left) {
+                                    anim-tree__keys.focus();
+                                    root.context-menu-open = false;
+                                    root.dragging-node = true;
+                                    root.dragging-node-id = node.node-id;
+                                    root.drag-start-x = self.absolute-position.x + self.mouse-x;
+                                    root.drag-start-y = self.absolute-position.y + self.mouse-y;
+                                    root.node-selected(node.node-id);
+                                    root.node-drag-start(node.node-id);
+                                } else if (event.kind == PointerEventKind.up ||
+                                           event.kind == PointerEventKind.cancel) {
+                                    if (root.dragging-node && root.dragging-node-id == node.node-id) {
+                                        root.dragging-node = false;
+                                        root.node-drag-end(node.node-id);
+                                    }
+                                }
+                            }
+                            moved => {
+                                if (root.dragging-node && root.dragging-node-id == node.node-id) {
+                                    root.node-drag-move(
+                                        node.node-id,
+                                        (self.absolute-position.x + self.mouse-x - root.drag-start-x) / 1px,
+                                        (self.absolute-position.y + self.mouse-y - root.drag-start-y) / 1px);
+                                } else if (root.wire-active) {
+                                    root.canvas-pointer-moved(
+                                        ((self.absolute-position.x + self.mouse-x) - anim-tree__canvas.absolute-position.x) / 1px,
+                                        ((self.absolute-position.y + self.mouse-y) - anim-tree__canvas.absolute-position.y) / 1px);
+                                }
+                            }
+                            double-clicked => {
+                                root.dragging-node = false;
+                                root.dragging-node-id = "";
+                                root.node-double-clicked(node.node-id);
+                            }
+                        }
+
+                        if node.deletable: Rectangle {
+                            x: parent.width - 16px;
+                            y: 3px;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 3px;
+                            background: del-ta.has-hover ? #7a2d2d : transparent;
+                            Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "×";
+                                color: #e6e8ec;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            del-ta := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.node-delete-requested(node.node-id); }
+                            }
+                        }
+                    }
+
+                    // Ports Layer
+                    for port in root.ports: Rectangle {
+                        x: port.x - 6px;
+                        y: port.y - 6px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        background: port.is-wire-source ? #FFCC55
+                            : port.is-compat-target ? #57C278
+                            : port.connected ? #7FA8D8
+                            : #3a4252;
+                        border-width: 1px;
+                        border-color: port.is-compat-target ? #b9f5cc : #d8dee9;
+
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: crosshair;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    if (event.button == PointerEventButton.left) {
+                                        root.port-clicked(
+                                            port.node-id, port.port-name, port.is-output,
+                                            port.port-type, port.x / 1px, port.y / 1px);
+                                    } else if (event.button == PointerEventButton.right) {
+                                        root.port-disconnect-requested(
+                                            port.node-id, port.port-name, port.is-output, port.port-type);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Empty-document hint
+                    if !root.canvas-open: Rectangle {
+                        x: max(12px, parent.width * 0.5 - 160px);
+                        y: max(12px, parent.height * 0.5 - 40px);
+                        width: 320px;
+                        height: 80px;
+                        border-radius: 6px;
+                        background: #232730ee;
+                        border-width: 1px;
+                        border-color: EditorTheme.hairline;
+                        FlexboxLayout {
+                            flex-direction: column;
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            spacing: 6px;
+                            padding: 10px;
+                            Text {
+                                text: "No AnimationTree asset open";
+                                color: EditorTheme.default-text;
+                                font-size: 12px;
+                            }
+                            Text {
+                                text: "Click 'New', 'Open Sel', or double-click an .animationtree.yaml asset.";
+                                color: EditorTheme.muted;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Positioned In-Canvas Context Menu
+                    if root.context-menu-open: Rectangle {
+                        x: root.context-menu-x;
+                        y: root.context-menu-y;
+                        width: 164px;
+                        background: EditorTheme.window;
+                        border-width: 1px;
+                        border-color: EditorTheme.hairline;
+                        border-radius: 4px;
+
+                        FlexboxLayout {
+                            flex-direction: column;
+                            flex-wrap: no-wrap;
+                            padding: 4px;
+                            spacing: 2px;
+
+                            if root.canvas-open && root.sub-graph-kind == 0: EditorMenuRow {
+                                text: "Add BlendSpace 1D";
+                                clicked => { root.context-menu-open = false; root.add-node-requested("BlendSpace1D", 140.0, 220.0); }
+                            }
+                            if root.canvas-open && root.sub-graph-kind == 0: EditorMenuRow {
+                                text: "Add BlendSpace 2D";
+                                clicked => { root.context-menu-open = false; root.add-node-requested("BlendSpace2D", 160.0, 260.0); }
+                            }
+                            if root.canvas-open && root.sub-graph-kind == 0: EditorMenuRow {
+                                text: "Add Blend2";
+                                clicked => { root.context-menu-open = false; root.add-node-requested("Blend2", 180.0, 300.0); }
+                            }
+                            if root.canvas-open && root.sub-graph-kind == 1: EditorMenuRow {
+                                text: "Add Clip State";
+                                clicked => { root.context-menu-open = false; root.add-node-requested("StateClip", 200.0, 140.0); }
+                            }
+                            if root.canvas-open && root.sub-graph-kind == 1: EditorMenuRow {
+                                text: "Add Blend1D State";
+                                clicked => { root.context-menu-open = false; root.add-node-requested("StateBlend1D", 220.0, 180.0); }
+                            }
+                            if root.canvas-open && (root.sub-graph-kind == 2 || root.sub-graph-kind == 3): EditorMenuRow {
+                                text: "Add Blend Point";
+                                clicked => { root.context-menu-open = false; root.add-node-requested("BlendPoint", 300.0, 170.0); }
+                            }
+                            if root.selection-kind == 3: EditorMenuRow {
+                                text: "Set as Start State";
+                                clicked => { root.context-menu-open = false; root.inspector-set-start-state(root.inspector-rename-value); }
+                            }
+                            if root.inspector-deletable: EditorMenuRow {
+                                text: "Delete Selected";
+                                clicked => { root.context-menu-open = false; root.inspector-delete-selected(); }
+                            }
+                            EditorMenuRow {
+                                text: "Fit to View";
+                                clicked => { root.context-menu-open = false; root.fit-requested(); }
+                            }
+                            EditorMenuRow {
+                                text: "Reset View";
+                                clicked => { root.context-menu-open = false; root.reset-view-requested(); }
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // Right Column: Inspector | Live Tabs
+                anim-tree__right := Rectangle {
+                    width: 280px;
+                    horizontal-stretch: 0;
+                    background: EditorTheme.window;
+                    border-width: 1px;
+                    border-color: EditorTheme.hairline;
+
+                    FlexboxLayout {
+                        width: 100%;
+                        height: 100%;
+                        flex-direction: column;
+                        flex-wrap: no-wrap;
+                        padding: 6px;
+                        spacing: 6px;
+
+                        EditorSegmented {
+                            segments: ["Inspector", "Live"];
+                            selected: root.right-tab;
+                            clicked(idx) => { root.right-tab = idx; }
+                        }
+
+                        // Tab 0: Authoring Inspector
+                        if root.right-tab == 0: Flickable {
+                            vertical-stretch: 1;
+                            content-height: max(self.height, insp-col.preferred-height + 8px);
+
+                            insp-col := FlexboxLayout {
+                                width: 100%;
+                                flex-direction: column;
+                                flex-wrap: no-wrap;
+                                spacing: 6px;
+
+                                Text {
+                                    text: root.inspector-title;
+                                    color: EditorTheme.default-text;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+                                if root.inspector-subtitle != "": Text {
+                                    text: root.inspector-subtitle;
+                                    color: EditorTheme.muted;
+                                    font-size: 10px;
+                                    overflow: elide;
+                                }
+
+                                if root.inspector-renamable: FlexboxLayout {
+                                    flex-direction: row;
+                                    spacing: 4px;
+                                    cross-axis-alignment: center;
+                                    Text { text: "Name"; color: EditorTheme.muted; font-size: 10px; width: 42px; horizontal-stretch: 0; }
+                                    rename-field := EditorCompactField {
+                                        horizontal-stretch: 1;
+                                        text: root.inspector-rename-value;
+                                        accepted => { root.inspector-rename-committed(self.text); }
+                                    }
+                                }
+
+                                if root.inspector-deletable: EditorButton {
+                                    text: "Delete Selected";
+                                    clicked => { root.inspector-delete-selected(); }
+                                }
+
+                                // Root / StateMachine summary
+                                if root.selection-kind == 1 || root.selection-kind == 2: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    Text { text: "Base: \{root.inspector-base-summary}"; color: EditorTheme.default-text; font-size: 10px; }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Text { text: "Start"; color: EditorTheme.muted; font-size: 10px; width: 42px; horizontal-stretch: 0; }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-start-state;
+                                            accepted => { root.inspector-set-start-state(self.text); }
+                                        }
+                                    }
+                                    EditorToggle {
+                                        text: "TimeSeek Explicit Elapse";
+                                        checked: root.inspector-time-seek-explicit;
+                                        toggled => { root.inspector-time-seek-toggled(self.checked); }
+                                    }
+                                }
+
+                                // State properties
+                                if root.selection-kind == 3: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Text { text: "Kind"; color: EditorTheme.muted; font-size: 10px; width: 42px; horizontal-stretch: 0; }
+                                        kind-field := EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-state-kind;
+                                            accepted => { root.inspector-state-edited(self.text, root.inspector-state-target); }
+                                        }
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Text { text: "Target"; color: EditorTheme.muted; font-size: 10px; width: 42px; horizontal-stretch: 0; }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-state-target;
+                                            accepted => { root.inspector-state-edited(root.inspector-state-kind, self.text); }
+                                        }
+                                    }
+                                    EditorButton {
+                                        text: root.inspector-state-is-start ? "Start State ✓" : "Set as Start State";
+                                        enabled: !root.inspector-state-is-start;
+                                        clicked => { root.inspector-set-start-state(root.inspector-rename-value); }
+                                    }
+                                }
+
+                                // Transition properties
+                                if root.selection-kind == 4: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "\{root.inspector-edge-from} -> \{root.inspector-edge-to}";
+                                        color: EditorTheme.default-text;
+                                        font-size: 11px;
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Text { text: "Fade(s)"; color: EditorTheme.muted; font-size: 10px; width: 48px; horizontal-stretch: 0; }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-edge-fade-text;
+                                            accepted => { root.inspector-edge-fade-committed(self.text); }
+                                        }
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Text { text: "Priority"; color: EditorTheme.muted; font-size: 10px; width: 48px; horizontal-stretch: 0; }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-edge-priority-text;
+                                            accepted => { root.inspector-edge-priority-committed(self.text); }
+                                        }
+                                    }
+                                    EditorToggle {
+                                        text: "At End";
+                                        checked: root.inspector-edge-at-end;
+                                        toggled => { root.inspector-edge-at-end-toggled(self.checked); }
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        cross-axis-alignment: center;
+                                        Text { horizontal-stretch: 1; text: "Conditions (AND)"; color: EditorTheme.default-text; font-size: 10px; font-weight: 600; }
+                                        EditorButton { text: "+ Add"; height: 20px; clicked => { root.inspector-edge-cond-add(); } }
+                                    }
+                                    for cond in root.selected-transition-conditions: Rectangle {
+                                        height: 52px;
+                                        border-radius: 3px;
+                                        background: EditorTheme.toolbar;
+                                        border-width: 1px;
+                                        border-color: EditorTheme.hairline;
+                                        FlexboxLayout {
+                                            flex-direction: column;
+                                            padding: 3px;
+                                            spacing: 2px;
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 3px;
+                                                EditorCompactField {
+                                                    horizontal-stretch: 1;
+                                                    height: 20px;
+                                                    text: cond.param-name;
+                                                    accepted => { root.inspector-edge-cond-edited(cond.cond-index, cond.source, self.text, cond.op, cond.value-text); }
+                                                }
+                                                EditorCompactField {
+                                                    width: 40px;
+                                                    horizontal-stretch: 0;
+                                                    height: 20px;
+                                                    text: cond.op;
+                                                    accepted => { root.inspector-edge-cond-edited(cond.cond-index, cond.source, cond.param-name, self.text, cond.value-text); }
+                                                }
+                                                EditorButton {
+                                                    text: "×";
+                                                    height: 20px;
+                                                    min-width: 20px;
+                                                    clicked => { root.inspector-edge-cond-remove(cond.cond-index); }
+                                                }
+                                            }
+                                            EditorCompactField {
+                                                height: 20px;
+                                                text: cond.value-text;
+                                                accepted => { root.inspector-edge-cond-edited(cond.cond-index, cond.source, cond.param-name, cond.op, self.text); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // BlendSpace 1D / 2D properties
+                                if root.selection-kind == 5 || root.selection-kind == 6: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "min X";
+                                            text: root.inspector-bs-min-x-text;
+                                            accepted => { root.inspector-bs-range-committed(self.text, root.inspector-bs-max-x-text, root.inspector-bs-min-y-text, root.inspector-bs-max-y-text); }
+                                        }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "max X";
+                                            text: root.inspector-bs-max-x-text;
+                                            accepted => { root.inspector-bs-range-committed(root.inspector-bs-min-x-text, self.text, root.inspector-bs-min-y-text, root.inspector-bs-max-y-text); }
+                                        }
+                                    }
+                                    if root.selection-kind == 6: FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "min Y";
+                                            text: root.inspector-bs-min-y-text;
+                                            accepted => { root.inspector-bs-range-committed(root.inspector-bs-min-x-text, root.inspector-bs-max-x-text, self.text, root.inspector-bs-max-y-text); }
+                                        }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "max Y";
+                                            text: root.inspector-bs-max-y-text;
+                                            accepted => { root.inspector-bs-range-committed(root.inspector-bs-min-x-text, root.inspector-bs-max-x-text, root.inspector-bs-min-y-text, self.text); }
+                                        }
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        cross-axis-alignment: center;
+                                        Text { text: "Default"; color: EditorTheme.muted; font-size: 10px; width: 42px; horizontal-stretch: 0; }
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "default X";
+                                            text: root.inspector-bs-default-x-text;
+                                            accepted => { root.inspector-bs-default-committed(self.text, root.inspector-bs-default-y-text); }
+                                        }
+                                        if root.selection-kind == 6: EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "default Y";
+                                            text: root.inspector-bs-default-y-text;
+                                            accepted => { root.inspector-bs-default-committed(root.inspector-bs-default-x-text, self.text); }
+                                        }
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        cross-axis-alignment: center;
+                                        Text { horizontal-stretch: 1; text: "Sample Points"; color: EditorTheme.default-text; font-size: 10px; font-weight: 600; }
+                                        EditorButton { text: "+ Point"; height: 20px; clicked => { root.inspector-bs-point-add(); } }
+                                    }
+                                    for pt in root.selected-blend-points: FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 3px;
+                                        cross-axis-alignment: center;
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            height: 20px;
+                                            text: pt.clip-name;
+                                            accepted => { root.inspector-bs-point-edited(pt.point-index, self.text, pt.x-text, pt.y-text); }
+                                        }
+                                        EditorCompactField {
+                                            width: 44px;
+                                            height: 20px;
+                                            text: pt.x-text;
+                                            accepted => { root.inspector-bs-point-edited(pt.point-index, pt.clip-name, self.text, pt.y-text); }
+                                        }
+                                        if root.selection-kind == 6: EditorCompactField {
+                                            width: 44px;
+                                            height: 20px;
+                                            text: pt.y-text;
+                                            accepted => { root.inspector-bs-point-edited(pt.point-index, pt.clip-name, pt.x-text, self.text); }
+                                        }
+                                        EditorButton {
+                                            text: "×";
+                                            height: 20px;
+                                            min-width: 20px;
+                                            clicked => { root.inspector-bs-point-remove(pt.point-index); }
+                                        }
+                                    }
+                                }
+
+                                // Blend2 properties
+                                if root.selection-kind == 7: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    EditorCompactField {
+                                        placeholder-text: "Clip A";
+                                        text: root.inspector-clip-a;
+                                        accepted => { root.inspector-blend2-clips-committed(self.text, root.inspector-clip-b); }
+                                    }
+                                    EditorCompactField {
+                                        placeholder-text: "Clip B";
+                                        text: root.inspector-clip-b;
+                                        accepted => { root.inspector-blend2-clips-committed(root.inspector-clip-a, self.text); }
+                                    }
+                                    EditorSlider {
+                                        minimum: 0.0;
+                                        maximum: 1.0;
+                                        value: root.inspector-blend2-amount;
+                                        edited => { root.inspector-blend2-amount-changed(self.value); }
+                                    }
+                                    EditorToggle {
+                                        text: "Bone Filter";
+                                        checked: root.inspector-bone-filter-enabled;
+                                        toggled => { root.inspector-bone-filter-toggled(self.checked); }
+                                    }
+                                    if root.inspector-bone-filter-enabled: EditorCompactField {
+                                        placeholder-text: "Spine, Chest, ...";
+                                        text: root.inspector-bone-filter-csv;
+                                        accepted => { root.inspector-bone-filter-csv-committed(self.text); }
+                                    }
+                                }
+
+                                // OneShot / Add2
+                                if root.selection-kind == 8 || root.selection-kind == 9: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    EditorCompactField {
+                                        placeholder-text: "Clip name";
+                                        text: root.inspector-clip-name;
+                                        accepted => { root.inspector-clip-name-committed(self.text); }
+                                    }
+                                    if root.selection-kind == 9: EditorToggle {
+                                        text: "Bone Filter";
+                                        checked: root.inspector-bone-filter-enabled;
+                                        toggled => { root.inspector-bone-filter-toggled(self.checked); }
+                                    }
+                                    if root.selection-kind == 9 && root.inspector-bone-filter-enabled: EditorCompactField {
+                                        placeholder-text: "Spine, Head, ...";
+                                        text: root.inspector-bone-filter-csv;
+                                        accepted => { root.inspector-bone-filter-csv-committed(self.text); }
+                                    }
+                                }
+
+                                // TimeSeek
+                                if root.selection-kind == 10: EditorToggle {
+                                    text: "Explicit Elapse";
+                                    checked: root.inspector-time-seek-explicit;
+                                    toggled => { root.inspector-time-seek-toggled(self.checked); }
+                                }
+
+                                // BlendPoint 1D / 2D
+                                if root.selection-kind == 11 || root.selection-kind == 12: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    EditorCompactField {
+                                        placeholder-text: "Clip name";
+                                        text: root.inspector-clip-name;
+                                        accepted => { root.inspector-bs-point-edited(0, self.text, root.inspector-bs-default-x-text, root.inspector-bs-default-y-text); }
+                                    }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 4px;
+                                        EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-bs-default-x-text;
+                                            accepted => { root.inspector-bs-point-edited(0, root.inspector-clip-name, self.text, root.inspector-bs-default-y-text); }
+                                        }
+                                        if root.selection-kind == 12: EditorCompactField {
+                                            horizontal-stretch: 1;
+                                            text: root.inspector-bs-default-y-text;
+                                            accepted => { root.inspector-bs-point-edited(0, root.inspector-clip-name, root.inspector-bs-default-x-text, self.text); }
+                                        }
+                                    }
+                                }
+
+                                // Parameters authoring foldout
+                                Rectangle { height: 1px; background: EditorTheme.hairline; }
+                                EditorFoldout {
+                                    title: "Parameters";
+                                    expanded <=> root.params-expanded;
+                                }
+                                if root.params-expanded: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 4px;
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 3px;
+                                        EditorButton { text: "+Bool"; height: 20px; clicked => { root.inspector-param-add("bool"); } }
+                                        EditorButton { text: "+Float"; height: 20px; clicked => { root.inspector-param-add("float"); } }
+                                        EditorButton { text: "+Int"; height: 20px; clicked => { root.inspector-param-add("int"); } }
+                                        EditorButton { text: "+Trig"; height: 20px; clicked => { root.inspector-param-add("trigger"); } }
+                                    }
+                                    for p in root.authored-params: FlexboxLayout {
+                                        flex-direction: row;
+                                        spacing: 3px;
+                                        cross-axis-alignment: center;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "\{p.name} (\{p.kind})";
+                                            color: EditorTheme.default-text;
+                                            font-size: 10px;
+                                            overflow: elide;
+                                        }
+                                        if p.kind-int == 0: EditorToggle {
+                                            checked: p.bool-value;
+                                            toggled => { root.inspector-param-default-bool(p.name, self.checked); }
+                                        }
+                                        if p.kind-int == 1 || p.kind-int == 2: EditorCompactField {
+                                            width: 52px;
+                                            height: 20px;
+                                            text: p.default-text;
+                                            accepted => { root.inspector-param-default-text(p.name, self.text); }
+                                        }
+                                        EditorButton {
+                                            text: "×";
+                                            height: 20px;
+                                            min-width: 20px;
+                                            clicked => { root.inspector-param-remove(p.name); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Tab 1: Live Runtime Inspector & Parameter Scrubbing
+                        if root.right-tab == 1: Flickable {
+                            vertical-stretch: 1;
+                            content-height: max(self.height, live-col.preferred-height + 8px);
+
+                            live-col := FlexboxLayout {
+                                width: 100%;
+                                flex-direction: column;
+                                flex-wrap: no-wrap;
+                                spacing: 6px;
+
+                                if !root.live-online: Rectangle {
+                                    border-radius: 4px;
+                                    background: EditorTheme.toolbar;
+                                    border-width: 1px;
+                                    border-color: EditorTheme.hairline;
+                                    FlexboxLayout {
+                                        padding: 8px;
+                                        Text {
+                                            text: "No live AnimationTree bound. Select an Entity with an AnimationTree component in Hierarchy to inspect and scrub live runtime state. Offline editing remains active.";
+                                            color: EditorTheme.muted;
+                                            font-size: 10px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                if root.live-online: FlexboxLayout {
+                                    flex-direction: column;
+                                    spacing: 6px;
+
+                                    // Transport & Active State Card
+                                    Rectangle {
+                                        border-radius: 4px;
+                                        background: EditorTheme.toolbar;
+                                        border-width: 1px;
+                                        border-color: #3d4f43;
+                                        FlexboxLayout {
+                                            flex-direction: column;
+                                            padding: 6px;
+                                            spacing: 4px;
+                                            FlexboxLayout {
+                                                flex-direction: row;
+                                                cross-axis-alignment: center;
+                                                spacing: 4px;
+                                                Text { horizontal-stretch: 1; text: root.live-entity-name; color: #57C278; font-size: 11px; font-weight: 600; overflow: elide; }
+                                                EditorButton { text: root.live-playing ? "Pause" : "Play"; height: 20px; clicked => { root.live-play-toggled(); } }
+                                                EditorButton { text: "Step"; height: 20px; clicked => { root.live-step-requested(); } }
+                                            }
+                                            Text { text: "State: \{root.live-active-state}  (\{root.live-state-time-text})"; color: EditorTheme.default-text; font-size: 10px; }
+                                            Rectangle {
+                                                height: 6px;
+                                                border-radius: 3px;
+                                                background: #1d2229;
+                                                Rectangle {
+                                                    x: 0px;
+                                                    y: 0px;
+                                                    width: parent.width * max(0.0, min(1.0, root.live-state-progress));
+                                                    height: 100%;
+                                                    border-radius: 3px;
+                                                    background: #57C278;
+                                                }
+                                            }
+                                            if root.live-in-crossfade: FlexboxLayout {
+                                                flex-direction: column;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: root.live-crossfade-captured
+                                                        ? "\{root.live-crossfade-text} (Captured)"
+                                                        : root.live-crossfade-text;
+                                                    color: #FF9F43;
+                                                    font-size: 9px;
+                                                }
+                                                Rectangle {
+                                                    height: 4px;
+                                                    border-radius: 2px;
+                                                    background: #1d2229;
+                                                    Rectangle {
+                                                        x: 0px;
+                                                        y: 0px;
+                                                        width: parent.width * max(0.0, min(1.0, root.live-crossfade-progress));
+                                                        height: 100%;
+                                                        border-radius: 2px;
+                                                        background: #FF9F43;
+                                                    }
+                                                }
+                                            }
+                                            if root.live-hot-apply-status != "": Text {
+                                                text: root.live-hot-apply-status;
+                                                color: EditorTheme.muted;
+                                                font-size: 9px;
+                                            }
+                                        }
+                                    }
+
+                                    // Quick State Travel
+                                    if root.live-state-names.length > 0: FlexboxLayout {
+                                        flex-direction: row;
+                                        flex-wrap: wrap;
+                                        spacing: 3px;
+                                        for st in root.live-state-names: EditorButton {
+                                            text: st;
+                                            height: 20px;
+                                            checked: st == root.live-active-state;
+                                            clicked => { root.live-travel-requested(st); }
+                                        }
+                                    }
+
+                                    // Live Parameters Scrubbing
+                                    Rectangle { height: 1px; background: EditorTheme.hairline; }
+                                    Text { text: "Live Parameters"; color: EditorTheme.default-text; font-size: 10px; font-weight: 600; }
+                                    for p in root.live-params: FlexboxLayout {
+                                        flex-direction: column;
+                                        spacing: 2px;
+                                        FlexboxLayout {
+                                            flex-direction: row;
+                                            cross-axis-alignment: center;
+                                            spacing: 4px;
+                                            Text { horizontal-stretch: 1; text: p.name; color: EditorTheme.default-text; font-size: 10px; overflow: elide; }
+                                            if p.kind-int == 0: EditorToggle {
+                                                checked: p.bool-value;
+                                                toggled => { root.live-param-bool-changed(p.name, self.checked); }
+                                            }
+                                            if p.kind-int == 1: Text {
+                                                text: p.live-text;
+                                                color: #57C278;
+                                                font-size: 10px;
+                                                horizontal-stretch: 0;
+                                            }
+                                            if p.kind-int == 2: FlexboxLayout {
+                                                flex-direction: row;
+                                                spacing: 2px;
+                                                horizontal-stretch: 0;
+                                                EditorButton { text: "-"; height: 18px; min-width: 18px; clicked => { root.live-param-int-changed(p.name, p.int-value - 1); } }
+                                                Text { text: "\{p.int-value}"; color: EditorTheme.default-text; font-size: 10px; width: 22px; horizontal-alignment: center; vertical-alignment: center; }
+                                                EditorButton { text: "+"; height: 18px; min-width: 18px; clicked => { root.live-param-int-changed(p.name, p.int-value + 1); } }
+                                            }
+                                            if p.kind-int == 3: EditorButton {
+                                                text: "Fire";
+                                                height: 18px;
+                                                clicked => { root.live-param-trigger-fired(p.name); }
+                                            }
+                                        }
+                                        if p.kind-int == 1: EditorSlider {
+                                            minimum: -5.0;
+                                            maximum: 10.0;
+                                            value: p.float-value;
+                                            edited => { root.live-param-float-changed(p.name, self.value); }
+                                        }
+                                    }
+
+                                    // OneShot & Add2 live controls
+                                    Rectangle { height: 1px; background: EditorTheme.hairline; }
+                                    FlexboxLayout {
+                                        flex-direction: row;
+                                        cross-axis-alignment: center;
+                                        spacing: 4px;
+                                        Text { horizontal-stretch: 1; text: "Add2 Weight"; color: EditorTheme.default-text; font-size: 10px; }
+                                        EditorSlider {
+                                            width: 130px;
+                                            minimum: 0.0;
+                                            maximum: 1.0;
+                                            value: root.live-add2-weight;
+                                            edited => { root.live-add2-weight-changed(self.value); }
+                                        }
+                                    }
+                                    EditorButton {
+                                        text: root.live-oneshot-active ? "OneShot: \{root.live-oneshot-text}" : "Fire OneShot";
+                                        checked: root.live-oneshot-active;
+                                        clicked => { root.live-oneshot-fired(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-
-        Text {
-            height: 16px;
-            text: "Transitions";
-            color: #c8c8c8;
-            font-size: 11px;
-            vertical-alignment: center;
-        }
-
-        anim-canvas__edges := FlexboxLayout {
-            flex-direction: column;
-            flex-wrap: no-wrap;
-            spacing: 2px;
-
-            for edge in root.edges: Text {
-                height: 16px;
-                text: edge.label;
-                color: #d8d8d8;
-                font-size: 11px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-        }
-    }
 }

@@ -37,7 +37,16 @@ import {
 import { SlintPreviewPanel, SlintDesignRow, SlintLengthRow } from "slint_preview_panel.slint";
 import { ExtensionPanel } from "extension_panel.slint";
 import { InspectorPanel, BehaviourRow, SkeletonModifierRow, AnimationClipRow, AnimationClipPickerRow } from "inspector_panel.slint";
-import { AnimationTreeCanvasPanel, AnimationTreeCanvasNodeRow, AnimationTreeCanvasEdgeRow } from "animation_tree_canvas_panel.slint";
+import {
+    AnimationTreeCanvasPanel,
+    AnimationTreeCanvasNodeRow,
+    AnimationTreeCanvasPortRow,
+    AnimationTreeCanvasEdgeRow,
+    AnimationTreeBreadcrumbRow,
+    AnimationTreeTransitionCondRow,
+    AnimationTreeBlendPointRow,
+    AnimationTreeParamRow
+} from "animation_tree_canvas_panel.slint";
 import { FloatingPanelWindow } from "floating_panel_window.slint";
 export { FloatingPanelWindow }
 import { DockChromeBar, DockChromeMetrics, DockSplittersLayer, DockGuidesLayer, DockHostGuidesLayer, DockAutoHideDropPreviewLayer, DockAutoHideTabsLayer, DockAutoHideOverlaysLayer, DockFloatingDragPreviewLayer, DockTile, DockTab, DockSplitterHandle, DockGuide, DockHostGuide, DockPreview, DockAutoHideDropPreview, DockDragPreview, DockFloating, DockAutoHideTab, DockAutoHideOverlay } from "docking_panel.slint";
@@ -525,15 +534,165 @@ export component MainEditorWindow inherits Window {
     in property <[ClipAnatomyRow]> anim-preview-anatomy-rows: [];
     in-out property <string> anim-preview-anatomy-filter: "";
 
+    in-out property <bool> anim-tree-dock-open: false;
     in property <bool> anim-tree-canvas-open: false;
     in property <string> anim-tree-canvas-guid: "";
+    in property <string> anim-tree-doc-label: "No document";
     in property <bool> anim-tree-canvas-dirty: false;
+    in property <bool> anim-tree-can-save: false;
+    in property <bool> anim-tree-can-undo: false;
+    in property <bool> anim-tree-can-redo: false;
+    in property <string> anim-tree-undo-label: "";
+    in property <string> anim-tree-redo-label: "";
+    in property <string> anim-tree-zoom-percent-text: "100%";
+    in property <int> anim-tree-sub-graph-kind: 0;
+    in property <[AnimationTreeBreadcrumbRow]> anim-tree-breadcrumbs: [];
+    in property <string> anim-tree-grid-minor-commands: "";
+    in property <string> anim-tree-grid-major-commands: "";
+    in property <bool> anim-tree-bs-overlay-visible: false;
+    in property <bool> anim-tree-bs-overlay-is-2d: false;
+    in property <string> anim-tree-bs-axis-x-label: "";
+    in property <string> anim-tree-bs-axis-y-label: "";
+    in property <length> anim-tree-bs-domain-x: 0px;
+    in property <length> anim-tree-bs-domain-y: 0px;
+    in property <length> anim-tree-bs-domain-w: 1px;
+    in property <length> anim-tree-bs-domain-h: 1px;
+    in property <bool> anim-tree-bs-has-live-cursor: false;
+    in property <length> anim-tree-bs-cursor-x: 0px;
+    in property <length> anim-tree-bs-cursor-y: 0px;
     in property <[AnimationTreeCanvasNodeRow]> anim-tree-canvas-nodes: [];
+    in property <[AnimationTreeCanvasPortRow]> anim-tree-canvas-ports: [];
     in property <[AnimationTreeCanvasEdgeRow]> anim-tree-canvas-edges: [];
+    in property <bool> anim-tree-wire-active: false;
+    in property <length> anim-tree-wire-x: 0px;
+    in property <length> anim-tree-wire-y: 0px;
+    in property <length> anim-tree-wire-w: 1px;
+    in property <length> anim-tree-wire-h: 1px;
+    in property <string> anim-tree-wire-commands: "";
+    in-out property <int> anim-tree-right-tab: 0;
+    in property <int> anim-tree-selection-kind: 0;
+    in property <string> anim-tree-inspector-title: "No Document";
+    in property <string> anim-tree-inspector-subtitle: "";
+    in property <bool> anim-tree-inspector-renamable: false;
+    in property <bool> anim-tree-inspector-deletable: false;
+    in property <string> anim-tree-inspector-rename-value: "";
+    in property <string> anim-tree-inspector-start-state: "";
+    in property <string> anim-tree-inspector-base-summary: "";
+    in property <bool> anim-tree-inspector-time-seek-explicit: false;
+    in property <string> anim-tree-inspector-state-kind: "clip";
+    in property <string> anim-tree-inspector-state-target: "";
+    in property <bool> anim-tree-inspector-state-is-start: false;
+    in property <int> anim-tree-inspector-edge-index: -1;
+    in property <string> anim-tree-inspector-edge-from: "";
+    in property <string> anim-tree-inspector-edge-to: "";
+    in property <string> anim-tree-inspector-edge-fade-text: "0.00";
+    in property <string> anim-tree-inspector-edge-priority-text: "0";
+    in property <bool> anim-tree-inspector-edge-at-end: false;
+    in property <[AnimationTreeTransitionCondRow]> anim-tree-selected-transition-conditions: [];
+    in property <string> anim-tree-inspector-bs-min-x-text: "0";
+    in property <string> anim-tree-inspector-bs-max-x-text: "1";
+    in property <string> anim-tree-inspector-bs-min-y-text: "-1";
+    in property <string> anim-tree-inspector-bs-max-y-text: "1";
+    in property <string> anim-tree-inspector-bs-default-x-text: "0";
+    in property <string> anim-tree-inspector-bs-default-y-text: "0";
+    in property <[AnimationTreeBlendPointRow]> anim-tree-selected-blend-points: [];
+    in property <string> anim-tree-inspector-clip-a: "";
+    in property <string> anim-tree-inspector-clip-b: "";
+    in property <float> anim-tree-inspector-blend2-amount: 0.0;
+    in property <string> anim-tree-inspector-clip-name: "";
+    in property <bool> anim-tree-inspector-bone-filter-enabled: false;
+    in property <string> anim-tree-inspector-bone-filter-csv: "";
+    in property <[AnimationTreeParamRow]> anim-tree-authored-params: [];
+    in property <bool> anim-tree-live-online: false;
+    in property <bool> anim-tree-live-pinned: false;
+    in property <string> anim-tree-live-entity-name: "";
+    in property <bool> anim-tree-live-playing: false;
+    in property <string> anim-tree-live-active-state: "";
+    in property <float> anim-tree-live-state-progress: 0.0;
+    in property <string> anim-tree-live-state-time-text: "";
+    in property <bool> anim-tree-live-in-crossfade: false;
+    in property <string> anim-tree-live-crossfade-text: "";
+    in property <float> anim-tree-live-crossfade-progress: 0.0;
+    in property <bool> anim-tree-live-crossfade-captured: false;
+    in property <bool> anim-tree-live-oneshot-active: false;
+    in property <string> anim-tree-live-oneshot-text: "";
+    in property <float> anim-tree-live-oneshot-progress: 0.0;
+    in property <float> anim-tree-live-add2-weight: 0.0;
+    in property <string> anim-tree-live-hot-apply-status: "";
+    in property <[AnimationTreeParamRow]> anim-tree-live-params: [];
+    in property <[string]> anim-tree-live-state-names: [];
+    in property <string> anim-tree-quick-edit-label: "";
+    in property <string> anim-tree-quick-edit-value: "";
+    in property <string> anim-tree-live-status: "";
+    in property <bool> anim-tree-canvas-open-enabled: false;
+
+    callback anim-tree-dock-toggled();
+    callback anim-tree-new-requested();
     callback anim-tree-canvas-close-requested();
     callback anim-tree-canvas-save-requested();
     callback anim-tree-canvas-open-from-selection-requested();
-    in property <bool> anim-tree-canvas-open-enabled: false;
+    callback anim-tree-undo-requested();
+    callback anim-tree-redo-requested();
+    callback anim-tree-fit-requested();
+    callback anim-tree-reset-view-requested();
+    callback anim-tree-zoom-step-requested(float);
+    callback anim-tree-live-pin-toggled();
+    callback anim-tree-live-play-toggled();
+    callback anim-tree-live-step-requested();
+    callback anim-tree-nav-up-requested();
+    callback anim-tree-breadcrumb-clicked(int);
+    callback anim-tree-add-node-requested(string, float, float);
+    callback anim-tree-canvas-resized(float, float);
+    callback anim-tree-canvas-pan(float, float);
+    callback anim-tree-canvas-zoom(float, float, float);
+    callback anim-tree-canvas-empty-clicked();
+    callback anim-tree-canvas-cancel-wire();
+    callback anim-tree-canvas-pointer-moved(float, float);
+    callback anim-tree-canvas-focus-changed(bool);
+    callback anim-tree-bs-canvas-scrub(float, float);
+    callback anim-tree-node-selected(string);
+    callback anim-tree-node-double-clicked(string);
+    callback anim-tree-node-drag-start(string);
+    callback anim-tree-node-drag-move(string, float, float);
+    callback anim-tree-node-drag-end(string);
+    callback anim-tree-node-delete-requested(string);
+    callback anim-tree-port-clicked(string, string, bool, int, float, float);
+    callback anim-tree-port-disconnect-requested(string, string, bool, int);
+    callback anim-tree-edge-selected(int);
+    callback anim-tree-edge-delete-requested(int);
+    callback anim-tree-inspector-rename-committed(string);
+    callback anim-tree-inspector-delete-selected();
+    callback anim-tree-inspector-set-start-state(string);
+    callback anim-tree-inspector-state-edited(string, string);
+    callback anim-tree-inspector-edge-fade-committed(string);
+    callback anim-tree-inspector-edge-priority-committed(string);
+    callback anim-tree-inspector-edge-at-end-toggled(bool);
+    callback anim-tree-inspector-edge-cond-add();
+    callback anim-tree-inspector-edge-cond-remove(int);
+    callback anim-tree-inspector-edge-cond-edited(int, string, string, string, string);
+    callback anim-tree-inspector-bs-range-committed(string, string, string, string);
+    callback anim-tree-inspector-bs-default-committed(string, string);
+    callback anim-tree-inspector-bs-point-add();
+    callback anim-tree-inspector-bs-point-remove(int);
+    callback anim-tree-inspector-bs-point-edited(int, string, string, string);
+    callback anim-tree-inspector-blend2-clips-committed(string, string);
+    callback anim-tree-inspector-blend2-amount-changed(float);
+    callback anim-tree-inspector-clip-name-committed(string);
+    callback anim-tree-inspector-bone-filter-toggled(bool);
+    callback anim-tree-inspector-bone-filter-csv-committed(string);
+    callback anim-tree-inspector-time-seek-toggled(bool);
+    callback anim-tree-inspector-param-add(string);
+    callback anim-tree-inspector-param-remove(string);
+    callback anim-tree-inspector-param-default-bool(string, bool);
+    callback anim-tree-inspector-param-default-text(string, string);
+    callback anim-tree-quick-edit-committed(string);
+    callback anim-tree-live-param-bool-changed(string, bool);
+    callback anim-tree-live-param-float-changed(string, float);
+    callback anim-tree-live-param-int-changed(string, int);
+    callback anim-tree-live-param-trigger-fired(string);
+    callback anim-tree-live-add2-weight-changed(float);
+    callback anim-tree-live-oneshot-fired();
+    callback anim-tree-live-travel-requested(string);
 
     in-out property <bool> play-dirty-dialog-visible: false;
     in property <string> play-dirty-body-text: "Save before Play, play the last saved asset, or cancel.";
@@ -1094,23 +1253,6 @@ export component MainEditorWindow inherits Window {
                             }
                         }
 
-                        AnimationTreeCanvasPanel {
-                            x: 8px;
-                            y: 120px;
-                            width: 360px;
-                            height: 320px;
-                            canvas-open: root.anim-tree-canvas-open;
-                            asset-guid: root.anim-tree-canvas-guid;
-                            dirty: root.anim-tree-canvas-dirty;
-                            nodes: root.anim-tree-canvas-nodes;
-                            edges: root.anim-tree-canvas-edges;
-                            close-requested => { root.anim-tree-canvas-close-requested(); }
-                            save-requested => { root.anim-tree-canvas-save-requested(); }
-                            open-from-selection-requested => {
-                                root.anim-tree-canvas-open-from-selection-requested();
-                            }
-                        }
-
                         CameraPreviewPanel {
                             host-width: parent.width;
                             host-height: parent.height;
@@ -1533,8 +1675,22 @@ export component MainEditorWindow inherits Window {
                             root.inspector-pick-clip-choice(guid, stem, display);
                         }
                         anim-tree-canvas-open-enabled: root.anim-tree-canvas-open-enabled;
+                        anim-tree-canvas-open: root.anim-tree-canvas-open;
+                        anim-tree-canvas-dirty: root.anim-tree-canvas-dirty;
+                        anim-tree-can-save: root.anim-tree-can-save;
+                        anim-tree-selected-label: root.anim-tree-inspector-title;
+                        anim-tree-selected-detail: root.anim-tree-inspector-subtitle;
+                        anim-tree-selected-edit-label: root.anim-tree-quick-edit-label;
+                        anim-tree-selected-edit-value: root.anim-tree-quick-edit-value;
+                        anim-tree-live-status: root.anim-tree-live-status;
                         open-anim-tree-canvas-requested => {
                             root.anim-tree-canvas-open-from-selection-requested();
+                        }
+                        anim-tree-quick-edit-committed(v) => {
+                            root.anim-tree-quick-edit-committed(v);
+                        }
+                        anim-tree-save-requested => {
+                            root.anim-tree-canvas-save-requested();
                         }
                     }
 
@@ -1691,6 +1847,163 @@ export component MainEditorWindow inherits Window {
                         live-pass-selected(o) => { root.rg-live-pass-selected(o); }
                         live-resource-selected(r) => { root.rg-live-resource-selected(r); }
                         diagnostic-clicked(i) => { root.rg-diagnostic-clicked(i); }
+                    }
+
+                    if tile.active-panel-kind == 12: AnimationTreeCanvasPanel {
+                        width: 100%;
+                        height: 100%;
+                        canvas-open: root.anim-tree-canvas-open;
+                        asset-guid: root.anim-tree-canvas-guid;
+                        doc-label: root.anim-tree-doc-label;
+                        dirty: root.anim-tree-canvas-dirty;
+                        can-save: root.anim-tree-can-save;
+                        can-undo: root.anim-tree-can-undo;
+                        can-redo: root.anim-tree-can-redo;
+                        undo-label: root.anim-tree-undo-label;
+                        redo-label: root.anim-tree-redo-label;
+                        open-from-selection-enabled: root.anim-tree-canvas-open-enabled;
+                        zoom-percent-text: root.anim-tree-zoom-percent-text;
+                        sub-graph-kind: root.anim-tree-sub-graph-kind;
+                        breadcrumbs: root.anim-tree-breadcrumbs;
+                        grid-minor-commands: root.anim-tree-grid-minor-commands;
+                        grid-major-commands: root.anim-tree-grid-major-commands;
+                        bs-overlay-visible: root.anim-tree-bs-overlay-visible;
+                        bs-overlay-is-2d: root.anim-tree-bs-overlay-is-2d;
+                        bs-axis-x-label: root.anim-tree-bs-axis-x-label;
+                        bs-axis-y-label: root.anim-tree-bs-axis-y-label;
+                        bs-domain-x: root.anim-tree-bs-domain-x;
+                        bs-domain-y: root.anim-tree-bs-domain-y;
+                        bs-domain-w: root.anim-tree-bs-domain-w;
+                        bs-domain-h: root.anim-tree-bs-domain-h;
+                        bs-has-live-cursor: root.anim-tree-bs-has-live-cursor;
+                        bs-cursor-x: root.anim-tree-bs-cursor-x;
+                        bs-cursor-y: root.anim-tree-bs-cursor-y;
+                        nodes: root.anim-tree-canvas-nodes;
+                        ports: root.anim-tree-canvas-ports;
+                        edges: root.anim-tree-canvas-edges;
+                        wire-active: root.anim-tree-wire-active;
+                        wire-x: root.anim-tree-wire-x;
+                        wire-y: root.anim-tree-wire-y;
+                        wire-w: root.anim-tree-wire-w;
+                        wire-h: root.anim-tree-wire-h;
+                        wire-commands: root.anim-tree-wire-commands;
+                        right-tab <=> root.anim-tree-right-tab;
+                        selection-kind: root.anim-tree-selection-kind;
+                        inspector-title: root.anim-tree-inspector-title;
+                        inspector-subtitle: root.anim-tree-inspector-subtitle;
+                        inspector-renamable: root.anim-tree-inspector-renamable;
+                        inspector-deletable: root.anim-tree-inspector-deletable;
+                        inspector-rename-value: root.anim-tree-inspector-rename-value;
+                        inspector-start-state: root.anim-tree-inspector-start-state;
+                        inspector-base-summary: root.anim-tree-inspector-base-summary;
+                        inspector-time-seek-explicit: root.anim-tree-inspector-time-seek-explicit;
+                        inspector-state-kind: root.anim-tree-inspector-state-kind;
+                        inspector-state-target: root.anim-tree-inspector-state-target;
+                        inspector-state-is-start: root.anim-tree-inspector-state-is-start;
+                        inspector-edge-index: root.anim-tree-inspector-edge-index;
+                        inspector-edge-from: root.anim-tree-inspector-edge-from;
+                        inspector-edge-to: root.anim-tree-inspector-edge-to;
+                        inspector-edge-fade-text: root.anim-tree-inspector-edge-fade-text;
+                        inspector-edge-priority-text: root.anim-tree-inspector-edge-priority-text;
+                        inspector-edge-at-end: root.anim-tree-inspector-edge-at-end;
+                        selected-transition-conditions: root.anim-tree-selected-transition-conditions;
+                        inspector-bs-min-x-text: root.anim-tree-inspector-bs-min-x-text;
+                        inspector-bs-max-x-text: root.anim-tree-inspector-bs-max-x-text;
+                        inspector-bs-min-y-text: root.anim-tree-inspector-bs-min-y-text;
+                        inspector-bs-max-y-text: root.anim-tree-inspector-bs-max-y-text;
+                        inspector-bs-default-x-text: root.anim-tree-inspector-bs-default-x-text;
+                        inspector-bs-default-y-text: root.anim-tree-inspector-bs-default-y-text;
+                        selected-blend-points: root.anim-tree-selected-blend-points;
+                        inspector-clip-a: root.anim-tree-inspector-clip-a;
+                        inspector-clip-b: root.anim-tree-inspector-clip-b;
+                        inspector-blend2-amount: root.anim-tree-inspector-blend2-amount;
+                        inspector-clip-name: root.anim-tree-inspector-clip-name;
+                        inspector-bone-filter-enabled: root.anim-tree-inspector-bone-filter-enabled;
+                        inspector-bone-filter-csv: root.anim-tree-inspector-bone-filter-csv;
+                        authored-params: root.anim-tree-authored-params;
+                        live-online: root.anim-tree-live-online;
+                        live-pinned: root.anim-tree-live-pinned;
+                        live-entity-name: root.anim-tree-live-entity-name;
+                        live-playing: root.anim-tree-live-playing;
+                        live-active-state: root.anim-tree-live-active-state;
+                        live-state-progress: root.anim-tree-live-state-progress;
+                        live-state-time-text: root.anim-tree-live-state-time-text;
+                        live-in-crossfade: root.anim-tree-live-in-crossfade;
+                        live-crossfade-text: root.anim-tree-live-crossfade-text;
+                        live-crossfade-progress: root.anim-tree-live-crossfade-progress;
+                        live-crossfade-captured: root.anim-tree-live-crossfade-captured;
+                        live-oneshot-active: root.anim-tree-live-oneshot-active;
+                        live-oneshot-text: root.anim-tree-live-oneshot-text;
+                        live-oneshot-progress: root.anim-tree-live-oneshot-progress;
+                        live-add2-weight: root.anim-tree-live-add2-weight;
+                        live-hot-apply-status: root.anim-tree-live-hot-apply-status;
+                        live-params: root.anim-tree-live-params;
+                        live-state-names: root.anim-tree-live-state-names;
+                        new-requested => { root.anim-tree-new-requested(); }
+                        open-from-selection-requested => { root.anim-tree-canvas-open-from-selection-requested(); }
+                        save-requested => { root.anim-tree-canvas-save-requested(); }
+                        close-requested => { root.anim-tree-canvas-close-requested(); }
+                        undo-requested => { root.anim-tree-undo-requested(); }
+                        redo-requested => { root.anim-tree-redo-requested(); }
+                        fit-requested => { root.anim-tree-fit-requested(); }
+                        reset-view-requested => { root.anim-tree-reset-view-requested(); }
+                        zoom-step-requested(d) => { root.anim-tree-zoom-step-requested(d); }
+                        live-pin-toggled => { root.anim-tree-live-pin-toggled(); }
+                        live-play-toggled => { root.anim-tree-live-play-toggled(); }
+                        live-step-requested => { root.anim-tree-live-step-requested(); }
+                        nav-up-requested => { root.anim-tree-nav-up-requested(); }
+                        breadcrumb-clicked(i) => { root.anim-tree-breadcrumb-clicked(i); }
+                        add-node-requested(k, x, y) => { root.anim-tree-add-node-requested(k, x, y); }
+                        canvas-resized(w, h) => { root.anim-tree-canvas-resized(w, h); }
+                        canvas-pan(dx, dy) => { root.anim-tree-canvas-pan(dx, dy); }
+                        canvas-zoom(d, x, y) => { root.anim-tree-canvas-zoom(d, x, y); }
+                        canvas-empty-clicked => { root.anim-tree-canvas-empty-clicked(); }
+                        canvas-cancel-wire => { root.anim-tree-canvas-cancel-wire(); }
+                        canvas-pointer-moved(x, y) => { root.anim-tree-canvas-pointer-moved(x, y); }
+                        canvas-focus-changed(f) => { root.anim-tree-canvas-focus-changed(f); }
+                        bs-canvas-scrub(x, y) => { root.anim-tree-bs-canvas-scrub(x, y); }
+                        node-selected(id) => { root.anim-tree-node-selected(id); }
+                        node-double-clicked(id) => { root.anim-tree-node-double-clicked(id); }
+                        node-drag-start(id) => { root.anim-tree-node-drag-start(id); }
+                        node-drag-move(id, dx, dy) => { root.anim-tree-node-drag-move(id, dx, dy); }
+                        node-drag-end(id) => { root.anim-tree-node-drag-end(id); }
+                        node-delete-requested(id) => { root.anim-tree-node-delete-requested(id); }
+                        port-clicked(n, p, o, t, x, y) => { root.anim-tree-port-clicked(n, p, o, t, x, y); }
+                        port-disconnect-requested(n, p, o, t) => { root.anim-tree-port-disconnect-requested(n, p, o, t); }
+                        edge-selected(i) => { root.anim-tree-edge-selected(i); }
+                        edge-delete-requested(i) => { root.anim-tree-edge-delete-requested(i); }
+                        inspector-rename-committed(s) => { root.anim-tree-inspector-rename-committed(s); }
+                        inspector-delete-selected => { root.anim-tree-inspector-delete-selected(); }
+                        inspector-set-start-state(s) => { root.anim-tree-inspector-set-start-state(s); }
+                        inspector-state-edited(k, t) => { root.anim-tree-inspector-state-edited(k, t); }
+                        inspector-edge-fade-committed(v) => { root.anim-tree-inspector-edge-fade-committed(v); }
+                        inspector-edge-priority-committed(v) => { root.anim-tree-inspector-edge-priority-committed(v); }
+                        inspector-edge-at-end-toggled(b) => { root.anim-tree-inspector-edge-at-end-toggled(b); }
+                        inspector-edge-cond-add => { root.anim-tree-inspector-edge-cond-add(); }
+                        inspector-edge-cond-remove(i) => { root.anim-tree-inspector-edge-cond-remove(i); }
+                        inspector-edge-cond-edited(i, s, p, o, v) => { root.anim-tree-inspector-edge-cond-edited(i, s, p, o, v); }
+                        inspector-bs-range-committed(a, b, c, d) => { root.anim-tree-inspector-bs-range-committed(a, b, c, d); }
+                        inspector-bs-default-committed(x, y) => { root.anim-tree-inspector-bs-default-committed(x, y); }
+                        inspector-bs-point-add => { root.anim-tree-inspector-bs-point-add(); }
+                        inspector-bs-point-remove(i) => { root.anim-tree-inspector-bs-point-remove(i); }
+                        inspector-bs-point-edited(i, c, x, y) => { root.anim-tree-inspector-bs-point-edited(i, c, x, y); }
+                        inspector-blend2-clips-committed(a, b) => { root.anim-tree-inspector-blend2-clips-committed(a, b); }
+                        inspector-blend2-amount-changed(v) => { root.anim-tree-inspector-blend2-amount-changed(v); }
+                        inspector-clip-name-committed(s) => { root.anim-tree-inspector-clip-name-committed(s); }
+                        inspector-bone-filter-toggled(b) => { root.anim-tree-inspector-bone-filter-toggled(b); }
+                        inspector-bone-filter-csv-committed(s) => { root.anim-tree-inspector-bone-filter-csv-committed(s); }
+                        inspector-time-seek-toggled(b) => { root.anim-tree-inspector-time-seek-toggled(b); }
+                        inspector-param-add(k) => { root.anim-tree-inspector-param-add(k); }
+                        inspector-param-remove(n) => { root.anim-tree-inspector-param-remove(n); }
+                        inspector-param-default-bool(n, b) => { root.anim-tree-inspector-param-default-bool(n, b); }
+                        inspector-param-default-text(n, t) => { root.anim-tree-inspector-param-default-text(n, t); }
+                        live-param-bool-changed(n, b) => { root.anim-tree-live-param-bool-changed(n, b); }
+                        live-param-float-changed(n, v) => { root.anim-tree-live-param-float-changed(n, v); }
+                        live-param-int-changed(n, v) => { root.anim-tree-live-param-int-changed(n, v); }
+                        live-param-trigger-fired(n) => { root.anim-tree-live-param-trigger-fired(n); }
+                        live-add2-weight-changed(v) => { root.anim-tree-live-add2-weight-changed(v); }
+                        live-oneshot-fired => { root.anim-tree-live-oneshot-fired(); }
+                        live-travel-requested(s) => { root.anim-tree-live-travel-requested(s); }
                     }
 
                     if tile.active-panel-kind == 8: SlintPreviewPanel {
@@ -2173,6 +2486,163 @@ export component MainEditorWindow inherits Window {
                         diagnostic-clicked(i) => { root.rg-diagnostic-clicked(i); }
                     }
 
+                    if overlay.panel-kind == 12: AnimationTreeCanvasPanel {
+                        width: 100%;
+                        height: 100%;
+                        canvas-open: root.anim-tree-canvas-open;
+                        asset-guid: root.anim-tree-canvas-guid;
+                        doc-label: root.anim-tree-doc-label;
+                        dirty: root.anim-tree-canvas-dirty;
+                        can-save: root.anim-tree-can-save;
+                        can-undo: root.anim-tree-can-undo;
+                        can-redo: root.anim-tree-can-redo;
+                        undo-label: root.anim-tree-undo-label;
+                        redo-label: root.anim-tree-redo-label;
+                        open-from-selection-enabled: root.anim-tree-canvas-open-enabled;
+                        zoom-percent-text: root.anim-tree-zoom-percent-text;
+                        sub-graph-kind: root.anim-tree-sub-graph-kind;
+                        breadcrumbs: root.anim-tree-breadcrumbs;
+                        grid-minor-commands: root.anim-tree-grid-minor-commands;
+                        grid-major-commands: root.anim-tree-grid-major-commands;
+                        bs-overlay-visible: root.anim-tree-bs-overlay-visible;
+                        bs-overlay-is-2d: root.anim-tree-bs-overlay-is-2d;
+                        bs-axis-x-label: root.anim-tree-bs-axis-x-label;
+                        bs-axis-y-label: root.anim-tree-bs-axis-y-label;
+                        bs-domain-x: root.anim-tree-bs-domain-x;
+                        bs-domain-y: root.anim-tree-bs-domain-y;
+                        bs-domain-w: root.anim-tree-bs-domain-w;
+                        bs-domain-h: root.anim-tree-bs-domain-h;
+                        bs-has-live-cursor: root.anim-tree-bs-has-live-cursor;
+                        bs-cursor-x: root.anim-tree-bs-cursor-x;
+                        bs-cursor-y: root.anim-tree-bs-cursor-y;
+                        nodes: root.anim-tree-canvas-nodes;
+                        ports: root.anim-tree-canvas-ports;
+                        edges: root.anim-tree-canvas-edges;
+                        wire-active: root.anim-tree-wire-active;
+                        wire-x: root.anim-tree-wire-x;
+                        wire-y: root.anim-tree-wire-y;
+                        wire-w: root.anim-tree-wire-w;
+                        wire-h: root.anim-tree-wire-h;
+                        wire-commands: root.anim-tree-wire-commands;
+                        right-tab <=> root.anim-tree-right-tab;
+                        selection-kind: root.anim-tree-selection-kind;
+                        inspector-title: root.anim-tree-inspector-title;
+                        inspector-subtitle: root.anim-tree-inspector-subtitle;
+                        inspector-renamable: root.anim-tree-inspector-renamable;
+                        inspector-deletable: root.anim-tree-inspector-deletable;
+                        inspector-rename-value: root.anim-tree-inspector-rename-value;
+                        inspector-start-state: root.anim-tree-inspector-start-state;
+                        inspector-base-summary: root.anim-tree-inspector-base-summary;
+                        inspector-time-seek-explicit: root.anim-tree-inspector-time-seek-explicit;
+                        inspector-state-kind: root.anim-tree-inspector-state-kind;
+                        inspector-state-target: root.anim-tree-inspector-state-target;
+                        inspector-state-is-start: root.anim-tree-inspector-state-is-start;
+                        inspector-edge-index: root.anim-tree-inspector-edge-index;
+                        inspector-edge-from: root.anim-tree-inspector-edge-from;
+                        inspector-edge-to: root.anim-tree-inspector-edge-to;
+                        inspector-edge-fade-text: root.anim-tree-inspector-edge-fade-text;
+                        inspector-edge-priority-text: root.anim-tree-inspector-edge-priority-text;
+                        inspector-edge-at-end: root.anim-tree-inspector-edge-at-end;
+                        selected-transition-conditions: root.anim-tree-selected-transition-conditions;
+                        inspector-bs-min-x-text: root.anim-tree-inspector-bs-min-x-text;
+                        inspector-bs-max-x-text: root.anim-tree-inspector-bs-max-x-text;
+                        inspector-bs-min-y-text: root.anim-tree-inspector-bs-min-y-text;
+                        inspector-bs-max-y-text: root.anim-tree-inspector-bs-max-y-text;
+                        inspector-bs-default-x-text: root.anim-tree-inspector-bs-default-x-text;
+                        inspector-bs-default-y-text: root.anim-tree-inspector-bs-default-y-text;
+                        selected-blend-points: root.anim-tree-selected-blend-points;
+                        inspector-clip-a: root.anim-tree-inspector-clip-a;
+                        inspector-clip-b: root.anim-tree-inspector-clip-b;
+                        inspector-blend2-amount: root.anim-tree-inspector-blend2-amount;
+                        inspector-clip-name: root.anim-tree-inspector-clip-name;
+                        inspector-bone-filter-enabled: root.anim-tree-inspector-bone-filter-enabled;
+                        inspector-bone-filter-csv: root.anim-tree-inspector-bone-filter-csv;
+                        authored-params: root.anim-tree-authored-params;
+                        live-online: root.anim-tree-live-online;
+                        live-pinned: root.anim-tree-live-pinned;
+                        live-entity-name: root.anim-tree-live-entity-name;
+                        live-playing: root.anim-tree-live-playing;
+                        live-active-state: root.anim-tree-live-active-state;
+                        live-state-progress: root.anim-tree-live-state-progress;
+                        live-state-time-text: root.anim-tree-live-state-time-text;
+                        live-in-crossfade: root.anim-tree-live-in-crossfade;
+                        live-crossfade-text: root.anim-tree-live-crossfade-text;
+                        live-crossfade-progress: root.anim-tree-live-crossfade-progress;
+                        live-crossfade-captured: root.anim-tree-live-crossfade-captured;
+                        live-oneshot-active: root.anim-tree-live-oneshot-active;
+                        live-oneshot-text: root.anim-tree-live-oneshot-text;
+                        live-oneshot-progress: root.anim-tree-live-oneshot-progress;
+                        live-add2-weight: root.anim-tree-live-add2-weight;
+                        live-hot-apply-status: root.anim-tree-live-hot-apply-status;
+                        live-params: root.anim-tree-live-params;
+                        live-state-names: root.anim-tree-live-state-names;
+                        new-requested => { root.anim-tree-new-requested(); }
+                        open-from-selection-requested => { root.anim-tree-canvas-open-from-selection-requested(); }
+                        save-requested => { root.anim-tree-canvas-save-requested(); }
+                        close-requested => { root.anim-tree-canvas-close-requested(); }
+                        undo-requested => { root.anim-tree-undo-requested(); }
+                        redo-requested => { root.anim-tree-redo-requested(); }
+                        fit-requested => { root.anim-tree-fit-requested(); }
+                        reset-view-requested => { root.anim-tree-reset-view-requested(); }
+                        zoom-step-requested(d) => { root.anim-tree-zoom-step-requested(d); }
+                        live-pin-toggled => { root.anim-tree-live-pin-toggled(); }
+                        live-play-toggled => { root.anim-tree-live-play-toggled(); }
+                        live-step-requested => { root.anim-tree-live-step-requested(); }
+                        nav-up-requested => { root.anim-tree-nav-up-requested(); }
+                        breadcrumb-clicked(i) => { root.anim-tree-breadcrumb-clicked(i); }
+                        add-node-requested(k, x, y) => { root.anim-tree-add-node-requested(k, x, y); }
+                        canvas-resized(w, h) => { root.anim-tree-canvas-resized(w, h); }
+                        canvas-pan(dx, dy) => { root.anim-tree-canvas-pan(dx, dy); }
+                        canvas-zoom(d, x, y) => { root.anim-tree-canvas-zoom(d, x, y); }
+                        canvas-empty-clicked => { root.anim-tree-canvas-empty-clicked(); }
+                        canvas-cancel-wire => { root.anim-tree-canvas-cancel-wire(); }
+                        canvas-pointer-moved(x, y) => { root.anim-tree-canvas-pointer-moved(x, y); }
+                        canvas-focus-changed(f) => { root.anim-tree-canvas-focus-changed(f); }
+                        bs-canvas-scrub(x, y) => { root.anim-tree-bs-canvas-scrub(x, y); }
+                        node-selected(id) => { root.anim-tree-node-selected(id); }
+                        node-double-clicked(id) => { root.anim-tree-node-double-clicked(id); }
+                        node-drag-start(id) => { root.anim-tree-node-drag-start(id); }
+                        node-drag-move(id, dx, dy) => { root.anim-tree-node-drag-move(id, dx, dy); }
+                        node-drag-end(id) => { root.anim-tree-node-drag-end(id); }
+                        node-delete-requested(id) => { root.anim-tree-node-delete-requested(id); }
+                        port-clicked(n, p, o, t, x, y) => { root.anim-tree-port-clicked(n, p, o, t, x, y); }
+                        port-disconnect-requested(n, p, o, t) => { root.anim-tree-port-disconnect-requested(n, p, o, t); }
+                        edge-selected(i) => { root.anim-tree-edge-selected(i); }
+                        edge-delete-requested(i) => { root.anim-tree-edge-delete-requested(i); }
+                        inspector-rename-committed(s) => { root.anim-tree-inspector-rename-committed(s); }
+                        inspector-delete-selected => { root.anim-tree-inspector-delete-selected(); }
+                        inspector-set-start-state(s) => { root.anim-tree-inspector-set-start-state(s); }
+                        inspector-state-edited(k, t) => { root.anim-tree-inspector-state-edited(k, t); }
+                        inspector-edge-fade-committed(v) => { root.anim-tree-inspector-edge-fade-committed(v); }
+                        inspector-edge-priority-committed(v) => { root.anim-tree-inspector-edge-priority-committed(v); }
+                        inspector-edge-at-end-toggled(b) => { root.anim-tree-inspector-edge-at-end-toggled(b); }
+                        inspector-edge-cond-add => { root.anim-tree-inspector-edge-cond-add(); }
+                        inspector-edge-cond-remove(i) => { root.anim-tree-inspector-edge-cond-remove(i); }
+                        inspector-edge-cond-edited(i, s, p, o, v) => { root.anim-tree-inspector-edge-cond-edited(i, s, p, o, v); }
+                        inspector-bs-range-committed(a, b, c, d) => { root.anim-tree-inspector-bs-range-committed(a, b, c, d); }
+                        inspector-bs-default-committed(x, y) => { root.anim-tree-inspector-bs-default-committed(x, y); }
+                        inspector-bs-point-add => { root.anim-tree-inspector-bs-point-add(); }
+                        inspector-bs-point-remove(i) => { root.anim-tree-inspector-bs-point-remove(i); }
+                        inspector-bs-point-edited(i, c, x, y) => { root.anim-tree-inspector-bs-point-edited(i, c, x, y); }
+                        inspector-blend2-clips-committed(a, b) => { root.anim-tree-inspector-blend2-clips-committed(a, b); }
+                        inspector-blend2-amount-changed(v) => { root.anim-tree-inspector-blend2-amount-changed(v); }
+                        inspector-clip-name-committed(s) => { root.anim-tree-inspector-clip-name-committed(s); }
+                        inspector-bone-filter-toggled(b) => { root.anim-tree-inspector-bone-filter-toggled(b); }
+                        inspector-bone-filter-csv-committed(s) => { root.anim-tree-inspector-bone-filter-csv-committed(s); }
+                        inspector-time-seek-toggled(b) => { root.anim-tree-inspector-time-seek-toggled(b); }
+                        inspector-param-add(k) => { root.anim-tree-inspector-param-add(k); }
+                        inspector-param-remove(n) => { root.anim-tree-inspector-param-remove(n); }
+                        inspector-param-default-bool(n, b) => { root.anim-tree-inspector-param-default-bool(n, b); }
+                        inspector-param-default-text(n, t) => { root.anim-tree-inspector-param-default-text(n, t); }
+                        live-param-bool-changed(n, b) => { root.anim-tree-live-param-bool-changed(n, b); }
+                        live-param-float-changed(n, v) => { root.anim-tree-live-param-float-changed(n, v); }
+                        live-param-int-changed(n, v) => { root.anim-tree-live-param-int-changed(n, v); }
+                        live-param-trigger-fired(n) => { root.anim-tree-live-param-trigger-fired(n); }
+                        live-add2-weight-changed(v) => { root.anim-tree-live-add2-weight-changed(v); }
+                        live-oneshot-fired => { root.anim-tree-live-oneshot-fired(); }
+                        live-travel-requested(s) => { root.anim-tree-live-travel-requested(s); }
+                    }
+
                     if overlay.panel-kind == 2: HierarchyPanel {
                         width: 100%;
                         height: 100%;
@@ -2560,8 +3030,22 @@ export component MainEditorWindow inherits Window {
                             root.inspector-pick-clip-choice(guid, stem, display);
                         }
                         anim-tree-canvas-open-enabled: root.anim-tree-canvas-open-enabled;
+                        anim-tree-canvas-open: root.anim-tree-canvas-open;
+                        anim-tree-canvas-dirty: root.anim-tree-canvas-dirty;
+                        anim-tree-can-save: root.anim-tree-can-save;
+                        anim-tree-selected-label: root.anim-tree-inspector-title;
+                        anim-tree-selected-detail: root.anim-tree-inspector-subtitle;
+                        anim-tree-selected-edit-label: root.anim-tree-quick-edit-label;
+                        anim-tree-selected-edit-value: root.anim-tree-quick-edit-value;
+                        anim-tree-live-status: root.anim-tree-live-status;
                         open-anim-tree-canvas-requested => {
                             root.anim-tree-canvas-open-from-selection-requested();
+                        }
+                        anim-tree-quick-edit-committed(v) => {
+                            root.anim-tree-quick-edit-committed(v);
+                        }
+                        anim-tree-save-requested => {
+                            root.anim-tree-canvas-save-requested();
                         }
                     }
                 }
@@ -2861,6 +3345,16 @@ export component MainEditorWindow inherits Window {
                     clicked => {
                         root.view-menu-visible = false;
                         root.render-graph-dock-toggled();
+                    }
+                }
+
+                EditorMenuRow {
+                    height: 26px;
+                    vertical-stretch: 0;
+                    text: root.anim-tree-dock-open ? "Animation Tree Editor ✓" : "Animation Tree Editor";
+                    clicked => {
+                        root.view-menu-visible = false;
+                        root.anim-tree-dock-toggled();
                     }
                 }
 

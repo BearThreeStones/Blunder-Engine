@@ -40,7 +40,8 @@ class AnimationTreeCanvasDocument final {
   bool isOpen() const { return m_open; }
   bool isDirty() const {
     return m_open && (m_undo_cursor != m_save_baseline ||
-                      (m_dragging && m_drag_mutated));
+                      (m_dragging && m_drag_mutated) ||
+                      (m_transaction_depth > 0 && m_transaction_mutated));
   }
   uint64_t revision() const { return m_revision; }
   const eastl::string& assetGuid() const { return m_guid; }
@@ -82,6 +83,13 @@ class AnimationTreeCanvasDocument final {
   bool endDrag();
   void cancelDrag();
   bool isDragging() const { return m_dragging; }
+
+  /// Group multiple mutations into a single atomic Undo entry.
+  /// Nested transactions merge into the outermost one.
+  void beginTransaction(const eastl::string& label);
+  bool endTransaction();
+  void cancelTransaction();
+  bool inTransaction() const { return m_transaction_depth > 0; }
 
   // ---- Breadcrumb Sub-Graph Navigation ----
   const eastl::vector<AnimationTreeBreadcrumbEntry>& breadcrumbs() const {
@@ -256,6 +264,11 @@ class AnimationTreeCanvasDocument final {
   bool m_drag_mutated{false};
   eastl::string m_drag_label;
   AnimationTreeTopologyData m_drag_before_topology;
+
+  int m_transaction_depth{0};
+  bool m_transaction_mutated{false};
+  eastl::string m_transaction_label;
+  AnimationTreeTopologyData m_transaction_before_topology;
 
   eastl::vector<AnimationTreeBreadcrumbEntry> m_breadcrumbs;
 };

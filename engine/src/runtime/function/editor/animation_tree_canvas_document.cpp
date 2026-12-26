@@ -435,6 +435,10 @@ void AnimationTreeCanvasDocument::close() {
   m_drag_mutated = false;
   m_drag_label.clear();
   m_drag_before_topology = AnimationTreeTopologyData{};
+  m_transaction_depth = 0;
+  m_transaction_mutated = false;
+  m_transaction_label.clear();
+  m_transaction_before_topology = AnimationTreeTopologyData{};
   m_breadcrumbs.clear();
   ++m_revision;
 }
@@ -467,6 +471,11 @@ bool AnimationTreeCanvasDocument::commitMutation(
     const eastl::string& label, const AnimationTreeTopologyData& before) {
   if (m_topology == before) {
     return false;
+  }
+  if (m_transaction_depth > 0) {
+    m_transaction_mutated = true;
+    ++m_revision;
+    return true;
   }
   if (m_undo_cursor < m_history.size()) {
     m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(m_undo_cursor),
@@ -567,6 +576,55 @@ void AnimationTreeCanvasDocument::cancelDrag() {
   m_drag_mutated = false;
   m_drag_label.clear();
   m_drag_before_topology = AnimationTreeTopologyData{};
+  ++m_revision;
+}
+
+void AnimationTreeCanvasDocument::beginTransaction(const eastl::string& label) {
+  if (!m_open) {
+    return;
+  }
+  if (m_transaction_depth == 0) {
+    finalizePendingDrag();
+    m_transaction_mutated = false;
+    m_transaction_label = label.empty() ? eastl::string("Edit") : label;
+    m_transaction_before_topology = m_topology;
+  }
+  ++m_transaction_depth;
+}
+
+bool AnimationTreeCanvasDocument::endTransaction() {
+  if (m_transaction_depth <= 0) {
+    return false;
+  }
+  --m_transaction_depth;
+  if (m_transaction_depth > 0) {
+    return false;
+  }
+  const bool mutated = m_transaction_mutated;
+  const eastl::string label = m_transaction_label;
+  const AnimationTreeTopologyData before = m_transaction_before_topology;
+  m_transaction_mutated = false;
+  m_transaction_label.clear();
+  m_transaction_before_topology = AnimationTreeTopologyData{};
+  if (!mutated) {
+    return false;
+  }
+  return commitMutation(label, before);
+}
+
+void AnimationTreeCanvasDocument::cancelTransaction() {
+  if (m_transaction_depth <= 0) {
+    return;
+  }
+  --m_transaction_depth;
+  if (m_transaction_depth > 0) {
+    return;
+  }
+  m_topology = m_transaction_before_topology;
+  m_transaction_mutated = false;
+  m_transaction_label.clear();
+  m_transaction_before_topology = AnimationTreeTopologyData{};
+  reconcileBreadcrumbs();
   ++m_revision;
 }
 

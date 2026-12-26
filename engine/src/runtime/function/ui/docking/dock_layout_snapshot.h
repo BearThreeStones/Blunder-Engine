@@ -28,6 +28,8 @@ inline const char* defaultDockPanelTitle(DockPanelKind kind) {
       return "Profiler";
     case DockPanelKind::render_graph:
       return "Render Graph";
+    case DockPanelKind::animation_tree:
+      return "Animation Tree";
     case DockPanelKind::slint_preview:
       return "Slint Preview";
     case DockPanelKind::extension:
