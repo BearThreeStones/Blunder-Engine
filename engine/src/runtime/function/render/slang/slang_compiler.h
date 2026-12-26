@@ -62,6 +62,13 @@ class SlangCompiler final {
       const char* source_path, const char* vertex_entry = "vertexMain",
       const char* fragment_entry = "fragmentMain");
 
+  /// Non-fatal graphics compilation returning false + diagnostics on failure.
+  bool tryCompileGraphicsProgram(const char* source_path,
+                                 const char* vertex_entry,
+                                 const char* fragment_entry,
+                                 GraphicsProgramResult& out_program,
+                                 eastl::string* out_error = nullptr);
+
   struct ComputeProgramResult {
     ShaderResult compute;
     ShaderResourceLayout layout;
@@ -69,6 +76,12 @@ class SlangCompiler final {
 
   ComputeProgramResult compileComputeProgram(const char* source_path,
                                              const char* entry_point = "main");
+
+  /// Non-fatal compute compilation returning false + diagnostics on failure.
+  bool tryCompileComputeProgram(const char* source_path,
+                                const char* entry_point,
+                                ComputeProgramResult& out_program,
+                                eastl::string* out_error = nullptr);
 
   struct MeshProgramResult {
     ShaderResult task;

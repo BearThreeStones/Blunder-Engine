@@ -1664,9 +1664,11 @@ void DeferredRenderPath::createSlot(uint32_t slot_index) {
           slot_index, static_cast<int>(result));
       slot.rate_image = VK_NULL_HANDLE;
       slot.rate_allocation = VK_NULL_HANDLE;
+      slot.rate_layout = VK_IMAGE_LAYOUT_UNDEFINED;
       teardownAttachmentVrs();
       return;
     }
+    slot.rate_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageViewCreateInfo view_info{};
     view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view_info.image = slot.rate_image;
@@ -1752,6 +1754,8 @@ void DeferredRenderPath::clearRateImages() {
         VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
         VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
+    data.rate_layout =
+        VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
   }
   m_vk_context->endImmediateCommands(cmd);
 }
@@ -3022,6 +3026,10 @@ void DeferredRenderPath::recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_inde
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
   }
+  const_cast<GBufferSlot&>(slot).rate_layout =
+      frame_graph_managed
+          ? VK_IMAGE_LAYOUT_GENERAL
+          : VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
 }
 
 void DeferredRenderPath::recordVrsRateMask(VkCommandBuffer cmd,
@@ -3939,6 +3947,18 @@ VkImage DeferredRenderPath::vrsRateImage(uint32_t slot_index) const {
 VkImageView DeferredRenderPath::vrsRateView(uint32_t slot_index) const {
   return slot_index < m_slots.size() ? m_slots[slot_index].rate_view
                                      : VK_NULL_HANDLE;
+}
+
+VkImageLayout DeferredRenderPath::vrsRateLayout(uint32_t slot_index) const {
+  return slot_index < m_slots.size() ? m_slots[slot_index].rate_layout
+                                     : VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void DeferredRenderPath::setVrsRateLayout(uint32_t slot_index,
+                                          VkImageLayout layout) {
+  if (slot_index < m_slots.size()) {
+    m_slots[slot_index].rate_layout = layout;
+  }
 }
 
 void DeferredRenderPath::ensureFgGBufferFramebuffer(

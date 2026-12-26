@@ -25,6 +25,10 @@ class OverlayLineTargets final {
 
   VkImage overlayColorImage() const { return m_overlay_color_image; }
   VkImageView overlayColorView() const { return m_overlay_color_view; }
+  VkImageLayout overlayColorLayout() const { return m_overlay_color_layout; }
+  void setOverlayColorLayout(VkImageLayout layout) {
+    m_overlay_color_layout = layout;
+  }
   VkImageView lineDataView() const { return m_line_data_view; }
   VkFramebuffer framebuffer() const { return m_framebuffer; }
   VkExtent2D extent() const;

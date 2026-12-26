@@ -30,6 +30,7 @@ constexpr uint32_t k_max_expected_descriptor_bindings = 24;
 struct ShaderResourceLayout {
   ShaderResourceBinding bindings[k_max_expected_descriptor_bindings]{};
   uint32_t count{0};
+  uint32_t push_constant_size{0};
 };
 
 constexpr uint32_t k_pbr_descriptor_binding_count = 9;

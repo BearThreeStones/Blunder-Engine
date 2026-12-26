@@ -288,6 +288,8 @@ class DeferredRenderPath final {
                              uint64_t* out_size = nullptr) const;
   VkImage vrsRateImage(uint32_t slot_index) const;
   VkImageView vrsRateView(uint32_t slot_index) const;
+  VkImageLayout vrsRateLayout(uint32_t slot_index) const;
+  void setVrsRateLayout(uint32_t slot_index, VkImageLayout layout);
   VkExtent2D vrsRateExtent() const { return {m_rate_width, m_rate_height}; }
 
   VkImageView hdrSceneView(uint32_t frame_index) const;
@@ -327,6 +329,7 @@ class DeferredRenderPath final {
     VkImage rate_image{VK_NULL_HANDLE};
     VmaAllocation rate_allocation{VK_NULL_HANDLE};
     VkImageView rate_view{VK_NULL_HANDLE};
+    VkImageLayout rate_layout{VK_IMAGE_LAYOUT_UNDEFINED};
     VkFramebuffer lighting_vrs_framebuffer{VK_NULL_HANDLE};
   };
 

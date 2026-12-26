@@ -132,6 +132,9 @@ class VulkanContext final {
   VkResult createGraphicsPipelines(
       uint32_t create_info_count,
       const VkGraphicsPipelineCreateInfo* create_infos, VkPipeline* pipelines);
+  VkResult createComputePipelines(
+      uint32_t create_info_count,
+      const VkComputePipelineCreateInfo* create_infos, VkPipeline* pipelines);
 
   BindlessTextureTable& bindlessTextureTable() { return m_bindless_table; }
   SecondaryCommandBufferPool& secondaryCommandBuffers() {

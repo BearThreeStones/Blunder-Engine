@@ -294,6 +294,32 @@ uint64_t VulkanSync::computeSlotValue(uint32_t slot) const {
   return m_compute_slot_values[slot];
 }
 
+uint64_t VulkanSync::completedValue() const {
+  if (m_timeline == VK_NULL_HANDLE || m_context == nullptr ||
+      m_context->getDevice() == VK_NULL_HANDLE) {
+    return 0;
+  }
+  uint64_t value = 0;
+  if (vkGetSemaphoreCounterValue(m_context->getDevice(), m_timeline, &value) !=
+      VK_SUCCESS) {
+    return 0;
+  }
+  return value;
+}
+
+uint64_t VulkanSync::completedComputeValue() const {
+  if (m_compute_timeline == VK_NULL_HANDLE || m_context == nullptr ||
+      m_context->getDevice() == VK_NULL_HANDLE) {
+    return 0;
+  }
+  uint64_t value = 0;
+  if (vkGetSemaphoreCounterValue(m_context->getDevice(), m_compute_timeline,
+                                 &value) != VK_SUCCESS) {
+    return 0;
+  }
+  return value;
+}
+
 bool VulkanSync::slotReached(uint32_t slot) const {
   if (slot >= k_max_frames_in_flight) {
     return false;

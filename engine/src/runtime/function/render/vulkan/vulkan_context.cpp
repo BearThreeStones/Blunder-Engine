@@ -1277,4 +1277,37 @@ VkResult VulkanContext::createGraphicsPipelines(
   return result;
 }
 
+VkResult VulkanContext::createComputePipelines(
+    uint32_t create_info_count,
+    const VkComputePipelineCreateInfo* create_infos, VkPipeline* pipelines) {
+  ASSERT(m_device != VK_NULL_HANDLE);
+  ASSERT(create_infos);
+  ASSERT(pipelines);
+
+  VkResult result = vkCreateComputePipelines(
+      m_device, m_pipeline_cache, create_info_count, create_infos, nullptr,
+      pipelines);
+  if (result != VK_SUCCESS && m_pipeline_cache != VK_NULL_HANDLE) {
+    LOG_WARN(
+        "[VulkanContext] vkCreateComputePipelines failed ({}); retrying with "
+        "empty Pipeline cache",
+        static_cast<int>(result));
+    for (uint32_t i = 0; i < create_info_count; ++i) {
+      if (pipelines[i] != VK_NULL_HANDLE) {
+        vkDestroyPipeline(m_device, pipelines[i], nullptr);
+        pipelines[i] = VK_NULL_HANDLE;
+      }
+    }
+    recreateEmptyPipelineCache();
+    result = vkCreateComputePipelines(m_device, m_pipeline_cache,
+                                      create_info_count, create_infos, nullptr,
+                                      pipelines);
+    if (result == VK_SUCCESS) {
+      deletePipelineCacheBlob(m_physical_device_properties.pipelineCacheUUID,
+                              m_slang_build_tag.c_str());
+    }
+  }
+  return result;
+}
+
 }  // namespace Blunder

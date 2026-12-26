@@ -980,6 +980,18 @@ VkImageView VolumetricFogPass::integratedVolumeView(
   return m_integrated[slot].view;
 }
 
+VkImageLayout VolumetricFogPass::integratedVolumeLayout(
+    uint32_t frame_index) const {
+  const uint32_t slot = frame_index % k_fog_frames;
+  return m_integrated[slot].layout;
+}
+
+void VolumetricFogPass::setIntegratedVolumeLayout(uint32_t frame_index,
+                                                    VkImageLayout layout) {
+  const uint32_t slot = frame_index % k_fog_frames;
+  m_integrated[slot].layout = layout;
+}
+
 void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                               const ForwardFrameState& frame_state, const ActiveFog& fog,
                               uint32_t frame_index,

@@ -56,6 +56,8 @@ class VolumetricFogPass final {
   void ensureVolumesForExtent(uint32_t width, uint32_t height);
   VkImage integratedVolumeImage(uint32_t frame_index) const;
   VkImageView integratedVolumeView(uint32_t frame_index) const;
+  VkImageLayout integratedVolumeLayout(uint32_t frame_index) const;
+  void setIntegratedVolumeLayout(uint32_t frame_index, VkImageLayout layout);
   FroxelGridSize froxelGridExtent() const { return m_grid; }
 
   void recordComputeStage(VkCommandBuffer cmd, uint32_t width, uint32_t height,

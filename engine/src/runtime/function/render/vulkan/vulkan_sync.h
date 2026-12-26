@@ -52,6 +52,8 @@ class VulkanSync final {
   void setComputeSlotValue(uint32_t slot, uint64_t value);
   uint64_t slotValue(uint32_t slot) const;
   uint64_t computeSlotValue(uint32_t slot) const;
+  uint64_t completedValue() const;
+  uint64_t completedComputeValue() const;
   bool slotReached(uint32_t slot) const;
   bool valueReached(uint64_t value) const;
   VkResult waitValue(uint64_t value, uint64_t timeout_ns) const;

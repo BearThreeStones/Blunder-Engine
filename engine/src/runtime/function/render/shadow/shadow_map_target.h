@@ -38,6 +38,8 @@ class ShadowMapTarget final {
   VkExtent2D getExtent() const {
     return {k_shadow_map_size, k_shadow_map_size};
   }
+  VkImageLayout getCurrentLayout() const { return m_current_layout; }
+  void setCurrentLayout(VkImageLayout layout) { m_current_layout = layout; }
 
  private:
   void createRenderPass();

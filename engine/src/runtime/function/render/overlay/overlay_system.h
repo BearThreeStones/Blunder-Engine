@@ -86,6 +86,12 @@ class OverlaySystem final {
   VkImageView overlayLinesColorView() const {
     return m_line_targets.overlayColorView();
   }
+  VkImageLayout overlayLinesColorLayout() const {
+    return m_line_targets.overlayColorLayout();
+  }
+  void setOverlayLinesColorLayout(VkImageLayout layout) {
+    m_line_targets.setOverlayColorLayout(layout);
+  }
   void draw_debug_draw(VkCommandBuffer cmd);
   void draw_screen_overlays(VkCommandBuffer cmd);
 
