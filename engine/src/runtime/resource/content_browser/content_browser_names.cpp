@@ -113,9 +113,9 @@ eastl::string uniqueNewFolderName(
 
 bool splitBrowserFileName(const eastl::string& file_name, eastl::string& stem,
                           eastl::string& suffix) {
-  static const char* k_typed[] = {".animation.yaml", ".texture.yaml",
-                                  ".mesh.yaml", ".mesh.asset",
-                                  ".scene.asset"};
+  static const char* k_typed[] = {".animation.yaml", ".anim.asset",
+                                  ".texture.yaml",   ".mesh.yaml",
+                                  ".mesh.asset",     ".scene.asset"};
   for (const char* typed : k_typed) {
     if (endsWithSuffix(file_name, typed)) {
       suffix = typed;

@@ -1468,7 +1468,9 @@ bool AssetImportService::deleteAsset(const eastl::string& descriptor_virtual_pat
 
   const bool is_mesh = endsWithSuffix(normalized, ".mesh.yaml");
   const bool is_texture = endsWithSuffix(normalized, ".texture.yaml");
-  const bool is_clip = endsWithSuffix(normalized, ".animation.yaml");
+  const bool is_clip_yaml = endsWithSuffix(normalized, ".animation.yaml");
+  const bool is_clip_native = endsWithSuffix(normalized, ".anim.asset");
+  const bool is_clip = is_clip_yaml || is_clip_native;
   const bool is_scene = endsWithSuffix(normalized, ".scene.asset");
   if (!is_mesh && !is_texture && !is_clip && !is_scene) {
     return fail("unsupported descriptor type (folder or unknown)");
@@ -1535,8 +1537,8 @@ bool AssetImportService::deleteAsset(const eastl::string& descriptor_virtual_pat
       m_file_system->resolveAsset(fs::path(relative.c_str()));
 
   eastl::vector<eastl::string> intermediate_virtuals;
-  if (is_scene) {
-    // Scene documents are JSON assets with no Intermediate source body.
+  if (is_scene || is_clip_native) {
+    // Scene and native `.anim.asset` documents are self-contained with no Intermediate source body.
   } else {
     eastl::string yaml_text;
     if (!m_file_system->readText(descriptor_absolute, yaml_text)) {

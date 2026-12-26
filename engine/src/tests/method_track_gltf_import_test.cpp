@@ -112,12 +112,12 @@ void writeMethodKeysAnimationGltf(const fs::path& gltf_path) {
   "bufferViews": [
     { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
     { "buffer": 0, "byteOffset": 36, "byteLength": 6 },
-    { "buffer": 0, "byteOffset": 42, "byteLength": 8 },
-    { "buffer": 0, "byteOffset": 50, "byteLength": 24 }
+    { "buffer": 0, "byteOffset": 44, "byteLength": 8 },
+    { "buffer": 0, "byteOffset": 52, "byteLength": 24 }
   ],
   "buffers": [{
-    "byteLength": 74,
-    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPw=="
+    "byteLength": 76,
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAA=="
   }]
 })";
   writeTextFile(gltf_path, gltf);

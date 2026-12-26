@@ -25,6 +25,143 @@ slint::SharedString toSharedString(const eastl::string& value) {
   return slint::SharedString(value.c_str());
 }
 
+bool clipAnatomyKeyEqual(const ClipAnatomyKey& a, const ClipAnatomyKey& b) {
+  return a.time == b.time && a.key_index == b.key_index &&
+         a.selected == b.selected && a.label == b.label;
+}
+
+bool clipAnatomyRowMetaEqual(const ClipAnatomyRow& a, const ClipAnatomyRow& b) {
+  return a.is_group == b.is_group && a.is_method_track == b.is_method_track &&
+         a.bone == b.bone && a.label == b.label && a.channel == b.channel &&
+         a.collapsed == b.collapsed;
+}
+
+void syncFloatingClipAnatomyRows(
+    FloatingPanelWindow& ui,
+    const eastl::vector<NativeFloatClipAnatomyRow>& src_rows) {
+  auto existing = ui.get_anim_preview_anatomy_rows();
+  auto model =
+      std::dynamic_pointer_cast<slint::VectorModel<ClipAnatomyRow>>(existing);
+  if (!model) {
+    model = std::make_shared<slint::VectorModel<ClipAnatomyRow>>();
+    for (const NativeFloatClipAnatomyRow& row : src_rows) {
+      ClipAnatomyRow slint_row{};
+      slint_row.is_group = row.is_group;
+      slint_row.is_method_track = row.is_method_track;
+      slint_row.bone = toSharedString(row.bone);
+      slint_row.label = toSharedString(row.label);
+      slint_row.channel = row.channel;
+      slint_row.collapsed = row.collapsed;
+      auto keys = std::make_shared<slint::VectorModel<ClipAnatomyKey>>();
+      for (const NativeFloatClipAnatomyKey& k : row.keys) {
+        ClipAnatomyKey key{};
+        key.time = k.time;
+        key.key_index = k.key_index;
+        key.selected = k.selected;
+        key.label = toSharedString(k.label);
+        keys->push_back(key);
+      }
+      slint_row.keys = keys;
+      model->push_back(slint_row);
+    }
+    ui.set_anim_preview_anatomy_rows(model);
+    return;
+  }
+
+  const size_t cur_count = model->row_count();
+  const size_t new_count = src_rows.size();
+  const size_t common = std::min(cur_count, new_count);
+  for (size_t i = 0; i < common; ++i) {
+    const NativeFloatClipAnatomyRow& src = src_rows[i];
+    ClipAnatomyRow next{};
+    next.is_group = src.is_group;
+    next.is_method_track = src.is_method_track;
+    next.bone = toSharedString(src.bone);
+    next.label = toSharedString(src.label);
+    next.channel = src.channel;
+    next.collapsed = src.collapsed;
+
+    const auto cur_opt = model->row_data(i);
+    if (!cur_opt.has_value()) {
+      auto keys = std::make_shared<slint::VectorModel<ClipAnatomyKey>>();
+      for (const NativeFloatClipAnatomyKey& k : src.keys) {
+        ClipAnatomyKey key{};
+        key.time = k.time;
+        key.key_index = k.key_index;
+        key.selected = k.selected;
+        key.label = toSharedString(k.label);
+        keys->push_back(key);
+      }
+      next.keys = keys;
+      model->set_row_data(i, next);
+      continue;
+    }
+
+    ClipAnatomyRow cur = *cur_opt;
+    auto keys_model =
+        std::dynamic_pointer_cast<slint::VectorModel<ClipAnatomyKey>>(cur.keys);
+    bool replaced_keys = false;
+    if (!keys_model) {
+      keys_model = std::make_shared<slint::VectorModel<ClipAnatomyKey>>();
+      replaced_keys = true;
+    }
+    const size_t cur_k = keys_model->row_count();
+    const size_t new_k = src.keys.size();
+    const size_t common_k = std::min(cur_k, new_k);
+    for (size_t k = 0; k < common_k; ++k) {
+      ClipAnatomyKey nk{};
+      nk.time = src.keys[k].time;
+      nk.key_index = src.keys[k].key_index;
+      nk.selected = src.keys[k].selected;
+      nk.label = toSharedString(src.keys[k].label);
+      const auto ck = keys_model->row_data(k);
+      if (!ck.has_value() || !clipAnatomyKeyEqual(*ck, nk)) {
+        keys_model->set_row_data(k, nk);
+      }
+    }
+    for (size_t k = cur_k; k < new_k; ++k) {
+      ClipAnatomyKey nk{};
+      nk.time = src.keys[k].time;
+      nk.key_index = src.keys[k].key_index;
+      nk.selected = src.keys[k].selected;
+      nk.label = toSharedString(src.keys[k].label);
+      keys_model->push_back(nk);
+    }
+    while (keys_model->row_count() > new_k) {
+      keys_model->erase(keys_model->row_count() - 1);
+    }
+
+    if (replaced_keys || !clipAnatomyRowMetaEqual(cur, next)) {
+      next.keys = keys_model;
+      model->set_row_data(i, next);
+    }
+  }
+  for (size_t i = cur_count; i < new_count; ++i) {
+    const NativeFloatClipAnatomyRow& src = src_rows[i];
+    ClipAnatomyRow slint_row{};
+    slint_row.is_group = src.is_group;
+    slint_row.is_method_track = src.is_method_track;
+    slint_row.bone = toSharedString(src.bone);
+    slint_row.label = toSharedString(src.label);
+    slint_row.channel = src.channel;
+    slint_row.collapsed = src.collapsed;
+    auto keys = std::make_shared<slint::VectorModel<ClipAnatomyKey>>();
+    for (const NativeFloatClipAnatomyKey& k : src.keys) {
+      ClipAnatomyKey key{};
+      key.time = k.time;
+      key.key_index = k.key_index;
+      key.selected = k.selected;
+      key.label = toSharedString(k.label);
+      keys->push_back(key);
+    }
+    slint_row.keys = keys;
+    model->push_back(slint_row);
+  }
+  while (model->row_count() > new_count) {
+    model->erase(model->row_count() - 1);
+  }
+}
+
 void bindFloatingAssetDrag(FloatingPanelWindow& component) {
   auto ends_with = [](std::string_view value, std::string_view suffix) {
     return value.size() >= suffix.size() &&
@@ -33,7 +170,8 @@ void bindFloatingAssetDrag(FloatingPanelWindow& component) {
   auto& drag = component.global<EditorAssetDrag>();
   drag.on_path_to_transfer([ends_with](const slint::SharedString& path) {
     const std::string_view view(path.data(), path.size());
-    if (ends_with(view, ".texture.yaml") || ends_with(view, ".animation.yaml")) {
+    if (ends_with(view, ".texture.yaml") ||
+        ends_with(view, ".animation.yaml") || ends_with(view, ".anim.asset")) {
       return slint::DataTransfer(path);
     }
     return slint::DataTransfer();
@@ -53,7 +191,8 @@ void bindFloatingAssetDrag(FloatingPanelWindow& component) {
     if (!text.has_value()) {
       return false;
     }
-    return ends_with(std::string_view(text->data(), text->size()), ".animation.yaml");
+    const std::string_view view(text->data(), text->size());
+    return ends_with(view, ".animation.yaml") || ends_with(view, ".anim.asset");
   });
 }
 
@@ -689,25 +828,45 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_anim_preview_input_suppressed(snapshot.anim_preview_input_suppressed);
       ui.set_anim_preview_anatomy_filter(
           toSharedString(snapshot.anim_preview_anatomy_filter));
-      auto anatomy_model = std::make_shared<slint::VectorModel<ClipAnatomyRow>>();
-      for (const NativeFloatClipAnatomyRow& row :
-           snapshot.anim_preview_anatomy_rows) {
-        ClipAnatomyRow slint_row{};
-        slint_row.is_group = row.is_group;
-        slint_row.bone = toSharedString(row.bone);
-        slint_row.label = toSharedString(row.label);
-        slint_row.channel = row.channel;
-        slint_row.collapsed = row.collapsed;
-        auto keys = std::make_shared<slint::VectorModel<ClipAnatomyKey>>();
-        for (const float time : row.key_times) {
-          ClipAnatomyKey key{};
-          key.time = time;
-          keys->push_back(key);
-        }
-        slint_row.keys = keys;
-        anatomy_model->push_back(slint_row);
-      }
-      ui.set_anim_preview_anatomy_rows(anatomy_model);
+      syncFloatingClipAnatomyRows(ui, snapshot.anim_preview_anatomy_rows);
+      ui.set_anim_clip_open(snapshot.anim_clip_open);
+      ui.set_anim_clip_read_only(snapshot.anim_clip_read_only);
+      ui.set_anim_clip_read_only_reason(
+          toSharedString(snapshot.anim_clip_read_only_reason));
+      ui.set_anim_clip_dirty(snapshot.anim_clip_dirty);
+      ui.set_anim_clip_can_undo(snapshot.anim_clip_can_undo);
+      ui.set_anim_clip_can_redo(snapshot.anim_clip_can_redo);
+      ui.set_anim_clip_can_save(snapshot.anim_clip_can_save);
+      ui.set_anim_clip_can_duplicate(snapshot.anim_clip_can_duplicate);
+      ui.set_anim_clip_undo_label(
+          toSharedString(snapshot.anim_clip_undo_label));
+      ui.set_anim_clip_redo_label(
+          toSharedString(snapshot.anim_clip_redo_label));
+      ui.set_anim_clip_snap_enabled(snapshot.anim_clip_snap_enabled);
+      ui.set_anim_clip_snap_fps(snapshot.anim_clip_snap_fps);
+      ui.set_anim_clip_inspector_kind(snapshot.anim_clip_inspector_kind);
+      ui.set_anim_clip_inspector_header(
+          toSharedString(snapshot.anim_clip_inspector_header));
+      ui.set_anim_clip_inspector_channel(snapshot.anim_clip_inspector_channel);
+      ui.set_anim_clip_inspector_interp(snapshot.anim_clip_inspector_interp);
+      ui.set_anim_clip_inspector_time_text(
+          toSharedString(snapshot.anim_clip_inspector_time_text));
+      ui.set_anim_clip_inspector_x_text(
+          toSharedString(snapshot.anim_clip_inspector_x_text));
+      ui.set_anim_clip_inspector_y_text(
+          toSharedString(snapshot.anim_clip_inspector_y_text));
+      ui.set_anim_clip_inspector_z_text(
+          toSharedString(snapshot.anim_clip_inspector_z_text));
+      ui.set_anim_clip_inspector_w_text(
+          toSharedString(snapshot.anim_clip_inspector_w_text));
+      ui.set_anim_clip_inspector_rot_euler(
+          snapshot.anim_clip_inspector_rot_euler);
+      ui.set_anim_clip_inspector_method_name(
+          toSharedString(snapshot.anim_clip_inspector_method_name));
+      ui.set_anim_clip_inspector_method_args(
+          toSharedString(snapshot.anim_clip_inspector_method_args));
+      ui.set_anim_clip_inspector_method_args_over_cap(
+          snapshot.anim_clip_inspector_method_args_over_cap);
       break;
     }
     case DockPanelKind::console: {
@@ -1543,6 +1702,122 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
             m_callbacks.on_anim_preview_fire_target_changed(name);
           }
         });
+    component->on_anim_window_focus_changed([this](bool focused) {
+      if (m_callbacks.on_anim_window_focus_changed) {
+        m_callbacks.on_anim_window_focus_changed(focused);
+      }
+    });
+    component->on_anim_clip_undo_requested([this]() {
+      if (m_callbacks.on_anim_clip_undo_requested) {
+        m_callbacks.on_anim_clip_undo_requested();
+      }
+    });
+    component->on_anim_clip_redo_requested([this]() {
+      if (m_callbacks.on_anim_clip_redo_requested) {
+        m_callbacks.on_anim_clip_redo_requested();
+      }
+    });
+    component->on_anim_clip_save_requested([this]() {
+      if (m_callbacks.on_anim_clip_save_requested) {
+        m_callbacks.on_anim_clip_save_requested();
+      }
+    });
+    component->on_anim_clip_duplicate_requested([this]() {
+      if (m_callbacks.on_anim_clip_duplicate_requested) {
+        m_callbacks.on_anim_clip_duplicate_requested();
+      }
+    });
+    component->on_anim_clip_snap_toggled([this]() {
+      if (m_callbacks.on_anim_clip_snap_toggled) {
+        m_callbacks.on_anim_clip_snap_toggled();
+      }
+    });
+    component->on_anim_clip_snap_fps_changed([this](int fps) {
+      if (m_callbacks.on_anim_clip_snap_fps_changed) {
+        m_callbacks.on_anim_clip_snap_fps_changed(fps);
+      }
+    });
+    component->on_anim_clip_add_key_requested([this]() {
+      if (m_callbacks.on_anim_clip_add_key_requested) {
+        m_callbacks.on_anim_clip_add_key_requested();
+      }
+    });
+    component->on_anim_clip_add_event_requested([this]() {
+      if (m_callbacks.on_anim_clip_add_event_requested) {
+        m_callbacks.on_anim_clip_add_event_requested();
+      }
+    });
+    component->on_anim_clip_delete_key_requested([this]() {
+      if (m_callbacks.on_anim_clip_delete_key_requested) {
+        m_callbacks.on_anim_clip_delete_key_requested();
+      }
+    });
+    component->on_anim_clip_key_selected(
+        [this](bool is_method, const slint::SharedString& bone, int channel,
+               int key_index) {
+          if (m_callbacks.on_anim_clip_key_selected) {
+            m_callbacks.on_anim_clip_key_selected(is_method, bone, channel,
+                                                  key_index);
+          }
+        });
+    component->on_anim_clip_key_drag_started(
+        [this](bool is_method, const slint::SharedString& bone, int channel,
+               int key_index) {
+          if (m_callbacks.on_anim_clip_key_drag_started) {
+            m_callbacks.on_anim_clip_key_drag_started(is_method, bone, channel,
+                                                      key_index);
+          }
+        });
+    component->on_anim_clip_key_drag_moved([this](float raw_t) {
+      if (m_callbacks.on_anim_clip_key_drag_moved) {
+        m_callbacks.on_anim_clip_key_drag_moved(raw_t);
+      }
+    });
+    component->on_anim_clip_key_drag_ended([this]() {
+      if (m_callbacks.on_anim_clip_key_drag_ended) {
+        m_callbacks.on_anim_clip_key_drag_ended();
+      }
+    });
+    component->on_anim_clip_key_drag_cancelled([this]() {
+      if (m_callbacks.on_anim_clip_key_drag_cancelled) {
+        m_callbacks.on_anim_clip_key_drag_cancelled();
+      }
+    });
+    component->on_anim_clip_inspector_time_committed(
+        [this](const slint::SharedString& text) {
+          if (m_callbacks.on_anim_clip_inspector_time_committed) {
+            m_callbacks.on_anim_clip_inspector_time_committed(text);
+          }
+        });
+    component->on_anim_clip_inspector_interp_changed([this](int interp) {
+      if (m_callbacks.on_anim_clip_inspector_interp_changed) {
+        m_callbacks.on_anim_clip_inspector_interp_changed(interp);
+      }
+    });
+    component->on_anim_clip_inspector_rot_mode_changed([this](bool euler) {
+      if (m_callbacks.on_anim_clip_inspector_rot_mode_changed) {
+        m_callbacks.on_anim_clip_inspector_rot_mode_changed(euler);
+      }
+    });
+    component->on_anim_clip_inspector_value_committed(
+        [this](const slint::SharedString& x, const slint::SharedString& y,
+               const slint::SharedString& z, const slint::SharedString& w) {
+          if (m_callbacks.on_anim_clip_inspector_value_committed) {
+            m_callbacks.on_anim_clip_inspector_value_committed(x, y, z, w);
+          }
+        });
+    component->on_anim_clip_inspector_method_name_committed(
+        [this](const slint::SharedString& text) {
+          if (m_callbacks.on_anim_clip_inspector_method_name_committed) {
+            m_callbacks.on_anim_clip_inspector_method_name_committed(text);
+          }
+        });
+    component->on_anim_clip_inspector_method_args_committed(
+        [this](const slint::SharedString& text) {
+          if (m_callbacks.on_anim_clip_inspector_method_args_committed) {
+            m_callbacks.on_anim_clip_inspector_method_args_committed(text);
+          }
+        });
     component->on_browser_grid_select(
         [this](const slint::SharedString& path, bool ctrl, bool shift) {
           if (m_callbacks.on_browser_grid_select) {
@@ -1742,6 +2017,11 @@ bool DockFloatingWindowHost::processEvent(const SDL_Event& event) {
     if (m_callbacks.on_slint_preview_save_requested) {
       m_callbacks.on_slint_preview_save_requested();
     }
+    return true;
+  }
+  if (event.type == SDL_EVENT_KEY_DOWN && entry->panel_kind == DockPanelKind::animation &&
+      m_callbacks.on_anim_window_shortcut &&
+      m_callbacks.on_anim_window_shortcut(event)) {
     return true;
   }
   if (SlintSystem::SlintWindowAdapter* adapter =

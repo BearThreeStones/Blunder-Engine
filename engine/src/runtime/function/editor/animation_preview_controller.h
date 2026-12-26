@@ -99,8 +99,11 @@ class AnimationPreviewController final {
   }
   bool fire();
 
-  /// Clip anatomy of the current ruler clip; rebuilt when that clip changes.
-  void refreshClipAnatomy();
+  /// Clip anatomy of the current ruler clip; rebuilt when that clip changes
+  /// or when \a force is true (after in-place keyframe edits).
+  void refreshClipAnatomy(bool force = false);
+  void invalidateClipAnatomy();
+  const eastl::string& activeClipGuid() const { return m_anatomy_clip_guid; }
   const AnimationClipAnatomy& clipAnatomy() const { return m_anatomy; }
   eastl::vector<AnimationAnatomyRow> anatomyRows() const;
   /// Bumped whenever the rows change; lets the window skip identical rebuilds.

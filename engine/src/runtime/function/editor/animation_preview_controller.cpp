@@ -132,7 +132,12 @@ void AnimationPreviewController::resetSessionChrome() {
   ++m_anatomy_revision;
 }
 
-void AnimationPreviewController::refreshClipAnatomy() {
+void AnimationPreviewController::invalidateClipAnatomy() {
+  m_anatomy_clip_guid.clear();
+  ++m_anatomy_revision;
+}
+
+void AnimationPreviewController::refreshClipAnatomy(bool force) {
   const AnimationTree* tree = treeFor(m_target_object);
   if (tree == nullptr) {
     if (m_anatomy_session.syncRulerClipName(eastl::string()) ||
@@ -153,7 +158,7 @@ void AnimationPreviewController::refreshClipAnatomy() {
   const bool clip_changed = m_anatomy_session.syncRulerClipName(clip_name);
   // Empty GUID after a failed resolve must retry: name+empty==name+empty
   // would otherwise skip forever and leave blank lanes after cook.
-  if (!clip_changed && clip_guid == m_anatomy_clip_guid &&
+  if (!force && !clip_changed && clip_guid == m_anatomy_clip_guid &&
       (clip_name.empty() || !m_anatomy_clip_guid.empty())) {
     return;
   }

@@ -43,16 +43,48 @@ public sealed class AnimationWindowPanelFace
         public const int InputSuppressed = 13;
         public const int TimeScaleText = 14;
         public const int AnatomyFilter = 15;
+        public const int ClipOpen = 16;
+        public const int ClipReadOnly = 17;
+        public const int ClipReadOnlyReason = 18;
+        public const int ClipDirty = 19;
+        public const int ClipCanUndo = 20;
+        public const int ClipCanRedo = 21;
+        public const int ClipCanSave = 22;
+        public const int ClipCanDuplicate = 23;
+        public const int ClipUndoLabel = 24;
+        public const int ClipRedoLabel = 25;
+        public const int ClipSnapEnabled = 26;
+        public const int ClipSnapFps = 27;
+        public const int InspectorKind = 28;
+        public const int InspectorHeader = 29;
+        public const int InspectorChannel = 30;
+        public const int InspectorInterp = 31;
+        public const int InspectorTimeText = 32;
+        public const int InspectorXText = 33;
+        public const int InspectorYText = 34;
+        public const int InspectorZText = 35;
+        public const int InspectorWText = 36;
+        public const int InspectorRotEuler = 37;
+        public const int InspectorMethodName = 38;
+        public const int InspectorMethodArgs = 39;
+        public const int InspectorMethodArgsOverCap = 40;
     }
 
-    public const int FieldCount = 16;
-    public const int TwoWayFieldCount = 3;
+    public const int FieldCount = 41;
+    public const int TwoWayFieldCount = 10;
 
     public static bool IsTwoWay(int fieldIndex) => fieldIndex switch
     {
         Fields.TimeScale => true,
         Fields.FireTarget => true,
         Fields.AnatomyFilter => true,
+        Fields.InspectorTimeText => true,
+        Fields.InspectorXText => true,
+        Fields.InspectorYText => true,
+        Fields.InspectorZText => true,
+        Fields.InspectorWText => true,
+        Fields.InspectorMethodName => true,
+        Fields.InspectorMethodArgs => true,
         _ => false,
     };
 
@@ -75,6 +107,31 @@ public sealed class AnimationWindowPanelFace
     private bool _inputSuppressed = false;
     private string _timeScaleText = "1.00";
     private string _anatomyFilter = "";
+    private bool _clipOpen = false;
+    private bool _clipReadOnly = false;
+    private string _clipReadOnlyReason = "";
+    private bool _clipDirty = false;
+    private bool _clipCanUndo = false;
+    private bool _clipCanRedo = false;
+    private bool _clipCanSave = false;
+    private bool _clipCanDuplicate = false;
+    private string _clipUndoLabel = "";
+    private string _clipRedoLabel = "";
+    private bool _clipSnapEnabled = true;
+    private int _clipSnapFps = 30;
+    private int _inspectorKind = 0;
+    private string _inspectorHeader = "";
+    private int _inspectorChannel = 0;
+    private int _inspectorInterp = 1;
+    private string _inspectorTimeText = "";
+    private string _inspectorXText = "";
+    private string _inspectorYText = "";
+    private string _inspectorZText = "";
+    private string _inspectorWText = "";
+    private bool _inspectorRotEuler = true;
+    private string _inspectorMethodName = "";
+    private string _inspectorMethodArgs = "";
+    private bool _inspectorMethodArgsOverCap = false;
 
     public bool HasChanges => _blunderAnyDirty;
 
@@ -275,6 +332,317 @@ public sealed class AnimationWindowPanelFace
         }
     }
 
+    public bool ClipOpen
+    {
+        get => _clipOpen;
+        set
+        {
+            if (_clipOpen == value) return;
+            _clipOpen = value;
+            _blunderDirtyFlags[16] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipReadOnly
+    {
+        get => _clipReadOnly;
+        set
+        {
+            if (_clipReadOnly == value) return;
+            _clipReadOnly = value;
+            _blunderDirtyFlags[17] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string ClipReadOnlyReason
+    {
+        get => _clipReadOnlyReason;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_clipReadOnlyReason, value, System.StringComparison.Ordinal)) return;
+            _clipReadOnlyReason = value;
+            _blunderDirtyFlags[18] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipDirty
+    {
+        get => _clipDirty;
+        set
+        {
+            if (_clipDirty == value) return;
+            _clipDirty = value;
+            _blunderDirtyFlags[19] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipCanUndo
+    {
+        get => _clipCanUndo;
+        set
+        {
+            if (_clipCanUndo == value) return;
+            _clipCanUndo = value;
+            _blunderDirtyFlags[20] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipCanRedo
+    {
+        get => _clipCanRedo;
+        set
+        {
+            if (_clipCanRedo == value) return;
+            _clipCanRedo = value;
+            _blunderDirtyFlags[21] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipCanSave
+    {
+        get => _clipCanSave;
+        set
+        {
+            if (_clipCanSave == value) return;
+            _clipCanSave = value;
+            _blunderDirtyFlags[22] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipCanDuplicate
+    {
+        get => _clipCanDuplicate;
+        set
+        {
+            if (_clipCanDuplicate == value) return;
+            _clipCanDuplicate = value;
+            _blunderDirtyFlags[23] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string ClipUndoLabel
+    {
+        get => _clipUndoLabel;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_clipUndoLabel, value, System.StringComparison.Ordinal)) return;
+            _clipUndoLabel = value;
+            _blunderDirtyFlags[24] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string ClipRedoLabel
+    {
+        get => _clipRedoLabel;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_clipRedoLabel, value, System.StringComparison.Ordinal)) return;
+            _clipRedoLabel = value;
+            _blunderDirtyFlags[25] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool ClipSnapEnabled
+    {
+        get => _clipSnapEnabled;
+        set
+        {
+            if (_clipSnapEnabled == value) return;
+            _clipSnapEnabled = value;
+            _blunderDirtyFlags[26] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public int ClipSnapFps
+    {
+        get => _clipSnapFps;
+        set
+        {
+            if (_clipSnapFps == value) return;
+            _clipSnapFps = value;
+            _blunderDirtyFlags[27] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public int InspectorKind
+    {
+        get => _inspectorKind;
+        set
+        {
+            if (_inspectorKind == value) return;
+            _inspectorKind = value;
+            _blunderDirtyFlags[28] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorHeader
+    {
+        get => _inspectorHeader;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorHeader, value, System.StringComparison.Ordinal)) return;
+            _inspectorHeader = value;
+            _blunderDirtyFlags[29] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public int InspectorChannel
+    {
+        get => _inspectorChannel;
+        set
+        {
+            if (_inspectorChannel == value) return;
+            _inspectorChannel = value;
+            _blunderDirtyFlags[30] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public int InspectorInterp
+    {
+        get => _inspectorInterp;
+        set
+        {
+            if (_inspectorInterp == value) return;
+            _inspectorInterp = value;
+            _blunderDirtyFlags[31] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorTimeText
+    {
+        get => _inspectorTimeText;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorTimeText, value, System.StringComparison.Ordinal)) return;
+            _inspectorTimeText = value;
+            _blunderDirtyFlags[32] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorXText
+    {
+        get => _inspectorXText;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorXText, value, System.StringComparison.Ordinal)) return;
+            _inspectorXText = value;
+            _blunderDirtyFlags[33] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorYText
+    {
+        get => _inspectorYText;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorYText, value, System.StringComparison.Ordinal)) return;
+            _inspectorYText = value;
+            _blunderDirtyFlags[34] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorZText
+    {
+        get => _inspectorZText;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorZText, value, System.StringComparison.Ordinal)) return;
+            _inspectorZText = value;
+            _blunderDirtyFlags[35] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorWText
+    {
+        get => _inspectorWText;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorWText, value, System.StringComparison.Ordinal)) return;
+            _inspectorWText = value;
+            _blunderDirtyFlags[36] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool InspectorRotEuler
+    {
+        get => _inspectorRotEuler;
+        set
+        {
+            if (_inspectorRotEuler == value) return;
+            _inspectorRotEuler = value;
+            _blunderDirtyFlags[37] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorMethodName
+    {
+        get => _inspectorMethodName;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorMethodName, value, System.StringComparison.Ordinal)) return;
+            _inspectorMethodName = value;
+            _blunderDirtyFlags[38] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string InspectorMethodArgs
+    {
+        get => _inspectorMethodArgs;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_inspectorMethodArgs, value, System.StringComparison.Ordinal)) return;
+            _inspectorMethodArgs = value;
+            _blunderDirtyFlags[39] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public bool InspectorMethodArgsOverCap
+    {
+        get => _inspectorMethodArgsOverCap;
+        set
+        {
+            if (_inspectorMethodArgsOverCap == value) return;
+            _inspectorMethodArgsOverCap = value;
+            _blunderDirtyFlags[40] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
     public void MarkAllDirty()
     {
         for (int i = 0; i < FieldCount; ++i)
@@ -396,6 +764,156 @@ public sealed class AnimationWindowPanelFace
             _blunderDirtyFlags[15] = false;
             pushed = true;
         }
+        if (_blunderDirtyFlags[16])
+        {
+            transport.SetBool(16, _clipOpen);
+            _blunderDirtyFlags[16] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[17])
+        {
+            transport.SetBool(17, _clipReadOnly);
+            _blunderDirtyFlags[17] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[18])
+        {
+            transport.SetString(18, _clipReadOnlyReason);
+            _blunderDirtyFlags[18] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[19])
+        {
+            transport.SetBool(19, _clipDirty);
+            _blunderDirtyFlags[19] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[20])
+        {
+            transport.SetBool(20, _clipCanUndo);
+            _blunderDirtyFlags[20] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[21])
+        {
+            transport.SetBool(21, _clipCanRedo);
+            _blunderDirtyFlags[21] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[22])
+        {
+            transport.SetBool(22, _clipCanSave);
+            _blunderDirtyFlags[22] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[23])
+        {
+            transport.SetBool(23, _clipCanDuplicate);
+            _blunderDirtyFlags[23] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[24])
+        {
+            transport.SetString(24, _clipUndoLabel);
+            _blunderDirtyFlags[24] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[25])
+        {
+            transport.SetString(25, _clipRedoLabel);
+            _blunderDirtyFlags[25] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[26])
+        {
+            transport.SetBool(26, _clipSnapEnabled);
+            _blunderDirtyFlags[26] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[27])
+        {
+            transport.SetInt(27, _clipSnapFps);
+            _blunderDirtyFlags[27] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[28])
+        {
+            transport.SetInt(28, _inspectorKind);
+            _blunderDirtyFlags[28] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[29])
+        {
+            transport.SetString(29, _inspectorHeader);
+            _blunderDirtyFlags[29] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[30])
+        {
+            transport.SetInt(30, _inspectorChannel);
+            _blunderDirtyFlags[30] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[31])
+        {
+            transport.SetInt(31, _inspectorInterp);
+            _blunderDirtyFlags[31] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[32])
+        {
+            transport.SetString(32, _inspectorTimeText);
+            _blunderDirtyFlags[32] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[33])
+        {
+            transport.SetString(33, _inspectorXText);
+            _blunderDirtyFlags[33] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[34])
+        {
+            transport.SetString(34, _inspectorYText);
+            _blunderDirtyFlags[34] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[35])
+        {
+            transport.SetString(35, _inspectorZText);
+            _blunderDirtyFlags[35] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[36])
+        {
+            transport.SetString(36, _inspectorWText);
+            _blunderDirtyFlags[36] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[37])
+        {
+            transport.SetBool(37, _inspectorRotEuler);
+            _blunderDirtyFlags[37] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[38])
+        {
+            transport.SetString(38, _inspectorMethodName);
+            _blunderDirtyFlags[38] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[39])
+        {
+            transport.SetString(39, _inspectorMethodArgs);
+            _blunderDirtyFlags[39] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[40])
+        {
+            transport.SetBool(40, _inspectorMethodArgsOverCap);
+            _blunderDirtyFlags[40] = false;
+            pushed = true;
+        }
         _blunderAnyDirty = false;
         return pushed;
     }
@@ -416,6 +934,41 @@ public sealed class AnimationWindowPanelFace
         if (source.TryGetString(15, out string v15) && !string.Equals(_anatomyFilter, v15 ?? string.Empty, System.StringComparison.Ordinal))
         {
             _anatomyFilter = v15 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(32, out string v32) && !string.Equals(_inspectorTimeText, v32 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorTimeText = v32 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(33, out string v33) && !string.Equals(_inspectorXText, v33 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorXText = v33 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(34, out string v34) && !string.Equals(_inspectorYText, v34 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorYText = v34 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(35, out string v35) && !string.Equals(_inspectorZText, v35 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorZText = v35 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(36, out string v36) && !string.Equals(_inspectorWText, v36 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorWText = v36 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(38, out string v38) && !string.Equals(_inspectorMethodName, v38 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorMethodName = v38 ?? string.Empty;
+            changed = true;
+        }
+        if (source.TryGetString(39, out string v39) && !string.Equals(_inspectorMethodArgs, v39 ?? string.Empty, System.StringComparison.Ordinal))
+        {
+            _inspectorMethodArgs = v39 ?? string.Empty;
             changed = true;
         }
         return changed;

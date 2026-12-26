@@ -26,7 +26,8 @@ ContentBrowserDropKind classifyContentBrowserDrop(
   if (endsWithSuffix(virtual_path, ".scene.asset")) {
     return ContentBrowserDropKind::scene;
   }
-  if (endsWithSuffix(virtual_path, ".animation.yaml")) {
+  if (endsWithSuffix(virtual_path, ".animation.yaml") ||
+      endsWithSuffix(virtual_path, ".anim.asset")) {
     return ContentBrowserDropKind::animation_clip;
   }
   return ContentBrowserDropKind::other;

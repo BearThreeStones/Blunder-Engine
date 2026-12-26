@@ -13,12 +13,23 @@ struct AnimationClipPickerEntry final {
   eastl::string stem;
 };
 
-inline bool endsWithAnimationClipDescriptor(const eastl::string& virtual_path) {
-  const char* suffix = ".animation.yaml";
-  const size_t suffix_len = 15;
+inline bool endsWithNativeAnimationClipAsset(
+    const eastl::string& virtual_path) {
+  const char* suffix = ".anim.asset";
+  const size_t suffix_len = 11;
   return virtual_path.size() >= suffix_len &&
          virtual_path.compare(virtual_path.size() - suffix_len, suffix_len,
                               suffix) == 0;
+}
+
+inline bool endsWithAnimationClipDescriptor(const eastl::string& virtual_path) {
+  const char* suffix = ".animation.yaml";
+  const size_t suffix_len = 15;
+  const bool is_yaml =
+      virtual_path.size() >= suffix_len &&
+      virtual_path.compare(virtual_path.size() - suffix_len, suffix_len,
+                           suffix) == 0;
+  return is_yaml || endsWithNativeAnimationClipAsset(virtual_path);
 }
 
 inline eastl::string basenameFromVirtualPath(const eastl::string& virtual_path) {
@@ -36,15 +47,22 @@ inline eastl::string basenameFromVirtualPath(const eastl::string& virtual_path) 
   return virtual_path.substr(slash + 1, end - slash - 1);
 }
 
-/// Descriptor basename without `.animation.yaml` — default logical clip name.
+/// Descriptor basename without `.animation.yaml` or `.anim.asset` — default logical clip name.
 inline eastl::string animationClipStemFromDescriptorPath(
     const eastl::string& virtual_path) {
   eastl::string base = basenameFromVirtualPath(virtual_path);
-  const char* suffix = ".animation.yaml";
-  const size_t suffix_len = 15;
-  if (base.size() >= suffix_len &&
-      base.compare(base.size() - suffix_len, suffix_len, suffix) == 0) {
-    base.resize(base.size() - suffix_len);
+  const char* yaml_suffix = ".animation.yaml";
+  const size_t yaml_len = 15;
+  if (base.size() >= yaml_len &&
+      base.compare(base.size() - yaml_len, yaml_len, yaml_suffix) == 0) {
+    base.resize(base.size() - yaml_len);
+    return base;
+  }
+  const char* asset_suffix = ".anim.asset";
+  const size_t asset_len = 11;
+  if (base.size() >= asset_len &&
+      base.compare(base.size() - asset_len, asset_len, asset_suffix) == 0) {
+    base.resize(base.size() - asset_len);
   }
   return base;
 }

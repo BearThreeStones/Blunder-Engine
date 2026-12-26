@@ -70,7 +70,8 @@ BrowserEntryKind classifyBrowserEntry(bool is_directory,
   if (endsWithSuffix(virtual_path, ".texture.yaml")) {
     return BrowserEntryKind::texture;
   }
-  if (endsWithSuffix(virtual_path, ".animation.yaml")) {
+  if (endsWithSuffix(virtual_path, ".animation.yaml") ||
+      endsWithSuffix(virtual_path, ".anim.asset")) {
     return BrowserEntryKind::animation_clip;
   }
   return BrowserEntryKind::file;

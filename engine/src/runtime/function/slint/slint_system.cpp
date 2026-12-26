@@ -1,4 +1,5 @@
 #include "runtime/function/editor/render_graph_editor_controller.h"
+#include "runtime/function/editor/animation_clip_editor_controller.h"
 #include "runtime/function/editor/animation_tree_editor_controller.h"
 #include "runtime/function/slint/slint_system.h"
 
@@ -62,6 +63,7 @@
 #include "runtime/function/editor/align_camera_actions.h"
 #include "runtime/function/editor/animation_preview_controller.h"
 #include "runtime/function/editor/animation_sync_cine_preview_controller.h"
+#include "runtime/function/editor/animation_clip_binding_ops.h"
 #include "runtime/function/editor/animation_clip_resolve.h"
 #include "runtime/function/editor/animation_tree_canvas_document.h"
 #include "runtime/function/editor/editor_selection_system.h"
@@ -1096,6 +1098,7 @@ void SlintSystem::bindEditorWindowCallbacks() {
       m_ui_host, [](UiHost& host) {
         host.enqueue(UiEvent::simple(UiEventKind::animPreviewEndCine));
       }));
+  bindAnimationWindowEditorCallbacks(component);
   bindAnimationTreePanelCallbacks(component);
   component.on_play_dirty_save_and_play(UiCallbackBinder::bind(
       m_ui_host, [](UiHost& host) {
@@ -1380,7 +1383,9 @@ void SlintSystem::bindEditorWindowCallbacks() {
     auto& drag = component.global<EditorAssetDrag>();
     drag.on_path_to_transfer([ends_with](const slint::SharedString& path) {
       const std::string_view view(path.data(), path.size());
-      if (ends_with(view, ".texture.yaml") || ends_with(view, ".animation.yaml")) {
+      if (ends_with(view, ".texture.yaml") ||
+          ends_with(view, ".animation.yaml") ||
+          ends_with(view, ".anim.asset")) {
         return slint::DataTransfer(path);
       }
       return slint::DataTransfer();
@@ -1400,7 +1405,9 @@ void SlintSystem::bindEditorWindowCallbacks() {
       if (!text.has_value()) {
         return false;
       }
-      return ends_with(std::string_view(text->data(), text->size()), ".animation.yaml");
+      const std::string_view view(text->data(), text->size());
+      return ends_with(view, ".animation.yaml") ||
+             ends_with(view, ".anim.asset");
     });
   }
 
@@ -2577,6 +2584,12 @@ void SlintSystem::shutdown() {
   }
   m_rg_controller.reset();
   m_anim_tree_controller.reset();
+  m_anim_clip_controller.reset();
+  m_anim_window_focused = false;
+  m_anim_anatomy_synced = false;
+  m_anim_anatomy_revision = 0;
+  m_anim_clip_last_doc_rev = 0;
+  m_anim_clip_last_ctrl_rev = 0;
 
   if (m_project_manager_component) {
     m_project_manager_component->operator->()->hide();
@@ -5093,7 +5106,7 @@ void SlintSystem::commitMeshSlotDrop(int slot, const eastl::string& dropped_path
 void SlintSystem::commitAnimationClipDrop(int drop_target,
                                           const eastl::string& dropped_path) {
   if (drop_target == k_animation_clip_drop_miss ||
-      !endsWithPathSuffix(dropped_path, ".animation.yaml")) {
+      !endsWithAnimationClipDescriptor(dropped_path)) {
     return;
   }
   const auto services = lockServices();
@@ -5599,13 +5612,20 @@ void fillFloatingAnimationSnapshot(MainEditorWindow& main,
       const ClipAnatomyRow row = anatomy->row_data(i).value();
       NativeFloatClipAnatomyRow copy{};
       copy.is_group = row.is_group;
+      copy.is_method_track = row.is_method_track;
       copy.bone = row.bone.data();
       copy.label = row.label.data();
       copy.channel = row.channel;
       copy.collapsed = row.collapsed;
       if (row.keys) {
         for (std::size_t k = 0; k < row.keys->row_count(); ++k) {
-          copy.key_times.push_back(row.keys->row_data(k).value().time);
+          const ClipAnatomyKey key = row.keys->row_data(k).value();
+          NativeFloatClipAnatomyKey copy_key{};
+          copy_key.time = key.time;
+          copy_key.key_index = key.key_index;
+          copy_key.selected = key.selected;
+          copy_key.label = key.label.data();
+          copy.keys.push_back(eastl::move(copy_key));
         }
       }
       snapshot.anim_preview_anatomy_rows.push_back(eastl::move(copy));
@@ -5660,44 +5680,7 @@ void SlintSystem::syncAnimationWindowFromPreview() {
 }
 
 void SlintSystem::syncAnimationWindowClipAnatomy(const bool force) {
-  if (!m_window_component) {
-    return;
-  }
-  AnimationPreviewController* preview =
-      g_runtime_global_context.m_animation_preview.get();
-  if (preview == nullptr) {
-    return;
-  }
-
-  preview->refreshClipAnatomy();
-  const uint32_t revision = preview->anatomyRevision();
-  if (!force && m_anim_anatomy_synced && revision == m_anim_anatomy_revision) {
-    return;
-  }
-
-  auto rows = std::make_shared<slint::VectorModel<ClipAnatomyRow>>();
-  if (preview->windowBound()) {
-    for (const AnimationAnatomyRow& source : preview->anatomyRows()) {
-      ClipAnatomyRow row{};
-      row.is_group = source.group;
-      row.bone = slint::SharedString(source.bone.c_str());
-      row.label = slint::SharedString(source.label.c_str());
-      row.channel = static_cast<int>(source.channel);
-      row.collapsed = source.collapsed;
-      auto keys = std::make_shared<slint::VectorModel<ClipAnatomyKey>>();
-      for (const float time : source.key_times) {
-        ClipAnatomyKey key{};
-        key.time = time;
-        keys->push_back(key);
-      }
-      row.keys = keys;
-      rows->push_back(row);
-    }
-  }
-  m_window_component->operator->()->set_anim_preview_anatomy_rows(rows);
-  m_anim_anatomy_revision = revision;
-  m_anim_anatomy_synced = true;
-  pushFloatingAnimationWindowFromMain();
+  syncAnimationWindowEditorPanel(force);
 }
 
 void SlintSystem::syncAnimationWindowPlaybackClock() {
@@ -5780,6 +5763,7 @@ void SlintSystem::pushFloatingAnimationWindowFromMain() {
     }
     NativeFloatPanelSnapshot snapshot;
     fillFloatingAnimationSnapshot(main, snapshot);
+    fillFloatingAnimationEditorSnapshot(main, snapshot);
     m_floating_host.applyPanelSnapshot(node->id(), snapshot);
   }
 }
@@ -11828,6 +11812,7 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
       }
       case DockPanelKind::animation:
         fillFloatingAnimationSnapshot(main, snapshot);
+        fillFloatingAnimationEditorSnapshot(main, snapshot);
         break;
       case DockPanelKind::console: {
         if (const auto rows = main.get_console_rows()) {
@@ -12585,6 +12570,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
         }
         syncAnimationWindowClipAnatomy(false);
       };
+  bindFloatingAnimationWindowEditorCallbacks(callbacks);
   m_floating_host.setCallbacks(eastl::move(callbacks));
 }
 
@@ -13633,7 +13619,8 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           break;
         }
         if (!browserSearchFieldFocused() &&
-            handleAnimationTreeShortcut(event)) {
+            (handleAnimationWindowShortcut(event) ||
+             handleAnimationTreeShortcut(event))) {
           break;
         }
         const slint::SharedString key_text = mapKeycode(event.key.key);

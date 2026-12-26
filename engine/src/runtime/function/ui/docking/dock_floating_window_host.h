@@ -123,13 +123,21 @@ struct NativeFloatHistoryRow {
   bool is_group{false};
 };
 
+struct NativeFloatClipAnatomyKey {
+  float time{0.0f};
+  int key_index{-1};
+  bool selected{false};
+  eastl::string label;
+};
+
 struct NativeFloatClipAnatomyRow {
   bool is_group{false};
+  bool is_method_track{false};
   eastl::string bone;
   eastl::string label;
   int channel{0};
   bool collapsed{false};
-  eastl::vector<float> key_times;
+  eastl::vector<NativeFloatClipAnatomyKey> keys;
 };
 
 struct NativeFloatConsoleRow {
@@ -393,6 +401,31 @@ struct NativeFloatPanelSnapshot {
   bool anim_preview_input_suppressed{false};
   eastl::vector<NativeFloatClipAnatomyRow> anim_preview_anatomy_rows;
   eastl::string anim_preview_anatomy_filter;
+  bool anim_clip_open{false};
+  bool anim_clip_read_only{false};
+  eastl::string anim_clip_read_only_reason;
+  bool anim_clip_dirty{false};
+  bool anim_clip_can_undo{false};
+  bool anim_clip_can_redo{false};
+  bool anim_clip_can_save{false};
+  bool anim_clip_can_duplicate{false};
+  eastl::string anim_clip_undo_label;
+  eastl::string anim_clip_redo_label;
+  bool anim_clip_snap_enabled{true};
+  int anim_clip_snap_fps{30};
+  int anim_clip_inspector_kind{0};
+  eastl::string anim_clip_inspector_header;
+  int anim_clip_inspector_channel{0};
+  int anim_clip_inspector_interp{1};
+  eastl::string anim_clip_inspector_time_text;
+  eastl::string anim_clip_inspector_x_text;
+  eastl::string anim_clip_inspector_y_text;
+  eastl::string anim_clip_inspector_z_text;
+  eastl::string anim_clip_inspector_w_text;
+  bool anim_clip_inspector_rot_euler{true};
+  eastl::string anim_clip_inspector_method_name;
+  eastl::string anim_clip_inspector_method_args;
+  bool anim_clip_inspector_method_args_over_cap{false};
   eastl::vector<NativeFloatConsoleRow> console_rows;
   int console_selected_index{-1};
   eastl::string console_detail_text;
@@ -530,6 +563,35 @@ class DockFloatingWindowHost final {
         on_anim_preview_anatomy_filter_changed;
     std::function<void(const slint::SharedString&)>
         on_anim_preview_anatomy_group_toggled;
+    std::function<void(bool)> on_anim_window_focus_changed;
+    std::function<void()> on_anim_clip_undo_requested;
+    std::function<void()> on_anim_clip_redo_requested;
+    std::function<void()> on_anim_clip_save_requested;
+    std::function<void()> on_anim_clip_duplicate_requested;
+    std::function<void()> on_anim_clip_snap_toggled;
+    std::function<void(int)> on_anim_clip_snap_fps_changed;
+    std::function<void()> on_anim_clip_add_key_requested;
+    std::function<void()> on_anim_clip_add_event_requested;
+    std::function<void()> on_anim_clip_delete_key_requested;
+    std::function<void(bool, const slint::SharedString&, int, int)>
+        on_anim_clip_key_selected;
+    std::function<void(bool, const slint::SharedString&, int, int)>
+        on_anim_clip_key_drag_started;
+    std::function<void(float)> on_anim_clip_key_drag_moved;
+    std::function<void()> on_anim_clip_key_drag_ended;
+    std::function<void()> on_anim_clip_key_drag_cancelled;
+    std::function<void(const slint::SharedString&)>
+        on_anim_clip_inspector_time_committed;
+    std::function<void(int)> on_anim_clip_inspector_interp_changed;
+    std::function<void(bool)> on_anim_clip_inspector_rot_mode_changed;
+    std::function<void(const slint::SharedString&, const slint::SharedString&,
+                       const slint::SharedString&, const slint::SharedString&)>
+        on_anim_clip_inspector_value_committed;
+    std::function<void(const slint::SharedString&)>
+        on_anim_clip_inspector_method_name_committed;
+    std::function<void(const slint::SharedString&)>
+        on_anim_clip_inspector_method_args_committed;
+    std::function<bool(const SDL_Event&)> on_anim_window_shortcut;
     std::function<void(int)> on_slint_preview_file_selected;
     std::function<void(int)> on_slint_preview_node_selected;
     std::function<void(int, const slint::SharedString&)> on_slint_preview_length_changed;

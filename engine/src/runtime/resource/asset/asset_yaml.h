@@ -29,6 +29,15 @@ class AssetYaml final {
   static eastl::string serializeAnimationClipData(
       const AnimationClipData& data);
 
+  /// Self-contained editable `.anim.asset` YAML (stores engine Z-up clip data).
+  static bool parseNativeAnimationClipAsset(
+      const eastl::string& yaml_text, eastl::string& out_guid,
+      AnimationClipData& out_clip, bool* out_read_only = nullptr,
+      eastl::string* out_duplicated_from_guid = nullptr);
+  static eastl::string serializeNativeAnimationClipAsset(
+      const eastl::string& guid, const AnimationClipData& clip,
+      const eastl::string& duplicated_from_guid = {});
+
   static bool parseAnimationTreeAssetDescriptor(
       const eastl::string& yaml_text,
       AnimationTreeAssetDescriptor& out_descriptor);

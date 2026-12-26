@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct FloatingPanelWindowViewModel {
-  static constexpr std::size_t k_property_count = 294;
-  static constexpr std::size_t k_two_way_count = 201;
+  static constexpr std::size_t k_property_count = 319;
+  static constexpr std::size_t k_two_way_count = 208;
   int node_id{0};
   int panel_kind{0};
   std::string title_text{""};
@@ -307,6 +307,31 @@ struct FloatingPanelWindowViewModel {
   bool anim_preview_in_cine{false};
   bool anim_preview_input_suppressed{false};
   std::string anim_preview_anatomy_filter{""};
+  bool anim_clip_open{false};
+  bool anim_clip_read_only{false};
+  std::string anim_clip_read_only_reason{""};
+  bool anim_clip_dirty{false};
+  bool anim_clip_can_undo{false};
+  bool anim_clip_can_redo{false};
+  bool anim_clip_can_save{false};
+  bool anim_clip_can_duplicate{false};
+  std::string anim_clip_undo_label{""};
+  std::string anim_clip_redo_label{""};
+  bool anim_clip_snap_enabled{true};
+  int anim_clip_snap_fps{30};
+  int anim_clip_inspector_kind{0};
+  std::string anim_clip_inspector_header{""};
+  int anim_clip_inspector_channel{0};
+  int anim_clip_inspector_interp{1};
+  std::string anim_clip_inspector_time_text{""};
+  std::string anim_clip_inspector_x_text{""};
+  std::string anim_clip_inspector_y_text{""};
+  std::string anim_clip_inspector_z_text{""};
+  std::string anim_clip_inspector_w_text{""};
+  bool anim_clip_inspector_rot_euler{true};
+  std::string anim_clip_inspector_method_name{""};
+  std::string anim_clip_inspector_method_args{""};
+  bool anim_clip_inspector_method_args_over_cap{false};
 
   bool operator==(const FloatingPanelWindowViewModel&) const = default;
 };
@@ -1934,6 +1959,62 @@ struct FloatingPanelWindowBinding {
         changed = true;
       }
     }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_time_text());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_time_text)) {
+        vm.anim_clip_inspector_time_text = cur;
+        last.anim_clip_inspector_time_text = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_x_text());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_x_text)) {
+        vm.anim_clip_inspector_x_text = cur;
+        last.anim_clip_inspector_x_text = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_y_text());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_y_text)) {
+        vm.anim_clip_inspector_y_text = cur;
+        last.anim_clip_inspector_y_text = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_z_text());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_z_text)) {
+        vm.anim_clip_inspector_z_text = cur;
+        last.anim_clip_inspector_z_text = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_w_text());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_w_text)) {
+        vm.anim_clip_inspector_w_text = cur;
+        last.anim_clip_inspector_w_text = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_method_name());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_method_name)) {
+        vm.anim_clip_inspector_method_name = cur;
+        last.anim_clip_inspector_method_name = cur;
+        changed = true;
+      }
+    }
+    {
+      const std::string cur = UiBinding::fromUiString(ui.get_anim_clip_inspector_method_args());
+      if (!UiBinding::sameScalar(cur, last.anim_clip_inspector_method_args)) {
+        vm.anim_clip_inspector_method_args = cur;
+        last.anim_clip_inspector_method_args = cur;
+        changed = true;
+      }
+    }
     return changed;
   }
 
@@ -3408,6 +3489,131 @@ struct FloatingPanelWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.anim_preview_anatomy_filter, last.anim_preview_anatomy_filter)) {
       ui.set_anim_preview_anatomy_filter(UiBinding::toUiString(vm.anim_preview_anatomy_filter));
       last.anim_preview_anatomy_filter = vm.anim_preview_anatomy_filter;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_open, last.anim_clip_open)) {
+      ui.set_anim_clip_open(vm.anim_clip_open);
+      last.anim_clip_open = vm.anim_clip_open;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_read_only, last.anim_clip_read_only)) {
+      ui.set_anim_clip_read_only(vm.anim_clip_read_only);
+      last.anim_clip_read_only = vm.anim_clip_read_only;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_read_only_reason, last.anim_clip_read_only_reason)) {
+      ui.set_anim_clip_read_only_reason(UiBinding::toUiString(vm.anim_clip_read_only_reason));
+      last.anim_clip_read_only_reason = vm.anim_clip_read_only_reason;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_dirty, last.anim_clip_dirty)) {
+      ui.set_anim_clip_dirty(vm.anim_clip_dirty);
+      last.anim_clip_dirty = vm.anim_clip_dirty;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_can_undo, last.anim_clip_can_undo)) {
+      ui.set_anim_clip_can_undo(vm.anim_clip_can_undo);
+      last.anim_clip_can_undo = vm.anim_clip_can_undo;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_can_redo, last.anim_clip_can_redo)) {
+      ui.set_anim_clip_can_redo(vm.anim_clip_can_redo);
+      last.anim_clip_can_redo = vm.anim_clip_can_redo;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_can_save, last.anim_clip_can_save)) {
+      ui.set_anim_clip_can_save(vm.anim_clip_can_save);
+      last.anim_clip_can_save = vm.anim_clip_can_save;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_can_duplicate, last.anim_clip_can_duplicate)) {
+      ui.set_anim_clip_can_duplicate(vm.anim_clip_can_duplicate);
+      last.anim_clip_can_duplicate = vm.anim_clip_can_duplicate;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_undo_label, last.anim_clip_undo_label)) {
+      ui.set_anim_clip_undo_label(UiBinding::toUiString(vm.anim_clip_undo_label));
+      last.anim_clip_undo_label = vm.anim_clip_undo_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_redo_label, last.anim_clip_redo_label)) {
+      ui.set_anim_clip_redo_label(UiBinding::toUiString(vm.anim_clip_redo_label));
+      last.anim_clip_redo_label = vm.anim_clip_redo_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_snap_enabled, last.anim_clip_snap_enabled)) {
+      ui.set_anim_clip_snap_enabled(vm.anim_clip_snap_enabled);
+      last.anim_clip_snap_enabled = vm.anim_clip_snap_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_snap_fps, last.anim_clip_snap_fps)) {
+      ui.set_anim_clip_snap_fps(vm.anim_clip_snap_fps);
+      last.anim_clip_snap_fps = vm.anim_clip_snap_fps;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_kind, last.anim_clip_inspector_kind)) {
+      ui.set_anim_clip_inspector_kind(vm.anim_clip_inspector_kind);
+      last.anim_clip_inspector_kind = vm.anim_clip_inspector_kind;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_header, last.anim_clip_inspector_header)) {
+      ui.set_anim_clip_inspector_header(UiBinding::toUiString(vm.anim_clip_inspector_header));
+      last.anim_clip_inspector_header = vm.anim_clip_inspector_header;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_channel, last.anim_clip_inspector_channel)) {
+      ui.set_anim_clip_inspector_channel(vm.anim_clip_inspector_channel);
+      last.anim_clip_inspector_channel = vm.anim_clip_inspector_channel;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_interp, last.anim_clip_inspector_interp)) {
+      ui.set_anim_clip_inspector_interp(vm.anim_clip_inspector_interp);
+      last.anim_clip_inspector_interp = vm.anim_clip_inspector_interp;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_time_text, last.anim_clip_inspector_time_text)) {
+      ui.set_anim_clip_inspector_time_text(UiBinding::toUiString(vm.anim_clip_inspector_time_text));
+      last.anim_clip_inspector_time_text = vm.anim_clip_inspector_time_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_x_text, last.anim_clip_inspector_x_text)) {
+      ui.set_anim_clip_inspector_x_text(UiBinding::toUiString(vm.anim_clip_inspector_x_text));
+      last.anim_clip_inspector_x_text = vm.anim_clip_inspector_x_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_y_text, last.anim_clip_inspector_y_text)) {
+      ui.set_anim_clip_inspector_y_text(UiBinding::toUiString(vm.anim_clip_inspector_y_text));
+      last.anim_clip_inspector_y_text = vm.anim_clip_inspector_y_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_z_text, last.anim_clip_inspector_z_text)) {
+      ui.set_anim_clip_inspector_z_text(UiBinding::toUiString(vm.anim_clip_inspector_z_text));
+      last.anim_clip_inspector_z_text = vm.anim_clip_inspector_z_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_w_text, last.anim_clip_inspector_w_text)) {
+      ui.set_anim_clip_inspector_w_text(UiBinding::toUiString(vm.anim_clip_inspector_w_text));
+      last.anim_clip_inspector_w_text = vm.anim_clip_inspector_w_text;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_rot_euler, last.anim_clip_inspector_rot_euler)) {
+      ui.set_anim_clip_inspector_rot_euler(vm.anim_clip_inspector_rot_euler);
+      last.anim_clip_inspector_rot_euler = vm.anim_clip_inspector_rot_euler;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_method_name, last.anim_clip_inspector_method_name)) {
+      ui.set_anim_clip_inspector_method_name(UiBinding::toUiString(vm.anim_clip_inspector_method_name));
+      last.anim_clip_inspector_method_name = vm.anim_clip_inspector_method_name;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_method_args, last.anim_clip_inspector_method_args)) {
+      ui.set_anim_clip_inspector_method_args(UiBinding::toUiString(vm.anim_clip_inspector_method_args));
+      last.anim_clip_inspector_method_args = vm.anim_clip_inspector_method_args;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_clip_inspector_method_args_over_cap, last.anim_clip_inspector_method_args_over_cap)) {
+      ui.set_anim_clip_inspector_method_args_over_cap(vm.anim_clip_inspector_method_args_over_cap);
+      last.anim_clip_inspector_method_args_over_cap = vm.anim_clip_inspector_method_args_over_cap;
       changed = true;
     }
     initialized = true;
