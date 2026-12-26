@@ -2001,6 +2001,9 @@ bool AnimationTreeEditorController::createNodeInCurrentGraph(
       return true;
     }
     if (kind == "OneShot") {
+      if (!topo.oneshot_clip.empty()) {
+        return false;
+      }
       ScopedDocTransaction tx(*m_doc, "Add OneShot");
       if (!m_doc->setOneShotClip("oneshot")) return false;
       m_doc->setNodePosition("OneShot", world_x, world_y);
@@ -2011,6 +2014,9 @@ bool AnimationTreeEditorController::createNodeInCurrentGraph(
       return true;
     }
     if (kind == "Add2") {
+      if (!topo.add2_clip.empty()) {
+        return false;
+      }
       ScopedDocTransaction tx(*m_doc, "Add Add2");
       if (!m_doc->setAdd2Clip("additive")) return false;
       m_doc->setNodePosition("Add2", world_x, world_y);
@@ -2021,6 +2027,9 @@ bool AnimationTreeEditorController::createNodeInCurrentGraph(
       return true;
     }
     if (kind == "TimeSeek") {
+      if (topo.time_seek_explicit_elapse) {
+        return false;
+      }
       ScopedDocTransaction tx(*m_doc, "Add TimeSeek");
       if (!m_doc->setTimeSeekExplicitElapse(true)) return false;
       m_doc->setNodePosition("TimeSeek", world_x, world_y);

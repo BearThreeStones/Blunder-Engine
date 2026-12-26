@@ -898,6 +898,85 @@ void test_stage3b_regressions() {
   }
 }
 
+void test_singleton_add_actions_do_not_overwrite_existing() {
+  // Existing authored singletons must reject add actions without mutating
+  // clips, dirty state, or pushing spurious Undo entries.
+  {
+    AnimationTreeCanvasDocument doc;
+    expect_true("singleton open rich",
+                doc.openFromYaml("g", "d", "t", k_rich_topology_yaml));
+    AnimationTreeEditorController ctrl(&doc);
+    const size_t initial_undo = doc.undoDepth();
+    expect_true("singleton starts clean", !doc.isDirty());
+
+    eastl::string created_id;
+    expect_true("reject duplicate OneShot",
+                !ctrl.createNodeInCurrentGraph("OneShot", 10.0f, 20.0f,
+                                               &created_id));
+    expect_true("OneShot clip preserved",
+                doc.topology().oneshot_clip == "action_wave");
+    expect_true("OneShot created_id untouched", created_id.empty());
+    expect_true("OneShot no undo pushed", doc.undoDepth() == initial_undo);
+    expect_true("OneShot stays clean", !doc.isDirty());
+
+    expect_true("reject duplicate Add2",
+                !ctrl.createNodeInCurrentGraph("Add2", 30.0f, 40.0f,
+                                               &created_id));
+    expect_true("Add2 clip preserved",
+                doc.topology().add2_clip == "additive_breathe");
+    expect_true("Add2 created_id untouched", created_id.empty());
+    expect_true("Add2 no undo pushed", doc.undoDepth() == initial_undo);
+    expect_true("Add2 stays clean", !doc.isDirty());
+
+    expect_true("reject duplicate TimeSeek",
+                !ctrl.createNodeInCurrentGraph("TimeSeek", 50.0f, 60.0f,
+                                               &created_id));
+    expect_true("TimeSeek preserved",
+                doc.topology().time_seek_explicit_elapse);
+    expect_true("TimeSeek created_id untouched", created_id.empty());
+    expect_true("TimeSeek no undo pushed", doc.undoDepth() == initial_undo);
+    expect_true("TimeSeek stays clean", !doc.isDirty());
+  }
+
+  // Fresh document allows creating each singleton once, then rejects repeats.
+  {
+    AnimationTreeCanvasDocument doc;
+    AnimationTreeEditorController ctrl(&doc);
+    expect_true("singleton new doc", ctrl.createNewInMemoryDocument("Untitled"));
+
+    expect_true("create OneShot once",
+                ctrl.createNodeInCurrentGraph("OneShot", 310.0f, 40.0f));
+    expect_true("edit OneShot clip",
+                ctrl.inspectorSetOneShotClip("authored_wave"));
+    const size_t undo_after_oneshot = doc.undoDepth();
+    expect_true("reject second OneShot",
+                !ctrl.createNodeInCurrentGraph("OneShot", 400.0f, 80.0f));
+    expect_true("authored OneShot clip preserved",
+                doc.topology().oneshot_clip == "authored_wave");
+    expect_true("second OneShot no undo",
+                doc.undoDepth() == undo_after_oneshot);
+
+    expect_true("create Add2 once",
+                ctrl.createNodeInCurrentGraph("Add2", 540.0f, 40.0f));
+    expect_true("edit Add2 clip",
+                ctrl.inspectorSetAdd2Clip("authored_additive"));
+    const size_t undo_after_add2 = doc.undoDepth();
+    expect_true("reject second Add2",
+                !ctrl.createNodeInCurrentGraph("Add2", 620.0f, 80.0f));
+    expect_true("authored Add2 clip preserved",
+                doc.topology().add2_clip == "authored_additive");
+    expect_true("second Add2 no undo", doc.undoDepth() == undo_after_add2);
+
+    expect_true("create TimeSeek once",
+                ctrl.createNodeInCurrentGraph("TimeSeek", 760.0f, 40.0f));
+    const size_t undo_after_timeseek = doc.undoDepth();
+    expect_true("reject second TimeSeek",
+                !ctrl.createNodeInCurrentGraph("TimeSeek", 840.0f, 80.0f));
+    expect_true("second TimeSeek no undo",
+                doc.undoDepth() == undo_after_timeseek);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -910,6 +989,7 @@ int main() {
   test_offline_fallback_and_pinned_vs_follow_binding();
   test_save_roundtrip_yaml_and_dirty_baseline();
   test_stage3b_regressions();
+  test_singleton_add_actions_do_not_overwrite_existing();
   Blunder::g_runtime_global_context.m_logger_system.reset();
   if (g_failures != 0) {
     std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_failures);
