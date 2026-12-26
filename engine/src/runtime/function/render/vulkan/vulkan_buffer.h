@@ -42,6 +42,12 @@ struct SkinnedVertex {
   getAttributeDescriptions();
 };
 
+struct VulkanBufferUploadRange {
+  VkDeviceSize offset{0};
+  const void* data{nullptr};
+  VkDeviceSize size{0};
+};
+
 class VulkanBuffer final {
  public:
   VulkanBuffer() = default;
@@ -56,6 +62,8 @@ class VulkanBuffer final {
   void upload(const void* data, VkDeviceSize size);
   /// Upload into a sub-range (e.g. dynamic UBO slot). Offset+size must fit.
   void uploadAt(VkDeviceSize offset, const void* data, VkDeviceSize size);
+  /// Upload multiple disjoint/arbitrary sub-ranges in a single map/unmap pass.
+  void uploadRanges(const VulkanBufferUploadRange* ranges, size_t count);
   bool download(void* dst, VkDeviceSize size);
 
   VkBuffer getBuffer() const { return m_buffer; }

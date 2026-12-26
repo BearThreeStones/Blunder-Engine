@@ -40,8 +40,12 @@ class Skeleton;
 /// Runtime container for entities spawned from a Scene asset (Stride SceneInstance).
 class SceneInstance final : public IEntityStore {
  public:
-  SceneInstance() = default;
+  SceneInstance();
   ~SceneInstance();
+
+  /// Monotonic process-wide identifier distinguishing SceneInstance lifetimes
+  /// even when the allocator reuses the same heap address (ABA guard).
+  uint64_t instanceUid() const { return m_instance_uid; }
 
   /// False when the entity loop aborted (overlay close / heartbeat stop).
   bool instantiate(const Scene& scene);
@@ -166,6 +170,27 @@ class SceneInstance final : public IEntityStore {
   /// any mesh may have changed.
   bool collectMeshWorldChangesSince(uint64_t since_generation,
                                     eastl::vector<EntityId>& out_ids) const;
+  enum class MeshStateChangeKind : uint8_t {
+    Upsert = 0,
+    Remove = 1,
+  };
+  struct MeshStateChange final {
+    EntityId id{k_invalid_entity_id};
+    uint64_t generation{0};
+    MeshStateChangeKind kind{MeshStateChangeKind::Upsert};
+  };
+  /// Non-consuming monotonic counter bumped whenever a mesh renderer's
+  /// structural or effective visibility state changes (add, remove, mesh or
+  /// material rebind, visibility toggle, soft-delete, restore, reparent, or
+  /// destroy).
+  uint64_t meshStateGeneration() const { return m_mesh_state_generation; }
+  /// Non-consuming query of structural/visibility mesh state changes after
+  /// `since_generation` in chronological order. Preserves dead EntityIds on
+  /// Remove entries so observers can evict hard-destroyed entities. Returns
+  /// false when trimmed or after clear().
+  bool collectMeshStateChangesSince(
+      uint64_t since_generation,
+      eastl::vector<MeshStateChange>& out_changes) const;
   /// Unique mesh renderer entities whose world matrix changed since last consume.
   eastl::vector<EntityId> consumeChangedMeshWorldIds();
   /// Unique mesh renderer entities whose effective hierarchy visibility flipped
@@ -546,6 +571,7 @@ class SceneInstance final : public IEntityStore {
                                    bool queue_visibility_changes);
   void queueMeshWorldChange(EntityId id);
   void queueMeshVisibilityChange(EntityId id);
+  void recordMeshStateChange(EntityId id, MeshStateChangeKind kind);
   void syncLocalsFromEntities();
   bool isSceneToWorldIdentity() const;
   void rebuildWorldMatrices();
@@ -554,6 +580,7 @@ class SceneInstance final : public IEntityStore {
   void noteChangedWorld(size_t slot, const Mat4& previous, const Mat4& next);
   Mat4 composeWorldFromLocals(uint32_t slot) const;
 
+  uint64_t m_instance_uid{0};
   eastl::string m_source_path;
   eastl::shared_ptr<SceneDocument> m_scene_document;
   SceneInstance* m_parent_instance{nullptr};
@@ -636,6 +663,10 @@ class SceneInstance final : public IEntityStore {
   eastl::vector<MeshWorldChange> m_mesh_world_change_log;
   /// Generations <= this value have been trimmed from the change log.
   uint64_t m_mesh_world_change_log_floor{0};
+  static constexpr size_t k_mesh_state_change_log_cap = 8192u;
+  uint64_t m_mesh_state_generation{0};
+  uint64_t m_mesh_state_change_log_floor{0};
+  eastl::vector<MeshStateChange> m_mesh_state_change_log;
 
   void bumpSceneGeneration() { ++m_scene_generation; }
   void bumpMeshTopologyGeneration() { ++m_mesh_topology_generation; }

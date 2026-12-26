@@ -55,11 +55,12 @@ void HybridGpuPickSystem::cancelInFlight() {
   m_request_active = false;
   m_result_ready = false;
   m_active_pass = ActivePickPass::none;
-  m_cached_draws.clear();
   m_narrow_draws.clear();
   m_sorted_broad_hits.clear();
   m_broad_promoted_hits.clear();
   m_render_system = nullptr;
+  m_request_scene_uid = 0;
+  m_request_catalog_gen = 0;
 }
 
 void HybridGpuPickSystem::requestPick(const float window_x, const float window_y,
@@ -81,10 +82,14 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
   m_request_active = true;
   m_result_ready = false;
   m_render_system = &render_system;
+  m_request_scene_uid = scene.instanceUid();
+  m_request_catalog_gen = render_system.gpuMeshCatalogGeneration();
 
   if (!beginPickRequest(view, scene, render_system)) {
     m_request_active = false;
     m_render_system = nullptr;
+    m_request_scene_uid = 0;
+    m_request_catalog_gen = 0;
     return;
   }
 
@@ -94,11 +99,14 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
   if (instance_buffer == VK_NULL_HANDLE || instance_count == 0) {
     m_request_active = false;
     m_render_system = nullptr;
+    m_request_scene_uid = 0;
+    m_request_catalog_gen = 0;
     return;
   }
 
   const Ray ray = makeRayFromWindowPosition(glm::vec2(window_x, window_y), view);
-  submitBroadPass(ray, instance_buffer, instance_count);
+  submitBroadPass(ray, instance_buffer, instance_count,
+                  &overlay->pickInstancesMutable());
 }
 
 bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
@@ -115,8 +123,7 @@ bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
   }
   overlay->rebuildPickInstancesIfNeeded(scene, render_system);
 
-  m_cached_draws = overlay->pickInstances().pickDraws();
-  if (m_cached_draws.empty()) {
+  if (overlay->pickInstances().gpuInstanceCount() == 0) {
     return false;
   }
 
@@ -125,20 +132,43 @@ bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
   return true;
 }
 
+void HybridGpuPickSystem::setBroadPassSubmitHookForHeadlessTest(
+    BroadPassSubmitHook hook, void* user) {
+  m_broad_submit_hook = hook;
+  m_broad_submit_user = user;
+}
+
+void HybridGpuPickSystem::submitBroadPassForHeadlessTest(
+    const Ray& ray, VkBuffer instance_buffer, const uint32_t instance_count,
+    PickInstanceBuffer* pick_instances) {
+  submitBroadPass(ray, instance_buffer, instance_count, pick_instances);
+}
+
 void HybridGpuPickSystem::submitBroadPass(const Ray& ray, VkBuffer instance_buffer,
-                                          const uint32_t instance_count) {
-  if (m_context == nullptr || m_render_system == nullptr) {
+                                          const uint32_t instance_count,
+                                          PickInstanceBuffer* pick_instances) {
+  if (m_broad_submit_hook == nullptr &&
+      (m_context == nullptr || m_render_system == nullptr)) {
     return;
   }
 
   resetGpuPass();
   m_active_pass = ActivePickPass::broad;
 
-  m_gpu_pass.command_buffer = m_context->beginImmediateCommands();
-  m_broad_phase.recordDispatch(m_gpu_pass.command_buffer, ray, instance_buffer,
-                               instance_count);
-  m_gpu_pass.timeline_value = m_context->submitImmediateCommandsNoWait(
-      m_gpu_pass.command_buffer);
+  if (m_broad_submit_hook != nullptr) {
+    m_gpu_pass.timeline_value = m_broad_submit_hook(
+        m_broad_submit_user, ray, instance_buffer, instance_count);
+  } else {
+    m_gpu_pass.command_buffer = m_context->beginImmediateCommands();
+    m_broad_phase.recordDispatch(m_gpu_pass.command_buffer, ray, instance_buffer,
+                                 instance_count);
+    m_gpu_pass.timeline_value = m_context->submitImmediateCommandsNoWait(
+        m_gpu_pass.command_buffer);
+  }
+  if (pick_instances != nullptr && instance_buffer != VK_NULL_HANDLE &&
+      instance_count > 0 && m_gpu_pass.timeline_value != 0) {
+    pick_instances->notifyGpuReadSubmitted(m_gpu_pass.timeline_value);
+  }
   m_gpu_pass.active = true;
 }
 
@@ -174,6 +204,8 @@ void HybridGpuPickSystem::finishPickRequest() {
   m_request_active = false;
   m_active_pass = ActivePickPass::none;
   m_render_system = nullptr;
+  m_request_scene_uid = 0;
+  m_request_catalog_gen = 0;
   resetGpuPass();
 }
 
@@ -190,7 +222,7 @@ PickFetchStatus HybridGpuPickSystem::tryFetch(PickResult& out) {
 }
 
 void HybridGpuPickSystem::poll(SceneInstance& scene,
-                               RenderSystem& /*render_system*/,
+                               RenderSystem& render_system,
                                ViewportPickSystem& viewport_pick) {
   if (m_context == nullptr || m_pick_overlay == nullptr) {
     return;
@@ -202,6 +234,20 @@ void HybridGpuPickSystem::poll(SceneInstance& scene,
     }
 
     m_gpu_pass.active = false;
+
+    // Abort cleanly with a miss if scene identity or GPU mesh catalog changed
+    // while this pick pass was in flight (prevents cross-scene hits and UAF).
+    if (m_request_scene_uid != scene.instanceUid() ||
+        m_request_catalog_gen != render_system.gpuMeshCatalogGeneration()) {
+      m_broad_promoted_hits.clear();
+      m_narrow_draws.clear();
+      finishPickRequest();
+      PickResult result{};
+      if (tryFetch(result) == PickFetchStatus::ready) {
+        viewport_pick.deliverPickResult(result, scene);
+      }
+      return;
+    }
 
     if (m_active_pass == ActivePickPass::broad) {
       eastl::vector<BroadHit> broad_hits;
@@ -233,8 +279,26 @@ void HybridGpuPickSystem::poll(SceneInstance& scene,
       for (const BroadHit& hit : m_sorted_broad_hits) {
         broad_leaf_ids.push_back(hit.entity_id);
       }
-      m_narrow_draws =
-          PickOverlay::filterPickDrawsToEntities(m_cached_draws, broad_leaf_ids);
+      OverlaySystem* overlay = render_system.getOverlaySystem();
+      if (overlay != nullptr) {
+        if (!overlay->pickInstances().isSyncedWith(scene, &render_system)) {
+          overlay->rebuildPickInstancesIfNeeded(scene, render_system);
+        }
+        if (!overlay->pickInstances().isSyncedWith(scene, &render_system)) {
+          m_broad_promoted_hits.clear();
+          m_narrow_draws.clear();
+          finishPickRequest();
+          PickResult result{};
+          if (tryFetch(result) == PickFetchStatus::ready) {
+            viewport_pick.deliverPickResult(result, scene);
+          }
+          return;
+        }
+        overlay->pickInstances().extractPickDrawsForEntities(broad_leaf_ids,
+                                                             m_narrow_draws);
+      } else {
+        m_narrow_draws.clear();
+      }
       if (m_narrow_draws.empty()) {
         finishPickRequest();
         PickResult result{};

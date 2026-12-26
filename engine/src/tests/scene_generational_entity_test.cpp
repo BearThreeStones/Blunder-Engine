@@ -1,5 +1,7 @@
+#include "runtime/core/log/log_system.h"
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
+#include "runtime/function/global/global_context.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/scene/entity_id.h"
@@ -854,34 +856,113 @@ void test_render_system_generational_draw_slot() {
                  render.gpuDrivenDrawCount(), 1u);
 
   // Cross-bucket replacement: GpuDriven -> Opaque -> Transparent.
+  const uint64_t gd_gen_before_opaque = render.gpuDrivenDrawGeneration();
   expect_true("addOpaqueMeshDraw v1 replaces v2 gpu-driven",
               render.addOpaqueMeshDraw(gpu_mesh, nullptr, nullptr, nullptr,
                                        nullptr, nullptr, m1, 0.5f,
                                        cgltf_alpha_mode_opaque, false, {}, v1));
+  expect_true("P1-2: opaque replacing stale gpu-driven bumps generation",
+              render.gpuDrivenDrawGeneration() == gd_gen_before_opaque + 1u);
   expect_eq_size("gpu-driven draw count 0 after opaque replace",
                  render.gpuDrivenDrawCount(), 0u);
   expect_eq_size("opaque draw count 1", render.opaqueMeshDrawCount(), 1u);
   expect_true("v2 evicted by v1 opaque", !render.hasMeshDraw(v2));
   expect_true("v1 present in opaque", render.hasMeshDraw(v1));
 
-  expect_true("addTransparentMeshDraw v2 replaces v1 opaque",
+  // Cross-bucket replacement: GpuDriven -> Transparent bumps generation too.
+  expect_true("addGpuDrivenDraw v2 for transparent replace",
+              render.addGpuDrivenDraw(gpu_mesh, nullptr, nullptr, nullptr,
+                                      nullptr, nullptr, m2, 0.5f,
+                                      cgltf_alpha_mode_opaque, false, v2));
+  const uint64_t gd_gen_before_trans = render.gpuDrivenDrawGeneration();
+  expect_true("addTransparentMeshDraw v1 replaces v2 gpu-driven",
               render.addTransparentMeshDraw(gpu_mesh, nullptr, nullptr, nullptr,
-                                            nullptr, nullptr, m2, 0.5f, false,
-                                            {}, v2));
-  expect_eq_size("opaque draw count 0 after transparent replace",
-                 render.opaqueMeshDrawCount(), 0u);
+                                            nullptr, nullptr, m1, 0.5f, false,
+                                            {}, v1));
+  expect_true("P1-2: transparent replacing stale gpu-driven bumps generation",
+              render.gpuDrivenDrawGeneration() == gd_gen_before_trans + 1u);
+  expect_eq_size("gpu-driven draw count 0 after transparent replace",
+                 render.gpuDrivenDrawCount(), 0u);
   expect_eq_size("transparent draw count 1",
                  render.transparentMeshDrawCount(), 1u);
-  expect_true("v1 evicted by v2 transparent", !render.hasMeshDraw(v1));
-  expect_true("v2 present in transparent", render.hasMeshDraw(v2));
-  expect_true("removeMeshDraw(v2) transparent", render.removeMeshDraw(v2));
+  expect_true("v2 evicted by v1 transparent", !render.hasMeshDraw(v2));
+  expect_true("v1 present in transparent", render.hasMeshDraw(v1));
+  expect_true("removeMeshDraw(v1) transparent", render.removeMeshDraw(v1));
   expect_eq_size("transparent draw count 0 after remove",
                  render.transparentMeshDrawCount(), 0u);
+
+  // P1-2 capacity test: replacing a stale-generation occupant at
+  // ForwardRenderPath::k_max_opaque_draws (256) must succeed while a brand-new
+  // slot is rejected.
+  constexpr uint32_t k_max_opaque_draws = 256u;
+  for (uint32_t s = 0; s < k_max_opaque_draws; ++s) {
+    const EntityId id = makeEntityId(s, 1u);
+    expect_true("fill opaque bucket",
+                render.addOpaqueMeshDraw(gpu_mesh, nullptr, nullptr, nullptr,
+                                         nullptr, nullptr, m1, 0.5f,
+                                         cgltf_alpha_mode_opaque, false, {},
+                                         id));
+  }
+  expect_eq_size("opaque bucket full", render.opaqueMeshDrawCount(),
+                 k_max_opaque_draws);
+  const EntityId extra_slot = makeEntityId(k_max_opaque_draws, 1u);
+  expect_true("brand-new slot rejected at capacity",
+              !render.addOpaqueMeshDraw(gpu_mesh, nullptr, nullptr, nullptr,
+                                        nullptr, nullptr, m1, 0.5f,
+                                        cgltf_alpha_mode_opaque, false, {},
+                                        extra_slot));
+  const EntityId slot0_v2 = makeEntityId(0u, 2u);
+  expect_true("P1-2: new gen replacing stale occupant succeeds at capacity",
+              render.addOpaqueMeshDraw(gpu_mesh, nullptr, nullptr, nullptr,
+                                       nullptr, nullptr, m2, 0.5f,
+                                       cgltf_alpha_mode_opaque, false, {},
+                                       slot0_v2));
+  expect_eq_size("opaque count stays at limit", render.opaqueMeshDrawCount(),
+                 k_max_opaque_draws);
+  expect_true("slot0_v2 present", render.hasMeshDraw(slot0_v2));
+  expect_true("slot0_v1 evicted", !render.hasMeshDraw(makeEntityId(0u, 1u)));
+  render.clearAllMeshDraws();
+
+  // P1-2 capacity test for GpuDriven bucket.
+  render.beginGpuDrivenDrawBatch();
+  for (uint32_t s = 0; s < k_max_gpu_driven_instances; ++s) {
+    const EntityId id = makeEntityId(s, 1u);
+    if (!render.addGpuDrivenDraw(gpu_mesh, nullptr, nullptr, nullptr, nullptr,
+                                 nullptr, m1, 0.5f, cgltf_alpha_mode_opaque,
+                                 false, id)) {
+      expect_true("fill gpu-driven bucket", false);
+      break;
+    }
+  }
+  render.endGpuDrivenDrawBatch();
+  expect_eq_size("gpu-driven bucket full", render.gpuDrivenDrawCount(),
+                 k_max_gpu_driven_instances);
+  const EntityId gd_extra = makeEntityId(k_max_gpu_driven_instances, 1u);
+  expect_true("brand-new gpu-driven slot rejected at capacity",
+              !render.addGpuDrivenDraw(gpu_mesh, nullptr, nullptr, nullptr,
+                                       nullptr, nullptr, m1, 0.5f,
+                                       cgltf_alpha_mode_opaque, false,
+                                       gd_extra));
+  const EntityId gd_slot0_v2 = makeEntityId(0u, 2u);
+  expect_true("P1-2: new gen replacing stale gpu-driven succeeds at capacity",
+              render.addGpuDrivenDraw(gpu_mesh, nullptr, nullptr, nullptr,
+                                      nullptr, nullptr, m2, 0.5f,
+                                      cgltf_alpha_mode_opaque, false,
+                                      gd_slot0_v2));
+  expect_eq_size("gpu-driven count stays at limit", render.gpuDrivenDrawCount(),
+                 k_max_gpu_driven_instances);
+  expect_true("gd_slot0_v2 present", render.hasMeshDraw(gd_slot0_v2));
+  expect_true("gd_slot0_v1 evicted", !render.hasMeshDraw(makeEntityId(0u, 1u)));
+  render.clearAllMeshDraws();
 }
 
 }  // namespace
 
 int main() {
+  if (!Blunder::g_runtime_global_context.m_logger_system) {
+    Blunder::g_runtime_global_context.m_logger_system =
+        eastl::make_shared<Blunder::LogSystem>();
+  }
   test_slot_recycling_and_stale_rejection();
   test_bit31_aliasing_rejected();
   test_generation_wrap_around();
@@ -893,6 +974,7 @@ int main() {
   test_hard_delete_preserves_live_order_and_group_target();
   test_tombstone_and_serialization_compat();
   test_render_system_generational_draw_slot();
+  Blunder::g_runtime_global_context.m_logger_system.reset();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

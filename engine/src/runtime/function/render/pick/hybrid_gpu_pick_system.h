@@ -15,6 +15,7 @@
 
 namespace Blunder {
 
+class PickInstanceBuffer;
 class RenderSystem;
 class SceneInstance;
 class SlangCompiler;
@@ -63,6 +64,18 @@ class HybridGpuPickSystem final {
   void poll(SceneInstance& scene, RenderSystem& render_system,
             ViewportPickSystem& viewport_pick);
 
+  /// Waits for any active GPU pick pass to complete and discards pending state.
+  void cancelInFlight();
+
+  using BroadPassSubmitHook = uint64_t (*)(void* user, const Ray& ray,
+                                           VkBuffer instance_buffer,
+                                           uint32_t instance_count);
+  void setBroadPassSubmitHookForHeadlessTest(BroadPassSubmitHook hook,
+                                             void* user);
+  void submitBroadPassForHeadlessTest(const Ray& ray, VkBuffer instance_buffer,
+                                      uint32_t instance_count,
+                                      PickInstanceBuffer* pick_instances);
+
  private:
   enum class ActivePickPass : uint8_t {
     none = 0,
@@ -79,15 +92,17 @@ class HybridGpuPickSystem final {
   bool beginPickRequest(const RenderView& view, SceneInstance& scene,
                         RenderSystem& render_system);
   void submitBroadPass(const Ray& ray, VkBuffer instance_buffer,
-                       uint32_t instance_count);
+                       uint32_t instance_count,
+                       PickInstanceBuffer* pick_instances);
   void submitNarrowPass();
   void finishPickRequest();
   void resetGpuPass();
-  void cancelInFlight();
 
   VulkanContext* m_context{nullptr};
   PickOverlay* m_pick_overlay{nullptr};
   RenderSystem* m_render_system{nullptr};
+  uint64_t m_request_scene_uid{0};
+  uint64_t m_request_catalog_gen{0};
   PickBroadPhase m_broad_phase;
 
   bool m_request_active{false};
@@ -101,7 +116,6 @@ class HybridGpuPickSystem final {
   int32_t m_pixel_y{0};
   glm::mat4 m_view{1.0f};
   glm::mat4 m_projection{1.0f};
-  eastl::vector<PickOverlay::PickDraw> m_cached_draws;
   eastl::vector<PickOverlay::PickDraw> m_narrow_draws;
   eastl::vector<BroadHit> m_sorted_broad_hits;
   eastl::vector<EntityId> m_broad_promoted_hits;
@@ -109,6 +123,8 @@ class HybridGpuPickSystem final {
   GpuPickPass m_gpu_pass{};
   PickResult m_ready_result{};
   bool m_result_ready{false};
+  BroadPassSubmitHook m_broad_submit_hook{nullptr};
+  void* m_broad_submit_user{nullptr};
 };
 
 }  // namespace Blunder

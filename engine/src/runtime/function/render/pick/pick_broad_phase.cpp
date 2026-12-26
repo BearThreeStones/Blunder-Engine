@@ -43,6 +43,8 @@ VkPipeline createComputePipeline(VkDevice device, VkPipelineLayout pipeline_layo
 
 }  // namespace
 
+PickBroadPhase::PickBroadPhase() = default;
+
 PickBroadPhase::~PickBroadPhase() { shutdown(); }
 
 void PickBroadPhase::initialize(VulkanContext* ctx, VulkanAllocator* alloc,

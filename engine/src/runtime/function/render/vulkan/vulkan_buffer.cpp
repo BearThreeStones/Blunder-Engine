@@ -205,6 +205,39 @@ void VulkanBuffer::uploadAt(VkDeviceSize offset, const void* data,
   vmaUnmapMemory(m_allocator->getAllocator(), m_allocation);
 }
 
+void VulkanBuffer::uploadRanges(const VulkanBufferUploadRange* ranges,
+                                size_t count) {
+  if (ranges == nullptr || count == 0) {
+    return;
+  }
+  ASSERT(m_allocator);
+  ASSERT(m_buffer != VK_NULL_HANDLE);
+  ASSERT(m_allocation != VK_NULL_HANDLE);
+
+  void* mapped_data = nullptr;
+  const VkResult map_result =
+      vmaMapMemory(m_allocator->getAllocator(), m_allocation, &mapped_data);
+  if (map_result != VK_SUCCESS) {
+    LOG_FATAL("[VulkanBuffer::uploadRanges] vmaMapMemory failed: {}",
+              static_cast<int>(map_result));
+  }
+
+  uint8_t* dst_base = static_cast<uint8_t*>(mapped_data);
+  for (size_t i = 0; i < count; ++i) {
+    const VulkanBufferUploadRange& range = ranges[i];
+    if (range.size == 0) {
+      continue;
+    }
+    ASSERT(range.data != nullptr);
+    ASSERT(range.offset <= m_size && range.size <= m_size - range.offset);
+    std::memcpy(dst_base + static_cast<size_t>(range.offset), range.data,
+                static_cast<size_t>(range.size));
+    vmaFlushAllocation(m_allocator->getAllocator(), m_allocation, range.offset,
+                       range.size);
+  }
+  vmaUnmapMemory(m_allocator->getAllocator(), m_allocation);
+}
+
 bool VulkanBuffer::download(void* dst, VkDeviceSize nbytes) {
   if (dst == nullptr || m_allocator == nullptr ||
       m_buffer == VK_NULL_HANDLE || m_allocation == VK_NULL_HANDLE ||

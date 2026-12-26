@@ -104,6 +104,7 @@ class OverlaySystem final {
   void markPickInstancesDirty() { m_pick_instances_dirty = true; }
   void rebuildPickInstancesIfNeeded(SceneInstance& scene, RenderSystem& render_system);
   const PickInstanceBuffer& pickInstances() const { return m_pick_instances; }
+  PickInstanceBuffer& pickInstancesMutable() { return m_pick_instances; }
 
   void pollHybridPick(SceneInstance& scene, RenderSystem& render_system,
                       ViewportPickSystem& viewport_pick);

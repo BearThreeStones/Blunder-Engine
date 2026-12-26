@@ -14,10 +14,11 @@
 #include <cgltf.h>
 
 #include "runtime/function/render/forward/forward_frame_state.h"
+#include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/frame_graph/frame_graph.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gizmo/transform_gizmo_types.h"
-#include "runtime/function/render/opaque_mesh_draw.h"
+#include "runtime/function/render/render_draw_table.h"
 #include "runtime/function/render/sdfgi/sdfgi_cascade_math.h"
 
 #include "runtime/function/render/vulkan/vulkan_sync.h"
@@ -162,6 +163,16 @@ class RenderSystem final {
 
   /// Drop all uploaded GPU meshes (Editor Asset Hot Reload after Mesh Reimport).
   void invalidateAllGpuMeshes() { clearGpuMeshes(); }
+  /// Monotonic counter bumped whenever a GpuMesh is inserted into or cleared
+  /// from the GPU mesh catalog.
+  uint64_t gpuMeshCatalogGeneration() const {
+    return m_gpu_mesh_catalog_generation;
+  }
+  /// Monotonic counter bumped whenever refreshMeshDrawTextures() updates a
+  /// resident texture pointer on active mesh draws.
+  uint64_t textureResidencyGeneration() const {
+    return m_texture_residency_generation;
+  }
 
   /// Headless test seam: register a prebuilt GpuMesh (e.g. createNullBackendStub)
   /// for a MeshAsset without a Vulkan device.
@@ -180,21 +191,24 @@ class RenderSystem final {
       const glm::mat4& model, float alpha_cutoff = 0.5f,
       cgltf_alpha_mode alpha_mode = cgltf_alpha_mode_opaque, bool double_sided = false,
       eastl::vector<glm::mat4> gpu_bone_palette = {},
-      EntityId entity_id = k_invalid_entity_id);
+      EntityId entity_id = k_invalid_entity_id,
+      const AABB* local_bounds = nullptr);
   bool addTransparentMeshDraw(
       GpuMesh* gpu_mesh, eastl::shared_ptr<MaterialAsset> material,
       VulkanTexture* base_color_texture, VulkanTexture* metallic_roughness_texture,
       VulkanTexture* normal_texture, VulkanTexture* occlusion_texture,
       const glm::mat4& model, float alpha_cutoff = 0.5f, bool double_sided = false,
       eastl::vector<glm::mat4> gpu_bone_palette = {},
-      EntityId entity_id = k_invalid_entity_id);
+      EntityId entity_id = k_invalid_entity_id,
+      const AABB* local_bounds = nullptr);
   bool addGpuDrivenDraw(GpuMesh* gpu_mesh, eastl::shared_ptr<MaterialAsset> material,
                         VulkanTexture* base_color_texture,
                         VulkanTexture* metallic_roughness_texture,
                         VulkanTexture* normal_texture,
                         VulkanTexture* occlusion_texture, const glm::mat4& model,
                         float alpha_cutoff, cgltf_alpha_mode alpha_mode,
-                        bool double_sided, EntityId entity_id);
+                        bool double_sided, EntityId entity_id,
+                        const AABB* local_bounds = nullptr);
   void clearOpaqueMeshDraws();
   void clearTransparentMeshDraws();
   void clearGpuDrivenDraws();
@@ -218,13 +232,15 @@ class RenderSystem final {
   uint64_t pickInstancesDirtyMarkCount() const {
     return m_pick_dirty_mark_count;
   }
-  size_t opaqueMeshDrawCount() const { return m_opaque_mesh_draws.size(); }
+  size_t opaqueMeshDrawCount() const { return m_draw_table.opaqueCount(); }
   size_t transparentMeshDrawCount() const {
-    return m_transparent_mesh_draws.size();
+    return m_draw_table.transparentCount();
   }
-  size_t gpuDrivenDrawCount() const { return m_gpu_driven_draws.size(); }
+  size_t gpuDrivenDrawCount() const { return m_draw_table.gpuDrivenCount(); }
+  const RenderDrawTable& drawTable() const { return m_draw_table; }
   bool findDrawModelForEntity(EntityId entity_id, glm::mat4& out_model) const;
   const GpuMesh* findDrawGpuMeshForEntity(EntityId entity_id) const;
+  GpuMesh* findDrawGpuMeshForEntityMutable(EntityId entity_id);
   const MaterialAsset* findDrawMaterialForEntity(EntityId entity_id) const;
   bool findForwardSlotIndexForEntity(EntityId entity_id,
                                      uint32_t& out_slot_index) const;
@@ -403,24 +419,12 @@ class RenderSystem final {
   eastl::unordered_map<uint64_t, GpuMesh*> m_gpu_skinned_mesh_by_asset_id;
   eastl::unordered_map<uint64_t, GpuMesh*> m_gpu_cpu_skinned_mesh_by_asset_id;
   VulkanTexture* m_fallback_texture{nullptr};
-  eastl::vector<OpaqueMeshDraw> m_opaque_mesh_draws;
-  eastl::vector<OpaqueMeshDraw> m_transparent_mesh_draws;
-  eastl::vector<GpuDrivenDraw> m_gpu_driven_draws;
-  enum class MeshDrawBucket : uint8_t {
-    None = 0,
-    Opaque,
-    Transparent,
-    GpuDriven,
-  };
-  struct MeshDrawSlot {
-    MeshDrawBucket bucket{MeshDrawBucket::None};
-    uint32_t index{0};
-    EntityId entity_id{k_invalid_entity_id};
-  };
-  eastl::vector<MeshDrawSlot> m_draw_slot_by_entity;
-  void setDrawSlot(EntityId entity_id, MeshDrawBucket bucket, uint32_t index);
-  void clearDrawSlot(EntityId entity_id);
-  void renumberForwardDrawSlots();
+  RenderDrawTable m_draw_table;
+  uint64_t m_gpu_mesh_catalog_generation{0};
+  uint64_t m_texture_residency_generation{0};
+  eastl::vector<TransparentSortEntry> m_transparent_sort_scratch;
+  eastl::vector<ForwardOpaqueDraw> m_opaque_forward_scratch;
+  eastl::vector<ForwardOpaqueDraw> m_transparent_forward_scratch;
   bool m_in_gpu_driven_draw_batch{false};
   bool m_gpu_driven_draw_batch_dirty{false};
   uint64_t m_gpu_driven_draw_generation{0};

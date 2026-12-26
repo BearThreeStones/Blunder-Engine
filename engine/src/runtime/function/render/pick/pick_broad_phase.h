@@ -21,7 +21,7 @@ class PickBroadPhase final {
  public:
   static constexpr uint32_t k_max_hits = 1024;
 
-  PickBroadPhase() = default;
+  PickBroadPhase();
   ~PickBroadPhase();
 
   void initialize(VulkanContext* ctx, VulkanAllocator* alloc, SlangCompiler* compiler);

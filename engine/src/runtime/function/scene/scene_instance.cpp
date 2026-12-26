@@ -28,12 +28,18 @@
 #include "EASTL/algorithm.h"
 #include "EASTL/sort.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 
 namespace Blunder {
 
 namespace {
+
+uint64_t nextSceneInstanceUid() {
+  static std::atomic<uint64_t> s_next_uid{1u};
+  return s_next_uid.fetch_add(1u, std::memory_order_relaxed);
+}
 
 const eastl::vector<eastl::string>& emptyGroups() {
   static const eastl::vector<eastl::string> k_empty;
@@ -570,6 +576,8 @@ const SceneDocument* SceneInstance::sceneDocument() const {
   return m_scene_document.get();
 }
 
+SceneInstance::SceneInstance() : m_instance_uid(nextSceneInstanceUid()) {}
+
 void SceneInstance::clear() {
   // Destroy Objects bound for Behaviour slots so findByEntityId cannot return
   // stale process-global entries after re-instantiate (EntityId is local).
@@ -631,6 +639,9 @@ void SceneInstance::clear() {
   // non-consuming record restarts at the current mesh world generation.
   m_mesh_world_change_log.clear();
   m_mesh_world_change_log_floor = m_mesh_world_generation;
+  m_mesh_state_change_log.clear();
+  ++m_mesh_state_generation;
+  m_mesh_state_change_log_floor = m_mesh_state_generation;
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
 }
@@ -657,6 +668,7 @@ void SceneInstance::setMeshRenderer(EntityId id, MeshRendererComponent renderer)
   }
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
+  recordMeshStateChange(id, MeshStateChangeKind::Upsert);
 }
 
 void SceneInstance::clearMeshRenderer(EntityId id) {
@@ -671,6 +683,7 @@ void SceneInstance::clearMeshRenderer(EntityId id) {
   m_mesh_renderers.remove(id);
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
+  recordMeshStateChange(id, MeshStateChangeKind::Remove);
 }
 
 bool SceneInstance::hasMeshRenderer(EntityId id) const {
@@ -707,6 +720,7 @@ void SceneInstance::bindStreamedMeshes(MeshLoader& loader) {
       renderer.alpha_cutoff = renderer.material->getAlphaCutoff();
       renderer.double_sided = renderer.material->isDoubleSided();
     }
+    recordMeshStateChange(id, MeshStateChangeKind::Upsert);
   });
 }
 
@@ -727,7 +741,7 @@ void SceneInstance::requeuePendingMeshes(MeshLoader& loader) {
 }
 
 void SceneInstance::rebindMeshRendererMaterialsFromMeshes() {
-  m_mesh_renderers.forEach([&](EntityId, MeshRendererComponent& renderer) {
+  m_mesh_renderers.forEach([&](EntityId id, MeshRendererComponent& renderer) {
     if (!renderer.mesh) {
       return;
     }
@@ -749,6 +763,7 @@ void SceneInstance::rebindMeshRendererMaterialsFromMeshes() {
     renderer.double_sided = mesh_material->isDoubleSided();
     bumpSceneGeneration();
     bumpMeshTopologyGeneration();
+    recordMeshStateChange(id, MeshStateChangeKind::Upsert);
   });
 }
 
@@ -1291,6 +1306,10 @@ bool SceneInstance::destroyEntity(EntityId id) {
                                         TransformHierarchy::k_invalid_slot);
     updateSubtreeHierarchyFlags(detached_slot,
                                 /*queue_visibility_changes=*/false);
+    const EntityId detached_id = slotToId(detached_slot);
+    if (hasMeshRenderer(detached_id)) {
+      recordMeshStateChange(detached_id, MeshStateChangeKind::Upsert);
+    }
   }
 
   unlinkEntityName(slot);
@@ -1391,6 +1410,9 @@ bool SceneInstance::destroyEntity(EntityId id) {
   if (had_mesh || had_children) {
     bumpMeshTopologyGeneration();
   }
+  if (had_mesh) {
+    recordMeshStateChange(id, MeshStateChangeKind::Remove);
+  }
   if (had_physics || had_children) {
     markPhysicsDirty();
   }
@@ -1477,6 +1499,9 @@ bool SceneInstance::setEntityParent(EntityId id, EntityId new_parent_id) {
   linkChild(entity_slot, new_parent_id);
   m_transform_hierarchy.setParentSlot(entity_slot, new_parent_slot);
   updateSubtreeHierarchyFlags(entity_slot, /*queue_visibility_changes=*/false);
+  if (hasMeshRenderer(id)) {
+    recordMeshStateChange(id, MeshStateChangeKind::Upsert);
+  }
   m_world_matrices_dirty = true;
   bumpSceneGeneration();
   bumpMeshTopologyGeneration();
@@ -2162,10 +2187,15 @@ void SceneInstance::updateSubtreeHierarchyFlags(uint32_t root_slot,
     }
     m_active_in_hierarchy[slot] = new_active;
     m_omitted_from_document[slot] = new_omitted;
-    if (queue_visibility_changes && new_active != old_active) {
+    if (new_active != old_active || new_omitted != old_omitted) {
       const EntityId id = slotToId(slot);
       if (hasMeshRenderer(id)) {
-        queueMeshVisibilityChange(id);
+        if (queue_visibility_changes && new_active != old_active) {
+          queueMeshVisibilityChange(id);
+        }
+        recordMeshStateChange(id, (new_active == 0u || new_omitted != 0u)
+                                      ? MeshStateChangeKind::Remove
+                                      : MeshStateChangeKind::Upsert);
       }
     }
     size_t sibling_steps = 0;
@@ -2329,6 +2359,40 @@ bool SceneInstance::collectMeshWorldChangesSince(
       out_ids.push_back(it->id);
     }
   }
+  return true;
+}
+
+void SceneInstance::recordMeshStateChange(EntityId id,
+                                          MeshStateChangeKind kind) {
+  if (!isValid(id)) {
+    return;
+  }
+  ++m_mesh_state_generation;
+  if (m_mesh_state_change_log.size() >= k_mesh_state_change_log_cap) {
+    const size_t drop = m_mesh_state_change_log.size() / 2u;
+    m_mesh_state_change_log_floor =
+        m_mesh_state_change_log[drop - 1u].generation;
+    m_mesh_state_change_log.erase(m_mesh_state_change_log.begin(),
+                                  m_mesh_state_change_log.begin() + drop);
+  }
+  m_mesh_state_change_log.push_back(
+      MeshStateChange{id, m_mesh_state_generation, kind});
+}
+
+bool SceneInstance::collectMeshStateChangesSince(
+    uint64_t since_generation,
+    eastl::vector<MeshStateChange>& out_changes) const {
+  if (since_generation < m_mesh_state_change_log_floor ||
+      since_generation > m_mesh_state_generation) {
+    return false;
+  }
+  auto first = eastl::upper_bound(
+      m_mesh_state_change_log.begin(), m_mesh_state_change_log.end(),
+      since_generation,
+      [](uint64_t generation, const MeshStateChange& change) {
+        return generation < change.generation;
+      });
+  out_changes.insert(out_changes.end(), first, m_mesh_state_change_log.end());
   return true;
 }
 
