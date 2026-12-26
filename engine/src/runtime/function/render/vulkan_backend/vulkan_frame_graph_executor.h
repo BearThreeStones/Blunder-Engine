@@ -2,12 +2,14 @@
 
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 #include <vulkan/vulkan.h>
 
 #include "EASTL/vector.h"
 
 #include "runtime/function/render/frame_graph/frame_graph.h"
+#include "runtime/function/render/frame_graph/frame_graph_live_snapshot.h"
 #include "runtime/function/render/vulkan/vulkan_sync.h"
 #include "runtime/function/render/vulkan_backend/vulkan_worker_command_pool.h"
 
@@ -30,6 +32,7 @@ class VulkanFrameGraphExecutor final {
     /// 0, runs single-threaded.
     JobSystem* job_system{nullptr};
     bool enable_parallel_recording{true};
+    bool capture_pass_timings{false};
     std::function<void(VkCommandBuffer)> graphics_prologue;
     std::function<void(VkCommandBuffer)> graphics_epilogue;
     std::function<void(VkCommandBuffer)> compute_prologue;
@@ -44,6 +47,7 @@ class VulkanFrameGraphExecutor final {
     uint32_t parallel_waves_dispatched{0};
     uint32_t parallel_passes_recorded{0};
     uint32_t command_buffers_submitted{0};
+    std::vector<FrameGraphPassCpuTiming> pass_timings;
   };
 
   VulkanFrameGraphExecutor() = default;
@@ -84,6 +88,8 @@ class VulkanFrameGraphExecutor final {
     bool use_compute{false};
     VkCommandBuffer* out_cmd{nullptr};
     uint8_t* out_ok{nullptr};
+    bool capture_timing{false};
+    double* out_cpu_ms{nullptr};
   };
 
   static void recordPassJob(void* data);
@@ -96,6 +102,7 @@ class VulkanFrameGraphExecutor final {
   eastl::vector<PassRecordJob> m_job_scratch;
   eastl::vector<VkCommandBuffer> m_wave_cmds;
   eastl::vector<uint8_t> m_wave_ok;
+  eastl::vector<double> m_wave_cpu_ms;
   bool m_warned_worker_mismatch{false};
   bool m_warned_non_owner{false};
 };

@@ -550,6 +550,9 @@ class FrameGraph final {
   uint32_t passWaveIndex(FrameGraphPassHandle pass) const;
   const std::string& passName(FrameGraphPassHandle pass) const;
   const std::string& resourceName(FrameGraphHandle resource) const;
+  void passResourceAccesses(FrameGraphPassHandle pass,
+                            std::vector<uint32_t>& out_reads,
+                            std::vector<uint32_t>& out_writes) const;
 
   bool isResourceLive(FrameGraphHandle resource) const;
   bool isResourceConcurrent(FrameGraphHandle resource) const;

@@ -78,6 +78,7 @@ add_library(engine_runtime STATIC
     "function/slint/slint_binding_runtime.h"
     "function/slint/slint_designer.cpp"
     "function/slint/slint_console_panel.cpp"
+    "function/slint/slint_render_graph_panel.cpp"
     "function/slint/slint_attachment_preview.cpp"
     "core/log/log_access.h"
     "core/log/log_access.cpp"
@@ -430,6 +431,8 @@ add_library(engine_runtime STATIC
     "function/editor/mesh_material_inspector_commands.cpp"
     "function/editor/viewport_pick_system.h"
     "function/editor/viewport_pick_system.cpp"
+    "function/editor/render_graph_editor_controller.h"
+    "function/editor/render_graph_editor_controller.cpp"
     "function/script/dotnet_host.h"
     "function/script/dotnet_host.cpp"
     "function/script/scene_behaviour_mount.h"
@@ -463,6 +466,7 @@ slint_target_sources(engine_runtime
     "function/slint/viewport_projection_toggle.slint"
     "function/slint/frame_timing_hud.slint"
     "function/slint/profiler_panel.slint"
+    "function/slint/render_graph_editor_panel.slint"
     "function/slint/slint_designer_inspector_panel.slint"
     "function/slint/editor_window.slint"
     "function/slint/transform_toolbar.slint"
@@ -489,6 +493,7 @@ if(MSVC)
         "function/slint/slint_hot_refresh.cpp"
         "function/slint/slint_preview_bind.cpp"
         "function/slint/slint_console_panel.cpp"
+        "function/slint/slint_render_graph_panel.cpp"
         PROPERTIES
             COMPILE_OPTIONS "/Zm400;/bigobj"
             SKIP_PRECOMPILE_HEADERS ON

@@ -26,6 +26,8 @@ inline const char* defaultDockPanelTitle(DockPanelKind kind) {
       return "Console";
     case DockPanelKind::profiler:
       return "Profiler";
+    case DockPanelKind::render_graph:
+      return "Render Graph";
     case DockPanelKind::slint_preview:
       return "Slint Preview";
     case DockPanelKind::extension:

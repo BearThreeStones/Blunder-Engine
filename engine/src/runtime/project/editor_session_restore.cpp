@@ -37,6 +37,8 @@ const char* panelKindYaml(DockPanelKind kind) {
       return "console";
     case DockPanelKind::profiler:
       return "profiler";
+    case DockPanelKind::render_graph:
+      return "render_graph";
     case DockPanelKind::slint_preview:
       return "slint_preview";
     case DockPanelKind::extension:
@@ -163,7 +165,8 @@ void emitNode(YAML::Emitter& emitter, const DockLayoutNodeSnapshot& node) {
     emitter << YAML::Key << "active" << YAML::Value << node.active_index;
     emitter << YAML::Key << "widgets" << YAML::Value << YAML::BeginSeq;
     for (const DockPanelKind kind : node.widgets) {
-      if (kind == DockPanelKind::profiler) {
+      if (kind == DockPanelKind::profiler ||
+          kind == DockPanelKind::render_graph) {
         continue;
       }
       emitter << panelKindYaml(kind);
@@ -287,12 +290,29 @@ bool parseDock(const YAML::Node& yaml, DockLayoutSnapshot& out) {
   return true;
 }
 
+bool nodeHasPersistentWidget(const DockLayoutNodeSnapshot& node) {
+  if (node.kind == DockNodeKind::split) {
+    return (node.first && nodeHasPersistentWidget(*node.first)) ||
+           (node.second && nodeHasPersistentWidget(*node.second));
+  }
+  for (const DockPanelKind kind : node.widgets) {
+    if (kind != DockPanelKind::profiler &&
+        kind != DockPanelKind::render_graph) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void emitDock(YAML::Emitter& emitter, const DockLayoutSnapshot& dock) {
   emitter << YAML::BeginMap;
   emitter << YAML::Key << "root" << YAML::Value;
   emitNode(emitter, dock.root);
   emitter << YAML::Key << "floating" << YAML::Value << YAML::BeginSeq;
   for (const DockFloatingSnapshot& entry : dock.floating) {
+    if (!nodeHasPersistentWidget(entry.content)) {
+      continue;
+    }
     emitter << YAML::BeginMap;
     emitter << YAML::Key << "native" << YAML::Value << entry.native;
     emitter << YAML::Key << "x" << YAML::Value << entry.rect.x;
@@ -306,7 +326,8 @@ void emitDock(YAML::Emitter& emitter, const DockLayoutSnapshot& dock) {
   emitter << YAML::EndSeq;
   emitter << YAML::Key << "auto_hide" << YAML::Value << YAML::BeginSeq;
   for (const DockAutoHideSnapshot& entry : dock.auto_hide) {
-    if (entry.kind == DockPanelKind::profiler) {
+    if (entry.kind == DockPanelKind::profiler ||
+        entry.kind == DockPanelKind::render_graph) {
       continue;
     }
     emitter << YAML::BeginMap;

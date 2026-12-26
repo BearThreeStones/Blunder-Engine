@@ -8,6 +8,7 @@
 #include "runtime/function/render/clustered/froxel_grid.h"
 #include "runtime/function/render/deferred/deferred_render_path.h"
 #include "runtime/function/render/frame_graph/frame_graph.h"
+#include "runtime/function/render/frame_graph/frame_graph_live_snapshot.h"
 #include "runtime/function/render/frame_graph/main_render_graph_builder.h"
 #include "runtime/function/render/frame_graph/render_graph_compiler.h"
 #include "runtime/function/render/frame_graph/render_graph_hot_reload.h"
@@ -2340,11 +2341,14 @@ void RenderSystem::shutdown() {
     m_fg_executor.reset();
   }
   m_prev_frame_graphics_timeline = 0u;
+  m_fg_live_snapshot_store.setCaptureEnabled(false);
+  m_fg_live_snapshot_store.clear();
   if (m_render_graph_hot_reload) {
     m_render_graph_hot_reload->stopWatching();
     m_render_graph_hot_reload.reset();
   }
   m_active_render_graph_path.clear();
+  m_active_render_graph_in_memory = false;
   if (m_custom_pass_runtime) {
     m_custom_pass_runtime->shutdown();
     m_custom_pass_runtime.reset();
@@ -2402,11 +2406,12 @@ bool RenderSystem::setActiveRenderGraphAsset(const eastl::string& path) {
       isVulkanBackend() && vkCtx(this) && vkCtx(this)->hasDedicatedComputeQueue(),
       !parallelRecordingDisabled()};
   const bool ok = m_render_graph_hot_reload->watchFile(
-      std::filesystem::path(path.c_str()), m_fg_node_registry, val_inputs,
-      compile_opts);
+      pathFromUtf8(std::string_view(path.data(), path.size())),
+      m_fg_node_registry, val_inputs, compile_opts);
   // Keep the path armed so subsequent edits recover even if the initial file
   // had syntax/validation errors.
   m_active_render_graph_path = path;
+  m_active_render_graph_in_memory = false;
   m_last_logged_rg_fallback_count = 0u;
   if (!ok && !m_render_graph_hot_reload->lastDiagnostics().empty()) {
     m_last_logged_rg_fallback_count =
@@ -2415,18 +2420,78 @@ bool RenderSystem::setActiveRenderGraphAsset(const eastl::string& path) {
              path.c_str(),
              m_render_graph_hot_reload->lastDiagnostics()[0].message.c_str());
   }
+  requestViewportRedraw();
   return ok;
+}
+
+bool RenderSystem::setActiveRenderGraphAssetFromText(
+    const eastl::string& text, const eastl::string& base_dir) {
+  if (!m_render_graph_hot_reload) {
+    return false;
+  }
+  if (m_fg_node_registry.size() == 0u) {
+    m_fg_node_registry = FrameGraphNodeRegistry::createDefault();
+  }
+  RenderGraphBuildInputs val_inputs{};
+  if (m_offscreen) {
+    const rhi::Extent2D ext = m_offscreen->extent();
+    val_inputs.width = ext.width > 0u ? ext.width : 1u;
+    val_inputs.height = ext.height > 0u ? ext.height : 1u;
+  }
+  val_inputs.custom_pass_runtime = m_custom_pass_runtime.get();
+  val_inputs.use_transient_for_missing_externals = true;
+  const FrameGraphCompileOptions compile_opts{
+      isVulkanBackend() && vkCtx(this) && vkCtx(this)->hasDedicatedComputeQueue(),
+      !parallelRecordingDisabled()};
+  std::filesystem::path base_path;
+  if (!base_dir.empty()) {
+    base_path =
+        pathFromUtf8(std::string_view(base_dir.data(), base_dir.size()));
+  }
+  const bool ok = m_render_graph_hot_reload->loadFromTextWithBaseDir(
+      std::string_view(text.data(), text.size()), base_path,
+      m_fg_node_registry, val_inputs, compile_opts);
+  m_active_render_graph_path.clear();
+  m_active_render_graph_in_memory = m_render_graph_hot_reload->hasActiveAsset();
+  m_last_logged_rg_fallback_count = 0u;
+  if (!ok && !m_render_graph_hot_reload->lastDiagnostics().empty()) {
+    m_last_logged_rg_fallback_count =
+        m_render_graph_hot_reload->fallbackCount();
+    LOG_WARN("[RenderSystem] failed to apply in-memory render graph: {}",
+             m_render_graph_hot_reload->lastDiagnostics()[0].message.c_str());
+  }
+  requestViewportRedraw();
+  return ok;
+}
+
+MainRenderGraphConfig RenderSystem::currentViewportGraphConfig() const {
+  if (m_has_last_viewport_graph_config) {
+    return m_last_viewport_graph_config;
+  }
+  MainRenderGraphConfig cfg{};
+  cfg.use_deferred = viewportUsesDeferredPath();
+  if (m_offscreen) {
+    const rhi::Extent2D ext = m_offscreen->extent();
+    cfg.width = ext.width > 0u ? ext.width : 1280u;
+    cfg.height = ext.height > 0u ? ext.height : 720u;
+  } else {
+    cfg.width = 1280u;
+    cfg.height = 720u;
+  }
+  return cfg;
 }
 
 void RenderSystem::clearActiveRenderGraphAsset() {
   m_active_render_graph_path.clear();
+  m_active_render_graph_in_memory = false;
   m_last_logged_rg_fallback_count = 0u;
   if (m_render_graph_hot_reload) {
-    m_render_graph_hot_reload->stopWatching();
+    m_render_graph_hot_reload->reset();
   }
   if (m_custom_pass_runtime) {
     m_custom_pass_runtime->commitPreparedPasses(0u);
   }
+  requestViewportRedraw();
 }
 
 void RenderSystem::notifyActiveSceneChanged() {
@@ -3340,12 +3405,19 @@ RenderSystem::recordAndSubmitViewportGraph(
 
   std::function<void(VkCommandBuffer)> compute_prologue;
   bool force_compute_ext_wait = false;
+  const bool capture_live = m_fg_live_snapshot_store.isCaptureEnabled();
+  std::unordered_map<uint32_t, std::string> pass_to_node_id;
+  std::string active_asset_name;
+  uint64_t active_asset_generation = 0u;
+  bool built_from_asset = false;
+  m_last_viewport_graph_config = cfg;
+  m_has_last_viewport_graph_config = true;
+  ++m_viewport_graph_frame_counter;
 
   {
     PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
     const FrameGraphCompileOptions compile_opts{
         vkCtx(this)->hasDedicatedComputeQueue(), run_parallel};
-    bool built_from_asset = false;
     struct PendingExtInit {
       std::string key;
       VkImage image{VK_NULL_HANDLE};
@@ -3358,23 +3430,27 @@ RenderSystem::recordAndSubmitViewportGraph(
       std::function<void(VkImageLayout)> set_layout;
     };
     std::vector<PendingExtInit> pending_ext_inits;
-    if (!m_active_render_graph_path.empty() && m_render_graph_hot_reload) {
-      RenderGraphBuildInputs val_inputs{};
-      val_inputs.populateExternalsFromMain(cfg, ext);
-      val_inputs.populateCallbacksFromMain(cbs);
-      val_inputs.custom_pass_runtime = m_custom_pass_runtime.get();
-      val_inputs.frame_slot = frame_index % VulkanSync::k_max_frames_in_flight;
-      val_inputs.use_transient_for_missing_externals = true;
-      const bool reloaded = m_render_graph_hot_reload->pollAndReloadIfChanged(
-          m_fg_node_registry, val_inputs, compile_opts);
-      const uint64_t fb_count = m_render_graph_hot_reload->fallbackCount();
-      if (!reloaded && !m_render_graph_hot_reload->lastReloadSucceeded() &&
-          fb_count != m_last_logged_rg_fallback_count &&
-          !m_render_graph_hot_reload->lastDiagnostics().empty()) {
-        m_last_logged_rg_fallback_count = fb_count;
-        LOG_WARN("[RenderSystem] render graph reload kept last known-good: {}",
-                 m_render_graph_hot_reload->lastDiagnostics()[0]
-                     .message.c_str());
+    const bool has_override =
+        (!m_active_render_graph_path.empty() || m_active_render_graph_in_memory);
+    if (has_override && m_render_graph_hot_reload) {
+      {
+        RenderGraphBuildInputs val_inputs{};
+        val_inputs.populateExternalsFromMain(cfg, ext);
+        val_inputs.populateCallbacksFromMain(cbs);
+        val_inputs.custom_pass_runtime = m_custom_pass_runtime.get();
+        val_inputs.frame_slot = frame_index % VulkanSync::k_max_frames_in_flight;
+        val_inputs.use_transient_for_missing_externals = true;
+        const bool reloaded = m_render_graph_hot_reload->pollAndReloadIfChanged(
+            m_fg_node_registry, val_inputs, compile_opts);
+        const uint64_t fb_count = m_render_graph_hot_reload->fallbackCount();
+        if (!reloaded && !m_render_graph_hot_reload->lastReloadSucceeded() &&
+            fb_count != m_last_logged_rg_fallback_count &&
+            !m_render_graph_hot_reload->lastDiagnostics().empty()) {
+          m_last_logged_rg_fallback_count = fb_count;
+          LOG_WARN("[RenderSystem] render graph reload kept last known-good: {}",
+                   m_render_graph_hot_reload->lastDiagnostics()[0]
+                       .message.c_str());
+        }
       }
 
       if (m_render_graph_hot_reload->hasActiveAsset()) {
@@ -3688,12 +3764,26 @@ RenderSystem::recordAndSubmitViewportGraph(
 
           if (ext_diags.empty()) {
             built_from_asset = true;
+            m_render_graph_hot_reload->reportRuntimeBuildSucceeded();
             pending_ext_inits = std::move(candidate_inits);
+            if (capture_live) {
+              active_asset_name = active_asset->name;
+              active_asset_generation =
+                  m_render_graph_hot_reload->activeGeneration();
+              pass_to_node_id.reserve(asset_out.pass_handles.size());
+              for (const auto& kv : asset_out.pass_handles) {
+                if (kv.second.valid()) {
+                  pass_to_node_id[kv.second.index] = kv.first;
+                }
+              }
+            }
           } else {
             LOG_WARN(
                 "[RenderSystem] active render graph external initialization "
                 "rejected; falling back to MainRenderGraphBuilder ({})",
                 ext_diags[0].message.c_str());
+            m_render_graph_hot_reload->reportRuntimeBuildFallback(
+                std::move(ext_diags));
           }
         } else {
           LOG_WARN(
@@ -3702,6 +3792,16 @@ RenderSystem::recordAndSubmitViewportGraph(
               asset_out.diagnostics.empty()
                   ? "unknown"
                   : asset_out.diagnostics[0].message.c_str());
+          std::vector<RenderGraphDiagnostic> fb_diags = asset_out.diagnostics;
+          if (fb_diags.empty()) {
+            RenderGraphDiagnostic d{};
+            d.code = RenderGraphDiagCode::CompileFailed;
+            d.severity = RenderGraphDiagSeverity::Error;
+            d.message = "Active render graph asset compile failed";
+            fb_diags.push_back(std::move(d));
+          }
+          m_render_graph_hot_reload->reportRuntimeBuildFallback(
+              std::move(fb_diags));
         }
       }
     }
@@ -3800,6 +3900,7 @@ RenderSystem::recordAndSubmitViewportGraph(
           ? m_prev_frame_graphics_timeline
           : 0u;
   submit_params.enable_parallel_recording = run_parallel;
+  submit_params.capture_pass_timings = capture_live;
   submit_params.graphics_prologue = std::move(graphics_prologue);
   submit_params.graphics_epilogue = std::move(graphics_epilogue);
   submit_params.compute_prologue = std::move(compute_prologue);
@@ -3808,6 +3909,50 @@ RenderSystem::recordAndSubmitViewportGraph(
       m_fg_executor->executeAndSubmit(viewport_graph, submit_params);
   if (!exec_res.ok) {
     LOG_FATAL("[RenderSystem] viewport graph executeAndSubmit failed");
+  }
+  if (capture_live) {
+    FrameGraphLiveCaptureMetadata meta{};
+    meta.frame_number = m_viewport_graph_frame_counter;
+    meta.capture_unix_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    meta.using_custom_asset = built_from_asset;
+    meta.active_asset_name = std::move(active_asset_name);
+    meta.active_asset_generation = active_asset_generation;
+    meta.parallel_recording_enabled = run_parallel;
+    meta.parallel_waves_dispatched = exec_res.parallel_waves_dispatched;
+    meta.parallel_passes_recorded = exec_res.parallel_passes_recorded;
+    meta.command_buffers_submitted = exec_res.command_buffers_submitted;
+    if (m_transient_pool) {
+      const vulkan_backend::VulkanTransientPoolStats pstats =
+          m_transient_pool->stats();
+      meta.pool_stats.active_slots = pstats.total_active_slots;
+      meta.pool_stats.cached_textures = pstats.total_cached_textures;
+      meta.pool_stats.cached_buffers = pstats.total_cached_buffers;
+      meta.pool_stats.cache_hits = pstats.total_cache_hits;
+      meta.pool_stats.cache_misses = pstats.total_cache_misses;
+    }
+    meta.pass_to_node_id = std::move(pass_to_node_id);
+    meta.pass_cpu_timings = exec_res.pass_timings;
+    if (g_runtime_global_context.m_frame_timing != nullptr) {
+      const FrameTimingSlot& latest =
+          g_runtime_global_context.m_frame_timing->ring().latest();
+      if (latest.pass_count > 0u) {
+        meta.has_gpu_total = true;
+        meta.total_gpu_ms = latest.gpu_ms;
+        meta.gpu_zone_timings.reserve(latest.pass_count);
+        for (uint32_t pi = 0; pi < latest.pass_count; ++pi) {
+          FrameGraphPassGpuTiming gt{};
+          gt.zone_name = latest.passes[pi].name;
+          gt.gpu_ms = latest.passes[pi].gpu_ms;
+          meta.gpu_zone_timings.push_back(std::move(gt));
+        }
+      }
+    }
+    auto snap = std::make_shared<FrameGraphLiveSnapshot>(
+        buildFrameGraphLiveSnapshot(viewport_graph, meta));
+    m_fg_live_snapshot_store.publish(std::move(snap));
   }
   submit_out.ok = true;
   submit_out.final_graphics_timeline = exec_res.final_graphics_timeline;

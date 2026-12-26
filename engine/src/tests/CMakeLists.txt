@@ -573,6 +573,44 @@ target_precompile_headers(render_graph_compiler_hot_reload_test
 add_test(NAME render_graph_compiler_hot_reload_test
          COMMAND render_graph_compiler_hot_reload_test)
 
+add_executable(frame_graph_live_snapshot_test
+    "frame_graph_live_snapshot_test.cpp"
+)
+
+target_link_libraries(frame_graph_live_snapshot_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(frame_graph_live_snapshot_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(frame_graph_live_snapshot_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME frame_graph_live_snapshot_test
+         COMMAND frame_graph_live_snapshot_test)
+
+add_executable(render_graph_editor_controller_test
+    "render_graph_editor_controller_test.cpp"
+)
+
+target_link_libraries(render_graph_editor_controller_test
+    PRIVATE engine_runtime
+)
+
+if(MSVC)
+    target_compile_options(render_graph_editor_controller_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(render_graph_editor_controller_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME render_graph_editor_controller_test
+         COMMAND render_graph_editor_controller_test)
+
 add_executable(vulkan_render_graph_custom_pass_test
     "vulkan_render_graph_custom_pass_test.cpp"
 )

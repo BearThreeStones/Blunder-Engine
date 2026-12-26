@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -47,6 +48,7 @@
 namespace Blunder {
 
 class UiHost;
+class RenderGraphEditorController;
 
 
 
@@ -84,7 +86,7 @@ struct SlintDesignerInspectorPanelViewModel;
 
 class SlintSystem final : public IEditorUiPresentation {
  public:
-  SlintSystem() = default;
+  SlintSystem();
   ~SlintSystem();
 
   void initialize(const SlintSystemInitInfo& init_info);
@@ -248,6 +250,7 @@ class SlintSystem final : public IEditorUiPresentation {
   bool frameTimingHudVisible() const;
   void toggleFrameTimingHud();
   void toggleProfilerDock();
+  void toggleRenderGraphDock();
   void syncFrameTimingUi();
   void syncGameShell();
   void setShellDeltaTime(float delta_time) { m_shell_delta_time = delta_time; }
@@ -666,6 +669,13 @@ class SlintSystem final : public IEditorUiPresentation {
   void noteDockLayoutSettled();
   void syncDockingWorkspace();
   void enlargeProfilerDock();
+  void enlargeRenderGraphDock();
+  void bindRenderGraphCallbacks(MainEditorWindow& component);
+  void syncRenderGraphPanel(bool force = false);
+  void processPendingRenderGraphDialogs();
+  void openRenderGraphOpenDialog();
+  void openRenderGraphSaveAsDialog();
+  void openRenderGraphShaderDialog(const std::string& node_id);
   void applyAnimationPreviewLiveTimeScale();
   void commitAnimationPreviewTimeScale();
   void applyAnimationPreviewSeek(float seconds);
@@ -804,6 +814,38 @@ class SlintSystem final : public IEditorUiPresentation {
   bool m_console_panel_filter_warning{true};
   bool m_console_panel_filter_error{true};
   eastl::string m_console_panel_search;
+  std::unique_ptr<RenderGraphEditorController> m_rg_controller;
+  uint64_t m_rg_last_synced_revision{0};
+  uint64_t m_rg_last_synced_live_revision{0};
+  uint64_t m_rg_last_synced_live_seq{0};
+  uint64_t m_rg_last_synced_hr_gen{static_cast<uint64_t>(-1)};
+  uint64_t m_rg_last_synced_hr_fb{static_cast<uint64_t>(-1)};
+  int m_rg_last_synced_hr_state{-1};
+  std::string m_rg_last_synced_hr_error;
+  bool m_rg_last_dock_open{false};
+  bool m_rg_palette_dirty{true};
+  bool m_rg_capture_once_pending{false};
+  uint64_t m_rg_capture_once_base_seq{0};
+  std::string m_rg_palette_search;
+  std::string m_rg_palette_category{"All"};
+  enum class RgDialogKind : uint8_t {
+    None = 0,
+    OpenGraph = 1,
+    SaveGraphAs = 2,
+    BrowseShader = 3,
+  };
+  struct RgDialogSharedState {
+    std::mutex mutex;
+    bool alive{true};
+    RgDialogKind completed_kind{RgDialogKind::None};
+    std::string completed_path;
+    std::string completed_shader_node_id;
+    bool has_completed{false};
+  };
+  RgDialogKind m_rg_pending_dialog_kind{RgDialogKind::None};
+  std::string m_rg_pending_shader_node_id;
+  std::shared_ptr<RgDialogSharedState> m_rg_dialog_state{
+      std::make_shared<RgDialogSharedState>()};
   bool m_scene_indicator_initialized{false};
   eastl::string m_synced_scene_path;
   bool m_synced_scene_dirty{false};

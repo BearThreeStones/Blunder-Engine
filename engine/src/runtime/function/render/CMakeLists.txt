@@ -56,6 +56,8 @@ set(RENDER_SOURCES
     "function/render/mesh_loader.h"
     "function/render/frame_graph/frame_graph.cpp"
     "function/render/frame_graph/frame_graph.h"
+    "function/render/frame_graph/frame_graph_live_snapshot.cpp"
+    "function/render/frame_graph/frame_graph_live_snapshot.h"
     "function/render/frame_graph/frame_graph_node_registry.cpp"
     "function/render/frame_graph/frame_graph_node_registry.h"
     "function/render/frame_graph/main_render_graph_builder.cpp"
