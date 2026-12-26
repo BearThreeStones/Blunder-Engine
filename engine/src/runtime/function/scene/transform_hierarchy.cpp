@@ -1,5 +1,7 @@
 #include "runtime/function/scene/transform_hierarchy.h"
 
+#include "runtime/function/job/job_system.h"
+
 namespace Blunder {
 
 void TransformHierarchy::clear() {
@@ -23,6 +25,8 @@ void TransformHierarchy::clear() {
   m_chain_scratch.clear();
   m_depth_cursor_scratch.clear();
   m_dirty_clear_scratch.clear();
+  m_prev_world_scratch.clear();
+  m_recomputed_flags_scratch.clear();
 }
 
 void TransformHierarchy::reserve(size_t slot_capacity) {
@@ -36,6 +40,8 @@ void TransformHierarchy::reserve(size_t slot_capacity) {
   m_alive.reserve(slot_capacity);
   m_dirty.reserve(slot_capacity);
   m_depth_sorted_slots.reserve(slot_capacity);
+  m_prev_world_scratch.reserve(slot_capacity);
+  m_recomputed_flags_scratch.reserve(slot_capacity);
 }
 
 void TransformHierarchy::ensureTopology() {
@@ -331,6 +337,74 @@ void TransformHierarchy::rebuildDepthBuckets() {
   }
 
   m_topology_dirty = false;
+}
+
+bool TransformHierarchy::canPropagateLevelParallel(
+    uint32_t level_count, JobSystem* job_system) const {
+  return job_system != nullptr &&
+         job_system->canDispatchParallel(level_count, k_parallel_min_grain);
+}
+
+void TransformHierarchy::propagateLevelParallel(
+    uint32_t begin, uint32_t end, uint32_t depth, bool full_recompute,
+    const Mat4& scene_to_world, bool scene_to_world_is_identity,
+    JobSystem* job_system) {
+  const uint32_t slot_count = static_cast<uint32_t>(m_alive.size());
+  const uint32_t* sorted_slots = m_depth_sorted_slots.data();
+  const uint32_t* parent_slots = m_parent_slots.data();
+  const uint32_t* depths = m_depths.data();
+  const uint8_t* alive = m_alive.data();
+  const uint8_t* enabled = m_enabled.data();
+  const Vec3* local_positions = m_local_positions.data();
+  const Quat* local_rotations = m_local_rotations.data();
+  const Vec3* local_scales = m_local_scales.data();
+  uint8_t* dirty = m_dirty.data();
+  Mat4* world_matrices = m_world_matrices.data();
+  Mat4* prev_world = m_prev_world_scratch.data();
+  uint8_t* recomputed_flags = m_recomputed_flags_scratch.data();
+
+  parallelForRange(
+      job_system, begin, end, k_parallel_min_grain,
+      [=](uint32_t c_begin, uint32_t c_end) {
+        for (uint32_t i = c_begin; i < c_end; ++i) {
+          const uint32_t slot = sorted_slots[i];
+          const uint32_t parent_slot = parent_slots[slot];
+          const bool has_valid_parent =
+              (depth > 0u) && (parent_slot != k_invalid_slot) &&
+              (parent_slot < slot_count) && (alive[parent_slot] != 0u) &&
+              (depths[parent_slot] < depth);
+
+          bool need_recompute = full_recompute || (dirty[slot] != 0u);
+          if (!need_recompute && has_valid_parent &&
+              dirty[parent_slot] != 0u) {
+            dirty[slot] = 1u;
+            need_recompute = true;
+          }
+          if (!need_recompute) {
+            recomputed_flags[i] = 0u;
+            continue;
+          }
+
+          prev_world[i] = world_matrices[slot];
+          Mat4 next;
+          if (enabled[slot] == 0u) {
+            next = scene_to_world;
+          } else {
+            const Mat4 local = composeLocalMatrix(
+                local_positions[slot], local_rotations[slot],
+                local_scales[slot]);
+            if (has_valid_parent) {
+              next = multiplyMat4Simd(world_matrices[parent_slot], local);
+            } else if (scene_to_world_is_identity) {
+              next = local;
+            } else {
+              next = multiplyMat4Simd(scene_to_world, local);
+            }
+          }
+          world_matrices[slot] = next;
+          recomputed_flags[i] = 1u;
+        }
+      });
 }
 
 }  // namespace Blunder

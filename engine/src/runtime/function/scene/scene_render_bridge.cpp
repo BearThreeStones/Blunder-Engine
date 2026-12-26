@@ -18,6 +18,7 @@
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/core/object/object.h"
+#include "runtime/function/job/job_system.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_types.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/render_system.h"
@@ -61,6 +62,7 @@ struct SceneRenderSyncCache final : public ISceneRenderSyncCache {
   eastl::vector<SkinnedMeshVertex> gpu_skinned_vertices_scratch;
   eastl::vector<glm::mat4> bone_palette_scratch;
   eastl::vector<eastl::string> changed_overlay_names_scratch;
+  eastl::vector<RenderPosePatch> pose_patch_batch_scratch;
   uint64_t bone_sync_epoch{1};
 
   void reset() override {
@@ -69,6 +71,7 @@ struct SceneRenderSyncCache final : public ISceneRenderSyncCache {
     uploaded_cpu_skin_pose_revision.clear();
     rebuild_material_cache.clear();
     changed_overlay_names_scratch.clear();
+    pose_patch_batch_scratch.clear();
     ++bone_sync_epoch;
   }
 };
@@ -194,7 +197,8 @@ PreparedMeshGpu prepareMeshGpu(RenderSystem* render_system,
                                SceneInstance* scene_instance,
                                EntityId entity_id,
                                const MeshRendererComponent& renderer,
-                               SceneRenderSyncCache& cache) {
+                               SceneRenderSyncCache& cache,
+                               JobSystem* job_system) {
   PhysicsFrameTimer prepare_timer(&PhysicsFrameTrace::sync_patch_prepare_ms);
   PreparedMeshGpu prepared;
   if (!renderer.mesh) {
@@ -281,7 +285,7 @@ PreparedMeshGpu prepareMeshGpu(RenderSystem* render_system,
             }
             applyCpuSkinning(*skeleton, mesh_asset.getSkinData(),
                              mesh_asset.getVertices(),
-                             cache.skinned_vertices_scratch);
+                             cache.skinned_vertices_scratch, job_system);
           }
           {
             PhysicsFrameTimer upload_timer(
@@ -396,12 +400,12 @@ bool patchOneDrawPose(RenderSystem* render_system,
                       SceneInstance* scene_instance, EntityId entity_id,
                       const MeshRendererComponent& renderer,
                       const PlayPoseOverlayMap* overlay,
-                      SceneRenderSyncCache& cache) {
+                      SceneRenderSyncCache& cache, JobSystem* job_system) {
   if (!scene_instance->isActiveInHierarchy(entity_id) || !renderer.mesh) {
     return false;
   }
-  PreparedMeshGpu prepared =
-      prepareMeshGpu(render_system, scene_instance, entity_id, renderer, cache);
+  PreparedMeshGpu prepared = prepareMeshGpu(
+      render_system, scene_instance, entity_id, renderer, cache, job_system);
   if (prepared.gpu_mesh == nullptr) {
     return false;
   }
@@ -436,7 +440,7 @@ bool patchSyncedDraws(RenderSystem* render_system,
                       SceneInstance* scene_instance,
                       const PlayPoseOverlayMap* overlay,
                       const eastl::vector<EntityId>& extra_mesh_ids,
-                      SceneRenderSyncCache& cache) {
+                      SceneRenderSyncCache& cache, JobSystem* job_system) {
   if (cache.skinned_ids.empty() && cache.bone_attached_meshes.empty() &&
       extra_mesh_ids.empty()) {
     return false;
@@ -456,7 +460,7 @@ bool patchSyncedDraws(RenderSystem* render_system,
       continue;
     }
     if (patchOneDrawPose(render_system, scene_instance, entity_id, *renderer,
-                         overlay, cache)) {
+                         overlay, cache, job_system)) {
       any_changed = true;
     }
   }
@@ -492,23 +496,61 @@ bool patchSyncedDraws(RenderSystem* render_system,
     entry.last_pose_revision = rev;
     entry.last_host_world = host_world;
   }
-  for (EntityId entity_id : extra_mesh_ids) {
-    if (!cache.bone_attached_meshes.empty() &&
-        isBoneAttachedEntity(cache, entity_id)) {
-      continue;
+  if (extra_mesh_ids.size() >=
+          static_cast<size_t>(RenderDrawTable::k_parallel_min_grain) * 2u &&
+      job_system != nullptr &&
+      job_system->canDispatchParallel(
+          static_cast<uint32_t>(extra_mesh_ids.size()),
+          RenderDrawTable::k_parallel_min_grain)) {
+    cache.pose_patch_batch_scratch.clear();
+    if (cache.pose_patch_batch_scratch.capacity() < extra_mesh_ids.size()) {
+      cache.pose_patch_batch_scratch.reserve(extra_mesh_ids.size());
     }
-    const MeshRendererComponent* renderer =
-        scene_instance->getMeshRenderer(entity_id);
-    if (renderer == nullptr || !renderer->mesh || renderer->mesh->isSkinned()) {
-      continue;
+    for (EntityId entity_id : extra_mesh_ids) {
+      if (!cache.bone_attached_meshes.empty() &&
+          isBoneAttachedEntity(cache, entity_id)) {
+        continue;
+      }
+      const MeshRendererComponent* renderer =
+          scene_instance->getMeshRenderer(entity_id);
+      if (renderer == nullptr || !renderer->mesh ||
+          renderer->mesh->isSkinned()) {
+        continue;
+      }
+      if (!scene_instance->isActiveInHierarchy(entity_id)) {
+        continue;
+      }
+      const glm::mat4 model =
+          worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
+      cache.pose_patch_batch_scratch.push_back(
+          RenderPosePatch{entity_id, model});
     }
-    if (!scene_instance->isActiveInHierarchy(entity_id)) {
-      continue;
-    }
-    const glm::mat4 model =
-        worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
-    if (render_system->updateMeshDrawPose(entity_id, model, nullptr, {})) {
+    if (!cache.pose_patch_batch_scratch.empty() &&
+        render_system->updateMeshDrawPosesBatch(
+            cache.pose_patch_batch_scratch.data(),
+            cache.pose_patch_batch_scratch.size(), job_system)) {
       any_changed = true;
+    }
+  } else {
+    for (EntityId entity_id : extra_mesh_ids) {
+      if (!cache.bone_attached_meshes.empty() &&
+          isBoneAttachedEntity(cache, entity_id)) {
+        continue;
+      }
+      const MeshRendererComponent* renderer =
+          scene_instance->getMeshRenderer(entity_id);
+      if (renderer == nullptr || !renderer->mesh ||
+          renderer->mesh->isSkinned()) {
+        continue;
+      }
+      if (!scene_instance->isActiveInHierarchy(entity_id)) {
+        continue;
+      }
+      const glm::mat4 model =
+          worldMatrixWithPlayPoseOverlay(*scene_instance, entity_id, overlay);
+      if (render_system->updateMeshDrawPose(entity_id, model, nullptr, {})) {
+        any_changed = true;
+      }
     }
   }
   return any_changed;
@@ -544,10 +586,12 @@ void submitStandaloneMeshToRender(RenderSystem* render_system,
 }
 
 void syncSceneToRender(RenderSystem* render_system,
-                       SceneInstance* scene_instance) {
+                       SceneInstance* scene_instance, JobSystem* job_system) {
   if (render_system == nullptr) {
     return;
   }
+  JobSystem* jobs =
+      (job_system != nullptr) ? job_system : render_system->resolveJobSystem();
 
   // Complete TextureLoader copies before resolveTexture snapshots draws.
   {
@@ -725,8 +769,8 @@ void syncSceneToRender(RenderSystem* render_system,
           }
           continue;
         }
-        PreparedMeshGpu prepared = prepareMeshGpu(render_system, scene_instance,
-                                                  entity_id, *renderer, cache);
+        PreparedMeshGpu prepared = prepareMeshGpu(
+            render_system, scene_instance, entity_id, *renderer, cache, jobs);
         if (prepared.gpu_mesh == nullptr) {
           continue;
         }
@@ -741,7 +785,7 @@ void syncSceneToRender(RenderSystem* render_system,
     }
 
     if (patchSyncedDraws(render_system, scene_instance, overlay,
-                         changed_world_ids, cache)) {
+                         changed_world_ids, cache, jobs)) {
       pick_dirty = true;
     }
 
@@ -795,8 +839,8 @@ void syncSceneToRender(RenderSystem* render_system,
           return;
         }
 
-        PreparedMeshGpu prepared = prepareMeshGpu(render_system, scene_instance,
-                                                  entity_id, renderer, cache);
+        PreparedMeshGpu prepared = prepareMeshGpu(
+            render_system, scene_instance, entity_id, renderer, cache, jobs);
         if (prepared.gpu_mesh == nullptr) {
           if (is_bone_attached) {
             cache.bone_attached_meshes.push_back(bone_entry);

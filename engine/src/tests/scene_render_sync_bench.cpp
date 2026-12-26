@@ -2,8 +2,12 @@
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/skeleton.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/job/job_system.h"
+#include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_mesh.h"
+#include "runtime/function/render/pick/pick_instance_buffer.h"
 #include "runtime/function/render/render_system.h"
+#include "runtime/function/scene/cpu_skinning.h"
 #include "runtime/function/scene/mesh_renderer_component.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_render_bridge.h"
@@ -18,6 +22,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <numeric>
 #include <vector>
@@ -62,7 +67,7 @@ double elapsedMs(Clock::time_point start, Clock::time_point end) {
 
 void printStats(const char* name, size_t iters, const TimingStats& stats,
                 uint32_t rebuild_delta) {
-  std::printf("%-30s iters=%3zu  median=%8.4f ms  mean=%8.4f ms  p95=%8.4f ms  min=%8.4f ms  max=%8.4f ms  rebuilds=%u\n",
+  std::printf("%-32s iters=%3zu  median=%8.4f ms  mean=%8.4f ms  p95=%8.4f ms  min=%8.4f ms  max=%8.4f ms  rebuilds=%u\n",
               name, iters, stats.median_ms, stats.mean_ms, stats.p95_ms,
               stats.min_ms, stats.max_ms, rebuild_delta);
 }
@@ -178,23 +183,13 @@ BenchScene buildBenchScene() {
   return b;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
+void runHotSystemsBench(const char* mode_label, Blunder::JobSystem* jobs,
+                        bool with_gpu_stubs) {
   using namespace Blunder;
-  bool with_gpu_stubs = false;
-  for (int i = 1; i < argc; ++i) {
-    if (std::strcmp(argv[i], "--with-gpu-stubs") == 0) {
-      with_gpu_stubs = true;
-    }
-  }
-
-  if (!g_runtime_global_context.m_logger_system) {
-    g_runtime_global_context.m_logger_system = eastl::make_shared<LogSystem>();
-  }
-
   BenchScene bench = buildBenchScene();
+  bench.scene.setJobSystem(jobs);
   RenderSystem render;
+  render.setJobSystem(jobs);
   if (with_gpu_stubs) {
     for (const auto& mesh : bench.meshes) {
       render.registerGpuMeshForHeadlessTest(
@@ -202,153 +197,271 @@ int main(int argc, char** argv) {
     }
   }
 
-  size_t verified_renderers = 0;
-  bench.scene.forEachMeshRenderer(
-      [&](EntityId, const MeshRendererComponent&) { ++verified_renderers; });
+  std::printf("\n--- %s (workers=%d) ---\n", mode_label,
+              jobs != nullptr ? static_cast<int>(jobs->dedicatedWorkerCount())
+                              : -1);
 
-  std::printf("scene_render_sync_bench\n");
-  std::printf("entities=%zu  mesh_renderers=%zu  unique_meshes=%u  unique_materials=%u  gpu_stubs=%d\n",
-              bench.scene.getEntityCount(), verified_renderers,
-              kNumUniqueMeshes, kNumUniqueMaterials, with_gpu_stubs ? 1 : 0);
-
-  // Initial sync to populate caches.
   syncSceneToRender(&render, &bench.scene);
 
-  // 1. Full rebuild / first-sync frame.
+  // 1. transform_propagate_full (100% dirty).
   {
     constexpr size_t kWarmup = 3;
     constexpr size_t kIters = 15;
     for (size_t w = 0; w < kWarmup; ++w) {
-      render.invalidateMeshDrawListSync();
-      syncSceneToRender(&render, &bench.scene);
+      for (uint32_t k = 0; k < kNumMeshRenderers; ++k) {
+        bench.scene.getEntity(bench.mesh_entities[k])
+            ->setPosition(Vec3(static_cast<float>(w), static_cast<float>(k), 0.0f));
+      }
+      bench.scene.markTransformsDirty();
+      bench.scene.ensureWorldMatrices();
+      (void)bench.scene.consumeChangedMeshWorldIds();
     }
-    const uint32_t r0 = render.meshDrawListRebuildCount();
     std::vector<double> samples;
     samples.reserve(kIters);
     for (size_t i = 0; i < kIters; ++i) {
-      render.invalidateMeshDrawListSync();
+      for (uint32_t k = 0; k < kNumMeshRenderers; ++k) {
+        bench.scene.getEntity(bench.mesh_entities[k])
+            ->setPosition(Vec3(static_cast<float>(i + 10u), static_cast<float>(k), 0.0f));
+      }
+      bench.scene.markTransformsDirty();
       const auto t0 = Clock::now();
-      syncSceneToRender(&render, &bench.scene);
+      bench.scene.ensureWorldMatrices();
       const auto t1 = Clock::now();
+      (void)bench.scene.consumeChangedMeshWorldIds();
       samples.push_back(elapsedMs(t0, t1));
     }
-    const uint32_t r1 = render.meshDrawListRebuildCount();
-    printStats("full_rebuild", kIters, computeStats(samples), r1 - r0);
+    printStats("transform_propagate_full", kIters, computeStats(samples), 0u);
   }
 
-  // 2. Steady-state no-change frame.
+  // 2. transform_propagate_25pct & 3. render_pose_patch_25pct.
   {
-    constexpr size_t kWarmup = 20;
-    constexpr size_t kIters = 100;
+    constexpr size_t kWarmup = 3;
+    constexpr size_t kIters = 15;
+    const uint32_t count = kNumMeshRenderers / 4u;
+    const uint32_t stride = 4u;
+    float phase = 0.0f;
     for (size_t w = 0; w < kWarmup; ++w) {
-      bench.scene.tick(0.0f);
+      phase += 0.25f;
+      for (uint32_t k = 0; k < count; ++k) {
+        bench.scene.getEntity(bench.mesh_entities[k * stride])
+            ->setPosition(Vec3(phase, static_cast<float>(k), 0.0f));
+      }
+      bench.scene.markTransformsDirty();
+      bench.scene.ensureWorldMatrices();
       syncSceneToRender(&render, &bench.scene);
     }
+    std::vector<double> prop_samples;
+    std::vector<double> sync_samples;
+    prop_samples.reserve(kIters);
+    sync_samples.reserve(kIters);
     const uint32_t r0 = render.meshDrawListRebuildCount();
+    for (size_t i = 0; i < kIters; ++i) {
+      phase += 0.25f;
+      for (uint32_t k = 0; k < count; ++k) {
+        bench.scene.getEntity(bench.mesh_entities[k * stride])
+            ->setPosition(Vec3(phase, static_cast<float>(k), 0.0f));
+      }
+      bench.scene.markTransformsDirty();
+      const auto t0 = Clock::now();
+      bench.scene.ensureWorldMatrices();
+      const auto t1 = Clock::now();
+      syncSceneToRender(&render, &bench.scene);
+      const auto t2 = Clock::now();
+      prop_samples.push_back(elapsedMs(t0, t1));
+      sync_samples.push_back(elapsedMs(t1, t2));
+    }
+    const uint32_t r1 = render.meshDrawListRebuildCount();
+    printStats("transform_propagate_25pct", kIters, computeStats(prop_samples),
+               0u);
+    printStats("render_pose_patch_25pct", kIters, computeStats(sync_samples),
+               r1 - r0);
+  }
+
+  // 4. render_build_forward_opaque & render_build_sorted_transparent.
+  {
+    auto stub_mesh = GpuMesh::createNullBackendStub(3u, false);
+    auto op_mat = makeBenchMaterial(500u);
+    auto tr_mat = makeBenchMaterial(501u);
+    tr_mat->setAlphaMode(cgltf_alpha_mode_blend);
+    RenderDrawTable table;
+    RenderDrawTextures tex{};
+    AABB local_b{Vec3(-1.0f), Vec3(1.0f)};
+    constexpr uint32_t kDrawN = 4096u;
+    for (uint32_t i = 0; i < kDrawN; ++i) {
+      const Mat4 m = composeLocalMatrix(
+          Vec3(static_cast<float>(i % 64u), static_cast<float>(i / 64u),
+               static_cast<float>(i % 16u)),
+          glm::identity<Quat>(), Vec3(1.0f));
+      table.addOpaque(stub_mesh.get(), op_mat, tex, m, 0.5f,
+                      cgltf_alpha_mode_opaque, false, {},
+                      makeEntityId(i + 1u, 1u), &local_b);
+      table.addTransparent(stub_mesh.get(), tr_mat, tex, m, 0.5f, false, {},
+                           makeEntityId(kDrawN + i + 1u, 1u), &local_b);
+    }
+
+    eastl::vector<ForwardOpaqueDraw> op_out;
+    eastl::vector<ForwardOpaqueDraw> tr_out;
+    eastl::vector<TransparentSortEntry> tr_scratch;
+    const glm::vec3 cam(0.0f, 5.0f, -20.0f);
+    for (int w = 0; w < 3; ++w) {
+      op_out.clear();
+      table.buildForwardOpaqueDraws(op_out, jobs);
+      tr_out.clear();
+      table.buildSortedTransparentDraws(cam, tr_out, tr_scratch, true, jobs);
+    }
+    std::vector<double> op_samples;
+    std::vector<double> tr_samples;
+    constexpr size_t kIters = 20;
+    for (size_t i = 0; i < kIters; ++i) {
+      op_out.clear();
+      const auto t0 = Clock::now();
+      table.buildForwardOpaqueDraws(op_out, jobs);
+      const auto t1 = Clock::now();
+      tr_out.clear();
+      table.buildSortedTransparentDraws(cam, tr_out, tr_scratch, true, jobs);
+      const auto t2 = Clock::now();
+      op_samples.push_back(elapsedMs(t0, t1));
+      tr_samples.push_back(elapsedMs(t1, t2));
+    }
+    printStats("render_build_forward_opaque", kIters, computeStats(op_samples),
+               0u);
+    printStats("render_build_sorted_transparent", kIters,
+               computeStats(tr_samples), 0u);
+  }
+
+  // 5. pick_rebuild & pick_sync_25pct.
+  {
+    PickInstanceBuffer pick;
+    constexpr size_t kIters = 15;
+    for (int w = 0; w < 3; ++w) {
+      pick.rebuild(bench.scene, with_gpu_stubs ? &render : nullptr, jobs);
+    }
+    std::vector<double> rb_samples;
+    rb_samples.reserve(kIters);
+    for (size_t i = 0; i < kIters; ++i) {
+      const auto t0 = Clock::now();
+      pick.rebuild(bench.scene, with_gpu_stubs ? &render : nullptr, jobs);
+      const auto t1 = Clock::now();
+      rb_samples.push_back(elapsedMs(t0, t1));
+    }
+    printStats("pick_rebuild", kIters, computeStats(rb_samples), 0u);
+
+    const uint32_t count = kNumMeshRenderers / 4u;
+    float phase = 10.0f;
+    std::vector<double> sync_samples;
+    sync_samples.reserve(kIters);
+    for (size_t i = 0; i < kIters; ++i) {
+      phase += 0.5f;
+      for (uint32_t k = 0; k < count; ++k) {
+        bench.scene.getEntity(bench.mesh_entities[k * 4u])
+            ->setPosition(Vec3(phase, static_cast<float>(k), 0.0f));
+      }
+      bench.scene.markTransformsDirty();
+      bench.scene.ensureWorldMatrices();
+      const auto t0 = Clock::now();
+      (void)pick.syncIncremental(bench.scene,
+                                 with_gpu_stubs ? &render : nullptr, jobs);
+      const auto t1 = Clock::now();
+      sync_samples.push_back(elapsedMs(t0, t1));
+    }
+    printStats("pick_sync_25pct", kIters, computeStats(sync_samples), 0u);
+  }
+
+  // 6. cpu_skinning_16k_verts.
+  {
+    constexpr uint32_t kVerts = 16384u;
+    constexpr uint32_t kBones = 32u;
+    Skeleton skel;
+    for (uint32_t b = 0; b < kBones; ++b) {
+      char bname[32];
+      std::snprintf(bname, sizeof(bname), "B_%u", b);
+      skel.addBone(bname, b == 0u ? -1 : static_cast<int>(b - 1u));
+      BoneTransform tr{};
+      tr.translation = Vec3(0.0f, 0.25f, 0.0f);
+      skel.setBoneRestLocal(b, tr);
+      tr.rotation = glm::angleAxis(0.05f * static_cast<float>(b),
+                                   Vec3(0.0f, 1.0f, 0.0f));
+      skel.setBonePoseLocal(b, tr);
+    }
+    skel.rebuildInverseBindsFromRest();
+    skel.rebuildPoseBuffers();
+
+    MeshSkinData skin;
+    skin.joint_to_bone.resize(kBones);
+    for (uint32_t b = 0; b < kBones; ++b) {
+      skin.joint_to_bone[b] = static_cast<int>(b);
+    }
+    skin.influences.resize(kVerts);
+    eastl::vector<MeshVertex> bind_verts(kVerts);
+    for (uint32_t i = 0; i < kVerts; ++i) {
+      bind_verts[i].position =
+          Vec3(static_cast<float>(i % 128u), static_cast<float>(i / 128u), 0.0f);
+      bind_verts[i].normal = Vec3(0.0f, 0.0f, 1.0f);
+      for (int s = 0; s < 4; ++s) {
+        skin.influences[i].joint_indices[s] = static_cast<int>((i + s) % kBones);
+        skin.influences[i].weights[s] = 0.25f;
+      }
+    }
+    eastl::vector<MeshVertex> out_verts;
+    for (int w = 0; w < 3; ++w) {
+      applyCpuSkinning(skel, skin, bind_verts, out_verts, jobs);
+    }
+    constexpr size_t kIters = 20;
     std::vector<double> samples;
     samples.reserve(kIters);
     for (size_t i = 0; i < kIters; ++i) {
       const auto t0 = Clock::now();
-      bench.scene.tick(0.0f);
-      syncSceneToRender(&render, &bench.scene);
+      applyCpuSkinning(skel, skin, bind_verts, out_verts, jobs);
       const auto t1 = Clock::now();
       samples.push_back(elapsedMs(t0, t1));
     }
-    const uint32_t r1 = render.meshDrawListRebuildCount();
-    printStats("steady_state", kIters, computeStats(samples), r1 - r0);
+    printStats("cpu_skinning_16k_verts", kIters, computeStats(samples), 0u);
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  using namespace Blunder;
+  bool with_gpu_stubs = false;
+  bool compare_workers = false;
+  int explicit_workers = -1;
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--with-gpu-stubs") == 0) {
+      with_gpu_stubs = true;
+    } else if (std::strcmp(argv[i], "--compare-workers") == 0) {
+      compare_workers = true;
+    } else if (std::strcmp(argv[i], "--workers") == 0 && i + 1 < argc) {
+      explicit_workers = std::atoi(argv[++i]);
+    }
   }
 
-  auto runTransformDirty = [&](const char* label, const char* sync_label,
-                               uint32_t pct, size_t warmup, size_t iters) {
-    const uint32_t count = (kNumMeshRenderers * pct) / 100u;
-    const uint32_t stride = kNumMeshRenderers / count;
-    float phase = 0.0f;
-    for (size_t w = 0; w < warmup; ++w) {
-      phase += 0.25f;
-      for (uint32_t k = 0; k < count; ++k) {
-        const EntityId id = bench.mesh_entities[(k * stride) % kNumMeshRenderers];
-        bench.scene.setTransform(
-            id, Vec3(phase, static_cast<float>(k), 0.0f),
-            glm::identity<Quat>(), Vec3(1.0f));
-      }
-      bench.scene.tick(0.0f);
-      syncSceneToRender(&render, &bench.scene);
-    }
-    const uint32_t r0 = render.meshDrawListRebuildCount();
-    std::vector<double> total_samples;
-    std::vector<double> sync_samples;
-    total_samples.reserve(iters);
-    sync_samples.reserve(iters);
-    for (size_t i = 0; i < iters; ++i) {
-      phase += 0.25f;
-      const auto t0 = Clock::now();
-      for (uint32_t k = 0; k < count; ++k) {
-        const EntityId id = bench.mesh_entities[(k * stride) % kNumMeshRenderers];
-        bench.scene.setTransform(
-            id, Vec3(phase, static_cast<float>(k), 0.0f),
-            glm::identity<Quat>(), Vec3(1.0f));
-      }
-      bench.scene.tick(0.0f);
-      const auto t_sync = Clock::now();
-      syncSceneToRender(&render, &bench.scene);
-      const auto t1 = Clock::now();
-      total_samples.push_back(elapsedMs(t0, t1));
-      sync_samples.push_back(elapsedMs(t_sync, t1));
-    }
-    const uint32_t r1 = render.meshDrawListRebuildCount();
-    printStats(label, iters, computeStats(total_samples), r1 - r0);
-    printStats(sync_label, iters, computeStats(sync_samples), r1 - r0);
-  };
+  if (!g_runtime_global_context.m_logger_system) {
+    g_runtime_global_context.m_logger_system = eastl::make_shared<LogSystem>();
+  }
 
-  // 3. Partial-dirty transform (1% and 5%).
-  runTransformDirty("transform_dirty_1pct_total", "transform_dirty_1pct_sync",
-                    1, 3, 20);
-  runTransformDirty("transform_dirty_5pct_total", "transform_dirty_5pct_sync",
-                    5, 3, 15);
+  std::printf("scene_render_sync_bench\n");
+  std::printf("entities=%u  unique_meshes=%u  unique_materials=%u  gpu_stubs=%d\n",
+              kNumMeshRenderers, kNumUniqueMeshes, kNumUniqueMaterials,
+              with_gpu_stubs ? 1 : 0);
 
-  auto runActiveToggleDirty = [&](const char* label, const char* sync_label,
-                                  uint32_t pct, size_t warmup, size_t iters) {
-    const uint32_t count = (kNumMeshRenderers * pct) / 100u;
-    const uint32_t stride = kNumMeshRenderers / count;
-    bool active_state = true;
-    for (size_t w = 0; w < warmup; ++w) {
-      active_state = !active_state;
-      for (uint32_t k = 0; k < count; ++k) {
-        const EntityId id = bench.mesh_entities[(k * stride) % kNumMeshRenderers];
-        bench.scene.setObjectActive(id, active_state);
-      }
-      bench.scene.tick(0.0f);
-      syncSceneToRender(&render, &bench.scene);
-    }
-    const uint32_t r0 = render.meshDrawListRebuildCount();
-    std::vector<double> total_samples;
-    std::vector<double> sync_samples;
-    total_samples.reserve(iters);
-    sync_samples.reserve(iters);
-    for (size_t i = 0; i < iters; ++i) {
-      active_state = !active_state;
-      const auto t0 = Clock::now();
-      for (uint32_t k = 0; k < count; ++k) {
-        const EntityId id = bench.mesh_entities[(k * stride) % kNumMeshRenderers];
-        bench.scene.setObjectActive(id, active_state);
-      }
-      bench.scene.tick(0.0f);
-      const auto t_sync = Clock::now();
-      syncSceneToRender(&render, &bench.scene);
-      const auto t1 = Clock::now();
-      total_samples.push_back(elapsedMs(t0, t1));
-      sync_samples.push_back(elapsedMs(t_sync, t1));
-    }
-    const uint32_t r1 = render.meshDrawListRebuildCount();
-    printStats(label, iters, computeStats(total_samples), r1 - r0);
-    printStats(sync_label, iters, computeStats(sync_samples), r1 - r0);
-  };
-
-  // 4. Partial-dirty active toggle (1% and 5%).
-  runActiveToggleDirty("active_toggle_1pct_total", "active_toggle_1pct_sync",
-                       1, 3, 20);
-  runActiveToggleDirty("active_toggle_5pct_total", "active_toggle_5pct_sync",
-                       5, 3, 15);
+  if (compare_workers) {
+    runHotSystemsBench("serial", nullptr, with_gpu_stubs);
+    JobSystem pool;
+    const uint32_t workers =
+        (explicit_workers >= 0) ? static_cast<uint32_t>(explicit_workers)
+                                : JobSystem::defaultDedicatedWorkerCount();
+    pool.initialize(workers);
+    runHotSystemsBench("parallel", &pool, with_gpu_stubs);
+    pool.shutdown();
+  } else if (explicit_workers >= 0) {
+    JobSystem pool;
+    pool.initialize(static_cast<uint32_t>(explicit_workers));
+    runHotSystemsBench("explicit", &pool, with_gpu_stubs);
+    pool.shutdown();
+  } else {
+    runHotSystemsBench("serial", nullptr, with_gpu_stubs);
+  }
 
   g_runtime_global_context.m_logger_system.reset();
   return 0;

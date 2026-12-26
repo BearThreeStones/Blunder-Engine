@@ -33,6 +33,7 @@
 
 namespace Blunder {
 
+class JobSystem;
 class MeshLoader;
 class Object;
 class Skeleton;
@@ -55,6 +56,20 @@ class SceneInstance final : public IEntityStore {
 
   void setParent(SceneInstance* parent);
   SceneInstance* getParent() const { return m_parent_instance; }
+
+  /// Optional JobSystem override for transform propagation. Setting nullptr
+  /// explicitly forces serial execution even when g_runtime_global_context
+  /// has a live JobSystem. Call clearJobSystemOverride() to restore default.
+  void setJobSystem(JobSystem* job_system) {
+    m_job_system_override = job_system;
+    m_has_job_system_override = true;
+  }
+  void clearJobSystemOverride() {
+    m_job_system_override = nullptr;
+    m_has_job_system_override = false;
+  }
+  JobSystem* jobSystem() const { return m_job_system_override; }
+  JobSystem* resolveJobSystem() const;
 
   void setRootTransform(const Vec3& position, const Quat& rotation,
                         const Vec3& scale);
@@ -584,6 +599,8 @@ class SceneInstance final : public IEntityStore {
   eastl::string m_source_path;
   eastl::shared_ptr<SceneDocument> m_scene_document;
   SceneInstance* m_parent_instance{nullptr};
+  JobSystem* m_job_system_override{nullptr};
+  bool m_has_job_system_override{false};
   Vec3 m_root_position{0.0f};
   Quat m_root_rotation{glm::identity<Quat>()};
   Vec3 m_root_scale{1.0f, 1.0f, 1.0f};

@@ -16,6 +16,8 @@
 #include "runtime/function/render/forward/forward_frame_state.h"
 #include "runtime/function/render/forward/forward_shading.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/job/job_system.h"
+#include "runtime/function/render/render_draw_table.h"
 #include "runtime/function/render/gpu_driven/gpu_driven_cull.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
@@ -1540,18 +1542,182 @@ void GpuDrivenRenderer::patchInstanceWorld(EntityId entity_id,
   }
 }
 
+void GpuDrivenRenderer::patchInstanceWorldsBatch(const RenderPosePatch* patches,
+                                                 size_t count,
+                                                 JobSystem* job_system) {
+  if (patches == nullptr || count == 0u) {
+    return;
+  }
+
+  ++m_batch_stamp;
+  if (m_batch_stamp == 0u) {
+    m_batch_stamp = 1u;
+    eastl::fill(m_batch_slot_stamp.begin(), m_batch_slot_stamp.end(), 0u);
+  }
+  if (m_batch_slot_stamp.size() < m_packed_index_by_entity.size()) {
+    m_batch_slot_stamp.resize(m_packed_index_by_entity.size(), 0u);
+    m_batch_slot_task_idx.resize(m_packed_index_by_entity.size(), 0u);
+  }
+
+  m_patch_batch_scratch.clear();
+  if (m_patch_batch_scratch.capacity() < count) {
+    m_patch_batch_scratch.reserve(count);
+  }
+
+  for (size_t k = 0u; k < count; ++k) {
+    const EntityId entity_id = patches[k].entity_id;
+    if (!isValid(entity_id)) {
+      continue;
+    }
+    const uint32_t slot = entitySlotIndex(entity_id);
+    if (slot >= m_packed_index_by_entity.size()) {
+      continue;
+    }
+    const uint32_t index = m_packed_index_by_entity[slot];
+    if (index == ~0u || index >= m_instance_count ||
+        index >= m_packed_draws.size() || index >= m_instance_cpu.size() ||
+        m_packed_draws[index].entity_id != entity_id) {
+      continue;
+    }
+    if (m_batch_slot_stamp[slot] == m_batch_stamp) {
+      m_patch_batch_scratch[m_batch_slot_task_idx[slot]].model =
+          patches[k].model;
+      continue;
+    }
+    const uint32_t task_idx = static_cast<uint32_t>(m_patch_batch_scratch.size());
+    m_batch_slot_stamp[slot] = m_batch_stamp;
+    m_batch_slot_task_idx[slot] = task_idx;
+    m_patch_batch_scratch.push_back(
+        ResolvedInstancePatch{index, entity_id, patches[k].model});
+  }
+
+  const uint32_t resolved_count =
+      static_cast<uint32_t>(m_patch_batch_scratch.size());
+  if (resolved_count == 0u) {
+    return;
+  }
+
+  const ResolvedInstancePatch* tasks = m_patch_batch_scratch.data();
+  GpuDrivenDraw* packed_draws = m_packed_draws.data();
+  GpuDrivenInstanceGpu* instances = m_instance_cpu.data();
+  GpuDrivenDraw* sorted_draws =
+      m_sorted_draws.empty() ? nullptr : m_sorted_draws.data();
+  const uint32_t sorted_count = static_cast<uint32_t>(m_sorted_draws.size());
+
+  parallelForRange(
+      job_system, 0u, resolved_count, k_parallel_min_grain,
+      [=](uint32_t c_begin, uint32_t c_end) {
+        for (uint32_t j = c_begin; j < c_end; ++j) {
+          const ResolvedInstancePatch& task = tasks[j];
+          const uint32_t idx = task.packed_index;
+          packed_draws[idx].model = task.model;
+          instances[idx].world = task.model;
+          instances[idx].normal_matrix =
+              glm::inverseTranspose(glm::mat4(glm::mat3(task.model)));
+          if (sorted_draws != nullptr && idx < sorted_count) {
+            sorted_draws[idx].model = task.model;
+          }
+        }
+      });
+
+  for (uint32_t j = 0u; j < resolved_count; ++j) {
+    m_packed_fingerprint ^= 0x9e3779b97f4a7c15ull + tasks[j].entity_id;
+  }
+  for (uint32_t frame = 0; frame < k_frames; ++frame) {
+    m_uploaded_fingerprint[frame] = 0;
+  }
+}
+
 void GpuDrivenRenderer::updateInstanceTransforms(const GpuDrivenDraw* draws,
-                                                 uint32_t count) {
+                                                 uint32_t count,
+                                                 JobSystem* job_system) {
   if (draws == nullptr) {
     return;
   }
-  const uint32_t n = eastl::min(m_instance_count, count);
-  for (uint32_t i = 0; i < n; ++i) {
-    m_packed_draws[i].model = draws[i].model;
-    m_instance_cpu[i].world = draws[i].model;
-    m_instance_cpu[i].normal_matrix =
-        glm::inverseTranspose(glm::mat4(glm::mat3(draws[i].model)));
+  const uint32_t n = eastl::min(
+      eastl::min(m_instance_count, count),
+      eastl::min(static_cast<uint32_t>(m_packed_draws.size()),
+                 static_cast<uint32_t>(m_instance_cpu.size())));
+  GpuDrivenDraw* packed_draws = m_packed_draws.data();
+  GpuDrivenInstanceGpu* instances = m_instance_cpu.data();
+  parallelForRange(
+      job_system, 0u, n, k_parallel_min_grain,
+      [=](uint32_t c_begin, uint32_t c_end) {
+        for (uint32_t i = c_begin; i < c_end; ++i) {
+          packed_draws[i].model = draws[i].model;
+          instances[i].world = draws[i].model;
+          instances[i].normal_matrix =
+              glm::inverseTranspose(glm::mat4(glm::mat3(draws[i].model)));
+        }
+      });
+}
+
+JobSystem* GpuDrivenRenderer::resolveJobSystem() const {
+  if (m_has_job_system_override) {
+    return m_job_system_override;
   }
+  return g_runtime_global_context.m_job_system.get();
+}
+
+void GpuDrivenRenderer::seedInstancesForHeadlessTest(const GpuDrivenDraw* draws,
+                                                     uint32_t count) {
+  m_packed_draws.clear();
+  m_sorted_draws.clear();
+  m_instance_cpu.clear();
+  m_packed_index_by_entity.clear();
+  m_batch_slot_stamp.clear();
+  m_batch_slot_task_idx.clear();
+  m_patch_batch_scratch.clear();
+  m_batch_stamp = 0u;
+  m_instance_count = count;
+  m_packed_fingerprint = 0x123456789abcdef0ull;
+  for (uint32_t frame = 0u; frame < k_frames; ++frame) {
+    m_uploaded_fingerprint[frame] = m_packed_fingerprint;
+  }
+  if (draws == nullptr || count == 0u) {
+    return;
+  }
+  m_packed_draws.assign(draws, draws + count);
+  m_sorted_draws.assign(draws, draws + count);
+  m_instance_cpu.resize(count);
+  uint32_t max_slot = 0u;
+  bool any_valid = false;
+  for (uint32_t i = 0u; i < count; ++i) {
+    GpuDrivenInstanceGpu inst{};
+    inst.world = draws[i].model;
+    inst.normal_matrix =
+        glm::inverseTranspose(glm::mat4(glm::mat3(draws[i].model)));
+    m_instance_cpu[i] = inst;
+    if (isValid(draws[i].entity_id)) {
+      const uint32_t slot = entitySlotIndex(draws[i].entity_id);
+      if (!any_valid || slot > max_slot) {
+        max_slot = slot;
+        any_valid = true;
+      }
+    }
+  }
+  if (any_valid) {
+    m_packed_index_by_entity.assign(static_cast<size_t>(max_slot) + 1u, ~0u);
+    for (uint32_t i = 0u; i < count; ++i) {
+      if (isValid(draws[i].entity_id)) {
+        const uint32_t slot = entitySlotIndex(draws[i].entity_id);
+        m_packed_index_by_entity[slot] = i;
+      }
+    }
+  }
+}
+
+void GpuDrivenRenderer::setPackedIndexForHeadlessTest(uint32_t slot,
+                                                      uint32_t packed_index) {
+  if (slot >= m_packed_index_by_entity.size()) {
+    m_packed_index_by_entity.resize(static_cast<size_t>(slot) + 1u, ~0u);
+  }
+  m_packed_index_by_entity[slot] = packed_index;
+}
+
+void GpuDrivenRenderer::updateInstanceTransformsForHeadlessTest(
+    const GpuDrivenDraw* draws, uint32_t count, JobSystem* job_system) {
+  updateInstanceTransforms(draws, count, job_system);
 }
 
 void GpuDrivenRenderer::updateCullDescriptors(uint32_t frame, VkDescriptorSet set,
@@ -2356,7 +2522,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
   } else if (transforms != m_transform_fingerprint) {
     {
       PhysicsFrameTimer instance_timer(&PhysicsFrameTrace::record_instance_ms);
-      updateInstanceTransforms(pack_draws, pack_count);
+      updateInstanceTransforms(pack_draws, pack_count, resolveJobSystem());
     }
     m_transform_fingerprint = transforms;
   }

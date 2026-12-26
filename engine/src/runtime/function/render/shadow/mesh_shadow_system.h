@@ -31,6 +31,7 @@ struct ForwardFrameState;
 struct ForwardMeshUniformData;
 struct ForwardOpaqueDraw;
 struct GpuDrivenDraw;
+struct RenderPosePatch;
 struct ShadowSamplingUniform;
 
 class MeshShadowSystem final {
@@ -47,6 +48,19 @@ class MeshShadowSystem final {
                   uint32_t frame_index);
   /// Pose-only caster world update. Used when `scene_static` skips a full pack.
   void patchCasterWorld(EntityId entity_id, const glm::mat4& model);
+  /// Batch pose-only caster world update companion to GpuDrivenRenderer.
+  void patchCasterWorldsBatch(const RenderPosePatch* patches, size_t count);
+
+  /// Headless test helpers (no Vulkan initialization required).
+  void seedCastersForHeadlessTest(const GpuDrivenDraw* draws, uint32_t count);
+  void setCasterIndexForHeadlessTest(uint32_t slot, uint32_t caster_index);
+  const eastl::vector<GpuDrivenInstanceGpu>& instanceCpu() const {
+    return m_instance_cpu;
+  }
+  bool casterInstancesDirty() const { return m_caster_instances_dirty; }
+  void clearCasterInstancesDirtyForHeadlessTest() {
+    m_caster_instances_dirty = false;
+  }
 
   void recordPageMark(VkCommandBuffer cmd, VkImageView depth_view,
                       VkImage depth_image, uint32_t width, uint32_t height,

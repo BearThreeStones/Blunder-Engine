@@ -94,3 +94,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0080](0080-frame-graph-async-compute-timeline-qfot.md) | Frame graph Slice 3: Async Compute, dual per-queue Timeline Semaphores, and QFOT |
 | [0081](0081-ecs-dod-render-soa-draw-picking-tables.md) | Render-side SoA draw and picking tables with incremental PickInstanceBuffer patching |
 | [0082](0082-frame-graph-parallel-recording-worker-pools.md) | Frame graph Slice 4: Per-worker command pools and parallel wave pass recording |
+| [0083](0083-ecs-dod-jobified-hot-systems.md) | Jobified ECS/DOD hot systems with scoped parallel-for barrier |

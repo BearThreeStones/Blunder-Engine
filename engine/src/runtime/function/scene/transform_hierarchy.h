@@ -17,6 +17,8 @@
 
 namespace Blunder {
 
+class JobSystem;
+
 /// Direct affine TRS composition without intermediate 4x4 matrix multiplies.
 /// Matches `glm::translate(I, p) * glm::mat4_cast(q) * glm::scale(I, s)`.
 inline Mat4 composeLocalMatrix(const Vec3& p, const Quat& q, const Vec3& s) {
@@ -84,6 +86,7 @@ inline Mat4 multiplyMat4Simd(const Mat4& a, const Mat4& b) {
 class TransformHierarchy final {
  public:
   static constexpr uint32_t k_invalid_slot = ~0u;
+  static constexpr uint32_t k_parallel_min_grain = 128u;
 
   TransformHierarchy() = default;
 
@@ -162,10 +165,13 @@ class TransformHierarchy final {
 
   /// Iterative, depth-sorted, zero-recursion world-matrix propagation.
   /// `on_world_changed(uint32_t slot, const Mat4& previous, const Mat4& next)`
-  /// is invoked for every recomputed slot.
+  /// is invoked for every recomputed slot in deterministic CSR order on the
+  /// owner thread. When `job_system` is non-null and a depth level has at
+  /// least `2 * k_parallel_min_grain` slots, that level executes in parallel.
   template <typename OnWorldChanged>
   void propagate(const Mat4& scene_to_world, bool scene_to_world_is_identity,
-                 OnWorldChanged&& on_world_changed) {
+                 OnWorldChanged&& on_world_changed,
+                 JobSystem* job_system = nullptr) {
     if (m_topology_dirty) {
       rebuildDepthBuckets();
     }
@@ -197,6 +203,31 @@ class TransformHierarchy final {
     for (uint32_t d = start_depth; d <= max_depth; ++d) {
       const uint32_t begin = m_depth_offsets[d];
       const uint32_t end = m_depth_offsets[d + 1u];
+      const uint32_t level_count = end - begin;
+      if (canPropagateLevelParallel(level_count, job_system)) {
+        const size_t total_sorted = m_depth_sorted_slots.size();
+        if (m_prev_world_scratch.size() < total_sorted) {
+          m_prev_world_scratch.resize(total_sorted);
+        }
+        if (m_recomputed_flags_scratch.size() < total_sorted) {
+          m_recomputed_flags_scratch.resize(total_sorted);
+        }
+        propagateLevelParallel(begin, end, d, full_recompute, scene_to_world,
+                               scene_to_world_is_identity, job_system);
+        for (uint32_t i = begin; i < end; ++i) {
+          if (m_recomputed_flags_scratch[i] == 0u) {
+            continue;
+          }
+          const uint32_t slot = m_depth_sorted_slots[i];
+          if (m_dirty[slot] != 0u) {
+            m_dirty_clear_scratch.push_back(slot);
+          }
+          on_world_changed(slot, m_prev_world_scratch[i],
+                           m_world_matrices[slot]);
+        }
+        continue;
+      }
+
       for (uint32_t i = begin; i < end; ++i) {
         const uint32_t slot = m_depth_sorted_slots[i];
         const uint32_t parent_slot = m_parent_slots[slot];
@@ -251,6 +282,12 @@ class TransformHierarchy final {
 
  private:
   void rebuildDepthBuckets();
+  bool canPropagateLevelParallel(uint32_t level_count,
+                                 JobSystem* job_system) const;
+  void propagateLevelParallel(uint32_t begin, uint32_t end, uint32_t depth,
+                              bool full_recompute, const Mat4& scene_to_world,
+                              bool scene_to_world_is_identity,
+                              JobSystem* job_system);
 
   // Hot slot-indexed SoA arrays (length == slotCount()).
   eastl::vector<Vec3> m_local_positions;
@@ -277,6 +314,8 @@ class TransformHierarchy final {
   eastl::vector<uint32_t> m_chain_scratch;
   eastl::vector<uint32_t> m_depth_cursor_scratch;
   eastl::vector<uint32_t> m_dirty_clear_scratch;
+  eastl::vector<Mat4> m_prev_world_scratch;
+  eastl::vector<uint8_t> m_recomputed_flags_scratch;
 };
 
 }  // namespace Blunder

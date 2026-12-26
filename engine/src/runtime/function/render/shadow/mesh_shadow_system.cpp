@@ -1,5 +1,7 @@
 #include "runtime/function/render/shadow/mesh_shadow_system.h"
 
+#include "runtime/function/render/render_draw_table.h"
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -1169,6 +1171,80 @@ void MeshShadowSystem::patchCasterWorld(EntityId entity_id,
   }
   m_instance_cpu[index].world = model;
   m_caster_instances_dirty = true;
+}
+
+void MeshShadowSystem::patchCasterWorldsBatch(const RenderPosePatch* patches,
+                                              size_t count) {
+  if (patches == nullptr || count == 0u) {
+    return;
+  }
+  bool any_changed = false;
+  for (size_t k = 0u; k < count; ++k) {
+    const EntityId entity_id = patches[k].entity_id;
+    if (!isValid(entity_id)) {
+      continue;
+    }
+    const uint32_t slot = entitySlotIndex(entity_id);
+    if (slot >= m_caster_index_by_entity.size()) {
+      continue;
+    }
+    const uint32_t index = m_caster_index_by_entity[slot];
+    if (index == ~0u || index >= m_instance_cpu.size() ||
+        m_instance_cpu[index].pad0 != entity_id) {
+      continue;
+    }
+    m_instance_cpu[index].world = patches[k].model;
+    any_changed = true;
+  }
+  if (any_changed) {
+    m_caster_instances_dirty = true;
+  }
+}
+
+void MeshShadowSystem::seedCastersForHeadlessTest(const GpuDrivenDraw* draws,
+                                                  uint32_t count) {
+  m_instance_cpu.clear();
+  m_caster_index_by_entity.clear();
+  m_instance_count = count;
+  m_caster_instances_dirty = false;
+  if (draws == nullptr || count == 0u) {
+    return;
+  }
+  m_instance_cpu.resize(count);
+  uint32_t max_slot = 0u;
+  bool any_valid = false;
+  for (uint32_t i = 0u; i < count; ++i) {
+    GpuDrivenInstanceGpu inst{};
+    inst.world = draws[i].model;
+    inst.normal_matrix =
+        glm::inverseTranspose(glm::mat4(glm::mat3(draws[i].model)));
+    inst.pad0 = draws[i].entity_id;
+    m_instance_cpu[i] = inst;
+    if (isValid(draws[i].entity_id)) {
+      const uint32_t slot = entitySlotIndex(draws[i].entity_id);
+      if (!any_valid || slot > max_slot) {
+        max_slot = slot;
+        any_valid = true;
+      }
+    }
+  }
+  if (any_valid) {
+    m_caster_index_by_entity.assign(static_cast<size_t>(max_slot) + 1u, ~0u);
+    for (uint32_t i = 0u; i < count; ++i) {
+      if (isValid(draws[i].entity_id)) {
+        const uint32_t slot = entitySlotIndex(draws[i].entity_id);
+        m_caster_index_by_entity[slot] = i;
+      }
+    }
+  }
+}
+
+void MeshShadowSystem::setCasterIndexForHeadlessTest(uint32_t slot,
+                                                     uint32_t caster_index) {
+  if (slot >= m_caster_index_by_entity.size()) {
+    m_caster_index_by_entity.resize(static_cast<size_t>(slot) + 1u, ~0u);
+  }
+  m_caster_index_by_entity[slot] = caster_index;
 }
 
 void MeshShadowSystem::uploadUboSlot(uint32_t slot, const void* data,
