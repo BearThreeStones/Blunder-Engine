@@ -1,5 +1,6 @@
 #include "runtime/function/render/vulkan/vulkan_context.h"
 
+#include <cstdlib>
 #include <cstring>
 
 #include <SDL3/SDL.h>
@@ -36,6 +37,9 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debugUtilsCallback(
   }
 
   if (message_severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
+    if (user_data != nullptr) {
+      static_cast<VulkanContext*>(user_data)->recordValidationError();
+    }
     LOG_ERROR("[VulkanContext::Validation] {}", callback_data->pMessage);
   } else {
     LOG_WARN("[VulkanContext::Validation] {}", callback_data->pMessage);
@@ -152,6 +156,13 @@ bool descriptorIndexingSupportsBindlessTable(VkPhysicalDevice device) {
 
 void VulkanContext::initialize(const VulkanContextCreateInfo& info) {
   m_window_system = info.window_system;
+  m_disable_async_compute = info.disable_async_compute;
+  if (const char* env_disable = std::getenv("BLUNDER_DISABLE_ASYNC_COMPUTE")) {
+    if (env_disable[0] == '1') {
+      m_disable_async_compute = true;
+    }
+  }
+  m_validation_error_count.store(0, std::memory_order_relaxed);
 #ifdef NDEBUG // 非调试模式
   m_enable_validation = false;
 #else
@@ -223,9 +234,14 @@ void VulkanContext::shutdown() {
 
   m_physical_device = VK_NULL_HANDLE;
   m_graphics_queue = VK_NULL_HANDLE;
+  m_compute_queue = VK_NULL_HANDLE;
   m_present_queue = VK_NULL_HANDLE;
   m_graphics_queue_family = 0;
+  m_compute_queue_family = 0;
   m_present_queue_family = 0;
+  m_compute_timestamp_valid_bits = 0;
+  m_has_dedicated_compute_queue = false;
+  m_disable_async_compute = false;
   m_physical_device_properties = {};
   m_sampler_anisotropy_enabled = false;
   m_window_system = nullptr;
@@ -580,6 +596,7 @@ void VulkanContext::setupDebugMessenger() {
                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
   // 指定回调函数的指针
   create_info.pfnUserCallback = debugUtilsCallback;
+  create_info.pUserData = this;
 
   const VkResult result =
       create_debug_messenger(m_instance, &create_info, nullptr, &m_debug_messenger);
@@ -705,6 +722,38 @@ void VulkanContext::selectPhysicalDevice() {
     m_timestamp_valid_bits =
         selected_queues[m_graphics_queue_family].timestampValidBits;
   }
+
+  m_has_dedicated_compute_queue = false;
+  m_compute_queue_family = m_graphics_queue_family;
+  m_compute_timestamp_valid_bits = m_timestamp_valid_bits;
+  if (!m_disable_async_compute) {
+    uint32_t candidate_compute = ~0u;
+    bool candidate_has_transfer = false;
+    for (uint32_t i = 0; i < selected_queue_count; ++i) {
+      const VkQueueFlags flags = selected_queues[i].queueFlags;
+      const bool is_compute = (flags & VK_QUEUE_COMPUTE_BIT) != 0U;
+      const bool is_graphics = (flags & VK_QUEUE_GRAPHICS_BIT) != 0U;
+      if (is_compute && !is_graphics && selected_queues[i].queueCount > 0U) {
+        const bool has_transfer = (flags & VK_QUEUE_TRANSFER_BIT) != 0U;
+        if (candidate_compute == ~0u ||
+            (has_transfer && !candidate_has_transfer)) {
+          candidate_compute = i;
+          candidate_has_transfer = has_transfer;
+        }
+      }
+    }
+    if (candidate_compute != ~0u) {
+      m_compute_queue_family = candidate_compute;
+      m_compute_timestamp_valid_bits =
+          selected_queues[candidate_compute].timestampValidBits;
+      m_has_dedicated_compute_queue = true;
+    }
+  }
+  LOG_INFO(
+      "[VulkanContext] queues: graphics_family={} compute_family={} "
+      "dedicated_async_compute={}",
+      m_graphics_queue_family, m_compute_queue_family,
+      m_has_dedicated_compute_queue ? 1 : 0);
   const char* type_name = "OTHER";
   switch (m_physical_device_properties.deviceType) {
     case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
@@ -896,11 +945,20 @@ void VulkanContext::createLogicalDevice() {
                             : static_cast<void*>(&enabled_vulkan11_features);
   }
 
-  VkDeviceQueueCreateInfo queue_create_info{};
-  queue_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-  queue_create_info.queueFamilyIndex = m_graphics_queue_family;
-  queue_create_info.queueCount = 1;
-  queue_create_info.pQueuePriorities = &queue_priority;
+  VkDeviceQueueCreateInfo queue_create_infos[2]{};
+  uint32_t queue_create_count = 1;
+  queue_create_infos[0].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+  queue_create_infos[0].queueFamilyIndex = m_graphics_queue_family;
+  queue_create_infos[0].queueCount = 1;
+  queue_create_infos[0].pQueuePriorities = &queue_priority;
+  if (m_has_dedicated_compute_queue &&
+      m_compute_queue_family != m_graphics_queue_family) {
+    queue_create_infos[1].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    queue_create_infos[1].queueFamilyIndex = m_compute_queue_family;
+    queue_create_infos[1].queueCount = 1;
+    queue_create_infos[1].pQueuePriorities = &queue_priority;
+    queue_create_count = 2;
+  }
 
   VkDeviceCreateInfo create_info{};
   create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -908,8 +966,8 @@ void VulkanContext::createLogicalDevice() {
       want_fsr ? static_cast<void*>(&enabled_fsr)
                : (want_mesh_shaders ? static_cast<void*>(&enabled_mesh)
                                     : static_cast<void*>(&enabled_vulkan11_features));
-  create_info.queueCreateInfoCount = 1;
-  create_info.pQueueCreateInfos = &queue_create_info;
+  create_info.queueCreateInfoCount = queue_create_count;
+  create_info.pQueueCreateInfos = queue_create_infos;
   create_info.pEnabledFeatures = &enabled_features;
   // VK_KHR_swapchain so the shared logical device can drive the Slint UI
   // swapchain (the engine renders off-screen and never presents itself).
@@ -968,6 +1026,12 @@ void VulkanContext::createLogicalDevice() {
   }
 
   vkGetDeviceQueue(m_device, m_graphics_queue_family, 0, &m_graphics_queue);
+  if (m_has_dedicated_compute_queue &&
+      m_compute_queue_family != m_graphics_queue_family) {
+    vkGetDeviceQueue(m_device, m_compute_queue_family, 0, &m_compute_queue);
+  } else {
+    m_compute_queue = m_graphics_queue;
+  }
   m_present_queue = m_graphics_queue;
 
   m_mesh_shaders_enabled = want_mesh_shaders;

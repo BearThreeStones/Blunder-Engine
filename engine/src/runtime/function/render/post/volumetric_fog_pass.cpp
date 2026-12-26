@@ -201,9 +201,11 @@ void VolumetricFogPass::initialize(VulkanContext* context,
 
   for (uint32_t slot = 0; slot < k_fog_frames; ++slot) {
     m_uniform_buffer[slot] = eastl::make_unique<VulkanBuffer>();
-    m_uniform_buffer[slot]->create(m_allocator, sizeof(VolumetricFogUniformData),
-                                   VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                                   VMA_MEMORY_USAGE_CPU_TO_GPU);
+    m_uniform_buffer[slot]->createConcurrent(
+        m_allocator, sizeof(VolumetricFogUniformData),
+        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU,
+        m_context->getGraphicsQueueFamily(),
+        m_context->getComputeQueueFamily());
   }
 
   createCompositePass();
@@ -617,8 +619,12 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
   m_view_height = height;
   m_grid = grid;
 
+  const uint32_t queue_families[2] = {m_context->getGraphicsQueueFamily(),
+                                      m_context->getComputeQueueFamily()};
+  const bool can_share_concurrent = m_context->hasDedicatedComputeQueue() &&
+                                    queue_families[0] != queue_families[1];
   VkDevice device = m_context->getDevice();
-  auto create_volume = [&](Volume3D& volume) {
+  auto create_volume = [&](Volume3D& volume, bool concurrent) {
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     info.imageType = VK_IMAGE_TYPE_3D;
@@ -630,6 +636,13 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (concurrent && can_share_concurrent) {
+      info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+      info.queueFamilyIndexCount = 2;
+      info.pQueueFamilyIndices = queue_families;
+    } else {
+      info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
     VmaAllocationCreateInfo alloc{};
     alloc.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     const VkResult result = vmaCreateImage(m_allocator->getAllocator(), &info, &alloc,
@@ -649,12 +662,12 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
     vkCreateImageView(device, &view, nullptr, &volume.view);
     volume.layout = VK_IMAGE_LAYOUT_UNDEFINED;
   };
-  create_volume(m_density[0]);
-  create_volume(m_density[1]);
-  create_volume(m_scatter[0]);
-  create_volume(m_scatter[1]);
-  create_volume(m_integrated[0]);
-  create_volume(m_integrated[1]);
+  create_volume(m_density[0], false);
+  create_volume(m_density[1], false);
+  create_volume(m_scatter[0], false);
+  create_volume(m_scatter[1], false);
+  create_volume(m_integrated[0], true);
+  create_volume(m_integrated[1], true);
 
   VkImageCreateInfo snapshot{};
   snapshot.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -951,31 +964,26 @@ void VolumetricFogPass::dispatchCompute(VkCommandBuffer cmd, VkPipeline pipeline
                 std::max(1u, groups_z));
 }
 
+void VolumetricFogPass::ensureVolumesForExtent(uint32_t width,
+                                               uint32_t height) {
+  ensureVolumes(width, height);
+}
+
+VkImage VolumetricFogPass::integratedVolumeImage(uint32_t frame_index) const {
+  const uint32_t slot = frame_index % k_fog_frames;
+  return m_integrated[slot].image;
+}
+
+VkImageView VolumetricFogPass::integratedVolumeView(
+    uint32_t frame_index) const {
+  const uint32_t slot = frame_index % k_fog_frames;
+  return m_integrated[slot].view;
+}
+
 void VolumetricFogPass::apply(VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
                               const ForwardFrameState& frame_state, const ActiveFog& fog,
                               uint32_t frame_index,
                               const VolumetricFogDisplayParams* display) {
-  applyInternal(cmd, offscreen, VK_NULL_HANDLE, 0u, frame_state, fog,
-                frame_index, display, /*frame_graph_managed=*/false);
-}
-
-void VolumetricFogPass::recordApply(VkCommandBuffer cmd,
-                                    OffscreenRenderTarget* offscreen,
-                                    VkImageView scene_view,
-                                    const ForwardFrameState& frame_state,
-                                    const ActiveFog& fog, uint32_t frame_index,
-                                    const VolumetricFogDisplayParams* display,
-                                    uint64_t scene_view_id) {
-  applyInternal(cmd, offscreen, scene_view, scene_view_id, frame_state, fog,
-                frame_index, display, /*frame_graph_managed=*/true);
-}
-
-void VolumetricFogPass::applyInternal(
-    VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
-    VkImageView external_scene_view, uint64_t external_scene_id,
-    const ForwardFrameState& frame_state, const ActiveFog& fog,
-    uint32_t frame_index, const VolumetricFogDisplayParams* display,
-    bool frame_graph_managed) {
   if (offscreen == nullptr || m_density_pipeline == VK_NULL_HANDLE ||
       !isValid(fog.entity_id)) {
     return;
@@ -985,11 +993,111 @@ void VolumetricFogPass::applyInternal(
   if (m_density[0].image == VK_NULL_HANDLE) {
     return;
   }
-
-  const glm::mat4 view_proj = frame_state.projection * frame_state.view;
+  const uint32_t slot = frame_index % k_fog_frames;
   const glm::vec3 view_forward = volumetricFogViewForward(frame_state.view);
   const bool reuse_history =
-      m_history_valid && volumetricFogHistoryUseful(m_prev_view_forward, view_forward);
+      m_history_valid &&
+      volumetricFogHistoryUseful(m_prev_view_forward, view_forward);
+  uploadFogUniforms(extent.width, extent.height, frame_state, fog, frame_index,
+                    display, slot, reuse_history);
+  dispatchComputeStages(cmd, slot, /*skip_integrated_fragment_barrier=*/false);
+  recordCompositeInternal(cmd, offscreen, VK_NULL_HANDLE, 0u, frame_index,
+                          display, /*frame_graph_managed=*/false, slot);
+  m_prev_view_proj = frame_state.projection * frame_state.view;
+  m_prev_view_forward = view_forward;
+  m_history_valid = true;
+}
+
+void VolumetricFogPass::recordApply(VkCommandBuffer cmd,
+                                    OffscreenRenderTarget* offscreen,
+                                    VkImageView scene_view,
+                                    const ForwardFrameState& frame_state,
+                                    const ActiveFog& fog, uint32_t frame_index,
+                                    const VolumetricFogDisplayParams* display,
+                                    uint64_t scene_view_id) {
+  if (offscreen == nullptr || m_density_pipeline == VK_NULL_HANDLE ||
+      !isValid(fog.entity_id)) {
+    return;
+  }
+  const VkExtent2D extent = offscreen->getExtent();
+  ensureVolumes(extent.width, extent.height);
+  if (m_density[0].image == VK_NULL_HANDLE) {
+    return;
+  }
+  const uint32_t slot = frame_index % k_fog_frames;
+  const glm::vec3 view_forward = volumetricFogViewForward(frame_state.view);
+  const bool reuse_history =
+      m_history_valid &&
+      volumetricFogHistoryUseful(m_prev_view_forward, view_forward);
+  uploadFogUniforms(extent.width, extent.height, frame_state, fog, frame_index,
+                    display, slot, reuse_history);
+  dispatchComputeStages(cmd, slot, /*skip_integrated_fragment_barrier=*/false);
+  recordCompositeInternal(cmd, offscreen, scene_view, scene_view_id,
+                          frame_index, display, /*frame_graph_managed=*/true,
+                          slot);
+  m_prev_view_proj = frame_state.projection * frame_state.view;
+  m_prev_view_forward = view_forward;
+  m_history_valid = true;
+}
+
+void VolumetricFogPass::recordComputeStage(
+    VkCommandBuffer cmd, uint32_t width, uint32_t height,
+    const ForwardFrameState& frame_state, const ActiveFog& fog,
+    uint32_t frame_index, const VolumetricFogDisplayParams* display,
+    bool async_compute_queue) {
+  (void)async_compute_queue;
+  if (cmd == VK_NULL_HANDLE || m_density_pipeline == VK_NULL_HANDLE ||
+      !isValid(fog.entity_id)) {
+    return;
+  }
+  ensureVolumes(width, height);
+  if (m_density[0].image == VK_NULL_HANDLE) {
+    return;
+  }
+  const uint32_t slot = frame_index % k_fog_frames;
+  const glm::vec3 view_forward = volumetricFogViewForward(frame_state.view);
+  const bool reuse_history =
+      m_history_valid &&
+      volumetricFogHistoryUseful(m_prev_view_forward, view_forward);
+  uploadFogUniforms(width, height, frame_state, fog, frame_index, display, slot,
+                    reuse_history);
+  dispatchComputeStages(cmd, slot, /*skip_integrated_fragment_barrier=*/true);
+  m_prev_view_proj = frame_state.projection * frame_state.view;
+  m_prev_view_forward = view_forward;
+  m_history_valid = true;
+}
+
+void VolumetricFogPass::recordCompositeStage(
+    VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+    VkImageView scene_view, const ForwardFrameState& frame_state,
+    const ActiveFog& fog, uint32_t frame_index,
+    const VolumetricFogDisplayParams* display, uint64_t scene_view_id) {
+  (void)frame_state;
+  if (cmd == VK_NULL_HANDLE || offscreen == nullptr ||
+      m_composite_pipeline == VK_NULL_HANDLE || !isValid(fog.entity_id)) {
+    return;
+  }
+  const VkExtent2D extent = offscreen->getExtent();
+  ensureVolumes(extent.width, extent.height);
+  if (m_integrated[0].image == VK_NULL_HANDLE) {
+    return;
+  }
+  const uint32_t slot = frame_index % k_fog_frames;
+  // FrameGraph timeline semaphore wait and barrier already transitioned
+  // m_integrated[slot] to SHADER_READ_ONLY_OPTIMAL before this Graphics pass.
+  m_integrated[slot].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  recordCompositeInternal(cmd, offscreen, scene_view, scene_view_id,
+                          frame_index, display, /*frame_graph_managed=*/true,
+                          slot);
+}
+
+void VolumetricFogPass::uploadFogUniforms(
+    uint32_t width, uint32_t height, const ForwardFrameState& frame_state,
+    const ActiveFog& fog, uint32_t frame_index,
+    const VolumetricFogDisplayParams* display, uint32_t slot,
+    bool reuse_history) {
+  const VkExtent2D extent{width, height};
+  const glm::mat4 view_proj = frame_state.projection * frame_state.view;
   const bool centimetre_world =
       frame_state.lighting_scene != nullptr &&
       sceneIsCentimetreWorld(*frame_state.lighting_scene);
@@ -998,7 +1106,6 @@ void VolumetricFogPass::applyInternal(
   // 64 slices across 100 km and the courtyard density would vanish.
   const float far_z = volumetricFogVolumeFar(fog.fog.view_distance, centimetre_world);
   const FroxelGridZParams z_params = makeFroxelGridZParams(near_z, far_z, m_grid.z);
-  const uint32_t slot = frame_index % k_fog_frames;
 
   VolumetricFogUniformData ubo{};
   ubo.view_proj = view_proj;
@@ -1101,12 +1208,20 @@ void VolumetricFogPass::applyInternal(
   }
 
   m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
+}
 
+void VolumetricFogPass::dispatchComputeStages(
+    VkCommandBuffer cmd, uint32_t slot, bool skip_integrated_fragment_barrier) {
   const uint32_t current = m_history_index ^ 1u;
   const uint32_t history = m_history_index;
 
-  barrierVolume(cmd, m_density[slot], VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  const bool density_undef = m_density[slot].layout == VK_IMAGE_LAYOUT_UNDEFINED;
+  barrierVolume(cmd, m_density[slot], VK_IMAGE_LAYOUT_GENERAL,
+                density_undef ? 0u : VK_ACCESS_SHADER_READ_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT,
+                density_undef ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                              : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   if (!m_density_desc_valid[slot]) {
     writeDensityDescriptors(slot);
     m_density_desc_valid[slot] = true;
@@ -1122,8 +1237,13 @@ void VolumetricFogPass::applyInternal(
                   VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   }
-  barrierVolume(cmd, m_scatter[current], VK_IMAGE_LAYOUT_GENERAL, 0,
-                VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+  const bool scatter_undef =
+      m_scatter[current].layout == VK_IMAGE_LAYOUT_UNDEFINED;
+  barrierVolume(cmd, m_scatter[current], VK_IMAGE_LAYOUT_GENERAL,
+                scatter_undef ? 0u : VK_ACCESS_SHADER_READ_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT,
+                scatter_undef ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                              : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   if (m_scatter_desc_history[slot] != history || m_scatter_desc_current[slot] != current) {
     writeScatterDescriptors(slot, history, current);
@@ -1136,18 +1256,36 @@ void VolumetricFogPass::applyInternal(
                 VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
-  barrierVolume(cmd, m_integrated[slot], VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  // Transition m_integrated[slot] from UNDEFINED -> GENERAL. When a dedicated
+  // compute queue is active, m_integrated uses VK_SHARING_MODE_CONCURRENT so
+  // no QFOT is required on cross-frame reuse (integrate overwrites every voxel,
+  // and FIF wait guarantees frame N-2 finished reading this slot on Graphics).
+  m_integrated[slot].layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  barrierVolume(cmd, m_integrated[slot], VK_IMAGE_LAYOUT_GENERAL, 0,
+                VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   if (m_integrate_desc_scatter[slot] != current) {
     writeIntegrateDescriptors(slot, current);
     m_integrate_desc_scatter[slot] = current;
   }
   dispatchCompute(cmd, m_integrate_pipeline, m_integrate_pipeline_layout,
                   m_integrate_set[slot], (m_grid.x + 7u) / 8u, (m_grid.y + 7u) / 8u, 1u);
-  barrierVolume(cmd, m_integrated[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  if (!skip_integrated_fragment_barrier) {
+    barrierVolume(cmd, m_integrated[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  }
+  m_history_index = current;
+}
 
+void VolumetricFogPass::recordCompositeInternal(
+    VkCommandBuffer cmd, OffscreenRenderTarget* offscreen,
+    VkImageView external_scene_view, uint64_t external_scene_id,
+    uint32_t frame_index, const VolumetricFogDisplayParams* display,
+    bool frame_graph_managed, uint32_t slot) {
+  (void)frame_index;
+  const bool hdr_mode =
+      display != nullptr && display->hdr_scene_view != VK_NULL_HANDLE;
   if (!frame_graph_managed) {
     offscreen->cmdBarrierToShaderRead(cmd);
     offscreen->cmdBarrierDepthToShaderRead(cmd);
@@ -1233,11 +1371,6 @@ void VolumetricFogPass::applyInternal(
   offscreen->setCurrentLayout(frame_graph_managed
                                   ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
                                   : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-  m_prev_view_proj = view_proj;
-  m_prev_view_forward = view_forward;
-  m_history_index = current;
-  m_history_valid = true;
 }
 
 }  // namespace Blunder

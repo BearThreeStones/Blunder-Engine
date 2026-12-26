@@ -52,7 +52,18 @@ VkPipelineStageFlags toVkPipelineStageFlags(FrameGraphStageFlags flags) {
     out |= VK_PIPELINE_STAGE_TRANSFER_BIT;
   if ((flags & FrameGraphStage::k_fragment_shading_rate_attachment) != 0)
     out |= VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+  if ((flags & FrameGraphStage::k_bottom_of_pipe) != 0)
+    out |= VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
   return out;
+}
+
+constexpr VkPipelineStageFlags k_vk_compute_queue_stage_mask =
+    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+    VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+
+VkPipelineStageFlags sanitizeVkStagesForCompute(VkPipelineStageFlags stages) {
+  const VkPipelineStageFlags masked = stages & k_vk_compute_queue_stage_mask;
+  return masked != 0 ? masked : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 }
 
 VkAccessFlags toVkAccessFlags(FrameGraphAccessFlags flags) {
@@ -113,31 +124,111 @@ FrameGraphVulkanMapping mapFrameGraphBarrier(
   return mapped;
 }
 
+VkPipelineStageFlags toVkPipelineStageFlagsForQueue(
+    FrameGraphStageFlags flags, FrameGraphQueueKind queue,
+    bool dedicated_compute_active) {
+  const VkPipelineStageFlags out = toVkPipelineStageFlags(flags);
+  if (dedicated_compute_active && queue == FrameGraphQueueKind::AsyncCompute) {
+    return sanitizeVkStagesForCompute(out);
+  }
+  return out;
+}
+
 VulkanBarrierCommand buildVulkanBarrierCommand(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
     FrameGraphFormat format, VkImage image, VkImageAspectFlags aspect,
-    uint32_t mip_levels, uint32_t array_layers, VkBuffer buffer) {
-  const FrameGraphVulkanMapping mapped =
-      mapFrameGraphBarrier(barrier, shape, format);
+    uint32_t mip_levels, uint32_t array_layers, VkBuffer buffer,
+    uint32_t graphics_queue_family, uint32_t compute_queue_family) {
   VulkanBarrierCommand cmd{};
+  const bool is_qfot =
+      (barrier.qfot != FrameGraphQfotKind::None) &&
+      (graphics_queue_family != VK_QUEUE_FAMILY_IGNORED) &&
+      (compute_queue_family != VK_QUEUE_FAMILY_IGNORED) &&
+      (graphics_queue_family != compute_queue_family);
+  // If a graph compiled with QFOT barriers is ever recorded on a fallback
+  // device (!is_qfot), suppress the Release half and let the Acquire half emit
+  // a single intra-queue barrier with restored source sync state (P1-4).
+  if (!is_qfot && barrier.qfot == FrameGraphQfotKind::Release) {
+    cmd.should_emit = false;
+    return cmd;
+  }
+
+  FrameGraphBarrier effective_barrier = barrier;
+  if (!is_qfot && barrier.qfot == FrameGraphQfotKind::Acquire) {
+    effective_barrier.qfot = FrameGraphQfotKind::None;
+  }
+  const FrameGraphVulkanMapping mapped =
+      mapFrameGraphBarrier(effective_barrier, shape, format);
   cmd.is_buffer = mapped.is_buffer;
   cmd.src_stage = mapped.src_stage;
   cmd.dst_stage = mapped.dst_stage;
+
+  const uint32_t src_qf =
+      is_qfot ? ((barrier.src_queue == FrameGraphQueueKind::AsyncCompute)
+                     ? compute_queue_family
+                     : graphics_queue_family)
+              : VK_QUEUE_FAMILY_IGNORED;
+  const uint32_t dst_qf =
+      is_qfot ? ((barrier.dst_queue == FrameGraphQueueKind::AsyncCompute)
+                     ? compute_queue_family
+                     : graphics_queue_family)
+              : VK_QUEUE_FAMILY_IGNORED;
+
+  const bool is_release = is_qfot && barrier.qfot == FrameGraphQfotKind::Release;
+  const bool is_acquire = is_qfot && barrier.qfot == FrameGraphQfotKind::Acquire;
+  const bool is_concurrent_cross_queue =
+      !is_qfot && (barrier.qfot == FrameGraphQfotKind::None) &&
+      (graphics_queue_family != VK_QUEUE_FAMILY_IGNORED) &&
+      (compute_queue_family != VK_QUEUE_FAMILY_IGNORED) &&
+      (graphics_queue_family != compute_queue_family) &&
+      (barrier.src_queue != barrier.dst_queue);
+
+  if (is_release) {
+    cmd.dst_stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+    if (barrier.src_queue == FrameGraphQueueKind::AsyncCompute) {
+      cmd.src_stage = sanitizeVkStagesForCompute(cmd.src_stage);
+    }
+  } else if (is_acquire) {
+    if (barrier.dst_queue == FrameGraphQueueKind::AsyncCompute) {
+      cmd.dst_stage = sanitizeVkStagesForCompute(cmd.dst_stage);
+    }
+    // Match the semaphore wait dstStageMask so the Acquire layout transition
+    // executes after the cross-queue timeline semaphore wait completes.
+    cmd.src_stage = cmd.dst_stage;
+  } else if (is_concurrent_cross_queue) {
+    if (barrier.dst_queue == FrameGraphQueueKind::AsyncCompute) {
+      cmd.dst_stage = sanitizeVkStagesForCompute(cmd.dst_stage);
+    }
+    // The cross-queue timeline semaphore already orders producer writes before
+    // this queue's dst_stage; keep src_stage on the active queue so Compute
+    // never sees Graphics stage bits.
+    cmd.src_stage = cmd.dst_stage;
+  } else if (graphics_queue_family != VK_QUEUE_FAMILY_IGNORED &&
+             compute_queue_family != VK_QUEUE_FAMILY_IGNORED &&
+             graphics_queue_family != compute_queue_family &&
+             barrier.src_queue == FrameGraphQueueKind::AsyncCompute &&
+             barrier.dst_queue == FrameGraphQueueKind::AsyncCompute) {
+    cmd.src_stage = sanitizeVkStagesForCompute(cmd.src_stage);
+    cmd.dst_stage = sanitizeVkStagesForCompute(cmd.dst_stage);
+  }
 
   if (mapped.is_buffer) {
     const bool is_read_read =
         !barrier.aliasing && !barrier.from.undefined &&
         barrier.from.access == FrameGraphAccessKind::Read &&
         barrier.to.access == FrameGraphAccessKind::Read;
-    if (is_read_read && barrier.from.usage == barrier.to.usage) {
+    if (!is_qfot && is_read_read && barrier.from.usage == barrier.to.usage) {
       cmd.should_emit = false;
       return cmd;
     }
     cmd.buffer_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-    cmd.buffer_barrier.srcAccessMask = is_read_read ? 0u : mapped.src_access;
-    cmd.buffer_barrier.dstAccessMask = mapped.dst_access;
-    cmd.buffer_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    cmd.buffer_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd.buffer_barrier.srcAccessMask =
+        (is_acquire || is_concurrent_cross_queue || is_read_read)
+            ? 0u
+            : mapped.src_access;
+    cmd.buffer_barrier.dstAccessMask = is_release ? 0u : mapped.dst_access;
+    cmd.buffer_barrier.srcQueueFamilyIndex = src_qf;
+    cmd.buffer_barrier.dstQueueFamilyIndex = dst_qf;
     cmd.buffer_barrier.buffer = buffer;
     cmd.buffer_barrier.offset = 0;
     cmd.buffer_barrier.size = VK_WHOLE_SIZE;
@@ -149,31 +240,37 @@ VulkanBarrierCommand buildVulkanBarrierCommand(
       !barrier.aliasing && !barrier.from.undefined &&
       barrier.from.access == FrameGraphAccessKind::Read &&
       barrier.to.access == FrameGraphAccessKind::Read;
-  if (is_read_read && barrier.from.usage == barrier.to.usage &&
+  if (!is_qfot && is_read_read && barrier.from.usage == barrier.to.usage &&
       mapped.old_layout == mapped.new_layout) {
     cmd.should_emit = false;
     return cmd;
   }
 
-  VkAccessFlags dst_access = mapped.dst_access;
-  if (mapped.new_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
-      (dst_access & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) != 0 &&
-      mapped.old_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
-    dst_access |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-  }
-  if (mapped.new_layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
-      (dst_access & VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) != 0 &&
-      mapped.old_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
-    dst_access |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+  VkAccessFlags dst_access = is_release ? 0u : mapped.dst_access;
+  if (!is_release) {
+    if (mapped.new_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+        (dst_access & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) != 0 &&
+        mapped.old_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
+      dst_access |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+    }
+    if (mapped.new_layout ==
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
+        (dst_access & VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) != 0 &&
+        mapped.old_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
+      dst_access |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+    }
   }
 
   cmd.image_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  cmd.image_barrier.srcAccessMask = is_read_read ? 0u : mapped.src_access;
+  cmd.image_barrier.srcAccessMask =
+      (is_acquire || is_concurrent_cross_queue || is_read_read)
+          ? 0u
+          : mapped.src_access;
   cmd.image_barrier.dstAccessMask = dst_access;
   cmd.image_barrier.oldLayout = mapped.old_layout;
   cmd.image_barrier.newLayout = mapped.new_layout;
-  cmd.image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  cmd.image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  cmd.image_barrier.srcQueueFamilyIndex = src_qf;
+  cmd.image_barrier.dstQueueFamilyIndex = dst_qf;
   cmd.image_barrier.image = image;
   cmd.image_barrier.subresourceRange.aspectMask = aspect;
   cmd.image_barrier.subresourceRange.baseMipLevel = 0;
@@ -187,9 +284,17 @@ VulkanBarrierCommand buildVulkanBarrierCommand(
 }
 
 void VulkanFrameGraphRecorder::bind(FrameGraph* graph,
-                                    VkCommandBuffer command_buffer) {
+                                    VkCommandBuffer command_buffer,
+                                    FrameGraphQueueKind active_queue,
+                                    uint32_t graphics_queue_family,
+                                    uint32_t compute_queue_family,
+                                    bool dedicated_compute_active) {
   m_graph = graph;
   m_command_buffer = command_buffer;
+  m_active_queue = active_queue;
+  m_graphics_queue_family = graphics_queue_family;
+  m_compute_queue_family = compute_queue_family;
+  m_dedicated_compute_active = dedicated_compute_active;
 }
 
 void VulkanFrameGraphRecorder::pipelineBarrier(
@@ -213,7 +318,8 @@ void VulkanFrameGraphRecorder::pipelineBarrier(
           barrier.resource.index);
     }
     const VulkanBarrierCommand cmd = buildVulkanBarrierCommand(
-        barrier, shape, desc.format, VK_NULL_HANDLE, 0, 1u, 1u, vk_buffer);
+        barrier, shape, desc.format, VK_NULL_HANDLE, 0, 1u, 1u, vk_buffer,
+        m_graphics_queue_family, m_compute_queue_family);
     if (!cmd.should_emit) {
       return;
     }
@@ -242,7 +348,8 @@ void VulkanFrameGraphRecorder::pipelineBarrier(
   }
   const VulkanBarrierCommand cmd = buildVulkanBarrierCommand(
       barrier, shape, desc.format, image, vk_tex->aspectMask(),
-      vk_tex->mipLevels(), vk_tex->arrayLayers(), VK_NULL_HANDLE);
+      vk_tex->mipLevels(), vk_tex->arrayLayers(), VK_NULL_HANDLE,
+      m_graphics_queue_family, m_compute_queue_family);
   if (!cmd.should_emit) {
     return;
   }

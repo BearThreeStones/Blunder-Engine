@@ -195,6 +195,25 @@ void appendJsonSyncState(std::string& out,
   out.push_back('}');
 }
 
+FrameGraphStageFlags sanitizeStagesForQueue(FrameGraphStageFlags stages,
+                                            FrameGraphQueueKind queue) {
+  if (queue != FrameGraphQueueKind::AsyncCompute) {
+    return stages;
+  }
+  const FrameGraphStageFlags masked =
+      stages & FrameGraphStage::k_compute_queue_stage_mask;
+  return masked != FrameGraphStage::k_none ? masked
+                                           : FrameGraphStage::k_compute_shader;
+}
+
+uint32_t queueMaskBit(FrameGraphQueueKind queue) {
+  return 1u << static_cast<uint32_t>(queue);
+}
+
+bool isSingleQueueMask(uint32_t mask) {
+  return mask != 0u && (mask & (mask - 1u)) == 0u;
+}
+
 void appendFlagName(std::string& out, const char* name) {
   if (!out.empty()) {
     out.push_back('|');
@@ -267,6 +286,18 @@ const char* frameGraphQueueKindName(FrameGraphQueueKind queue) {
       return "Graphics";
     case FrameGraphQueueKind::AsyncCompute:
       return "AsyncCompute";
+  }
+  return "Unknown";
+}
+
+const char* frameGraphQfotKindName(FrameGraphQfotKind kind) {
+  switch (kind) {
+    case FrameGraphQfotKind::None:
+      return "None";
+    case FrameGraphQfotKind::Release:
+      return "Release";
+    case FrameGraphQfotKind::Acquire:
+      return "Acquire";
   }
   return "Unknown";
 }
@@ -356,6 +387,9 @@ std::string frameGraphStageFlagsName(FrameGraphStageFlags flags) {
   }
   if ((flags & FrameGraphStage::k_fragment_shading_rate_attachment) != 0) {
     appendFlagName(out, "FragmentShadingRateAttachment");
+  }
+  if ((flags & FrameGraphStage::k_bottom_of_pipe) != 0) {
+    appendFlagName(out, "BottomOfPipe");
   }
   return out;
 }
@@ -474,25 +508,8 @@ FrameGraphSyncState deriveFrameGraphSyncState(
 
 FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape) {
-  FrameGraphBarrierSync out{};
-  out.is_buffer = shape == FrameGraphResourceShape::Buffer;
-  if (barrier.from.undefined && barrier.aliasing) {
-    FrameGraphResourceState prev = barrier.from;
-    prev.undefined = false;
-    out.src = deriveFrameGraphSyncState(prev, shape);
-    out.src.layout = FrameGraphImageLayout::Undefined;
-    out.src.stage |= barrier.aliasing_src_stages;
-    out.src.access = (out.src.access | barrier.aliasing_src_access) &
-                     k_frame_graph_write_access_mask;
-  } else {
-    out.src = deriveFrameGraphSyncState(barrier.from, shape);
-  }
-  out.dst = deriveFrameGraphSyncState(barrier.to, shape);
-  if (out.is_buffer) {
-    out.src.layout = FrameGraphImageLayout::Undefined;
-    out.dst.layout = FrameGraphImageLayout::Undefined;
-  }
-  return out;
+  return deriveFrameGraphBarrierSync(barrier, shape,
+                                     FrameGraphFormat::Undefined);
 }
 
 FrameGraphSyncState deriveFrameGraphSyncState(
@@ -527,6 +544,18 @@ FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     out.src = deriveFrameGraphSyncState(barrier.from, shape, format);
   }
   out.dst = deriveFrameGraphSyncState(barrier.to, shape, format);
+  if (barrier.qfot == FrameGraphQfotKind::Release) {
+    out.src.stage = sanitizeStagesForQueue(out.src.stage, barrier.src_queue);
+    out.dst.stage = FrameGraphStage::k_bottom_of_pipe;
+    out.dst.access = FrameGraphAccess::k_none;
+  } else if (barrier.qfot == FrameGraphQfotKind::Acquire) {
+    out.dst.stage = sanitizeStagesForQueue(out.dst.stage, barrier.dst_queue);
+    out.src.stage = out.dst.stage;
+    out.src.access = FrameGraphAccess::k_none;
+  } else {
+    out.src.stage = sanitizeStagesForQueue(out.src.stage, barrier.src_queue);
+    out.dst.stage = sanitizeStagesForQueue(out.dst.stage, barrier.dst_queue);
+  }
   if (out.is_buffer) {
     out.src.layout = FrameGraphImageLayout::Undefined;
     out.dst.layout = FrameGraphImageLayout::Undefined;
@@ -761,20 +790,22 @@ FrameGraphHandle GraphBuilder::createTransientBuffer(
 
 FrameGraphHandle GraphBuilder::importExternal(const FrameGraphResourceDesc& desc,
                                               rhi::IGpuTexture* texture,
-                                              const char* debug_name) {
+                                              const char* debug_name,
+                                              bool concurrent_queues) {
   m_graph->noteSetupMutation();
   return m_graph->addResource(FrameGraphResourceKind::External,
                               FrameGraphResourceShape::Texture, desc,
-                              debug_name, texture, nullptr);
+                              debug_name, texture, nullptr, concurrent_queues);
 }
 
 FrameGraphHandle GraphBuilder::importExternal(const FrameGraphResourceDesc& desc,
                                               rhi::IGpuBuffer* buffer,
-                                              const char* debug_name) {
+                                              const char* debug_name,
+                                              bool concurrent_queues) {
   m_graph->noteSetupMutation();
   return m_graph->addResource(FrameGraphResourceKind::External,
                               FrameGraphResourceShape::Buffer, desc,
-                              debug_name, nullptr, buffer);
+                              debug_name, nullptr, buffer, concurrent_queues);
 }
 
 FrameGraphPassHandle GraphBuilder::addPass(const char* debug_name,
@@ -840,11 +871,15 @@ void FrameGraph::reset() {
   m_accesses.clear();
   m_live_passes.clear();
   m_pass_live_pos.clear();
+  m_pass_submission.clear();
+  m_live_adj.clear();
+  m_submissions.clear();
   m_barriers.clear();
   m_transient_slots.clear();
   m_slot_textures.clear();
   m_slot_buffers.clear();
   m_compile_candidates.clear();
+  m_compile_options = FrameGraphCompileOptions{};
   m_invalid_pass = false;
   m_compiled = false;
   m_allocated = false;
@@ -856,13 +891,15 @@ FrameGraphHandle FrameGraph::addResource(FrameGraphResourceKind kind,
                                          const FrameGraphResourceDesc& desc,
                                          const char* debug_name,
                                          rhi::IGpuTexture* texture,
-                                         rhi::IGpuBuffer* buffer) {
+                                         rhi::IGpuBuffer* buffer,
+                                         bool concurrent_queues) {
   Resource resource;
   resource.kind = kind;
   resource.shape = shape;
   resource.desc = desc;
   resource.texture = texture;
   resource.buffer = buffer;
+  resource.concurrent_queues = concurrent_queues;
   if (debug_name != nullptr) {
     resource.debug_name = debug_name;
   }
@@ -919,6 +956,9 @@ bool FrameGraph::passIndexOk(FrameGraphPassHandle pass) const {
 void FrameGraph::clearCompileOutput() {
   m_live_passes.clear();
   m_pass_live_pos.clear();
+  m_pass_submission.clear();
+  m_live_adj.clear();
+  m_submissions.clear();
   m_transient_slots.clear();
   for (Resource& resource : m_resources) {
     resource.live = false;
@@ -965,6 +1005,11 @@ void FrameGraph::detachPoolAllocation() {
 
 void FrameGraph::clearBarrierPlan() {
   m_barriers.clear();
+  for (FrameGraphSubmission& sub : m_submissions) {
+    sub.waits.clear();
+    sub.signal_value = 0;
+    sub.release_barriers.clear();
+  }
   m_barriers_planned = false;
 }
 
@@ -1004,6 +1049,28 @@ FrameGraphQueueKind FrameGraph::passQueue(FrameGraphPassHandle pass) const {
   return m_passes[pass.index].queue;
 }
 
+FrameGraphQueueKind FrameGraph::effectivePassQueue(
+    FrameGraphPassHandle pass) const {
+  if (!passIndexOk(pass) || !m_compile_options.dedicated_async_compute) {
+    return FrameGraphQueueKind::Graphics;
+  }
+  return m_passes[pass.index].queue;
+}
+
+uint32_t FrameGraph::passSubmissionIndex(FrameGraphPassHandle pass) const {
+  if (!passIndexOk(pass) || pass.index >= m_pass_submission.size()) {
+    return ~0u;
+  }
+  return m_pass_submission[pass.index];
+}
+
+const std::vector<FrameGraphSubmission>& FrameGraph::submissions() const {
+  if (!m_compiled) {
+    return m_empty_submissions;
+  }
+  return m_submissions;
+}
+
 const std::string& FrameGraph::passName(FrameGraphPassHandle pass) const {
   if (!passIndexOk(pass)) {
     return k_empty_name;
@@ -1023,6 +1090,13 @@ bool FrameGraph::isResourceLive(FrameGraphHandle resource) const {
     return false;
   }
   return m_resources[resource.index].live;
+}
+
+bool FrameGraph::isResourceConcurrent(FrameGraphHandle resource) const {
+  if (!resourceIndexOk(resource)) {
+    return false;
+  }
+  return m_resources[resource.index].concurrent_queues;
 }
 
 FrameGraphLifetime FrameGraph::lifetime(FrameGraphHandle resource) const {
@@ -1124,6 +1198,7 @@ FrameGraphCapacityStats FrameGraph::capacityStats() const {
   stats.live_passes_capacity = m_live_passes.capacity();
   stats.barriers_capacity = m_barriers.capacity();
   stats.transient_slots_capacity = m_transient_slots.capacity();
+  stats.submissions_capacity = m_submissions.capacity();
   return stats;
 }
 
@@ -1222,6 +1297,17 @@ void FrameGraph::planTransientPool() {
   m_compile_candidates.clear();
 
   const uint32_t resource_count = static_cast<uint32_t>(m_resources.size());
+  std::vector<uint32_t> res_queue_mask(resource_count, 0u);
+  if (m_compile_options.dedicated_async_compute) {
+    for (const FrameGraphPassHandle& pass_handle : m_live_passes) {
+      const uint32_t qbit = queueMaskBit(effectivePassQueue(pass_handle));
+      const Pass& pass = m_passes[pass_handle.index];
+      for (uint32_t a = pass.first_access; a != ~0u; a = m_accesses[a].next) {
+        res_queue_mask[m_accesses[a].resource.index] |= qbit;
+      }
+    }
+  }
+
   for (uint32_t i = 0; i < resource_count; ++i) {
     Resource& res = m_resources[i];
     res.pool_slot = k_invalid_pool_slot;
@@ -1243,17 +1329,24 @@ void FrameGraph::planTransientPool() {
               return a_idx < b_idx;
             });
 
+  std::vector<uint32_t> slot_queue_mask;
+  slot_queue_mask.reserve(m_compile_candidates.size());
+
   for (uint32_t res_index : m_compile_candidates) {
     Resource& res = m_resources[res_index];
     const FrameGraphResourceDesc norm_desc =
         normalizeDescForPool(res.shape, res.desc);
+    const uint32_t rmask = res_queue_mask[res_index];
 
     uint32_t matched_slot = k_invalid_pool_slot;
     for (uint32_t slot_index = 0;
          slot_index < static_cast<uint32_t>(m_transient_slots.size());
          ++slot_index) {
       FrameGraphTransientSlot& slot = m_transient_slots[slot_index];
-      if (slot.shape == res.shape &&
+      const bool queue_safe =
+          !m_compile_options.dedicated_async_compute ||
+          (isSingleQueueMask(rmask) && slot_queue_mask[slot_index] == rmask);
+      if (queue_safe && slot.shape == res.shape &&
           descEqualForPool(res.shape, slot.desc, norm_desc) &&
           slot.last_use < res.lifetime.first) {
         matched_slot = slot_index;
@@ -1275,14 +1368,17 @@ void FrameGraph::planTransientPool() {
       slot.last_use = res.lifetime.last;
       slot.resources.push_back(FrameGraphHandle{res_index});
       m_transient_slots.push_back(std::move(slot));
+      slot_queue_mask.push_back(rmask);
     }
 
     res.pool_slot = matched_slot;
   }
 }
 
-FrameGraphCompileResult FrameGraph::compile() {
+FrameGraphCompileResult FrameGraph::compile(
+    const FrameGraphCompileOptions& options) {
   m_compiled = false;
+  m_compile_options = options;
   clearCompileOutput();
 
   if (m_invalid_pass) {
@@ -1328,6 +1424,14 @@ FrameGraphCompileResult FrameGraph::compile() {
   }
   if (!any_sink) {
     return fail(FrameGraphCompileReason::NoSink);
+  }
+
+  std::vector<FrameGraphQueueKind> eff_queue(pass_count,
+                                             FrameGraphQueueKind::Graphics);
+  if (m_compile_options.dedicated_async_compute) {
+    for (uint32_t p = 0; p < pass_count; ++p) {
+      eff_queue[p] = m_passes[p].queue;
+    }
   }
 
   std::vector<std::vector<uint32_t>> adj(pass_count);
@@ -1398,6 +1502,54 @@ FrameGraphCompileResult FrameGraph::compile() {
     }
   }
 
+  // Add cross-queue Read -> Read serialization edges ONLY between live passes,
+  // so dead AsyncCompute readers are never resurrected by a live Graphics
+  // reader (P1-3). For concurrent_queues resources, skip same-layout reads so
+  // they can overlap without QFOT, but serialize reads requiring different
+  // image layouts so a layout transition cannot race another queue's read.
+  if (m_compile_options.dedicated_async_compute) {
+    struct ReaderState {
+      uint32_t pass_index{0};
+      FrameGraphImageLayout layout{FrameGraphImageLayout::Undefined};
+    };
+    std::vector<ReaderState> reader_states;
+    for (uint32_t resource_index = 0; resource_index < resource_count;
+         ++resource_index) {
+      const Resource& res = m_resources[resource_index];
+      reader_states.clear();
+      for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
+        const Pass& pass = m_passes[pass_index];
+        for (uint32_t a = pass.first_access; a != ~0u; a = m_accesses[a].next) {
+          const AccessNode& access = m_accesses[a];
+          if (access.resource.index != resource_index) {
+            continue;
+          }
+          if (access.kind == FrameGraphAccessKind::Read) {
+            if (reach_sink[pass_index] == 0) {
+              continue;
+            }
+            FrameGraphResourceState state{};
+            state.undefined = false;
+            state.access = access.kind;
+            state.usage = access.usage;
+            const FrameGraphImageLayout layout =
+                deriveFrameGraphSyncState(state, res.shape, res.desc.format)
+                    .layout;
+            for (const ReaderState& prev : reader_states) {
+              if (eff_queue[prev.pass_index] != eff_queue[pass_index] &&
+                  (!res.concurrent_queues || prev.layout != layout)) {
+                add_edge(prev.pass_index, pass_index);
+              }
+            }
+            reader_states.push_back(ReaderState{pass_index, layout});
+          } else {
+            reader_states.clear();
+          }
+        }
+      }
+    }
+  }
+
   uint32_t live_count = 0;
   std::vector<uint32_t> live_indegree(pass_count, 0);
   for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
@@ -1412,32 +1564,113 @@ FrameGraphCompileResult FrameGraph::compile() {
     }
   }
 
-  std::queue<uint32_t> ready;
-  for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
-    if (reach_sink[pass_index] != 0 && live_indegree[pass_index] == 0) {
-      ready.push(pass_index);
+  std::vector<uint32_t> topo;
+  topo.reserve(live_count);
+  m_pass_submission.assign(pass_count, ~0u);
+  m_submissions.clear();
+
+  if (!m_compile_options.dedicated_async_compute) {
+    std::queue<uint32_t> ready;
+    for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
+      if (reach_sink[pass_index] != 0 && live_indegree[pass_index] == 0) {
+        ready.push(pass_index);
+      }
+    }
+    std::vector<uint32_t> remaining_indegree = live_indegree;
+    while (!ready.empty()) {
+      const uint32_t pass_index = ready.front();
+      ready.pop();
+      topo.push_back(pass_index);
+      for (uint32_t next : adj[pass_index]) {
+        if (reach_sink[next] == 0) {
+          continue;
+        }
+        --remaining_indegree[next];
+        if (remaining_indegree[next] == 0) {
+          ready.push(next);
+        }
+      }
+    }
+    if (topo.size() != live_count) {
+      return fail(FrameGraphCompileReason::Cycle);
+    }
+    FrameGraphSubmission sub{};
+    sub.submission_index = 0;
+    sub.queue = FrameGraphQueueKind::Graphics;
+    sub.passes.reserve(topo.size());
+    for (uint32_t pass_index : topo) {
+      sub.passes.push_back(FrameGraphPassHandle{pass_index});
+      m_pass_submission[pass_index] = 0;
+    }
+    m_submissions.push_back(std::move(sub));
+  } else {
+    using MinHeap = std::priority_queue<uint32_t, std::vector<uint32_t>,
+                                        std::greater<uint32_t>>;
+    MinHeap ready[2];
+    for (uint32_t pass_index = 0; pass_index < pass_count; ++pass_index) {
+      if (reach_sink[pass_index] != 0 && live_indegree[pass_index] == 0) {
+        ready[static_cast<uint32_t>(eff_queue[pass_index])].push(pass_index);
+      }
+    }
+    std::vector<uint32_t> remaining_indegree = live_indegree;
+    std::vector<uint8_t> cross_queue_blocked(pass_count, 0);
+    const FrameGraphQueueKind wave_order[2] = {
+        FrameGraphQueueKind::AsyncCompute, FrameGraphQueueKind::Graphics};
+    while (!ready[0].empty() || !ready[1].empty()) {
+      MinHeap next_ready[2];
+      std::fill(cross_queue_blocked.begin(), cross_queue_blocked.end(), 0);
+      for (FrameGraphQueueKind q : wave_order) {
+        const uint32_t qi = static_cast<uint32_t>(q);
+        if (ready[qi].empty()) {
+          continue;
+        }
+        FrameGraphSubmission sub{};
+        sub.submission_index = static_cast<uint32_t>(m_submissions.size());
+        sub.queue = q;
+        while (!ready[qi].empty()) {
+          const uint32_t u = ready[qi].top();
+          ready[qi].pop();
+          topo.push_back(u);
+          sub.passes.push_back(FrameGraphPassHandle{u});
+          m_pass_submission[u] = sub.submission_index;
+          for (uint32_t w : adj[u]) {
+            if (reach_sink[w] == 0) {
+              continue;
+            }
+            const uint32_t wi = static_cast<uint32_t>(eff_queue[w]);
+            if (wi != qi) {
+              // Defer passes with cross-queue predecessors from the current
+              // wave into next_ready so the current wave's other queue stays
+              // wait-free for Wave 0 overlap (P1-1).
+              cross_queue_blocked[w] = 1;
+            }
+            --remaining_indegree[w];
+            if (remaining_indegree[w] == 0) {
+              if (wi == qi && cross_queue_blocked[w] == 0) {
+                ready[wi].push(w);
+              } else {
+                next_ready[wi].push(w);
+              }
+            }
+          }
+        }
+        m_submissions.push_back(std::move(sub));
+      }
+      ready[0] = std::move(next_ready[0]);
+      ready[1] = std::move(next_ready[1]);
+    }
+    if (topo.size() != live_count) {
+      return fail(FrameGraphCompileReason::Cycle);
     }
   }
 
-  std::vector<uint32_t> topo;
-  topo.reserve(live_count);
-  std::vector<uint32_t> remaining_indegree = live_indegree;
-  while (!ready.empty()) {
-    const uint32_t pass_index = ready.front();
-    ready.pop();
-    topo.push_back(pass_index);
-    for (uint32_t next : adj[pass_index]) {
-      if (reach_sink[next] == 0) {
-        continue;
-      }
-      --remaining_indegree[next];
-      if (remaining_indegree[next] == 0) {
-        ready.push(next);
+  m_live_adj.assign(pass_count, {});
+  for (uint32_t u : topo) {
+    for (uint32_t w : adj[u]) {
+      if (reach_sink[w] != 0) {
+        m_live_adj[u].push_back(w);
       }
     }
-  }
-  if (topo.size() != live_count) {
-    return fail(FrameGraphCompileReason::Cycle);
   }
 
   m_pass_live_pos.assign(pass_count, ~0u);
@@ -1488,6 +1721,11 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
   }
 
   m_barriers.clear();
+  for (FrameGraphSubmission& sub : m_submissions) {
+    sub.waits.clear();
+    sub.signal_value = 0;
+    sub.release_barriers.clear();
+  }
   const uint32_t resource_count = static_cast<uint32_t>(m_resources.size());
 
   struct ChainPass {
@@ -1558,6 +1796,7 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
 
     const FrameGraphHandle handle{resource_index};
     if (resource.kind == FrameGraphResourceKind::Transient) {
+      const FrameGraphQueueKind q_first = effectivePassQueue(chain.front().pass);
       FrameGraphBarrier row;
       row.resource = handle;
       row.from.undefined = true;
@@ -1565,6 +1804,9 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
       row.after = FrameGraphPassHandle{};
       row.before = chain.front().pass;
       row.aliasing = false;
+      row.qfot = FrameGraphQfotKind::None;
+      row.src_queue = q_first;
+      row.dst_queue = q_first;
 
       if (resource.pool_slot < m_transient_slots.size()) {
         const std::vector<FrameGraphHandle>& slot_resources =
@@ -1585,6 +1827,7 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
               row.aliasing_src_stages = prev_last.all_stages;
               row.aliasing_src_access = prev_last.write_access;
               row.after = prev_last.pass;
+              row.src_queue = effectivePassQueue(prev_last.pass);
               row.aliasing = true;
             }
             break;
@@ -1597,19 +1840,50 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
     for (uint32_t i = 1; i < static_cast<uint32_t>(chain.size()); ++i) {
       const FrameGraphResourceState& from = chain[i - 1].last;
       const FrameGraphResourceState& to = chain[i].first;
-      if (!from.undefined && !to.undefined &&
+      const FrameGraphQueueKind q_src = effectivePassQueue(chain[i - 1].pass);
+      const FrameGraphQueueKind q_dst = effectivePassQueue(chain[i].pass);
+      const bool cross_queue =
+          m_compile_options.dedicated_async_compute && (q_src != q_dst);
+      const bool use_qfot = cross_queue && !resource.concurrent_queues;
+      if (!use_qfot && !from.undefined && !to.undefined &&
           from.access == FrameGraphAccessKind::Read &&
           to.access == FrameGraphAccessKind::Read && from.usage == to.usage) {
         continue;
       }
-      FrameGraphBarrier row;
-      row.resource = handle;
-      row.from = from;
-      row.to = to;
-      row.after = chain[i - 1].pass;
-      row.before = chain[i].pass;
-      row.aliasing = false;
-      m_barriers.push_back(row);
+      if (!use_qfot) {
+        FrameGraphBarrier row;
+        row.resource = handle;
+        row.from = from;
+        row.to = to;
+        row.after = chain[i - 1].pass;
+        row.before = chain[i].pass;
+        row.aliasing = false;
+        row.qfot = FrameGraphQfotKind::None;
+        row.src_queue = q_src;
+        row.dst_queue = q_dst;
+        m_barriers.push_back(row);
+      } else {
+        FrameGraphBarrier rel;
+        rel.resource = handle;
+        rel.from = from;
+        rel.to = to;
+        rel.after = chain[i - 1].pass;
+        rel.before = chain[i].pass;
+        rel.aliasing = false;
+        rel.qfot = FrameGraphQfotKind::Release;
+        rel.src_queue = q_src;
+        rel.dst_queue = q_dst;
+        m_barriers.push_back(rel);
+
+        const uint32_t sub_src = m_pass_submission[chain[i - 1].pass.index];
+        if (sub_src < m_submissions.size()) {
+          m_submissions[sub_src].release_barriers.push_back(rel);
+        }
+
+        FrameGraphBarrier acq = rel;
+        acq.qfot = FrameGraphQfotKind::Acquire;
+        m_barriers.push_back(acq);
+      }
     }
   }
 
@@ -1620,11 +1894,217 @@ FrameGraphPlanBarriersResult FrameGraph::planBarriers() {
               if (a_pos != b_pos) {
                 return a_pos < b_pos;
               }
-              return a.resource.index < b.resource.index;
+              if (a.resource.index != b.resource.index) {
+                return a.resource.index < b.resource.index;
+              }
+              return static_cast<uint8_t>(a.qfot) <
+                     static_cast<uint8_t>(b.qfot);
             });
+
+  for (FrameGraphSubmission& sub : m_submissions) {
+    std::sort(sub.release_barriers.begin(), sub.release_barriers.end(),
+              [](const FrameGraphBarrier& a, const FrameGraphBarrier& b) {
+                if (a.resource.index != b.resource.index) {
+                  return a.resource.index < b.resource.index;
+                }
+                return a.before.index < b.before.index;
+              });
+  }
+
+  if (m_compile_options.dedicated_async_compute && !m_submissions.empty()) {
+    const std::size_t sub_count = m_submissions.size();
+    struct ReqWait {
+      uint32_t src_sub{0};
+      FrameGraphQueueKind src_queue{FrameGraphQueueKind::Graphics};
+      FrameGraphStageFlags dst_stages{FrameGraphStage::k_none};
+    };
+    std::vector<std::vector<ReqWait>> req_waits(sub_count);
+    std::vector<uint8_t> needs_signal(sub_count, 0);
+
+    auto add_req_wait = [&](uint32_t dst_sub, uint32_t src_sub,
+                            FrameGraphQueueKind src_queue,
+                            FrameGraphStageFlags stages) {
+      if (dst_sub >= sub_count || src_sub >= sub_count || dst_sub == src_sub) {
+        return;
+      }
+      needs_signal[src_sub] = 1;
+      for (ReqWait& rw : req_waits[dst_sub]) {
+        if (rw.src_sub == src_sub && rw.src_queue == src_queue) {
+          rw.dst_stages |= stages;
+          return;
+        }
+      }
+      req_waits[dst_sub].push_back(ReqWait{src_sub, src_queue, stages});
+    };
+
+    for (const FrameGraphBarrier& b : m_barriers) {
+      if (b.qfot != FrameGraphQfotKind::Acquire) {
+        continue;
+      }
+      const uint32_t src_sub = m_pass_submission[b.after.index];
+      const uint32_t dst_sub = m_pass_submission[b.before.index];
+      const FrameGraphResourceShape shape = m_resources[b.resource.index].shape;
+      const FrameGraphFormat format = m_resources[b.resource.index].desc.format;
+      const FrameGraphBarrierSync sync =
+          deriveFrameGraphBarrierSync(b, shape, format);
+      add_req_wait(dst_sub, src_sub, b.src_queue, sync.dst.stage);
+    }
+
+    for (const FrameGraphPassHandle& u_handle : m_live_passes) {
+      const uint32_t u = u_handle.index;
+      const uint32_t src_sub = m_pass_submission[u];
+      const FrameGraphQueueKind q_src = effectivePassQueue(u_handle);
+      for (uint32_t w : m_live_adj[u]) {
+        const FrameGraphQueueKind q_dst =
+            effectivePassQueue(FrameGraphPassHandle{w});
+        if (q_src == q_dst) {
+          continue;
+        }
+        const uint32_t dst_sub = m_pass_submission[w];
+        FrameGraphStageFlags stages = FrameGraphStage::k_none;
+        const Pass& pass_u = m_passes[u];
+        const Pass& pass_w = m_passes[w];
+        for (uint32_t aw = pass_w.first_access; aw != ~0u;
+             aw = m_accesses[aw].next) {
+          const AccessNode& access_w = m_accesses[aw];
+          bool shared = false;
+          for (uint32_t au = pass_u.first_access; au != ~0u;
+               au = m_accesses[au].next) {
+            if (m_accesses[au].resource.index == access_w.resource.index) {
+              shared = true;
+              break;
+            }
+          }
+          if (!shared) {
+            continue;
+          }
+          FrameGraphResourceState st{};
+          st.undefined = false;
+          st.access = access_w.kind;
+          st.usage = access_w.usage;
+          const Resource& res = m_resources[access_w.resource.index];
+          const FrameGraphSyncState sync =
+              deriveFrameGraphSyncState(st, res.shape, res.desc.format);
+          stages |= sanitizeStagesForQueue(sync.stage, q_dst);
+        }
+        if (stages == FrameGraphStage::k_none) {
+          stages = sanitizeStagesForQueue(
+              q_dst == FrameGraphQueueKind::AsyncCompute
+                  ? FrameGraphStage::k_compute_shader
+                  : FrameGraphStage::k_top_of_pipe,
+              q_dst);
+        }
+        add_req_wait(dst_sub, src_sub, q_src, stages);
+      }
+    }
+
+    // Assign signal_value in strictly ascending submission order so per-queue
+    // timeline values are guaranteed monotonic with submission_index (P0-1).
+    uint64_t next_signal[2] = {0, 0};
+    for (std::size_t s = 0; s < sub_count; ++s) {
+      if (needs_signal[s] != 0) {
+        const uint32_t sq = static_cast<uint32_t>(m_submissions[s].queue);
+        m_submissions[s].signal_value = ++next_signal[sq];
+      }
+    }
+
+    // Track maximum waited timeline value per individual stage bit so a lower
+    // max_val wait cannot falsely mark a higher value covered for a new stage
+    // (P0-2).
+    static constexpr uint32_t k_stage_bit_count = 10u;
+    uint64_t last_waited_by_stage[2][k_stage_bit_count]{};
+    for (std::size_t sub_idx = 0; sub_idx < sub_count; ++sub_idx) {
+      FrameGraphSubmission& sub = m_submissions[sub_idx];
+      const uint32_t qi = static_cast<uint32_t>(sub.queue);
+      const FrameGraphQueueKind other_q =
+          sub.queue == FrameGraphQueueKind::Graphics
+              ? FrameGraphQueueKind::AsyncCompute
+              : FrameGraphQueueKind::Graphics;
+
+      uint64_t max_val = 0;
+      FrameGraphStageFlags union_stages = FrameGraphStage::k_none;
+      for (const ReqWait& rw : req_waits[sub_idx]) {
+        if (rw.src_queue != other_q) {
+          continue;
+        }
+        const uint64_t sig = m_submissions[rw.src_sub].signal_value;
+        if (sig > max_val) {
+          max_val = sig;
+        }
+        union_stages |= rw.dst_stages;
+      }
+
+      if (max_val == 0) {
+        continue;
+      }
+      bool already_covered = (union_stages != FrameGraphStage::k_none);
+      for (uint32_t b = 0; b < k_stage_bit_count; ++b) {
+        if ((union_stages & (1u << b)) != 0u &&
+            last_waited_by_stage[qi][b] < max_val) {
+          already_covered = false;
+          break;
+        }
+      }
+      if (already_covered) {
+        continue;
+      }
+      sub.waits.push_back(
+          FrameGraphSemaphoreWait{max_val, other_q, union_stages});
+      for (uint32_t b = 0; b < k_stage_bit_count; ++b) {
+        if ((union_stages & (1u << b)) != 0u &&
+            max_val > last_waited_by_stage[qi][b]) {
+          last_waited_by_stage[qi][b] = max_val;
+        }
+      }
+    }
+  }
 
   m_barriers_planned = true;
   return FrameGraphPlanBarriersResult{true, FrameGraphPlanBarriersReason::Ok};
+}
+
+FrameGraphExecuteResult FrameGraph::executeSubmission(
+    uint32_t submission_index, IFrameGraphRecorder& recorder) {
+  if (!m_compiled) {
+    return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotCompiled};
+  }
+  if (!m_allocated) {
+    return FrameGraphExecuteResult{false,
+                                   FrameGraphExecuteReason::NotAllocated};
+  }
+  if (!m_barriers_planned) {
+    return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotPlanned};
+  }
+  if (submission_index >= m_submissions.size()) {
+    return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotCompiled};
+  }
+
+  const FrameGraphSubmission sub = m_submissions[submission_index];
+  const std::vector<FrameGraphBarrier> planned = m_barriers;
+  std::vector<std::function<void(IFrameGraphRecorder&)>> callbacks;
+  callbacks.reserve(sub.passes.size());
+  for (const FrameGraphPassHandle& pass : sub.passes) {
+    callbacks.push_back(m_passes[pass.index].execute);
+  }
+
+  recorder.beginSubmission(sub);
+  for (std::size_t i = 0; i < sub.passes.size(); ++i) {
+    const uint32_t pass_index = sub.passes[i].index;
+    for (const FrameGraphBarrier& barrier : planned) {
+      if (barrier.qfot != FrameGraphQfotKind::Release &&
+          barrier.before.index == pass_index) {
+        recorder.pipelineBarrier(barrier);
+      }
+    }
+    if (callbacks[i]) {
+      callbacks[i](recorder);
+    }
+  }
+  for (const FrameGraphBarrier& rel : sub.release_barriers) {
+    recorder.pipelineBarrier(rel);
+  }
+  recorder.endSubmission(sub);
+  return FrameGraphExecuteResult{true, FrameGraphExecuteReason::Ok};
 }
 
 // Callbacks must not reenter GraphBuilder / compile / execute. Snapshot live
@@ -1641,22 +2121,12 @@ FrameGraphExecuteResult FrameGraph::execute(IFrameGraphRecorder& recorder) {
   if (!m_barriers_planned) {
     return FrameGraphExecuteResult{false, FrameGraphExecuteReason::NotPlanned};
   }
-  const std::vector<FrameGraphPassHandle> passes = m_live_passes;
-  const std::vector<FrameGraphBarrier> planned = m_barriers;
-  std::vector<std::function<void(IFrameGraphRecorder&)>> callbacks;
-  callbacks.reserve(passes.size());
-  for (const FrameGraphPassHandle& pass : passes) {
-    callbacks.push_back(m_passes[pass.index].execute);
-  }
-  for (std::size_t i = 0; i < passes.size(); ++i) {
-    const uint32_t pass_index = passes[i].index;
-    for (const FrameGraphBarrier& barrier : planned) {
-      if (barrier.before.index == pass_index) {
-        recorder.pipelineBarrier(barrier);
-      }
-    }
-    if (callbacks[i]) {
-      callbacks[i](recorder);
+  const std::size_t sub_count = m_submissions.size();
+  for (std::size_t i = 0; i < sub_count; ++i) {
+    const FrameGraphExecuteResult res =
+        executeSubmission(static_cast<uint32_t>(i), recorder);
+    if (!res.ok) {
+      return res;
     }
   }
   return FrameGraphExecuteResult{true, FrameGraphExecuteReason::Ok};
@@ -1666,6 +2136,7 @@ FrameGraphSnapshot FrameGraph::snapshot() const {
   FrameGraphSnapshot snap{};
   snap.compiled = m_compiled;
   snap.barriers_planned = m_barriers_planned;
+  snap.dedicated_async_compute = m_compile_options.dedicated_async_compute;
 
   snap.passes.reserve(m_passes.size());
   for (uint32_t i = 0; i < static_cast<uint32_t>(m_passes.size()); ++i) {
@@ -1674,11 +2145,15 @@ FrameGraphSnapshot FrameGraph::snapshot() const {
     sp.index = i;
     sp.name = pass.debug_name;
     sp.queue = pass.queue;
+    sp.effective_queue = effectivePassQueue(FrameGraphPassHandle{i});
     sp.sink = pass.sink;
     if (m_compiled && i < m_pass_live_pos.size() &&
         m_pass_live_pos[i] != ~0u) {
       sp.live = true;
       sp.live_order = m_pass_live_pos[i];
+      if (i < m_pass_submission.size()) {
+        sp.submission_index = m_pass_submission[i];
+      }
     }
     snap.passes.push_back(std::move(sp));
   }
@@ -1704,6 +2179,9 @@ FrameGraphSnapshot FrameGraph::snapshot() const {
   }
 
   snap.transient_slots = m_transient_slots;
+  if (m_compiled) {
+    snap.submissions = m_submissions;
+  }
   if (m_compiled && m_barriers_planned) {
     snap.barriers = m_barriers;
   }
@@ -1730,6 +2208,14 @@ std::string FrameGraph::exportDot() const {
     if (live) {
       label += " | order=";
       label += std::to_string(m_pass_live_pos[i]);
+      if (m_compile_options.dedicated_async_compute &&
+          i < m_pass_submission.size() && m_pass_submission[i] != ~0u) {
+        label += " | sub=";
+        label += std::to_string(m_pass_submission[i]);
+      } else if (!m_compile_options.dedicated_async_compute &&
+                 pass.queue != FrameGraphQueueKind::Graphics) {
+        label += " | eff=Graphics";
+      }
     }
     label += "]";
 
@@ -1833,6 +2319,33 @@ std::string FrameGraph::exportDot() const {
     }
   }
 
+  if (m_compiled && m_compile_options.dedicated_async_compute) {
+    for (const FrameGraphSubmission& sub : m_submissions) {
+      if (sub.passes.empty()) {
+        continue;
+      }
+      for (const FrameGraphSemaphoreWait& wait : sub.waits) {
+        for (const FrameGraphSubmission& src : m_submissions) {
+          if (src.queue == wait.source_queue &&
+              src.signal_value == wait.timeline_value && !src.passes.empty()) {
+            out += "  p";
+            out += std::to_string(src.passes.back().index);
+            out += " -> p";
+            out += std::to_string(sub.passes.front().index);
+            out += " [style=dashed, color=\"#6f42c1\", label=\"timeline:";
+            out += frameGraphQueueKindName(wait.source_queue);
+            out += "#";
+            out += std::to_string(wait.timeline_value);
+            out += " | qfot:";
+            out += std::to_string(src.release_barriers.size());
+            out += "\"];\n";
+            break;
+          }
+        }
+      }
+    }
+  }
+
   out += "}\n";
   return out;
 }
@@ -1846,6 +2359,9 @@ std::string FrameGraph::exportJson() const {
   out += ",\n";
   out += "  \"barriers_planned\": ";
   out += m_barriers_planned ? "true" : "false";
+  out += ",\n";
+  out += "  \"dedicated_async_compute\": ";
+  out += m_compile_options.dedicated_async_compute ? "true" : "false";
   out += ",\n";
 
   out += "  \"passes\": [";
@@ -1862,6 +2378,15 @@ std::string FrameGraph::exportJson() const {
     appendJsonQuoted(out, pass.debug_name);
     out += ",\"queue\":";
     appendJsonQuoted(out, frameGraphQueueKindName(pass.queue));
+    out += ",\"effective_queue\":";
+    appendJsonQuoted(
+        out, frameGraphQueueKindName(effectivePassQueue(FrameGraphPassHandle{i})));
+    out += ",\"submission\":";
+    if (live && i < m_pass_submission.size() && m_pass_submission[i] != ~0u) {
+      out += std::to_string(m_pass_submission[i]);
+    } else {
+      out += "null";
+    }
     out += ",\"sink\":";
     out += pass.sink ? "true" : "false";
     out += ",\"live\":";
@@ -2015,6 +2540,12 @@ std::string FrameGraph::exportJson() const {
     }
     out += ",\"before\":";
     out += std::to_string(b.before.index);
+    out += ",\"qfot\":";
+    appendJsonQuoted(out, frameGraphQfotKindName(b.qfot));
+    out += ",\"src_queue\":";
+    appendJsonQuoted(out, frameGraphQueueKindName(b.src_queue));
+    out += ",\"dst_queue\":";
+    appendJsonQuoted(out, frameGraphQueueKindName(b.dst_queue));
     out += ",\"from\":";
     appendJsonSyncState(out, b.from, sync.src);
     out += ",\"to\":";
@@ -2023,6 +2554,49 @@ std::string FrameGraph::exportJson() const {
   }
   if (!active_barriers.empty()) {
     out += "\n  ";
+  }
+  out += "],\n";
+  out += "  \"submissions\": [";
+  if (m_compiled) {
+    for (std::size_t i = 0; i < m_submissions.size(); ++i) {
+      const FrameGraphSubmission& sub = m_submissions[i];
+      if (i > 0) {
+        out.push_back(',');
+      }
+      out += "\n    {\"index\":";
+      out += std::to_string(sub.submission_index);
+      out += ",\"queue\":";
+      appendJsonQuoted(out, frameGraphQueueKindName(sub.queue));
+      out += ",\"signal_value\":";
+      out += std::to_string(sub.signal_value);
+      out += ",\"release_barrier_count\":";
+      out += std::to_string(sub.release_barriers.size());
+      out += ",\"passes\":[";
+      for (std::size_t p = 0; p < sub.passes.size(); ++p) {
+        if (p > 0) {
+          out.push_back(',');
+        }
+        out += std::to_string(sub.passes[p].index);
+      }
+      out += "],\"waits\":[";
+      for (std::size_t w = 0; w < sub.waits.size(); ++w) {
+        const FrameGraphSemaphoreWait& wait = sub.waits[w];
+        if (w > 0) {
+          out.push_back(',');
+        }
+        out += "{\"timeline_value\":";
+        out += std::to_string(wait.timeline_value);
+        out += ",\"source_queue\":";
+        appendJsonQuoted(out, frameGraphQueueKindName(wait.source_queue));
+        out += ",\"dst_stages\":";
+        appendJsonQuoted(out, frameGraphStageFlagsName(wait.dst_stages));
+        out.push_back('}');
+      }
+      out += "]}";
+    }
+    if (!m_submissions.empty()) {
+      out += "\n  ";
+    }
   }
   out += "]\n";
   out += "}\n";

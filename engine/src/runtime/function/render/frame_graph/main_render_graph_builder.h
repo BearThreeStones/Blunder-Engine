@@ -19,6 +19,9 @@ struct MainRenderGraphConfig {
   uint32_t shadow_height{1024};
   uint32_t vrs_rate_width{1};
   uint32_t vrs_rate_height{1};
+  uint32_t fog_grid_x{1};
+  uint32_t fog_grid_y{1};
+  uint32_t fog_grid_z{1};
   FrameGraphFormat color_format{FrameGraphFormat::R8G8B8A8_UNORM};
   FrameGraphFormat depth_format{FrameGraphFormat::D32_SFLOAT};
   FrameGraphFormat gbuffer_receiver_format{FrameGraphFormat::R32_UINT};
@@ -53,6 +56,8 @@ struct MainRenderGraphExternalResources {
   rhi::IGpuTexture* viewport_depth{nullptr};
   rhi::IGpuTexture* shadow_map{nullptr};
   rhi::IGpuTexture* vrs_rate_prev{nullptr};
+  rhi::IGpuTexture* vrs_rate_curr{nullptr};
+  rhi::IGpuTexture* volumetric_fog_integrated{nullptr};
   rhi::IGpuTexture* overlay_lines_color{nullptr};
   rhi::IGpuBuffer* gpu_driven_indirect{nullptr};
   uint64_t gpu_driven_indirect_bytes{0};
@@ -60,6 +65,8 @@ struct MainRenderGraphExternalResources {
   uint64_t gpu_driven_late_indirect_bytes{0};
   rhi::IGpuBuffer* froxel_grid{nullptr};
   uint64_t froxel_grid_bytes{0};
+  rhi::IGpuBuffer* froxel_counts{nullptr};
+  uint64_t froxel_counts_bytes{0};
   rhi::IGpuBuffer* sdfgi_sync{nullptr};
   uint64_t sdfgi_sync_bytes{0};
   rhi::IGpuBuffer* readback_staging{nullptr};
@@ -80,10 +87,13 @@ struct MainRenderGraphHandles {
   FrameGraphHandle ssao_snapshot{};
   FrameGraphHandle dof_snapshot{};
   FrameGraphHandle vrs_rate_prev{};
+  FrameGraphHandle vrs_rate_curr{};
+  FrameGraphHandle volumetric_fog_integrated{};
   FrameGraphHandle overlay_lines{};
   FrameGraphHandle gpu_driven_indirect{};
   FrameGraphHandle gpu_driven_late_indirect{};
   FrameGraphHandle froxel_grid{};
+  FrameGraphHandle froxel_counts{};
   FrameGraphHandle sdfgi_sync{};
   FrameGraphHandle readback_staging{};
 
@@ -100,6 +110,7 @@ struct MainRenderGraphHandles {
   FrameGraphPassHandle pass_vrs_rate_mask{};
   FrameGraphPassHandle pass_hdr_ribbons{};
   FrameGraphPassHandle pass_fog_snapshot{};
+  FrameGraphPassHandle pass_volumetric_fog_compute{};
   FrameGraphPassHandle pass_volumetric_fog{};
   FrameGraphPassHandle pass_post_lighting{};
   FrameGraphPassHandle pass_forward_scene{};
@@ -137,6 +148,7 @@ struct MainRenderGraphCallbacks {
   PassFn on_vrs_rate_mask;
   PassFn on_hdr_ribbons;
   PassFn on_fog_snapshot;
+  PassFn on_volumetric_fog_compute;
   PassFn on_volumetric_fog;
   PassFn on_post_lighting;
   PassFn on_forward_scene;

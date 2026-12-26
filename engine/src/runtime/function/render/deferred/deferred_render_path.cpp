@@ -1101,9 +1101,11 @@ void DeferredRenderPath::createDescriptorResources() {
         m_vk_allocator, sizeof(FroxelFillUniformData),
         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
     m_clustered_light_buffers[i] = eastl::make_unique<VulkanBuffer>();
-    m_clustered_light_buffers[i]->create(
+    m_clustered_light_buffers[i]->createConcurrent(
         m_vk_allocator, sizeof(GpuSceneLight) * k_max_clustered_lights,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU,
+        m_vk_context->getGraphicsQueueFamily(),
+        m_vk_context->getComputeQueueFamily());
     m_froxel_overflow_buffers[i] = eastl::make_unique<VulkanBuffer>();
     m_froxel_overflow_buffers[i]->create(
         m_vk_allocator, sizeof(uint32_t),
@@ -1639,7 +1641,17 @@ void DeferredRenderPath::createSlot(uint32_t slot_index) {
                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                       VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     rate_info.samples = VK_SAMPLE_COUNT_1_BIT;
-    rate_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    const uint32_t queue_families[2] = {
+        m_vk_context->getGraphicsQueueFamily(),
+        m_vk_context->getComputeQueueFamily()};
+    if (m_vk_context->hasDedicatedComputeQueue() &&
+        queue_families[0] != queue_families[1]) {
+      rate_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+      rate_info.queueFamilyIndexCount = 2;
+      rate_info.pQueueFamilyIndices = queue_families;
+    } else {
+      rate_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
     VmaAllocationCreateInfo alloc_info{};
     alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     result = vmaCreateImage(m_vk_allocator->getAllocator(), &rate_info,
@@ -2012,6 +2024,84 @@ void DeferredRenderPath::drawGBufferList(VkCommandBuffer cmd,
   }
 }
 
+void DeferredRenderPath::uploadFroxelUniforms(
+    const ForwardFrameState& frame_state, uint32_t frame_index,
+    bool use_clustered_froxels) {
+  const FroxelGridDim dim = makeFroxelGridDim(std::max(1u, m_width),
+                                              std::max(1u, m_height));
+  m_froxel_dim = dim;
+  const glm::vec4 froxel_screen(
+      static_cast<float>(dim.width_px), static_cast<float>(dim.height_px),
+      static_cast<float>(dim.tiles_x), static_cast<float>(dim.tiles_y));
+  const SceneInstance* scene =
+      frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
+  float lighting_far = frame_state.far_clip;
+  if (scene != nullptr && scene->hasWorldBounds()) {
+    const AABB& bounds = scene->getWorldBounds();
+    lighting_far = clusteredLightingFar(frame_state.far_clip,
+                                        glm::length(bounds.max - bounds.min),
+                                        frame_state.camera_distance);
+  }
+  const glm::vec4 froxel_z(
+      frame_state.near_clip, lighting_far,
+      static_cast<float>(dim.slices), static_cast<float>(dim.tile_size_px));
+
+  EvaluatedLight clustered[k_max_clustered_lights];
+  size_t clustered_count = 0;
+  if (use_clustered_froxels && scene != nullptr) {
+    clustered_count = buildClusteredPointSpotList(
+        *scene, clustered, k_max_clustered_lights, &frame_state.camera_position);
+  }
+  m_uploaded_clustered_light_count = static_cast<uint32_t>(clustered_count);
+
+  GpuSceneLight clustered_gpu[k_max_clustered_lights]{};
+  for (size_t i = 0; i < clustered_count; ++i) {
+    packEvaluatedLight(clustered_gpu[i], clustered[i],
+                       frame_state.shadow_caster_id, frame_state.shadows_enabled,
+                       &frame_state.local_shadows);
+  }
+
+  uint64_t clustered_data_fp = 14695981039346656037ull;
+  clustered_data_fp = hashMixU64(clustered_data_fp, clustered_count);
+  for (size_t i = 0; i < clustered_count; ++i) {
+    clustered_data_fp = hashMixU64(
+        clustered_data_fp, static_cast<uint32_t>(clustered[i].entity_id));
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.x);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.y);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.z);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.x);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.y);
+    clustered_data_fp =
+        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.z);
+    clustered_data_fp = hashFloatBitsU64(clustered_data_fp, clustered[i].range);
+  }
+  if (clustered_data_fp != m_clustered_light_data_fingerprint) {
+    std::memcpy(m_cached_clustered_gpu, clustered_gpu, sizeof(clustered_gpu));
+    m_clustered_light_data_fingerprint = clustered_data_fp;
+  }
+  if (m_uploaded_clustered_light_data_fingerprint[frame_index] !=
+      m_clustered_light_data_fingerprint) {
+    m_clustered_light_buffers[frame_index]->upload(
+        m_cached_clustered_gpu, sizeof(GpuSceneLight) * k_max_clustered_lights);
+    m_uploaded_clustered_light_data_fingerprint[frame_index] =
+        m_clustered_light_data_fingerprint;
+  }
+
+  FroxelFillUniformData fill{};
+  fill.view = frame_state.view;
+  fill.inv_projection = glm::inverse(frame_state.projection);
+  fill.screen = froxel_screen;
+  fill.z_params = froxel_z;
+  fill.light_count = glm::vec4(static_cast<float>(clustered_count), 0.0f, 0.0f,
+                               0.0f);
+  m_froxel_fill_ubos[frame_index]->upload(&fill, sizeof(fill));
+}
+
 void DeferredRenderPath::uploadLightingUniforms(
     const ForwardFrameState& frame_state, const ForwardOpaqueDraw* opaque_draws,
     uint32_t opaque_draw_count, uint32_t frame_index,
@@ -2098,7 +2188,6 @@ void DeferredRenderPath::uploadLightingUniforms(
     clustered_count = buildClusteredPointSpotList(
         *scene, clustered, k_max_clustered_lights, &frame_state.camera_position);
   }
-  m_uploaded_clustered_light_count = static_cast<uint32_t>(clustered_count);
   ubo.clustered_params = glm::vec4(
       static_cast<float>(clustered_count),
       (use_clustered_froxels && frame_state.shading.froxel_occupancy_heatmap)
@@ -2172,25 +2261,11 @@ void DeferredRenderPath::uploadLightingUniforms(
     ubo.sky_cover.z = ign_scale_y;
   }
 
-  GpuSceneLight clustered_gpu[k_max_clustered_lights]{};
-  for (size_t i = 0; i < clustered_count; ++i) {
-    packEvaluatedLight(clustered_gpu[i], clustered[i],
-                       frame_state.shadow_caster_id, frame_state.shadows_enabled,
-                       &frame_state.local_shadows);
-  }
-
-  FroxelFillUniformData fill{};
-  fill.view = frame_state.view;
-  fill.inv_projection = glm::inverse(frame_state.projection);
-  fill.screen = froxel_screen;
-  fill.z_params = froxel_z;
-  fill.light_count = glm::vec4(static_cast<float>(clustered_count), 0.0f, 0.0f,
-                               0.0f);
-
-  // Always fingerprint active light membership and clustered light parameters
-  // even when `scene_static` is true: runtime LightArea zoning fades spot
-  // energies and toggles spot enabled flags while static forest geometry stays
-  // untouched.
+  // Always fingerprint active light membership even when `scene_static` is
+  // true: runtime LightArea zoning fades spot energies and toggles spot enabled
+  // flags while static forest geometry stays untouched.
+  // Clustered light buffer and froxel fill UBO are uploaded separately in
+  // uploadFroxelUniforms() so Wave 0 AsyncCompute cannot race with lighting.
   uint64_t light_membership_fp = 14695981039346656037ull;
   light_membership_fp = hashMixU64(light_membership_fp, clustered_count);
   for (size_t i = 0; i < clustered_count; ++i) {
@@ -2201,27 +2276,6 @@ void DeferredRenderPath::uploadLightingUniforms(
   for (size_t i = 0; i < list_count; ++i) {
     light_membership_fp =
         hashMixU64(light_membership_fp, static_cast<uint32_t>(list[i].entity_id));
-  }
-
-  uint64_t clustered_data_fp = light_membership_fp;
-  for (size_t i = 0; i < clustered_count; ++i) {
-    clustered_data_fp =
-        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.x);
-    clustered_data_fp =
-        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.y);
-    clustered_data_fp =
-        hashFloatBitsU64(clustered_data_fp, clustered[i].color_times_intensity.z);
-    clustered_data_fp =
-        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.x);
-    clustered_data_fp =
-        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.y);
-    clustered_data_fp =
-        hashFloatBitsU64(clustered_data_fp, clustered[i].world_position.z);
-    clustered_data_fp = hashFloatBitsU64(clustered_data_fp, clustered[i].range);
-  }
-  if (clustered_data_fp != m_clustered_light_data_fingerprint) {
-    std::memcpy(m_cached_clustered_gpu, clustered_gpu, sizeof(clustered_gpu));
-    m_clustered_light_data_fingerprint = clustered_data_fp;
   }
 
   const bool light_membership_changed =
@@ -2328,13 +2382,6 @@ void DeferredRenderPath::uploadLightingUniforms(
   }
 
   m_lighting_uniform_buffers[frame_index]->upload(&ubo, sizeof(ubo));
-  if (m_uploaded_clustered_light_data_fingerprint[frame_index] !=
-      m_clustered_light_data_fingerprint) {
-    m_clustered_light_buffers[frame_index]->upload(
-        m_cached_clustered_gpu, sizeof(GpuSceneLight) * k_max_clustered_lights);
-    m_uploaded_clustered_light_data_fingerprint[frame_index] =
-        m_clustered_light_data_fingerprint;
-  }
   if (m_uploaded_lighting_mask_fingerprint[frame_index] != m_lighting_mask_fingerprint) {
     m_receiver_mask_buffers[frame_index]->upload(
         m_receiver_mask_cpu.data(), sizeof(uint32_t) * k_gpu_driven_receiver_slot_count);
@@ -2344,7 +2391,6 @@ void DeferredRenderPath::uploadLightingUniforms(
             k_clustered_mask_words);
     m_uploaded_lighting_mask_fingerprint[frame_index] = m_lighting_mask_fingerprint;
   }
-  m_froxel_fill_ubos[frame_index]->upload(&fill, sizeof(fill));
 }
 
 void DeferredRenderPath::barrierLightingHostWrites(VkCommandBuffer cmd,
@@ -2834,8 +2880,8 @@ bool DeferredRenderPath::vrsAttachmentEnabled() const {
          m_vk_context->cmdSetFragmentShadingRateKHR() != nullptr;
 }
 
-void DeferredRenderPath::writeVrsDescriptors(uint32_t frame_index,
-                                             uint32_t slot_index) {
+void DeferredRenderPath::writeVrsSobelDescriptors(uint32_t frame_index,
+                                                  uint32_t slot_index) {
   if (frame_index >= kDeferredDescriptorFrames || m_vk_context == nullptr) {
     return;
   }
@@ -2872,6 +2918,15 @@ void DeferredRenderPath::writeVrsDescriptors(uint32_t frame_index,
     writes[2].pImageInfo = &rate;
     vkUpdateDescriptorSets(device, 3, writes, 0, nullptr);
   }
+}
+
+void DeferredRenderPath::writeVrsMaskDescriptors(uint32_t frame_index,
+                                                 uint32_t slot_index) {
+  if (frame_index >= kDeferredDescriptorFrames || m_vk_context == nullptr) {
+    return;
+  }
+  const GBufferSlot& slot = m_slots[slot_index];
+  VkDevice device = m_vk_context->getDevice();
 
   if (m_vrs_mask_descriptor_sets[frame_index] != VK_NULL_HANDLE &&
       frame_index < m_vrs_mask_ubos.size() && m_vrs_mask_ubos[frame_index] &&
@@ -2900,7 +2955,8 @@ void DeferredRenderPath::writeVrsDescriptors(uint32_t frame_index,
 }
 
 void DeferredRenderPath::recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_index,
-                                        uint32_t slot_index) {
+                                        uint32_t slot_index,
+                                        bool frame_graph_managed) {
   if (cmd == VK_NULL_HANDLE || m_vrs_sobel_pipeline == VK_NULL_HANDLE ||
       frame_index >= kDeferredDescriptorFrames) {
     return;
@@ -2917,15 +2973,27 @@ void DeferredRenderPath::recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_inde
                         static_cast<float>(m_fsr_texel.height),
                         k_vrs_sobel_threshold, 0.0f);
   m_vrs_sobel_ubos[frame_index]->upload(&ubo, sizeof(ubo));
-  writeVrsDescriptors(frame_index, slot_index);
+  writeVrsSobelDescriptors(frame_index, slot_index);
 
-  cmdImageBarrier(cmd, slot.rate_image,
-                  VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
-                  VK_IMAGE_LAYOUT_GENERAL,
-                  VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
-                  VK_ACCESS_SHADER_WRITE_BIT,
-                  VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  if (frame_graph_managed) {
+    // vrs_sobel overwrites every texel of rate_image; rate_image uses
+    // VK_SHARING_MODE_CONCURRENT when a dedicated compute queue is active so
+    // no QFOT is required across frames or Graphics init/reads. FrameGraph
+    // handles the post-dispatch timeline semaphore wait and layout barrier.
+    cmdImageBarrier(cmd, slot.rate_image, VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_GENERAL, 0u, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  } else {
+    cmdImageBarrier(
+        cmd, slot.rate_image,
+        VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+        VK_IMAGE_LAYOUT_GENERAL,
+        VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  }
 
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_vrs_sobel_pipeline);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -2935,18 +3003,22 @@ void DeferredRenderPath::recordVrsSobel(VkCommandBuffer cmd, uint32_t frame_inde
   const uint32_t groups_y = (m_rate_height + 15u) / 16u;
   vkCmdDispatch(cmd, std::max(1u, groups_x), std::max(1u, groups_y), 1);
 
-  cmdImageBarrier(cmd, slot.rate_image, VK_IMAGE_LAYOUT_GENERAL,
-                  VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
-                  VK_ACCESS_SHADER_WRITE_BIT,
-                  VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
-                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                  VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
+  if (!frame_graph_managed) {
+    cmdImageBarrier(
+        cmd, slot.rate_image, VK_IMAGE_LAYOUT_GENERAL,
+        VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
+  }
 }
 
 void DeferredRenderPath::recordVrsRateMask(VkCommandBuffer cmd,
                                            uint32_t frame_index,
                                            uint32_t slot_index,
-                                           VkExtent2D extent) {
+                                           VkExtent2D extent,
+                                           bool frame_graph_managed) {
   if (cmd == VK_NULL_HANDLE || m_rate_mask_pipeline == nullptr ||
       m_rate_mask_render_pass == VK_NULL_HANDLE ||
       frame_index >= kDeferredDescriptorFrames) {
@@ -2964,16 +3036,18 @@ void DeferredRenderPath::recordVrsRateMask(VkCommandBuffer cmd,
   ubo.texel = glm::vec4(static_cast<float>(m_fsr_texel.width),
                         static_cast<float>(m_fsr_texel.height), 0.0f, 0.0f);
   m_vrs_mask_ubos[frame_index]->upload(&ubo, sizeof(ubo));
-  writeVrsDescriptors(frame_index, slot_index);
+  writeVrsMaskDescriptors(frame_index, slot_index);
 
-  cmdImageBarrier(
-      cmd, slot.rate_image,
-      VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
-      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
-      VK_ACCESS_SHADER_READ_BIT,
-      VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR,
-      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  if (!frame_graph_managed) {
+    cmdImageBarrier(
+        cmd, slot.rate_image,
+        VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
+        VK_ACCESS_SHADER_READ_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  }
 
   VkRenderPassBeginInfo rp_begin{};
   rp_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -2991,13 +3065,15 @@ void DeferredRenderPath::recordVrsRateMask(VkCommandBuffer cmd,
   vkCmdDraw(cmd, 3, 1, 0, 0);
   vkCmdEndRenderPass(cmd);
 
-  cmdImageBarrier(
-      cmd, slot.rate_image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
-      VK_ACCESS_SHADER_READ_BIT,
-      VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
-      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-      VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
+  if (!frame_graph_managed) {
+    cmdImageBarrier(
+        cmd, slot.rate_image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+        VK_ACCESS_SHADER_READ_BIT,
+        VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR);
+  }
 }
 
 void DeferredRenderPath::recreateFroxelGridBuffers(uint32_t width,
@@ -3037,24 +3113,30 @@ void DeferredRenderPath::recreateFroxelGridBuffers(uint32_t width,
       sizeof(uint32_t) * std::max(1u, froxelIndexBufferCount(dim));
   const VkDeviceSize count_bytes =
       sizeof(uint32_t) * std::max(1u, froxelCount(dim));
+  const uint32_t gfx_qf = m_vk_context != nullptr
+                              ? m_vk_context->getGraphicsQueueFamily()
+                              : VK_QUEUE_FAMILY_IGNORED;
+  const uint32_t comp_qf = m_vk_context != nullptr
+                               ? m_vk_context->getComputeQueueFamily()
+                               : VK_QUEUE_FAMILY_IGNORED;
   for (uint32_t i = 0; i < kDeferredDescriptorFrames; ++i) {
     m_froxel_index_buffers[i] = eastl::make_unique<VulkanBuffer>();
-    m_froxel_index_buffers[i]->create(
+    m_froxel_index_buffers[i]->createConcurrent(
         m_vk_allocator, index_bytes,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VMA_MEMORY_USAGE_GPU_ONLY);
+        VMA_MEMORY_USAGE_GPU_ONLY, gfx_qf, comp_qf);
     m_froxel_count_buffers[i] = eastl::make_unique<VulkanBuffer>();
-    m_froxel_count_buffers[i]->create(
+    m_froxel_count_buffers[i]->createConcurrent(
         m_vk_allocator, count_bytes,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VMA_MEMORY_USAGE_GPU_ONLY);
+        VMA_MEMORY_USAGE_GPU_ONLY, gfx_qf, comp_qf);
   }
 }
 
 void DeferredRenderPath::recordFroxelFill(VkCommandBuffer cmd,
                                           const ForwardFrameState& frame_state,
                                           uint32_t frame_index,
-                                          bool skip_index_shader_barrier) {
+                                          bool skip_output_shader_barriers) {
   if (cmd == VK_NULL_HANDLE || frame_index >= kDeferredDescriptorFrames ||
       m_froxel_fill_pipeline == VK_NULL_HANDLE ||
       m_froxel_fill_pipe_layout == VK_NULL_HANDLE ||
@@ -3147,18 +3229,18 @@ void DeferredRenderPath::recordFroxelFill(VkCommandBuffer cmd,
                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
   }
 
-  if (!skip_index_shader_barrier) {
+  if (!skip_output_shader_barriers) {
     cmdBufferBarrier(cmd, m_froxel_index_buffers[frame_index]->getBuffer(),
                      VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    cmdBufferBarrier(cmd, m_froxel_count_buffers[frame_index]->getBuffer(),
+                     VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                     VK_ACCESS_SHADER_READ_BIT,
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   }
-  cmdBufferBarrier(cmd, m_froxel_count_buffers[frame_index]->getBuffer(),
-                   VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                       VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 }
 
 void DeferredRenderPath::cmdBarrierForLoadPass(VkCommandBuffer cmd) {
@@ -3409,6 +3491,7 @@ void DeferredRenderPath::recordLightingPass(
 
   // Lighting: fullscreen triangle into the offscreen color (CLEAR).
   {
+    uploadFroxelUniforms(frame_state, frame_index, use_clustered_froxels);
     uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
                            frame_index, gpu_driven, use_clustered_froxels);
     barrierLightingHostWrites(command_buffer, frame_index);
@@ -3822,6 +3905,22 @@ VkBuffer DeferredRenderPath::froxelIndexBuffer(uint32_t frame_index,
   return buf->getBuffer();
 }
 
+VkBuffer DeferredRenderPath::froxelCountBuffer(uint32_t frame_index,
+                                               uint64_t* out_size) const {
+  if (frame_index >= m_froxel_count_buffers.size() ||
+      !m_froxel_count_buffers[frame_index]) {
+    if (out_size != nullptr) {
+      *out_size = 0u;
+    }
+    return VK_NULL_HANDLE;
+  }
+  const VulkanBuffer* buf = m_froxel_count_buffers[frame_index].get();
+  if (out_size != nullptr) {
+    *out_size = static_cast<uint64_t>(buf->getSize());
+  }
+  return buf->getBuffer();
+}
+
 VkImage DeferredRenderPath::vrsRateImage(uint32_t slot_index) const {
   return slot_index < m_slots.size() ? m_slots[slot_index].rate_image
                                      : VK_NULL_HANDLE;
@@ -4058,38 +4157,66 @@ void DeferredRenderPath::recordDepthPostStage(
 
 void DeferredRenderPath::recordFroxelFillStage(
     VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
-    const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
-    uint32_t frame_index, GpuDrivenRenderer* gpu_driven,
-    bool use_clustered_froxels) {
+    uint32_t frame_index, bool use_clustered_froxels,
+    bool on_async_compute_queue) {
   if (m_offscreen == nullptr || m_width == 0 || m_height == 0) {
     return;
   }
-  uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
-                         frame_index, gpu_driven, use_clustered_froxels);
-  barrierLightingHostWrites(command_buffer, frame_index);
+  uploadFroxelUniforms(frame_state, frame_index, use_clustered_froxels);
+  if (on_async_compute_queue) {
+    if (frame_index < m_froxel_fill_ubos.size() &&
+        m_froxel_fill_ubos[frame_index]) {
+      cmdBufferBarrier(command_buffer,
+                       m_froxel_fill_ubos[frame_index]->getBuffer(),
+                       VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+                       VK_PIPELINE_STAGE_HOST_BIT,
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    }
+    if (frame_index < m_clustered_light_buffers.size() &&
+        m_clustered_light_buffers[frame_index]) {
+      cmdBufferBarrier(command_buffer,
+                       m_clustered_light_buffers[frame_index]->getBuffer(),
+                       VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                       VK_PIPELINE_STAGE_HOST_BIT,
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    }
+  } else {
+    barrierLightingHostWrites(command_buffer, frame_index);
+  }
   writeFroxelDescriptors(frame_index);
-  if (use_clustered_froxels) {
+  if (use_clustered_froxels && !on_async_compute_queue) {
     GpuPassScope gpu(frameGpuQueries(), command_buffer,
                      GpuTimestampZone::internal_froxel);
     BLUNDER_TRACY_VK_ZONE(frameTracyVk(), command_buffer, "froxel");
     recordFroxelFill(command_buffer, frame_state, frame_index,
-                     /*skip_index_shader_barrier=*/true);
+                     /*skip_output_shader_barriers=*/true);
   } else {
+    // Compute-queue timestamp profiling (using computeTimestampValidBits()) is
+    // deferred to a follow-up slice; Graphics-queue query/Tracy scopes cannot
+    // be recorded on a dedicated Async Compute command buffer.
     recordFroxelFill(command_buffer, frame_state, frame_index,
-                     /*skip_index_shader_barrier=*/true);
+                     /*skip_output_shader_barriers=*/true);
   }
 }
 
 void DeferredRenderPath::recordLightingStage(
     VkCommandBuffer command_buffer, const ForwardFrameState& frame_state,
-    uint32_t frame_index, VkImageView albedo_view, VkImageView normal_view,
+    const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
+    uint32_t frame_index, GpuDrivenRenderer* gpu_driven,
+    VkImageView albedo_view, VkImageView normal_view,
     VkImageView receiver_view, VkImageView hdr_view, SecondaryStream stream,
     uint64_t albedo_id, uint64_t normal_id, uint64_t receiver_id,
-    uint64_t hdr_id) {
+    uint64_t hdr_id, bool use_clustered_froxels) {
   PhysicsFrameTimer lighting_timer(&PhysicsFrameTrace::record_lighting_ms);
   if (m_offscreen == nullptr || m_width == 0 || m_height == 0) {
     return;
   }
+  // Upload lighting UBO and receiver light masks here (after on_cull and
+  // on_shadow have completed on Graphics) so gpu_driven->packedDraws() and
+  // mesh_shadows sampling uniforms are current (P0-4).
+  uploadLightingUniforms(frame_state, opaque_draws, opaque_draw_count,
+                         frame_index, gpu_driven, use_clustered_froxels);
+  barrierLightingHostWrites(command_buffer, frame_index);
   const VkExtent2D extent = m_offscreen->getExtent();
   if (extent.width != m_width || extent.height != m_height) {
     return;
@@ -4172,18 +4299,20 @@ void DeferredRenderPath::recordLightingStage(
 
 void DeferredRenderPath::recordVrsSobelStage(VkCommandBuffer command_buffer,
                                              uint32_t frame_index,
-                                             uint32_t slot_index) {
-  recordVrsSobel(command_buffer, frame_index, slot_index);
+                                             uint32_t slot_index,
+                                             bool frame_graph_managed) {
+  recordVrsSobel(command_buffer, frame_index, slot_index, frame_graph_managed);
 }
 
 void DeferredRenderPath::recordVrsRateMaskStage(VkCommandBuffer command_buffer,
                                                 uint32_t frame_index,
-                                                uint32_t slot_index) {
+                                                uint32_t slot_index,
+                                                bool frame_graph_managed) {
   if (m_offscreen == nullptr) {
     return;
   }
   recordVrsRateMask(command_buffer, frame_index, slot_index,
-                    m_offscreen->getExtent());
+                    m_offscreen->getExtent(), frame_graph_managed);
 }
 
 void DeferredRenderPath::recordHdrLitRibbonsStage(

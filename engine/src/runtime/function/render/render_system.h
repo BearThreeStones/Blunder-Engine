@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 #include "EASTL/array.h"
 #include "EASTL/shared_ptr.h"
@@ -64,6 +65,7 @@ class IRenderBackend;
 }  // namespace rhi
 
 namespace vulkan_backend {
+class VulkanFrameGraphExecutor;
 class VulkanGraphicsPipeline;
 class VulkanTransientPool;
 }
@@ -337,13 +339,19 @@ class RenderSystem final {
   void initializeTextureLoader();
   void tickVulkan(float delta_time, uint32_t target_width,
                   uint32_t target_height);
-  void recordViewportGraph(VkCommandBuffer command_buffer,
-                            const ForwardFrameState& frame_state,
-                            const ForwardOpaqueDraw* opaque_draws,
-                            uint32_t opaque_draw_count,
-                            const ForwardOpaqueDraw* transparent_draws,
-                            uint32_t transparent_draw_count,
-                            uint32_t frame_index, bool host_is_player);
+  struct ViewportGraphSubmitResult {
+    bool ok{false};
+    uint64_t final_graphics_timeline{0};
+    uint64_t final_compute_timeline{0};
+  };
+  ViewportGraphSubmitResult recordAndSubmitViewportGraph(
+      const ForwardFrameState& frame_state,
+      const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
+      const ForwardOpaqueDraw* transparent_draws,
+      uint32_t transparent_draw_count, uint32_t frame_index,
+      bool host_is_player,
+      std::function<void(VkCommandBuffer)> graphics_prologue,
+      std::function<void(VkCommandBuffer)> graphics_epilogue);
   void tickD3D12Skeleton(float delta_time, uint32_t target_width,
                          uint32_t target_height);
 
@@ -362,6 +370,8 @@ class RenderSystem final {
   IViewportSink* m_viewport_sink{nullptr};
   eastl::unique_ptr<rhi::IRenderBackend> m_backend;
   eastl::unique_ptr<vulkan_backend::VulkanTransientPool> m_transient_pool;
+  eastl::unique_ptr<vulkan_backend::VulkanFrameGraphExecutor> m_fg_executor;
+  uint64_t m_prev_frame_graphics_timeline{0};
   FrameGraph m_viewport_graphs[VulkanSync::k_max_frames_in_flight];
 
   eastl::unique_ptr<rhi::IOffscreenRenderTarget> m_offscreen;

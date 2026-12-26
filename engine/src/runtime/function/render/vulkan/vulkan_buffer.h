@@ -49,6 +49,9 @@ class VulkanBuffer final {
 
   void create(VulkanAllocator* allocator, VkDeviceSize size,
               VkBufferUsageFlags usage, VmaMemoryUsage memory_usage);
+  void createConcurrent(VulkanAllocator* allocator, VkDeviceSize size,
+                        VkBufferUsageFlags usage, VmaMemoryUsage memory_usage,
+                        uint32_t queue_family_a, uint32_t queue_family_b);
   void destroy();
   void upload(const void* data, VkDeviceSize size);
   /// Upload into a sub-range (e.g. dynamic UBO slot). Offset+size must fit.

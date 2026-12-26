@@ -133,13 +133,16 @@ class VulkanTransientPool final {
 
   void shutdown();
 
-  void beginFrame(uint32_t frame_slot, uint64_t completed_timeline_value);
+  void beginFrame(uint32_t frame_slot, uint64_t completed_timeline_value,
+                  uint64_t completed_compute_timeline_value = 0);
   FrameGraphTransientPool& poolForFrame(uint32_t frame_slot);
   FrameGraphAllocateResult allocateGraph(FrameGraph& graph,
                                          uint32_t frame_slot);
-  void notifySubmitted(uint64_t submitted_timeline_value);
+  void notifySubmitted(uint64_t submitted_timeline_value,
+                       uint64_t submitted_compute_timeline_value = 0);
   void onResize(bool wait_idle_done = false);
-  void collectGarbage(uint64_t completed_timeline_value);
+  void collectGarbage(uint64_t completed_timeline_value,
+                      uint64_t completed_compute_timeline_value = 0);
   void flushRetired(bool immediate);
 
   uint64_t poolGeneration() const { return m_pool_generation; }
@@ -152,10 +155,12 @@ class VulkanTransientPool final {
   struct RetiredImage {
     VulkanTransientImageAllocation alloc{};
     uint64_t retire_timeline{0};
+    uint64_t retire_compute_timeline{0};
   };
   struct RetiredBuffer {
     VulkanTransientBufferAllocation alloc{};
     uint64_t retire_timeline{0};
+    uint64_t retire_compute_timeline{0};
   };
 
   void enqueueRetireImage(const VulkanTransientImageAllocation& alloc);
@@ -168,7 +173,9 @@ class VulkanTransientPool final {
   std::vector<RetiredBuffer> m_retired_buffers;
   uint32_t m_idle_trim_frames{8};
   uint64_t m_last_submitted_timeline{0};
+  uint64_t m_last_submitted_compute_timeline{0};
   uint64_t m_last_completed_timeline{0};
+  uint64_t m_last_completed_compute_timeline{0};
   uint64_t m_next_allocation_id{1};
   uint64_t m_pool_generation{0};
 };

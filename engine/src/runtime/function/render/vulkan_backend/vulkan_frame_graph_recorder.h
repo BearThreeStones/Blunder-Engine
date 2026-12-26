@@ -37,17 +37,38 @@ FrameGraphVulkanMapping mapFrameGraphBarrier(
 VulkanBarrierCommand buildVulkanBarrierCommand(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
     FrameGraphFormat format, VkImage image, VkImageAspectFlags aspect,
-    uint32_t mip_levels, uint32_t array_layers, VkBuffer buffer);
+    uint32_t mip_levels, uint32_t array_layers, VkBuffer buffer,
+    uint32_t graphics_queue_family = VK_QUEUE_FAMILY_IGNORED,
+    uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED);
+
+VkPipelineStageFlags toVkPipelineStageFlagsForQueue(
+    FrameGraphStageFlags flags, FrameGraphQueueKind queue,
+    bool dedicated_compute_active);
 
 class VulkanFrameGraphRecorder final : public IFrameGraphRecorder {
  public:
-  void bind(FrameGraph* graph, VkCommandBuffer command_buffer);
+  void bind(FrameGraph* graph, VkCommandBuffer command_buffer,
+            FrameGraphQueueKind active_queue = FrameGraphQueueKind::Graphics,
+            uint32_t graphics_queue_family = VK_QUEUE_FAMILY_IGNORED,
+            uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED,
+            bool dedicated_compute_active = false);
 
   void pipelineBarrier(const FrameGraphBarrier& barrier) override;
+
+  VkCommandBuffer activeCommandBuffer() const { return m_command_buffer; }
+  FrameGraphQueueKind activeQueue() const { return m_active_queue; }
+  bool isOnDedicatedComputeQueue() const {
+    return m_dedicated_compute_active &&
+           m_active_queue == FrameGraphQueueKind::AsyncCompute;
+  }
 
  private:
   FrameGraph* m_graph{nullptr};
   VkCommandBuffer m_command_buffer{VK_NULL_HANDLE};
+  FrameGraphQueueKind m_active_queue{FrameGraphQueueKind::Graphics};
+  uint32_t m_graphics_queue_family{VK_QUEUE_FAMILY_IGNORED};
+  uint32_t m_compute_queue_family{VK_QUEUE_FAMILY_IGNORED};
+  bool m_dedicated_compute_active{false};
 };
 
 }  // namespace vulkan_backend

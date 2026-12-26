@@ -90,6 +90,8 @@ set(RENDER_SOURCES
     "function/render/vulkan_backend/vulkan_command_list.cpp"
     "function/render/vulkan_backend/vulkan_command_list.h"
     "function/render/vulkan_backend/i_vulkan_gpu_resource.h"
+    "function/render/vulkan_backend/vulkan_frame_graph_executor.cpp"
+    "function/render/vulkan_backend/vulkan_frame_graph_executor.h"
     "function/render/vulkan_backend/vulkan_frame_graph_recorder.cpp"
     "function/render/vulkan_backend/vulkan_frame_graph_recorder.h"
     "function/render/vulkan_backend/vulkan_imported_gpu_buffer.cpp"

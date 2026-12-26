@@ -42,8 +42,8 @@ class DummyAllocator final : public Blunder::IFrameGraphAllocator {
 };
 
 struct ExternalStubs {
-  DummyTex color, depth, shadow, vrs, lines;
-  DummyBuf indirect, late_indirect, froxel, sdfgi, staging;
+  DummyTex color, depth, shadow, vrs, vrs_curr, fog_int, lines;
+  DummyBuf indirect, late_indirect, froxel, froxel_counts, sdfgi, staging;
 
   Blunder::MainRenderGraphExternalResources toExternals() {
     Blunder::MainRenderGraphExternalResources e{};
@@ -51,6 +51,8 @@ struct ExternalStubs {
     e.viewport_depth = &depth;
     e.shadow_map = &shadow;
     e.vrs_rate_prev = &vrs;
+    e.vrs_rate_curr = &vrs_curr;
+    e.volumetric_fog_integrated = &fog_int;
     e.overlay_lines_color = &lines;
     e.gpu_driven_indirect = &indirect;
     e.gpu_driven_indirect_bytes = 4096;
@@ -58,6 +60,8 @@ struct ExternalStubs {
     e.gpu_driven_late_indirect_bytes = 4096;
     e.froxel_grid = &froxel;
     e.froxel_grid_bytes = 8192;
+    e.froxel_counts = &froxel_counts;
+    e.froxel_counts_bytes = 2048;
     e.sdfgi_sync = &sdfgi;
     e.sdfgi_sync_bytes = 256;
     e.readback_staging = &staging;
@@ -301,6 +305,137 @@ int main() {
     expect_true("vrs order lighting < sobel < mask < post",
                 o_light >= 0 && o_light < o_sobel && o_sobel < o_mask &&
                     o_mask < o_post);
+  }
+
+  // 5. Async Compute mode: verify all 4 passes, wave 0 overlap, and QFOT barriers.
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.vrs_rate_width = 80;
+    cfg.vrs_rate_height = 45;
+    cfg.fog_grid_x = 160;
+    cfg.fog_grid_y = 90;
+    cfg.fog_grid_z = 64;
+    cfg.use_deferred = true;
+    cfg.use_hdr_for_fog = true;
+    cfg.enable_shadows = true;
+    cfg.enable_gpu_driven = true;
+    cfg.enable_volumetric_fog = true;
+    cfg.enable_sdfgi_update = true;
+    cfg.enable_post_lighting = true;
+
+    FrameGraph graph;
+    const auto h = MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                                 MainRenderGraphCallbacks{});
+    expect_true("async queues declared",
+                graph.passQueue(h.pass_froxel_fill) ==
+                        FrameGraphQueueKind::AsyncCompute &&
+                    graph.passQueue(h.pass_sdfgi_update) ==
+                        FrameGraphQueueKind::AsyncCompute &&
+                    graph.passQueue(h.pass_volumetric_fog_compute) ==
+                        FrameGraphQueueKind::AsyncCompute &&
+                    graph.passQueue(h.pass_volumetric_fog) ==
+                        FrameGraphQueueKind::Graphics);
+    expect_true("async compile", graph.compile({true}).ok);
+    expect_true("async plan", graph.planBarriers().ok);
+    const uint32_t sub_froxel = graph.passSubmissionIndex(h.pass_froxel_fill);
+    const uint32_t sub_sdfgi = graph.passSubmissionIndex(h.pass_sdfgi_update);
+    const uint32_t sub_fog_cs =
+        graph.passSubmissionIndex(h.pass_volumetric_fog_compute);
+    const uint32_t sub_cull = graph.passSubmissionIndex(h.pass_cull);
+    const uint32_t sub_shadow = graph.passSubmissionIndex(h.pass_shadow);
+    const uint32_t sub_gbuffer = graph.passSubmissionIndex(h.pass_gbuffer);
+    const uint32_t sub_depth_post =
+        graph.passSubmissionIndex(h.pass_depth_post);
+    const uint32_t sub_lighting = graph.passSubmissionIndex(h.pass_lighting);
+    const auto& subs = graph.submissions();
+    expect_true("wave 0 AC batches froxel+sdfgi+fog_compute together",
+                sub_froxel == 0 && sub_sdfgi == 0 && sub_fog_cs == 0);
+    expect_true("wave 0 Graphics front-end overlaps with zero waits (P1-1)",
+                sub_cull == 1 && sub_shadow == 1 && sub_gbuffer == 1 &&
+                    sub_depth_post == 1 &&
+                    subs[1].queue == FrameGraphQueueKind::Graphics &&
+                    subs[1].waits.empty());
+    expect_true("lighting deferred to Wave 1 waiting on AC#1 (P1-1)",
+                sub_lighting > sub_gbuffer &&
+                    subs[sub_lighting].queue == FrameGraphQueueKind::Graphics &&
+                    !subs[sub_lighting].waits.empty() &&
+                    subs[sub_lighting].waits[0].source_queue ==
+                        FrameGraphQueueKind::AsyncCompute &&
+                    subs[sub_lighting].waits[0].timeline_value == 1);
+    int fog_qfot_count = 0;
+    int fog_cross_queue_barrier_count = 0;
+    int conc_qfot_count = 0;
+    for (const auto& bar : graph.barriers()) {
+      if (bar.resource.index == h.volumetric_fog_integrated.index &&
+          bar.qfot == FrameGraphQfotKind::None &&
+          bar.src_queue == FrameGraphQueueKind::AsyncCompute &&
+          bar.dst_queue == FrameGraphQueueKind::Graphics) {
+        ++fog_cross_queue_barrier_count;
+      }
+      if (bar.qfot == FrameGraphQfotKind::None) {
+        continue;
+      }
+      if (bar.resource.index == h.volumetric_fog_integrated.index) {
+        ++fog_qfot_count;
+      }
+      if (bar.resource.index == h.froxel_grid.index ||
+          bar.resource.index == h.froxel_counts.index ||
+          bar.resource.index == h.sdfgi_sync.index) {
+        ++conc_qfot_count;
+      }
+    }
+    expect_true("volumetric_fog.integrated emits zero QFOT (concurrent)",
+                fog_qfot_count == 0);
+    expect_true("volumetric_fog.integrated keeps AC->G non-QFOT barrier",
+                fog_cross_queue_barrier_count == 1);
+    expect_true("concurrent buffers (froxel/sdfgi.sync) emit zero QFOT (P1-2)",
+                conc_qfot_count == 0);
+  }
+
+  // 6. Async Compute + VRS mode: vrs_sobel on AsyncCompute, vrs.rate_* concurrent (zero QFOT).
+  {
+    ExternalStubs stubs;
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.vrs_rate_width = 80;
+    cfg.vrs_rate_height = 45;
+    cfg.use_deferred = true;
+    cfg.use_hdr_for_fog = false;
+    cfg.enable_vrs = true;
+    cfg.enable_vrs_rate_mask = true;
+    cfg.enable_post_lighting = true;
+
+    FrameGraph graph;
+    const auto h = MainRenderGraphBuilder::build(graph, cfg, stubs.toExternals(),
+                                                 MainRenderGraphCallbacks{});
+    expect_true("vrs_sobel declared AsyncCompute",
+                graph.passQueue(h.pass_vrs_sobel) ==
+                    FrameGraphQueueKind::AsyncCompute);
+    expect_true("vrs async compile", graph.compile({true}).ok);
+    expect_true("vrs async plan", graph.planBarriers().ok);
+    int rate_qfot_count = 0;
+    int rate_cross_queue_barrier_count = 0;
+    for (const auto& bar : graph.barriers()) {
+      if ((bar.resource.index == h.vrs_rate_curr.index ||
+           bar.resource.index == h.vrs_rate_prev.index) &&
+          bar.qfot != FrameGraphQfotKind::None) {
+        ++rate_qfot_count;
+      }
+      if (bar.resource.index == h.vrs_rate_curr.index &&
+          bar.qfot == FrameGraphQfotKind::None &&
+          bar.src_queue == FrameGraphQueueKind::AsyncCompute &&
+          bar.dst_queue == FrameGraphQueueKind::Graphics) {
+        ++rate_cross_queue_barrier_count;
+      }
+    }
+    expect_true("vrs.rate_prev/curr emit zero QFOT (concurrent)",
+                rate_qfot_count == 0);
+    expect_true("vrs.rate_curr keeps AC->G non-QFOT barrier",
+                rate_cross_queue_barrier_count == 1);
   }
 
   if (g_failures != 0) {

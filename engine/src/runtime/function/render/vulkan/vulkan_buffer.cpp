@@ -121,17 +121,38 @@ SkinnedVertex::getAttributeDescriptions() {
 void VulkanBuffer::create(VulkanAllocator* allocator, VkDeviceSize size,
                           VkBufferUsageFlags usage,
                           VmaMemoryUsage memory_usage) {
+  createConcurrent(allocator, size, usage, memory_usage,
+                   VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED);
+}
+
+void VulkanBuffer::createConcurrent(VulkanAllocator* allocator,
+                                    VkDeviceSize size,
+                                    VkBufferUsageFlags usage,
+                                    VmaMemoryUsage memory_usage,
+                                    uint32_t queue_family_a,
+                                    uint32_t queue_family_b) {
   ASSERT(allocator);
   ASSERT(size > 0);
 
   m_allocator = allocator;
   m_size = size;
 
+  const uint32_t families[2] = {queue_family_a, queue_family_b};
+  const bool concurrent = queue_family_a != VK_QUEUE_FAMILY_IGNORED &&
+                          queue_family_b != VK_QUEUE_FAMILY_IGNORED &&
+                          queue_family_a != queue_family_b;
+
   VkBufferCreateInfo buffer_info{};
   buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
   buffer_info.size = size;
   buffer_info.usage = usage;
-  buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  if (concurrent) {
+    buffer_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+    buffer_info.queueFamilyIndexCount = 2;
+    buffer_info.pQueueFamilyIndices = families;
+  } else {
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  }
 
   VmaAllocationCreateInfo allocation_info{};
   allocation_info.usage = memory_usage;
@@ -140,7 +161,7 @@ void VulkanBuffer::create(VulkanAllocator* allocator, VkDeviceSize size,
       vmaCreateBuffer(m_allocator->getAllocator(), &buffer_info,
                       &allocation_info, &m_buffer, &m_allocation, nullptr);
   if (result != VK_SUCCESS) {
-    LOG_FATAL("[VulkanBuffer::create] vmaCreateBuffer failed: {}",
+    LOG_FATAL("[VulkanBuffer::createConcurrent] vmaCreateBuffer failed: {}",
               static_cast<int>(result));
   }
 }
