@@ -105,7 +105,8 @@ void HybridGpuPickSystem::requestPick(const float window_x, const float window_y
   }
 
   const Ray ray = makeRayFromWindowPosition(glm::vec2(window_x, window_y), view);
-  submitBroadPass(ray, instance_buffer, instance_count);
+  submitBroadPass(ray, instance_buffer, instance_count,
+                  &overlay->pickInstancesMutable());
 }
 
 bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
@@ -131,20 +132,43 @@ bool HybridGpuPickSystem::beginPickRequest(const RenderView& view,
   return true;
 }
 
+void HybridGpuPickSystem::setBroadPassSubmitHookForHeadlessTest(
+    BroadPassSubmitHook hook, void* user) {
+  m_broad_submit_hook = hook;
+  m_broad_submit_user = user;
+}
+
+void HybridGpuPickSystem::submitBroadPassForHeadlessTest(
+    const Ray& ray, VkBuffer instance_buffer, const uint32_t instance_count,
+    PickInstanceBuffer* pick_instances) {
+  submitBroadPass(ray, instance_buffer, instance_count, pick_instances);
+}
+
 void HybridGpuPickSystem::submitBroadPass(const Ray& ray, VkBuffer instance_buffer,
-                                          const uint32_t instance_count) {
-  if (m_context == nullptr || m_render_system == nullptr) {
+                                          const uint32_t instance_count,
+                                          PickInstanceBuffer* pick_instances) {
+  if (m_broad_submit_hook == nullptr &&
+      (m_context == nullptr || m_render_system == nullptr)) {
     return;
   }
 
   resetGpuPass();
   m_active_pass = ActivePickPass::broad;
 
-  m_gpu_pass.command_buffer = m_context->beginImmediateCommands();
-  m_broad_phase.recordDispatch(m_gpu_pass.command_buffer, ray, instance_buffer,
-                               instance_count);
-  m_gpu_pass.timeline_value = m_context->submitImmediateCommandsNoWait(
-      m_gpu_pass.command_buffer);
+  if (m_broad_submit_hook != nullptr) {
+    m_gpu_pass.timeline_value = m_broad_submit_hook(
+        m_broad_submit_user, ray, instance_buffer, instance_count);
+  } else {
+    m_gpu_pass.command_buffer = m_context->beginImmediateCommands();
+    m_broad_phase.recordDispatch(m_gpu_pass.command_buffer, ray, instance_buffer,
+                                 instance_count);
+    m_gpu_pass.timeline_value = m_context->submitImmediateCommandsNoWait(
+        m_gpu_pass.command_buffer);
+  }
+  if (pick_instances != nullptr && instance_buffer != VK_NULL_HANDLE &&
+      instance_count > 0 && m_gpu_pass.timeline_value != 0) {
+    pick_instances->notifyGpuReadSubmitted(m_gpu_pass.timeline_value);
+  }
   m_gpu_pass.active = true;
 }
 

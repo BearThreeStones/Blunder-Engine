@@ -15,6 +15,7 @@
 
 namespace Blunder {
 
+class PickInstanceBuffer;
 class RenderSystem;
 class SceneInstance;
 class SlangCompiler;
@@ -66,6 +67,15 @@ class HybridGpuPickSystem final {
   /// Waits for any active GPU pick pass to complete and discards pending state.
   void cancelInFlight();
 
+  using BroadPassSubmitHook = uint64_t (*)(void* user, const Ray& ray,
+                                           VkBuffer instance_buffer,
+                                           uint32_t instance_count);
+  void setBroadPassSubmitHookForHeadlessTest(BroadPassSubmitHook hook,
+                                             void* user);
+  void submitBroadPassForHeadlessTest(const Ray& ray, VkBuffer instance_buffer,
+                                      uint32_t instance_count,
+                                      PickInstanceBuffer* pick_instances);
+
  private:
   enum class ActivePickPass : uint8_t {
     none = 0,
@@ -82,7 +92,8 @@ class HybridGpuPickSystem final {
   bool beginPickRequest(const RenderView& view, SceneInstance& scene,
                         RenderSystem& render_system);
   void submitBroadPass(const Ray& ray, VkBuffer instance_buffer,
-                       uint32_t instance_count);
+                       uint32_t instance_count,
+                       PickInstanceBuffer* pick_instances);
   void submitNarrowPass();
   void finishPickRequest();
   void resetGpuPass();
@@ -112,6 +123,8 @@ class HybridGpuPickSystem final {
   GpuPickPass m_gpu_pass{};
   PickResult m_ready_result{};
   bool m_result_ready{false};
+  BroadPassSubmitHook m_broad_submit_hook{nullptr};
+  void* m_broad_submit_user{nullptr};
 };
 
 }  // namespace Blunder

@@ -22,6 +22,7 @@
 #include "runtime/function/render/forward/forward_opaque_draw.h"
 #include "runtime/function/render/gpu_mesh.h"
 #include "runtime/function/render/mesh_loader.h"
+#include "runtime/function/render/pick/hybrid_gpu_pick_system.h"
 #include "runtime/function/render/pick/pick_instance_buffer.h"
 #include "runtime/function/render/render_bounds_math.h"
 #include "runtime/function/render/render_draw_table.h"
@@ -1579,6 +1580,126 @@ void testStreamedMeshRebindAndNegativeScale() {
   }
 }
 
+void testBroadPassRecordsGpuReadTimeline() {
+  using namespace Blunder;
+  SceneInstance scene;
+  auto mesh = makeBoxMesh("bp_timeline_mesh", glm::vec3(0.0f), glm::vec3(1.0f));
+  std::vector<EntityId> ids;
+  for (int i = 0; i < 8; ++i) {
+    const EntityId id = scene.createEntity(
+        ("BP" + std::to_string(i)).c_str(),
+        Vec3(static_cast<float>(i), 0.0f, 0.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    MeshRendererComponent mr{};
+    mr.mesh = mesh;
+    scene.setMeshRenderer(id, mr);
+    ids.push_back(id);
+  }
+
+  PickInstanceBuffer buf;
+  FakePickGpuSink sink;
+  buf.syncIncremental(scene, nullptr);
+  buf.syncGpuWithSink(sink);
+  const uint64_t b0 = sink.last_upload_handle;
+  const uint64_t b0_bytes_after_init = sink.bytes_written_by_handle[b0];
+  expect_eq_u32("bp initial active slot 0", buf.uploadStats().active_slot, 0u);
+
+  struct SubmitState {
+    FakePickGpuSink* sink{nullptr};
+    uint64_t handle{0};
+    uint64_t next_timeline{0};
+    uint32_t call_count{0};
+    VkBuffer last_buffer{VK_NULL_HANDLE};
+    uint32_t last_instance_count{0};
+  } submit_state{&sink, b0, 42u, 0u, VK_NULL_HANDLE, 0u};
+
+  auto submit_hook = [](void* user, const Ray& /*ray*/,
+                        VkBuffer instance_buffer,
+                        uint32_t instance_count) -> uint64_t {
+    auto* state = static_cast<SubmitState*>(user);
+    ++state->call_count;
+    state->last_buffer = instance_buffer;
+    state->last_instance_count = instance_count;
+    if (state->next_timeline != 0) {
+      state->sink->markReadSubmitted(state->handle, state->next_timeline);
+    }
+    return state->next_timeline;
+  };
+
+  HybridGpuPickSystem pick;
+  pick.setBroadPassSubmitHookForHeadlessTest(submit_hook, &submit_state);
+
+  const Ray ray{glm::vec3(0.0f, 0.0f, -5.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
+  const VkBuffer b0_vk =
+      reinterpret_cast<VkBuffer>(static_cast<uintptr_t>(b0));
+
+  // Broad pass submitted on slot 0 (b0) with timeline 42; still in flight at 41.
+  sink.completed_timeline = 41u;
+  pick.submitBroadPassForHeadlessTest(ray, b0_vk, buf.gpuInstanceCount(), &buf);
+  expect_eq_u32("bp hook invoked once", submit_state.call_count, 1u);
+  expect_true("bp hook received b0 handle", submit_state.last_buffer == b0_vk);
+  expect_eq_u32("bp hook received instance count",
+                submit_state.last_instance_count, buf.gpuInstanceCount());
+
+  // Mutate an entity while broad pass 42 is in flight -> MUST switch to slot 1
+  // (b1) without overwriting or destroying b0.
+  scene.setTransform(ids[0], Vec3(0.0f, 3.0f, 0.0f), glm::identity<Quat>(),
+                     Vec3(1.0f));
+  buf.syncIncremental(scene, nullptr);
+  buf.syncGpuWithSink(sink);
+  const uint64_t b1 = sink.last_upload_handle;
+  expect_true("bp switched to alternate buffer b1", b1 != b0);
+  expect_eq_u64("bp slot_switches == 1", buf.uploadStats().slot_switches, 1u);
+  expect_eq_u32("bp active slot is 1", buf.uploadStats().active_slot, 1u);
+  expect_eq_u64("bp b0 not overwritten while in flight",
+                sink.bytes_written_by_handle[b0], b0_bytes_after_init);
+  expect_true("bp b0 not destroyed while in flight", !sink.buffers[b0].destroyed);
+  expect_true("bp b1 matches CPU", sink.shadowEquals(b1, buf));
+
+  // Submit broad pass on slot 1 (b1) at timeline 50, then a 0-timeline submit
+  // which must NOT clear slot 1's recorded timeline.
+  const VkBuffer b1_vk =
+      reinterpret_cast<VkBuffer>(static_cast<uintptr_t>(b1));
+  submit_state.handle = b1;
+  submit_state.next_timeline = 50u;
+  pick.submitBroadPassForHeadlessTest(ray, b1_vk, buf.gpuInstanceCount(), &buf);
+  submit_state.next_timeline = 0u;
+  pick.submitBroadPassForHeadlessTest(ray, b1_vk, buf.gpuInstanceCount(), &buf);
+
+  // At completed_timeline == 49, b0 (42) is idle and b1 (50) is still in flight.
+  sink.completed_timeline = 49u;
+  scene.setTransform(ids[1], Vec3(1.0f, 4.0f, 0.0f), glm::identity<Quat>(),
+                     Vec3(1.0f));
+  buf.syncIncremental(scene, nullptr);
+  buf.syncGpuWithSink(sink);
+  expect_eq_u32("bp switched back to idle slot 0", buf.uploadStats().active_slot,
+                0u);
+  expect_eq_u64("bp reused b0", sink.last_upload_handle, b0);
+  expect_true("bp no wait needed for idle b0", sink.waited_timelines.empty());
+  expect_true("bp b0 matches CPU after reuse", sink.shadowEquals(b0, buf));
+
+  // Clear scene while slot 0 (b0) has broad pass 60 in flight -> deferred
+  // retirement until completed_timeline reaches 60.
+  submit_state.handle = b0;
+  submit_state.next_timeline = 60u;
+  pick.submitBroadPassForHeadlessTest(ray, b0_vk, buf.gpuInstanceCount(), &buf);
+  sink.completed_timeline = 59u;
+  scene.clear();
+  buf.syncIncremental(scene, nullptr);
+  buf.syncGpuWithSink(sink);
+  expect_true("bp in-flight b0 deferred on clear", !sink.buffers[b0].destroyed);
+  expect_true("bp retired_buffers >= 1", buf.uploadStats().retired_buffers >= 1u);
+
+  sink.completed_timeline = 60u;
+  buf.reclaimRetiredBuffers(sink);
+  expect_true("bp b0 destroyed after timeline 60 reached",
+              sink.buffers[b0].destroyed);
+  expect_eq_u64("bp zero GPU safety violations", sink.violations, 0u);
+
+  buf.shutdownGpuWithSink(sink);
+  expect_eq_u64("bp zero leaked buffers after shutdown", sink.live_count, 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -1596,6 +1717,7 @@ int main() {
   testSceneSwitchAndAbaHazard();
   testLogOverflowRoundTripAndBufferLifecycle();
   testStreamedMeshRebindAndNegativeScale();
+  testBroadPassRecordsGpuReadTimeline();
 
   g_runtime_global_context.m_logger_system.reset();
 
