@@ -312,6 +312,9 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
       if (!use_compute && sub_idx == first_graphics_sub &&
           params.graphics_prologue) {
         params.graphics_prologue(cmd);
+      } else if (use_compute && sub_idx == first_compute_sub &&
+                 params.compute_prologue) {
+        params.compute_prologue(cmd);
       }
 
       owner_recorder.bind(&graph, cmd, sub.queue, gfx_family, comp_family,
@@ -381,6 +384,9 @@ VulkanFrameGraphExecutor::executeAndSubmit(FrameGraph& graph,
       if (!use_compute && sub_idx == first_graphics_sub &&
           params.graphics_prologue) {
         params.graphics_prologue(ensureOwnerCmd());
+      } else if (use_compute && sub_idx == first_compute_sub &&
+                 params.compute_prologue) {
+        params.compute_prologue(ensureOwnerCmd());
       }
 
       for (size_t wi = 0; wi < sub.waves.size(); ++wi) {

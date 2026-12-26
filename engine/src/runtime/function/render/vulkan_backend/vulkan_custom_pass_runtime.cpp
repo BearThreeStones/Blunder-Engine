@@ -292,12 +292,7 @@ void VulkanCustomPassRuntime::shutdown() {
     VkDevice dev = m_context->getDevice();
     vkDeviceWaitIdle(dev);
 
-    for (auto& [id, b] : m_active_bundles) destroyBundle(b);
-    for (auto& [gen, vec] : m_staged_bundles) {
-      for (auto& b : vec) destroyBundle(b);
-    }
-    for (auto& rb : m_retired_bundles) destroyBundle(rb.bundle);
-
+    // Framebuffers reference render passes, so destroy them before bundles.
     for (auto& [k, entry] : m_framebuffer_cache) {
       if (entry.framebuffer != VK_NULL_HANDLE) {
         vkDestroyFramebuffer(dev, entry.framebuffer, nullptr);
@@ -308,6 +303,12 @@ void VulkanCustomPassRuntime::shutdown() {
         vkDestroyFramebuffer(dev, rfb.framebuffer, nullptr);
       }
     }
+
+    for (auto& [id, b] : m_active_bundles) destroyBundle(b);
+    for (auto& [gen, vec] : m_staged_bundles) {
+      for (auto& b : vec) destroyBundle(b);
+    }
+    for (auto& rb : m_retired_bundles) destroyBundle(rb.bundle);
 
     for (auto& chunks : m_frame_descriptor_pools) {
       for (VkDescriptorPool pool : chunks) {

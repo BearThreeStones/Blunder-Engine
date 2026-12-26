@@ -3338,12 +3338,26 @@ RenderSystem::recordAndSubmitViewportGraph(
 #endif
   const bool run_parallel = parallel_enabled && !tracy_vk_active;
 
+  std::function<void(VkCommandBuffer)> compute_prologue;
+  bool force_compute_ext_wait = false;
+
   {
     PhysicsFrameTimer cmd_timer(&PhysicsFrameTrace::record_cmd_ms);
     const FrameGraphCompileOptions compile_opts{
         vkCtx(this)->hasDedicatedComputeQueue(), run_parallel};
     bool built_from_asset = false;
-    std::optional<FrameGraphUsage> viewport_color_custom_init_usage;
+    struct PendingExtInit {
+      std::string key;
+      VkImage image{VK_NULL_HANDLE};
+      VkImageAspectFlags aspect{VK_IMAGE_ASPECT_COLOR_BIT};
+      VkImageLayout dst_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+      VkAccessFlags dst_access{0u};
+      VkPipelineStageFlags dst_stage{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+      bool on_compute{false};
+      std::function<VkImageLayout()> get_layout;
+      std::function<void(VkImageLayout)> set_layout;
+    };
+    std::vector<PendingExtInit> pending_ext_inits;
     if (!m_active_render_graph_path.empty() && m_render_graph_hot_reload) {
       RenderGraphBuildInputs val_inputs{};
       val_inputs.populateExternalsFromMain(cfg, ext);
@@ -3418,11 +3432,268 @@ RenderSystem::recordAndSubmitViewportGraph(
                                                  m_fg_node_registry, live_inputs,
                                                  compile_opts);
         if (asset_out.ok) {
-          built_from_asset = true;
-          auto cu_it =
-              asset_out.first_custom_external_usages.find("viewport.color");
-          if (cu_it != asset_out.first_custom_external_usages.end()) {
-            viewport_color_custom_init_usage = cu_it->second;
+          std::vector<RenderGraphDiagnostic> ext_diags;
+          RenderGraphCompiler::validateFirstCustomExternalAccesses(
+              asset_out, live_inputs, compile_opts.dedicated_async_compute,
+              ext_diags);
+
+          const uint32_t prev_vrs_slot =
+              (slot_index + OffscreenRenderTarget::k_buffer_count - 1u) %
+              OffscreenRenderTarget::k_buffer_count;
+          const bool has_dedicated_compute =
+              vkCtx(this)->hasDedicatedComputeQueue();
+
+          std::vector<const FirstCustomExternalAccess*> sorted_accesses;
+          sorted_accesses.reserve(
+              asset_out.first_custom_external_accesses.size());
+          for (const auto& [k, access] :
+               asset_out.first_custom_external_accesses) {
+            sorted_accesses.push_back(&access);
+          }
+          std::sort(sorted_accesses.begin(), sorted_accesses.end(),
+                    [](const FirstCustomExternalAccess* a,
+                       const FirstCustomExternalAccess* b) {
+                      return a->external_key < b->external_key;
+                    });
+
+          std::vector<PendingExtInit> candidate_inits;
+          for (const FirstCustomExternalAccess* access : sorted_accesses) {
+            if (access->shape != FrameGraphResourceShape::Texture) {
+              continue;
+            }
+            const bool on_compute =
+                compile_opts.dedicated_async_compute &&
+                (access->queue == FrameGraphQueueKind::AsyncCompute);
+
+            PendingExtInit init{};
+            init.key = access->external_key;
+            init.on_compute = on_compute;
+            bool is_depth = false;
+            bool actual_concurrent = false;
+            bool resolved = false;
+
+            if (access->external_key == "viewport.color") {
+              init.image = offscreen->getImage();
+              init.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+              init.get_layout = [offscreen]() {
+                return offscreen->getCurrentLayout();
+              };
+              init.set_layout = [offscreen](VkImageLayout l) {
+                offscreen->setCurrentLayout(l);
+              };
+              resolved = (init.image != VK_NULL_HANDLE);
+            } else if (access->external_key == "viewport.depth") {
+              init.image = offscreen->getDepthImage();
+              init.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+              init.get_layout = [offscreen]() {
+                return offscreen->getDepthLayout();
+              };
+              init.set_layout = [offscreen](VkImageLayout l) {
+                offscreen->setDepthLayout(l);
+              };
+              is_depth = true;
+              resolved = (init.image != VK_NULL_HANDLE);
+            } else if (access->external_key == "shadow.map") {
+              init.image = m_shadow_map->getDepthImage();
+              init.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+              ShadowMapTarget* shadow_map = m_shadow_map.get();
+              init.get_layout = [shadow_map]() {
+                return shadow_map->getCurrentLayout();
+              };
+              init.set_layout = [shadow_map](VkImageLayout l) {
+                shadow_map->setCurrentLayout(l);
+              };
+              is_depth = true;
+              resolved = (init.image != VK_NULL_HANDLE);
+            } else if (access->external_key == "overlay.lines" &&
+                       m_overlay_system != nullptr) {
+              init.image = m_overlay_system->overlayLinesColorImage();
+              init.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+              OverlaySystem* overlay = m_overlay_system.get();
+              init.get_layout = [overlay]() {
+                return overlay->overlayLinesColorLayout();
+              };
+              init.set_layout = [overlay](VkImageLayout l) {
+                overlay->setOverlayLinesColorLayout(l);
+              };
+              resolved = (init.image != VK_NULL_HANDLE);
+            } else if (access->external_key == "vrs.rate_prev" &&
+                       m_deferred_path != nullptr) {
+              init.image = m_deferred_path->vrsRateImage(prev_vrs_slot);
+              init.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+              DeferredRenderPath* deferred = m_deferred_path.get();
+              init.get_layout = [deferred, prev_vrs_slot]() {
+                return deferred->vrsRateLayout(prev_vrs_slot);
+              };
+              init.set_layout = [deferred, prev_vrs_slot](VkImageLayout l) {
+                deferred->setVrsRateLayout(prev_vrs_slot, l);
+              };
+              actual_concurrent = has_dedicated_compute;
+              resolved = (init.image != VK_NULL_HANDLE);
+            } else if (access->external_key == "vrs.rate_curr" &&
+                       m_deferred_path != nullptr) {
+              init.image = m_deferred_path->vrsRateImage(slot_index);
+              init.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+              DeferredRenderPath* deferred = m_deferred_path.get();
+              init.get_layout = [deferred, slot_index]() {
+                return deferred->vrsRateLayout(slot_index);
+              };
+              init.set_layout = [deferred, slot_index](VkImageLayout l) {
+                deferred->setVrsRateLayout(slot_index, l);
+              };
+              actual_concurrent = has_dedicated_compute;
+              resolved = (init.image != VK_NULL_HANDLE);
+            } else if (access->external_key == "volumetric_fog.integrated" &&
+                       m_volumetric_fog_pass != nullptr) {
+              init.image =
+                  m_volumetric_fog_pass->integratedVolumeImage(frame_index);
+              init.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+              VolumetricFogPass* fog = m_volumetric_fog_pass.get();
+              init.get_layout = [fog, frame_index]() {
+                return fog->integratedVolumeLayout(frame_index);
+              };
+              init.set_layout = [fog, frame_index](VkImageLayout l) {
+                fog->setIntegratedVolumeLayout(frame_index, l);
+              };
+              actual_concurrent = has_dedicated_compute;
+              resolved = (init.image != VK_NULL_HANDLE);
+            }
+
+            if (!resolved) {
+              RenderGraphDiagnostic d{};
+              d.code = RenderGraphDiagCode::CompileFailed;
+              d.severity = RenderGraphDiagSeverity::Error;
+              d.node_id = access->node_id;
+              d.port_name = access->port_name;
+              d.resource_id = access->resource_id;
+              d.message =
+                  "Cannot emit initial layout transition for unrecognized or "
+                  "unavailable external texture '" +
+                  access->external_key + "'";
+              ext_diags.push_back(std::move(d));
+              continue;
+            }
+            if (on_compute && !actual_concurrent) {
+              // Avoid duplicate diagnostic if validateFirstCustomExternalAccesses
+              // already flagged this exclusive resource.
+              bool already_flagged = false;
+              for (const auto& ed : ext_diags) {
+                if (ed.resource_id == access->resource_id &&
+                    ed.node_id == access->node_id &&
+                    ed.port_name == access->port_name) {
+                  already_flagged = true;
+                  break;
+                }
+              }
+              if (!already_flagged) {
+                RenderGraphDiagnostic d{};
+                d.code = RenderGraphDiagCode::CompileFailed;
+                d.severity = RenderGraphDiagSeverity::Error;
+                d.node_id = access->node_id;
+                d.port_name = access->port_name;
+                d.resource_id = access->resource_id;
+                d.message =
+                    "First live access to exclusive external texture '" +
+                    access->external_key +
+                    "' cannot run on AsyncCompute custom pass '" +
+                    access->node_id + "'";
+                ext_diags.push_back(std::move(d));
+              }
+              continue;
+            }
+
+            if (on_compute &&
+                (access->usage == FrameGraphUsage::ColorAttachment ||
+                 access->usage == FrameGraphUsage::DepthAttachment ||
+                 access->usage == FrameGraphUsage::ShadingRate)) {
+              RenderGraphDiagnostic d{};
+              d.code = RenderGraphDiagCode::ResourceUsageMismatch;
+              d.severity = RenderGraphDiagSeverity::Error;
+              d.node_id = access->node_id;
+              d.port_name = access->port_name;
+              d.resource_id = access->resource_id;
+              d.message = "External texture '" + access->external_key +
+                          "' usage is incompatible with AsyncCompute queue";
+              ext_diags.push_back(std::move(d));
+              continue;
+            }
+
+            switch (access->usage) {
+              case FrameGraphUsage::ColorAttachment:
+                init.dst_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                init.dst_access =
+                    (access->access == FrameGraphAccessKind::Write)
+                        ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+                        : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+                init.dst_stage =
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+                break;
+              case FrameGraphUsage::DepthAttachment:
+                init.dst_layout =
+                    (access->access == FrameGraphAccessKind::Write)
+                        ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                        : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+                init.dst_access =
+                    (access->access == FrameGraphAccessKind::Write)
+                        ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                        : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+                init.dst_stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                 VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+                if (access->access != FrameGraphAccessKind::Write) {
+                  init.dst_stage |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                }
+                break;
+              case FrameGraphUsage::Storage:
+                init.dst_layout = VK_IMAGE_LAYOUT_GENERAL;
+                init.dst_access =
+                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+                init.dst_stage =
+                    on_compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+                               : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                break;
+              case FrameGraphUsage::Sampled:
+                init.dst_layout =
+                    is_depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                             : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                init.dst_access = VK_ACCESS_SHADER_READ_BIT;
+                init.dst_stage =
+                    on_compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+                               : (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+                break;
+              case FrameGraphUsage::TransferSrc:
+                init.dst_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                init.dst_access = VK_ACCESS_TRANSFER_READ_BIT;
+                init.dst_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+                break;
+              case FrameGraphUsage::TransferDst:
+                init.dst_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                init.dst_access = VK_ACCESS_TRANSFER_WRITE_BIT;
+                init.dst_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+                break;
+              case FrameGraphUsage::ShadingRate:
+                init.dst_layout =
+                    VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
+                init.dst_access =
+                    VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR;
+                init.dst_stage =
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+                break;
+              case FrameGraphUsage::IndirectArgs:
+                continue;
+            }
+            candidate_inits.push_back(std::move(init));
+          }
+
+          if (ext_diags.empty()) {
+            built_from_asset = true;
+            pending_ext_inits = std::move(candidate_inits);
+          } else {
+            LOG_WARN(
+                "[RenderSystem] active render graph external initialization "
+                "rejected; falling back to MainRenderGraphBuilder ({})",
+                ext_diags[0].message.c_str());
           }
         } else {
           LOG_WARN(
@@ -3434,52 +3705,73 @@ RenderSystem::recordAndSubmitViewportGraph(
         }
       }
     }
-    if (viewport_color_custom_init_usage.has_value()) {
-      const FrameGraphUsage first_usage = *viewport_color_custom_init_usage;
-      VkImageLayout dst_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-      VkAccessFlags dst_access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-      VkPipelineStageFlags dst_stage =
-          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-      if (first_usage == FrameGraphUsage::Storage) {
-        dst_layout = VK_IMAGE_LAYOUT_GENERAL;
-        dst_access = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        dst_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-      } else if (first_usage == FrameGraphUsage::Sampled) {
-        dst_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        dst_access = VK_ACCESS_SHADER_READ_BIT;
-        dst_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    if (!pending_ext_inits.empty()) {
+      std::vector<PendingExtInit> gfx_inits;
+      std::vector<PendingExtInit> comp_inits;
+      for (auto& init : pending_ext_inits) {
+        if (init.on_compute) {
+          comp_inits.push_back(std::move(init));
+        } else {
+          gfx_inits.push_back(std::move(init));
+        }
       }
-      auto prev_prologue = std::move(graphics_prologue);
-      graphics_prologue = [prev_prologue = std::move(prev_prologue), offscreen,
-                           dst_layout, dst_access,
-                           dst_stage](VkCommandBuffer cmd) mutable {
-        if (prev_prologue) prev_prologue(cmd);
-        const VkImageLayout old_layout = offscreen->getCurrentLayout();
-        if (old_layout != dst_layout) {
+      auto emit_inits = [](VkCommandBuffer cmd,
+                           const std::vector<PendingExtInit>& inits) {
+        for (const auto& init : inits) {
+          if (init.image == VK_NULL_HANDLE || !init.get_layout ||
+              !init.set_layout) {
+            continue;
+          }
+          const VkImageLayout old_layout = init.get_layout();
+          if (old_layout == init.dst_layout) {
+            continue;
+          }
           VkImageMemoryBarrier b{};
           b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
           b.srcAccessMask =
-              old_layout == VK_IMAGE_LAYOUT_UNDEFINED ? 0u : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-          b.dstAccessMask = dst_access;
+              old_layout == VK_IMAGE_LAYOUT_UNDEFINED
+                  ? 0u
+                  : (VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+          b.dstAccessMask = init.dst_access;
           b.oldLayout = old_layout;
-          b.newLayout = dst_layout;
+          b.newLayout = init.dst_layout;
           b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
           b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-          b.image = offscreen->getImage();
-          b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+          b.image = init.image;
+          b.subresourceRange.aspectMask = init.aspect;
           b.subresourceRange.levelCount = 1;
           b.subresourceRange.layerCount = 1;
-          vkCmdPipelineBarrier(cmd,
-                               old_layout == VK_IMAGE_LAYOUT_UNDEFINED
-                                   ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                                   : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                               dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
-          offscreen->setCurrentLayout(dst_layout);
+          const VkPipelineStageFlags src_stage =
+              old_layout == VK_IMAGE_LAYOUT_UNDEFINED
+                  ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                  : (init.on_compute
+                         ? (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                            VK_PIPELINE_STAGE_TRANSFER_BIT)
+                         : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+          vkCmdPipelineBarrier(cmd, src_stage, init.dst_stage, 0, 0, nullptr, 0,
+                               nullptr, 1, &b);
+          init.set_layout(init.dst_layout);
         }
       };
+      if (!gfx_inits.empty()) {
+        auto prev_prologue = std::move(graphics_prologue);
+        graphics_prologue = [prev_prologue = std::move(prev_prologue),
+                             gfx_inits = std::move(gfx_inits),
+                             emit_inits](VkCommandBuffer cmd) mutable {
+          if (prev_prologue) prev_prologue(cmd);
+          emit_inits(cmd, gfx_inits);
+        };
+      }
+      if (!comp_inits.empty()) {
+        force_compute_ext_wait = true;
+        compute_prologue = [comp_inits = std::move(comp_inits),
+                            emit_inits](VkCommandBuffer cmd) mutable {
+          emit_inits(cmd, comp_inits);
+        };
+      }
     }
     if (!built_from_asset) {
+      viewport_graph.reset();
       MainRenderGraphBuilder::build(viewport_graph, cfg, ext, cbs);
       const FrameGraphCompileResult compiled =
           viewport_graph.compile(compile_opts);
@@ -3504,10 +3796,13 @@ RenderSystem::recordAndSubmitViewportGraph(
   vulkan_backend::VulkanFrameGraphExecutor::ExecuteSubmitParams submit_params{};
   submit_params.frame_slot = frame_index % VulkanSync::k_max_frames_in_flight;
   submit_params.async_compute_external_wait_value =
-      cfg.enable_sdfgi_update ? m_prev_frame_graphics_timeline : 0u;
+      (cfg.enable_sdfgi_update || force_compute_ext_wait)
+          ? m_prev_frame_graphics_timeline
+          : 0u;
   submit_params.enable_parallel_recording = run_parallel;
   submit_params.graphics_prologue = std::move(graphics_prologue);
   submit_params.graphics_epilogue = std::move(graphics_epilogue);
+  submit_params.compute_prologue = std::move(compute_prologue);
 
   const vulkan_backend::VulkanFrameGraphExecutor::ExecuteSubmitResult exec_res =
       m_fg_executor->executeAndSubmit(viewport_graph, submit_params);

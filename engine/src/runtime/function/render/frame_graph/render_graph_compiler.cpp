@@ -962,22 +962,28 @@ RenderGraphCompileOutput RenderGraphCompiler::buildAndCompile(
   }
 
   // Record external resources whose first live pass access is a custom pass so
-  // callers (e.g. RenderSystem) can emit initial layout transitions.
+  // callers (e.g. RenderSystem) can emit initial layout transitions on the
+  // accessing queue and reject unsupported exclusive AsyncCompute accesses.
   {
     std::unordered_map<uint32_t, std::string> pass_idx_to_node_id;
     for (const auto& [nid, ph] : out.pass_handles) {
       pass_idx_to_node_id[ph.index] = nid;
     }
-    std::unordered_map<uint32_t, std::string> res_idx_to_ext_key;
+    struct ExtMeta {
+      std::string key;
+      std::string resource_id;
+    };
+    std::unordered_map<uint32_t, ExtMeta> res_idx_to_ext;
     for (const auto& r : asset.externals) {
       auto rit = out.resource_handles.find(r.id);
-      if (rit != out.resource_handles.end()) {
+      if (rit != out.resource_handles.end() &&
+          graph.resourceKind(rit->second) == FrameGraphResourceKind::External) {
         const std::string& key =
             !r.external_key.empty() ? r.external_key : r.id;
-        res_idx_to_ext_key[rit->second.index] = key;
+        res_idx_to_ext[rit->second.index] = ExtMeta{key, r.id};
       }
     }
-    if (!res_idx_to_ext_key.empty()) {
+    if (!res_idx_to_ext.empty()) {
       std::unordered_set<uint32_t> seen_ext_res;
       for (const FrameGraphPassHandle ph : graph.livePasses()) {
         auto nit_id = pass_idx_to_node_id.find(ph.index);
@@ -992,21 +998,51 @@ RenderGraphCompileOutput RenderGraphCompiler::buildAndCompile(
              ne->type == "CustomFullscreenPass");
         if (!desc->allows_custom_ports) {
           for (const auto& p : desc->ports) {
+            bool is_in_place_input = false;
+            for (const auto& op : desc->ports) {
+              if (op.in_place_source_port == p.name) {
+                is_in_place_input = true;
+                break;
+              }
+            }
+            if (is_in_place_input) continue;
             auto pit = port_handles.find(portKey(ne->id, p.name));
             if (pit == port_handles.end() || !pit->second.valid()) continue;
-            if (res_idx_to_ext_key.count(pit->second.index) > 0) {
+            if (res_idx_to_ext.count(pit->second.index) > 0) {
               seen_ext_res.insert(pit->second.index);
             }
           }
         } else {
           for (const auto& p : ne->ports) {
+            bool is_in_place_input = false;
+            for (const auto& op : ne->ports) {
+              if (op.in_place_source_port == p.name) {
+                is_in_place_input = true;
+                break;
+              }
+            }
+            if (is_in_place_input) continue;
             auto pit = port_handles.find(portKey(ne->id, p.name));
             if (pit == port_handles.end() || !pit->second.valid()) continue;
-            auto ek = res_idx_to_ext_key.find(pit->second.index);
-            if (ek == res_idx_to_ext_key.end()) continue;
+            auto ek = res_idx_to_ext.find(pit->second.index);
+            if (ek == res_idx_to_ext.end()) continue;
             if (!seen_ext_res.insert(pit->second.index).second) continue;
             if (is_custom) {
-              out.first_custom_external_usages[ek->second] = p.usage;
+              FirstCustomExternalAccess info{};
+              info.external_key = ek->second.key;
+              info.resource_id = ek->second.resource_id;
+              info.node_id = ne->id;
+              info.port_name = p.name;
+              info.shape = graph.resourceShape(pit->second);
+              info.usage = p.usage;
+              info.access = (p.direction == RenderGraphPortDirection::Output)
+                                ? FrameGraphAccessKind::Write
+                                : FrameGraphAccessKind::Read;
+              info.queue = graph.effectivePassQueue(ph);
+              info.concurrent_queues = graph.isResourceConcurrent(pit->second);
+              out.first_custom_external_usages[ek->second.key] = p.usage;
+              out.first_custom_external_accesses[ek->second.key] =
+                  std::move(info);
             }
           }
         }
@@ -1021,6 +1057,34 @@ RenderGraphCompileOutput RenderGraphCompiler::buildAndCompile(
 
   out.ok = true;
   return out;
+}
+
+bool RenderGraphCompiler::validateFirstCustomExternalAccesses(
+    const RenderGraphCompileOutput& output,
+    const RenderGraphBuildInputs& inputs, bool dedicated_async_compute,
+    std::vector<RenderGraphDiagnostic>& out_diagnostics) {
+  if (!dedicated_async_compute) {
+    return true;
+  }
+  bool ok = true;
+  for (const auto& [key, access] : output.first_custom_external_accesses) {
+    if (access.queue != FrameGraphQueueKind::AsyncCompute) {
+      continue;
+    }
+    auto ext_it = inputs.externals.find(key);
+    const bool backing_concurrent =
+        (ext_it != inputs.externals.end()) && ext_it->second.concurrent_queues;
+    if (!backing_concurrent) {
+      addDiag(out_diagnostics, RenderGraphDiagCode::CompileFailed,
+              "First live access to exclusive external resource '" + key +
+                  "' cannot run on AsyncCompute custom pass '" +
+                  access.node_id + "' (missing concurrent queue sharing or "
+                  "initial Graphics queue ownership transfer)",
+              access.node_id, access.port_name, access.resource_id);
+      ok = false;
+    }
+  }
+  return ok;
 }
 
 }  // namespace Blunder

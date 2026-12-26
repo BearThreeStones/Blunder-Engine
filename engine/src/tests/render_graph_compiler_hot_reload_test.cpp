@@ -469,11 +469,191 @@ void testPushConstantsAndHotReload() {
   std::filesystem::remove_all(dir);
 }
 
+void testFirstCustomExternalAccessesAndValidation() {
+  using namespace Blunder;
+  FrameGraphNodeRegistry reg = FrameGraphNodeRegistry::createDefault();
+
+  FrameGraphNodeDescriptor builtin_sink{};
+  builtin_sink.type_id = "test.builtin_sink";
+  builtin_sink.default_sink = true;
+  builtin_sink.ports = {
+      {"in", RenderGraphPortDirection::Input, FrameGraphResourceShape::Texture,
+       FrameGraphUsage::Sampled, true},
+  };
+  reg.registerNode(builtin_sink);
+
+  FrameGraphNodeDescriptor builtin_init{};
+  builtin_init.type_id = "test.builtin_init";
+  builtin_init.ports = {
+      {"out", RenderGraphPortDirection::Output,
+       FrameGraphResourceShape::Texture, FrameGraphUsage::ColorAttachment,
+       true},
+  };
+  reg.registerNode(builtin_init);
+
+  // 1) Multiple externals:
+  //    - ext.a: first accessed by AsyncCompute custom pass, backing exclusive
+  //      even though YAML sets concurrent_queues: true -> must be rejected.
+  //    - ext.b: first accessed by Graphics custom pass (in_place write) -> tracked.
+  //    - ext.c: first accessed by built-in pass -> NOT tracked.
+  //    - ext.d: missing from inputs.externals, replaced by transient -> NOT tracked.
+  //    - ext.e: first accessed by AsyncCompute custom pass, backing concurrent -> allowed.
+  const std::string yaml =
+      "schema_version: 1\n"
+      "name: \"first_ext_test\"\n"
+      "externals:\n"
+      "  - { id: ext.a, name: a, external_key: a, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 8, height: 8, concurrent_queues: true }\n"
+      "  - { id: ext.b, name: b, external_key: b, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 8, height: 8 }\n"
+      "  - { id: ext.c, name: c, external_key: c, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 8, height: 8 }\n"
+      "  - { id: ext.d, name: d, external_key: d, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 8, height: 8 }\n"
+      "  - { id: ext.e, name: e, external_key: e, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 8, height: 8, concurrent_queues: true }\n"
+      "nodes:\n"
+      "  - id: cs_a\n"
+      "    type: CustomComputePass\n"
+      "    queue: AsyncCompute\n"
+      "    ports:\n"
+      "      - { name: out_a, direction: Output, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 0 }\n"
+      "      - { name: out_e, direction: Output, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 1 }\n"
+      "    parameters:\n"
+      "      shader_path: \"dummy.slang\"\n"
+      "  - id: cs_b\n"
+      "    type: CustomComputePass\n"
+      "    queue: Graphics\n"
+      "    ports:\n"
+      "      - { name: in_b, direction: Input, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 0 }\n"
+      "      - { name: out_b, direction: Output, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 0, in_place_source_port: in_b }\n"
+      "      - { name: out_d, direction: Output, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 1 }\n"
+      "    parameters:\n"
+      "      shader_path: \"dummy.slang\"\n"
+      "  - id: bi_c\n"
+      "    type: test.builtin_init\n"
+      "  - id: cs_c\n"
+      "    type: CustomComputePass\n"
+      "    queue: Graphics\n"
+      "    ports:\n"
+      "      - { name: in_c, direction: Input, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 0 }\n"
+      "      - { name: out_c, direction: Output, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 0, in_place_source_port: in_c }\n"
+      "    parameters:\n"
+      "      shader_path: \"dummy.slang\"\n"
+      "  - { id: sink_a, type: test.builtin_sink }\n"
+      "  - { id: sink_b, type: test.builtin_sink }\n"
+      "  - { id: sink_c, type: test.builtin_sink }\n"
+      "  - { id: sink_d, type: test.builtin_sink }\n"
+      "  - { id: sink_e, type: test.builtin_sink }\n"
+      "edges:\n"
+      "  - { from_node: cs_a, from_port: out_a, to_node: sink_a, to_port: in, resource: ext.a }\n"
+      "  - { from_node: cs_a, from_port: out_e, to_node: sink_e, to_port: in, resource: ext.e }\n"
+      "  - { from_resource: ext.b, to_node: cs_b, to_port: in_b }\n"
+      "  - { from_node: cs_b, from_port: out_b, to_node: sink_b, to_port: in, resource: ext.b }\n"
+      "  - { from_node: cs_b, from_port: out_d, to_node: sink_d, to_port: in, resource: ext.d }\n"
+      "  - { from_node: bi_c, from_port: out, to_node: cs_c, to_port: in_c, resource: ext.c }\n"
+      "  - { from_node: cs_c, from_port: out_c, to_node: sink_c, to_port: in, resource: ext.c }\n";
+
+  RenderGraphAsset asset;
+  std::vector<RenderGraphDiagnostic> diags;
+  expect("first_ext parse ok", parseRenderGraphAsset(yaml, asset, diags));
+
+  MockTexture tex_a, tex_b, tex_c, tex_e;
+  RenderGraphBuildInputs inputs{};
+  inputs.width = 8;
+  inputs.height = 8;
+  inputs.use_transient_for_missing_externals = true;
+  inputs.externals["a"] = {&tex_a, nullptr, 0, 8, 8, 1,
+                           FrameGraphFormat::R8G8B8A8_UNORM, false};
+  inputs.externals["b"] = {&tex_b, nullptr, 0, 8, 8, 1,
+                           FrameGraphFormat::R8G8B8A8_UNORM, false};
+  inputs.externals["c"] = {&tex_c, nullptr, 0, 8, 8, 1,
+                           FrameGraphFormat::R8G8B8A8_UNORM, false};
+  inputs.externals["e"] = {&tex_e, nullptr, 0, 8, 8, 1,
+                           FrameGraphFormat::R8G8B8A8_UNORM, true};
+
+  FrameGraph fg;
+  const FrameGraphCompileOptions ac_opts{true, false};
+  const RenderGraphCompileOutput out =
+      RenderGraphCompiler::buildAndCompile(fg, asset, reg, inputs, ac_opts);
+  if (!out.ok) {
+    for (const auto& d : out.diagnostics) {
+      std::fprintf(stderr, "  diag[%d] node='%s' port='%s' res='%s': %s\n",
+                   static_cast<int>(d.code), d.node_id.c_str(),
+                   d.port_name.c_str(), d.resource_id.c_str(),
+                   d.message.c_str());
+    }
+  }
+  expect("first_ext compile ok", out.ok);
+  if (!out.ok) {
+    return;
+  }
+  expect("ext.a tracked", out.first_custom_external_accesses.count("a") == 1u);
+  expect("ext.b tracked", out.first_custom_external_accesses.count("b") == 1u);
+  expect("ext.e tracked", out.first_custom_external_accesses.count("e") == 1u);
+  expect("ext.c excluded (builtin first)",
+         out.first_custom_external_accesses.count("c") == 0u);
+  expect("ext.d excluded (transient stand-in)",
+         out.first_custom_external_accesses.count("d") == 0u);
+
+  if (auto it = out.first_custom_external_accesses.find("a");
+      it != out.first_custom_external_accesses.end()) {
+    expect("ext.a queue == AsyncCompute",
+           it->second.queue == FrameGraphQueueKind::AsyncCompute);
+    expect("ext.a shape == Texture",
+           it->second.shape == FrameGraphResourceShape::Texture);
+    expect("ext.a node_id == cs_a", it->second.node_id == "cs_a");
+  }
+
+  if (auto it = out.first_custom_external_accesses.find("b");
+      it != out.first_custom_external_accesses.end()) {
+    expect("ext.b queue == Graphics",
+           it->second.queue == FrameGraphQueueKind::Graphics);
+    expect("ext.b in_place reports Storage write",
+           it->second.usage == FrameGraphUsage::Storage &&
+               it->second.access == FrameGraphAccessKind::Write &&
+               it->second.port_name == "out_b");
+  }
+
+  // Validation MUST reject ext.a because backing inputs.externals["a"].concurrent_queues is false
+  // even though YAML lied with concurrent_queues: true!
+  std::vector<RenderGraphDiagnostic> vdiags;
+  expect("validate rejects exclusive AsyncCompute first access",
+         !RenderGraphCompiler::validateFirstCustomExternalAccesses(
+             out, inputs, /*dedicated_async_compute=*/true, vdiags));
+  expect("structured diag emitted for ext.a",
+         vdiags.size() == 1u &&
+             vdiags[0].code == RenderGraphDiagCode::CompileFailed &&
+             vdiags[0].node_id == "cs_a" && vdiags[0].port_name == "out_a" &&
+             vdiags[0].resource_id == "ext.a");
+
+  // On Graphics-only fallback (dedicated_async_compute == false), ext.a passes.
+  std::vector<RenderGraphDiagnostic> gfx_vdiags;
+  FrameGraph fg_gfx;
+  const RenderGraphCompileOutput out_gfx =
+      RenderGraphCompiler::buildAndCompile(fg_gfx, asset, reg, inputs,
+                                           FrameGraphCompileOptions{false, false});
+  expect("first_ext gfx compile ok", out_gfx.ok);
+  if (auto it = out_gfx.first_custom_external_accesses.find("a");
+      it != out_gfx.first_custom_external_accesses.end()) {
+    expect("ext.a effective queue == Graphics on fallback",
+           it->second.queue == FrameGraphQueueKind::Graphics);
+  }
+  expect("validate passes without dedicated async compute",
+         RenderGraphCompiler::validateFirstCustomExternalAccesses(
+             out_gfx, inputs, /*dedicated_async_compute=*/false, gfx_vdiags));
+  expect("no diags on fallback", gfx_vdiags.empty());
+
+  // When backing ext.a is concurrent, validation passes with dedicated async compute.
+  inputs.externals["a"].concurrent_queues = true;
+  std::vector<RenderGraphDiagnostic> ok_vdiags;
+  expect("validate passes when backing ext.a is concurrent",
+         RenderGraphCompiler::validateFirstCustomExternalAccesses(
+             out, inputs, /*dedicated_async_compute=*/true, ok_vdiags));
+  expect("no diags when concurrent", ok_vdiags.empty());
+}
+
 }  // namespace
 
 int main() {
   testMainRenderGraphParity();
   testPushConstantsAndHotReload();
+  testFirstCustomExternalAccessesAndValidation();
   if (g_failures > 0) {
     std::fprintf(stderr, "render_graph_compiler_hot_reload_test: %d failure(s)\n",
                  g_failures);

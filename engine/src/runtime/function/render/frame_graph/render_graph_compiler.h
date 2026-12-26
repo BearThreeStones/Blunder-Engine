@@ -137,6 +137,18 @@ struct RenderGraphBuildInputs {
   void populateCallbacksFromMain(const MainRenderGraphCallbacks& callbacks);
 };
 
+struct FirstCustomExternalAccess {
+  std::string external_key;
+  std::string resource_id;
+  std::string node_id;
+  std::string port_name;
+  FrameGraphResourceShape shape{FrameGraphResourceShape::Texture};
+  FrameGraphUsage usage{FrameGraphUsage::Sampled};
+  FrameGraphAccessKind access{FrameGraphAccessKind::Read};
+  FrameGraphQueueKind queue{FrameGraphQueueKind::Graphics};
+  bool concurrent_queues{false};
+};
+
 struct RenderGraphCompileOutput {
   bool ok{false};
   FrameGraphCompileResult compile_result{};
@@ -144,9 +156,12 @@ struct RenderGraphCompileOutput {
   std::unordered_map<std::string, FrameGraphHandle> resource_handles;
   std::unordered_map<std::string, FrameGraphPassHandle> pass_handles;
   std::unordered_map<std::string, uint64_t> prepared_custom_handles;
-  /// When non-empty, maps external_key -> initial usage required by the first
-  /// live pass if that pass is a custom pass (FrameGraph does not emit initial
-  /// Undefined->usage barriers for External resources).
+  /// When non-empty, maps external_key -> initial access info required by the
+  /// first live pass if that pass is a custom pass (FrameGraph does not emit
+  /// initial Undefined->usage barriers for External resources).
+  std::unordered_map<std::string, FirstCustomExternalAccess>
+      first_custom_external_accesses;
+  /// Legacy usage-only view kept in sync with first_custom_external_accesses.
   std::unordered_map<std::string, FrameGraphUsage>
       first_custom_external_usages;
   std::vector<RenderGraphDiagnostic> diagnostics;
@@ -173,6 +188,14 @@ class RenderGraphCompiler final {
       const FrameGraphNodeRegistry& registry,
       const RenderGraphBuildInputs& inputs,
       const FrameGraphCompileOptions& compile_options = {});
+
+  /// Rejects unsupported first-use AsyncCompute custom pass accesses against
+  /// exclusive external resources using the backing binding metadata in
+  /// `inputs.externals` (never trusting asset-side concurrent_queues alone).
+  static bool validateFirstCustomExternalAccesses(
+      const RenderGraphCompileOutput& output,
+      const RenderGraphBuildInputs& inputs, bool dedicated_async_compute,
+      std::vector<RenderGraphDiagnostic>& out_diagnostics);
 };
 
 }  // namespace Blunder

@@ -1311,10 +1311,284 @@ FsOut fragmentMain(VsOut i) {
                 custom_rt.cachedFramebufferCount() == 0u);
   }
 
-  vkDeviceWaitIdle(ctx.getDevice());
-  expect_true("zero validation errors", ctx.validationErrorCount() == 0);
+  // =========================================================================
+  // Test 10: First-use external transitions on Graphics & AsyncCompute prologues
+  // =========================================================================
+  {
+    const uint32_t k_w = 16;
+    const uint32_t k_h = 16;
+    const uint64_t k_bytes = uint64_t{k_w} * k_h * 4u;
 
+    TempImage ext_c0, ext_c1;
+    ext_c0.create(ctx, alloc, k_w, k_h, VK_FORMAT_R8G8B8A8_UNORM,
+                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    ext_c1.create(ctx, alloc, k_w, k_h, VK_FORMAT_R8G8B8A8_UNORM,
+                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+
+    // Concurrent image for AsyncCompute first-use via compute_prologue.
+    VkImage comp_img = VK_NULL_HANDLE;
+    VmaAllocation comp_alloc = VK_NULL_HANDLE;
+    VkImageView comp_view = VK_NULL_HANDLE;
+    {
+      VkImageCreateInfo ii{};
+      ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+      ii.imageType = VK_IMAGE_TYPE_2D;
+      ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+      ii.extent = {k_w, k_h, 1};
+      ii.mipLevels = 1;
+      ii.arrayLayers = 1;
+      ii.samples = VK_SAMPLE_COUNT_1_BIT;
+      ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+      ii.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+      ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      const uint32_t qfs[2] = {ctx.getGraphicsQueueFamily(),
+                               ctx.getComputeQueueFamily()};
+      if (ctx.hasDedicatedComputeQueue() && qfs[0] != qfs[1]) {
+        ii.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        ii.queueFamilyIndexCount = 2;
+        ii.pQueueFamilyIndices = qfs;
+      } else {
+        ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+      }
+      VmaAllocationCreateInfo ai{};
+      ai.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+      expect_true("t10 comp vmaCreateImage",
+                  vmaCreateImage(alloc.getAllocator(), &ii, &ai, &comp_img,
+                                 &comp_alloc, nullptr) == VK_SUCCESS);
+      VkImageViewCreateInfo vi{};
+      vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+      vi.image = comp_img;
+      vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+      vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+      vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+      vi.subresourceRange.levelCount = 1;
+      vi.subresourceRange.layerCount = 1;
+      expect_true("t10 comp vkCreateImageView",
+                  vkCreateImageView(ctx.getDevice(), &vi, nullptr,
+                                    &comp_view) == VK_SUCCESS);
+    }
+
+    VulkanBuffer rb0, rb1, rb_comp;
+    rb0.create(&alloc, k_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+               VMA_MEMORY_USAGE_GPU_TO_CPU);
+    rb1.create(&alloc, k_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+               VMA_MEMORY_USAGE_GPU_TO_CPU);
+    rb_comp.create(&alloc, k_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                   VMA_MEMORY_USAGE_GPU_TO_CPU);
+
+    VulkanImportedGpuTexture imp_c0, imp_c1, imp_comp;
+    imp_c0.bind(ext_c0.image, ext_c0.view, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_ASPECT_COLOR_BIT);
+    imp_c1.bind(ext_c1.image, ext_c1.view, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_ASPECT_COLOR_BIT);
+    imp_comp.bind(comp_img, comp_view, VK_FORMAT_R8G8B8A8_UNORM,
+                  VK_IMAGE_ASPECT_COLOR_BIT);
+    VulkanImportedGpuBuffer imp_rb0, imp_rb1, imp_rb_comp;
+    imp_rb0.bind(rb0.getBuffer(), k_bytes);
+    imp_rb1.bind(rb1.getBuffer(), k_bytes);
+    imp_rb_comp.bind(rb_comp.getBuffer(), k_bytes);
+
+    const std::string t10_yaml =
+        "schema_version: 1\n"
+        "name: \"t10_ext_init_and_shutdown\"\n"
+        "externals:\n"
+        "  - { id: ext.c0, name: c0, external_key: c0, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 16, height: 16 }\n"
+        "  - { id: ext.c1, name: c1, external_key: c1, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 16, height: 16 }\n"
+        "  - { id: ext.comp, name: comp, external_key: comp, shape: Texture, format: R8G8B8A8_UNORM, size_mode: Fixed, width: 16, height: 16, concurrent_queues: true }\n"
+        "  - { id: ext.rb0, name: rb0, external_key: rb0, shape: Buffer, size_mode: Fixed, byte_size: 1024 }\n"
+        "  - { id: ext.rb1, name: rb1, external_key: rb1, shape: Buffer, size_mode: Fixed, byte_size: 1024 }\n"
+        "  - { id: ext.rbc, name: rbc, external_key: rbc, shape: Buffer, size_mode: Fixed, byte_size: 1024 }\n"
+        "nodes:\n"
+        "  - id: cs_init\n"
+        "    type: CustomComputePass\n"
+        "    queue: AsyncCompute\n"
+        "    ports:\n"
+        "      - { name: out_img, direction: Output, shape: Texture, usage: Storage, format: R8G8B8A8_UNORM, binding: 0 }\n"
+        "    parameters:\n"
+        "      shader_path: \"" + fill_img_cs + "\"\n"
+        "      dispatch_mode: OutputScaled\n"
+        "      group_size_x: 8\n"
+        "      group_size_y: 8\n"
+        "    push_constants:\n"
+        "      - { name: color, type: Vec4, value: [0.0, 0.0, 1.0, 1.0] }\n"
+        "  - id: fs0\n"
+        "    type: CustomFullscreenPass\n"
+        "    ports:\n"
+        "      - { name: dst, direction: Output, shape: Texture, usage: ColorAttachment, format: R8G8B8A8_UNORM, binding: 0 }\n"
+        "    parameters:\n"
+        "      shader_path: \"" + fs_solid + "\"\n"
+        "      load_op: \"Clear\"\n"
+        "    push_constants:\n"
+        "      - { name: color, type: Vec4, value: [1.0, 0.0, 0.0, 1.0] }\n"
+        "  - id: fs1\n"
+        "    type: CustomFullscreenPass\n"
+        "    ports:\n"
+        "      - { name: dst, direction: Output, shape: Texture, usage: ColorAttachment, format: R8G8B8A8_UNORM, binding: 0 }\n"
+        "    parameters:\n"
+        "      shader_path: \"" + fs_solid + "\"\n"
+        "      load_op: \"Clear\"\n"
+        "    push_constants:\n"
+        "      - { name: color, type: Vec4, value: [0.0, 1.0, 0.0, 1.0] }\n"
+        "  - { id: cp0, type: test.copy_img, sink: true }\n"
+        "  - { id: cp1, type: test.copy_img, sink: true }\n"
+        "  - { id: cpc, type: test.copy_img, sink: true }\n"
+        "edges:\n"
+        "  - { from_node: cs_init, from_port: out_img, to_node: cpc, to_port: src, resource: ext.comp }\n"
+        "  - { from_node: cpc, from_port: dst, to_resource: ext.rbc }\n"
+        "  - { from_node: fs0, from_port: dst, to_node: cp0, to_port: src, resource: ext.c0 }\n"
+        "  - { from_node: cp0, from_port: dst, to_resource: ext.rb0 }\n"
+        "  - { from_node: fs1, from_port: dst, to_node: cp1, to_port: src, resource: ext.c1 }\n"
+        "  - { from_node: cp1, from_port: dst, to_resource: ext.rb1 }\n";
+
+    RenderGraphAsset asset;
+    std::vector<RenderGraphDiagnostic> diags;
+    expect_true("t10 parse", parseRenderGraphAsset(t10_yaml, asset, diags));
+
+    RenderGraphBuildInputs inputs{};
+    inputs.width = k_w;
+    inputs.height = k_h;
+    inputs.custom_pass_runtime = &custom_rt;
+    inputs.staging_generation = 100;
+    inputs.externals["c0"] = {&imp_c0, nullptr, 0, k_w, k_h, 1,
+                              FrameGraphFormat::R8G8B8A8_UNORM, false};
+    inputs.externals["c1"] = {&imp_c1, nullptr, 0, k_w, k_h, 1,
+                              FrameGraphFormat::R8G8B8A8_UNORM, false};
+    inputs.externals["comp"] = {&imp_comp, nullptr, 0, k_w, k_h, 1,
+                                FrameGraphFormat::R8G8B8A8_UNORM, true};
+    inputs.externals["rb0"] = {nullptr, &imp_rb0, k_bytes, 0, 0, 1,
+                               FrameGraphFormat::Undefined, false};
+    inputs.externals["rb1"] = {nullptr, &imp_rb1, k_bytes, 0, 0, 1,
+                               FrameGraphFormat::Undefined, false};
+    inputs.externals["rbc"] = {nullptr, &imp_rb_comp, k_bytes, 0, 0, 1,
+                               FrameGraphFormat::Undefined, false};
+    inputs.pass_callbacks["cp0"] = [&](IFrameGraphRecorder& rec,
+                                       const MainRenderGraphHandles&) {
+      recordCopyImageToBuffer(rec, ext_c0.image, rb0.getBuffer(), k_w, k_h);
+    };
+    inputs.pass_callbacks["cp1"] = [&](IFrameGraphRecorder& rec,
+                                       const MainRenderGraphHandles&) {
+      recordCopyImageToBuffer(rec, ext_c1.image, rb1.getBuffer(), k_w, k_h);
+    };
+    inputs.pass_callbacks["cpc"] = [&](IFrameGraphRecorder& rec,
+                                       const MainRenderGraphHandles&) {
+      recordCopyImageToBuffer(rec, comp_img, rb_comp.getBuffer(), k_w, k_h);
+    };
+
+    custom_rt.beginFrame(0, sync.completedValue(), sync.completedComputeValue());
+    transient_pool.beginFrame(0, sync.completedValue(),
+                              sync.completedComputeValue());
+    executor.beginFrame(0);
+    FrameGraph fg;
+    const auto out = RenderGraphCompiler::buildAndCompile(
+        fg, asset, test_reg, inputs, compile_opts);
+    expect_true("t10 compile", out.ok);
+    expect_true("t10 all 3 external textures tracked",
+                out.first_custom_external_accesses.count("c0") == 1u &&
+                    out.first_custom_external_accesses.count("c1") == 1u &&
+                    out.first_custom_external_accesses.count("comp") == 1u);
+    std::vector<RenderGraphDiagnostic> vdiags;
+    expect_true("t10 validateFirstCustomExternalAccesses ok",
+                RenderGraphCompiler::validateFirstCustomExternalAccesses(
+                    out, inputs, compile_opts.dedicated_async_compute, vdiags));
+    expect_true("t10 alloc", transient_pool.allocateGraph(fg, 0).ok);
+    expect_true("t10 barriers", fg.planBarriers().ok);
+
+    bool gfx_prologue_ran = false;
+    bool comp_prologue_ran = false;
+    auto transition_comp_img = [&](VkCommandBuffer cmd) {
+      VkImageMemoryBarrier b{};
+      b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+      b.srcAccessMask = 0;
+      b.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+      b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+      b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      b.image = comp_img;
+      b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+      b.subresourceRange.levelCount = 1;
+      b.subresourceRange.layerCount = 1;
+      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                           0, nullptr, 1, &b);
+    };
+    VulkanFrameGraphExecutor::ExecuteSubmitParams sp{};
+    sp.frame_slot = 0;
+    sp.graphics_prologue = [&](VkCommandBuffer cmd) {
+      gfx_prologue_ran = true;
+      VkImageMemoryBarrier bs[2]{};
+      VkImage imgs[2] = {ext_c0.image, ext_c1.image};
+      for (int i = 0; i < 2; ++i) {
+        bs[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        bs[i].srcAccessMask = 0;
+        bs[i].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        bs[i].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        bs[i].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        bs[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        bs[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        bs[i].image = imgs[i];
+        bs[i].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        bs[i].subresourceRange.levelCount = 1;
+        bs[i].subresourceRange.layerCount = 1;
+      }
+      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                           VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
+                           nullptr, 0, nullptr, 2, bs);
+      if (!compile_opts.dedicated_async_compute) {
+        transition_comp_img(cmd);
+      }
+    };
+    sp.compute_prologue = [&](VkCommandBuffer cmd) {
+      comp_prologue_ran = true;
+      transition_comp_img(cmd);
+    };
+    const auto er = executor.executeAndSubmit(fg, sp);
+    expect_true("t10 submit", er.ok);
+    expect_true("t10 gfx prologue ran", gfx_prologue_ran);
+    if (compile_opts.dedicated_async_compute) {
+      expect_true("t10 compute prologue ran", comp_prologue_ran);
+    } else {
+      expect_true("t10 compute prologue skipped on graphics fallback",
+                  !comp_prologue_ran);
+    }
+    sync.setSlotValue(0, er.final_graphics_timeline);
+    sync.setComputeSlotValue(0, er.final_compute_timeline);
+    custom_rt.notifySubmitted(er.final_graphics_timeline,
+                              er.final_compute_timeline);
+    transient_pool.notifySubmitted(er.final_graphics_timeline,
+                                   er.final_compute_timeline);
+    sync.waitSlot(0, 5'000'000'000ull);
+
+    uint8_t p0[4]{}, p1[4]{}, pc[4]{};
+    rb0.download(p0, 4);
+    rb1.download(p1, 4);
+    rb_comp.download(pc, 4);
+    expect_true("t10 c0 red", p0[0] == 255 && p0[1] == 0 && p0[2] == 0);
+    expect_true("t10 c1 green", p1[0] == 0 && p1[1] == 255 && p1[2] == 0);
+    expect_true("t10 comp blue", pc[0] == 0 && pc[1] == 0 && pc[2] == 255);
+    // Intentionally keep cached framebuffers alive in custom_rt so shutdown()
+    // must destroy them before their render passes.
+    expect_true("t10 live cached fbs before shutdown",
+                custom_rt.cachedFramebufferCount() >= 2u);
+
+    ext_c0.destroy(ctx, alloc);
+    ext_c1.destroy(ctx, alloc);
+    vkDestroyImageView(ctx.getDevice(), comp_view, nullptr);
+    vmaDestroyImage(alloc.getAllocator(), comp_img, comp_alloc);
+    rb0.destroy();
+    rb1.destroy();
+    rb_comp.destroy();
+  }
+
+  vkDeviceWaitIdle(ctx.getDevice());
   custom_rt.shutdown();
+  // Check validation errors strictly AFTER custom_rt.shutdown() so teardown
+  // ordering violations (framebuffer destroyed after render pass) fail here.
+  expect_true("zero validation errors (including shutdown)",
+              ctx.validationErrorCount() == 0);
+
   if (destroy_dbg && dbg != VK_NULL_HANDLE) {
     destroy_dbg(ctx.getInstance(), dbg, nullptr);
   }

@@ -32,6 +32,7 @@ class VulkanFrameGraphExecutor final {
     bool enable_parallel_recording{true};
     std::function<void(VkCommandBuffer)> graphics_prologue;
     std::function<void(VkCommandBuffer)> graphics_epilogue;
+    std::function<void(VkCommandBuffer)> compute_prologue;
   };
 
   struct ExecuteSubmitResult {
