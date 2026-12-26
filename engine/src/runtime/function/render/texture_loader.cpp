@@ -1,11 +1,13 @@
 #include "runtime/function/render/texture_loader.h"
 
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <limits>
 #include <vector>
 
+#include <stb_dxt.h>
 #include <stb_image.h>
 #include <vulkan/vulkan.h>
 
@@ -28,8 +30,41 @@ namespace {
 constexpr uint32_t k_cpu_pending = 0;
 constexpr uint32_t k_cpu_done = 1;
 constexpr uint32_t k_cpu_failed = 2;
-constexpr VkDeviceSize k_staging_byte_cap = 256ull * 1024ull * 1024ull;
+constexpr VkDeviceSize k_staging_byte_cap = 64ull * 1024ull * 1024ull;
 constexpr VkDeviceSize k_min_staging_capacity = 64ull * 1024ull;
+
+VkFormat toVkFormat(TextureBlockFormat fmt) {
+  switch (fmt) {
+    case TextureBlockFormat::Rgba8Srgb:
+      return VK_FORMAT_R8G8B8A8_SRGB;
+    case TextureBlockFormat::Bc1RgbUnorm:
+      return VK_FORMAT_BC1_RGB_UNORM_BLOCK;
+    case TextureBlockFormat::Bc1RgbSrgb:
+      return VK_FORMAT_BC1_RGB_SRGB_BLOCK;
+    case TextureBlockFormat::Bc3Unorm:
+      return VK_FORMAT_BC3_UNORM_BLOCK;
+    case TextureBlockFormat::Bc3Srgb:
+      return VK_FORMAT_BC3_SRGB_BLOCK;
+    case TextureBlockFormat::Rgba8Unorm:
+    default:
+      return VK_FORMAT_R8G8B8A8_UNORM;
+  }
+}
+
+size_t expectedPayloadBytes(uint32_t width, uint32_t height,
+                            TextureBlockFormat fmt) {
+  if (fmt == TextureBlockFormat::Rgba8Unorm ||
+      fmt == TextureBlockFormat::Rgba8Srgb) {
+    return static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
+  }
+  const size_t bx = static_cast<size_t>(width) / 4u;
+  const size_t by = static_cast<size_t>(height) / 4u;
+  const size_t block_bytes = (fmt == TextureBlockFormat::Bc1RgbUnorm ||
+                              fmt == TextureBlockFormat::Bc1RgbSrgb)
+                                 ? 8u
+                                 : 16u;
+  return bx * by * block_bytes;
+}
 
 struct RequestRecord {
   eastl::string key;
@@ -39,6 +74,10 @@ struct RequestRecord {
   std::vector<uint8_t> pixels;
   uint32_t width{0};
   uint32_t height{0};
+  TextureBlockFormat format{TextureBlockFormat::Rgba8Unorm};
+  bool allow_bc{false};
+  bool is_srgb{false};
+  bool skip_bc{false};
   bool gpu_submitted{false};
   eastl::unique_ptr<VulkanTexture> uploading;
   uint64_t timeline_value{0};
@@ -70,6 +109,7 @@ struct TextureLoaderImpl {
   uint32_t submitted_job_count{0};
   uint32_t gpu_enqueue_count{0};
   bool residency_changed{false};
+  bool bc_compression_enabled{false};
   VkDeviceSize outstanding_staging_bytes{0};
   eastl::unordered_map<eastl::string, eastl::unique_ptr<RequestRecord>> requests;
   eastl::vector<StagingSlot> staging;
@@ -117,13 +157,23 @@ void decodeJob(void* job_data) {
       return;
     }
 
-    const size_t pixel_bytes =
-        static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
-    record->pixels.resize(pixel_bytes);
-    std::memcpy(record->pixels.data(), decoded, pixel_bytes);
+    const uint32_t w = static_cast<uint32_t>(width);
+    const uint32_t h = static_cast<uint32_t>(height);
+    if (record->allow_bc && !record->skip_bc &&
+        compressRgbaToBc(decoded, w, h, record->is_srgb, /*skip_bc=*/false,
+                         record->pixels, record->format)) {
+      // Compressed directly into BC1/BC3 blocks.
+    } else {
+      const size_t pixel_bytes =
+          static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+      record->pixels.resize(pixel_bytes);
+      std::memcpy(record->pixels.data(), decoded, pixel_bytes);
+      record->format = record->is_srgb ? TextureBlockFormat::Rgba8Srgb
+                                       : TextureBlockFormat::Rgba8Unorm;
+    }
     stbi_image_free(decoded);
-    record->width = static_cast<uint32_t>(width);
-    record->height = static_cast<uint32_t>(height);
+    record->width = w;
+    record->height = h;
     record->cpu_state.store(k_cpu_done, std::memory_order_release);
   } catch (...) {
     record->pixels.clear();
@@ -206,6 +256,25 @@ void finishRecord(TextureLoaderImpl& impl, const eastl::string& key) {
   impl.requests.erase(it);
 }
 
+void releaseIdleStaging(TextureLoaderImpl& impl) {
+  if (!impl.requests.empty() || impl.outstanding_staging_bytes != 0u ||
+      impl.staging.empty()) {
+    return;
+  }
+  for (StagingSlot& slot : impl.staging) {
+    if (slot.in_use) {
+      return;
+    }
+  }
+  for (StagingSlot& slot : impl.staging) {
+    if (slot.buffer) {
+      slot.buffer->destroy();
+      slot.buffer.reset();
+    }
+  }
+  impl.staging.clear();
+}
+
 void enqueueGpu(TextureLoaderImpl& impl, RequestRecord& record) {
   if (impl.context == nullptr || impl.allocator == nullptr) {
     dropCpuPayload(record);
@@ -224,11 +293,12 @@ void enqueueGpu(TextureLoaderImpl& impl, RequestRecord& record) {
     return;
   }
 
-  const size_t expected_bytes = static_cast<size_t>(record.width) *
-                                static_cast<size_t>(record.height) * 4u;
+  const size_t expected_bytes =
+      expectedPayloadBytes(record.width, record.height, record.format);
   if (record.pixels.size() != expected_bytes) {
-    LOG_ERROR("[TextureLoader] pixel byte size {} != {}x{}x4",
-              record.pixels.size(), record.width, record.height);
+    LOG_ERROR("[TextureLoader] pixel byte size {} != expected {} ({}x{} fmt={})",
+              record.pixels.size(), expected_bytes, record.width, record.height,
+              static_cast<int>(record.format));
     dropCpuPayload(record);
     finishRecord(impl, record.key);
     return;
@@ -254,7 +324,7 @@ void enqueueGpu(TextureLoaderImpl& impl, RequestRecord& record) {
 
   auto texture = eastl::make_unique<VulkanTexture>();
   texture->createEmpty(impl.context, impl.allocator, record.width,
-                       record.height);
+                       record.height, toVkFormat(record.format));
 
   VkCommandBuffer command_buffer = impl.context->beginImmediateCommands();
   texture->image().recordCopyFromBuffer(command_buffer, slot.buffer->getBuffer(),
@@ -321,6 +391,7 @@ void pollFences(TextureLoaderImpl& impl) {
       completeGpu(impl, *it->second);
     }
   }
+  releaseIdleStaging(impl);
 }
 
 void pollCpu(TextureLoaderImpl& impl) {
@@ -373,6 +444,8 @@ RequestRecord* beginRequest(TextureLoaderImpl& impl, const eastl::string& key) {
   auto record = eastl::make_unique<RequestRecord>();
   record->key = key;
   record->request_generation = impl.generation;
+  record->allow_bc = impl.bc_compression_enabled;
+  record->skip_bc = isLikelyNormalMapPath(key);
   RequestRecord* raw = record.get();
   impl.requests[key] = eastl::move(record);
   if (impl.context != nullptr) {
@@ -382,6 +455,85 @@ RequestRecord* beginRequest(TextureLoaderImpl& impl, const eastl::string& key) {
 }
 
 }  // namespace
+
+bool isLikelyNormalMapPath(const eastl::string& key) {
+  if (key.empty()) {
+    return false;
+  }
+  eastl::string lower;
+  lower.resize(key.size());
+  for (size_t i = 0; i < key.size(); ++i) {
+    lower[i] = static_cast<char>(
+        std::tolower(static_cast<unsigned char>(key[i])));
+  }
+  const size_t dot = lower.rfind('.');
+  const eastl::string stem_path =
+      dot == eastl::string::npos ? lower : lower.substr(0, dot);
+  const size_t slash = stem_path.find_last_of("/\\");
+  const eastl::string base =
+      slash == eastl::string::npos ? stem_path : stem_path.substr(slash + 1);
+  auto ends_with = [&](const char* suffix) {
+    const size_t len = std::strlen(suffix);
+    return base.size() >= len &&
+           base.compare(base.size() - len, len, suffix) == 0;
+  };
+  return base == "normal" || ends_with("_normal") || ends_with("-normal") ||
+         ends_with("_normal_dx") || ends_with("-normal-dx") ||
+         ends_with("_normal_gl") || ends_with("-normal-gl") ||
+         ends_with("_normalmap") || ends_with("-normalmap") ||
+         ends_with("_norm") || ends_with("-norm") || ends_with("_nrm") ||
+         ends_with("-nrm") || ends_with("_n");
+}
+
+bool compressRgbaToBc(const uint8_t* rgba, uint32_t width, uint32_t height,
+                      bool srgb, bool skip_bc, std::vector<uint8_t>& out_bytes,
+                      TextureBlockFormat& out_format) {
+  out_format =
+      srgb ? TextureBlockFormat::Rgba8Srgb : TextureBlockFormat::Rgba8Unorm;
+  if (rgba == nullptr || skip_bc || width < 4u || height < 4u ||
+      (width % 4u) != 0u || (height % 4u) != 0u) {
+    return false;
+  }
+  const size_t pixel_count =
+      static_cast<size_t>(width) * static_cast<size_t>(height);
+  bool has_alpha = false;
+  for (size_t i = 0; i < pixel_count; ++i) {
+    if (rgba[i * 4u + 3u] < 255u) {
+      has_alpha = true;
+      break;
+    }
+  }
+  const uint32_t blocks_x = width / 4u;
+  const uint32_t blocks_y = height / 4u;
+  const size_t block_bytes = has_alpha ? 16u : 8u;
+  out_bytes.resize(static_cast<size_t>(blocks_x) *
+                   static_cast<size_t>(blocks_y) * block_bytes);
+  unsigned char block_rgba[4 * 4 * 4];
+  const size_t row_stride = static_cast<size_t>(width) * 4u;
+  for (uint32_t by = 0; by < blocks_y; ++by) {
+    for (uint32_t bx = 0; bx < blocks_x; ++bx) {
+      for (uint32_t py = 0; py < 4u; ++py) {
+        const size_t src_off =
+            (static_cast<size_t>(by) * 4u + py) * row_stride +
+            static_cast<size_t>(bx) * 16u;
+        std::memcpy(block_rgba + py * 16u, rgba + src_off, 16u);
+      }
+      unsigned char* dst =
+          out_bytes.data() +
+          (static_cast<size_t>(by) * blocks_x + bx) * block_bytes;
+      stb_compress_dxt_block(dst, block_rgba, has_alpha ? 1 : 0,
+                             STB_DXT_HIGHQUAL);
+    }
+  }
+  if (has_alpha) {
+    out_format =
+        srgb ? TextureBlockFormat::Bc3Srgb : TextureBlockFormat::Bc3Unorm;
+  } else {
+    out_format =
+        srgb ? TextureBlockFormat::Bc1RgbSrgb : TextureBlockFormat::Bc1RgbUnorm;
+  }
+  return true;
+}
 
 TextureLoader::TextureLoader() = default;
 
@@ -395,6 +547,8 @@ void TextureLoader::initialize(const InitInfo& info) {
       info.context->getDevice() != VK_NULL_HANDLE) {
     m_impl->context = info.context;
     m_impl->allocator = info.allocator;
+    m_impl->bc_compression_enabled =
+        info.context->textureCompressionBCEnabled();
   }
   m_impl->accepting = true;
 }
@@ -460,6 +614,21 @@ uint32_t TextureLoader::inFlightCount() const {
   return m_impl ? static_cast<uint32_t>(m_impl->requests.size()) : 0;
 }
 
+size_t TextureLoader::stagingCapacityBytes() const {
+  if (!m_impl) {
+    return 0;
+  }
+  size_t total = 0;
+  for (const StagingSlot& slot : m_impl->staging) {
+    total += static_cast<size_t>(slot.capacity);
+  }
+  return total;
+}
+
+size_t TextureLoader::stagingSlotCount() const {
+  return m_impl ? m_impl->staging.size() : 0;
+}
+
 size_t TextureLoader::decodedByteSize(const eastl::string& key) const {
   if (!m_impl) {
     return 0;
@@ -523,10 +692,21 @@ VulkanTexture* TextureLoader::request(const Texture2DAsset* asset) {
       asset->getWidth() > 0 && asset->getHeight() > 0) {
     record->width = asset->getWidth();
     record->height = asset->getHeight();
+    record->is_srgb = asset->isSrgb();
+    if (asset->isNormalMap()) {
+      record->skip_bc = true;
+    }
+    record->format = record->is_srgb ? TextureBlockFormat::Rgba8Srgb
+                                     : TextureBlockFormat::Rgba8Unorm;
     record->pixels.assign(asset->getPixelData(),
                           asset->getPixelData() + asset->getPixelByteSize());
     record->cpu_state.store(k_cpu_done, std::memory_order_release);
     return nullptr;
+  }
+
+  record->is_srgb = asset->isSrgb();
+  if (asset->isNormalMap()) {
+    record->skip_bc = true;
   }
 
   if (asset->getAbsolutePath().empty() || m_impl->job_system == nullptr ||

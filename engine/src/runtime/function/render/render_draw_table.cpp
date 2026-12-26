@@ -91,6 +91,14 @@ bool fillForwardDrawFromBucket(const ForwardDrawBucketSoA& bucket, size_t index,
   draw.alpha_mode = static_cast<cgltf_alpha_mode>(key.alpha_mode);
   draw.double_sided = (key.flags & k_draw_flag_double_sided) != 0u;
   draw.entity_id = bucket.entity_ids[index];
+  draw.has_world_bounds = (key.flags & k_draw_flag_has_bounds) != 0u;
+  if (draw.has_world_bounds) {
+    draw.world_bounds_min = bucket.world_bounds[index].min;
+    draw.world_bounds_max = bucket.world_bounds[index].max;
+  } else {
+    draw.world_bounds_min = glm::vec3(0.0f);
+    draw.world_bounds_max = glm::vec3(0.0f);
+  }
   if (include_bone_palette && !bucket.bone_palettes[index].empty()) {
     draw.gpu_bone_palette = bucket.bone_palettes[index];
   } else {

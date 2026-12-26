@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <vector>
 
 #include "EASTL/string.h"
 #include "EASTL/unique_ptr.h"
@@ -16,6 +17,26 @@ class VulkanContext;
 class VulkanTexture;
 
 struct TextureLoaderImpl;
+
+enum class TextureBlockFormat : uint8_t {
+  Rgba8Unorm = 0,
+  Rgba8Srgb = 1,
+  Bc1RgbUnorm = 2,
+  Bc1RgbSrgb = 3,
+  Bc3Unorm = 4,
+  Bc3Srgb = 5,
+};
+
+/// Returns true for common normal-map filename suffixes so tangent-space normal
+/// maps stay uncompressed RGBA8 instead of suffering 5:6:5 BC1/BC3 quantization.
+bool isLikelyNormalMapPath(const eastl::string& key);
+
+/// Compress an RGBA8 image into BC1 (opaque) or BC3 (alpha) blocks using stb_dxt.
+/// Falls back cleanly (returns false, leaves `out_format` as Rgba8*) when
+/// dimensions are <4 or not multiples of 4, or when `skip_bc` is true.
+bool compressRgbaToBc(const uint8_t* rgba, uint32_t width, uint32_t height,
+                      bool srgb, bool skip_bc, std::vector<uint8_t>& out_bytes,
+                      TextureBlockFormat& out_format);
 
 /// Render-owned color material texture residency. CPU file+decode is Jobs.
 /// GPU copies use a staging pool and timeline poll. Draws keep Bindless fallback
@@ -58,6 +79,8 @@ class TextureLoader final {
   uint32_t submittedJobCount() const;
   uint32_t gpuEnqueueCount() const;
   uint32_t inFlightCount() const;
+  size_t stagingCapacityBytes() const;
+  size_t stagingSlotCount() const;
   size_t decodedByteSize(const eastl::string& key) const;
   uint64_t generation() const;
   bool isGpuEnabled() const;

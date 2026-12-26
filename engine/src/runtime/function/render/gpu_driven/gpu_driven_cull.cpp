@@ -40,6 +40,20 @@ bool sphereInsideFrustum(const glm::vec3& center, float radius,
   return true;
 }
 
+bool aabbInsideFrustum(const glm::vec3& min_pt, const glm::vec3& max_pt,
+                       const glm::vec4 planes[6]) {
+  for (int i = 0; i < 6; ++i) {
+    const glm::vec4& p = planes[i];
+    const glm::vec3 pv(p.x >= 0.0f ? max_pt.x : min_pt.x,
+                       p.y >= 0.0f ? max_pt.y : min_pt.y,
+                       p.z >= 0.0f ? max_pt.z : min_pt.z);
+    if (glm::dot(glm::vec3(p), pv) + p.w < 0.0f) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool meshletConeCulled(const glm::vec3& world_center, const glm::vec3& world_axis,
                        float cone_cutoff, float radius, const glm::vec3& camera) {
   if (cone_cutoff <= 0.0f) {

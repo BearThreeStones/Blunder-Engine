@@ -69,8 +69,9 @@ void main(uint3 id : SV_DispatchThreadID)
     uint uniqueLocal = expanded - batchBases[batch];
     GpuDrivenMeshletGpu meshlet = meshlets[expanded];
     uint compactBase = compactBases[u];
+    const bool skipLate = ubo.skipLate != 0u;
     uint earlyN = earlyInstanceCounts[u];
-    uint lateN = lateInstanceCounts[u];
+    uint lateN = skipLate ? 0u : lateInstanceCounts[u];
     const bool compact = ubo.compactCommands != 0u;
 
     if (compact)
@@ -82,7 +83,7 @@ void main(uint3 id : SV_DispatchThreadID)
             earlyCommands[uniqueFirsts[batch] + dst] =
                 makeCmd(meshlet, earlyN, compactBase, uniqueLocal);
         }
-        if (lateN > 0u)
+        if (!skipLate && lateN > 0u)
         {
             uint dst;
             InterlockedAdd(lateCounts[batch], 1u, dst);
@@ -94,14 +95,17 @@ void main(uint3 id : SV_DispatchThreadID)
 
     earlyCommands[uniqueFirsts[batch] + uniqueLocal] =
         makeCmd(meshlet, earlyN, compactBase, uniqueLocal);
-    lateCommands[uniqueFirsts[batch] + uniqueLocal] =
-        makeCmd(meshlet, lateN, compactBase, uniqueLocal);
+    if (!skipLate)
+    {
+        lateCommands[uniqueFirsts[batch] + uniqueLocal] =
+            makeCmd(meshlet, lateN, compactBase, uniqueLocal);
+    }
     uint unused;
     if (earlyN > 0u)
     {
         InterlockedAdd(earlyCounts[batch], 1u, unused);
     }
-    if (lateN > 0u)
+    if (!skipLate && lateN > 0u)
     {
         InterlockedAdd(lateCounts[batch], 1u, unused);
     }

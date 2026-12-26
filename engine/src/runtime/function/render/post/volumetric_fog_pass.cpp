@@ -576,21 +576,18 @@ void VolumetricFogPass::destroyVolumes() {
   destroy_volume(m_integrated[0]);
   destroy_volume(m_integrated[1]);
 
-  if (m_scene_snapshot_view[0] != VK_NULL_HANDLE ||
-      m_scene_snapshot_image[0] != VK_NULL_HANDLE) {
-    for (uint32_t slot = 0; slot < k_fog_frames; ++slot) {
-      if (m_scene_snapshot_view[slot] != VK_NULL_HANDLE) {
-        vkDestroyImageView(device, m_scene_snapshot_view[slot], nullptr);
-        m_scene_snapshot_view[slot] = VK_NULL_HANDLE;
-      }
-      if (m_scene_snapshot_image[slot] != VK_NULL_HANDLE) {
-        vmaDestroyImage(m_allocator->getAllocator(), m_scene_snapshot_image[slot],
-                        m_scene_snapshot_allocation[slot]);
-        m_scene_snapshot_image[slot] = VK_NULL_HANDLE;
-        m_scene_snapshot_allocation[slot] = VK_NULL_HANDLE;
-      }
-      m_scene_snapshot_layout[slot] = VK_IMAGE_LAYOUT_UNDEFINED;
+  for (uint32_t slot = 0; slot < k_fog_frames; ++slot) {
+    if (m_scene_snapshot_view[slot] != VK_NULL_HANDLE) {
+      vkDestroyImageView(device, m_scene_snapshot_view[slot], nullptr);
+      m_scene_snapshot_view[slot] = VK_NULL_HANDLE;
     }
+    if (m_scene_snapshot_image[slot] != VK_NULL_HANDLE) {
+      vmaDestroyImage(m_allocator->getAllocator(), m_scene_snapshot_image[slot],
+                      m_scene_snapshot_allocation[slot]);
+      m_scene_snapshot_image[slot] = VK_NULL_HANDLE;
+      m_scene_snapshot_allocation[slot] = VK_NULL_HANDLE;
+    }
+    m_scene_snapshot_layout[slot] = VK_IMAGE_LAYOUT_UNDEFINED;
   }
   if (m_context != nullptr) {
     VkDevice device = m_context->getDevice();
@@ -668,12 +665,22 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
   create_volume(m_scatter[1], false);
   create_volume(m_integrated[0], true);
   create_volume(m_integrated[1], true);
+  // Scene snapshot images are lazily allocated in copySceneSnapshot() so the
+  // Deferred HDR-for-fog path avoids holding 2x 2K RGBA8 snapshots (~28 MB).
+}
 
+void VolumetricFogPass::ensureSceneSnapshot(uint32_t slot) {
+  if (slot >= k_fog_frames || m_scene_snapshot_image[slot] != VK_NULL_HANDLE ||
+      m_context == nullptr || m_allocator == nullptr ||
+      m_view_width == 0u || m_view_height == 0u) {
+    return;
+  }
+  VkDevice device = m_context->getDevice();
   VkImageCreateInfo snapshot{};
   snapshot.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
   snapshot.imageType = VK_IMAGE_TYPE_2D;
   snapshot.format = VK_FORMAT_R8G8B8A8_UNORM;
-  snapshot.extent = {width, height, 1};
+  snapshot.extent = {m_view_width, m_view_height, 1};
   snapshot.mipLevels = 1;
   snapshot.arrayLayers = 1;
   snapshot.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -682,21 +689,19 @@ void VolumetricFogPass::ensureVolumes(uint32_t width, uint32_t height) {
   snapshot.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
   VmaAllocationCreateInfo alloc{};
   alloc.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-  for (uint32_t slot = 0; slot < k_fog_frames; ++slot) {
-    vmaCreateImage(m_allocator->getAllocator(), &snapshot, &alloc,
-                   &m_scene_snapshot_image[slot], &m_scene_snapshot_allocation[slot],
-                   nullptr);
-    VkImageViewCreateInfo view{};
-    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view.image = m_scene_snapshot_image[slot];
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = VK_FORMAT_R8G8B8A8_UNORM;
-    view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    view.subresourceRange.levelCount = 1;
-    view.subresourceRange.layerCount = 1;
-    vkCreateImageView(device, &view, nullptr, &m_scene_snapshot_view[slot]);
-    m_scene_snapshot_layout[slot] = VK_IMAGE_LAYOUT_UNDEFINED;
-  }
+  vmaCreateImage(m_allocator->getAllocator(), &snapshot, &alloc,
+                 &m_scene_snapshot_image[slot],
+                 &m_scene_snapshot_allocation[slot], nullptr);
+  VkImageViewCreateInfo view{};
+  view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view.image = m_scene_snapshot_image[slot];
+  view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  view.format = VK_FORMAT_R8G8B8A8_UNORM;
+  view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  view.subresourceRange.levelCount = 1;
+  view.subresourceRange.layerCount = 1;
+  vkCreateImageView(device, &view, nullptr, &m_scene_snapshot_view[slot]);
+  m_scene_snapshot_layout[slot] = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
 void VolumetricFogPass::barrierVolume(VkCommandBuffer cmd, Volume3D& volume,
@@ -891,6 +896,7 @@ void VolumetricFogPass::writeCompositeDescriptors(uint32_t slot,
 void VolumetricFogPass::copySceneSnapshot(VkCommandBuffer cmd,
                                           OffscreenRenderTarget* offscreen,
                                           uint32_t slot) {
+  ensureSceneSnapshot(slot);
   VkImage src = offscreen->getImage();
   VkImage dst = m_scene_snapshot_image[slot];
   const VkImageLayout src_layout = offscreen->getCurrentLayout();

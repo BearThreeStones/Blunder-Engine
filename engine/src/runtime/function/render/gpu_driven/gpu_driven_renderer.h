@@ -116,13 +116,17 @@ class GpuDrivenRenderer final {
   void recordShadowIndirect(VkCommandBuffer cmd, uint32_t frame,
                             const ForwardFrameState& frame_state);
   /// Frustum-cull opaque casters for one shadow view into the shadow compact
-  /// buffers, then pack indirect mesh-task commands. False when this frame's
-  /// per-page uniform ring is full; the caller must not draw that page.
+  /// buffers, optionally packing indirect mesh-task commands. False when this
+  /// frame's per-page uniform ring is full; the caller must not draw that page.
   bool cullShadowView(VkCommandBuffer cmd, uint32_t frame,
                       const glm::mat4& view_projection, const uint32_t* link_ids,
-                      uint32_t link_count);
+                      uint32_t link_count, bool pack_mesh_tasks = false);
+  /// True when `prepareShadowIndexedPage` / `recordShadowIndexedPage` can run.
+  bool canUseShadowIndexedPage() const;
   /// Next `cullShadowView` calls in `frame` start at ring slot 0.
   void resetShadowPageCull(uint32_t frame);
+  /// Flush persistently-mapped shadow UBO ranges written during the frame.
+  void flushShadowUbos(uint32_t frame);
   /// Store this page's view-projection in the shadow uniform ring. Call after
   /// `cullShadowView` and before the depth render pass.
   bool prepareShadowIndexedPage(VkCommandBuffer cmd, uint32_t frame,
@@ -190,6 +194,9 @@ class GpuDrivenRenderer final {
     uint32_t expanded_first{0};
     uint32_t instance_first{0};
     uint32_t instance_count{0};
+    glm::vec3 world_min{0.0f};
+    glm::vec3 world_max{0.0f};
+    bool has_world_bounds{false};
   };
 
   struct FrameBuffers {
@@ -198,11 +205,9 @@ class GpuDrivenRenderer final {
     eastl::unique_ptr<VulkanBuffer> early_cmds;
     eastl::unique_ptr<VulkanBuffer> late_cmds;
     eastl::unique_ptr<VulkanBuffer> shadow_cmds;
-    eastl::unique_ptr<VulkanBuffer> dummy_cmds;
     eastl::unique_ptr<VulkanBuffer> early_counts;
     eastl::unique_ptr<VulkanBuffer> late_counts;
     eastl::unique_ptr<VulkanBuffer> shadow_counts;
-    eastl::unique_ptr<VulkanBuffer> dummy_counts;
     /// One VkDrawMeshTasksIndirectCommandEXT per MeshBatch (surviving groupCount).
     eastl::unique_ptr<VulkanBuffer> early_mesh_task_cmds;
     eastl::unique_ptr<VulkanBuffer> late_mesh_task_cmds;
@@ -222,11 +227,9 @@ class GpuDrivenRenderer final {
     eastl::unique_ptr<VulkanBuffer> early_instance_counts;
     eastl::unique_ptr<VulkanBuffer> late_instance_counts;
     eastl::unique_ptr<VulkanBuffer> shadow_instance_counts;
-    eastl::unique_ptr<VulkanBuffer> dummy_instance_counts;
     eastl::unique_ptr<VulkanBuffer> early_compact_ids;
     eastl::unique_ptr<VulkanBuffer> late_compact_ids;
     eastl::unique_ptr<VulkanBuffer> shadow_compact_ids;
-    eastl::unique_ptr<VulkanBuffer> dummy_compact_ids;
     eastl::unique_ptr<VulkanBuffer> cull_ubo[k_view_slots];
     eastl::unique_ptr<VulkanBuffer> shadow_cull_ubo;
     eastl::unique_ptr<VulkanBuffer> retest_ubo;
@@ -266,9 +269,12 @@ class GpuDrivenRenderer final {
   void createMeshPipeline(VkRenderPass render_pass);
   void createGBufferMeshPipeline(VkRenderPass render_pass);
   void destroyHiz();
-  void createHiz(uint32_t width, uint32_t height);
+  void createHiz(uint32_t width, uint32_t height, bool allocate_full = false);
+  void ensureHizAllocated(uint32_t frame);
   void packDraws(const GpuDrivenDraw* draws, uint32_t count,
                  const ForwardFrameState& frame_state);
+  void updateBatchBoundsForInstance(uint32_t instance_index,
+                                    const glm::mat4& model);
   void updateInstanceTransforms(const GpuDrivenDraw* draws, uint32_t count,
                                 JobSystem* job_system = nullptr);
   void updateCullDescriptors(uint32_t frame, VkDescriptorSet set, VulkanBuffer* ubo,
@@ -285,7 +291,8 @@ class GpuDrivenRenderer final {
   void dispatchShadowMeshTaskPack(VkCommandBuffer cmd, uint32_t frame);
   bool compactIndirectEnabled() const;
   void dispatchEmit(VkCommandBuffer cmd, uint32_t frame, bool shadow,
-                    uint32_t view_slot = k_viewport_view_slot);
+                    uint32_t view_slot = k_viewport_view_slot,
+                    bool pack_mesh_tasks = true);
   void updateMeshTaskPackDescriptors(uint32_t frame, bool shadow,
                                      uint32_t view_slot = k_viewport_view_slot);
   void dispatchMeshTaskCmdPack(VkCommandBuffer cmd, uint32_t frame,
@@ -359,7 +366,16 @@ class GpuDrivenRenderer final {
   VkDescriptorSet m_gbuffer_mesh_sets[k_frames][2][k_max_mesh_batches]{};
 
   FrameBuffers m_frames[k_frames];
+  eastl::unique_ptr<VulkanBuffer> m_shadow_dummy_ssbo;
   HizPyramid m_hiz[k_frames];
+  bool m_shadow_cull_desc_written[k_frames]{};
+  bool m_shadow_emit_desc_written[k_frames]{};
+  bool m_shadow_page_desc_written[k_frames][k_shadow_page_slots]{};
+  bool m_static_buffers_barriered[k_frames]{};
+  glm::vec4 m_shadow_page_planes[k_frames][6]{};
+  uint32_t m_shadow_cull_flushed[k_frames]{};
+  uint32_t m_shadow_page_flushed[k_frames]{};
+  eastl::vector<uint32_t> m_instance_batch_index;
   VkSampler m_hiz_sampler{VK_NULL_HANDLE};
   VkImage m_dummy_hiz_image{VK_NULL_HANDLE};
   VmaAllocation m_dummy_hiz_alloc{VK_NULL_HANDLE};

@@ -34,10 +34,20 @@ class Texture2DAsset final : public Asset {
   const uint8_t* getPixelData() const { return m_pixels.data(); }
   size_t getPixelByteSize() const { return m_pixels.size(); }
 
+  bool isNormalMap() const { return m_is_normal_map; }
+  void setIsNormalMap(bool value) { m_is_normal_map = value; }
+  bool isSrgb() const { return m_is_srgb; }
+  /// WARNING: pbr.slang / gbuffer.slang currently invoke srgbToLinear()
+  /// manually. Do NOT call setIsSrgb(true) without removing shader-side
+  /// srgbToLinear(), or textures will be double-gamma decoded.
+  void setIsSrgb(bool value) { m_is_srgb = value; }
+
  private:
   uint32_t m_width{0};
   uint32_t m_height{0};
   uint32_t m_channels{0};  // always 4 (RGBA8) at the moment
+  bool m_is_normal_map{false};
+  bool m_is_srgb{false};
   eastl::vector<uint8_t> m_pixels;
 };
 

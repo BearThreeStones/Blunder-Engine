@@ -152,6 +152,7 @@ class ForwardRenderPath final {
 
  private:
   void bindViewportScissor(VkCommandBuffer cmd, uint32_t width, uint32_t height);
+  void refreshSamplingDescriptorsIfNeeded();
   void drawOpaqueList(VkCommandBuffer cmd, const ForwardFrameState& frame_state,
                       const ForwardOpaqueDraw* opaque_draws,
                       uint32_t opaque_draw_count, uint32_t frame_index);
@@ -193,6 +194,7 @@ class ForwardRenderPath final {
   eastl::vector<uintptr_t> m_shadow_descriptor_sets;
   uintptr_t m_skinned_shadow_descriptor_pool{0};
   eastl::vector<uintptr_t> m_skinned_shadow_descriptor_sets;
+  uint64_t m_shadow_sampling_version{0};
 };
 
 }  // namespace Blunder

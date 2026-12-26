@@ -131,6 +131,9 @@ class MaterialAsset final : public Asset {
     m_metallic_roughness_texture_asset = eastl::move(asset);
   }
   void setNormalTextureAsset(eastl::shared_ptr<Texture2DAsset> asset) {
+    if (asset != nullptr) {
+      asset->setIsNormalMap(true);
+    }
     m_normal_texture_asset = eastl::move(asset);
   }
   void setOcclusionTextureAsset(eastl::shared_ptr<Texture2DAsset> asset) {

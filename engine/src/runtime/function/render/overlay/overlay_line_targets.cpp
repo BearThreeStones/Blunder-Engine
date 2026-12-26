@@ -49,15 +49,18 @@ OverlayLineTargets::~OverlayLineTargets() {
 }
 
 void OverlayLineTargets::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
-                                    OffscreenRenderTarget* offscreen) {
+                                    OffscreenRenderTarget* offscreen,
+                                    bool allocate_images) {
   ASSERT(ctx);
   ASSERT(alloc);
   ASSERT(offscreen);
   m_context = ctx;
   m_allocator = alloc;
   m_offscreen = offscreen;
-  const VkExtent2D extent = offscreen->getExtent();
-  resize(extent.width, extent.height);
+  if (allocate_images) {
+    const VkExtent2D extent = offscreen->getExtent();
+    resize(extent.width, extent.height);
+  }
 }
 
 void OverlayLineTargets::shutdown() {

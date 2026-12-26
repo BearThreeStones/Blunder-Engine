@@ -17,7 +17,7 @@ class OverlayLinePass final {
   ~OverlayLinePass();
 
   void initialize(VulkanContext* ctx, OffscreenRenderTarget* offscreen,
-                  OverlayLineTargets* targets);
+                  OverlayLineTargets* targets, bool allocate_images = true);
   void shutdown();
   void resize(uint32_t width, uint32_t height);
 

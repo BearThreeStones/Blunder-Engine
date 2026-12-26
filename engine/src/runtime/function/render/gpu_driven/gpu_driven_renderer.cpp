@@ -224,6 +224,44 @@ void cmdBufferBarrier(VkCommandBuffer cmd, VkBuffer buffer, VkAccessFlags src,
                        nullptr);
 }
 
+VkBufferMemoryBarrier makeBufferBarrier(VkBuffer buffer, VkAccessFlags src,
+                                        VkAccessFlags dst) {
+  VkBufferMemoryBarrier barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+  barrier.srcAccessMask = src;
+  barrier.dstAccessMask = dst;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.buffer = buffer;
+  barrier.size = VK_WHOLE_SIZE;
+  return barrier;
+}
+
+void expandAabbFromMeshletSphere(const glm::mat4& world, float max_scale,
+                                 const glm::vec4& sphere, glm::vec3& io_min,
+                                 glm::vec3& io_max, bool& io_has_bounds) {
+  const glm::vec3 center =
+      glm::vec3(world * glm::vec4(glm::vec3(sphere), 1.0f));
+  const float radius = sphere.w * glm::max(max_scale, 1.0e-6f);
+  const glm::vec3 bmin = center - glm::vec3(radius);
+  const glm::vec3 bmax = center + glm::vec3(radius);
+  if (!io_has_bounds) {
+    io_min = bmin;
+    io_max = bmax;
+    io_has_bounds = true;
+  } else {
+    io_min = glm::min(io_min, bmin);
+    io_max = glm::max(io_max, bmax);
+  }
+}
+
+float maxMatrixScale(const glm::mat4& world) {
+  return glm::max(
+      glm::max(glm::length(glm::vec3(world[0])),
+               glm::length(glm::vec3(world[1]))),
+      glm::length(glm::vec3(world[2])));
+}
+
 uint64_t hashMix(uint64_t hash, uint64_t value) {
   hash ^= value;
   hash *= 1099511628211ull;
@@ -410,7 +448,7 @@ void GpuDrivenRenderer::initialize(VulkanContext* context, VulkanAllocator* allo
   createBuffers();
   createPipelines(offscreen_pass, shadow_pass, gbuffer_pass);
   createDescriptors();
-  createHiz(1, 1);
+  createHiz(1, 1, /*allocate_full=*/false);
 }
 
 void GpuDrivenRenderer::shutdown() {
@@ -452,12 +490,10 @@ void GpuDrivenRenderer::createBuffers() {
     frame.early_cmds = make_device_buf(cmd_bytes, cmd_usage);
     frame.late_cmds = make_device_buf(cmd_bytes, cmd_usage);
     frame.shadow_cmds = make_device_buf(cmd_bytes, cmd_usage);
-    frame.dummy_cmds = make_device_buf(cmd_bytes, cmd_usage);
     const VkDeviceSize count_bytes = sizeof(uint32_t) * k_max_mesh_batches;
     frame.early_counts = make_device_buf(count_bytes, count_usage);
     frame.late_counts = make_device_buf(count_bytes, count_usage);
     frame.shadow_counts = make_device_buf(count_bytes, count_usage);
-    frame.dummy_counts = make_device_buf(count_bytes, count_usage);
     const VkDeviceSize mesh_task_cmd_bytes =
         sizeof(DrawMeshTasksIndirectCommand) * k_max_mesh_batches;
     frame.early_mesh_task_cmds = make_device_buf(mesh_task_cmd_bytes, cmd_usage);
@@ -493,11 +529,9 @@ void GpuDrivenRenderer::createBuffers() {
     frame.early_instance_counts = make_device_buf(unique_bytes, id_usage);
     frame.late_instance_counts = make_device_buf(unique_bytes, id_usage);
     frame.shadow_instance_counts = make_device_buf(unique_bytes, id_usage);
-    frame.dummy_instance_counts = make_device_buf(unique_bytes, id_usage);
     frame.early_compact_ids = make_device_buf(unique_bytes, id_usage);
     frame.late_compact_ids = make_device_buf(unique_bytes, id_usage);
     frame.shadow_compact_ids = make_device_buf(unique_bytes, id_usage);
-    frame.dummy_compact_ids = make_device_buf(unique_bytes, id_usage);
     for (uint32_t v = 0; v < k_view_slots; ++v) {
       frame.cull_ubo[v] = make_host_buf(sizeof(GpuDrivenCullUniforms),
                                         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -514,8 +548,10 @@ void GpuDrivenRenderer::createBuffers() {
     frame.shadow_cull_ubo = make_host_buf(
         k_shadow_cull_stride * k_shadow_cull_slots,
         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    frame.shadow_cull_ubo->mapPersistent();
     frame.shadow_emit_ubo = make_host_buf(sizeof(GpuDrivenEmitUniforms),
                                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    frame.shadow_emit_ubo->mapPersistent();
     frame.shadow_mesh_task_pack_ubo = make_host_buf(
         sizeof(GpuDrivenMeshTaskPackUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     frame.view_ubo = make_host_buf(sizeof(ForwardMeshUniformData),
@@ -523,10 +559,27 @@ void GpuDrivenRenderer::createBuffers() {
     frame.shadow_ubo = make_host_buf(
         k_shadow_page_ubo_stride * GpuDrivenRenderer::k_shadow_page_slots,
         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    frame.shadow_ubo->mapPersistent();
     for (uint32_t mip = 0; mip < k_max_hiz_mips; ++mip) {
       frame.hiz_ubos[mip] =
           make_host_buf(sizeof(HizUniformData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     }
+  }
+  m_shadow_dummy_ssbo = make_device_buf(
+      256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+               VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+               VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+               VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  if (m_context != nullptr && m_shadow_dummy_ssbo != nullptr &&
+      m_shadow_dummy_ssbo->getBuffer() != VK_NULL_HANDLE) {
+    VkCommandBuffer cmd = m_context->beginImmediateCommands();
+    vkCmdFillBuffer(cmd, m_shadow_dummy_ssbo->getBuffer(), 0, 256, 0);
+    cmdBufferBarrier(cmd, m_shadow_dummy_ssbo->getBuffer(),
+                     VK_ACCESS_TRANSFER_WRITE_BIT,
+                     VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_TRANSFER_BIT,
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    m_context->endImmediateCommands(cmd);
   }
 }
 
@@ -544,11 +597,9 @@ void GpuDrivenRenderer::destroyBuffers() {
     drop(frame.early_cmds);
     drop(frame.late_cmds);
     drop(frame.shadow_cmds);
-    drop(frame.dummy_cmds);
     drop(frame.early_counts);
     drop(frame.late_counts);
     drop(frame.shadow_counts);
-    drop(frame.dummy_counts);
     drop(frame.early_mesh_task_cmds);
     drop(frame.late_mesh_task_cmds);
     drop(frame.shadow_mesh_task_cmds);
@@ -566,11 +617,9 @@ void GpuDrivenRenderer::destroyBuffers() {
     drop(frame.early_instance_counts);
     drop(frame.late_instance_counts);
     drop(frame.shadow_instance_counts);
-    drop(frame.dummy_instance_counts);
     drop(frame.early_compact_ids);
     drop(frame.late_compact_ids);
     drop(frame.shadow_compact_ids);
-    drop(frame.dummy_compact_ids);
     for (uint32_t v = 0; v < k_view_slots; ++v) {
       drop(frame.cull_ubo[v]);
       drop(frame.emit_ubo[v]);
@@ -587,6 +636,16 @@ void GpuDrivenRenderer::destroyBuffers() {
       drop(frame.hiz_ubos[mip]);
     }
   }
+  if (m_shadow_dummy_ssbo) {
+    m_shadow_dummy_ssbo->destroy();
+    m_shadow_dummy_ssbo.reset();
+  }
+  std::memset(m_shadow_cull_desc_written, 0, sizeof(m_shadow_cull_desc_written));
+  std::memset(m_shadow_emit_desc_written, 0, sizeof(m_shadow_emit_desc_written));
+  std::memset(m_shadow_page_desc_written, 0, sizeof(m_shadow_page_desc_written));
+  std::memset(m_static_buffers_barriered, 0, sizeof(m_static_buffers_barriered));
+  std::memset(m_shadow_cull_flushed, 0, sizeof(m_shadow_cull_flushed));
+  std::memset(m_shadow_page_flushed, 0, sizeof(m_shadow_page_flushed));
 }
 
 void GpuDrivenRenderer::createComputePipeline(
@@ -1176,7 +1235,8 @@ void GpuDrivenRenderer::destroyDescriptors() {
   }
 }
 
-void GpuDrivenRenderer::createHiz(uint32_t width, uint32_t height) {
+void GpuDrivenRenderer::createHiz(uint32_t width, uint32_t height,
+                                  bool allocate_full) {
   destroyHiz();
   if (m_context == nullptr || m_allocator == nullptr) {
     return;
@@ -1194,57 +1254,10 @@ void GpuDrivenRenderer::createHiz(uint32_t width, uint32_t height) {
   sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   vkCreateSampler(m_context->getDevice(), &sampler_info, nullptr, &m_hiz_sampler);
 
-  auto create_pyramid = [&](HizPyramid& pyramid, uint32_t w, uint32_t h) {
-    pyramid.width = w;
-    pyramid.height = h;
-    pyramid.mip_count = 1;
-    uint32_t mw = w;
-    uint32_t mh = h;
-    while (mw > 1 || mh > 1) {
-      mw = eastl::max(1u, mw / 2u);
-      mh = eastl::max(1u, mh / 2u);
-      ++pyramid.mip_count;
-      if (pyramid.mip_count >= k_max_hiz_mips) {
-        break;
-      }
+  if (allocate_full) {
+    for (uint32_t i = 0; i < k_frames; ++i) {
+      ensureHizAllocated(i);
     }
-    VkImageCreateInfo image_info{};
-    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    image_info.imageType = VK_IMAGE_TYPE_2D;
-    image_info.format = VK_FORMAT_R32_SFLOAT;
-    image_info.extent = {w, h, 1};
-    image_info.mipLevels = pyramid.mip_count;
-    image_info.arrayLayers = 1;
-    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
-    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-                       VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    VmaAllocationCreateInfo alloc_info{};
-    alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-    vmaCreateImage(m_allocator->getAllocator(), &image_info, &alloc_info,
-                   &pyramid.image, &pyramid.allocation, nullptr);
-    VkImageViewCreateInfo view_info{};
-    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view_info.image = pyramid.image;
-    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view_info.format = VK_FORMAT_R32_SFLOAT;
-    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    view_info.subresourceRange.levelCount = pyramid.mip_count;
-    view_info.subresourceRange.layerCount = 1;
-    vkCreateImageView(m_context->getDevice(), &view_info, nullptr,
-                      &pyramid.sampled_view);
-    for (uint32_t mip = 0; mip < pyramid.mip_count; ++mip) {
-      view_info.subresourceRange.baseMipLevel = mip;
-      view_info.subresourceRange.levelCount = 1;
-      vkCreateImageView(m_context->getDevice(), &view_info, nullptr,
-                        &pyramid.mip_views[mip]);
-    }
-    pyramid.built = false;
-  };
-
-  for (uint32_t i = 0; i < k_frames; ++i) {
-    create_pyramid(m_hiz[i], m_hiz_width, m_hiz_height);
   }
 
   VkImageCreateInfo dummy_info{};
@@ -1333,16 +1346,92 @@ void GpuDrivenRenderer::destroyHiz() {
   std::memset(m_hiz_bound_dst, 0, sizeof(m_hiz_bound_dst));
   std::memset(m_cull_hiz_bound, 0, sizeof(m_cull_hiz_bound));
   std::memset(m_shadow_cull_hiz_bound, 0, sizeof(m_shadow_cull_hiz_bound));
+  std::memset(m_shadow_cull_desc_written, 0, sizeof(m_shadow_cull_desc_written));
+}
+
+void GpuDrivenRenderer::ensureHizAllocated(uint32_t frame) {
+  frame %= k_frames;
+  HizPyramid& pyramid = m_hiz[frame];
+  if (m_context == nullptr || m_allocator == nullptr ||
+      m_hiz_width == 0 || m_hiz_height == 0 ||
+      (pyramid.image != VK_NULL_HANDLE && pyramid.width == m_hiz_width &&
+       pyramid.height == m_hiz_height)) {
+    return;
+  }
+  VkDevice device = m_context->getDevice();
+  for (uint32_t i = 0; i < k_max_hiz_mips; ++i) {
+    if (pyramid.mip_views[i] != VK_NULL_HANDLE) {
+      vkDestroyImageView(device, pyramid.mip_views[i], nullptr);
+      pyramid.mip_views[i] = VK_NULL_HANDLE;
+    }
+  }
+  if (pyramid.sampled_view != VK_NULL_HANDLE) {
+    vkDestroyImageView(device, pyramid.sampled_view, nullptr);
+    pyramid.sampled_view = VK_NULL_HANDLE;
+  }
+  if (pyramid.image != VK_NULL_HANDLE) {
+    vmaDestroyImage(m_allocator->getAllocator(), pyramid.image, pyramid.allocation);
+    pyramid.image = VK_NULL_HANDLE;
+    pyramid.allocation = VK_NULL_HANDLE;
+  }
+  pyramid.width = m_hiz_width;
+  pyramid.height = m_hiz_height;
+  pyramid.mip_count = 1;
+  uint32_t mw = pyramid.width;
+  uint32_t mh = pyramid.height;
+  while (mw > 1 || mh > 1) {
+    mw = eastl::max(1u, mw / 2u);
+    mh = eastl::max(1u, mh / 2u);
+    ++pyramid.mip_count;
+    if (pyramid.mip_count >= k_max_hiz_mips) {
+      break;
+    }
+  }
+  VkImageCreateInfo image_info{};
+  image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  image_info.imageType = VK_IMAGE_TYPE_2D;
+  image_info.format = VK_FORMAT_R32_SFLOAT;
+  image_info.extent = {pyramid.width, pyramid.height, 1};
+  image_info.mipLevels = pyramid.mip_count;
+  image_info.arrayLayers = 1;
+  image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+  image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
+                     VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  VmaAllocationCreateInfo alloc_info{};
+  alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+  vmaCreateImage(m_allocator->getAllocator(), &image_info, &alloc_info,
+                 &pyramid.image, &pyramid.allocation, nullptr);
+  VkImageViewCreateInfo view_info{};
+  view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view_info.image = pyramid.image;
+  view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  view_info.format = VK_FORMAT_R32_SFLOAT;
+  view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  view_info.subresourceRange.levelCount = pyramid.mip_count;
+  view_info.subresourceRange.layerCount = 1;
+  vkCreateImageView(device, &view_info, nullptr, &pyramid.sampled_view);
+  for (uint32_t mip = 0; mip < pyramid.mip_count; ++mip) {
+    view_info.subresourceRange.baseMipLevel = mip;
+    view_info.subresourceRange.levelCount = 1;
+    vkCreateImageView(device, &view_info, nullptr, &pyramid.mip_views[mip]);
+  }
+  pyramid.built = false;
+  std::memset(m_hiz_bound_src[frame], 0, sizeof(m_hiz_bound_src[frame]));
+  std::memset(m_hiz_bound_dst[frame], 0, sizeof(m_hiz_bound_dst[frame]));
 }
 
 void GpuDrivenRenderer::resizeHiZ(uint32_t width, uint32_t height) {
   if (width == 0 || height == 0) {
     return;
   }
-  if (width == m_hiz_width && height == m_hiz_height && m_hiz[0].image != VK_NULL_HANDLE) {
+  if (width == m_hiz_width && height == m_hiz_height) {
     return;
   }
-  createHiz(width, height);
+  // Defer allocating full 2K R32F pyramids until recordBuildHiZ actually runs
+  // (Player mode disables Hi-Z and saves ~37.5 MB VRAM).
+  createHiz(width, height, /*allocate_full=*/false);
 }
 
 void GpuDrivenRenderer::invalidatePackedIdentity() {
@@ -1378,6 +1467,7 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
   m_compact_base_cpu.clear();
   m_unique_batch_cpu.clear();
   m_unique_expanded_cpu.clear();
+  m_instance_batch_index.clear();
   m_instance_count = 0;
   m_meshlet_count = 0;
   m_unique_meshlet_count = 0;
@@ -1437,12 +1527,18 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
     }
     m_batches.back().instance_count += 1;
     const uint32_t batch_index = static_cast<uint32_t>(m_batches.size() - 1u);
+    m_instance_batch_index.push_back(batch_index);
+    const float max_scale = maxMatrixScale(draw.model);
+    MeshBatch& batch_ref = m_batches.back();
     const uint32_t skip_cone_bit =
         draw.double_sided ? k_gpu_driven_flag_skip_cone : 0u;
     const uint32_t not_caster_bit = draw.alpha_mode == cgltf_alpha_mode_blend
                                         ? k_gpu_driven_flag_not_shadow_caster
                                         : 0u;
     for (const GpuMeshletGpuRecord& rec : records) {
+      expandAabbFromMeshletSphere(draw.model, max_scale, rec.sphere,
+                                  batch_ref.world_min, batch_ref.world_max,
+                                  batch_ref.has_world_bounds);
       GpuDrivenMeshletGpu meshlet{};
       meshlet.sphere = rec.sphere;
       meshlet.cone = rec.cone;
@@ -1514,6 +1610,31 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
       compactIndirectEnabled() ? 1 : 0, m_mesh_shaders_enabled ? 1 : 0);
 }
 
+void GpuDrivenRenderer::updateBatchBoundsForInstance(uint32_t instance_index,
+                                                     const glm::mat4& model) {
+  if (instance_index >= m_instance_batch_index.size() ||
+      instance_index >= m_instance_cpu.size()) {
+    return;
+  }
+  const uint32_t batch_idx = m_instance_batch_index[instance_index];
+  if (batch_idx >= m_batches.size()) {
+    return;
+  }
+  MeshBatch& batch = m_batches[batch_idx];
+  const uint32_t begin = m_instance_cpu[instance_index].meshlet_offset;
+  const uint32_t count = m_instance_cpu[instance_index].meshlet_count;
+  if (count == 0u || begin + count > m_meshlet_cpu.size()) {
+    batch.has_world_bounds = false;
+    return;
+  }
+  const float max_scale = maxMatrixScale(model);
+  for (uint32_t m = 0u; m < count; ++m) {
+    expandAabbFromMeshletSphere(model, max_scale, m_meshlet_cpu[begin + m].sphere,
+                                batch.world_min, batch.world_max,
+                                batch.has_world_bounds);
+  }
+}
+
 void GpuDrivenRenderer::patchInstanceWorld(EntityId entity_id,
                                            const glm::mat4& model) {
   if (!isValid(entity_id)) {
@@ -1536,6 +1657,7 @@ void GpuDrivenRenderer::patchInstanceWorld(EntityId entity_id,
   if (index < m_sorted_draws.size()) {
     m_sorted_draws[index].model = model;
   }
+  updateBatchBoundsForInstance(index, model);
   m_packed_fingerprint ^= 0x9e3779b97f4a7c15ull + entity_id;
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
     m_uploaded_fingerprint[frame] = 0;
@@ -1621,6 +1743,7 @@ void GpuDrivenRenderer::patchInstanceWorldsBatch(const RenderPosePatch* patches,
       });
 
   for (uint32_t j = 0u; j < resolved_count; ++j) {
+    updateBatchBoundsForInstance(tasks[j].packed_index, tasks[j].model);
     m_packed_fingerprint ^= 0x9e3779b97f4a7c15ull + tasks[j].entity_id;
   }
   for (uint32_t frame = 0; frame < k_frames; ++frame) {
@@ -1650,6 +1773,9 @@ void GpuDrivenRenderer::updateInstanceTransforms(const GpuDrivenDraw* draws,
               glm::inverseTranspose(glm::mat4(glm::mat3(draws[i].model)));
         }
       });
+  for (uint32_t i = 0u; i < n; ++i) {
+    updateBatchBoundsForInstance(i, draws[i].model);
+  }
 }
 
 JobSystem* GpuDrivenRenderer::resolveJobSystem() const {
@@ -1725,6 +1851,9 @@ void GpuDrivenRenderer::updateCullDescriptors(uint32_t frame, VkDescriptorSet se
                                               bool hiz_enabled, bool shadow) {
   ASSERT(set != VK_NULL_HANDLE);
   ASSERT(ubo != nullptr);
+  if (shadow && m_shadow_cull_desc_written[frame]) {
+    return;
+  }
   FrameBuffers& buffers = m_frames[frame];
   VkDescriptorBufferInfo ubo_info{};
   ubo_info.buffer = ubo->getBuffer();
@@ -1753,13 +1882,13 @@ void GpuDrivenRenderer::updateCullDescriptors(uint32_t frame, VkDescriptorSet se
       ssbo(shadow ? buffers.shadow_instance_counts.get()
                   : buffers.early_instance_counts.get());
   VkDescriptorBufferInfo late_inst =
-      ssbo(shadow ? buffers.dummy_instance_counts.get()
+      ssbo(shadow ? m_shadow_dummy_ssbo.get()
                   : buffers.late_instance_counts.get());
   VkDescriptorBufferInfo early_ids =
       ssbo(shadow ? buffers.shadow_compact_ids.get()
                   : buffers.early_compact_ids.get());
   VkDescriptorBufferInfo late_ids =
-      ssbo(shadow ? buffers.dummy_compact_ids.get()
+      ssbo(shadow ? m_shadow_dummy_ssbo.get()
                   : buffers.late_compact_ids.get());
   VkWriteDescriptorSet writes[13]{};
   for (uint32_t i = 0; i < 13; ++i) {
@@ -1798,6 +1927,9 @@ void GpuDrivenRenderer::updateCullDescriptors(uint32_t frame, VkDescriptorSet se
   writes[12].dstBinding = 12;
   writes[12].pBufferInfo = &late_ids;
   vkUpdateDescriptorSets(m_context->getDevice(), 13, writes, 0, nullptr);
+  if (shadow) {
+    m_shadow_cull_desc_written[frame] = true;
+  }
 }
 
 bool GpuDrivenRenderer::compactIndirectEnabled() const {
@@ -2129,6 +2261,9 @@ void GpuDrivenRenderer::harvestHudCounts(uint32_t frame) {
 void GpuDrivenRenderer::updateEmitDescriptors(uint32_t frame, bool shadow,
                                               uint32_t view_slot) {
   view_slot %= k_view_slots;
+  if (shadow && m_shadow_emit_desc_written[frame]) {
+    return;
+  }
   FrameBuffers& buffers = m_frames[frame];
   VkDescriptorSet set =
       shadow ? m_shadow_emit_sets[frame] : m_emit_sets[frame][view_slot];
@@ -2155,16 +2290,16 @@ void GpuDrivenRenderer::updateEmitDescriptors(uint32_t frame, bool shadow,
       ssbo(shadow ? buffers.shadow_instance_counts.get()
                   : buffers.early_instance_counts.get());
   VkDescriptorBufferInfo late_inst =
-      ssbo(shadow ? buffers.dummy_instance_counts.get()
+      ssbo(shadow ? m_shadow_dummy_ssbo.get()
                   : buffers.late_instance_counts.get());
   VkDescriptorBufferInfo early_cmds =
       ssbo(shadow ? buffers.shadow_cmds.get() : buffers.early_cmds.get());
   VkDescriptorBufferInfo late_cmds =
-      ssbo(shadow ? buffers.dummy_cmds.get() : buffers.late_cmds.get());
+      ssbo(shadow ? m_shadow_dummy_ssbo.get() : buffers.late_cmds.get());
   VkDescriptorBufferInfo early_counts =
       ssbo(shadow ? buffers.shadow_counts.get() : buffers.early_counts.get());
   VkDescriptorBufferInfo late_counts =
-      ssbo(shadow ? buffers.dummy_counts.get() : buffers.late_counts.get());
+      ssbo(shadow ? m_shadow_dummy_ssbo.get() : buffers.late_counts.get());
   VkWriteDescriptorSet writes[13]{};
   for (uint32_t i = 0; i < 13; ++i) {
     writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2200,6 +2335,9 @@ void GpuDrivenRenderer::updateEmitDescriptors(uint32_t frame, bool shadow,
   writes[12].dstBinding = 12;
   writes[12].pBufferInfo = &late_counts;
   vkUpdateDescriptorSets(m_context->getDevice(), 13, writes, 0, nullptr);
+  if (shadow) {
+    m_shadow_emit_desc_written[frame] = true;
+  }
 }
 
 void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
@@ -2217,11 +2355,11 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
   FrameBuffers& buffers = m_frames[frame];
   VkBuffer early_inst = shadow ? buffers.shadow_instance_counts->getBuffer()
                                : buffers.early_instance_counts->getBuffer();
-  VkBuffer late_inst = shadow ? buffers.dummy_instance_counts->getBuffer()
+  VkBuffer late_inst = shadow ? VK_NULL_HANDLE
                               : buffers.late_instance_counts->getBuffer();
   VkBuffer early_ids = shadow ? buffers.shadow_compact_ids->getBuffer()
                               : buffers.early_compact_ids->getBuffer();
-  VkBuffer late_ids = shadow ? buffers.dummy_compact_ids->getBuffer()
+  VkBuffer late_ids = shadow ? VK_NULL_HANDLE
                              : buffers.late_compact_ids->getBuffer();
   const VkAccessFlags fill_src_access =
       VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
@@ -2229,14 +2367,31 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
       VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
       VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
-  cmdBufferBarrier(cmd, early_inst, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  cmdBufferBarrier(cmd, late_inst, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  cmdBufferBarrier(cmd, early_ids, fill_src_access, VK_ACCESS_SHADER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, late_ids, fill_src_access, VK_ACCESS_SHADER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  {
+    VkBufferMemoryBarrier pre[4]{};
+    uint32_t n = 0u;
+    pre[n++] = makeBufferBarrier(early_inst, fill_src_access,
+                                 VK_ACCESS_TRANSFER_WRITE_BIT);
+    if (late_inst != VK_NULL_HANDLE) {
+      pre[n++] = makeBufferBarrier(late_inst, fill_src_access,
+                                   VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+    vkCmdPipelineBarrier(cmd, fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         0, nullptr, n, pre, 0, nullptr);
+  }
+  {
+    VkBufferMemoryBarrier id_pre[2]{};
+    uint32_t n = 0u;
+    id_pre[n++] = makeBufferBarrier(early_ids, fill_src_access,
+                                    VK_ACCESS_SHADER_WRITE_BIT);
+    if (late_ids != VK_NULL_HANDLE) {
+      id_pre[n++] = makeBufferBarrier(late_ids, fill_src_access,
+                                      VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    vkCmdPipelineBarrier(cmd, fill_src_stage,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, n,
+                         id_pre, 0, nullptr);
+  }
 
   const uint32_t prev = (frame + k_frames - 1u) % k_frames;
   const bool can_hiz = hiz_enabled && m_hiz[prev].built;
@@ -2265,46 +2420,68 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
       uniforms.link_ids[i >> 2u][i & 3u] = link_ids[i];
     }
   }
-  ubo->uploadAt(ubo_offset, &uniforms, sizeof(uniforms));
+  if (shadow && ubo->mappedPtr() != nullptr) {
+    std::memcpy(static_cast<uint8_t*>(ubo->mappedPtr()) + ubo_offset, &uniforms,
+                sizeof(uniforms));
+  } else {
+    ubo->uploadAt(ubo_offset, &uniforms, sizeof(uniforms));
+  }
 
   const VkDeviceSize inst_bytes =
       static_cast<VkDeviceSize>(sizeof(uint32_t) * m_unique_meshlet_count);
   vkCmdFillBuffer(cmd, early_inst, 0, inst_bytes, 0);
-  vkCmdFillBuffer(cmd, late_inst, 0, inst_bytes, 0);
-  cmdBufferBarrier(cmd, early_inst, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, late_inst, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
+  if (late_inst != VK_NULL_HANDLE) {
+    vkCmdFillBuffer(cmd, late_inst, 0, inst_bytes, 0);
+  }
   const VkPipelineStageFlags graphics_shader_stages =
       VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
       VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
       VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
-  cmdBufferBarrier(cmd, buffers.instances->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                   VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | graphics_shader_stages);
-  cmdBufferBarrier(cmd, buffers.meshlets->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                   VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                       VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
-                       VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT);
-  cmdBufferBarrier(cmd, buffers.batch_bases->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.unique_counts->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.unique_firsts->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.compact_bases->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                   VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  {
+    VkBufferMemoryBarrier fill_done[2]{};
+    uint32_t n = 0u;
+    fill_done[n++] = makeBufferBarrier(early_inst, VK_ACCESS_TRANSFER_WRITE_BIT,
+                                       VK_ACCESS_SHADER_WRITE_BIT);
+    if (late_inst != VK_NULL_HANDLE) {
+      fill_done[n++] = makeBufferBarrier(
+          late_inst, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, n,
+                         fill_done, 0, nullptr);
+  }
+
+  // Host-written static buffers only need one barrier per frame after upload
+  // (avoids 6-8 redundant HOST_WRITE barriers on every shadow page).
+  if (!shadow || !m_static_buffers_barriered[frame]) {
+    VkBufferMemoryBarrier host_barriers[7]{
+        makeBufferBarrier(buffers.instances->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(buffers.meshlets->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(buffers.batch_bases->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(buffers.unique_counts->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(buffers.unique_firsts->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(buffers.compact_bases->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
+                          VK_ACCESS_UNIFORM_READ_BIT),
+    };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                             graphics_shader_stages,
+                         0, 0, nullptr, 7, host_barriers, 0, nullptr);
+    if (shadow) {
+      m_static_buffers_barriered[frame] = true;
+    }
+  } else {
+    cmdBufferBarrier(cmd, ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
+                     VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  }
 
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cull_pipeline);
   const uint32_t dynamic_offset = static_cast<uint32_t>(ubo_offset);
@@ -2314,22 +2491,37 @@ void GpuDrivenRenderer::dispatchCull(VkCommandBuffer cmd, uint32_t frame,
   vkCmdDispatch(cmd, groups, 1, 1);
   const VkAccessFlags compact_dst_access = VK_ACCESS_SHADER_READ_BIT;
   const VkPipelineStageFlags compact_dst_stage =
-      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | graphics_shader_stages;
-  cmdBufferBarrier(cmd, early_inst, VK_ACCESS_SHADER_WRITE_BIT, compact_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, compact_dst_stage);
-  cmdBufferBarrier(cmd, late_inst, VK_ACCESS_SHADER_WRITE_BIT, compact_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, compact_dst_stage);
-  cmdBufferBarrier(cmd, early_ids, VK_ACCESS_SHADER_WRITE_BIT, compact_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, compact_dst_stage);
-  cmdBufferBarrier(cmd, late_ids, VK_ACCESS_SHADER_WRITE_BIT, compact_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, compact_dst_stage);
-  cmdBufferBarrier(cmd, buffers.instances->getBuffer(), VK_ACCESS_SHADER_READ_BIT,
-                   VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                   graphics_shader_stages);
+      shadow ? (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT)
+             : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | graphics_shader_stages);
+  {
+    VkBufferMemoryBarrier post[5]{};
+    uint32_t n = 0u;
+    post[n++] = makeBufferBarrier(early_inst, VK_ACCESS_SHADER_WRITE_BIT,
+                                  compact_dst_access);
+    if (late_inst != VK_NULL_HANDLE) {
+      post[n++] = makeBufferBarrier(late_inst, VK_ACCESS_SHADER_WRITE_BIT,
+                                    compact_dst_access);
+    }
+    post[n++] = makeBufferBarrier(early_ids, VK_ACCESS_SHADER_WRITE_BIT,
+                                  compact_dst_access);
+    if (late_ids != VK_NULL_HANDLE) {
+      post[n++] = makeBufferBarrier(late_ids, VK_ACCESS_SHADER_WRITE_BIT,
+                                    compact_dst_access);
+    }
+    if (!shadow) {
+      post[n++] = makeBufferBarrier(buffers.instances->getBuffer(),
+                                    VK_ACCESS_SHADER_READ_BIT,
+                                    VK_ACCESS_SHADER_READ_BIT);
+    }
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         compact_dst_stage, 0, 0, nullptr, n, post, 0, nullptr);
+  }
 }
 
 void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
-                                     bool shadow, uint32_t view_slot) {
+                                     bool shadow, uint32_t view_slot,
+                                     bool pack_mesh_tasks) {
   if (m_unique_meshlet_count == 0 || m_emit_pipeline == VK_NULL_HANDLE) {
     return;
   }
@@ -2344,12 +2536,11 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
   }
   VkBuffer early_cmds = shadow ? buffers.shadow_cmds->getBuffer()
                                : buffers.early_cmds->getBuffer();
-  VkBuffer late_cmds = shadow ? buffers.dummy_cmds->getBuffer()
-                              : buffers.late_cmds->getBuffer();
+  VkBuffer late_cmds = shadow ? VK_NULL_HANDLE : buffers.late_cmds->getBuffer();
   VkBuffer early_counts = shadow ? buffers.shadow_counts->getBuffer()
                                  : buffers.early_counts->getBuffer();
-  VkBuffer late_counts = shadow ? buffers.dummy_counts->getBuffer()
-                                : buffers.late_counts->getBuffer();
+  VkBuffer late_counts =
+      shadow ? VK_NULL_HANDLE : buffers.late_counts->getBuffer();
   // Same PRIMARY may already have Viewport G-buffer INDIRECT_COMMAND_READ and
   // a HUD vkCmdCopyBuffer TRANSFER_READ on these buffers (Camera Preview recull).
   const VkAccessFlags fill_src_access = VK_ACCESS_INDIRECT_COMMAND_READ_BIT |
@@ -2361,14 +2552,24 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
       VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
       VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT |
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-  cmdBufferBarrier(cmd, early_cmds, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  cmdBufferBarrier(cmd, late_cmds, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  cmdBufferBarrier(cmd, early_counts, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  cmdBufferBarrier(cmd, late_counts, fill_src_access, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  {
+    VkBufferMemoryBarrier pre[4]{};
+    uint32_t n = 0u;
+    pre[n++] = makeBufferBarrier(early_cmds, fill_src_access,
+                                 VK_ACCESS_TRANSFER_WRITE_BIT);
+    if (late_cmds != VK_NULL_HANDLE) {
+      pre[n++] = makeBufferBarrier(late_cmds, fill_src_access,
+                                   VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+    pre[n++] = makeBufferBarrier(early_counts, fill_src_access,
+                                 VK_ACCESS_TRANSFER_WRITE_BIT);
+    if (late_counts != VK_NULL_HANDLE) {
+      pre[n++] = makeBufferBarrier(late_counts, fill_src_access,
+                                   VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+    vkCmdPipelineBarrier(cmd, fill_src_stage, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         0, nullptr, n, pre, 0, nullptr);
+  }
 
   updateEmitDescriptors(frame, shadow, view_slot);
 
@@ -2378,69 +2579,121 @@ void GpuDrivenRenderer::dispatchEmit(VkCommandBuffer cmd, uint32_t frame,
   // read them. Shadow keeps the compact prefix for its indirect group count.
   uniforms.compact_commands =
       shadow && compactIndirectEnabled() ? 1u : 0u;
-  ubo->upload(&uniforms, sizeof(uniforms));
+  uniforms.skip_late = shadow ? 1u : 0u;
+  if (shadow && ubo->mappedPtr() != nullptr) {
+    std::memcpy(ubo->mappedPtr(), &uniforms, sizeof(uniforms));
+    ubo->flushRange(0, sizeof(uniforms));
+  } else {
+    ubo->upload(&uniforms, sizeof(uniforms));
+  }
 
   const uint32_t batch_count =
       eastl::max(1u, static_cast<uint32_t>(m_batches.size()));
   const VkDeviceSize count_bytes =
       static_cast<VkDeviceSize>(sizeof(uint32_t) * batch_count);
-  vkCmdFillBuffer(cmd, early_counts, 0, count_bytes, 0);
-  vkCmdFillBuffer(cmd, late_counts, 0, count_bytes, 0);
-  cmdBufferBarrier(cmd, early_counts, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, late_counts, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   const VkDeviceSize cmd_bytes = static_cast<VkDeviceSize>(
       sizeof(DrawIndexedIndirectCommand) * m_unique_meshlet_count);
+  vkCmdFillBuffer(cmd, early_counts, 0, count_bytes, 0);
+  if (late_counts != VK_NULL_HANDLE) {
+    vkCmdFillBuffer(cmd, late_counts, 0, count_bytes, 0);
+  }
   vkCmdFillBuffer(cmd, early_cmds, 0, cmd_bytes, 0);
-  vkCmdFillBuffer(cmd, late_cmds, 0, cmd_bytes, 0);
-  cmdBufferBarrier(cmd, early_cmds, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, late_cmds, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.unique_expanded->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, buffers.unique_batch->getBuffer(),
-                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-  cmdBufferBarrier(cmd, ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
-                   VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  if (late_cmds != VK_NULL_HANDLE) {
+    vkCmdFillBuffer(cmd, late_cmds, 0, cmd_bytes, 0);
+  }
+  {
+    VkBufferMemoryBarrier fill_done[4]{};
+    uint32_t n = 0u;
+    fill_done[n++] = makeBufferBarrier(early_counts,
+                                       VK_ACCESS_TRANSFER_WRITE_BIT,
+                                       VK_ACCESS_SHADER_WRITE_BIT);
+    if (late_counts != VK_NULL_HANDLE) {
+      fill_done[n++] = makeBufferBarrier(late_counts,
+                                         VK_ACCESS_TRANSFER_WRITE_BIT,
+                                         VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    fill_done[n++] = makeBufferBarrier(early_cmds, VK_ACCESS_TRANSFER_WRITE_BIT,
+                                       VK_ACCESS_SHADER_WRITE_BIT);
+    if (late_cmds != VK_NULL_HANDLE) {
+      fill_done[n++] = makeBufferBarrier(
+          late_cmds, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, n,
+                         fill_done, 0, nullptr);
+  }
+  if (!shadow) {
+    VkBufferMemoryBarrier host_barriers[3]{
+        makeBufferBarrier(buffers.unique_expanded->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(buffers.unique_batch->getBuffer(),
+                          VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        makeBufferBarrier(ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
+                          VK_ACCESS_UNIFORM_READ_BIT),
+    };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 3,
+                         host_barriers, 0, nullptr);
+  } else {
+    cmdBufferBarrier(cmd, ubo->getBuffer(), VK_ACCESS_HOST_WRITE_BIT,
+                     VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  }
 
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_emit_pipeline);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_emit_pipe_layout, 0,
                           1, &set, 0, nullptr);
   const uint32_t groups = (m_unique_meshlet_count + 63u) / 64u;
   vkCmdDispatch(cmd, groups, 1, 1);
-  const VkAccessFlags cmd_dst_access =
-      VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
-  const VkPipelineStageFlags cmd_dst_stage =
-      VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
-      VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
-  cmdBufferBarrier(cmd, early_cmds, VK_ACCESS_SHADER_WRITE_BIT, cmd_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, cmd_dst_stage);
-  cmdBufferBarrier(cmd, late_cmds, VK_ACCESS_SHADER_WRITE_BIT, cmd_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, cmd_dst_stage);
-  // Counts feed MDI DrawIndexedIndirectCount and mesh-task pack CS.
-  const VkAccessFlags count_dst_access =
-      VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT |
-      VK_ACCESS_SHADER_READ_BIT;
-  const VkPipelineStageFlags count_dst_stage =
-      VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT |
-      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-  cmdBufferBarrier(cmd, early_counts, VK_ACCESS_SHADER_WRITE_BIT, count_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, count_dst_stage);
-  cmdBufferBarrier(cmd, late_counts, VK_ACCESS_SHADER_WRITE_BIT, count_dst_access,
-                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, count_dst_stage);
   if (!shadow) {
-    dispatchMeshTaskCmdPack(cmd, frame, view_slot);
+    const VkAccessFlags cmd_dst_access =
+        VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+    const VkPipelineStageFlags cmd_dst_stage =
+        VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
+        VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
+        VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
+    const VkAccessFlags count_dst_access =
+        VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT |
+        VK_ACCESS_SHADER_READ_BIT;
+    const VkPipelineStageFlags count_dst_stage =
+        VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT |
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    VkBufferMemoryBarrier post[4]{
+        makeBufferBarrier(early_cmds, VK_ACCESS_SHADER_WRITE_BIT,
+                          cmd_dst_access),
+        makeBufferBarrier(late_cmds, VK_ACCESS_SHADER_WRITE_BIT,
+                          cmd_dst_access),
+        makeBufferBarrier(early_counts, VK_ACCESS_SHADER_WRITE_BIT,
+                          count_dst_access),
+        makeBufferBarrier(late_counts, VK_ACCESS_SHADER_WRITE_BIT,
+                          count_dst_access),
+    };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         cmd_dst_stage | count_dst_stage, 0, 0, nullptr, 4,
+                         post, 0, nullptr);
+    if (pack_mesh_tasks) {
+      dispatchMeshTaskCmdPack(cmd, frame, view_slot);
+    }
   } else {
-    dispatchShadowMeshTaskPack(cmd, frame);
+    VkAccessFlags dst_access = VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+    VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+    if (pack_mesh_tasks) {
+      dst_access |= VK_ACCESS_SHADER_READ_BIT;
+      dst_stage |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+      if (m_mesh_shaders_enabled) {
+        dst_stage |= VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
+                     VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
+      }
+    }
+    VkBufferMemoryBarrier post[2]{
+        makeBufferBarrier(early_cmds, VK_ACCESS_SHADER_WRITE_BIT, dst_access),
+        makeBufferBarrier(early_counts, VK_ACCESS_SHADER_WRITE_BIT, dst_access),
+    };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst_stage,
+                         0, 0, nullptr, 2, post, 0, nullptr);
+    if (pack_mesh_tasks) {
+      dispatchShadowMeshTaskPack(cmd, frame);
+    }
   }
 }
 
@@ -2590,6 +2843,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
       buffers.instances->upload(m_instance_cpu.data(),
                                 sizeof(GpuDrivenInstanceGpu) * m_instance_count);
       m_uploaded_fingerprint[frame] = m_packed_fingerprint;
+      m_static_buffers_barriered[frame] = false;
     }
     if (m_uploaded_identity_fingerprint[frame] != m_identity_fingerprint) {
       if (m_meshlet_count > 0) {
@@ -2617,6 +2871,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
             sizeof(uint32_t) * m_unique_expanded_cpu.size());
       }
       m_uploaded_identity_fingerprint[frame] = m_identity_fingerprint;
+      m_static_buffers_barriered[frame] = false;
     }
 
     if (primary_view) {
@@ -2691,6 +2946,9 @@ void GpuDrivenRenderer::recordShadowCull(VkCommandBuffer cmd, uint32_t frame,
                m_frames[frame].shadow_cull_ubo.get(),
                frame_state.light_view_projection, frame_state.camera_position,
                false, true, true, false, nullptr, 0u, 0u);
+  if (m_frames[frame].shadow_cull_ubo != nullptr) {
+    m_frames[frame].shadow_cull_ubo->flushRange(0, sizeof(GpuDrivenCullUniforms));
+  }
   dispatchEmit(cmd, frame, true);
 }
 
@@ -2699,6 +2957,36 @@ void GpuDrivenRenderer::resetShadowPageCull(uint32_t frame) {
   m_shadow_cull_cursor[frame] = 0;
   m_shadow_page_cursor[frame] = 0;
   m_shadow_page_bound[frame] = 0;
+  m_shadow_cull_flushed[frame] = 0;
+  m_shadow_page_flushed[frame] = 0;
+}
+
+void GpuDrivenRenderer::flushShadowUbos(uint32_t frame) {
+  frame %= k_frames;
+  FrameBuffers& buffers = m_frames[frame];
+  if (buffers.shadow_cull_ubo != nullptr &&
+      m_shadow_cull_cursor[frame] > m_shadow_cull_flushed[frame]) {
+    const uint32_t start = m_shadow_cull_flushed[frame];
+    const uint32_t count = m_shadow_cull_cursor[frame] - start;
+    buffers.shadow_cull_ubo->flushRange(
+        static_cast<VkDeviceSize>(start) * k_shadow_cull_stride,
+        static_cast<VkDeviceSize>(count) * k_shadow_cull_stride);
+    m_shadow_cull_flushed[frame] = m_shadow_cull_cursor[frame];
+  }
+  if (buffers.shadow_ubo != nullptr &&
+      m_shadow_page_cursor[frame] > m_shadow_page_flushed[frame]) {
+    const uint32_t start = m_shadow_page_flushed[frame];
+    const uint32_t count = m_shadow_page_cursor[frame] - start;
+    buffers.shadow_ubo->flushRange(
+        static_cast<VkDeviceSize>(start) * k_shadow_page_ubo_stride,
+        static_cast<VkDeviceSize>(count) * k_shadow_page_ubo_stride);
+    m_shadow_page_flushed[frame] = m_shadow_page_cursor[frame];
+  }
+}
+
+bool GpuDrivenRenderer::canUseShadowIndexedPage() const {
+  return m_shadow_pipeline != nullptr &&
+         m_shadow_page_sets[0][0] != VK_NULL_HANDLE;
 }
 
 bool GpuDrivenRenderer::prepareShadowIndexedPage(
@@ -2718,38 +3006,48 @@ bool GpuDrivenRenderer::prepareShadowIndexedPage(
     return false;
   }
   const uint32_t slot = m_shadow_page_cursor[frame]++;
+  extractFrustumPlanes(view_projection, m_shadow_page_planes[frame]);
   GpuDrivenShadowUniformData ubo{};
   ubo.light_view = glm::mat4(1.0f);
   ubo.light_projection = view_projection;
-  buffers.shadow_ubo->uploadAt(
-      static_cast<VkDeviceSize>(slot) * k_shadow_page_ubo_stride, &ubo,
-      sizeof(ubo));
-  VkDescriptorBufferInfo ubo_info{};
-  ubo_info.buffer = buffers.shadow_ubo->getBuffer();
-  ubo_info.offset = static_cast<VkDeviceSize>(slot) * k_shadow_page_ubo_stride;
-  ubo_info.range = sizeof(ubo);
-  VkDescriptorBufferInfo instances{};
-  instances.buffer = buffers.instances->getBuffer();
-  instances.range = VK_WHOLE_SIZE;
-  VkDescriptorBufferInfo compact{};
-  compact.buffer = buffers.shadow_compact_ids->getBuffer();
-  compact.range = VK_WHOLE_SIZE;
-  VkWriteDescriptorSet writes[3]{};
-  for (uint32_t i = 0; i < 3; ++i) {
-    writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[i].dstSet = m_shadow_page_sets[frame][slot];
-    writes[i].descriptorCount = 1;
+  const VkDeviceSize ubo_offset =
+      static_cast<VkDeviceSize>(slot) * k_shadow_page_ubo_stride;
+  if (buffers.shadow_ubo->mappedPtr() != nullptr) {
+    std::memcpy(static_cast<uint8_t*>(buffers.shadow_ubo->mappedPtr()) +
+                    ubo_offset,
+                &ubo, sizeof(ubo));
+  } else {
+    buffers.shadow_ubo->uploadAt(ubo_offset, &ubo, sizeof(ubo));
   }
-  writes[0].dstBinding = 0;
-  writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-  writes[0].pBufferInfo = &ubo_info;
-  writes[1].dstBinding = 1;
-  writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  writes[1].pBufferInfo = &instances;
-  writes[2].dstBinding = 2;
-  writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  writes[2].pBufferInfo = &compact;
-  vkUpdateDescriptorSets(m_context->getDevice(), 3, writes, 0, nullptr);
+  if (!m_shadow_page_desc_written[frame][slot]) {
+    VkDescriptorBufferInfo ubo_info{};
+    ubo_info.buffer = buffers.shadow_ubo->getBuffer();
+    ubo_info.offset = ubo_offset;
+    ubo_info.range = sizeof(ubo);
+    VkDescriptorBufferInfo instances{};
+    instances.buffer = buffers.instances->getBuffer();
+    instances.range = VK_WHOLE_SIZE;
+    VkDescriptorBufferInfo compact{};
+    compact.buffer = buffers.shadow_compact_ids->getBuffer();
+    compact.range = VK_WHOLE_SIZE;
+    VkWriteDescriptorSet writes[3]{};
+    for (uint32_t i = 0; i < 3; ++i) {
+      writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[i].dstSet = m_shadow_page_sets[frame][slot];
+      writes[i].descriptorCount = 1;
+    }
+    writes[0].dstBinding = 0;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    writes[0].pBufferInfo = &ubo_info;
+    writes[1].dstBinding = 1;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[1].pBufferInfo = &instances;
+    writes[2].dstBinding = 2;
+    writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[2].pBufferInfo = &compact;
+    vkUpdateDescriptorSets(m_context->getDevice(), 3, writes, 0, nullptr);
+    m_shadow_page_desc_written[frame][slot] = true;
+  }
   cmdBufferBarrier(cmd, buffers.shadow_ubo->getBuffer(),
                    VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
                    VK_PIPELINE_STAGE_HOST_BIT,
@@ -2785,8 +3083,14 @@ void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
     }
   }
   VkBuffer cmd_buffer = buffers.shadow_cmds->getBuffer();
+  VkBuffer count_buffer = buffers.shadow_counts->getBuffer();
   const uint32_t stride = sizeof(DrawIndexedIndirectCommand);
+  const bool compact = compactIndirectEnabled();
+  const PFN_vkCmdDrawIndexedIndirectCount draw_count =
+      compact ? m_context->cmdDrawIndexedIndirectCount() : nullptr;
+  const uint32_t max_indirect = m_context->maxDrawIndirectCount();
   const bool multi_draw = m_context->multiDrawIndirectEnabled();
+  const glm::vec4* planes = m_shadow_page_planes[frame];
   uint32_t batch_i = 0;
   for (const MeshBatch& batch : m_batches) {
     if (batch_i >= k_max_mesh_batches) {
@@ -2798,6 +3102,11 @@ void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
       ++batch_i;
       continue;
     }
+    if (batch.has_world_bounds &&
+        !aabbInsideFrustum(batch.world_min, batch.world_max, planes)) {
+      ++batch_i;
+      continue;
+    }
     VkBuffer vb = batch.mesh->getVertexBuffer()->getBuffer();
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &vb, &offset);
@@ -2805,9 +3114,12 @@ void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
                          0, VK_INDEX_TYPE_UINT32);
     const VkDeviceSize indirect_offset =
         static_cast<VkDeviceSize>(batch.meshlet_first) * stride;
-    // Culled meshlets are absent from the compact prefix. The tail of the
-    // batch was filled with zeros, so drawing every slot no-ops the rest.
-    if (multi_draw) {
+    if (draw_count != nullptr) {
+      const uint32_t max_draws = eastl::min(batch.meshlet_count, max_indirect);
+      draw_count(cmd, cmd_buffer, indirect_offset, count_buffer,
+                 static_cast<VkDeviceSize>(batch_i) * sizeof(uint32_t),
+                 max_draws, stride);
+    } else if (multi_draw) {
       vkCmdDrawIndexedIndirect(cmd, cmd_buffer, indirect_offset,
                                batch.meshlet_count, stride);
     } else {
@@ -2824,7 +3136,8 @@ void GpuDrivenRenderer::recordShadowIndexedPage(VkCommandBuffer cmd,
 bool GpuDrivenRenderer::cullShadowView(VkCommandBuffer cmd, uint32_t frame,
                                        const glm::mat4& view_projection,
                                        const uint32_t* link_ids,
-                                       uint32_t link_count) {
+                                       uint32_t link_count,
+                                       bool pack_mesh_tasks) {
   frame %= k_frames;
   if (m_meshlet_count == 0 || m_unique_meshlet_count == 0 ||
       m_frames[frame].shadow_cull_ubo == nullptr) {
@@ -2843,7 +3156,7 @@ bool GpuDrivenRenderer::cullShadowView(VkCommandBuffer cmd, uint32_t frame,
                m_frames[frame].shadow_cull_ubo.get(), view_projection,
                glm::vec3(0.0f), false, true, true, true, link_ids, link_count,
                offset);
-  dispatchEmit(cmd, frame, true);
+  dispatchEmit(cmd, frame, true, k_viewport_view_slot, pack_mesh_tasks);
   return true;
 }
 
@@ -3465,10 +3778,10 @@ void GpuDrivenRenderer::recordBuildHiZ(VkCommandBuffer cmd, uint32_t frame,
   if (m_hiz_pipeline == VK_NULL_HANDLE || depth_view == VK_NULL_HANDLE) {
     return;
   }
-  if (width != m_hiz_width || height != m_hiz_height ||
-      m_hiz[frame].image == VK_NULL_HANDLE) {
+  if (width != m_hiz_width || height != m_hiz_height) {
     return;
   }
+  ensureHizAllocated(frame);
   HizPyramid& pyramid = m_hiz[frame];
   if (pyramid.image == VK_NULL_HANDLE) {
     return;

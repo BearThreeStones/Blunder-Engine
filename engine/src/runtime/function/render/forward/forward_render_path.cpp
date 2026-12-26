@@ -460,6 +460,9 @@ void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {
       vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
     }
   }
+  m_shadow_sampling_version =
+      m_mesh_shadows != nullptr ? m_mesh_shadows->samplingDescriptorVersion()
+                                : 0u;
 }
 
 void ForwardRenderPath::shutdown() {
@@ -543,6 +546,7 @@ void ForwardRenderPath::shutdown() {
   }
 
   m_skinned_shadow_descriptor_sets.clear();
+  m_shadow_sampling_version = 0;
   if (m_skinned_shadow_descriptor_pool != 0) {
     vkDestroyDescriptorPool(
         device,
@@ -732,10 +736,34 @@ void drawMeshList(VkCommandBuffer cmd, VulkanContext* context,
 
 }  // namespace
 
+void ForwardRenderPath::refreshSamplingDescriptorsIfNeeded() {
+  if (m_mesh_shadows == nullptr || m_vk_context == nullptr) {
+    return;
+  }
+  const uint64_t version = m_mesh_shadows->samplingDescriptorVersion();
+  if (version == m_shadow_sampling_version) {
+    return;
+  }
+  VkDevice device = m_vk_context->getDevice();
+  for (size_t i = 0; i < m_opaque_descriptor_sets.size(); ++i) {
+    m_mesh_shadows->writeSamplingDescriptors(
+        device, reinterpret_cast<VkDescriptorSet>(m_opaque_descriptor_sets[i]),
+        3, static_cast<uint32_t>(i) % VulkanSync::k_max_frames_in_flight);
+  }
+  for (size_t i = 0; i < m_skinned_opaque_descriptor_sets.size(); ++i) {
+    m_mesh_shadows->writeSamplingDescriptors(
+        device,
+        reinterpret_cast<VkDescriptorSet>(m_skinned_opaque_descriptor_sets[i]),
+        4, static_cast<uint32_t>(i) % VulkanSync::k_max_frames_in_flight);
+  }
+  m_shadow_sampling_version = version;
+}
+
 void ForwardRenderPath::drawOpaqueList(
     VkCommandBuffer cmd, const ForwardFrameState& frame_state,
     const ForwardOpaqueDraw* opaque_draws, uint32_t opaque_draw_count,
     uint32_t frame_index) {
+  refreshSamplingDescriptorsIfNeeded();
   drawMeshList(cmd, m_vk_context, m_opaque_pipeline,
                m_skinned_opaque_pipeline, frame_state, opaque_draws,
                opaque_draw_count, frame_index, m_fallback_texture,
@@ -751,6 +779,7 @@ void ForwardRenderPath::drawTransparentList(
   if (m_transparent_pipeline == nullptr) {
     return;
   }
+  refreshSamplingDescriptorsIfNeeded();
   drawMeshList(cmd, m_vk_context, m_transparent_pipeline,
                m_skinned_transparent_pipeline, frame_state, transparent_draws,
                transparent_draw_count, frame_index, m_fallback_texture,
@@ -965,12 +994,15 @@ void ForwardRenderPath::recordShadowPass(
                                descriptor_frame);
   }
   const bool vsm = m_mesh_shadows != nullptr && m_mesh_shadows->vsmEnabled();
-  if (m_shadow_map != nullptr && frame_state.shadows_enabled) {
+  // When VSM is active, MeshShadowSystem rasterizes both static GPU-driven
+  // geometry and dynamic opaque/skinned draws into high-density VSM pages;
+  // skip the redundant classic 1024x1024 ShadowMapTarget render pass.
+  if (!vsm && m_shadow_map != nullptr && frame_state.shadows_enabled) {
     ASSERT(m_vk_context);
     SecondaryCommandBufferPool& pool = m_vk_context->secondaryCommandBuffers();
     ASSERT(pool.isAllocated());
 
-    if (!vsm && gpu_driven != nullptr) {
+    if (gpu_driven != nullptr) {
       gpu_driven->recordShadowCull(command_buffer, descriptor_frame, frame_state);
     }
 
@@ -985,7 +1017,7 @@ void ForwardRenderPath::recordShadowPass(
         shadow_rp, m_shadow_map->getFramebuffer());
     drawShadowOpaqueList(shadow_secondary, frame_state, opaque_draws,
                          opaque_draw_count, descriptor_frame);
-    if (!vsm && gpu_driven != nullptr) {
+    if (gpu_driven != nullptr) {
       gpu_driven->recordShadowIndirect(shadow_secondary, descriptor_frame,
                                        frame_state);
     }

@@ -66,6 +66,11 @@ class VulkanBuffer final {
   void uploadRanges(const VulkanBufferUploadRange* ranges, size_t count);
   bool download(void* dst, VkDeviceSize size);
 
+  void* mapPersistent();
+  void unmapPersistent();
+  void flushRange(VkDeviceSize offset, VkDeviceSize size) const;
+  void* mappedPtr() const { return m_mapped; }
+
   VkBuffer getBuffer() const { return m_buffer; }
   VmaAllocation getAllocation() const { return m_allocation; }
   VkDeviceSize getSize() const { return m_size; }
@@ -74,6 +79,7 @@ class VulkanBuffer final {
   VulkanAllocator* m_allocator{nullptr};
   VkBuffer m_buffer{VK_NULL_HANDLE};
   VmaAllocation m_allocation{VK_NULL_HANDLE};
+  void* m_mapped{nullptr};
   VkDeviceSize m_size{0};
 };
 
