@@ -1,5 +1,6 @@
 #include "runtime/resource/asset/asset_yaml.h"
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -1056,6 +1057,7 @@ bool AssetYaml::parseAnimationTreeTopologyData(
     readOptionalStringField(root, "base_blend_space_2d_node",
                             out_data.base_blend_space_2d_node);
     readOptionalStringField(root, "base_blend2_node", out_data.base_blend2_node);
+    readOptionalStringField(root, "start_state", out_data.start_state);
     readOptionalStringField(root, "add2_clip", out_data.add2_clip);
     readBoolField(root, "add2_bone_filter_enabled", false,
                   out_data.add2_bone_filter_enabled);
@@ -1078,6 +1080,13 @@ bool AssetYaml::parseAnimationTreeTopologyData(
           return false;
         }
         readFloatField(space_node, "scalar", 0.0f, space.scalar);
+        readFloatField(space_node, "min_scalar", 0.0f, space.min_scalar);
+        readFloatField(space_node, "max_scalar", 1.0f, space.max_scalar);
+        if (!std::isfinite(space.min_scalar) ||
+            !std::isfinite(space.max_scalar) ||
+            !(space.min_scalar < space.max_scalar)) {
+          return false;
+        }
         const YAML::Node points = space_node["points"];
         if (points && points.IsSequence()) {
           for (const auto& point_node : points) {
@@ -1105,6 +1114,15 @@ bool AssetYaml::parseAnimationTreeTopologyData(
         }
         readFloatField(space_node, "x", 0.0f, space.x);
         readFloatField(space_node, "y", 0.0f, space.y);
+        readFloatField(space_node, "min_x", -1.0f, space.min_x);
+        readFloatField(space_node, "max_x", 1.0f, space.max_x);
+        readFloatField(space_node, "min_y", -1.0f, space.min_y);
+        readFloatField(space_node, "max_y", 1.0f, space.max_y);
+        if (!std::isfinite(space.min_x) || !std::isfinite(space.max_x) ||
+            !std::isfinite(space.min_y) || !std::isfinite(space.max_y) ||
+            !(space.min_x < space.max_x && space.min_y < space.max_y)) {
+          return false;
+        }
         const YAML::Node points = space_node["points"];
         if (points && points.IsSequence()) {
           for (const auto& point_node : points) {
@@ -1128,11 +1146,11 @@ bool AssetYaml::parseAnimationTreeTopologyData(
           return false;
         }
         AnimationTreeTopologyData::Blend2Def blend2;
-        if (!readStringField(node, "node_name", blend2.node_name) ||
-            !readStringField(node, "clip_a", blend2.clip_a) ||
-            !readStringField(node, "clip_b", blend2.clip_b)) {
+        if (!readStringField(node, "node_name", blend2.node_name)) {
           return false;
         }
+        readOptionalStringField(node, "clip_a", blend2.clip_a);
+        readOptionalStringField(node, "clip_b", blend2.clip_b);
         readFloatField(node, "amount", 0.0f, blend2.amount);
         readBoolField(node, "bone_filter_enabled", false,
                       blend2.bone_filter_enabled);
@@ -1180,12 +1198,19 @@ bool AssetYaml::parseAnimationTreeTopologyData(
         if (param.kind.empty()) {
           param.kind = "float";
         }
+        if (param.kind != "bool" && param.kind != "float" &&
+            param.kind != "int" && param.kind != "trigger") {
+          return false;
+        }
         bool bool_default = false;
         if (param_node["bool_default"] && param_node["bool_default"].IsScalar()) {
           bool_default = param_node["bool_default"].as<bool>();
         }
         param.bool_default = bool_default;
         readFloatField(param_node, "float_default", 0.0f, param.float_default);
+        if (param_node["int_default"] && param_node["int_default"].IsScalar()) {
+          param.int_default = param_node["int_default"].as<int>();
+        }
         out_data.tree_params.push_back(eastl::move(param));
       }
     }
@@ -1198,28 +1223,92 @@ bool AssetYaml::parseAnimationTreeTopologyData(
         }
         AnimationTreeTopologyData::TransitionDef edge;
         if (!readStringField(edge_node, "from_state", edge.from_state) ||
-            !readStringField(edge_node, "to_state", edge.to_state) ||
-            !readStringField(edge_node, "param_name", edge.param_name)) {
+            !readStringField(edge_node, "to_state", edge.to_state)) {
           return false;
         }
-        readOptionalStringField(edge_node, "source", edge.source);
-        if (edge.source.empty()) {
-          edge.source = "treeParam";
+        readFloatField(edge_node, "fade_duration", 0.0f, edge.fade_duration);
+        if (!std::isfinite(edge.fade_duration) || edge.fade_duration < 0.0f) {
+          edge.fade_duration = 0.0f;
         }
-        readOptionalStringField(edge_node, "op", edge.op);
-        if (edge.op.empty()) {
-          edge.op = "eq";
-        }
-        if (edge_node["is_bool_predicate"] &&
-            edge_node["is_bool_predicate"].IsScalar()) {
-          edge.is_bool_predicate = edge_node["is_bool_predicate"].as<bool>();
-        }
-        if (edge_node["bool_operand"] && edge_node["bool_operand"].IsScalar()) {
-          edge.bool_operand = edge_node["bool_operand"].as<bool>();
-        }
-        readFloatField(edge_node, "float_operand", 0.0f, edge.float_operand);
+        readBoolField(edge_node, "at_end", false, edge.at_end);
         if (edge_node["priority"] && edge_node["priority"].IsScalar()) {
           edge.priority = edge_node["priority"].as<int>();
+        }
+
+        const YAML::Node conds_node = edge_node["conditions"];
+        if (conds_node) {
+          if (!conds_node.IsSequence()) {
+            return false;
+          }
+          for (const auto& item : conds_node) {
+            if (!item || !item.IsMap()) {
+              return false;
+            }
+            AnimationTreeTopologyData::TransitionConditionDef cond;
+            readOptionalStringField(item, "source", cond.source);
+            if (cond.source.empty()) {
+              cond.source = "treeParam";
+            }
+            if (cond.source == "add2Weight") {
+              readOptionalStringField(item, "param_name", cond.param_name);
+            } else if (!readStringField(item, "param_name", cond.param_name)) {
+              return false;
+            }
+            readOptionalStringField(item, "op", cond.op);
+            if (cond.op.empty()) {
+              cond.op = "eq";
+            }
+            readBoolField(item, "is_bool_predicate", false,
+                          cond.is_bool_predicate);
+            readBoolField(item, "is_int_predicate", false,
+                          cond.is_int_predicate);
+            readBoolField(item, "bool_operand", true, cond.bool_operand);
+            readFloatField(item, "float_operand", 0.0f, cond.float_operand);
+            if (item["int_operand"] && item["int_operand"].IsScalar()) {
+              cond.int_operand = item["int_operand"].as<int>();
+            }
+            edge.conditions.push_back(eastl::move(cond));
+          }
+          if (!edge.conditions.empty()) {
+            const AnimationTreeTopologyData::TransitionConditionDef& first =
+                edge.conditions[0];
+            edge.source = first.source;
+            edge.param_name = first.param_name;
+            edge.is_bool_predicate = first.is_bool_predicate;
+            edge.op = first.op;
+            edge.float_operand = first.float_operand;
+            edge.bool_operand = first.bool_operand;
+          }
+        } else {
+          readOptionalStringField(edge_node, "source", edge.source);
+          if (edge.source.empty()) {
+            edge.source = "treeParam";
+          }
+          readOptionalStringField(edge_node, "param_name", edge.param_name);
+          readOptionalStringField(edge_node, "op", edge.op);
+          if (edge.op.empty()) {
+            edge.op = "eq";
+          }
+          readBoolField(edge_node, "is_bool_predicate", false,
+                        edge.is_bool_predicate);
+          readBoolField(edge_node, "bool_operand", true, edge.bool_operand);
+          readFloatField(edge_node, "float_operand", 0.0f, edge.float_operand);
+          if (!edge.param_name.empty() || edge.source == "add2Weight") {
+            AnimationTreeTopologyData::TransitionConditionDef cond;
+            cond.source = edge.source;
+            cond.param_name = edge.param_name;
+            cond.is_bool_predicate = edge.is_bool_predicate;
+            cond.op = edge.op;
+            cond.float_operand = edge.float_operand;
+            cond.bool_operand = edge.bool_operand;
+            edge.conditions.push_back(eastl::move(cond));
+          } else if (!edge.at_end) {
+            return false;
+          }
+        }
+
+        if (!edge.at_end && edge.conditions.empty()) {
+          return false;
         }
         out_data.transitions.push_back(eastl::move(edge));
       }
@@ -1267,6 +1356,10 @@ eastl::string AssetYaml::serializeAnimationTreeTopologyData(
     emitter << YAML::Key << "base_blend2_node" << YAML::Value
             << data.base_blend2_node.c_str();
   }
+  if (!data.start_state.empty()) {
+    emitter << YAML::Key << "start_state" << YAML::Value
+            << data.start_state.c_str();
+  }
   if (!data.add2_clip.empty()) {
     emitter << YAML::Key << "add2_clip" << YAML::Value << data.add2_clip.c_str();
   }
@@ -1290,6 +1383,10 @@ eastl::string AssetYaml::serializeAnimationTreeTopologyData(
     emitter << YAML::Key << "node_name" << YAML::Value
             << space.node_name.c_str();
     emitter << YAML::Key << "scalar" << YAML::Value << space.scalar;
+    if (space.min_scalar != 0.0f || space.max_scalar != 1.0f) {
+      emitter << YAML::Key << "min_scalar" << YAML::Value << space.min_scalar;
+      emitter << YAML::Key << "max_scalar" << YAML::Value << space.max_scalar;
+    }
     emitter << YAML::Key << "points" << YAML::Value << YAML::BeginSeq;
     for (const AnimationTreeTopologyData::BlendSpace1DPointDef& point :
          space.points) {
@@ -1312,6 +1409,13 @@ eastl::string AssetYaml::serializeAnimationTreeTopologyData(
             << space.node_name.c_str();
     emitter << YAML::Key << "x" << YAML::Value << space.x;
     emitter << YAML::Key << "y" << YAML::Value << space.y;
+    if (space.min_x != -1.0f || space.max_x != 1.0f ||
+        space.min_y != -1.0f || space.max_y != 1.0f) {
+      emitter << YAML::Key << "min_x" << YAML::Value << space.min_x;
+      emitter << YAML::Key << "max_x" << YAML::Value << space.max_x;
+      emitter << YAML::Key << "min_y" << YAML::Value << space.min_y;
+      emitter << YAML::Key << "max_y" << YAML::Value << space.max_y;
+    }
     emitter << YAML::Key << "points" << YAML::Value << YAML::BeginSeq;
     for (const AnimationTreeTopologyData::BlendSpace2DPointDef& point :
          space.points) {
@@ -1371,6 +1475,11 @@ eastl::string AssetYaml::serializeAnimationTreeTopologyData(
     if (param.kind == "bool") {
       emitter << YAML::Key << "bool_default" << YAML::Value
               << param.bool_default;
+    } else if (param.kind == "int") {
+      emitter << YAML::Key << "int_default" << YAML::Value
+              << param.int_default;
+    } else if (param.kind == "trigger") {
+      // Triggers always default unfired.
     } else {
       emitter << YAML::Key << "float_default" << YAML::Value
               << param.float_default;
@@ -1382,20 +1491,73 @@ eastl::string AssetYaml::serializeAnimationTreeTopologyData(
   emitter << YAML::Key << "transitions" << YAML::Value << YAML::BeginSeq;
   for (const AnimationTreeTopologyData::TransitionDef& edge :
        data.transitions) {
+    eastl::vector<AnimationTreeTopologyData::TransitionConditionDef> effective;
+    if (!edge.conditions.empty()) {
+      effective = edge.conditions;
+    } else if (!edge.param_name.empty() || edge.source == "add2Weight") {
+      AnimationTreeTopologyData::TransitionConditionDef cond;
+      cond.source = edge.source;
+      cond.param_name = edge.param_name;
+      cond.is_bool_predicate = edge.is_bool_predicate;
+      cond.op = edge.op;
+      cond.float_operand = edge.float_operand;
+      cond.bool_operand = edge.bool_operand;
+      effective.push_back(eastl::move(cond));
+    }
+
     emitter << YAML::BeginMap;
     emitter << YAML::Key << "from_state" << YAML::Value
             << edge.from_state.c_str();
     emitter << YAML::Key << "to_state" << YAML::Value << edge.to_state.c_str();
-    emitter << YAML::Key << "source" << YAML::Value << edge.source.c_str();
-    emitter << YAML::Key << "param_name" << YAML::Value
-            << edge.param_name.c_str();
-    emitter << YAML::Key << "is_bool_predicate" << YAML::Value
-            << edge.is_bool_predicate;
-    emitter << YAML::Key << "op" << YAML::Value << edge.op.c_str();
-    emitter << YAML::Key << "float_operand" << YAML::Value
-            << edge.float_operand;
-    emitter << YAML::Key << "bool_operand" << YAML::Value << edge.bool_operand;
+    if (!effective.empty()) {
+      const AnimationTreeTopologyData::TransitionConditionDef& first =
+          effective[0];
+      emitter << YAML::Key << "source" << YAML::Value << first.source.c_str();
+      emitter << YAML::Key << "param_name" << YAML::Value
+              << first.param_name.c_str();
+      emitter << YAML::Key << "is_bool_predicate" << YAML::Value
+              << first.is_bool_predicate;
+      emitter << YAML::Key << "op" << YAML::Value << first.op.c_str();
+      emitter << YAML::Key << "float_operand" << YAML::Value
+              << first.float_operand;
+      emitter << YAML::Key << "bool_operand" << YAML::Value
+              << first.bool_operand;
+    }
     emitter << YAML::Key << "priority" << YAML::Value << edge.priority;
+    if (edge.fade_duration > 0.0f) {
+      emitter << YAML::Key << "fade_duration" << YAML::Value
+              << edge.fade_duration;
+    }
+    if (edge.at_end) {
+      emitter << YAML::Key << "at_end" << YAML::Value << true;
+    }
+    if (effective.size() > 1 ||
+        (effective.size() == 1 && effective[0].is_int_predicate)) {
+      emitter << YAML::Key << "conditions" << YAML::Value << YAML::BeginSeq;
+      for (const AnimationTreeTopologyData::TransitionConditionDef& cond :
+           effective) {
+        emitter << YAML::BeginMap;
+        emitter << YAML::Key << "source" << YAML::Value << cond.source.c_str();
+        emitter << YAML::Key << "param_name" << YAML::Value
+                << cond.param_name.c_str();
+        emitter << YAML::Key << "is_bool_predicate" << YAML::Value
+                << cond.is_bool_predicate;
+        if (cond.is_int_predicate) {
+          emitter << YAML::Key << "is_int_predicate" << YAML::Value << true;
+        }
+        emitter << YAML::Key << "op" << YAML::Value << cond.op.c_str();
+        emitter << YAML::Key << "float_operand" << YAML::Value
+                << cond.float_operand;
+        emitter << YAML::Key << "bool_operand" << YAML::Value
+                << cond.bool_operand;
+        if (cond.is_int_predicate) {
+          emitter << YAML::Key << "int_operand" << YAML::Value
+                  << cond.int_operand;
+        }
+        emitter << YAML::EndMap;
+      }
+      emitter << YAML::EndSeq;
+    }
     emitter << YAML::EndMap;
   }
   emitter << YAML::EndSeq;

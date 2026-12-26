@@ -1,5 +1,7 @@
 #include "runtime/core/object/animation_sampler.h"
 
+#include <cmath>
+
 #include "runtime/core/math/interpolation.h"
 
 namespace Blunder {
@@ -114,12 +116,58 @@ BoneTransform blendBoneTransforms(const BoneTransform& a, const BoneTransform& b
                                   float weight) {
   BoneTransform result;
   result.translation = lerp(a.translation, b.translation, weight);
-  result.rotation = slerp(a.rotation, b.rotation, weight);
+  const Quat qb =
+      (glm::dot(a.rotation, b.rotation) < 0.0f) ? -b.rotation : b.rotation;
+  result.rotation = slerp(a.rotation, qb, weight);
+  const float rot_len_sq = glm::dot(result.rotation, result.rotation);
+  if (std::isfinite(rot_len_sq) && rot_len_sq > 1.0e-12f) {
+    result.rotation = glm::normalize(result.rotation);
+  }
   result.scale = lerp(a.scale, b.scale, weight);
   return result;
 }
 
 }  // namespace
+
+void captureSkeletonPoseLocal(const Skeleton& skeleton,
+                              eastl::vector<BoneTransform>& out_pose) {
+  const size_t bone_count = skeleton.getBoneCount();
+  out_pose.resize(bone_count);
+  for (size_t i = 0; i < bone_count; ++i) {
+    out_pose[i] = skeleton.getBonePoseLocal(i);
+  }
+}
+
+void applyPoseLocalOntoSkeleton(Skeleton& skeleton,
+                                const eastl::vector<BoneTransform>& pose) {
+  skeleton.resetPoseToRest();
+  const size_t bone_count = skeleton.getBoneCount();
+  const size_t count = pose.size() < bone_count ? pose.size() : bone_count;
+  for (size_t i = 0; i < count; ++i) {
+    skeleton.setBonePoseLocal(i, pose[i]);
+  }
+}
+
+void blendPoseBuffersOntoSkeleton(Skeleton& skeleton,
+                                  const eastl::vector<BoneTransform>& pose_a,
+                                  const eastl::vector<BoneTransform>& pose_b,
+                                  float blend_weight) {
+  float w = blend_weight;
+  if (!std::isfinite(w) || w <= 0.0f) {
+    w = 0.0f;
+  } else if (w >= 1.0f) {
+    w = 1.0f;
+  }
+  skeleton.resetPoseToRest();
+  const size_t bone_count = skeleton.getBoneCount();
+  for (size_t i = 0; i < bone_count; ++i) {
+    const BoneTransform a =
+        i < pose_a.size() ? pose_a[i] : skeleton.getBoneRestLocal(i);
+    const BoneTransform b =
+        i < pose_b.size() ? pose_b[i] : skeleton.getBoneRestLocal(i);
+    skeleton.setBonePoseLocal(i, blendBoneTransforms(a, b, w));
+  }
+}
 
 void sampleClipOntoSkeleton(Skeleton& skeleton, const AnimationClipData& clip,
                             float time) {

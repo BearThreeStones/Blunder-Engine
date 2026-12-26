@@ -442,10 +442,10 @@ const eastl::string& emptyString() {
 }
 
 float clampUnit(float value) {
-  if (value < 0.0f) {
+  if (!std::isfinite(value) || value <= 0.0f) {
     return 0.0f;
   }
-  if (value > 1.0f) {
+  if (value >= 1.0f) {
     return 1.0f;
   }
   return value;
@@ -912,34 +912,334 @@ bool AnimationTree::applyStatePlayback(const AnimationStateDefinition& state) {
   return true;
 }
 
-bool AnimationTree::travel(const eastl::string& state_name) {
+namespace {
+
+struct BlendSpaceNeighborIndexed {
+  int left_index{-1};
+  int right_index{-1};
+  const BlendSpace1DPoint* left{nullptr};
+  const BlendSpace1DPoint* right{nullptr};
+  float blend_weight{0.0f};
+};
+
+BlendSpaceNeighborIndexed findBlendSpaceNeighborsIndexed(
+    const eastl::vector<BlendSpace1DPoint>& points, float scalar) {
+  BlendSpaceNeighborIndexed result;
+  if (points.empty()) {
+    return result;
+  }
+
+  int left_idx = -1;
+  int right_idx = -1;
+  float left_scalar = -FLT_MAX;
+  float right_scalar = FLT_MAX;
+
+  for (int i = 0; i < static_cast<int>(points.size()); ++i) {
+    const BlendSpace1DPoint& point = points[static_cast<size_t>(i)];
+    if (point.scalar <= scalar && point.scalar >= left_scalar) {
+      left_idx = i;
+      left_scalar = point.scalar;
+    }
+    if (point.scalar >= scalar && point.scalar <= right_scalar) {
+      right_idx = i;
+      right_scalar = point.scalar;
+    }
+  }
+
+  if (left_idx < 0) {
+    left_idx = 0;
+    for (int i = 1; i < static_cast<int>(points.size()); ++i) {
+      if (points[static_cast<size_t>(i)].scalar <
+          points[static_cast<size_t>(left_idx)].scalar) {
+        left_idx = i;
+      }
+    }
+    right_idx = left_idx;
+    result.left_index = left_idx;
+    result.right_index = right_idx;
+    result.left = &points[static_cast<size_t>(left_idx)];
+    result.right = result.left;
+    result.blend_weight = 0.0f;
+    return result;
+  }
+  if (right_idx < 0) {
+    left_idx = 0;
+    for (int i = 1; i < static_cast<int>(points.size()); ++i) {
+      if (points[static_cast<size_t>(i)].scalar >
+          points[static_cast<size_t>(left_idx)].scalar) {
+        left_idx = i;
+      }
+    }
+    right_idx = left_idx;
+    result.left_index = left_idx;
+    result.right_index = right_idx;
+    result.left = &points[static_cast<size_t>(left_idx)];
+    result.right = result.left;
+    result.blend_weight = 0.0f;
+    return result;
+  }
+
+  result.left_index = left_idx;
+  result.right_index = right_idx;
+  result.left = &points[static_cast<size_t>(left_idx)];
+  result.right = &points[static_cast<size_t>(right_idx)];
+  if (left_idx == right_idx) {
+    result.blend_weight = 0.0f;
+  } else {
+    const float span = result.right->scalar - result.left->scalar;
+    result.blend_weight =
+        span > 0.0f ? (scalar - result.left->scalar) / span : 0.0f;
+  }
+  return result;
+}
+
+TransitionConditionSource parseConditionSource(const eastl::string& value) {
+  if (value == "blendSpace1DScalar") {
+    return TransitionConditionSource::BlendSpace1DScalar;
+  }
+  if (value == "blendSpace2DX") {
+    return TransitionConditionSource::BlendSpace2DX;
+  }
+  if (value == "blendSpace2DY") {
+    return TransitionConditionSource::BlendSpace2DY;
+  }
+  if (value == "add2Weight") {
+    return TransitionConditionSource::Add2Weight;
+  }
+  return TransitionConditionSource::TreeParam;
+}
+
+const char* formatConditionSource(TransitionConditionSource source) {
+  switch (source) {
+    case TransitionConditionSource::BlendSpace1DScalar:
+      return "blendSpace1DScalar";
+    case TransitionConditionSource::BlendSpace2DX:
+      return "blendSpace2DX";
+    case TransitionConditionSource::BlendSpace2DY:
+      return "blendSpace2DY";
+    case TransitionConditionSource::Add2Weight:
+      return "add2Weight";
+    case TransitionConditionSource::TreeParam:
+    default:
+      return "treeParam";
+  }
+}
+
+TransitionCompareOp parseCompareOp(const eastl::string& value) {
+  if (value == "ne") {
+    return TransitionCompareOp::Ne;
+  }
+  if (value == "lt") {
+    return TransitionCompareOp::Lt;
+  }
+  if (value == "le") {
+    return TransitionCompareOp::Le;
+  }
+  if (value == "gt") {
+    return TransitionCompareOp::Gt;
+  }
+  if (value == "ge") {
+    return TransitionCompareOp::Ge;
+  }
+  return TransitionCompareOp::Eq;
+}
+
+const char* formatCompareOp(TransitionCompareOp op) {
+  switch (op) {
+    case TransitionCompareOp::Ne:
+      return "ne";
+    case TransitionCompareOp::Lt:
+      return "lt";
+    case TransitionCompareOp::Le:
+      return "le";
+    case TransitionCompareOp::Gt:
+      return "gt";
+    case TransitionCompareOp::Ge:
+      return "ge";
+    case TransitionCompareOp::Eq:
+    default:
+      return "eq";
+  }
+}
+
+bool evalCompareFloat(float lhs, TransitionCompareOp op, float rhs) {
+  switch (op) {
+    case TransitionCompareOp::Eq:
+      return lhs == rhs;
+    case TransitionCompareOp::Ne:
+      return lhs != rhs;
+    case TransitionCompareOp::Lt:
+      return lhs < rhs;
+    case TransitionCompareOp::Le:
+      return lhs <= rhs;
+    case TransitionCompareOp::Gt:
+      return lhs > rhs;
+    case TransitionCompareOp::Ge:
+      return lhs >= rhs;
+  }
+  return false;
+}
+
+bool evalCompareInt(int lhs, TransitionCompareOp op, int rhs) {
+  switch (op) {
+    case TransitionCompareOp::Eq:
+      return lhs == rhs;
+    case TransitionCompareOp::Ne:
+      return lhs != rhs;
+    case TransitionCompareOp::Lt:
+      return lhs < rhs;
+    case TransitionCompareOp::Le:
+      return lhs <= rhs;
+    case TransitionCompareOp::Gt:
+      return lhs > rhs;
+    case TransitionCompareOp::Ge:
+      return lhs >= rhs;
+  }
+  return false;
+}
+
+}  // namespace
+
+void AnimationTree::clearCrossfade() {
+  m_crossfade.active = false;
+  m_crossfade.from_state_name.clear();
+  m_crossfade.from_state_def = AnimationStateDefinition{};
+  m_crossfade.from_sample_time = 0.0f;
+  m_crossfade.use_captured_pose = false;
+  m_crossfade.captured_from_pose.clear();
+  m_crossfade.to_state_name.clear();
+  m_crossfade.duration = 0.0f;
+  m_crossfade.elapsed = 0.0f;
+}
+
+float AnimationTree::getCrossfadeProgress() const {
+  if (!m_crossfade.active || !std::isfinite(m_crossfade.duration) ||
+      m_crossfade.duration <= 0.0f) {
+    return 0.0f;
+  }
+  return clampUnit(m_crossfade.elapsed / m_crossfade.duration);
+}
+
+bool AnimationTree::getStateDefinition(const eastl::string& state_name,
+                                       AnimationStateDefinition& out_def) const {
   const auto it = m_states.find(state_name);
   if (it == m_states.end()) {
     return false;
   }
-  if (!applyStatePlayback(it->second)) {
+  out_def = it->second;
+  return true;
+}
+
+bool AnimationTree::beginStateTransition(const eastl::string& state_name,
+                                         float fade_duration,
+                                         bool reset_target_time) {
+  const auto target_it = m_states.find(state_name);
+  if (target_it == m_states.end()) {
     return false;
   }
+
+  if (!std::isfinite(fade_duration) || fade_duration <= 0.0f ||
+      m_current_state_name.empty()) {
+    clearCrossfade();
+    if (!applyStatePlayback(target_it->second)) {
+      return false;
+    }
+    m_clip_play_active = false;
+    m_clip_play_clip_name.clear();
+    m_clip_play_time = 0.0f;
+    m_current_state_name = state_name;
+    if (reset_target_time) {
+      m_sample_time = 0.0f;
+      resetMethodDispatchClock(0.0f);
+    }
+    m_loop_end_crossed_this_step = false;
+    if (m_active) {
+      refreshBoundSkeleton();
+    }
+    return true;
+  }
+
+  StateCrossfade next_cf;
+  next_cf.active = true;
+  next_cf.from_state_name = m_current_state_name;
+  next_cf.to_state_name = state_name;
+  next_cf.duration = fade_duration;
+  next_cf.elapsed = 0.0f;
+
+  if (m_crossfade.active) {
+    eastl::vector<BoneTransform> snapshot;
+    if (m_sampling_skeleton != nullptr) {
+      sampleStateMachineBaseOntoSkeleton(*m_sampling_skeleton);
+      captureSkeletonPoseLocal(*m_sampling_skeleton, snapshot);
+    }
+    if (!snapshot.empty()) {
+      next_cf.use_captured_pose = true;
+      next_cf.captured_from_pose = eastl::move(snapshot);
+    } else {
+      next_cf.use_captured_pose = false;
+      const auto cur_it = m_states.find(m_current_state_name);
+      if (cur_it != m_states.end()) {
+        next_cf.from_state_def = cur_it->second;
+      }
+      next_cf.from_sample_time = m_sample_time;
+    }
+  } else {
+    next_cf.use_captured_pose = false;
+    const auto cur_it = m_states.find(m_current_state_name);
+    if (cur_it != m_states.end()) {
+      next_cf.from_state_def = cur_it->second;
+    }
+    next_cf.from_sample_time = m_sample_time;
+  }
+
+  if (!applyStatePlayback(target_it->second)) {
+    return false;
+  }
+  m_crossfade = eastl::move(next_cf);
   m_clip_play_active = false;
   m_clip_play_clip_name.clear();
   m_clip_play_time = 0.0f;
   m_current_state_name = state_name;
+  m_sample_time = 0.0f;
+  resetMethodDispatchClock(0.0f);
+  m_loop_end_crossed_this_step = false;
   if (m_active) {
     refreshBoundSkeleton();
   }
   return true;
 }
 
+bool AnimationTree::travel(const eastl::string& state_name) {
+  return beginStateTransition(state_name, 0.0f, false);
+}
+
+bool AnimationTree::travel(const eastl::string& state_name,
+                           float fade_duration) {
+  return beginStateTransition(state_name, fade_duration, true);
+}
+
 bool AnimationTree::start(const eastl::string& state_name) {
-  if (!travel(state_name)) {
+  clearCrossfade();
+  return beginStateTransition(state_name, 0.0f, true);
+}
+
+bool AnimationTree::setStartState(const eastl::string& state_name) {
+  if (state_name.empty()) {
+    m_start_state_name.clear();
+    return true;
+  }
+  if (m_states.find(state_name) == m_states.end()) {
     return false;
   }
-  m_sample_time = 0.0f;
-  resetMethodDispatchClock(0.0f);
-  if (m_active) {
-    refreshBoundSkeleton();
-  }
+  m_start_state_name = state_name;
   return true;
+}
+
+bool AnimationTree::startDefaultState() {
+  if (m_start_state_name.empty()) {
+    return false;
+  }
+  return start(m_start_state_name);
 }
 
 void AnimationTree::setTreeParamBool(const eastl::string& name, bool value) {
@@ -947,13 +1247,13 @@ void AnimationTree::setTreeParamBool(const eastl::string& name, bool value) {
     return;
   }
   TreeParam& param = m_tree_params[name];
-  param.kind = TreeParam::Kind::Bool;
+  param.kind = TreeParamKind::Bool;
   param.bool_value = value;
 }
 
 bool AnimationTree::getTreeParamBool(const eastl::string& name) const {
   const auto it = m_tree_params.find(name);
-  if (it == m_tree_params.end() || it->second.kind != TreeParam::Kind::Bool) {
+  if (it == m_tree_params.end() || it->second.kind != TreeParamKind::Bool) {
     return false;
   }
   return it->second.bool_value;
@@ -964,28 +1264,219 @@ void AnimationTree::setTreeParamFloat(const eastl::string& name, float value) {
     return;
   }
   TreeParam& param = m_tree_params[name];
-  param.kind = TreeParam::Kind::Float;
+  param.kind = TreeParamKind::Float;
   param.float_value = value;
 }
 
 float AnimationTree::getTreeParamFloat(const eastl::string& name) const {
   const auto it = m_tree_params.find(name);
-  if (it == m_tree_params.end() || it->second.kind != TreeParam::Kind::Float) {
+  if (it == m_tree_params.end() || it->second.kind != TreeParamKind::Float) {
     return 0.0f;
   }
   return it->second.float_value;
 }
 
+void AnimationTree::setTreeParamInt(const eastl::string& name, int value) {
+  if (name.empty()) {
+    return;
+  }
+  TreeParam& param = m_tree_params[name];
+  param.kind = TreeParamKind::Int;
+  param.int_value = value;
+}
+
+int AnimationTree::getTreeParamInt(const eastl::string& name) const {
+  const auto it = m_tree_params.find(name);
+  if (it == m_tree_params.end() || it->second.kind != TreeParamKind::Int) {
+    return 0;
+  }
+  return it->second.int_value;
+}
+
+void AnimationTree::setTreeParamTrigger(const eastl::string& name, bool fired) {
+  if (name.empty()) {
+    return;
+  }
+  TreeParam& param = m_tree_params[name];
+  param.kind = TreeParamKind::Trigger;
+  param.bool_value = fired;
+}
+
+void AnimationTree::fireTreeParamTrigger(const eastl::string& name) {
+  setTreeParamTrigger(name, true);
+}
+
+void AnimationTree::resetTreeParamTrigger(const eastl::string& name) {
+  setTreeParamTrigger(name, false);
+}
+
+bool AnimationTree::getTreeParamTrigger(const eastl::string& name) const {
+  const auto it = m_tree_params.find(name);
+  if (it == m_tree_params.end() || it->second.kind != TreeParamKind::Trigger) {
+    return false;
+  }
+  return it->second.bool_value;
+}
+
+void AnimationTree::visitTreeParams(TreeParamVisitor visitor,
+                                    void* userdata) const {
+  if (visitor == nullptr) {
+    return;
+  }
+  for (const auto& entry : m_tree_params) {
+    visitor(entry.first, entry.second.kind, entry.second.bool_value,
+            entry.second.float_value, entry.second.int_value, userdata);
+  }
+}
+
+void AnimationTree::visitBlend2Nodes(Blend2Visitor visitor,
+                                     void* userdata) const {
+  if (visitor == nullptr) {
+    return;
+  }
+  for (const auto& entry : m_blend2_nodes) {
+    visitor(entry.first, entry.second.clip_a, entry.second.clip_b,
+            entry.second.amount, userdata);
+  }
+}
+
+eastl::vector<BlendSpaceSampleWeight> AnimationTree::computeBlendSpace1DWeights(
+    const eastl::string& node_name) const {
+  eastl::vector<BlendSpaceSampleWeight> out;
+  const auto space_it = m_blend_spaces.find(node_name);
+  if (space_it == m_blend_spaces.end() || space_it->second.empty()) {
+    return out;
+  }
+  const float scalar = getBlendSpaceScalar(node_name);
+  const BlendSpaceNeighborIndexed neighbors =
+      findBlendSpaceNeighborsIndexed(space_it->second, scalar);
+  if (neighbors.left == nullptr || neighbors.right == nullptr) {
+    return out;
+  }
+  if (neighbors.left_index == neighbors.right_index) {
+    BlendSpaceSampleWeight entry;
+    entry.point_index = static_cast<size_t>(neighbors.left_index);
+    entry.clip_name = neighbors.left->clip_name;
+    entry.weight = 1.0f;
+    out.push_back(eastl::move(entry));
+    return out;
+  }
+  const float wr = clampUnit(neighbors.blend_weight);
+  const float wl = 1.0f - wr;
+  if (wl > 0.0f) {
+    BlendSpaceSampleWeight entry;
+    entry.point_index = static_cast<size_t>(neighbors.left_index);
+    entry.clip_name = neighbors.left->clip_name;
+    entry.weight = wl;
+    out.push_back(eastl::move(entry));
+  }
+  if (wr > 0.0f) {
+    BlendSpaceSampleWeight entry;
+    entry.point_index = static_cast<size_t>(neighbors.right_index);
+    entry.clip_name = neighbors.right->clip_name;
+    entry.weight = wr;
+    out.push_back(eastl::move(entry));
+  }
+  return out;
+}
+
+eastl::vector<BlendSpaceSampleWeight> AnimationTree::computeBlendSpace2DWeights(
+    const eastl::string& node_name) const {
+  eastl::vector<BlendSpaceSampleWeight> out;
+  const auto space_it = m_blend_spaces_2d.find(node_name);
+  if (space_it == m_blend_spaces_2d.end() || space_it->second.empty()) {
+    return out;
+  }
+  const BlendSpace2DParam param = getBlendSpace2DParam(node_name);
+  const BlendSpace2DBlend blend =
+      resolveBlendSpace2D(space_it->second, param.x, param.y);
+  if (blend.point_count <= 0) {
+    return out;
+  }
+  auto push_raw = [&](int idx, float w) {
+    if (idx < 0 || static_cast<size_t>(idx) >= space_it->second.size()) {
+      return;
+    }
+    const float clamped = w > 0.0f ? w : 0.0f;
+    BlendSpaceSampleWeight entry;
+    entry.point_index = static_cast<size_t>(idx);
+    entry.clip_name = space_it->second[static_cast<size_t>(idx)].clip_name;
+    entry.weight = clamped;
+    out.push_back(eastl::move(entry));
+  };
+  if (blend.point_count == 1) {
+    push_raw(blend.i0, 1.0f);
+  } else if (blend.point_count == 2) {
+    push_raw(blend.i0, blend.w0);
+    push_raw(blend.i1, blend.w1);
+  } else {
+    push_raw(blend.i0, blend.w0);
+    push_raw(blend.i1, blend.w1);
+    push_raw(blend.i2, blend.w2);
+  }
+  float sum = 0.0f;
+  for (const BlendSpaceSampleWeight& entry : out) {
+    sum += entry.weight;
+  }
+  if (sum > 1.0e-8f) {
+    for (BlendSpaceSampleWeight& entry : out) {
+      entry.weight /= sum;
+    }
+  } else if (!out.empty()) {
+    out[0].weight = 1.0f;
+    for (size_t i = 1; i < out.size(); ++i) {
+      out[i].weight = 0.0f;
+    }
+  }
+  return out;
+}
+
 bool AnimationTree::addTransition(const StateMachineTransition& transition) {
-  if (transition.from_state.empty() || transition.to_state.empty() ||
-      transition.param_name.empty()) {
+  if (transition.from_state.empty() || transition.to_state.empty()) {
     return false;
   }
   if (m_states.find(transition.from_state) == m_states.end() ||
       m_states.find(transition.to_state) == m_states.end()) {
     return false;
   }
-  m_transitions.push_back(transition);
+
+  StateMachineTransition normalized = transition;
+  if (!std::isfinite(normalized.fade_duration) ||
+      normalized.fade_duration < 0.0f) {
+    normalized.fade_duration = 0.0f;
+  }
+  if (normalized.conditions.empty() &&
+      (!normalized.param_name.empty() ||
+       normalized.source == TransitionConditionSource::Add2Weight)) {
+    StateMachineTransitionCondition cond;
+    cond.source = normalized.source;
+    cond.param_name = normalized.param_name;
+    cond.is_bool_predicate = normalized.is_bool_predicate;
+    cond.op = normalized.op;
+    cond.float_operand = normalized.float_operand;
+    cond.bool_operand = normalized.bool_operand;
+    normalized.conditions.push_back(eastl::move(cond));
+  } else if (!normalized.conditions.empty()) {
+    const StateMachineTransitionCondition& first = normalized.conditions[0];
+    normalized.source = first.source;
+    normalized.param_name = first.param_name;
+    normalized.is_bool_predicate = first.is_bool_predicate;
+    normalized.op = first.op;
+    normalized.float_operand = first.float_operand;
+    normalized.bool_operand = first.bool_operand;
+  }
+
+  if (normalized.conditions.empty() && !normalized.at_end) {
+    return false;
+  }
+  for (const StateMachineTransitionCondition& cond : normalized.conditions) {
+    if (cond.source != TransitionConditionSource::Add2Weight &&
+        cond.param_name.empty()) {
+      return false;
+    }
+  }
+
+  m_transitions.push_back(eastl::move(normalized));
   return true;
 }
 
@@ -1030,27 +1521,20 @@ void AnimationTree::visitCanvasLayout(CanvasLayoutVisitor visitor,
   }
 }
 
-bool AnimationTree::resolveConditionBool(const StateMachineTransition& edge,
-                                         bool& out_value) const {
-  if (edge.source != TransitionConditionSource::TreeParam) {
-    return false;
-  }
-  const auto it = m_tree_params.find(edge.param_name);
-  if (it == m_tree_params.end() || it->second.kind != TreeParam::Kind::Bool) {
-    out_value = false;
-    return true;
-  }
-  out_value = it->second.bool_value;
-  return true;
-}
-
-bool AnimationTree::resolveConditionFloat(const StateMachineTransition& edge,
-                                          float& out_value) const {
-  switch (edge.source) {
+bool AnimationTree::resolveConditionFloat(
+    const StateMachineTransitionCondition& cond, float& out_value) const {
+  switch (cond.source) {
     case TransitionConditionSource::TreeParam: {
-      const auto it = m_tree_params.find(edge.param_name);
-      if (it == m_tree_params.end() ||
-          it->second.kind != TreeParam::Kind::Float) {
+      const auto it = m_tree_params.find(cond.param_name);
+      if (it == m_tree_params.end()) {
+        out_value = 0.0f;
+        return true;
+      }
+      if (it->second.kind == TreeParamKind::Int) {
+        out_value = static_cast<float>(it->second.int_value);
+        return true;
+      }
+      if (it->second.kind != TreeParamKind::Float) {
         out_value = 0.0f;
         return true;
       }
@@ -1058,13 +1542,13 @@ bool AnimationTree::resolveConditionFloat(const StateMachineTransition& edge,
       return true;
     }
     case TransitionConditionSource::BlendSpace1DScalar:
-      out_value = getBlendSpaceScalar(edge.param_name);
+      out_value = getBlendSpaceScalar(cond.param_name);
       return true;
     case TransitionConditionSource::BlendSpace2DX:
-      out_value = getBlendSpace2DParam(edge.param_name).x;
+      out_value = getBlendSpace2DParam(cond.param_name).x;
       return true;
     case TransitionConditionSource::BlendSpace2DY:
-      out_value = getBlendSpace2DParam(edge.param_name).y;
+      out_value = getBlendSpace2DParam(cond.param_name).y;
       return true;
     case TransitionConditionSource::Add2Weight:
       out_value = m_add2_weight;
@@ -1073,40 +1557,90 @@ bool AnimationTree::resolveConditionFloat(const StateMachineTransition& edge,
   return false;
 }
 
-bool AnimationTree::evaluateTransitionCondition(
-    const StateMachineTransition& edge) const {
-  if (edge.is_bool_predicate) {
-    bool value = false;
-    if (!resolveConditionBool(edge, value)) {
-      return false;
+bool AnimationTree::evaluateSingleCondition(
+    const StateMachineTransitionCondition& cond) const {
+  if (cond.source == TransitionConditionSource::TreeParam) {
+    const auto it = m_tree_params.find(cond.param_name);
+    if (it != m_tree_params.end()) {
+      const TreeParam& param = it->second;
+      if (param.kind == TreeParamKind::Trigger) {
+        return param.bool_value == cond.bool_operand;
+      }
+      if (param.kind == TreeParamKind::Bool) {
+        if (!cond.is_bool_predicate) {
+          return false;
+        }
+        return param.bool_value == cond.bool_operand;
+      }
+      if (param.kind == TreeParamKind::Int) {
+        if (cond.is_bool_predicate) {
+          return false;
+        }
+        if (cond.is_int_predicate) {
+          return evalCompareInt(param.int_value, cond.op, cond.int_operand);
+        }
+        return evalCompareFloat(static_cast<float>(param.int_value), cond.op,
+                                cond.float_operand);
+      }
+      if (cond.is_bool_predicate) {
+        return false;
+      }
+      return evalCompareFloat(param.float_value, cond.op, cond.float_operand);
     }
-    return value == edge.bool_operand;
+
+    if (cond.is_bool_predicate) {
+      return false == cond.bool_operand;
+    }
+    if (cond.is_int_predicate) {
+      return evalCompareInt(0, cond.op, cond.int_operand);
+    }
+    return evalCompareFloat(0.0f, cond.op, cond.float_operand);
   }
 
-  float value = 0.0f;
-  if (!resolveConditionFloat(edge, value)) {
+  if (cond.is_bool_predicate) {
     return false;
   }
-  switch (edge.op) {
-    case TransitionCompareOp::Eq:
-      return value == edge.float_operand;
-    case TransitionCompareOp::Ne:
-      return value != edge.float_operand;
-    case TransitionCompareOp::Lt:
-      return value < edge.float_operand;
-    case TransitionCompareOp::Le:
-      return value <= edge.float_operand;
-    case TransitionCompareOp::Gt:
-      return value > edge.float_operand;
-    case TransitionCompareOp::Ge:
-      return value >= edge.float_operand;
+  float value = 0.0f;
+  if (!resolveConditionFloat(cond, value)) {
+    return false;
   }
-  return false;
+  return evalCompareFloat(value, cond.op, cond.float_operand);
 }
 
-void AnimationTree::evaluateTransitions() {
+bool AnimationTree::isCurrentStateAtEnd() const {
+  const AnimationClipData* clip = resolveBaseLayerDominantClip();
+  if (clip == nullptr) {
+    return false;
+  }
+  const float len = clip->duration;
+  if (len <= 0.0f) {
+    return true;
+  }
+  if (m_animation_player != nullptr && m_animation_player->isLooping()) {
+    return m_loop_end_crossed_this_step;
+  }
+  return m_sample_time >= len;
+}
+
+bool AnimationTree::evaluateTransitionCondition(
+    const StateMachineTransition& edge) const {
+  if (edge.at_end && !isCurrentStateAtEnd()) {
+    return false;
+  }
+  if (!edge.at_end && edge.conditions.empty()) {
+    return false;
+  }
+  for (const StateMachineTransitionCondition& cond : edge.conditions) {
+    if (!evaluateSingleCondition(cond)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool AnimationTree::evaluateTransitions() {
   if (!m_active || m_current_state_name.empty() || m_transitions.empty()) {
-    return;
+    return false;
   }
 
   const StateMachineTransition* best = nullptr;
@@ -1126,9 +1660,23 @@ void AnimationTree::evaluateTransitions() {
     }
   }
 
-  if (best != nullptr) {
-    travel(best->to_state);
+  if (best == nullptr) {
+    return false;
   }
+  const StateMachineTransition winning = *best;
+  if (!beginStateTransition(winning.to_state, winning.fade_duration, true)) {
+    return false;
+  }
+  for (const StateMachineTransitionCondition& cond : winning.conditions) {
+    if (cond.source != TransitionConditionSource::TreeParam) {
+      continue;
+    }
+    const auto it = m_tree_params.find(cond.param_name);
+    if (it != m_tree_params.end() && it->second.kind == TreeParamKind::Trigger) {
+      it->second.bool_value = false;
+    }
+  }
+  return true;
 }
 
 bool AnimationTree::requestOneShot(const eastl::string& clip_name) {
@@ -1169,6 +1717,7 @@ bool AnimationTree::clipPlay(const eastl::string& clip_name) {
   m_clip_play_clip_name = clip_name;
   m_clip_play_time = 0.0f;
   m_clip_play_active = true;
+  clearCrossfade();
   resetMethodDispatchClock(0.0f);
   refreshBoundSkeleton();
   return true;
@@ -1315,14 +1864,19 @@ void AnimationTree::visitStates(StateVisitor visitor, void* userdata) const {
 void AnimationTree::clearAuthoredTopology() {
   m_blend_spaces.clear();
   m_blend_space_scalars.clear();
+  m_blend_space_1d_ranges.clear();
   m_blend_spaces_2d.clear();
   m_blend_space_2d_params.clear();
+  m_blend_space_2d_ranges.clear();
   m_base_blend_space_node.clear();
   m_base_blend_space_2d_node.clear();
   m_blend2_nodes.clear();
   m_base_blend2_node.clear();
   m_states.clear();
   m_current_state_name.clear();
+  m_start_state_name.clear();
+  clearCrossfade();
+  m_loop_end_crossed_this_step = false;
   m_tree_params.clear();
   m_transitions.clear();
   m_canvas_layout.clear();
@@ -1355,6 +1909,8 @@ bool AnimationTree::applyTopologyData(const AnimationTreeTopologyData& topology)
       }
     }
     setBlendSpaceScalar(space.node_name, space.scalar);
+    m_blend_space_1d_ranges[space.node_name] =
+        BlendSpace1DRange{space.min_scalar, space.max_scalar};
   }
 
   for (const AnimationTreeTopologyData::BlendSpace2DDef& space :
@@ -1367,6 +1923,8 @@ bool AnimationTree::applyTopologyData(const AnimationTreeTopologyData& topology)
       }
     }
     setBlendSpace2DParam(space.node_name, space.x, space.y);
+    m_blend_space_2d_ranges[space.node_name] =
+        BlendSpace2DRange{space.min_x, space.max_x, space.min_y, space.max_y};
   }
 
   for (const AnimationTreeTopologyData::Blend2Def& node : topology.blend2_nodes) {
@@ -1438,6 +1996,10 @@ bool AnimationTree::applyTopologyData(const AnimationTreeTopologyData& topology)
        topology.tree_params) {
     if (param.kind == "bool") {
       setTreeParamBool(param.name, param.bool_default);
+    } else if (param.kind == "int") {
+      setTreeParamInt(param.name, param.int_default);
+    } else if (param.kind == "trigger") {
+      setTreeParamTrigger(param.name, false);
     } else {
       setTreeParamFloat(param.name, param.float_default);
     }
@@ -1453,31 +2015,39 @@ bool AnimationTree::applyTopologyData(const AnimationTreeTopologyData& topology)
     edge.float_operand = def.float_operand;
     edge.bool_operand = def.bool_operand;
     edge.priority = def.priority;
-    if (def.source == "blendSpace1DScalar") {
-      edge.source = TransitionConditionSource::BlendSpace1DScalar;
-    } else if (def.source == "blendSpace2DX") {
-      edge.source = TransitionConditionSource::BlendSpace2DX;
-    } else if (def.source == "blendSpace2DY") {
-      edge.source = TransitionConditionSource::BlendSpace2DY;
-    } else if (def.source == "add2Weight") {
-      edge.source = TransitionConditionSource::Add2Weight;
-    } else {
-      edge.source = TransitionConditionSource::TreeParam;
-    }
-    if (def.op == "ne") {
-      edge.op = TransitionCompareOp::Ne;
-    } else if (def.op == "lt") {
-      edge.op = TransitionCompareOp::Lt;
-    } else if (def.op == "le") {
-      edge.op = TransitionCompareOp::Le;
-    } else if (def.op == "gt") {
-      edge.op = TransitionCompareOp::Gt;
-    } else if (def.op == "ge") {
-      edge.op = TransitionCompareOp::Ge;
-    } else {
-      edge.op = TransitionCompareOp::Eq;
+    edge.fade_duration = def.fade_duration;
+    edge.at_end = def.at_end;
+    edge.source = parseConditionSource(def.source);
+    edge.op = parseCompareOp(def.op);
+    if (!def.conditions.empty()) {
+      for (const AnimationTreeTopologyData::TransitionConditionDef& cdef :
+           def.conditions) {
+        StateMachineTransitionCondition cond;
+        cond.source = parseConditionSource(cdef.source);
+        cond.param_name = cdef.param_name;
+        cond.is_bool_predicate = cdef.is_bool_predicate;
+        cond.is_int_predicate = cdef.is_int_predicate;
+        cond.op = parseCompareOp(cdef.op);
+        cond.float_operand = cdef.float_operand;
+        cond.bool_operand = cdef.bool_operand;
+        cond.int_operand = cdef.int_operand;
+        edge.conditions.push_back(eastl::move(cond));
+      }
+      const StateMachineTransitionCondition& first = edge.conditions[0];
+      edge.source = first.source;
+      edge.param_name = first.param_name;
+      edge.is_bool_predicate = first.is_bool_predicate;
+      edge.op = first.op;
+      edge.float_operand = first.float_operand;
+      edge.bool_operand = first.bool_operand;
     }
     if (!addTransition(edge)) {
+      return false;
+    }
+  }
+
+  if (!topology.start_state.empty()) {
+    if (!setStartState(topology.start_state)) {
       return false;
     }
   }
@@ -1496,6 +2066,7 @@ void AnimationTree::exportTopologyData(
   out_topology.base_blend_space_node = m_base_blend_space_node;
   out_topology.base_blend_space_2d_node = m_base_blend_space_2d_node;
   out_topology.base_blend2_node = m_base_blend2_node;
+  out_topology.start_state = m_start_state_name;
   out_topology.add2_clip = m_add2_clip_name;
   out_topology.add2_bone_filter_enabled = m_add2_bone_filter_enabled;
   out_topology.add2_bone_filter = sortedBoneNames(m_add2_bone_filter);
@@ -1530,6 +2101,14 @@ void AnimationTree::exportTopologyData(
         out->blend_spaces_1d.push_back(eastl::move(space));
       },
       &out_topology);
+  for (AnimationTreeTopologyData::BlendSpace1DDef& space :
+       out_topology.blend_spaces_1d) {
+    const auto rit = m_blend_space_1d_ranges.find(space.node_name);
+    if (rit != m_blend_space_1d_ranges.end()) {
+      space.min_scalar = rit->second.min_scalar;
+      space.max_scalar = rit->second.max_scalar;
+    }
+  }
 
   visitBlendSpaces2D(
       [](const eastl::string& node_name,
@@ -1550,6 +2129,16 @@ void AnimationTree::exportTopologyData(
         out->blend_spaces_2d.push_back(eastl::move(space));
       },
       &out_topology);
+  for (AnimationTreeTopologyData::BlendSpace2DDef& space :
+       out_topology.blend_spaces_2d) {
+    const auto rit = m_blend_space_2d_ranges.find(space.node_name);
+    if (rit != m_blend_space_2d_ranges.end()) {
+      space.min_x = rit->second.min_x;
+      space.max_x = rit->second.max_x;
+      space.min_y = rit->second.min_y;
+      space.max_y = rit->second.max_y;
+    }
+  }
 
   visitStates(
       [](const eastl::string& state_name, AnimationStatePlaybackKind kind,
@@ -1578,9 +2167,15 @@ void AnimationTree::exportTopologyData(
   for (const auto& entry : m_tree_params) {
     AnimationTreeTopologyData::TreeParamDef param;
     param.name = entry.first;
-    if (entry.second.kind == TreeParam::Kind::Bool) {
+    if (entry.second.kind == TreeParamKind::Bool) {
       param.kind = "bool";
       param.bool_default = entry.second.bool_value;
+    } else if (entry.second.kind == TreeParamKind::Int) {
+      param.kind = "int";
+      param.int_default = entry.second.int_value;
+    } else if (entry.second.kind == TreeParamKind::Trigger) {
+      param.kind = "trigger";
+      param.bool_default = false;
     } else {
       param.kind = "float";
       param.float_default = entry.second.float_value;
@@ -1599,44 +2194,21 @@ void AnimationTree::exportTopologyData(
         def.float_operand = edge.float_operand;
         def.bool_operand = edge.bool_operand;
         def.priority = edge.priority;
-        switch (edge.source) {
-          case TransitionConditionSource::BlendSpace1DScalar:
-            def.source = "blendSpace1DScalar";
-            break;
-          case TransitionConditionSource::BlendSpace2DX:
-            def.source = "blendSpace2DX";
-            break;
-          case TransitionConditionSource::BlendSpace2DY:
-            def.source = "blendSpace2DY";
-            break;
-          case TransitionConditionSource::Add2Weight:
-            def.source = "add2Weight";
-            break;
-          case TransitionConditionSource::TreeParam:
-          default:
-            def.source = "treeParam";
-            break;
-        }
-        switch (edge.op) {
-          case TransitionCompareOp::Ne:
-            def.op = "ne";
-            break;
-          case TransitionCompareOp::Lt:
-            def.op = "lt";
-            break;
-          case TransitionCompareOp::Le:
-            def.op = "le";
-            break;
-          case TransitionCompareOp::Gt:
-            def.op = "gt";
-            break;
-          case TransitionCompareOp::Ge:
-            def.op = "ge";
-            break;
-          case TransitionCompareOp::Eq:
-          default:
-            def.op = "eq";
-            break;
+        def.fade_duration = edge.fade_duration;
+        def.at_end = edge.at_end;
+        def.source = formatConditionSource(edge.source);
+        def.op = formatCompareOp(edge.op);
+        for (const StateMachineTransitionCondition& cond : edge.conditions) {
+          AnimationTreeTopologyData::TransitionConditionDef cdef;
+          cdef.source = formatConditionSource(cond.source);
+          cdef.param_name = cond.param_name;
+          cdef.is_bool_predicate = cond.is_bool_predicate;
+          cdef.is_int_predicate = cond.is_int_predicate;
+          cdef.op = formatCompareOp(cond.op);
+          cdef.float_operand = cond.float_operand;
+          cdef.bool_operand = cond.bool_operand;
+          cdef.int_operand = cond.int_operand;
+          def.conditions.push_back(eastl::move(cdef));
         }
         out->transitions.push_back(eastl::move(def));
       },
@@ -1680,11 +2252,12 @@ void AnimationTree::applyInstanceOverrides(
 }
 
 void AnimationTree::advance(float delta_seconds) {
-  if (delta_seconds <= 0.0f) {
+  if (!std::isfinite(delta_seconds) || delta_seconds <= 0.0f) {
     return;
   }
 
   if (consumeTimeSeek()) {
+    m_loop_end_crossed_this_step = false;
     if (m_active) {
       refreshBoundSkeleton();
     }
@@ -1696,19 +2269,23 @@ void AnimationTree::advance(float delta_seconds) {
   bool was_oneshot = false;
   eastl::string ended_oneshot_clip_name;
   float ended_oneshot_duration = 0.0f;
+  bool post_advance_transitioned = false;
+  const AnimationClipData* exiting_base_clip = nullptr;
+  float exiting_end_time = 0.0f;
   {
     BehaviourFrameTimer eval_timer(&BehaviourFrameTrace::anim_eval_ms);
-    if (m_active && !m_clip_play_active) {
-      evaluateTransitions();
-    }
-
     float time_scale = 1.0f;
     if (m_animation_player != nullptr) {
       time_scale = m_animation_player->getTimeScale();
     }
     scaled_delta = delta_seconds * time_scale;
-    if (scaled_delta <= 0.0f) {
+    if (!std::isfinite(scaled_delta) || scaled_delta <= 0.0f) {
       return;
+    }
+
+    bool transitioned_this_step = false;
+    if (m_active && !m_clip_play_active) {
+      transitioned_this_step = evaluateTransitions();
     }
 
     prev_clock = getDominantBasePlaybackPosition();
@@ -1721,17 +2298,44 @@ void AnimationTree::advance(float delta_seconds) {
       }
     }
 
+    const bool is_looping =
+        m_animation_player != nullptr && m_animation_player->isLooping();
+    const float base_length = getBaseLayerClipLength();
+
     m_sample_time += scaled_delta;
     if (m_clip_play_active) {
       m_clip_play_time += scaled_delta;
     }
-    if (m_animation_player != nullptr && m_animation_player->isLooping()) {
-      const float base_length = getBaseLayerClipLength();
-      if (base_length > 0.0f) {
-        m_sample_time = std::fmod(m_sample_time, base_length);
-        if (m_sample_time < 0.0f) {
-          m_sample_time += base_length;
+
+    if (m_crossfade.active) {
+      m_crossfade.elapsed += scaled_delta;
+      if (!m_crossfade.use_captured_pose) {
+        m_crossfade.from_sample_time += scaled_delta;
+        if (is_looping) {
+          const float from_length =
+              getStateClipLength(m_crossfade.from_state_def);
+          if (from_length > 0.0f) {
+            m_crossfade.from_sample_time =
+                std::fmod(m_crossfade.from_sample_time, from_length);
+            if (m_crossfade.from_sample_time < 0.0f) {
+              m_crossfade.from_sample_time += from_length;
+            }
+          }
         }
+      }
+      if (m_crossfade.elapsed >= m_crossfade.duration) {
+        clearCrossfade();
+      }
+    }
+
+    m_loop_end_crossed_this_step = false;
+    if (is_looping && base_length > 0.0f) {
+      if (m_sample_time >= base_length) {
+        m_loop_end_crossed_this_step = true;
+      }
+      m_sample_time = std::fmod(m_sample_time, base_length);
+      if (m_sample_time < 0.0f) {
+        m_sample_time += base_length;
       }
     }
 
@@ -1744,6 +2348,16 @@ void AnimationTree::advance(float delta_seconds) {
         m_oneshot_time = 0.0f;
       }
     }
+
+    if (m_active && !m_clip_play_active && !transitioned_this_step &&
+        isCurrentStateAtEnd()) {
+      if (!was_oneshot) {
+        exiting_base_clip = resolveBaseLayerDominantClip();
+        exiting_end_time = is_looping ? base_length : m_sample_time;
+      }
+      post_advance_transitioned = evaluateTransitions();
+    }
+    m_loop_end_crossed_this_step = false;
   }
   ModifierDeltaGuard delta_guard(m_skeleton_modifier_delta_seconds, scaled_delta);
 
@@ -1767,7 +2381,16 @@ void AnimationTree::advance(float delta_seconds) {
     }
     resetMethodDispatchClock(new_clock);
   } else if (!was_oneshot) {
-    dispatchDominantMethodKeysCrossed(prev_clock, new_clock);
+    if (post_advance_transitioned) {
+      if (exiting_base_clip != nullptr && m_animation_player != nullptr &&
+          isValid(m_animation_player->getOwnerObjectId())) {
+        dispatchAnimationMethodKeysCrossed(
+            m_animation_player->getOwnerObjectId(), *exiting_base_clip,
+            prev_clock, exiting_end_time, false);
+      }
+    } else {
+      dispatchDominantMethodKeysCrossed(prev_clock, new_clock);
+    }
     resetMethodDispatchClock(new_clock);
   } else {
     resetMethodDispatchClock(new_clock);
@@ -1804,15 +2427,7 @@ void AnimationTree::dispatchDominantMethodKeysCrossed(float prev_time,
                                      looping);
 }
 
-const AnimationClipData* AnimationTree::resolveDominantBaseClip() const {
-  if (m_oneshot_active && !m_oneshot_clip_name.empty()) {
-    return resolveClipForName(m_oneshot_clip_name);
-  }
-
-  if (m_clip_play_active && !m_clip_play_clip_name.empty()) {
-    return resolveClipForName(m_clip_play_clip_name);
-  }
-
+const AnimationClipData* AnimationTree::resolveBaseLayerDominantClip() const {
   if (!m_base_blend_space_2d_node.empty()) {
     const BlendSpace2DParam param =
         getBlendSpace2DParam(m_base_blend_space_2d_node);
@@ -1848,6 +2463,64 @@ const AnimationClipData* AnimationTree::resolveDominantBaseClip() const {
   return nullptr;
 }
 
+float AnimationTree::getStateClipLength(
+    const AnimationStateDefinition& state) const {
+  if (state.kind == AnimationStatePlaybackKind::BlendSpace2D) {
+    const BlendSpace2DParam param =
+        getBlendSpace2DParam(state.blend_space_node);
+    if (const AnimationClipData* clip = resolveDominantBlendSpace2DClip(
+            state.blend_space_node, param.x, param.y)) {
+      return clip->duration;
+    }
+    return 0.0f;
+  }
+  if (state.kind == AnimationStatePlaybackKind::BlendSpace1D) {
+    const auto space_it = m_blend_spaces.find(state.blend_space_node);
+    if (space_it != m_blend_spaces.end() && !space_it->second.empty()) {
+      const float scalar = getBlendSpaceScalar(state.blend_space_node);
+      const BlendSpaceNeighbor neighbors =
+          findBlendSpaceNeighbors(space_it->second, scalar);
+      if (neighbors.left != nullptr) {
+        const BlendSpace1DPoint* dominant = neighbors.left;
+        if (neighbors.right != nullptr && neighbors.left != neighbors.right &&
+            neighbors.blend_weight > 0.5f) {
+          dominant = neighbors.right;
+        }
+        if (const AnimationClipData* clip =
+                resolveClipForName(dominant->clip_name)) {
+          return clip->duration;
+        }
+      }
+    }
+    return 0.0f;
+  }
+  if (state.kind == AnimationStatePlaybackKind::Blend2) {
+    if (const AnimationClipData* clip =
+            resolveDominantBlend2Clip(state.blend_space_node)) {
+      return clip->duration;
+    }
+    return 0.0f;
+  }
+  if (!state.clip_name.empty()) {
+    if (const AnimationClipData* clip = resolveClipForName(state.clip_name)) {
+      return clip->duration;
+    }
+  }
+  return 0.0f;
+}
+
+const AnimationClipData* AnimationTree::resolveDominantBaseClip() const {
+  if (m_oneshot_active && !m_oneshot_clip_name.empty()) {
+    return resolveClipForName(m_oneshot_clip_name);
+  }
+
+  if (m_clip_play_active && !m_clip_play_clip_name.empty()) {
+    return resolveClipForName(m_clip_play_clip_name);
+  }
+
+  return resolveBaseLayerDominantClip();
+}
+
 const AnimationClipData* AnimationTree::resolveDominantBlend2Clip(
     const eastl::string& node_name) const {
   const auto it = m_blend2_nodes.find(node_name);
@@ -1862,8 +2535,8 @@ const AnimationClipData* AnimationTree::resolveDominantBlend2Clip(
   return resolveClipForName(clip_name);
 }
 
-bool AnimationTree::sampleBlend2OntoSkeleton(Skeleton& skeleton,
-                                             const eastl::string& node_name) {
+bool AnimationTree::sampleBlend2OntoSkeletonAt(
+    Skeleton& skeleton, const eastl::string& node_name, float sample_time) {
   const auto it = m_blend2_nodes.find(node_name);
   if (it == m_blend2_nodes.end()) {
     return false;
@@ -1876,8 +2549,8 @@ bool AnimationTree::sampleBlend2OntoSkeleton(Skeleton& skeleton,
   AnimationBoneFilter filter;
   filter.enabled = it->second.bone_filter_enabled;
   filter.bones = &it->second.bone_filter;
-  blendClipsOntoSkeleton(skeleton, *clip_a, m_sample_time, *clip_b,
-                         m_sample_time, it->second.amount,
+  blendClipsOntoSkeleton(skeleton, *clip_a, sample_time, *clip_b, sample_time,
+                         it->second.amount,
                          it->second.bone_filter_enabled ? &filter : nullptr);
   return true;
 }
@@ -1897,8 +2570,9 @@ const AnimationClipData* AnimationTree::resolveDominantBlendSpace2DClip(
       space_it->second[static_cast<size_t>(dominant)].clip_name);
 }
 
-bool AnimationTree::sampleBlendSpace1DOntoSkeleton(
-    Skeleton& skeleton, const eastl::string& node_name, float scalar) {
+bool AnimationTree::sampleBlendSpace1DOntoSkeletonAt(
+    Skeleton& skeleton, const eastl::string& node_name, float scalar,
+    float sample_time) {
   const auto space_it = m_blend_spaces.find(node_name);
   if (space_it == m_blend_spaces.end() || space_it->second.empty()) {
     return false;
@@ -1917,7 +2591,7 @@ bool AnimationTree::sampleBlendSpace1DOntoSkeleton(
   }
 
   if (neighbors.left == neighbors.right) {
-    sampleClipOntoSkeleton(skeleton, *left_clip, m_sample_time);
+    sampleClipOntoSkeleton(skeleton, *left_clip, sample_time);
     return true;
   }
 
@@ -1927,13 +2601,14 @@ bool AnimationTree::sampleBlendSpace1DOntoSkeleton(
     return false;
   }
 
-  blendClipsOntoSkeleton(skeleton, *left_clip, m_sample_time, *right_clip,
-                         m_sample_time, neighbors.blend_weight);
+  blendClipsOntoSkeleton(skeleton, *left_clip, sample_time, *right_clip,
+                         sample_time, neighbors.blend_weight);
   return true;
 }
 
-bool AnimationTree::sampleBlendSpace2DOntoSkeleton(
-    Skeleton& skeleton, const eastl::string& node_name, float x, float y) {
+bool AnimationTree::sampleBlendSpace2DOntoSkeletonAt(
+    Skeleton& skeleton, const eastl::string& node_name, float x, float y,
+    float sample_time) {
   const auto space_it = m_blend_spaces_2d.find(node_name);
   if (space_it == m_blend_spaces_2d.end() || space_it->second.empty()) {
     return false;
@@ -1951,7 +2626,7 @@ bool AnimationTree::sampleBlendSpace2DOntoSkeleton(
   }
 
   if (blend.point_count == 1) {
-    sampleClipOntoSkeleton(skeleton, *clip0, m_sample_time);
+    sampleClipOntoSkeleton(skeleton, *clip0, sample_time);
     return true;
   }
 
@@ -1962,8 +2637,8 @@ bool AnimationTree::sampleBlendSpace2DOntoSkeleton(
   }
 
   if (blend.point_count == 2) {
-    blendClipsOntoSkeleton(skeleton, *clip0, m_sample_time, *clip1,
-                           m_sample_time, blend.w1);
+    blendClipsOntoSkeleton(skeleton, *clip0, sample_time, *clip1, sample_time,
+                           blend.w1);
     return true;
   }
 
@@ -1973,10 +2648,106 @@ bool AnimationTree::sampleBlendSpace2DOntoSkeleton(
     return false;
   }
 
-  blendThreeClipsOntoSkeleton(skeleton, *clip0, m_sample_time, blend.w0, *clip1,
-                              m_sample_time, blend.w1, *clip2, m_sample_time,
+  blendThreeClipsOntoSkeleton(skeleton, *clip0, sample_time, blend.w0, *clip1,
+                              sample_time, blend.w1, *clip2, sample_time,
                               blend.w2);
   return true;
+}
+
+void AnimationTree::sampleStateOntoSkeleton(
+    Skeleton& skeleton, const AnimationStateDefinition& state,
+    float sample_time) {
+  if (state.kind == AnimationStatePlaybackKind::BlendSpace2D) {
+    const BlendSpace2DParam param =
+        getBlendSpace2DParam(state.blend_space_node);
+    if (!sampleBlendSpace2DOntoSkeletonAt(skeleton, state.blend_space_node,
+                                          param.x, param.y, sample_time)) {
+      skeleton.resetPoseToRest();
+    }
+    return;
+  }
+  if (state.kind == AnimationStatePlaybackKind::BlendSpace1D) {
+    const float scalar = getBlendSpaceScalar(state.blend_space_node);
+    if (!sampleBlendSpace1DOntoSkeletonAt(skeleton, state.blend_space_node,
+                                          scalar, sample_time)) {
+      skeleton.resetPoseToRest();
+    }
+    return;
+  }
+  if (state.kind == AnimationStatePlaybackKind::Blend2) {
+    if (!sampleBlend2OntoSkeletonAt(skeleton, state.blend_space_node,
+                                    sample_time)) {
+      skeleton.resetPoseToRest();
+    }
+    return;
+  }
+  if (!state.clip_name.empty()) {
+    if (const AnimationClipData* clip = resolveClipForName(state.clip_name)) {
+      sampleClipOntoSkeleton(skeleton, *clip, sample_time);
+      return;
+    }
+  }
+  skeleton.resetPoseToRest();
+}
+
+void AnimationTree::sampleStateMachineBaseOntoSkeleton(Skeleton& skeleton) {
+  if (m_crossfade.active) {
+    const float alpha = getCrossfadeProgress();
+    eastl::vector<BoneTransform> pose_from;
+    if (m_crossfade.use_captured_pose) {
+      pose_from = m_crossfade.captured_from_pose;
+    } else {
+      sampleStateOntoSkeleton(skeleton, m_crossfade.from_state_def,
+                              m_crossfade.from_sample_time);
+      captureSkeletonPoseLocal(skeleton, pose_from);
+    }
+
+    eastl::vector<BoneTransform> pose_to;
+    const auto to_it = m_states.find(m_current_state_name);
+    if (to_it != m_states.end()) {
+      sampleStateOntoSkeleton(skeleton, to_it->second, m_sample_time);
+      captureSkeletonPoseLocal(skeleton, pose_to);
+    } else {
+      skeleton.resetPoseToRest();
+      captureSkeletonPoseLocal(skeleton, pose_to);
+    }
+
+    blendPoseBuffersOntoSkeleton(skeleton, pose_from, pose_to, alpha);
+    return;
+  }
+
+  if (!m_base_blend_space_2d_node.empty()) {
+    const BlendSpace2DParam param =
+        getBlendSpace2DParam(m_base_blend_space_2d_node);
+    if (sampleBlendSpace2DOntoSkeletonAt(skeleton, m_base_blend_space_2d_node,
+                                         param.x, param.y, m_sample_time)) {
+      return;
+    }
+  }
+
+  if (!m_base_blend_space_node.empty()) {
+    const float scalar = getBlendSpaceScalar(m_base_blend_space_node);
+    if (sampleBlendSpace1DOntoSkeletonAt(skeleton, m_base_blend_space_node,
+                                         scalar, m_sample_time)) {
+      return;
+    }
+  }
+
+  if (!m_base_blend2_node.empty()) {
+    if (sampleBlend2OntoSkeletonAt(skeleton, m_base_blend2_node,
+                                   m_sample_time)) {
+      return;
+    }
+  }
+
+  if (m_sample_clip_name.empty()) {
+    return;
+  }
+  const AnimationClipData* clip = resolveClipForName(m_sample_clip_name);
+  if (clip == nullptr) {
+    return;
+  }
+  sampleClipOntoSkeleton(skeleton, *clip, m_sample_time);
 }
 
 void AnimationTree::sampleBaseOntoSkeleton(Skeleton& skeleton) {
@@ -1996,37 +2767,7 @@ void AnimationTree::sampleBaseOntoSkeleton(Skeleton& skeleton) {
     }
   }
 
-  if (!m_base_blend_space_2d_node.empty()) {
-    const BlendSpace2DParam param =
-        getBlendSpace2DParam(m_base_blend_space_2d_node);
-    if (sampleBlendSpace2DOntoSkeleton(skeleton, m_base_blend_space_2d_node,
-                                       param.x, param.y)) {
-      return;
-    }
-  }
-
-  if (!m_base_blend_space_node.empty()) {
-    const float scalar = getBlendSpaceScalar(m_base_blend_space_node);
-    if (sampleBlendSpace1DOntoSkeleton(skeleton, m_base_blend_space_node,
-                                       scalar)) {
-      return;
-    }
-  }
-
-  if (!m_base_blend2_node.empty()) {
-    if (sampleBlend2OntoSkeleton(skeleton, m_base_blend2_node)) {
-      return;
-    }
-  }
-
-  if (m_sample_clip_name.empty()) {
-    return;
-  }
-  const AnimationClipData* clip = resolveClipForName(m_sample_clip_name);
-  if (clip == nullptr) {
-    return;
-  }
-  sampleClipOntoSkeleton(skeleton, *clip, m_sample_time);
+  sampleStateMachineBaseOntoSkeleton(skeleton);
 }
 
 void AnimationTree::samplePoseOntoSkeleton(Skeleton& skeleton) {

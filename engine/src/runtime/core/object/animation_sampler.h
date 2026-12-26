@@ -2,6 +2,7 @@
 
 #include "EASTL/hash_set.h"
 #include "EASTL/string.h"
+#include "EASTL/vector.h"
 
 #include "runtime/core/object/skeleton.h"
 #include "runtime/resource/asset/asset_descriptor.h"
@@ -54,5 +55,20 @@ void blendThreeClipsOntoSkeleton(Skeleton& skeleton,
 void applyAdditiveClipOntoSkeleton(
     Skeleton& skeleton, const AnimationClipData& clip, float time, float weight,
     const AnimationBoneFilter* bone_filter = nullptr);
+
+/// Captures current local bone transforms of `skeleton` into `out_pose`.
+void captureSkeletonPoseLocal(const Skeleton& skeleton,
+                              eastl::vector<BoneTransform>& out_pose);
+
+/// Writes `pose` local bone transforms onto `skeleton` (missing entries fall back to rest).
+void applyPoseLocalOntoSkeleton(Skeleton& skeleton,
+                                const eastl::vector<BoneTransform>& pose);
+
+/// Blends two local pose buffers onto `skeleton` with `blend_weight` clamped to [0, 1].
+/// Translation/scale: linear interpolation; rotation: explicit shortest-arc slerp.
+void blendPoseBuffersOntoSkeleton(Skeleton& skeleton,
+                                  const eastl::vector<BoneTransform>& pose_a,
+                                  const eastl::vector<BoneTransform>& pose_b,
+                                  float blend_weight);
 
 }  // namespace Blunder

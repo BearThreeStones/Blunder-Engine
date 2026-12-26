@@ -217,22 +217,44 @@ struct AnimationTreeTopologyData {
   struct BlendSpace1DPointDef {
     eastl::string clip_name;
     float scalar{0.0f};
+    bool operator==(const BlendSpace1DPointDef& o) const {
+      return clip_name == o.clip_name && scalar == o.scalar;
+    }
   };
   struct BlendSpace1DDef {
     eastl::string node_name;
     float scalar{0.0f};
+    float min_scalar{0.0f};
+    float max_scalar{1.0f};
     eastl::vector<BlendSpace1DPointDef> points;
+    bool operator==(const BlendSpace1DDef& o) const {
+      return node_name == o.node_name && scalar == o.scalar &&
+             min_scalar == o.min_scalar && max_scalar == o.max_scalar &&
+             points == o.points;
+    }
   };
   struct BlendSpace2DPointDef {
     eastl::string clip_name;
     float x{0.0f};
     float y{0.0f};
+    bool operator==(const BlendSpace2DPointDef& o) const {
+      return clip_name == o.clip_name && x == o.x && y == o.y;
+    }
   };
   struct BlendSpace2DDef {
     eastl::string node_name;
     float x{0.0f};
     float y{0.0f};
+    float min_x{-1.0f};
+    float max_x{1.0f};
+    float min_y{-1.0f};
+    float max_y{1.0f};
     eastl::vector<BlendSpace2DPointDef> points;
+    bool operator==(const BlendSpace2DDef& o) const {
+      return node_name == o.node_name && x == o.x && y == o.y &&
+             min_x == o.min_x && max_x == o.max_x &&
+             min_y == o.min_y && max_y == o.max_y && points == o.points;
+    }
   };
   struct Blend2Def {
     eastl::string node_name;
@@ -241,6 +263,12 @@ struct AnimationTreeTopologyData {
     float amount{0.0f};
     bool bone_filter_enabled{false};
     eastl::vector<eastl::string> bone_filter;
+    bool operator==(const Blend2Def& o) const {
+      return node_name == o.node_name && clip_a == o.clip_a &&
+             clip_b == o.clip_b && amount == o.amount &&
+             bone_filter_enabled == o.bone_filter_enabled &&
+             bone_filter == o.bone_filter;
+    }
   };
   struct StateDef {
     eastl::string name;
@@ -248,36 +276,85 @@ struct AnimationTreeTopologyData {
     eastl::string kind{"clip"};
     eastl::string clip_name;
     eastl::string blend_space_node;
+    bool operator==(const StateDef& o) const {
+      return name == o.name && kind == o.kind && clip_name == o.clip_name &&
+             blend_space_node == o.blend_space_node;
+    }
   };
   struct TreeParamDef {
     eastl::string name;
-    /// "bool" | "float"
+    /// "bool" | "float" | "int" | "trigger"
     eastl::string kind{"float"};
     bool bool_default{false};
     float float_default{0.0f};
+    int int_default{0};
+    bool operator==(const TreeParamDef& o) const {
+      return name == o.name && kind == o.kind &&
+             bool_default == o.bool_default &&
+             float_default == o.float_default &&
+             int_default == o.int_default;
+    }
   };
-  struct TransitionDef {
-    eastl::string from_state;
-    eastl::string to_state;
+  struct TransitionConditionDef {
     /// "treeParam" | "blendSpace1DScalar" | "blendSpace2DX" | "blendSpace2DY" | "add2Weight"
     eastl::string source{"treeParam"};
     eastl::string param_name;
     bool is_bool_predicate{false};
+    bool is_int_predicate{false};
     /// "eq" | "ne" | "lt" | "le" | "gt" | "ge"
     eastl::string op{"eq"};
     float float_operand{0.0f};
     bool bool_operand{true};
+    int int_operand{0};
+    bool operator==(const TransitionConditionDef& o) const {
+      return source == o.source && param_name == o.param_name &&
+             is_bool_predicate == o.is_bool_predicate &&
+             is_int_predicate == o.is_int_predicate && op == o.op &&
+             float_operand == o.float_operand &&
+             bool_operand == o.bool_operand &&
+             int_operand == o.int_operand;
+    }
+  };
+  struct TransitionDef {
+    eastl::string from_state;
+    eastl::string to_state;
+    /// Legacy flat single-condition fields (kept for 100% C++ & YAML backward compatibility).
+    eastl::string source{"treeParam"};
+    eastl::string param_name;
+    bool is_bool_predicate{false};
+    eastl::string op{"eq"};
+    float float_operand{0.0f};
+    bool bool_operand{true};
     int priority{0};
+    /// Slice 1: Per-edge crossfade duration in seconds (<= 0 = instant hard cut).
+    float fade_duration{0.0f};
+    /// Slice 1: When true, transition can only fire at current state clip end (ANDed with conditions).
+    bool at_end{false};
+    /// Slice 1: Multi-condition AND list. When non-empty, authoritative over legacy flat fields.
+    eastl::vector<TransitionConditionDef> conditions;
+    bool operator==(const TransitionDef& o) const {
+      return from_state == o.from_state && to_state == o.to_state &&
+             source == o.source && param_name == o.param_name &&
+             is_bool_predicate == o.is_bool_predicate && op == o.op &&
+             float_operand == o.float_operand &&
+             bool_operand == o.bool_operand && priority == o.priority &&
+             fade_duration == o.fade_duration && at_end == o.at_end &&
+             conditions == o.conditions;
+    }
   };
   struct CanvasLayoutNodeDef {
     eastl::string node_id;
     float x{0.0f};
     float y{0.0f};
+    bool operator==(const CanvasLayoutNodeDef& o) const {
+      return node_id == o.node_id && x == o.x && y == o.y;
+    }
   };
 
   eastl::string base_blend_space_node;
   eastl::string base_blend_space_2d_node;
   eastl::string base_blend2_node;
+  eastl::string start_state;
   eastl::string add2_clip;
   bool add2_bone_filter_enabled{false};
   eastl::vector<eastl::string> add2_bone_filter;
@@ -291,6 +368,25 @@ struct AnimationTreeTopologyData {
   eastl::vector<TreeParamDef> tree_params;
   eastl::vector<TransitionDef> transitions;
   eastl::vector<CanvasLayoutNodeDef> canvas_layout;
+
+  bool operator==(const AnimationTreeTopologyData& o) const {
+    return base_blend_space_node == o.base_blend_space_node &&
+           base_blend_space_2d_node == o.base_blend_space_2d_node &&
+           base_blend2_node == o.base_blend2_node &&
+           start_state == o.start_state && add2_clip == o.add2_clip &&
+           add2_bone_filter_enabled == o.add2_bone_filter_enabled &&
+           add2_bone_filter == o.add2_bone_filter &&
+           time_seek_explicit_elapse == o.time_seek_explicit_elapse &&
+           oneshot_clip == o.oneshot_clip &&
+           blend_spaces_1d == o.blend_spaces_1d &&
+           blend_spaces_2d == o.blend_spaces_2d &&
+           blend2_nodes == o.blend2_nodes && states == o.states &&
+           tree_params == o.tree_params && transitions == o.transitions &&
+           canvas_layout == o.canvas_layout;
+  }
+  bool operator!=(const AnimationTreeTopologyData& o) const {
+    return !(*this == o);
+  }
 };
 
 struct AnimationTreeAssetDescriptor {

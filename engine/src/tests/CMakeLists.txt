@@ -3574,6 +3574,78 @@ target_precompile_headers(animation_tree_canvas_document_test
 add_test(NAME animation_tree_canvas_document_test
          COMMAND animation_tree_canvas_document_test)
 
+add_executable(animation_tree_state_machine_v2_test
+    "animation_tree_state_machine_v2_test.cpp"
+)
+
+target_link_libraries(animation_tree_state_machine_v2_test
+    PRIVATE engine_runtime
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(animation_tree_state_machine_v2_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(animation_tree_state_machine_v2_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(animation_tree_state_machine_v2_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME animation_tree_state_machine_v2_test
+         COMMAND animation_tree_state_machine_v2_test)
+
+add_executable(animation_tree_canvas_document_v2_test
+    "animation_tree_canvas_document_v2_test.cpp"
+)
+
+target_link_libraries(animation_tree_canvas_document_v2_test
+    PRIVATE engine_runtime
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(animation_tree_canvas_document_v2_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(animation_tree_canvas_document_v2_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(animation_tree_canvas_document_v2_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME animation_tree_canvas_document_v2_test
+         COMMAND animation_tree_canvas_document_v2_test)
+
+add_executable(animation_tree_live_snapshot_test
+    "animation_tree_live_snapshot_test.cpp"
+)
+
+target_link_libraries(animation_tree_live_snapshot_test
+    PRIVATE engine_runtime
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(animation_tree_live_snapshot_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(animation_tree_live_snapshot_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(animation_tree_live_snapshot_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME animation_tree_live_snapshot_test
+         COMMAND animation_tree_live_snapshot_test)
+
 
 add_executable(animation_blend_space_2d_test
     "animation_blend_space_2d_test.cpp"
