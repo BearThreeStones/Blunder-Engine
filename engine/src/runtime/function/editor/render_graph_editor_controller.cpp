@@ -143,6 +143,23 @@ const EffectivePort* findEffectivePort(const std::vector<EffectivePort>& ports,
   return nullptr;
 }
 
+float computeNodeLogicalHeight(const std::vector<EffectivePort>& eff_ports) {
+  size_t in_count = 0;
+  size_t out_count = 0;
+  for (const auto& p : eff_ports) {
+    if (p.direction == RenderGraphPortDirection::Input) {
+      ++in_count;
+    } else {
+      ++out_count;
+    }
+  }
+  const size_t max_rows = std::max(in_count, out_count);
+  return std::max(
+      k_node_header_h + k_node_min_body_h,
+      k_port_top_offset + static_cast<float>(max_rows) * k_node_port_row_h +
+          k_node_bottom_pad);
+}
+
 FrameGraphQueueKind effectiveNodeQueue(const RenderGraphNodeEntry& node,
                                        const FrameGraphNodeDescriptor* desc) {
   if (node.has_explicit_queue) {
@@ -297,6 +314,7 @@ void RenderGraphEditorController::newFromDefault(
   m_dragging_node = false;
   cancelPortWire();
   revalidate();
+  m_pending_initial_fit = true;
   fitCanvasToGraph();
   ++m_revision;
 }
@@ -352,6 +370,7 @@ bool RenderGraphEditorController::openFromText(
   m_dragging_node = false;
   cancelPortWire();
   revalidate();
+  m_pending_initial_fit = true;
   fitCanvasToGraph();
   ++m_revision;
   return true;
@@ -1344,13 +1363,23 @@ void RenderGraphEditorController::cancelPortWire() {
 
 void RenderGraphEditorController::setCanvasViewportSize(float width,
                                                         float height) {
-  if (width > 16.0f && height > 16.0f) {
-    m_view.viewport_width = width;
-    m_view.viewport_height = height;
+  if (width <= 16.0f || height <= 16.0f) {
+    return;
+  }
+  const bool first_or_changed =
+      !m_has_measured_viewport ||
+      std::fabs(width - m_view.viewport_width) > 1e-3f ||
+      std::fabs(height - m_view.viewport_height) > 1e-3f;
+  m_view.viewport_width = width;
+  m_view.viewport_height = height;
+  m_has_measured_viewport = true;
+  if (m_pending_initial_fit && first_or_changed) {
+    fitCanvasToGraph();
   }
 }
 
 void RenderGraphEditorController::panCanvas(float screen_dx, float screen_dy) {
+  m_pending_initial_fit = false;
   m_view.pan_x += screen_dx;
   m_view.pan_y += screen_dy;
   ++m_revision;
@@ -1362,6 +1391,7 @@ void RenderGraphEditorController::zoomCanvasAt(float wheel_delta,
   if (std::fabs(wheel_delta) < 1e-6f) {
     return;
   }
+  m_pending_initial_fit = false;
   const float old_zoom = std::max(k_min_zoom, m_view.zoom);
   const float factor = (wheel_delta >= 0.0f) ? 1.12f : (1.0f / 1.12f);
   const float new_zoom = std::clamp(old_zoom * factor, k_min_zoom, k_max_zoom);
@@ -1377,6 +1407,7 @@ void RenderGraphEditorController::zoomCanvasAt(float wheel_delta,
 }
 
 void RenderGraphEditorController::setZoom(float zoom) {
+  m_pending_initial_fit = false;
   const float old_zoom = std::max(k_min_zoom, m_view.zoom);
   const float clamped = std::clamp(zoom, k_min_zoom, k_max_zoom);
   if (std::fabs(clamped - old_zoom) < 1e-4f) {
@@ -1393,6 +1424,7 @@ void RenderGraphEditorController::setZoom(float zoom) {
 }
 
 void RenderGraphEditorController::resetCanvasView() {
+  m_pending_initial_fit = false;
   m_view.pan_x = 40.0f;
   m_view.pan_y = 180.0f;
   m_view.zoom = 1.0f;
@@ -1406,13 +1438,17 @@ void RenderGraphEditorController::fitCanvasToGraph() {
   }
   float min_x = m_asset.nodes[0].editor_pos[0];
   float min_y = m_asset.nodes[0].editor_pos[1];
+  const float first_h = computeNodeLogicalHeight(collectEffectivePorts(
+      m_asset.nodes[0], m_registry.find(m_asset.nodes[0].type)));
   float max_x = min_x + k_node_base_w;
-  float max_y = min_y + 110.0f;
+  float max_y = min_y + first_h;
   for (const auto& n : m_asset.nodes) {
+    const float h = computeNodeLogicalHeight(
+        collectEffectivePorts(n, m_registry.find(n.type)));
     min_x = std::min(min_x, n.editor_pos[0]);
     min_y = std::min(min_y, n.editor_pos[1]);
     max_x = std::max(max_x, n.editor_pos[0] + k_node_base_w);
-    max_y = std::max(max_y, n.editor_pos[1] + 120.0f);
+    max_y = std::max(max_y, n.editor_pos[1] + h);
   }
   const float gw = std::max(1.0f, max_x - min_x);
   const float gh = std::max(1.0f, max_y - min_y);
@@ -1432,6 +1468,7 @@ bool RenderGraphEditorController::focusNode(std::string_view node_id) {
   if (n == nullptr) {
     return false;
   }
+  m_pending_initial_fit = false;
   const float zoom = std::max(k_min_zoom, m_view.zoom);
   const float cx = n->editor_pos[0] + k_node_base_w * 0.5f;
   const float cy = n->editor_pos[1] + 50.0f;
@@ -1788,21 +1825,7 @@ void RenderGraphEditorController::buildCanvasLayout(
   for (const auto& n : m_asset.nodes) {
     const FrameGraphNodeDescriptor* desc = m_registry.find(n.type);
     const auto eff_ports = collectEffectivePorts(n, desc);
-
-    size_t in_count = 0;
-    size_t out_count = 0;
-    for (const auto& p : eff_ports) {
-      if (p.direction == RenderGraphPortDirection::Input) {
-        ++in_count;
-      } else {
-        ++out_count;
-      }
-    }
-    const size_t max_rows = std::max(in_count, out_count);
-    const float logical_h = std::max(
-        k_node_header_h + k_node_min_body_h,
-        k_port_top_offset + static_cast<float>(max_rows) * k_node_port_row_h +
-            k_node_bottom_pad);
+    const float logical_h = computeNodeLogicalHeight(eff_ports);
 
     RenderGraphNodeLayout nl{};
     nl.node_id = n.id;
