@@ -39,6 +39,8 @@ const char* panelKindYaml(DockPanelKind kind) {
       return "profiler";
     case DockPanelKind::render_graph:
       return "render_graph";
+    case DockPanelKind::animation_tree:
+      return "animation_tree";
     case DockPanelKind::slint_preview:
       return "slint_preview";
     case DockPanelKind::extension:
@@ -166,7 +168,8 @@ void emitNode(YAML::Emitter& emitter, const DockLayoutNodeSnapshot& node) {
     emitter << YAML::Key << "widgets" << YAML::Value << YAML::BeginSeq;
     for (const DockPanelKind kind : node.widgets) {
       if (kind == DockPanelKind::profiler ||
-          kind == DockPanelKind::render_graph) {
+          kind == DockPanelKind::render_graph ||
+          kind == DockPanelKind::animation_tree) {
         continue;
       }
       emitter << panelKindYaml(kind);
@@ -297,7 +300,8 @@ bool nodeHasPersistentWidget(const DockLayoutNodeSnapshot& node) {
   }
   for (const DockPanelKind kind : node.widgets) {
     if (kind != DockPanelKind::profiler &&
-        kind != DockPanelKind::render_graph) {
+        kind != DockPanelKind::render_graph &&
+        kind != DockPanelKind::animation_tree) {
       return true;
     }
   }
@@ -327,7 +331,8 @@ void emitDock(YAML::Emitter& emitter, const DockLayoutSnapshot& dock) {
   emitter << YAML::Key << "auto_hide" << YAML::Value << YAML::BeginSeq;
   for (const DockAutoHideSnapshot& entry : dock.auto_hide) {
     if (entry.kind == DockPanelKind::profiler ||
-        entry.kind == DockPanelKind::render_graph) {
+        entry.kind == DockPanelKind::render_graph ||
+        entry.kind == DockPanelKind::animation_tree) {
       continue;
     }
     emitter << YAML::BeginMap;

@@ -3646,6 +3646,30 @@ target_precompile_headers(animation_tree_live_snapshot_test
 add_test(NAME animation_tree_live_snapshot_test
          COMMAND animation_tree_live_snapshot_test)
 
+add_executable(animation_tree_editor_controller_test
+    "animation_tree_editor_controller_test.cpp"
+)
+
+target_link_libraries(animation_tree_editor_controller_test
+    PRIVATE engine_runtime
+    PRIVATE blunder_engine_c_static
+)
+
+target_include_directories(animation_tree_editor_controller_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(animation_tree_editor_controller_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(animation_tree_editor_controller_test
+    REUSE_FROM engine_runtime
+)
+
+add_test(NAME animation_tree_editor_controller_test
+         COMMAND animation_tree_editor_controller_test)
+
 
 add_executable(animation_blend_space_2d_test
     "animation_blend_space_2d_test.cpp"
@@ -4725,7 +4749,7 @@ target_compile_definitions(slint_binding_gen_test
 )
 
 if(MSVC)
-    target_compile_options(slint_binding_gen_test PRIVATE /Zc:preprocessor)
+    target_compile_options(slint_binding_gen_test PRIVATE /Zc:preprocessor /utf-8)
 endif()
 
 add_test(NAME slint_binding_gen_test

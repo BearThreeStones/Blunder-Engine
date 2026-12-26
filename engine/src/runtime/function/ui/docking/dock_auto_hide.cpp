@@ -37,6 +37,7 @@ DockEdge defaultAutoHideEdgeForPanel(DockPanelKind panel_kind) {
     case DockPanelKind::console:
     case DockPanelKind::profiler:
     case DockPanelKind::render_graph:
+    case DockPanelKind::animation_tree:
     case DockPanelKind::slint_preview:
       return DockEdge::bottom;
     default:

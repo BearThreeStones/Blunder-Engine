@@ -128,7 +128,22 @@ slint::interpreter::Value modelToValue_AnimationClipRow(const std::shared_ptr<sl
 template<typename Row>
 std::uint64_t hash_AnimationTreeCanvasEdgeRow(const Row& row) {
   std::uint64_t hash = 14695981039346656037ull;
+  mixHash(hash, static_cast<std::uint64_t>(row.edge_index));
   mixString(hash, row.label);
+  mixString(hash, row.fade_badge);
+  mixHash(hash, row.is_transition ? 1u : 0u);
+  mixHash(hash, row.selected ? 1u : 0u);
+  mixHash(hash, row.deletable ? 1u : 0u);
+  mixHash(hash, row.live_crossfade ? 1u : 0u);
+  mixFloat(hash, row.live_crossfade_progress);
+  mixFloat(hash, row.x);
+  mixFloat(hash, row.y);
+  mixFloat(hash, row.width);
+  mixFloat(hash, row.height);
+  mixFloat(hash, row.mid_x);
+  mixFloat(hash, row.mid_y);
+  mixString(hash, row.commands);
+  mixString(hash, row.arrow_commands);
   return hash;
 }
 
@@ -150,7 +165,22 @@ std::uint64_t hashModel_AnimationTreeCanvasEdgeRow(const std::shared_ptr<slint::
 template<typename Row>
 slint::interpreter::Struct struct_AnimationTreeCanvasEdgeRow(const Row& row) {
   slint::interpreter::Struct value;
+  value.set_field("edge-index", slint::interpreter::Value(static_cast<double>(row.edge_index)));
   value.set_field("label", slint::interpreter::Value(row.label));
+  value.set_field("fade-badge", slint::interpreter::Value(row.fade_badge));
+  value.set_field("is-transition", slint::interpreter::Value(row.is_transition));
+  value.set_field("selected", slint::interpreter::Value(row.selected));
+  value.set_field("deletable", slint::interpreter::Value(row.deletable));
+  value.set_field("live-crossfade", slint::interpreter::Value(row.live_crossfade));
+  value.set_field("live-crossfade-progress", slint::interpreter::Value(static_cast<double>(row.live_crossfade_progress)));
+  value.set_field("x", slint::interpreter::Value(static_cast<double>(row.x)));
+  value.set_field("y", slint::interpreter::Value(static_cast<double>(row.y)));
+  value.set_field("width", slint::interpreter::Value(static_cast<double>(row.width)));
+  value.set_field("height", slint::interpreter::Value(static_cast<double>(row.height)));
+  value.set_field("mid-x", slint::interpreter::Value(static_cast<double>(row.mid_x)));
+  value.set_field("mid-y", slint::interpreter::Value(static_cast<double>(row.mid_y)));
+  value.set_field("commands", slint::interpreter::Value(row.commands));
+  value.set_field("arrow-commands", slint::interpreter::Value(row.arrow_commands));
   return value;
 }
 
@@ -171,9 +201,22 @@ template<typename Row>
 std::uint64_t hash_AnimationTreeCanvasNodeRow(const Row& row) {
   std::uint64_t hash = 14695981039346656037ull;
   mixString(hash, row.node_id);
-  mixString(hash, row.kind);
+  mixString(hash, row.title);
+  mixString(hash, row.subtitle);
+  mixString(hash, row.kind_badge);
+  mixHash(hash, static_cast<std::uint64_t>(row.kind_int));
   mixFloat(hash, row.x);
   mixFloat(hash, row.y);
+  mixFloat(hash, row.width);
+  mixFloat(hash, row.height);
+  mixHash(hash, row.selected ? 1u : 0u);
+  mixHash(hash, row.is_start ? 1u : 0u);
+  mixHash(hash, row.can_drill_down ? 1u : 0u);
+  mixHash(hash, row.deletable ? 1u : 0u);
+  mixHash(hash, row.live_active ? 1u : 0u);
+  mixHash(hash, row.live_pulse ? 1u : 0u);
+  mixFloat(hash, row.live_progress);
+  mixString(hash, row.live_badge);
   return hash;
 }
 
@@ -196,9 +239,22 @@ template<typename Row>
 slint::interpreter::Struct struct_AnimationTreeCanvasNodeRow(const Row& row) {
   slint::interpreter::Struct value;
   value.set_field("node-id", slint::interpreter::Value(row.node_id));
-  value.set_field("kind", slint::interpreter::Value(row.kind));
+  value.set_field("title", slint::interpreter::Value(row.title));
+  value.set_field("subtitle", slint::interpreter::Value(row.subtitle));
+  value.set_field("kind-badge", slint::interpreter::Value(row.kind_badge));
+  value.set_field("kind-int", slint::interpreter::Value(static_cast<double>(row.kind_int)));
   value.set_field("x", slint::interpreter::Value(static_cast<double>(row.x)));
   value.set_field("y", slint::interpreter::Value(static_cast<double>(row.y)));
+  value.set_field("width", slint::interpreter::Value(static_cast<double>(row.width)));
+  value.set_field("height", slint::interpreter::Value(static_cast<double>(row.height)));
+  value.set_field("selected", slint::interpreter::Value(row.selected));
+  value.set_field("is-start", slint::interpreter::Value(row.is_start));
+  value.set_field("can-drill-down", slint::interpreter::Value(row.can_drill_down));
+  value.set_field("deletable", slint::interpreter::Value(row.deletable));
+  value.set_field("live-active", slint::interpreter::Value(row.live_active));
+  value.set_field("live-pulse", slint::interpreter::Value(row.live_pulse));
+  value.set_field("live-progress", slint::interpreter::Value(static_cast<double>(row.live_progress)));
+  value.set_field("live-badge", slint::interpreter::Value(row.live_badge));
   return value;
 }
 

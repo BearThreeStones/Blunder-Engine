@@ -11,6 +11,7 @@
 
 namespace Blunder {
 
+class AnimationTree;
 class Object;
 class SceneInstance;
 
@@ -25,6 +26,8 @@ enum class AnimationPreviewState : uint8_t {
 class AnimationPreviewController final {
  public:
   bool hasTarget() const { return m_target_object != nullptr; }
+  Object* targetObject() const { return m_target_object; }
+  AnimationTree* targetAnimationTree() const;
   AnimationPreviewState state() const { return m_state; }
 
   bool playEnabled() const;

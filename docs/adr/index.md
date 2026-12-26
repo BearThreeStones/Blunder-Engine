@@ -98,3 +98,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0084](0084-frame-graph-asset-registry-hot-reload.md) | Frame graph Slice 5a: .rendergraph asset format, node registry, custom passes, and atomic hot reload |
 | [0085](0085-frame-graph-node-editor-live-inspector.md) | Frame graph Slice 5b: Interactive Render Graph Node Editor and Live Inspector |
 | [0086](0086-animation-visual-editor-slice-1.md) | Animation Visual Editor Slice 1: StateMachine Crossfade, Document CRUD/Undo, and Live Snapshot |
+| [0087](0087-animation-visual-editor-slice-2.md) | Animation Visual Editor Slice 2: 2D Visual Canvas, Dual-Track Inspector, and Live Runtime Binding |

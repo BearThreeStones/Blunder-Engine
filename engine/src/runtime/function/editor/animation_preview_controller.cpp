@@ -35,6 +35,10 @@ AnimationTree* treeFor(Object* object) {
 
 }  // namespace
 
+AnimationTree* AnimationPreviewController::targetAnimationTree() const {
+  return treeFor(m_target_object);
+}
+
 bool AnimationPreviewController::windowBound() const {
   return hasTarget() && hasTree();
 }

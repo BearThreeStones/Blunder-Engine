@@ -49,6 +49,7 @@ namespace Blunder {
 
 class UiHost;
 class RenderGraphEditorController;
+class AnimationTreeEditorController;
 
 
 
@@ -251,6 +252,8 @@ class SlintSystem final : public IEditorUiPresentation {
   void toggleFrameTimingHud();
   void toggleProfilerDock();
   void toggleRenderGraphDock();
+  void toggleAnimationTreeDock();
+  void ensureAnimationTreeDockOpen();
   void syncFrameTimingUi();
   void syncGameShell();
   void setShellDeltaTime(float delta_time) { m_shell_delta_time = delta_time; }
@@ -672,6 +675,12 @@ class SlintSystem final : public IEditorUiPresentation {
   void enlargeRenderGraphDock();
   void bindRenderGraphCallbacks(MainEditorWindow& component);
   void syncRenderGraphPanel(bool force = false);
+  void ensureAnimationTreeController();
+  void enlargeAnimationTreeDock();
+  void notifyViewportAfterAnimationTreeEdit();
+  void bindAnimationTreePanelCallbacks(MainEditorWindow& component);
+  void syncAnimationTreePanel(bool force = false);
+  bool handleAnimationTreeShortcut(const SDL_Event& event);
   void processPendingRenderGraphDialogs();
   void openRenderGraphOpenDialog();
   void openRenderGraphSaveAsDialog();
@@ -846,6 +855,12 @@ class SlintSystem final : public IEditorUiPresentation {
   std::string m_rg_pending_shader_node_id;
   std::shared_ptr<RgDialogSharedState> m_rg_dialog_state{
       std::make_shared<RgDialogSharedState>()};
+  std::unique_ptr<AnimationTreeEditorController> m_anim_tree_controller;
+  uint64_t m_anim_tree_last_doc_rev{0};
+  uint64_t m_anim_tree_last_ctrl_rev{0};
+  uint64_t m_anim_tree_last_live_rev{0};
+  bool m_anim_tree_last_dock_open{false};
+  bool m_anim_tree_canvas_focused{false};
   bool m_scene_indicator_initialized{false};
   eastl::string m_synced_scene_path;
   bool m_synced_scene_dirty{false};

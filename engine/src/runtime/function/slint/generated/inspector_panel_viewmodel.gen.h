@@ -11,8 +11,8 @@
 namespace Blunder::UiGenerated {
 
 struct InspectorPanelViewModel {
-  static constexpr std::size_t k_property_count = 220;
-  static constexpr std::size_t k_two_way_count = 173;
+  static constexpr std::size_t k_property_count = 229;
+  static constexpr std::size_t k_two_way_count = 174;
   bool has_selection{false};
   std::string entity_name{""};
   bool object_active{true};
@@ -234,6 +234,14 @@ struct InspectorPanelViewModel {
   bool clip_picker_open{false};
   int clip_picker_target_index{-1};
   bool anim_tree_canvas_open_enabled{false};
+  bool anim_tree_canvas_open{false};
+  bool anim_tree_canvas_dirty{false};
+  bool anim_tree_can_save{false};
+  std::string anim_tree_selected_label{""};
+  std::string anim_tree_selected_detail{""};
+  std::string anim_tree_selected_edit_label{""};
+  std::string anim_tree_selected_edit_value{""};
+  std::string anim_tree_live_status{""};
 
   bool operator==(const InspectorPanelViewModel&) const = default;
 };
@@ -2754,6 +2762,46 @@ struct InspectorPanelBinding {
     if (!initialized || !UiBinding::sameScalar(vm.anim_tree_canvas_open_enabled, last.anim_tree_canvas_open_enabled)) {
       ui.set_anim_tree_canvas_open_enabled(vm.anim_tree_canvas_open_enabled);
       last.anim_tree_canvas_open_enabled = vm.anim_tree_canvas_open_enabled;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_canvas_open, last.anim_tree_canvas_open)) {
+      ui.set_anim_tree_canvas_open(vm.anim_tree_canvas_open);
+      last.anim_tree_canvas_open = vm.anim_tree_canvas_open;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_canvas_dirty, last.anim_tree_canvas_dirty)) {
+      ui.set_anim_tree_canvas_dirty(vm.anim_tree_canvas_dirty);
+      last.anim_tree_canvas_dirty = vm.anim_tree_canvas_dirty;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_can_save, last.anim_tree_can_save)) {
+      ui.set_anim_tree_can_save(vm.anim_tree_can_save);
+      last.anim_tree_can_save = vm.anim_tree_can_save;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_selected_label, last.anim_tree_selected_label)) {
+      ui.set_anim_tree_selected_label(UiBinding::toUiString(vm.anim_tree_selected_label));
+      last.anim_tree_selected_label = vm.anim_tree_selected_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_selected_detail, last.anim_tree_selected_detail)) {
+      ui.set_anim_tree_selected_detail(UiBinding::toUiString(vm.anim_tree_selected_detail));
+      last.anim_tree_selected_detail = vm.anim_tree_selected_detail;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_selected_edit_label, last.anim_tree_selected_edit_label)) {
+      ui.set_anim_tree_selected_edit_label(UiBinding::toUiString(vm.anim_tree_selected_edit_label));
+      last.anim_tree_selected_edit_label = vm.anim_tree_selected_edit_label;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_selected_edit_value, last.anim_tree_selected_edit_value)) {
+      ui.set_anim_tree_selected_edit_value(UiBinding::toUiString(vm.anim_tree_selected_edit_value));
+      last.anim_tree_selected_edit_value = vm.anim_tree_selected_edit_value;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.anim_tree_live_status, last.anim_tree_live_status)) {
+      ui.set_anim_tree_live_status(UiBinding::toUiString(vm.anim_tree_live_status));
+      last.anim_tree_live_status = vm.anim_tree_live_status;
       changed = true;
     }
     initialized = true;
