@@ -962,6 +962,160 @@ void testRedoSanitizationUndoOverflowAndViewMath() {
   expect_true("pathFromUtf8 preserves non-ASCII UTF-8", roundtrip_s == utf8_rel);
 }
 
+void testInitialViewportResizeAutoFitAndManualPanPreserved() {
+  using namespace Blunder;
+  RenderGraphEditorController ctrl;
+
+  MainRenderGraphConfig cfg{};
+  cfg.width = 1280;
+  cfg.height = 720;
+  cfg.use_deferred = true;
+  ctrl.newFromDefault(cfg);
+
+  const uint64_t rev_before_zero = ctrl.revision();
+  ctrl.setCanvasViewportSize(0.0f, 0.0f);
+  ctrl.setCanvasViewportSize(16.0f, 100.0f);
+  ctrl.setCanvasViewportSize(100.0f, 16.0f);
+  expect_true("small/zero viewport sizes <= 16 ignored (no revision bump)",
+              ctrl.revision() == rev_before_zero);
+
+  // First intermediate valid canvas measurement triggers fit, without
+  // consuming the pending initial-fit cycle.
+  const uint64_t rev_before_small_fit = ctrl.revision();
+  ctrl.setCanvasViewportSize(240.0f, 120.0f);
+  expect_true("first intermediate valid viewport bumps revision for fit",
+              ctrl.revision() > rev_before_small_fit);
+  const float pan_x_small = ctrl.viewState().pan_x;
+
+  // Later growth to the real canvas size (no manual view change) must refit.
+  constexpr float k_vp_w = 960.0f;
+  constexpr float k_vp_h = 192.0f;
+  const uint64_t rev_before_fit = ctrl.revision();
+  ctrl.setCanvasViewportSize(k_vp_w, k_vp_h);
+  expect_true("subsequent larger viewport refits before manual view change",
+              ctrl.revision() > rev_before_fit &&
+                  std::fabs(ctrl.viewState().pan_x - pan_x_small) > 1.0f);
+
+  const uint64_t rev_before_same = ctrl.revision();
+  ctrl.setCanvasViewportSize(k_vp_w, k_vp_h);
+  expect_true("unchanged viewport size does not redundantly refit",
+              ctrl.revision() == rev_before_same);
+
+  auto allNodesInViewport = [&](float vp_w, float vp_h) {
+    std::vector<RenderGraphNodeLayout> nodes;
+    std::vector<RenderGraphPortLayout> ports;
+    std::vector<RenderGraphEdgeLayout> edges;
+    ctrl.buildCanvasLayout(nodes, ports, edges);
+    if (nodes.empty() || edges.empty()) {
+      return false;
+    }
+    for (const auto& nl : nodes) {
+      if (nl.screen_w <= 0.0f || nl.screen_h <= 0.0f || nl.screen_x < 0.0f ||
+          nl.screen_y < 0.0f || nl.screen_x + nl.screen_w > vp_w ||
+          nl.screen_y + nl.screen_h > vp_h) {
+        return false;
+      }
+    }
+    return true;
+  };
+  expect_true("refit places all default nodes inside larger viewport bounds",
+              allNodesInViewport(k_vp_w, k_vp_h));
+
+  // Manual pan + subsequent viewport resize must preserve user pan/zoom.
+  ctrl.panCanvas(37.0f, -21.0f);
+  const float pan_x_after_drag = ctrl.viewState().pan_x;
+  const float pan_y_after_drag = ctrl.viewState().pan_y;
+  const float zoom_after_drag = ctrl.viewState().zoom;
+  const uint64_t rev_before_resize = ctrl.revision();
+  ctrl.setCanvasViewportSize(1100.0f, 220.0f);
+  expect_true("subsequent resize after manual pan preserves pan/zoom",
+              ctrl.revision() == rev_before_resize &&
+                  std::fabs(ctrl.viewState().pan_x - pan_x_after_drag) < 1e-4f &&
+                  std::fabs(ctrl.viewState().pan_y - pan_y_after_drag) < 1e-4f &&
+                  std::fabs(ctrl.viewState().zoom - zoom_after_drag) < 1e-4f);
+
+  // newFromDefault starts a fresh initial-fit cycle even after a manual pan
+  // on an earlier graph: it fits immediately to the measured viewport and
+  // refits on subsequent resizes until manual view interaction.
+  const std::string saved_yaml = ctrl.serializeCurrentYaml();
+  ctrl.newFromDefault(cfg);
+  expect_true("newFromDefault after manual pan fits immediately to measured size",
+              allNodesInViewport(1100.0f, 220.0f));
+  const uint64_t rev_before_new_resize = ctrl.revision();
+  ctrl.setCanvasViewportSize(1280.0f, 320.0f);
+  expect_true("resize after newFromDefault refits before manual view change",
+              ctrl.revision() > rev_before_new_resize &&
+                  allNodesInViewport(1280.0f, 320.0f));
+
+  // openFromText starts a fresh initial-fit cycle even after a manual pan.
+  ctrl.panCanvas(42.0f, -15.0f);
+  expect_true("openFromText succeeds", ctrl.openFromText(saved_yaml));
+  expect_true("openFromText after manual pan fits immediately to measured size",
+              allNodesInViewport(1280.0f, 320.0f));
+  const uint64_t rev_before_open_resize = ctrl.revision();
+  ctrl.setCanvasViewportSize(1400.0f, 360.0f);
+  expect_true("resize after openFromText refits before manual view change",
+              ctrl.revision() > rev_before_open_resize &&
+                  allNodesInViewport(1400.0f, 360.0f));
+
+  // Verify manual pan before first real viewport measurement is also preserved.
+  RenderGraphEditorController ctrl2;
+  ctrl2.panCanvas(55.0f, -18.0f);
+  const float pre_pan_x = ctrl2.viewState().pan_x;
+  const float pre_pan_y = ctrl2.viewState().pan_y;
+  const float pre_zoom = ctrl2.viewState().zoom;
+  const uint64_t pre_rev = ctrl2.revision();
+  ctrl2.setCanvasViewportSize(960.0f, 192.0f);
+  expect_true("manual pan before first resize cancels pending initial fit",
+              ctrl2.revision() == pre_rev &&
+                  std::fabs(ctrl2.viewState().pan_x - pre_pan_x) < 1e-4f &&
+                  std::fabs(ctrl2.viewState().pan_y - pre_pan_y) < 1e-4f &&
+                  std::fabs(ctrl2.viewState().zoom - pre_zoom) < 1e-4f);
+}
+
+void testDefaultVolumetricFogConfigsValidateCleanly() {
+  using namespace Blunder;
+  RenderGraphEditorController ctrl;
+
+  for (bool use_hdr : {true, false}) {
+    MainRenderGraphConfig cfg{};
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.use_deferred = true;
+    cfg.enable_volumetric_fog = true;
+    cfg.use_hdr_for_fog = use_hdr;
+    ctrl.newFromDefault(cfg);
+    expect_true(use_hdr ? "deferred volumetric fog HDR validates cleanly"
+                        : "deferred volumetric fog non-HDR validates cleanly",
+                !hasRenderGraphErrors(ctrl.editDiagnostics()));
+  }
+
+  // Adding an unwired viewport.fog_snapshot from the palette yields expected
+  // MissingRequiredPort diagnostics for color_in and snapshot_out.
+  MainRenderGraphConfig cfg{};
+  cfg.width = 1280;
+  cfg.height = 720;
+  cfg.use_deferred = true;
+  ctrl.newFromDefault(cfg);
+  const std::string added = ctrl.addNode("viewport.fog_snapshot", 100.0f, 100.0f);
+  expect_true("added unwired fog_snapshot node", !added.empty());
+  bool saw_color_in = false;
+  bool saw_snapshot_out = false;
+  for (const auto& d : ctrl.editDiagnostics()) {
+    if (d.code == RenderGraphDiagCode::MissingRequiredPort &&
+        d.node_id == added) {
+      if (d.message.find("color_in") != std::string::npos) {
+        saw_color_in = true;
+      }
+      if (d.message.find("snapshot_out") != std::string::npos) {
+        saw_snapshot_out = true;
+      }
+    }
+  }
+  expect_true("unwired fog_snapshot reports MissingRequiredPort color_in & snapshot_out",
+              saw_color_in && saw_snapshot_out);
+}
+
 }  // namespace
 
 int main() {
@@ -979,6 +1133,8 @@ int main() {
   testUndefinedFormatAttachmentsAndTypedDstTransient();
   testResourceMediatedEdgesAndInPlacePortRewire();
   testRedoSanitizationUndoOverflowAndViewMath();
+  testInitialViewportResizeAutoFitAndManualPanPreserved();
+  testDefaultVolumetricFogConfigsValidateCleanly();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d FAIL\n", g_failures);

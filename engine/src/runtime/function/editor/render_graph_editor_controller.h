@@ -314,6 +314,8 @@ class RenderGraphEditorController final {
   uint64_t m_live_revision{1};
 
   RenderGraphCanvasViewState m_view{};
+  bool m_has_measured_viewport{false};
+  bool m_pending_initial_fit{true};
   std::string m_selected_node_id;
   int m_selected_edge_index{-1};
   int m_selected_live_pass_order{-1};

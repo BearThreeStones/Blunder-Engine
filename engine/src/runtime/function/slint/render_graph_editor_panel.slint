@@ -278,6 +278,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
         height: 100%;
         flex-direction: column;
         flex-wrap: no-wrap;
+        alignment: stretch;
         spacing: 0px;
 
         // 1. Top Authoring Toolbar
@@ -293,6 +294,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                 height: 100%;
                 flex-direction: row;
                 flex-wrap: no-wrap;
+                alignment: stretch;
                 padding-left: 6px;
                 padding-right: 6px;
                 spacing: 4px;
@@ -351,6 +353,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                 height: 100%;
                 flex-direction: row;
                 flex-wrap: no-wrap;
+                alignment: stretch;
                 padding-left: 8px;
                 padding-right: 6px;
                 spacing: 6px;
@@ -401,6 +404,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
             vertical-stretch: 1;
             flex-direction: row;
             flex-wrap: no-wrap;
+            alignment: stretch;
             spacing: 0px;
 
             // Left Column: Add-Node Palette
@@ -416,6 +420,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     height: 100%;
                     flex-direction: column;
                     flex-wrap: no-wrap;
+                    alignment: stretch;
                     padding: 6px;
                     spacing: 4px;
 
@@ -499,6 +504,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                     width: 100%;
                                     height: 100%;
                                     flex-direction: column;
+                                    flex-wrap: no-wrap;
                                     padding-left: 6px;
                                     padding-right: 6px;
                                     alignment: center;
@@ -532,6 +538,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
 
             // Center Column: Interactive Node Canvas
             rg-canvas := Rectangle {
+                min-width: 0px;
+                preferred-width: 0px;
                 horizontal-stretch: 1;
                 background: EditorTheme.viewport;
                 clip: true;
@@ -712,6 +720,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                             height: 100%;
                             flex-direction: row;
                             flex-wrap: no-wrap;
+                            alignment: stretch;
                             padding-left: 7px;
                             padding-right: 5px;
                             spacing: 4px;
@@ -905,10 +914,12 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     height: 100%;
                     flex-direction: column;
                     flex-wrap: no-wrap;
+                    alignment: stretch;
                     padding: 6px;
                     spacing: 6px;
 
                     EditorSegmented {
+                        horizontal-stretch: 1;
                         segments: ["Inspector", "Live Inspector"];
                         selected: root.right-tab;
                         clicked(idx) => { root.right-tab = idx; }
@@ -917,7 +928,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     // Tab 0: Node Inspector
                     if root.right-tab == 0: Flickable {
                         vertical-stretch: 1;
-                        content-width: 298px;
+                        content-width: self.width;
+                        content-height: insp-col.preferred-height;
 
                         insp-col := VerticalLayout {
                             x: 0px;
@@ -955,6 +967,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
 
                                 FlexboxLayout {
                                     flex-direction: row;
+                                    flex-wrap: no-wrap;
                                     spacing: 10px;
                                     EditorToggle {
                                         text: "Enabled";
@@ -969,6 +982,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 }
 
                                 EditorSegmented {
+                                    horizontal-stretch: 1;
                                     segments: ["Graphics", "AsyncCompute"];
                                     selected: root.selected-node-queue;
                                     clicked(idx) => { root.selected-queue-changed(idx); }
@@ -999,6 +1013,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
 
                                 for param in root.selected-params: FlexboxLayout {
                                     flex-direction: column;
+                                    flex-wrap: no-wrap;
                                     spacing: 2px;
 
                                     Text {
@@ -1016,6 +1031,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
 
                                     if param.type-kind != 0: FlexboxLayout {
                                         flex-direction: row;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
                                         spacing: 4px;
 
                                         EditorCompactField {
@@ -1035,11 +1052,14 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 // Custom Ports
                                 if root.selected-node-allows-custom-ports: FlexboxLayout {
                                     flex-direction: column;
+                                    flex-wrap: no-wrap;
                                     spacing: 4px;
 
                                     Rectangle { height: 1px; background: EditorTheme.hairline; }
                                     FlexboxLayout {
                                         flex-direction: row;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
                                         cross-axis-alignment: center;
                                         Text {
                                             text: "Custom Ports";
@@ -1065,11 +1085,14 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                             width: 100%;
                                             height: 100%;
                                             flex-direction: column;
+                                            flex-wrap: no-wrap;
                                             padding: 4px;
                                             spacing: 3px;
 
                                             FlexboxLayout {
                                                 flex-direction: row;
+                                                flex-wrap: no-wrap;
+                                                alignment: stretch;
                                                 spacing: 3px;
                                                 cp-name := EditorCompactField {
                                                     horizontal-stretch: 1;
@@ -1085,6 +1108,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                             }
                                             FlexboxLayout {
                                                 flex-direction: row;
+                                                flex-wrap: no-wrap;
+                                                alignment: stretch;
                                                 spacing: 3px;
                                                 cross-axis-alignment: center;
                                                 EditorButton {
@@ -1148,6 +1173,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                             }
                                             FlexboxLayout {
                                                 flex-direction: row;
+                                                flex-wrap: no-wrap;
+                                                alignment: stretch;
                                                 spacing: 3px;
                                                 cp-usage := EditorCompactField {
                                                     horizontal-stretch: 1;
@@ -1173,11 +1200,14 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 // std430 Push Constants
                                 if root.selected-node-is-custom: FlexboxLayout {
                                     flex-direction: column;
+                                    flex-wrap: no-wrap;
                                     spacing: 4px;
 
                                     Rectangle { height: 1px; background: EditorTheme.hairline; }
                                     FlexboxLayout {
                                         flex-direction: row;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
                                         cross-axis-alignment: center;
                                         spacing: 4px;
                                         Text {
@@ -1209,11 +1239,14 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                             width: 100%;
                                             height: 100%;
                                             flex-direction: column;
+                                            flex-wrap: no-wrap;
                                             padding: 4px;
                                             spacing: 3px;
 
                                             FlexboxLayout {
                                                 flex-direction: row;
+                                                flex-wrap: no-wrap;
+                                                alignment: stretch;
                                                 spacing: 3px;
                                                 Text {
                                                     text: "@\{pc.offset-bytes}+\{pc.size-bytes}";
@@ -1234,6 +1267,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                             }
                                             FlexboxLayout {
                                                 flex-direction: row;
+                                                flex-wrap: no-wrap;
+                                                alignment: stretch;
                                                 spacing: 3px;
                                                 pc-type := EditorCompactField {
                                                     width: 56px;
@@ -1258,10 +1293,12 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         vertical-stretch: 1;
                         flex-direction: column;
                         flex-wrap: no-wrap;
+                        alignment: stretch;
                         spacing: 5px;
 
                         FlexboxLayout {
                             flex-direction: row;
+                            flex-wrap: no-wrap;
                             spacing: 4px;
                             EditorButton {
                                 text: root.live-paused ? "Resume" : "Pause";
@@ -1276,6 +1313,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
 
                         FlexboxLayout {
                             flex-direction: row;
+                            flex-wrap: no-wrap;
+                            alignment: stretch;
                             spacing: 4px;
                             Rectangle {
                                 horizontal-stretch: 1;
@@ -1316,6 +1355,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 width: 100%;
                                 height: 100%;
                                 flex-direction: column;
+                                flex-wrap: no-wrap;
                                 padding: 5px;
                                 spacing: 2px;
                                 Text { text: root.live-summary-line1; color: EditorTheme.default-text; font-size: 10px; overflow: elide; }
@@ -1332,6 +1372,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         }
 
                         EditorSegmented {
+                            horizontal-stretch: 1;
                             segments: ["Passes", "Resources", "Sync"];
                             selected: root.live-sub-tab;
                             clicked(idx) => { root.live-sub-tab = idx; }
@@ -1348,6 +1389,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 y: 0px;
                                 width: parent.width;
                                 flex-direction: column;
+                                flex-wrap: no-wrap;
                                 spacing: 2px;
 
                                 for lp in root.live-passes: Rectangle {
@@ -1363,6 +1405,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                         width: 100%;
                                         height: 100%;
                                         flex-direction: row;
+                                        flex-wrap: no-wrap;
+                                        alignment: stretch;
                                         padding-left: 5px;
                                         padding-right: 5px;
                                         spacing: 4px;
@@ -1430,6 +1474,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 y: 0px;
                                 width: parent.width;
                                 flex-direction: column;
+                                flex-wrap: no-wrap;
                                 spacing: 3px;
 
                                 for lr in root.live-resources: Rectangle {
@@ -1447,11 +1492,14 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                         width: 100%;
                                         height: 100%;
                                         flex-direction: column;
+                                        flex-wrap: no-wrap;
                                         padding: 4px;
                                         spacing: 2px;
 
                                         FlexboxLayout {
                                             flex-direction: row;
+                                            flex-wrap: no-wrap;
+                                            alignment: stretch;
                                             spacing: 4px;
                                             Text { text: lr.name; color: EditorTheme.default-text; font-size: 10px; overflow: elide; horizontal-stretch: 1; }
                                             Text { text: lr.vram-text; color: #76D69B; font-size: 9px; }
@@ -1497,6 +1545,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 y: 0px;
                                 width: parent.width;
                                 flex-direction: column;
+                                flex-wrap: no-wrap;
                                 spacing: 3px;
 
                                 for ls in root.live-syncs: Rectangle {
@@ -1510,6 +1559,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                         width: 100%;
                                         height: 100%;
                                         flex-direction: column;
+                                        flex-wrap: no-wrap;
                                         padding: 4px;
                                         spacing: 2px;
                                         Text {
@@ -1541,6 +1591,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                 width: 100%;
                 height: 100%;
                 flex-direction: column;
+                flex-wrap: no-wrap;
+                alignment: stretch;
                 spacing: 0px;
 
                 Rectangle {
@@ -1552,6 +1604,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         width: 100%;
                         height: 100%;
                         flex-direction: row;
+                        flex-wrap: no-wrap;
                         padding-left: 8px;
                         padding-right: 8px;
                         spacing: 10px;
@@ -1593,6 +1646,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         y: 0px;
                         width: parent.width;
                         flex-direction: column;
+                        flex-wrap: no-wrap;
                         spacing: 1px;
                         padding: 2px;
 
@@ -1604,6 +1658,8 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                 width: 100%;
                                 height: 100%;
                                 flex-direction: row;
+                                flex-wrap: no-wrap;
+                                alignment: stretch;
                                 padding-left: 6px;
                                 padding-right: 6px;
                                 spacing: 6px;

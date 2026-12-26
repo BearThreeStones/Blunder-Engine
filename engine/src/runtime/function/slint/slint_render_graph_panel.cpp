@@ -416,7 +416,11 @@ void SlintSystem::bindRenderGraphCallbacks(MainEditorWindow& component) {
 
   component.on_rg_canvas_resized([this](float w, float h) {
     if (!m_rg_controller) return;
+    const uint64_t rev_before = m_rg_controller->revision();
     m_rg_controller->setCanvasViewportSize(w, h);
+    if (m_rg_controller->revision() != rev_before) {
+      syncRenderGraphPanel(true);
+    }
   });
 
   component.on_rg_canvas_pan([this](float dx, float dy) {
