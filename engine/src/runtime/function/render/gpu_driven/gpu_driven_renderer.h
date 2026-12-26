@@ -17,6 +17,7 @@
 namespace Blunder {
 
 class GpuMesh;
+class JobSystem;
 class MeshShadowSystem;
 class SlangCompiler;
 class ShadowMapTarget;
@@ -26,9 +27,12 @@ class VulkanContext;
 class VulkanPipeline;
 class VulkanTexture;
 struct ForwardFrameState;
+struct RenderPosePatch;
 
 class GpuDrivenRenderer final {
  public:
+  static constexpr uint32_t k_parallel_min_grain = 128u;
+
   GpuDrivenRenderer() = default;
   ~GpuDrivenRenderer();
 
@@ -52,6 +56,40 @@ class GpuDrivenRenderer final {
   }
   /// Pose-only update of one packed / sorted instance. Does not change identity.
   void patchInstanceWorld(EntityId entity_id, const glm::mat4& model);
+  /// Batch pose-only update of packed / sorted instances with O(1) stamp
+  /// deduplication and parallel normal-matrix computation.
+  void patchInstanceWorldsBatch(const RenderPosePatch* patches, size_t count,
+                                JobSystem* job_system = nullptr);
+
+  /// Optional JobSystem override mirrored from RenderSystem. Setting nullptr
+  /// forces serial execution in uploadAndCull even when the global JobSystem
+  /// is live.
+  void setJobSystem(JobSystem* job_system) {
+    m_job_system_override = job_system;
+    m_has_job_system_override = true;
+  }
+  void clearJobSystemOverride() {
+    m_job_system_override = nullptr;
+    m_has_job_system_override = false;
+  }
+  JobSystem* resolveJobSystem() const;
+
+  /// Headless test helpers (no Vulkan initialization required).
+  void seedInstancesForHeadlessTest(const GpuDrivenDraw* draws, uint32_t count);
+  void setPackedIndexForHeadlessTest(uint32_t slot, uint32_t packed_index);
+  void updateInstanceTransformsForHeadlessTest(const GpuDrivenDraw* draws,
+                                               uint32_t count,
+                                               JobSystem* job_system = nullptr);
+  const eastl::vector<GpuDrivenDraw>& sortedDraws() const {
+    return m_sorted_draws;
+  }
+  const eastl::vector<GpuDrivenInstanceGpu>& instanceCpu() const {
+    return m_instance_cpu;
+  }
+  uint64_t packedFingerprint() const { return m_packed_fingerprint; }
+  uint64_t uploadedFingerprint(uint32_t frame) const {
+    return m_uploaded_fingerprint[frame % k_frames];
+  }
 
   static constexpr uint32_t k_viewport_view_slot = 0u;
   static constexpr uint32_t k_camera_preview_view_slot = 1u;
@@ -231,7 +269,8 @@ class GpuDrivenRenderer final {
   void createHiz(uint32_t width, uint32_t height);
   void packDraws(const GpuDrivenDraw* draws, uint32_t count,
                  const ForwardFrameState& frame_state);
-  void updateInstanceTransforms(const GpuDrivenDraw* draws, uint32_t count);
+  void updateInstanceTransforms(const GpuDrivenDraw* draws, uint32_t count,
+                                JobSystem* job_system = nullptr);
   void updateCullDescriptors(uint32_t frame, VkDescriptorSet set, VulkanBuffer* ubo,
                              VkImageView hiz_view, bool hiz_enabled, bool shadow);
   void updateEmitDescriptors(uint32_t frame, bool shadow,
@@ -271,6 +310,8 @@ class GpuDrivenRenderer final {
   VulkanAllocator* m_allocator{nullptr};
   SlangCompiler* m_compiler{nullptr};
   MeshShadowSystem* m_mesh_shadows{nullptr};
+  JobSystem* m_job_system_override{nullptr};
+  bool m_has_job_system_override{false};
   bool m_mesh_shaders_enabled{false};
 
   eastl::unique_ptr<VulkanPipeline> m_pbr_pipeline;
@@ -329,6 +370,15 @@ class GpuDrivenRenderer final {
   uint64_t m_sorted_draw_generation{~0ull};
   eastl::vector<GpuDrivenDraw> m_packed_draws;
   eastl::vector<uint32_t> m_packed_index_by_entity;
+  struct ResolvedInstancePatch {
+    uint32_t packed_index{0};
+    EntityId entity_id{k_invalid_entity_id};
+    glm::mat4 model{1.0f};
+  };
+  eastl::vector<uint32_t> m_batch_slot_stamp;
+  eastl::vector<uint32_t> m_batch_slot_task_idx;
+  uint32_t m_batch_stamp{0};
+  eastl::vector<ResolvedInstancePatch> m_patch_batch_scratch;
   eastl::vector<MeshBatch> m_batches;
   eastl::vector<GpuDrivenInstanceGpu> m_instance_cpu;
   eastl::vector<GpuDrivenMeshletGpu> m_meshlet_cpu;

@@ -17,9 +17,16 @@
 namespace Blunder {
 
 class GpuMesh;
+class JobSystem;
 class MaterialAsset;
 class VulkanTexture;
 struct ForwardOpaqueDraw;
+
+/// POD pose-only update payload for batch unskinned transform patching.
+struct RenderPosePatch {
+  EntityId entity_id{k_invalid_entity_id};
+  glm::mat4 model{1.0f};
+};
 
 enum class DrawBucket : uint8_t {
   None = 0,
@@ -112,6 +119,8 @@ struct GpuDrivenDrawBucketSoA {
 /// whose element pointers stay stable across in-place pose/texture patches.
 class RenderDrawTable final {
  public:
+  static constexpr uint32_t k_parallel_min_grain = 128u;
+
   RenderDrawTable() = default;
 
   bool addOpaque(GpuMesh* gpu_mesh, eastl::shared_ptr<MaterialAsset> material,
@@ -143,6 +152,16 @@ class RenderDrawTable final {
   bool updatePose(EntityId entity_id, const glm::mat4& model, GpuMesh* gpu_mesh,
                   eastl::vector<glm::mat4> gpu_bone_palette,
                   bool& out_was_gpu_driven);
+
+  /// Batch pose-only update for unskinned entities (model + world_bounds +
+  /// in-place gpuDrivenCompat patch). Handles duplicate EntityIds with
+  /// last-wins semantics and rejects stale generations. Writes changed
+  /// GPU-driven EntityIds/models to `out_changed_gpu_driven` in deterministic
+  /// resolved order.
+  bool updatePosesBatch(const RenderPosePatch* patches, size_t count,
+                        eastl::vector<RenderPosePatch>& out_changed_gpu_driven,
+                        JobSystem* job_system = nullptr,
+                        uint32_t* out_resolved_count = nullptr);
 
   bool clearOpaque();
   bool clearTransparent();
@@ -218,14 +237,16 @@ class RenderDrawTable final {
   }
 
   /// Extracts ForwardOpaqueDraw records from the opaque SoA bucket.
-  void buildForwardOpaqueDraws(eastl::vector<ForwardOpaqueDraw>& out) const;
+  void buildForwardOpaqueDraws(eastl::vector<ForwardOpaqueDraw>& out,
+                               JobSystem* job_system = nullptr) const;
 
   /// Zero-copy back-to-front transparent sort (streams only model translations
   /// into `scratch`, never copies `bone_palettes` or `shared_ptr<MaterialAsset>`).
   void buildSortedTransparentDraws(
       const glm::vec3& camera_pos, eastl::vector<ForwardOpaqueDraw>& out,
       eastl::vector<TransparentSortEntry>& scratch,
-      bool include_bone_palette = true) const;
+      bool include_bone_palette = true,
+      JobSystem* job_system = nullptr) const;
 
   /// Lazily synchronized AoS compatibility view for GpuDrivenRenderer and
   /// MeshShadowSystem. Element pointers remain stable across in-place
@@ -248,6 +269,21 @@ class RenderDrawTable final {
 
   mutable eastl::vector<GpuDrivenDraw> m_gpu_driven_compat;
   mutable bool m_gpu_driven_compat_dirty{false};
+
+  // Reusable scratch buffers (zero steady-state heap allocations).
+  mutable eastl::vector<uint8_t> m_draw_valid_scratch;
+  struct ResolvedPosePatch {
+    DrawBucket bucket{DrawBucket::None};
+    uint32_t dense_index{0};
+    EntityId entity_id{k_invalid_entity_id};
+    glm::mat4 model{1.0f};
+    uint8_t palette_cleared{0};
+  };
+  eastl::vector<uint32_t> m_batch_slot_stamp;
+  eastl::vector<uint32_t> m_batch_slot_task_idx;
+  uint32_t m_batch_stamp{0};
+  eastl::vector<ResolvedPosePatch> m_resolved_pose_scratch;
+  eastl::vector<uint8_t> m_pose_changed_scratch;
 };
 
 }  // namespace Blunder

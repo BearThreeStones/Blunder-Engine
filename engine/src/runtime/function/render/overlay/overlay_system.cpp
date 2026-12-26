@@ -125,7 +125,8 @@ void OverlaySystem::rebuildPickInstancesIfNeeded(SceneInstance& scene,
       m_pick_instances.isSyncedWith(scene, &render_system)) {
     return;
   }
-  m_pick_instances.syncIncremental(scene, &render_system);
+  m_pick_instances.syncIncremental(scene, &render_system,
+                                   render_system.resolveJobSystem());
   m_pick_instances.uploadToGpu(m_resources.vk_allocator, sync);
   m_pick_instances_dirty = false;
 }

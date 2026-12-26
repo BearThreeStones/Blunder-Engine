@@ -6,12 +6,15 @@
 
 namespace Blunder {
 
+class JobSystem;
 class MeshAsset;
 class RenderSystem;
 class SceneInstance;
 
 /// Rebuilds the render draw list from mesh renderers on a scene instance.
-void syncSceneToRender(RenderSystem* render_system, SceneInstance* scene_instance);
+void syncSceneToRender(RenderSystem* render_system,
+                       SceneInstance* scene_instance,
+                       JobSystem* job_system = nullptr);
 
 /// Bind-pose MeshRenderer draw (Placement Preview / no Entity).
 void submitStandaloneMeshToRender(RenderSystem* render_system,

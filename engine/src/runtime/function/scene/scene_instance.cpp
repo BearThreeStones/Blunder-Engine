@@ -20,6 +20,7 @@
 #include "runtime/function/editor/animation_clip_resolve.h"
 #include "runtime/function/editor/inspector_skeleton_modifier_ops.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/job/job_system.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/scene/scene_serializer.h"
 #include "runtime/resource/asset/material_asset.h"
@@ -2529,6 +2530,13 @@ void SceneInstance::updateWorldMatricesForEntityAndDescendants(
   }
 }
 
+JobSystem* SceneInstance::resolveJobSystem() const {
+  if (m_has_job_system_override) {
+    return m_job_system_override;
+  }
+  return g_runtime_global_context.m_job_system.get();
+}
+
 void SceneInstance::rebuildWorldMatrices() {
   PhysicsFrameSample sample(&PhysicsFrameTrace::rebuild_ms,
                             &PhysicsFrameTrace::rebuilds);
@@ -2557,7 +2565,8 @@ void SceneInstance::rebuildWorldMatrices() {
       scene_to_world, s2w_identity,
       [&](uint32_t slot, const Mat4& previous, const Mat4& next) {
         noteChangedWorld(slot, previous, next);
-      });
+      },
+      resolveJobSystem());
   m_world_matrices_dirty = false;
 }
 

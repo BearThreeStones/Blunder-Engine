@@ -33,6 +33,7 @@ class DeferredRenderPath;
 class ForwardRenderPath;
 class GpuDrivenRenderer;
 class IEditorViewportCamera;
+class JobSystem;
 class OverlaySystem;
 class PlaySessionController;
 class SceneInstance;
@@ -228,6 +229,19 @@ class RenderSystem final {
   bool updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                           GpuMesh* gpu_mesh,
                           eastl::vector<glm::mat4> gpu_bone_palette);
+  /// Batch pose-only update for unskinned entities (delegates to
+  /// RenderDrawTable::updatePosesBatch + GpuDrivenRenderer / MeshShadowSystem
+  /// batch helpers).
+  bool updateMeshDrawPosesBatch(const RenderPosePatch* patches, size_t count,
+                                JobSystem* job_system = nullptr);
+
+  /// Optional JobSystem override for parallel draw extraction and batch pose
+  /// updates. Setting nullptr forces serial execution even when
+  /// g_runtime_global_context has a live JobSystem.
+  void setJobSystem(JobSystem* job_system);
+  void clearJobSystemOverride();
+  JobSystem* jobSystem() const { return m_job_system_override; }
+  JobSystem* resolveJobSystem() const;
   void markPickInstancesDirty();
   uint64_t pickInstancesDirtyMarkCount() const {
     return m_pick_dirty_mark_count;
@@ -425,6 +439,9 @@ class RenderSystem final {
   eastl::vector<TransparentSortEntry> m_transparent_sort_scratch;
   eastl::vector<ForwardOpaqueDraw> m_opaque_forward_scratch;
   eastl::vector<ForwardOpaqueDraw> m_transparent_forward_scratch;
+  eastl::vector<RenderPosePatch> m_changed_gpu_driven_pose_scratch;
+  JobSystem* m_job_system_override{nullptr};
+  bool m_has_job_system_override{false};
   bool m_in_gpu_driven_draw_batch{false};
   bool m_gpu_driven_draw_batch_dirty{false};
   uint64_t m_gpu_driven_draw_generation{0};

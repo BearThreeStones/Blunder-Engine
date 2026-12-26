@@ -720,6 +720,9 @@ void RenderSystem::initializeVulkanPath(const RenderSystemInitInfo& info) {
       m_deferred_path ? m_deferred_path->gbufferRenderPass() : VK_NULL_HANDLE);
   m_gpu_driven_renderer->resizeHiZ(offscreen_desc.width, offscreen_desc.height);
   m_gpu_driven_renderer->setMeshShadows(m_mesh_shadows.get());
+  if (m_has_job_system_override) {
+    m_gpu_driven_renderer->setJobSystem(m_job_system_override);
+  }
 
   LOG_INFO(
       "[RenderSystem] PBR pipelines ready (descriptor layout shared: opaque={}, "
@@ -1358,6 +1361,29 @@ void RenderSystem::setSceneRenderSyncCache(
   m_scene_render_sync_cache = eastl::move(cache);
 }
 
+void RenderSystem::setJobSystem(JobSystem* job_system) {
+  m_job_system_override = job_system;
+  m_has_job_system_override = true;
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->setJobSystem(job_system);
+  }
+}
+
+void RenderSystem::clearJobSystemOverride() {
+  m_job_system_override = nullptr;
+  m_has_job_system_override = false;
+  if (m_gpu_driven_renderer) {
+    m_gpu_driven_renderer->clearJobSystemOverride();
+  }
+}
+
+JobSystem* RenderSystem::resolveJobSystem() const {
+  if (m_has_job_system_override) {
+    return m_job_system_override;
+  }
+  return g_runtime_global_context.m_job_system.get();
+}
+
 bool RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model,
                                       GpuMesh* gpu_mesh,
                                       eastl::vector<glm::mat4> gpu_bone_palette) {
@@ -1379,6 +1405,40 @@ bool RenderSystem::updateMeshDrawPose(EntityId entity_id, const glm::mat4& model
     }
     if (m_mesh_shadows) {
       m_mesh_shadows->patchCasterWorld(entity_id, model);
+    }
+  }
+  return true;
+}
+
+bool RenderSystem::updateMeshDrawPosesBatch(const RenderPosePatch* patches,
+                                            size_t count,
+                                            JobSystem* job_system) {
+  if (patches == nullptr || count == 0u) {
+    return false;
+  }
+  PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
+  PhysicsFrameTimer write_timer(&PhysicsFrameTrace::sync_patch_write_ms);
+  JobSystem* jobs =
+      (job_system != nullptr) ? job_system : resolveJobSystem();
+  uint32_t resolved_count = 0u;
+  const bool any_changed = m_draw_table.updatePosesBatch(
+      patches, count, m_changed_gpu_driven_pose_scratch, jobs,
+      &resolved_count);
+  trace.sync_patch_scan_n += resolved_count;
+  if (!any_changed) {
+    return false;
+  }
+  m_pose_dirty = true;
+  if (!m_changed_gpu_driven_pose_scratch.empty()) {
+    if (m_gpu_driven_renderer) {
+      m_gpu_driven_renderer->patchInstanceWorldsBatch(
+          m_changed_gpu_driven_pose_scratch.data(),
+          m_changed_gpu_driven_pose_scratch.size(), jobs);
+    }
+    if (m_mesh_shadows) {
+      m_mesh_shadows->patchCasterWorldsBatch(
+          m_changed_gpu_driven_pose_scratch.data(),
+          m_changed_gpu_driven_pose_scratch.size());
     }
   }
   return true;
@@ -1706,7 +1766,8 @@ bool RenderSystem::recordCameraPreviewPass(
   m_draw_table.buildSortedTransparentDraws(cam.position,
                                            preview_transparent_draws,
                                            m_transparent_sort_scratch,
-                                           /*include_bone_palette=*/false);
+                                           /*include_bone_palette=*/false,
+                                           resolveJobSystem());
 
   if (!m_camera_preview_deferred) {
     clearCameraPreviewPresentation();
@@ -3743,9 +3804,10 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     offscreen->setActiveBufferIndex(m_current_frame);
   }
 
+  JobSystem* draw_jobs = resolveJobSystem();
   eastl::vector<ForwardOpaqueDraw>& opaque_draws = m_opaque_forward_scratch;
   opaque_draws.clear();
-  m_draw_table.buildForwardOpaqueDraws(opaque_draws);
+  m_draw_table.buildForwardOpaqueDraws(opaque_draws, draw_jobs);
 
   eastl::vector<ForwardOpaqueDraw>& transparent_draws =
       m_transparent_forward_scratch;
@@ -3753,7 +3815,8 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   m_draw_table.buildSortedTransparentDraws(frame_state.camera_position,
                                            transparent_draws,
                                            m_transparent_sort_scratch,
-                                           /*include_bone_palette=*/true);
+                                           /*include_bone_palette=*/true,
+                                           draw_jobs);
 
   phases.mark("drawListMs");
   uint32_t preview_width = 0;

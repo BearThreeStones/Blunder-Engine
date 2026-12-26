@@ -8,6 +8,7 @@
 
 #include "EASTL/sort.h"
 
+#include "runtime/function/job/job_system.h"
 #include "runtime/function/render/render_bounds_math.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/vulkan/vulkan_allocator.h"
@@ -167,8 +168,15 @@ class PickInstanceBuffer::VulkanPickGpuSink final : public IPickGpuSink {
   eastl::vector<VulkanBufferUploadRange> m_vk_ranges;
 };
 
+struct PickTransformTask {
+  uint32_t dense{0};
+  glm::mat4 world{1.0f};
+};
+
 struct PickInstanceBuffer::SyncScratch {
   eastl::vector<SceneInstance::MeshStateChange> state_changes;
+  eastl::vector<PickTransformTask> transform_tasks;
+  eastl::vector<uint8_t> transform_changed;
 };
 
 PickInstanceBuffer::PickInstanceBuffer()
@@ -228,9 +236,9 @@ uint32_t PickInstanceBuffer::findDenseIndex(EntityId id) const {
   return dense;
 }
 
-bool PickInstanceBuffer::evaluatePickable(
+bool PickInstanceBuffer::evaluatePickableMetadata(
     SceneInstance& scene, RenderSystem* render_system, EntityId id,
-    glm::mat4& out_world_matrix, AABB& out_local_bounds, AABB& out_world_bounds,
+    glm::mat4& out_world_matrix, AABB& out_local_bounds,
     EntityId& out_parent_id, PickColdDrawMeta& out_meta) const {
   if (!scene.isValidEntity(id) || scene.isOmittedFromDocument(id) ||
       !scene.isActiveInHierarchy(id)) {
@@ -287,11 +295,22 @@ bool PickInstanceBuffer::evaluatePickable(
 
   out_world_matrix = scene.getWorldMatrix(id);
   out_local_bounds = renderer->mesh->getLocalBounds();
-  out_world_bounds =
-      computeConservativeWorldAabb(out_local_bounds, out_world_matrix);
   const Entity* entity = scene.getEntity(id);
   out_parent_id =
       entity != nullptr ? entity->getParentId() : k_invalid_entity_id;
+  return true;
+}
+
+bool PickInstanceBuffer::evaluatePickable(
+    SceneInstance& scene, RenderSystem* render_system, EntityId id,
+    glm::mat4& out_world_matrix, AABB& out_local_bounds, AABB& out_world_bounds,
+    EntityId& out_parent_id, PickColdDrawMeta& out_meta) const {
+  if (!evaluatePickableMetadata(scene, render_system, id, out_world_matrix,
+                                out_local_bounds, out_parent_id, out_meta)) {
+    return false;
+  }
+  out_world_bounds =
+      computeConservativeWorldAabb(out_local_bounds, out_world_matrix);
   return true;
 }
 
@@ -334,7 +353,8 @@ void PickInstanceBuffer::clear() {
 }
 
 void PickInstanceBuffer::rebuild(SceneInstance& scene,
-                                 RenderSystem* render_system) {
+                                 RenderSystem* render_system,
+                                 JobSystem* job_system) {
   scene.ensureWorldMatrices();
 
   m_dense_by_entity_slot.clear();
@@ -349,36 +369,68 @@ void PickInstanceBuffer::rebuild(SceneInstance& scene,
   m_draws_cache.clear();
   m_draws_cache_dirty = true;
 
-  scene.forEachMeshRenderer([&](EntityId entity_id,
-                                const MeshRendererComponent&) {
-    glm::mat4 world_matrix(1.0f);
-    AABB local_bounds{};
-    AABB world_bounds{};
-    EntityId parent_id = k_invalid_entity_id;
-    PickColdDrawMeta meta{};
-    if (!evaluatePickable(scene, render_system, entity_id, world_matrix,
-                          local_bounds, world_bounds, parent_id, meta)) {
-      return;
-    }
+  const size_t expected = scene.meshRendererCount();
+  m_entity_ids.reserve(expected);
+  m_parent_ids.reserve(expected);
+  m_flags.reserve(expected);
+  m_local_bounds.reserve(expected);
+  m_world_matrices.reserve(expected);
+  m_draw_meta.reserve(expected);
 
-    const uint32_t dense = static_cast<uint32_t>(m_entity_ids.size());
-    PickInstanceGpu row{};
-    row.entity_id = static_cast<uint32_t>(entity_id);
-    row.parent_id = static_cast<uint32_t>(parent_id);
-    row.flags = k_pick_instance_pickable;
-    row.draw_index = meta.has_draw ? dense : 0u;
-    writeWorldAabb(row, world_bounds);
+  // Phase 1: owner-thread metadata/residency gather (zero SceneInstance/Vulkan
+  // access on worker threads).
+  scene.forEachMeshRenderer(
+      [&](EntityId entity_id, const MeshRendererComponent&) {
+        glm::mat4 world_matrix(1.0f);
+        AABB local_bounds{};
+        EntityId parent_id = k_invalid_entity_id;
+        PickColdDrawMeta meta{};
+        if (!evaluatePickableMetadata(scene, render_system, entity_id,
+                                      world_matrix, local_bounds, parent_id,
+                                      meta)) {
+          return;
+        }
+        const uint32_t dense = static_cast<uint32_t>(m_entity_ids.size());
+        m_entity_ids.push_back(entity_id);
+        m_parent_ids.push_back(parent_id);
+        m_flags.push_back(k_pick_instance_pickable);
+        m_local_bounds.push_back(local_bounds);
+        m_world_matrices.push_back(world_matrix);
+        m_draw_meta.push_back(meta);
+        setSparseIndex(entity_id, dense);
+      });
 
-    m_entity_ids.push_back(entity_id);
-    m_parent_ids.push_back(parent_id);
-    m_flags.push_back(k_pick_instance_pickable);
-    m_local_bounds.push_back(local_bounds);
-    m_world_bounds.push_back(world_bounds);
-    m_world_matrices.push_back(world_matrix);
-    m_gpu_instances.push_back(row);
-    m_draw_meta.push_back(meta);
-    setSparseIndex(entity_id, dense);
-  });
+  // Phase 2: parallel conservative world AABB & PickInstanceGpu packing.
+  const size_t n = m_entity_ids.size();
+  m_world_bounds.resize(n);
+  m_gpu_instances.resize(n);
+  if (n > 0u) {
+    const EntityId* entity_ids = m_entity_ids.data();
+    const EntityId* parent_ids = m_parent_ids.data();
+    const AABB* local_bounds = m_local_bounds.data();
+    const glm::mat4* world_matrices = m_world_matrices.data();
+    const PickColdDrawMeta* draw_meta = m_draw_meta.data();
+    AABB* world_bounds_out = m_world_bounds.data();
+    PickInstanceGpu* gpu_out = m_gpu_instances.data();
+
+    parallelForRange(
+        job_system, 0u, static_cast<uint32_t>(n),
+        k_rebuild_parallel_min_grain,
+        [=](uint32_t c_begin, uint32_t c_end) {
+          for (uint32_t i = c_begin; i < c_end; ++i) {
+            const AABB wb = computeConservativeWorldAabb(local_bounds[i],
+                                                         world_matrices[i]);
+            world_bounds_out[i] = wb;
+            PickInstanceGpu row{};
+            row.entity_id = static_cast<uint32_t>(entity_ids[i]);
+            row.parent_id = static_cast<uint32_t>(parent_ids[i]);
+            row.flags = k_pick_instance_pickable;
+            row.draw_index = draw_meta[i].has_draw ? i : 0u;
+            writeWorldAabb(row, wb);
+            gpu_out[i] = row;
+          }
+        });
+  }
 
   m_has_synced_baseline = true;
   m_synced_scene = &scene;
@@ -616,8 +668,74 @@ bool PickInstanceBuffer::refreshTextures(SceneInstance& scene,
   return any_changed;
 }
 
+void PickInstanceBuffer::patchEntityTransformsBatch(
+    SceneInstance& scene, const eastl::vector<EntityId>& ids,
+    JobSystem* job_system) {
+  eastl::vector<PickTransformTask>& tasks = m_sync_scratch->transform_tasks;
+  eastl::vector<uint8_t>& changed = m_sync_scratch->transform_changed;
+  tasks.clear();
+  if (tasks.capacity() < ids.size()) {
+    tasks.reserve(ids.size());
+  }
+
+  // `ids` is already sorted and deduplicated by EntityId, so every resolved
+  // `dense` index is strictly unique.
+  for (EntityId id : ids) {
+    const uint32_t dense = findDenseIndex(id);
+    if (dense == k_invalid_index) {
+      continue;
+    }
+    tasks.push_back(PickTransformTask{dense, scene.getWorldMatrix(id)});
+  }
+
+  const uint32_t task_count = static_cast<uint32_t>(tasks.size());
+  if (task_count == 0u) {
+    return;
+  }
+  if (changed.size() < task_count) {
+    changed.resize(task_count);
+  }
+
+  const PickTransformTask* task_ptr = tasks.data();
+  const AABB* local_bounds = m_local_bounds.data();
+  glm::mat4* world_matrices = m_world_matrices.data();
+  AABB* world_bounds_out = m_world_bounds.data();
+  PickInstanceGpu* gpu_out = m_gpu_instances.data();
+  uint8_t* changed_out = changed.data();
+
+  parallelForRange(
+      job_system, 0u, task_count, k_patch_parallel_min_grain,
+      [=](uint32_t c_begin, uint32_t c_end) {
+        for (uint32_t k = c_begin; k < c_end; ++k) {
+          const uint32_t dense = task_ptr[k].dense;
+          const glm::mat4& world = task_ptr[k].world;
+          if (sameMatrixExact(world_matrices[dense], world)) {
+            changed_out[k] = 0u;
+            continue;
+          }
+          const AABB wb =
+              computeConservativeWorldAabb(local_bounds[dense], world);
+          world_matrices[dense] = world;
+          world_bounds_out[dense] = wb;
+          writeWorldAabb(gpu_out[dense], wb);
+          changed_out[k] = 1u;
+        }
+      });
+
+  for (uint32_t k = 0u; k < task_count; ++k) {
+    if (changed[k] == 0u) {
+      continue;
+    }
+    const uint32_t dense = tasks[k].dense;
+    markDirtyRange(dense, dense + 1u);
+    m_draws_cache_dirty = true;
+    ++m_generation;
+  }
+}
+
 PickSyncMode PickInstanceBuffer::syncIncremental(SceneInstance& scene,
-                                                 RenderSystem* render_system) {
+                                                 RenderSystem* render_system,
+                                                 JobSystem* job_system) {
   scene.ensureWorldMatrices();
 
   const uint64_t catalog_gen =
@@ -626,7 +744,7 @@ PickSyncMode PickInstanceBuffer::syncIncremental(SceneInstance& scene,
       m_synced_scene_uid != scene.instanceUid() ||
       m_synced_render_system != render_system ||
       catalog_gen != m_synced_gpu_mesh_catalog_generation) {
-    rebuild(scene, render_system);
+    rebuild(scene, render_system, job_system);
     return PickSyncMode::FullRebuild;
   }
 
@@ -662,14 +780,14 @@ PickSyncMode PickInstanceBuffer::syncIncremental(SceneInstance& scene,
       scene.collectMeshWorldChangesSince(m_synced_mesh_world_generation,
                                          m_world_changes_scratch);
   if (!state_ok || !world_ok) {
-    rebuild(scene, render_system);
+    rebuild(scene, render_system, job_system);
     return PickSyncMode::FullRebuild;
   }
 
   const size_t total_events =
       state_changes.size() + m_world_changes_scratch.size();
   if (m_entity_ids.size() > 128u && total_events * 2u > m_entity_ids.size()) {
-    rebuild(scene, render_system);
+    rebuild(scene, render_system, job_system);
     return PickSyncMode::FullRebuild;
   }
 
@@ -688,8 +806,17 @@ PickSyncMode PickInstanceBuffer::syncIncremental(SceneInstance& scene,
                       m_world_changes_scratch.end()),
         m_world_changes_scratch.end());
   }
-  for (EntityId id : m_world_changes_scratch) {
-    patchEntityTransform(scene, id);
+  if (m_world_changes_scratch.size() >=
+          static_cast<size_t>(k_patch_parallel_min_grain) * 2u &&
+      job_system != nullptr &&
+      job_system->canDispatchParallel(
+          static_cast<uint32_t>(m_world_changes_scratch.size()),
+          k_patch_parallel_min_grain)) {
+    patchEntityTransformsBatch(scene, m_world_changes_scratch, job_system);
+  } else {
+    for (EntityId id : m_world_changes_scratch) {
+      patchEntityTransform(scene, id);
+    }
   }
 
   m_synced_mesh_state_generation = cur_state_gen;

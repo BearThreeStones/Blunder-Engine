@@ -20,6 +20,7 @@
 namespace Blunder {
 
 class GpuMesh;
+class JobSystem;
 class RenderSystem;
 class SceneInstance;
 class VulkanAllocator;
@@ -96,6 +97,8 @@ class PickInstanceBuffer final {
   static constexpr uint32_t k_dirty_range_merge_gap = 4u;
   static constexpr size_t k_max_patch_ranges = 64u;
   static constexpr size_t k_pending_ranges_overflow_cap = 512u;
+  static constexpr uint32_t k_rebuild_parallel_min_grain = 256u;
+  static constexpr uint32_t k_patch_parallel_min_grain = 128u;
 
   PickInstanceBuffer();
   ~PickInstanceBuffer();
@@ -104,9 +107,11 @@ class PickInstanceBuffer final {
   PickInstanceBuffer& operator=(const PickInstanceBuffer&) = delete;
 
   void clear();
-  void rebuild(SceneInstance& scene, RenderSystem* render_system);
+  void rebuild(SceneInstance& scene, RenderSystem* render_system,
+               JobSystem* job_system = nullptr);
   PickSyncMode syncIncremental(SceneInstance& scene,
-                               RenderSystem* render_system);
+                               RenderSystem* render_system,
+                               JobSystem* job_system = nullptr);
 
   bool upsertEntity(SceneInstance& scene, RenderSystem* render_system,
                     EntityId id);
@@ -183,11 +188,20 @@ class PickInstanceBuffer final {
   void markAllSlotsFullUpload();
   void setSparseIndex(EntityId id, uint32_t dense_index);
   uint32_t findDenseIndex(EntityId id) const;
+  bool evaluatePickableMetadata(SceneInstance& scene,
+                                RenderSystem* render_system, EntityId id,
+                                glm::mat4& out_world_matrix,
+                                AABB& out_local_bounds,
+                                EntityId& out_parent_id,
+                                PickColdDrawMeta& out_meta) const;
   bool evaluatePickable(SceneInstance& scene, RenderSystem* render_system,
                         EntityId id, glm::mat4& out_world_matrix,
                         AABB& out_local_bounds, AABB& out_world_bounds,
                         EntityId& out_parent_id,
                         PickColdDrawMeta& out_meta) const;
+  void patchEntityTransformsBatch(SceneInstance& scene,
+                                  const eastl::vector<EntityId>& ids,
+                                  JobSystem* job_system);
   void fillPickDraw(uint32_t dense, PickOverlay::PickDraw& out_draw) const;
 
   // Sparse entity slot -> dense pick row index (generation checked via
