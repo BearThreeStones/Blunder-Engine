@@ -1,6 +1,8 @@
 #include "runtime/function/editor/animation_tree_canvas_document.h"
 
 #include "runtime/core/log/log_system.h"
+#include "runtime/core/object/animation_player.h"
+#include "runtime/core/object/animation_tree.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/resource/asset/asset_yaml.h"
@@ -112,8 +114,7 @@ void test_pipeline_nodes_and_base_selection_crud() {
   expect_true("clear base", doc.clearBaseNode());
   expect_true("base empty", doc.topology().base_blend2_node.empty());
   expect_true("remove blend2", doc.removeBlend2("UpperBody"));
-  expect_true("state ref cleared",
-              doc.topology().states[0].blend_space_node.empty());
+  expect_true("dependent blend2 state removed", doc.topology().states.empty());
 
   expect_true("oneshot set", doc.setOneShotClip("jump"));
   expect_true("oneshot clear", doc.clearOneShotClip());
@@ -216,6 +217,9 @@ void test_blendspace_1d_and_2d_full_crud_and_cascades() {
 
   expect_true("remove bs1d", doc.removeBlendSpace1D("Move1D"));
   expect_true("base cleared", doc.topology().base_blend_space_node.empty());
+  expect_true("dependent bs1d state removed",
+              doc.topology().states.size() == 1 &&
+                  doc.topology().states[0].name == "B");
   expect_true("edge pruned", doc.topology().transitions.empty());
   expect_true("crumb popped to root",
               doc.currentBreadcrumb().kind ==
@@ -576,6 +580,90 @@ void test_review_fixes_wip_blend2_positions_rename_dedup_params_and_ranges() {
               !AssetYaml::parseAnimationTreeTopologyData(bad_bs2d, bad_parsed));
 }
 
+void test_removing_referenced_blend_nodes_keeps_topology_applicable() {
+  auto make_clip = [](const char* name) {
+    AnimationClipData clip;
+    clip.name = name;
+    clip.duration = 1.0f;
+    return clip;
+  };
+
+  AnimationPlayer player;
+  AnimationTree tree;
+  tree.bindAnimationPlayer(&player);
+  player.setClipGuid("idle", "00000000-0000-0000-0000-000000001001");
+  player.injectClipData("00000000-0000-0000-0000-000000001001",
+                        make_clip("idle"));
+  player.setClipGuid("walk", "00000000-0000-0000-0000-000000001002");
+  player.injectClipData("00000000-0000-0000-0000-000000001002",
+                        make_clip("walk"));
+
+  AnimationTreeCanvasDocument doc = openEmptyDoc();
+  expect_true("add clip state", doc.addState("Idle", "clip", "idle"));
+
+  // BlendSpace1D referenced by a start state with an at_end transition.
+  expect_true("add bs1d", doc.addBlendSpace1D("Move1D"));
+  expect_true("add bs1d point", doc.addBlendSpace1DPoint("Move1D", "walk", 0.0f));
+  expect_true("add bs1d state", doc.addState("S1D", "blendSpace1D", "Move1D"));
+  expect_true("set start S1D", doc.setStartState("S1D"));
+  expect_true("layout S1D", doc.setNodePosition("S1D", 10.0f, 20.0f));
+  AnimationTreeTopologyData::TransitionDef e1;
+  e1.from_state = "S1D";
+  e1.to_state = "Idle";
+  e1.at_end = true;
+  expect_true("add e1", doc.addTransition(e1));
+
+  // BlendSpace2D referenced by a state with an incoming at_end transition.
+  expect_true("add bs2d", doc.addBlendSpace2D("Strafe2D"));
+  expect_true("add bs2d point",
+              doc.addBlendSpace2DPoint("Strafe2D", "walk", 0.0f, 0.0f));
+  expect_true("add bs2d state", doc.addState("S2D", "blendSpace2D", "Strafe2D"));
+  expect_true("layout S2D", doc.setNodePosition("S2D", 30.0f, 40.0f));
+  AnimationTreeTopologyData::TransitionDef e2;
+  e2.from_state = "Idle";
+  e2.to_state = "S2D";
+  e2.at_end = true;
+  expect_true("add e2", doc.addTransition(e2));
+
+  // Blend2 referenced by a state with an outgoing at_end transition.
+  expect_true("add b2", doc.addBlend2("UpperB2", "idle", "walk", 0.5f));
+  expect_true("add b2 state", doc.addState("SB2", "blend2", "UpperB2"));
+  expect_true("layout SB2", doc.setNodePosition("SB2", 50.0f, 60.0f));
+  AnimationTreeTopologyData::TransitionDef e3;
+  e3.from_state = "SB2";
+  e3.to_state = "Idle";
+  e3.at_end = true;
+  expect_true("add e3", doc.addTransition(e3));
+
+  expect_true("initial apply ok", tree.applyTopologyData(doc.topology()));
+
+  // Delete BlendSpace1D and verify topology stays applicable.
+  expect_true("rm bs1d", doc.removeBlendSpace1D("Move1D"));
+  expect_true("start cleared after S1D removed",
+              doc.topology().start_state.empty());
+  expect_true("apply after bs1d removal",
+              tree.applyTopologyData(doc.topology()));
+  expect_true("undo bs1d removal", doc.undo());
+  expect_true("S1D restored on undo",
+              doc.topology().start_state == "S1D");
+  expect_true("re-rm bs1d", doc.removeBlendSpace1D("Move1D"));
+
+  // Delete BlendSpace2D and verify topology stays applicable.
+  expect_true("rm bs2d", doc.removeBlendSpace2D("Strafe2D"));
+  expect_true("apply after bs2d removal",
+              tree.applyTopologyData(doc.topology()));
+
+  // Delete Blend2 and verify topology stays applicable.
+  expect_true("rm b2", doc.removeBlend2("UpperB2"));
+  expect_true("only Idle remains",
+              doc.topology().states.size() == 1 &&
+                  doc.topology().states[0].name == "Idle");
+  expect_true("all dependent edges removed",
+              doc.topology().transitions.empty());
+  expect_true("apply after b2 removal",
+              tree.applyTopologyData(doc.topology()));
+}
+
 }  // namespace
 
 int main() {
@@ -587,6 +675,7 @@ int main() {
   test_breadcrumb_navigation_and_auto_reconciliation();
   test_save_load_yaml_round_trip_all_slice1_features();
   test_review_fixes_wip_blend2_positions_rename_dedup_params_and_ranges();
+  test_removing_referenced_blend_nodes_keeps_topology_applicable();
   const int failures = g_failures;
   Blunder::g_runtime_global_context.m_logger_system.reset();
   if (failures != 0) {

@@ -289,6 +289,9 @@ bool applyDocumentTopologyToLiveTree(const AnimationTreeCanvasDocument& doc,
   if (!doc.isOpen() || tree == nullptr) {
     return false;
   }
+  if (!tree->validateTopologyData(doc.topology())) {
+    return false;
+  }
   const bool was_active = tree->isActive();
   const eastl::string prev_state = tree->getCurrentStateName();
   const float prev_time = tree->getSampleTime();

@@ -282,6 +282,95 @@ void test_apply_document_topology_atomic_rollback_on_failure() {
               !rig.tree->getStateDefinition("NewState", def));
 }
 
+void test_failed_hot_apply_preserves_transient_preview_state() {
+  Rig rig;
+  rig.addClip("idle", "00000000-0000-0000-0000-000000000501", 2.0f, 1.0f);
+  rig.addClip("walk", "00000000-0000-0000-0000-000000000502", 2.0f, 5.0f);
+  rig.addClip("shot", "00000000-0000-0000-0000-000000000503", 2.0f, 9.0f);
+  rig.addClip("add", "00000000-0000-0000-0000-000000000504", 2.0f, 2.0f);
+
+  expect_true("set idle", rig.tree->setStateClip("Idle", "idle"));
+  expect_true("set walk", rig.tree->setStateClip("Walk", "walk"));
+  expect_true("set start", rig.tree->setStartState("Idle"));
+  rig.tree->setAssetGuid("ffffffff-0000-0000-0000-000000000505");
+  rig.tree->setActive(true);
+  expect_true("start idle", rig.tree->start("Idle"));
+  rig.tree->setTreeParamFloat("speed", 3.5f);
+
+  // Build an invalid document topology (WIP Blend2 with empty clips).
+  AnimationTreeCanvasDocument invalid_doc;
+  AnimationTreeTopologyData empty;
+  expect_true(
+      "open invalid doc",
+      invalid_doc.openFromYaml("12345678-0000-0000-0000-000000000506",
+                               "assets/invalid.animationtree.yaml",
+                               "resources/invalid.animtree.yaml",
+                               AssetYaml::serializeAnimationTreeTopologyData(
+                                   empty)));
+  expect_true("add valid state",
+              invalid_doc.addState("Candidate", "clip", "idle"));
+  expect_true("add wip blend2", invalid_doc.addBlend2("DraftBlend"));
+
+  // Sub-case 1: active crossfade preserved on failed hot-apply.
+  expect_true("begin crossfade", rig.tree->travel("Walk", 1.0f));
+  rig.tree->advance(0.25f);
+  expect_true("crossfade active before", rig.tree->isStateCrossfading());
+  const float fade_elapsed_before = rig.tree->getCrossfadeElapsed();
+  expect_true("apply fails during crossfade",
+              !applyDocumentTopologyToLiveTree(invalid_doc, rig.tree));
+  expect_true("crossfade preserved", rig.tree->isStateCrossfading());
+  expect_true("crossfade from preserved",
+              rig.tree->getCrossfadeFromState() == "Idle");
+  expect_true("crossfade to preserved",
+              rig.tree->getCrossfadeToState() == "Walk");
+  expect_near("crossfade elapsed preserved", rig.tree->getCrossfadeElapsed(),
+              fade_elapsed_before);
+
+  // Sub-case 2: active OneShot, ClipPlay override, and Add2 runtime weight/time.
+  expect_true("set add2 clip", rig.tree->setAdd2ClipName("add"));
+  rig.tree->setAdd2Weight(0.45f);
+  rig.tree->setAdd2Time(0.3f);
+  expect_true("start clipPlay", rig.tree->clipPlay("walk"));
+  expect_true("start oneshot", rig.tree->requestOneShot("shot"));
+  rig.tree->advance(0.25f);
+
+  const float oneshot_time_before = rig.tree->getOneShotTime();
+  const float clip_play_time_before = rig.tree->getClipPlayTime();
+  const float add2_time_before = rig.tree->getAdd2Time();
+
+  expect_true("apply fails with transient preview state",
+              !applyDocumentTopologyToLiveTree(invalid_doc, rig.tree));
+
+  expect_true("active preserved", rig.tree->isActive());
+  expect_true("guid preserved",
+              rig.tree->getAssetGuid() ==
+                  "ffffffff-0000-0000-0000-000000000505");
+  expect_true("state preserved", rig.tree->getCurrentStateName() == "Walk");
+  expect_near("param preserved", rig.tree->getTreeParamFloat("speed"), 3.5f);
+
+  expect_true("oneshot still active", rig.tree->isOneShotActive());
+  expect_true("oneshot clip preserved",
+              rig.tree->getOneShotClipName() == "shot");
+  expect_near("oneshot time preserved", rig.tree->getOneShotTime(),
+              oneshot_time_before);
+
+  expect_true("clipPlay still active", rig.tree->isClipPlayOverride());
+  expect_true("clipPlay clip preserved",
+              rig.tree->getClipPlayClipName() == "walk");
+  expect_near("clipPlay time preserved", rig.tree->getClipPlayTime(),
+              clip_play_time_before);
+
+  expect_true("add2 clip preserved", rig.tree->getAdd2ClipName() == "add");
+  expect_near("add2 weight preserved", rig.tree->getAdd2Weight(), 0.45f);
+  expect_near("add2 time preserved", rig.tree->getAdd2Time(), add2_time_before);
+
+  AnimationStateDefinition def;
+  expect_true("idle preserved", rig.tree->getStateDefinition("Idle", def));
+  expect_true("walk preserved", rig.tree->getStateDefinition("Walk", def));
+  expect_true("candidate not leaked",
+              !rig.tree->getStateDefinition("Candidate", def));
+}
+
 }  // namespace
 
 int main() {
@@ -290,6 +379,7 @@ int main() {
   test_live_snapshot_blendspace1d_2d_weights_blend2_oneshot_add2_and_params();
   test_live_parameter_scrub_drives_skeleton_pose_and_document_apply();
   test_apply_document_topology_atomic_rollback_on_failure();
+  test_failed_hot_apply_preserves_transient_preview_state();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

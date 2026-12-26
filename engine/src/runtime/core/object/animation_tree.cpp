@@ -1897,6 +1897,13 @@ void AnimationTree::clearAuthoredTopology() {
   m_clip_play_time = 0.0f;
 }
 
+bool AnimationTree::validateTopologyData(
+    const AnimationTreeTopologyData& topology) const {
+  AnimationTree scratch;
+  scratch.m_animation_player = m_animation_player;
+  return scratch.applyTopologyData(topology);
+}
+
 bool AnimationTree::applyTopologyData(const AnimationTreeTopologyData& topology) {
   clearAuthoredTopology();
 

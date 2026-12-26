@@ -298,6 +298,37 @@ void pruneConditionsFromTransitions(
   }
 }
 
+void removeStatesReferencingBlendNode(AnimationTreeTopologyData& topology,
+                                      const char* state_kind,
+                                      const eastl::string& node_name) {
+  for (size_t i = topology.states.size(); i > 0; --i) {
+    const AnimationTreeTopologyData::StateDef& state = topology.states[i - 1];
+    if (state.kind != state_kind || state.blend_space_node != node_name) {
+      continue;
+    }
+    const eastl::string removed_name = state.name;
+    topology.states.erase(topology.states.begin() +
+                          static_cast<std::ptrdiff_t>(i - 1));
+    for (size_t t = topology.transitions.size(); t > 0; --t) {
+      const AnimationTreeTopologyData::TransitionDef& edge =
+          topology.transitions[t - 1];
+      if (edge.from_state == removed_name || edge.to_state == removed_name) {
+        topology.transitions.erase(topology.transitions.begin() +
+                                     static_cast<std::ptrdiff_t>(t - 1));
+      }
+    }
+    if (topology.start_state == removed_name) {
+      topology.start_state.clear();
+    }
+    for (size_t l = topology.canvas_layout.size(); l > 0; --l) {
+      if (topology.canvas_layout[l - 1].node_id == removed_name) {
+        topology.canvas_layout.erase(topology.canvas_layout.begin() +
+                                       static_cast<std::ptrdiff_t>(l - 1));
+      }
+    }
+  }
+}
+
 void syncTransitionConditionsForParamKind(
     eastl::vector<AnimationTreeTopologyData::TransitionDef>& transitions,
     const eastl::string& name, const eastl::string& new_kind) {
@@ -872,11 +903,7 @@ bool AnimationTreeCanvasDocument::removeBlend2(const eastl::string& node_name) {
   if (m_topology.base_blend2_node == node_name) {
     m_topology.base_blend2_node.clear();
   }
-  for (AnimationTreeTopologyData::StateDef& state : m_topology.states) {
-    if (state.kind == "blend2" && state.blend_space_node == node_name) {
-      state.blend_space_node.clear();
-    }
-  }
+  removeStatesReferencingBlendNode(m_topology, "blend2", node_name);
   removeNodePositionInternal(node_name);
   reconcileBreadcrumbs();
   commitMutation("Remove Blend2", before);
@@ -1568,11 +1595,7 @@ bool AnimationTreeCanvasDocument::removeBlendSpace1D(
   if (m_topology.base_blend_space_node == node_name) {
     m_topology.base_blend_space_node.clear();
   }
-  for (AnimationTreeTopologyData::StateDef& state : m_topology.states) {
-    if (state.kind == "blendSpace1D" && state.blend_space_node == node_name) {
-      state.blend_space_node.clear();
-    }
-  }
+  removeStatesReferencingBlendNode(m_topology, "blendSpace1D", node_name);
   pruneConditionsFromTransitions(
       m_topology.transitions,
       [&](const AnimationTreeTopologyData::TransitionConditionDef& cond) {
@@ -1788,11 +1811,7 @@ bool AnimationTreeCanvasDocument::removeBlendSpace2D(
   if (m_topology.base_blend_space_2d_node == node_name) {
     m_topology.base_blend_space_2d_node.clear();
   }
-  for (AnimationTreeTopologyData::StateDef& state : m_topology.states) {
-    if (state.kind == "blendSpace2D" && state.blend_space_node == node_name) {
-      state.blend_space_node.clear();
-    }
-  }
+  removeStatesReferencingBlendNode(m_topology, "blendSpace2D", node_name);
   pruneConditionsFromTransitions(
       m_topology.transitions,
       [&](const AnimationTreeTopologyData::TransitionConditionDef& cond) {

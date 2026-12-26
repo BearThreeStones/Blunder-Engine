@@ -314,6 +314,7 @@ class AnimationTree {
   const eastl::string& getAssetGuid() const { return m_asset_guid; }
 
   void clearAuthoredTopology();
+  bool validateTopologyData(const AnimationTreeTopologyData& topology) const;
   bool applyTopologyData(const AnimationTreeTopologyData& topology);
   void exportTopologyData(AnimationTreeTopologyData& out_topology) const;
   void applyInstanceOverrides(const AnimationTreeInstanceOverrides& overrides);
