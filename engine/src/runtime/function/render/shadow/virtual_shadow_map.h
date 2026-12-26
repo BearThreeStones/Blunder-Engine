@@ -572,19 +572,18 @@ inline bool vsmOrthoPageOverlapsAabb(const glm::mat4& view_proj,
 }
 
 /// Project a world AABB (padded by `margin_world` in light XY for PCF safety)
-/// across all clipmap levels and return every overlapping resident virtual
-/// page index (so casters straddling clipmap boundaries or partially deferred
-/// fine levels also invalidate fallback coarse pages).
-inline uint32_t vsmCollectAabbPages(const glm::mat4& light_view,
-                                    const glm::vec3& world_min,
-                                    const glm::vec3& world_max,
-                                    const uint32_t* page_table,
-                                    size_t page_table_size,
-                                    float margin_world,
-                                    uint32_t* out_virts,
-                                    uint32_t max_out) {
-  if (page_table == nullptr || out_virts == nullptr || max_out == 0u) {
-    return 0u;
+/// across all clipmap levels and invoke `on_resident_virt(virt)` for every
+/// overlapping resident virtual page index without imposing a truncation cap.
+template <typename Callback>
+inline void vsmForEachAabbPage(const glm::mat4& light_view,
+                               const glm::vec3& world_min,
+                               const glm::vec3& world_max,
+                               const uint32_t* page_table,
+                               size_t page_table_size,
+                               float margin_world,
+                               Callback&& on_resident_virt) {
+  if (page_table == nullptr) {
+    return;
   }
   float min_lx = std::numeric_limits<float>::max();
   float max_lx = -std::numeric_limits<float>::max();
@@ -605,7 +604,6 @@ inline uint32_t vsmCollectAabbPages(const glm::mat4& light_view,
   min_ly -= margin_world;
   max_ly += margin_world;
 
-  uint32_t count = 0u;
   for (uint32_t level = k_vsm_first_level; level <= k_vsm_last_level; ++level) {
     const float radius = vsmClipmapRadius(level);
     if (max_lx < -radius || min_lx > radius || max_ly < -radius ||
@@ -634,13 +632,34 @@ inline uint32_t vsmCollectAabbPages(const glm::mat4& light_view,
             level, static_cast<uint32_t>(px), static_cast<uint32_t>(py));
         if (virt < page_table_size &&
             page_table[virt] != k_vsm_unmarked_page) {
-          if (count < max_out) {
-            out_virts[count++] = virt;
-          }
+          on_resident_virt(virt);
         }
       }
     }
   }
+}
+
+/// Project a world AABB (padded by `margin_world` in light XY for PCF safety)
+/// across all clipmap levels and return up to `max_out` overlapping resident
+/// virtual page indices (use `vsmForEachAabbPage` to avoid truncation).
+inline uint32_t vsmCollectAabbPages(const glm::mat4& light_view,
+                                    const glm::vec3& world_min,
+                                    const glm::vec3& world_max,
+                                    const uint32_t* page_table,
+                                    size_t page_table_size,
+                                    float margin_world,
+                                    uint32_t* out_virts,
+                                    uint32_t max_out) {
+  if (page_table == nullptr || out_virts == nullptr || max_out == 0u) {
+    return 0u;
+  }
+  uint32_t count = 0u;
+  vsmForEachAabbPage(light_view, world_min, world_max, page_table,
+                     page_table_size, margin_world, [&](uint32_t virt) {
+                       if (count < max_out) {
+                         out_virts[count++] = virt;
+                       }
+                     });
   return count;
 }
 

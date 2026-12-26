@@ -166,6 +166,7 @@ class GpuDrivenRenderer final {
                       VkImage depth_image = VK_NULL_HANDLE);
 
   bool meshShadersEnabled() const { return m_mesh_shaders_enabled; }
+  bool hizEnabled() const { return m_hiz_effective_enabled; }
   bool latePassEnabled() const;
   uint32_t instanceCount() const { return m_instance_count; }
   uint32_t batchCount() const {
@@ -414,6 +415,7 @@ class GpuDrivenRenderer final {
   bool m_logged_shadow_cull_overflow{false};
   uint32_t m_hiz_width{0};
   uint32_t m_hiz_height{0};
+  bool m_hiz_effective_enabled{false};
   bool m_late_pass_enabled{false};
   uint64_t m_packed_fingerprint{0};
   uint64_t m_identity_fingerprint{0};

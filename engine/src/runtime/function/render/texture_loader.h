@@ -27,6 +27,23 @@ enum class TextureBlockFormat : uint8_t {
   Bc3Srgb = 5,
 };
 
+enum class TextureStagingRoute : uint8_t {
+  Pool = 0,
+  OneOff = 1,
+  Defer = 2,
+};
+
+inline constexpr uint64_t k_texture_staging_pool_cap_bytes =
+    64ull * 1024ull * 1024ull;
+
+/// Decide whether an upload uses the reusable staging pool, allocates a
+/// one-off staging buffer (for payloads larger than the pool cap), or waits
+/// for in-flight pooled uploads to drain.
+TextureStagingRoute planTextureStagingRoute(uint64_t byte_size,
+                                            uint64_t outstanding_pool_bytes,
+                                            uint64_t pool_cap_bytes,
+                                            bool has_reusable_free_slot);
+
 /// Returns true for common normal-map filename suffixes so tangent-space normal
 /// maps stay uncompressed RGBA8 instead of suffering 5:6:5 BC1/BC3 quantization.
 bool isLikelyNormalMapPath(const eastl::string& key);

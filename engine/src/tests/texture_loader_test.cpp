@@ -227,6 +227,29 @@ int main() {
     expect_true("staging capacity reclaimed when idle",
                 loader.stagingCapacityBytes() == 0u &&
                     loader.stagingSlotCount() == 0u);
+    constexpr uint64_t k_cap = k_texture_staging_pool_cap_bytes;
+    constexpr uint64_t k_8k_rgba8 = 8192ull * 8192ull * 4ull;
+    expect_true("small upload uses pool when empty",
+                planTextureStagingRoute(4u * 1024u * 1024u, 0u, k_cap, false) ==
+                    TextureStagingRoute::Pool);
+    expect_true("small upload reuses free pool slot even when pool full",
+                planTextureStagingRoute(4u * 1024u * 1024u, k_cap, k_cap, true) ==
+                    TextureStagingRoute::Pool);
+    expect_true("pooled upload defers when pool full and no free slot",
+                planTextureStagingRoute(4u * 1024u * 1024u, k_cap, k_cap, false) ==
+                    TextureStagingRoute::Defer);
+    expect_true("exact pool-cap upload uses pool when empty",
+                planTextureStagingRoute(k_cap, 0u, k_cap, false) ==
+                    TextureStagingRoute::Pool);
+    expect_true("exact pool-cap upload defers when pool busy",
+                planTextureStagingRoute(k_cap, 1u, k_cap, false) ==
+                    TextureStagingRoute::Defer);
+    expect_true("8K RGBA8 normal map exceeds pool cap and uses one-off staging",
+                planTextureStagingRoute(k_8k_rgba8, 0u, k_cap, false) ==
+                    TextureStagingRoute::OneOff);
+    expect_true("oversized upload still uses one-off staging when pool busy",
+                planTextureStagingRoute(k_cap + 1u, k_cap, k_cap, false) ==
+                    TextureStagingRoute::OneOff);
     std::printf("texture_loader_test staging_subtest failures=%d\n", g_failures);
     std::fflush(stdout);
     loader.shutdown();

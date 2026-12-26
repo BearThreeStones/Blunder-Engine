@@ -2523,23 +2523,19 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
       const float max_dist = 40.0f * world_per_metre;
       const float caster_radius = 2.5f * world_per_metre;
       const float aabb_margin = k_vsm_dynamic_aabb_margin_metres * world_per_metre;
-      constexpr uint32_t k_max_aabb_virts = 256u;
-      uint32_t aabb_virts[k_max_aabb_virts];
       auto invalidate_bounds = [&](bool has_bounds, const glm::vec3& bmin,
                                    const glm::vec3& bmax,
                                    const glm::vec3& pos, bool is_dynamic) {
         if (has_bounds) {
-          const uint32_t hit_count = vsmCollectAabbPages(
+          vsmForEachAabbPage(
               m_vsm_light_view, bmin, bmax, m_page_table_cpu.data(),
-              m_page_table_cpu.size(), aabb_margin, aabb_virts,
-              k_max_aabb_virts);
-          for (uint32_t h = 0u; h < hit_count; ++h) {
-            if (is_dynamic) {
-              record_dynamic_virt(aabb_virts[h]);
-            } else {
-              enqueue_virt(aabb_virts[h]);
-            }
-          }
+              m_page_table_cpu.size(), aabb_margin, [&](uint32_t virt) {
+                if (is_dynamic) {
+                  record_dynamic_virt(virt);
+                } else {
+                  enqueue_virt(virt);
+                }
+              });
           return;
         }
         const glm::vec3 light_pos = vsmWorldToLight(m_vsm_light_view, pos);
@@ -2650,17 +2646,12 @@ void MeshShadowSystem::recordFill(VkCommandBuffer cmd,
     } else if (!m_prev_static_opaque.empty()) {
       const float caster_radius = 2.5f * world_per_metre;
       const float aabb_margin = k_vsm_dynamic_aabb_margin_metres * world_per_metre;
-      constexpr uint32_t k_max_aabb_virts = 256u;
-      uint32_t aabb_virts[k_max_aabb_virts];
       for (const StaticOpaqueTrack& prev : m_prev_static_opaque) {
         if (prev.has_world_bounds) {
-          const uint32_t hit_count = vsmCollectAabbPages(
+          vsmForEachAabbPage(
               m_vsm_light_view, prev.world_bounds_min, prev.world_bounds_max,
               m_page_table_cpu.data(), m_page_table_cpu.size(), aabb_margin,
-              aabb_virts, k_max_aabb_virts);
-          for (uint32_t h = 0u; h < hit_count; ++h) {
-            enqueue_virt(aabb_virts[h]);
-          }
+              [&](uint32_t virt) { enqueue_virt(virt); });
         } else {
           const glm::vec3 light_pos =
               vsmWorldToLight(m_vsm_light_view, glm::vec3(prev.model[3]));

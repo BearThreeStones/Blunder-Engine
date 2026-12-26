@@ -452,6 +452,7 @@ void GpuDrivenRenderer::initialize(VulkanContext* context, VulkanAllocator* allo
 }
 
 void GpuDrivenRenderer::shutdown() {
+  m_hiz_effective_enabled = false;
   destroyHiz();
   destroyDescriptors();
   destroyPipelines();
@@ -2708,6 +2709,14 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
   if (g_runtime_global_context.hostMode() == EngineHostMode::Player) {
     enable_hiz = false;
   }
+  if (primary_view) {
+    if (m_hiz_effective_enabled && !enable_hiz) {
+      for (uint32_t i = 0; i < k_frames; ++i) {
+        m_hiz[i].built = false;
+      }
+    }
+    m_hiz_effective_enabled = enable_hiz;
+  }
   const GpuDrivenDraw* pack_draws = draws;
   uint32_t pack_count = count;
   PhysicsFrameTrace& trace = PhysicsFrameTrace::current();
@@ -3775,7 +3784,8 @@ void GpuDrivenRenderer::recordBuildHiZ(VkCommandBuffer cmd, uint32_t frame,
                                        VkImageView depth_view, uint32_t width,
                                        uint32_t height, VkImage depth_image) {
   frame %= k_frames;
-  if (m_hiz_pipeline == VK_NULL_HANDLE || depth_view == VK_NULL_HANDLE) {
+  if (!m_hiz_effective_enabled || m_hiz_pipeline == VK_NULL_HANDLE ||
+      depth_view == VK_NULL_HANDLE) {
     return;
   }
   if (width != m_hiz_width || height != m_hiz_height) {

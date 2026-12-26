@@ -1114,6 +1114,45 @@ int main() {
                 has_l6 && has_l7 && has_l10);
   }
 
+  // 7) Uncapped invalidation visits every overlapped resident page (> 256).
+  {
+    const glm::mat4 light_view =
+        makeVsmLightView(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f));
+    std::vector<uint32_t> pt(k_vsm_virtual_pages, k_vsm_unmarked_page);
+    // Level 6 page size = 2.0 m; 20x20 patch = 400 resident pages around origin.
+    uint32_t expected_total = 0u;
+    for (uint32_t py = 54u; py < 74u; ++py) {
+      for (uint32_t px = 54u; px < 74u; ++px) {
+        pt[vsmVirtualPageIndex(k_vsm_first_level, px, py)] = 1u;
+        ++expected_total;
+      }
+    }
+    const uint32_t coarse_virt = vsmVirtualPageIndex(k_vsm_last_level, 64u, 64u);
+    pt[coarse_virt] = 2u;
+    ++expected_total;
+    std::vector<uint32_t> visited;
+    vsmForEachAabbPage(light_view, glm::vec3(-25.0f, -25.0f, -1.0f),
+                       glm::vec3(25.0f, 25.0f, 2.0f), pt.data(), pt.size(),
+                       0.15f,
+                       [&](uint32_t virt) { visited.push_back(virt); });
+    const bool saw_coarse =
+        std::find(visited.begin(), visited.end(), coarse_virt) != visited.end();
+    const uint32_t last_l6 = vsmVirtualPageIndex(k_vsm_first_level, 73u, 73u);
+    const bool saw_last_l6 =
+        std::find(visited.begin(), visited.end(), last_l6) != visited.end();
+    expect_true("vsmForEachAabbPage visits all >256 resident pages without cap",
+                visited.size() == expected_total && expected_total == 401u &&
+                    saw_last_l6 && saw_coarse);
+    // Legacy fixed-buffer wrapper still respects max_out.
+    std::vector<uint32_t> capped(256u, 0u);
+    const uint32_t capped_n = vsmCollectAabbPages(
+        light_view, glm::vec3(-25.0f, -25.0f, -1.0f),
+        glm::vec3(25.0f, 25.0f, 2.0f), pt.data(), pt.size(), 0.15f,
+        capped.data(), 256u);
+    expect_true("vsmCollectAabbPages still respects caller buffer capacity",
+                capped_n == 256u);
+  }
+
   g_runtime_global_context.m_logger_system.reset();
 
   if (g_failures != 0) {

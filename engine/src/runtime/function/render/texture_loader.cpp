@@ -30,7 +30,7 @@ namespace {
 constexpr uint32_t k_cpu_pending = 0;
 constexpr uint32_t k_cpu_done = 1;
 constexpr uint32_t k_cpu_failed = 2;
-constexpr VkDeviceSize k_staging_byte_cap = 64ull * 1024ull * 1024ull;
+constexpr VkDeviceSize k_staging_byte_cap = k_texture_staging_pool_cap_bytes;
 constexpr VkDeviceSize k_min_staging_capacity = 64ull * 1024ull;
 
 VkFormat toVkFormat(TextureBlockFormat fmt) {
@@ -83,6 +83,7 @@ struct RequestRecord {
   uint64_t timeline_value{0};
   VkCommandBuffer command_buffer{VK_NULL_HANDLE};
   uint32_t staging_index{UINT32_MAX};
+  eastl::unique_ptr<VulkanBuffer> one_off_staging;
 };
 
 struct StagingSlot {
@@ -183,17 +184,28 @@ void decodeJob(void* job_data) {
   }
 }
 
-int32_t rentStaging(TextureLoaderImpl& impl, VkDeviceSize byte_size) {
+int32_t findReusableStagingSlot(const TextureLoaderImpl& impl,
+                                VkDeviceSize byte_size) {
   for (uint32_t i = 0; i < impl.staging.size(); ++i) {
-    StagingSlot& slot = impl.staging[i];
+    const StagingSlot& slot = impl.staging[i];
     if (!slot.in_use && slot.buffer && slot.capacity >= byte_size) {
-      slot.in_use = true;
-      impl.outstanding_staging_bytes += slot.capacity;
       return static_cast<int32_t>(i);
     }
   }
+  return -1;
+}
+
+int32_t rentStaging(TextureLoaderImpl& impl, VkDeviceSize byte_size) {
+  const int32_t free_index = findReusableStagingSlot(impl, byte_size);
+  if (free_index >= 0) {
+    StagingSlot& slot = impl.staging[static_cast<uint32_t>(free_index)];
+    slot.in_use = true;
+    impl.outstanding_staging_bytes += slot.capacity;
+    return free_index;
+  }
   const VkDeviceSize capacity = alignedStagingCapacity(byte_size);
-  if (impl.outstanding_staging_bytes + capacity > k_staging_byte_cap) {
+  if (capacity > k_staging_byte_cap ||
+      impl.outstanding_staging_bytes > k_staging_byte_cap - capacity) {
     return -1;
   }
   StagingSlot slot{};
@@ -235,6 +247,10 @@ void recycleGpu(TextureLoaderImpl& impl, RequestRecord& record) {
   if (record.staging_index != UINT32_MAX) {
     returnStaging(impl, record.staging_index);
     record.staging_index = UINT32_MAX;
+  }
+  if (record.one_off_staging) {
+    record.one_off_staging->destroy();
+    record.one_off_staging.reset();
   }
 }
 
@@ -306,35 +322,64 @@ void enqueueGpu(TextureLoaderImpl& impl, RequestRecord& record) {
 
   const VkDeviceSize byte_size =
       static_cast<VkDeviceSize>(record.pixels.size());
-  if (byte_size > k_staging_byte_cap) {
-    LOG_ERROR("[TextureLoader] decoded image {} bytes exceeds staging cap {}",
-              static_cast<uint64_t>(byte_size),
-              static_cast<uint64_t>(k_staging_byte_cap));
-    dropCpuPayload(record);
-    finishRecord(impl, record.key);
-    return;
-  }
-  const int32_t staging_index = rentStaging(impl, byte_size);
-  if (staging_index < 0) {
+  const bool has_free_slot =
+      byte_size <= k_staging_byte_cap &&
+      findReusableStagingSlot(impl, byte_size) >= 0;
+  const TextureStagingRoute route = planTextureStagingRoute(
+      static_cast<uint64_t>(byte_size),
+      static_cast<uint64_t>(impl.outstanding_staging_bytes),
+      static_cast<uint64_t>(k_staging_byte_cap), has_free_slot);
+  if (route == TextureStagingRoute::Defer) {
     return;
   }
 
-  StagingSlot& slot = impl.staging[static_cast<uint32_t>(staging_index)];
-  slot.buffer->upload(record.pixels.data(), byte_size);
+  VulkanBuffer* staging_buffer = nullptr;
+  uint32_t staging_index = UINT32_MAX;
+  eastl::unique_ptr<VulkanBuffer> one_off_staging;
+  if (route == TextureStagingRoute::OneOff) {
+    LOG_INFO(
+        "[TextureLoader] allocating one-off staging {} bytes (pool cap {}) for {}",
+        static_cast<uint64_t>(byte_size),
+        static_cast<uint64_t>(k_staging_byte_cap), record.key.c_str());
+    one_off_staging = eastl::make_unique<VulkanBuffer>();
+    one_off_staging->create(impl.allocator, byte_size,
+                            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                            VMA_MEMORY_USAGE_CPU_TO_GPU);
+    if (one_off_staging->getBuffer() == VK_NULL_HANDLE) {
+      LOG_ERROR("[TextureLoader] one-off staging allocation failed ({} bytes) for {}",
+                static_cast<uint64_t>(byte_size), record.key.c_str());
+      one_off_staging.reset();
+      dropCpuPayload(record);
+      finishRecord(impl, record.key);
+      return;
+    }
+    staging_buffer = one_off_staging.get();
+  } else {
+    const int32_t rented = rentStaging(impl, byte_size);
+    if (rented < 0) {
+      return;
+    }
+    staging_index = static_cast<uint32_t>(rented);
+    staging_buffer = impl.staging[staging_index].buffer.get();
+  }
+
+  staging_buffer->upload(record.pixels.data(), byte_size);
 
   auto texture = eastl::make_unique<VulkanTexture>();
   texture->createEmpty(impl.context, impl.allocator, record.width,
                        record.height, toVkFormat(record.format));
 
   VkCommandBuffer command_buffer = impl.context->beginImmediateCommands();
-  texture->image().recordCopyFromBuffer(command_buffer, slot.buffer->getBuffer(),
+  texture->image().recordCopyFromBuffer(command_buffer,
+                                        staging_buffer->getBuffer(),
                                         record.width, record.height);
   record.timeline_value =
       impl.context->submitImmediateCommandsNoWait(command_buffer);
 
   record.uploading = eastl::move(texture);
   record.command_buffer = command_buffer;
-  record.staging_index = static_cast<uint32_t>(staging_index);
+  record.staging_index = staging_index;
+  record.one_off_staging = eastl::move(one_off_staging);
   record.gpu_submitted = true;
   ++impl.gpu_enqueue_count;
   dropCpuPayload(record);
@@ -456,6 +501,25 @@ RequestRecord* beginRequest(TextureLoaderImpl& impl, const eastl::string& key) {
 
 }  // namespace
 
+TextureStagingRoute planTextureStagingRoute(uint64_t byte_size,
+                                            uint64_t outstanding_pool_bytes,
+                                            uint64_t pool_cap_bytes,
+                                            bool has_reusable_free_slot) {
+  if (byte_size > pool_cap_bytes) {
+    return TextureStagingRoute::OneOff;
+  }
+  if (has_reusable_free_slot) {
+    return TextureStagingRoute::Pool;
+  }
+  const uint64_t aligned =
+      byte_size < k_min_staging_capacity ? k_min_staging_capacity : byte_size;
+  if (aligned > pool_cap_bytes ||
+      outstanding_pool_bytes > pool_cap_bytes - aligned) {
+    return TextureStagingRoute::Defer;
+  }
+  return TextureStagingRoute::Pool;
+}
+
 bool isLikelyNormalMapPath(const eastl::string& key) {
   if (key.empty()) {
     return false;
@@ -569,6 +633,10 @@ void TextureLoader::shutdown() {
         record->command_buffer = VK_NULL_HANDLE;
       }
       record->timeline_value = 0;
+    }
+    if (record->one_off_staging) {
+      record->one_off_staging->destroy();
+      record->one_off_staging.reset();
     }
     record->uploading.reset();
     record->pixels.clear();
