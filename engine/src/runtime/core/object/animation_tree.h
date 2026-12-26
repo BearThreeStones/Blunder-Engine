@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 #include "EASTL/hash_map.h"
 #include "EASTL/hash_set.h"
 #include "EASTL/string.h"
@@ -7,6 +10,7 @@
 
 #include "runtime/resource/asset/asset_descriptor.h"
 
+#include "runtime/core/object/skeleton.h"
 #include "runtime/core/object/skeleton_modifier.h"
 
 namespace Blunder {
@@ -60,8 +64,27 @@ enum class TransitionCompareOp {
   Ge,
 };
 
-/// Authored StateMachine edge (Phase 7). Bool predicates use truth check /
-/// bool_operand; float predicates use op + float_operand.
+enum class TreeParamKind : uint8_t {
+  Bool = 0,
+  Float = 1,
+  Int = 2,
+  Trigger = 3,
+};
+
+struct StateMachineTransitionCondition {
+  TransitionConditionSource source{TransitionConditionSource::TreeParam};
+  eastl::string param_name;
+  bool is_bool_predicate{false};
+  bool is_int_predicate{false};
+  TransitionCompareOp op{TransitionCompareOp::Eq};
+  float float_operand{0.0f};
+  bool bool_operand{true};
+  int int_operand{0};
+};
+
+/// Authored StateMachine edge (Phase 7 + Slice 1).
+/// Legacy flat single-condition fields remain for 100% backward compatibility.
+/// When `conditions` is non-empty, all entries are ANDed together.
 struct StateMachineTransition {
   eastl::string from_state;
   eastl::string to_state;
@@ -72,6 +95,15 @@ struct StateMachineTransition {
   float float_operand{0.0f};
   bool bool_operand{true};
   int priority{0};
+  float fade_duration{0.0f};
+  bool at_end{false};
+  eastl::vector<StateMachineTransitionCondition> conditions;
+};
+
+struct BlendSpaceSampleWeight {
+  size_t point_index{0};
+  eastl::string clip_name;
+  float weight{0.0f};
 };
 
 class AnimationTree {
@@ -184,16 +216,61 @@ class AnimationTree {
   bool setStateBlend2(const eastl::string& state_name,
                       const eastl::string& blend2_node);
   bool travel(const eastl::string& state_name);
+  bool travel(const eastl::string& state_name, float fade_duration);
   bool start(const eastl::string& state_name);
+  bool setStartState(const eastl::string& state_name);
+  const eastl::string& getStartState() const { return m_start_state_name; }
+  bool startDefaultState();
   const eastl::string& getCurrentStateName() const {
     return m_current_state_name;
   }
+  bool getStateDefinition(const eastl::string& state_name,
+                          AnimationStateDefinition& out_def) const;
 
-  /// Independent tree parameters (Phase 7) for transition conditions.
+  bool isStateCrossfading() const { return m_crossfade.active; }
+  const eastl::string& getCrossfadeFromState() const {
+    return m_crossfade.from_state_name;
+  }
+  const eastl::string& getCrossfadeToState() const {
+    return m_crossfade.to_state_name;
+  }
+  float getCrossfadeDuration() const { return m_crossfade.duration; }
+  float getCrossfadeElapsed() const { return m_crossfade.elapsed; }
+  float getCrossfadeProgress() const;
+  bool isCrossfadeFromCapturedPose() const {
+    return m_crossfade.active && m_crossfade.use_captured_pose;
+  }
+  float getOneShotTime() const { return m_oneshot_time; }
+  float getCurrentStateDuration() const { return getBaseLayerClipLength(); }
+
+  /// Independent tree parameters (Phase 7 + Slice 1) for transition conditions.
   void setTreeParamBool(const eastl::string& name, bool value);
   bool getTreeParamBool(const eastl::string& name) const;
   void setTreeParamFloat(const eastl::string& name, float value);
   float getTreeParamFloat(const eastl::string& name) const;
+  void setTreeParamInt(const eastl::string& name, int value);
+  int getTreeParamInt(const eastl::string& name) const;
+  void setTreeParamTrigger(const eastl::string& name, bool fired = true);
+  void fireTreeParamTrigger(const eastl::string& name);
+  void resetTreeParamTrigger(const eastl::string& name);
+  bool getTreeParamTrigger(const eastl::string& name) const;
+
+  using TreeParamVisitor = void (*)(const eastl::string& name,
+                                    TreeParamKind kind, bool bool_val,
+                                    float float_val, int int_val,
+                                    void* userdata);
+  void visitTreeParams(TreeParamVisitor visitor, void* userdata) const;
+
+  using Blend2Visitor = void (*)(const eastl::string& node_name,
+                                 const eastl::string& clip_a,
+                                 const eastl::string& clip_b, float amount,
+                                 void* userdata);
+  void visitBlend2Nodes(Blend2Visitor visitor, void* userdata) const;
+
+  eastl::vector<BlendSpaceSampleWeight> computeBlendSpace1DWeights(
+      const eastl::string& node_name) const;
+  eastl::vector<BlendSpaceSampleWeight> computeBlendSpace2DWeights(
+      const eastl::string& node_name) const;
 
   bool addTransition(const StateMachineTransition& transition);
   void clearTransitions();
@@ -237,6 +314,7 @@ class AnimationTree {
   const eastl::string& getAssetGuid() const { return m_asset_guid; }
 
   void clearAuthoredTopology();
+  bool validateTopologyData(const AnimationTreeTopologyData& topology) const;
   bool applyTopologyData(const AnimationTreeTopologyData& topology);
   void exportTopologyData(AnimationTreeTopologyData& out_topology) const;
   void applyInstanceOverrides(const AnimationTreeInstanceOverrides& overrides);
@@ -278,30 +356,41 @@ class AnimationTree {
   float getDominantBaseClipLength() const;
   /// Clip length of the StateMachine / BlendSpace base layer (not OneShot / Clip Play).
   float getBaseLayerClipLength() const;
+  float getStateClipLength(const AnimationStateDefinition& state) const;
   const AnimationClipData* resolveDominantBaseClip() const;
+  const AnimationClipData* resolveBaseLayerDominantClip() const;
   void dispatchDominantMethodKeysCrossed(float prev_time, float new_time);
   void resetMethodDispatchClock(float clock = 0.0f);
   void sampleBaseOntoSkeleton(Skeleton& skeleton);
+  void sampleStateMachineBaseOntoSkeleton(Skeleton& skeleton);
+  void sampleStateOntoSkeleton(Skeleton& skeleton,
+                               const AnimationStateDefinition& state,
+                               float sample_time);
   bool applyStatePlayback(const AnimationStateDefinition& state);
-  void evaluateTransitions();
+  bool beginStateTransition(const eastl::string& state_name,
+                            float fade_duration, bool reset_target_time);
+  void clearCrossfade();
+  bool isCurrentStateAtEnd() const;
+  bool evaluateTransitions();
   bool evaluateTransitionCondition(const StateMachineTransition& edge) const;
-  bool resolveConditionFloat(const StateMachineTransition& edge,
+  bool evaluateSingleCondition(
+      const StateMachineTransitionCondition& cond) const;
+  bool resolveConditionFloat(const StateMachineTransitionCondition& cond,
                              float& out_value) const;
-  bool resolveConditionBool(const StateMachineTransition& edge,
-                            bool& out_value) const;
-  bool sampleBlendSpace1DOntoSkeleton(Skeleton& skeleton,
-                                    const eastl::string& node_name,
-                                    float scalar);
-  bool sampleBlendSpace2DOntoSkeleton(Skeleton& skeleton,
-                                      const eastl::string& node_name, float x,
-                                      float y);
+  bool sampleBlendSpace1DOntoSkeletonAt(Skeleton& skeleton,
+                                        const eastl::string& node_name,
+                                        float scalar, float sample_time);
+  bool sampleBlendSpace2DOntoSkeletonAt(Skeleton& skeleton,
+                                        const eastl::string& node_name, float x,
+                                        float y, float sample_time);
   const AnimationClipData* resolveDominantBlendSpace2DClip(
       const eastl::string& node_name, float x, float y) const;
   bool consumeTimeSeek();
   void samplePoseOntoSkeleton(Skeleton& skeleton);
   void refreshBoundSkeleton();
-  bool sampleBlend2OntoSkeleton(Skeleton& skeleton,
-                                const eastl::string& node_name);
+  bool sampleBlend2OntoSkeletonAt(Skeleton& skeleton,
+                                  const eastl::string& node_name,
+                                  float sample_time);
   const AnimationClipData* resolveDominantBlend2Clip(
       const eastl::string& node_name) const;
 
@@ -328,19 +417,46 @@ class AnimationTree {
   eastl::string m_base_blend2_node;
   float m_time_seek_request{-1.0f};
   bool m_time_seek_explicit_elapse{false};
+  struct BlendSpace1DRange {
+    float min_scalar{0.0f};
+    float max_scalar{1.0f};
+  };
+  struct BlendSpace2DRange {
+    float min_x{-1.0f};
+    float max_x{1.0f};
+    float min_y{-1.0f};
+    float max_y{1.0f};
+  };
   eastl::hash_map<eastl::string, eastl::vector<BlendSpace1DPoint>> m_blend_spaces;
   eastl::hash_map<eastl::string, float> m_blend_space_scalars;
+  eastl::hash_map<eastl::string, BlendSpace1DRange> m_blend_space_1d_ranges;
   eastl::string m_base_blend_space_node;
   eastl::hash_map<eastl::string, eastl::vector<BlendSpace2DPoint>>
       m_blend_spaces_2d;
   eastl::hash_map<eastl::string, BlendSpace2DParam> m_blend_space_2d_params;
+  eastl::hash_map<eastl::string, BlendSpace2DRange> m_blend_space_2d_ranges;
   eastl::string m_base_blend_space_2d_node;
   eastl::hash_map<eastl::string, AnimationStateDefinition> m_states;
   eastl::string m_current_state_name;
+  eastl::string m_start_state_name;
+  struct StateCrossfade {
+    bool active{false};
+    eastl::string from_state_name;
+    AnimationStateDefinition from_state_def;
+    float from_sample_time{0.0f};
+    bool use_captured_pose{false};
+    eastl::vector<BoneTransform> captured_from_pose;
+    eastl::string to_state_name;
+    float duration{0.0f};
+    float elapsed{0.0f};
+  };
+  StateCrossfade m_crossfade;
+  bool m_loop_end_crossed_this_step{false};
   struct TreeParam {
-    enum class Kind { Bool, Float } kind{Kind::Float};
+    TreeParamKind kind{TreeParamKind::Float};
     bool bool_value{false};
     float float_value{0.0f};
+    int int_value{0};
   };
   eastl::hash_map<eastl::string, TreeParam> m_tree_params;
   eastl::vector<StateMachineTransition> m_transitions;
