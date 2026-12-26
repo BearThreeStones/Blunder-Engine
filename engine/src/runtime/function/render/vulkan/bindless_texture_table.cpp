@@ -175,6 +175,7 @@ void BindlessTextureTable::setFallback(VulkanTexture* texture) {
   if (texture == nullptr) {
     return;
   }
+  std::lock_guard<std::mutex> lock(m_mutex);
   // First writer owns slot 0 for the life of that texture. Mesh Preview must
   // not replace the viewport fallback, then destroy it while the viewport
   // still samples index 0.
@@ -186,6 +187,7 @@ void BindlessTextureTable::setFallback(VulkanTexture* texture) {
 }
 
 uint32_t BindlessTextureTable::acquire(VulkanTexture* texture) {
+  std::lock_guard<std::mutex> lock(m_mutex);
   if (texture == nullptr || texture == m_fallback) {
     return BindlessTextureIndexTable::k_fallback_index;
   }
@@ -202,6 +204,7 @@ void BindlessTextureTable::release(VulkanTexture* texture) {
   if (texture == nullptr) {
     return;
   }
+  std::lock_guard<std::mutex> lock(m_mutex);
   if (texture == m_fallback) {
     m_fallback = nullptr;
     return;

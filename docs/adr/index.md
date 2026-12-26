@@ -93,3 +93,4 @@ One row per decision record in this folder. The number is the filename prefix. T
 | [0079](0079-ecs-dod-flat-transform-hierarchy-soa.md) | Flat Transform Hierarchy SoA and depth-sorted SIMD propagation |
 | [0080](0080-frame-graph-async-compute-timeline-qfot.md) | Frame graph Slice 3: Async Compute, dual per-queue Timeline Semaphores, and QFOT |
 | [0081](0081-ecs-dod-render-soa-draw-picking-tables.md) | Render-side SoA draw and picking tables with incremental PickInstanceBuffer patching |
+| [0082](0082-frame-graph-parallel-recording-worker-pools.md) | Frame graph Slice 4: Per-worker command pools and parallel wave pass recording |

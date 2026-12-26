@@ -161,6 +161,10 @@ class DeferredRenderPath final {
   void initialize(const DeferredRenderPathInit& init);
   void shutdown();
   void setSdfgiCascadePass(SdfgiCascadePass* sdfgi_cascade);
+  /// Owner-thread hook to reload the world 3D LUT (and wait idle if changed)
+  /// before FrameGraph recording starts so worker threads never call
+  /// vkDeviceWaitIdle.
+  void syncWorldLut(const ForwardFrameState& frame_state);
   float lastSdfgiLookFlag() const { return m_last_sdfgi_look_flag; }
 
   /// Recreates the G-buffer planes and framebuffers for the offscreen extent.

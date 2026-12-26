@@ -56,11 +56,14 @@ class SecondaryCommandBufferPool final {
 
   static uint32_t slotIndex(SecondaryStream stream, SecondaryPass pass,
                             uint32_t frame_index);
+  static uint32_t poolIndex(SecondaryPass pass, uint32_t frame_index);
 
   void initialize(VulkanContext* context);
   void shutdown();
 
-  bool isAllocated() const { return m_pool != VK_NULL_HANDLE; }
+  bool isAllocated() const {
+    return !m_pools.empty() && m_pools[0] != VK_NULL_HANDLE;
+  }
 
   VkCommandBuffer begin(SecondaryStream stream, SecondaryPass pass,
                         uint32_t frame_index, VkRenderPass render_pass,
@@ -79,7 +82,9 @@ class SecondaryCommandBufferPool final {
 
  private:
   VulkanContext* m_context{nullptr};
-  VkCommandPool m_pool{VK_NULL_HANDLE};
+  // One VkCommandPool per (SecondaryPass, frame_index) so parallel graphics
+  // passes recording distinct SecondaryPass enums never contend on a shared pool.
+  eastl::vector<VkCommandPool> m_pools;
   eastl::vector<VkCommandBuffer> m_buffers;
 };
 

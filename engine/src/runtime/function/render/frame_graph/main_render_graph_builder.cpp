@@ -271,6 +271,9 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
       builder.read(h.pass_depth_post, h.viewport_depth,
                    FrameGraphUsage::Sampled);
       builder.markSink(h.pass_depth_post);
+      // Serialized: mutates shared GpuDrivenRenderer Hi-Z / MeshShadowSystem
+      // page-mark state while reading viewport.depth.
+      builder.setAllowParallelRecord(h.pass_depth_post, false);
     }
 
     h.pass_froxel_fill = builder.addPass("viewport.froxel_fill",
@@ -313,6 +316,9 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
     builder.write(h.pass_lighting,
                   use_hdr_for_fog ? h.hdr_scene : h.viewport_color,
                   FrameGraphUsage::ColorAttachment);
+    // Serialized: reads shared GpuDrivenRenderer / MeshShadowSystem state and
+    // updates DeferredRenderPath lighting uniforms & descriptor cache.
+    builder.setAllowParallelRecord(h.pass_lighting, false);
 
     if (use_vrs) {
       h.pass_vrs_sobel = builder.addPass("viewport.vrs_sobel",
@@ -412,6 +418,9 @@ MainRenderGraphHandles MainRenderGraphBuilder::build(
       builder.read(h.pass_depth_post, h.viewport_depth,
                    FrameGraphUsage::Sampled);
       builder.markSink(h.pass_depth_post);
+      // Serialized: mutates shared GpuDrivenRenderer Hi-Z caches while reading
+      // viewport.depth.
+      builder.setAllowParallelRecord(h.pass_depth_post, false);
     }
   }
 
