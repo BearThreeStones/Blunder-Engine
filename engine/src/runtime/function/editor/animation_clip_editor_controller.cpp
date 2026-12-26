@@ -534,6 +534,7 @@ bool AnimationClipEditorController::redo(AnimationPlayer* player,
 bool AnimationClipEditorController::save(FileSystem& file_system) {
   const bool saved = m_document.save(file_system);
   if (saved) {
+    m_status_message.clear();
     bumpRevision();
   }
   return saved;
@@ -597,12 +598,47 @@ bool AnimationClipEditorController::duplicateReadOnlyClip(
   return true;
 }
 
+void AnimationClipEditorController::setStatusMessage(
+    const eastl::string& message) {
+  if (m_status_message == message) {
+    return;
+  }
+  m_status_message = message;
+  bumpRevision();
+}
+
+bool AnimationClipEditorController::preserveDirtyDocumentBeforeSwitch(
+    FileSystem* file_system) {
+  if (!m_document.isOpen() || m_document.isReadOnly() ||
+      !m_document.isDirty()) {
+    return true;
+  }
+  if (file_system == nullptr) {
+    setStatusMessage(
+        "Failed to auto-save unsaved animation clip edits before switching "
+        "(file system unavailable). Keeping current clip open.");
+    return false;
+  }
+  if (!m_document.save(*file_system)) {
+    setStatusMessage(
+        "Failed to auto-save unsaved animation clip edits before switching. "
+        "Keeping current clip open.");
+    return false;
+  }
+  setStatusMessage({});
+  return true;
+}
+
 bool AnimationClipEditorController::syncActiveClipFromRuntime(
     AnimationPreviewController* preview, FileSystem* file_system,
     AssetRegistry* asset_registry) {
   if (preview == nullptr || !preview->windowBound()) {
     m_last_failed_clip_guid.clear();
     if (m_document.isOpen()) {
+      if (!preserveDirtyDocumentBeforeSwitch(file_system)) {
+        return false;
+      }
+      setStatusMessage({});
       m_document.close();
       clearSelection();
       m_active_clip_name.clear();
@@ -623,6 +659,10 @@ bool AnimationClipEditorController::syncActiveClipFromRuntime(
   if (clip_guid.empty()) {
     m_last_failed_clip_guid.clear();
     if (m_document.isOpen()) {
+      if (!preserveDirtyDocumentBeforeSwitch(file_system)) {
+        return false;
+      }
+      setStatusMessage({});
       m_document.close();
       clearSelection();
       m_active_clip_name.clear();
@@ -632,9 +672,10 @@ bool AnimationClipEditorController::syncActiveClipFromRuntime(
     return false;
   }
 
-  m_active_clip_name = clip_name;
   if (m_document.isOpen() && m_document.assetGuid() == clip_guid) {
+    m_active_clip_name = clip_name;
     m_last_failed_clip_guid.clear();
+    setStatusMessage({});
     return false;
   }
 
@@ -645,15 +686,23 @@ bool AnimationClipEditorController::syncActiveClipFromRuntime(
   if (file_system == nullptr || asset_registry == nullptr) {
     return false;
   }
+
+  if (!preserveDirtyDocumentBeforeSwitch(file_system)) {
+    return false;
+  }
+
   clearSelection();
   const bool opened =
       m_document.openFromAssetGuid(*file_system, *asset_registry, clip_guid);
   if (opened) {
+    m_active_clip_name = clip_name;
     m_last_failed_clip_guid.clear();
+    setStatusMessage({});
   } else {
     if (m_document.isOpen()) {
       m_document.close();
     }
+    m_active_clip_name = clip_name;
     m_last_failed_clip_guid = clip_guid;
   }
   bumpRevision();

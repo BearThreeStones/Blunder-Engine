@@ -123,6 +123,8 @@ class AnimationClipEditorController final {
     m_active_clip_name = name;
   }
 
+  const eastl::string& statusMessage() const { return m_status_message; }
+
   // ---- Selection & Display Mode ----
   const AnimationClipSelection& selection() const { return m_selection; }
   bool selectTrsKeyframe(const eastl::string& bone, AnimationChannel channel,
@@ -230,6 +232,8 @@ class AnimationClipEditorController final {
       const AnimationPreviewController* preview) const;
 
  private:
+  bool preserveDirtyDocumentBeforeSwitch(FileSystem* file_system);
+  void setStatusMessage(const eastl::string& message);
   void validateSelection();
   void bumpRevision() { ++m_controller_revision; }
 
@@ -237,6 +241,7 @@ class AnimationClipEditorController final {
   ObjectId m_target_object_id{k_invalid_object_id};
   eastl::string m_active_clip_name;
   eastl::string m_last_failed_clip_guid;
+  eastl::string m_status_message;
   AnimationClipSelection m_selection;
   AnimationClipSelection m_drag_selection_before;
   AnimationRotationEditMode m_rotation_mode{

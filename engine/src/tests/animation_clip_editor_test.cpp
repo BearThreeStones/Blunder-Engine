@@ -750,6 +750,166 @@ void test_sync_active_clip_and_unreadable_guid_fallback() {
   fs.shutdown();
 }
 
+void test_sync_preserves_dirty_edits_on_clip_switch() {
+  using namespace Blunder;
+  TempProjectDirGuard temp_dir("sync_dirty");
+
+  FileSystemInitInfo fs_info{};
+  fs_info.project_root = temp_dir.path;
+  fs_info.assets_subdir = "Assets";
+  fs_info.resources_subdir = "Resources";
+  FileSystem fs;
+  fs.initialize(fs_info);
+  AssetRegistry registry;
+  registry.initialize(&fs);
+
+  const eastl::string guid_a = "66666666-6666-6666-6666-66666666666a";
+  const eastl::string path_a = "assets/Animations/ClipA.anim.asset";
+  const std::filesystem::path abs_a =
+      fs.resolveAsset("Animations/ClipA.anim.asset");
+  fs.ensureParentDirectory(abs_a);
+  expect_true("write clip A",
+              fs.writeText(abs_a, AssetYaml::serializeNativeAnimationClipAsset(
+                                      guid_a, makeSampleEngineClip())));
+  expect_true("register clip A", registry.registerAsset(guid_a, path_a));
+
+  const eastl::string guid_b = "66666666-6666-6666-6666-66666666666b";
+  const eastl::string path_b = "assets/Animations/ClipB.anim.asset";
+  AnimationClipData clip_b = makeSampleEngineClip();
+  clip_b.name = "ClipB";
+  clip_b.duration = 4.0f;
+  const std::filesystem::path abs_b =
+      fs.resolveAsset("Animations/ClipB.anim.asset");
+  fs.ensureParentDirectory(abs_b);
+  expect_true("write clip B",
+              fs.writeText(abs_b, AssetYaml::serializeNativeAnimationClipAsset(
+                                      guid_b, clip_b)));
+  expect_true("register clip B", registry.registerAsset(guid_b, path_b));
+
+  const eastl::string bad_guid = "77777777-7777-7777-7777-77777777777b";
+  expect_true("register unreadable clip",
+              registry.registerAsset(bad_guid,
+                                     "assets/Animations/MissingB.anim.asset"));
+
+  Object obj;
+  AnimationPlayer* player = obj.ensureAnimationPlayer();
+  AnimationTree* tree = obj.ensureAnimationTree();
+  player->setClipGuid("ClipA", guid_a);
+  player->setClipGuid("ClipB", guid_b);
+  player->setClipGuid("Bad", bad_guid);
+  tree->setSampleClipName("ClipA");
+
+  AnimationPreviewController preview;
+  preview.bindObject(&obj, "ClipA");
+  AnimationClipEditorController ctrl;
+
+  expect_true("sync opens clip A",
+              ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("edit clip A duration", ctrl.document().setDuration(3.25f));
+  expect_true("add method event on clip A",
+              ctrl.addMethodEventAtTime(0.75f, "AutoSaveSwitch"));
+  expect_true("clip A is dirty before switch", ctrl.document().isDirty());
+
+  // 1) Switch to valid clip B: dirty edits on clip A are auto-saved to disk.
+  preview.setPreviewClip("ClipB");
+  expect_true("sync switches from dirty clip A to clip B",
+              ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("doc now open on clip B",
+              ctrl.document().isOpen() && ctrl.document().assetGuid() == guid_b);
+  expect_true("status message empty after auto-save switch",
+              ctrl.statusMessage().empty());
+
+  AnimationClipDocument check_a;
+  expect_true("re-open clip A from disk after switch",
+              check_a.openFromAssetGuid(fs, registry, guid_a));
+  expect_near("clip A duration persisted on switch",
+              check_a.clip().duration, 3.25f);
+  expect_true("clip A method event persisted on switch",
+              check_a.clip().method_keys.size() == 3 &&
+                  check_a.clip().method_keys[1].name == "AutoSaveSwitch");
+
+  // 2) Edit clip B, then switch to unreadable GUID: edits are persisted
+  // before closing so no data is silently lost.
+  expect_true("edit clip B duration", ctrl.document().setDuration(5.5f));
+  expect_true("add method event on clip B",
+              ctrl.addMethodEventAtTime(1.25f, "AutoSaveBeforeBad"));
+  expect_true("clip B is dirty before bad switch", ctrl.document().isDirty());
+
+  preview.setPreviewClip("Bad");
+  expect_true("sync returns false on unreadable guid after saving clip B",
+              !ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("doc closed only after saving clip B", !ctrl.document().isOpen());
+
+  AnimationClipDocument check_b;
+  expect_true("re-open clip B from disk after unreadable switch",
+              check_b.openFromAssetGuid(fs, registry, guid_b));
+  expect_near("clip B duration persisted on unreadable switch",
+              check_b.clip().duration, 5.5f);
+  expect_true("clip B method event persisted on unreadable switch",
+              check_b.clip().method_keys.size() == 3 &&
+                  check_b.clip().method_keys[2].name == "AutoSaveBeforeBad");
+
+  // 3) Switching away (to valid, unreadable, or empty GUID) when auto-save
+  // fails MUST keep the dirty document, edits, and undo history intact.
+  const eastl::string unsaveable_guid = "88888888-8888-8888-8888-88888888888c";
+  AnimationClipEditorController unsaved_ctrl;
+  unsaved_ctrl.setActiveClipName("Unsaveable");
+  unsaved_ctrl.document().openInMemory(
+      unsaveable_guid, "assets/Animations/Unsaveable.yaml",
+      makeSampleEngineClip(), AnimationClipOriginKind::InMemoryEditable);
+  expect_true("edit unsaveable doc duration",
+              unsaved_ctrl.document().setDuration(6.25f));
+  expect_true("unsaveable doc is dirty", unsaved_ctrl.document().isDirty());
+
+  preview.setPreviewClip("ClipA");
+  expect_true("switch to ClipA blocked when save fails",
+              !unsaved_ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("dirty unsaveable doc stays open after failed switch",
+              unsaved_ctrl.document().isOpen() &&
+                  unsaved_ctrl.document().assetGuid() == unsaveable_guid &&
+                  unsaved_ctrl.document().isDirty());
+  expect_near("dirty unsaveable edit preserved after failed switch",
+              unsaved_ctrl.document().clip().duration, 6.25f);
+  expect_true("undo history preserved after failed switch",
+              unsaved_ctrl.document().undoDepth() == 1);
+  expect_true("active clip name preserved after failed switch",
+              unsaved_ctrl.activeClipName() == "Unsaveable");
+  expect_true("status message set when auto-save fails",
+              !unsaved_ctrl.statusMessage().empty());
+
+  const uint64_t rev_after_save_fail = unsaved_ctrl.controllerRevision();
+  expect_true("repeated failed switch does not churn revision",
+              !unsaved_ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("revision unchanged on repeated save failure",
+              unsaved_ctrl.controllerRevision() == rev_after_save_fail);
+
+  preview.setPreviewClip("Bad");
+  expect_true("switch to unreadable guid blocked when save fails",
+              !unsaved_ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("dirty unsaveable doc not closed on unreadable switch",
+              unsaved_ctrl.document().isOpen() &&
+                  unsaved_ctrl.document().assetGuid() == unsaveable_guid &&
+                  unsaved_ctrl.document().isDirty());
+
+  player->setClipGuid("Bad", "");
+  expect_true("empty clip guid close blocked when save fails",
+              !unsaved_ctrl.syncActiveClipFromRuntime(&preview, &fs, &registry));
+  expect_true("dirty unsaveable doc not closed on empty clip guid",
+              unsaved_ctrl.document().isOpen() &&
+                  unsaved_ctrl.document().assetGuid() == unsaveable_guid &&
+                  unsaved_ctrl.document().isDirty());
+
+  expect_true("unbound preview close blocked when save fails",
+              !unsaved_ctrl.syncActiveClipFromRuntime(nullptr, &fs, &registry));
+  expect_true("dirty unsaveable doc not closed when preview unbound",
+              unsaved_ctrl.document().isOpen() &&
+                  unsaved_ctrl.document().assetGuid() == unsaveable_guid &&
+                  unsaved_ctrl.document().isDirty());
+
+  registry.shutdown();
+  fs.shutdown();
+}
+
 void test_player_inject_clip_data_refreshes_standalone_state() {
   using namespace Blunder;
   const eastl::string guid = "88888888-8888-8888-8888-888888888888";
@@ -829,6 +989,7 @@ int main() {
   test_readonly_gltf_and_one_click_duplicate();
   test_transactions_and_save_baseline_edges();
   test_sync_active_clip_and_unreadable_guid_fallback();
+  test_sync_preserves_dirty_edits_on_clip_switch();
   test_player_inject_clip_data_refreshes_standalone_state();
   test_projection_and_precision_guards();
   test_projection_and_anatomy_contract();
