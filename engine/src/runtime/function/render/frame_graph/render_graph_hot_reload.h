@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,6 +71,17 @@ class RenderGraphHotReloadManager final {
   const std::vector<RenderGraphDiagnostic>& lastDiagnostics() const {
     return m_last_diagnostics;
   }
+
+  /// Thread-safe runtime build outcome reported by RenderSystem when compiling
+  /// and validating external accesses for the active asset each frame.
+  void clearRuntimeBuildStatus();
+  void reportRuntimeBuildSucceeded();
+  void reportRuntimeBuildFallback(
+      std::vector<RenderGraphDiagnostic> diagnostics);
+  bool runtimeFallbackActive() const;
+  uint64_t runtimeFallbackCount() const;
+  std::vector<RenderGraphDiagnostic> runtimeFallbackDiagnostics() const;
+
   const std::filesystem::path& watchedPath() const {
     return m_watched_graph_path;
   }
@@ -109,6 +121,12 @@ class RenderGraphHotReloadManager final {
 
   std::atomic<bool> m_watch_dirty{false};
   std::atomic<int64_t> m_last_event_time_ns{0};
+
+  mutable std::mutex m_runtime_status_mutex;
+  bool m_runtime_fallback_active{false};
+  uint64_t m_runtime_fallback_count{0};
+  std::vector<RenderGraphDiagnostic> m_runtime_fallback_diagnostics;
+
   // Must remain the last member so EfswBridge stops/joins before other state
   // accessed by handleFileAction() is destroyed.
   std::unique_ptr<EfswBridge> m_efsw;

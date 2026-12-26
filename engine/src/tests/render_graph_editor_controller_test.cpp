@@ -491,6 +491,202 @@ void testHotReloadStatesAndReset() {
   expect_true("HR ErrorDefaultFallback after reset + failed apply",
               ctrl.hotReloadStatus().state ==
                   RenderGraphHotReloadStatus::State::ErrorDefaultFallback);
+
+  // 6. Runtime fallback after staging succeeded must report ErrorDefaultFallback
+  //    with the runtime diagnostic even though lastReloadSucceeded() is true.
+  expect_true("re-apply valid graph succeeds",
+              mgr.loadFromTextWithBaseDir(valid_yaml, {}, ctrl.registry(),
+                                          inputs));
+  expect_true("manager reports lastReloadSucceeded true",
+              mgr.lastReloadSucceeded() && mgr.hasActiveAsset());
+  RenderGraphDiagnostic rt_diag{};
+  rt_diag.code = RenderGraphDiagCode::CompileFailed;
+  rt_diag.severity = RenderGraphDiagSeverity::Error;
+  rt_diag.message =
+      "First live access to exclusive external texture cannot run on AsyncCompute";
+  mgr.reportRuntimeBuildFallback({rt_diag});
+  ctrl.syncHotReloadStatus(&mgr, true, "custom.rendergraph");
+  expect_true("HR ErrorDefaultFallback when runtime fallback active",
+              ctrl.hotReloadStatus().state ==
+                  RenderGraphHotReloadStatus::State::ErrorDefaultFallback);
+  expect_true("HR last_error carries runtime diagnostic message",
+              ctrl.hotReloadStatus().last_error == rt_diag.message);
+  expect_true("HR fallback_count reflects runtime fallback",
+              ctrl.hotReloadStatus().fallback_count >= 1u);
+  bool saw_rt_diag = false;
+  for (const auto& md : ctrl.mergedDiagnostics()) {
+    if (md.from_runtime && md.diag.message == rt_diag.message) {
+      saw_rt_diag = true;
+      break;
+    }
+  }
+  expect_true("mergedDiagnostics includes runtime fallback diagnostic",
+              saw_rt_diag);
+
+  // Successful runtime build clears runtime fallback and restores ActiveOk.
+  mgr.reportRuntimeBuildSucceeded();
+  ctrl.syncHotReloadStatus(&mgr, true, "custom.rendergraph");
+  expect_true("HR ActiveOk after runtime build succeeds",
+              ctrl.hotReloadStatus().state ==
+                  RenderGraphHotReloadStatus::State::ActiveOk);
+  expect_true("HR last_error cleared after runtime build succeeds",
+              ctrl.hotReloadStatus().last_error.empty());
+
+  // Re-applying a new valid asset also clears stale runtime fallback.
+  mgr.reportRuntimeBuildFallback({rt_diag});
+  expect_true("re-apply valid clears runtime fallback",
+              mgr.loadFromTextWithBaseDir(valid_yaml, {}, ctrl.registry(),
+                                          inputs));
+  expect_true("runtimeFallbackActive cleared on successful apply",
+              !mgr.runtimeFallbackActive());
+  ctrl.syncHotReloadStatus(&mgr, true, "custom.rendergraph");
+  expect_true("HR ActiveOk after new valid apply",
+              ctrl.hotReloadStatus().state ==
+                  RenderGraphHotReloadStatus::State::ActiveOk);
+
+  // reset() clears runtime fallback state and diagnostics.
+  mgr.reportRuntimeBuildFallback({rt_diag});
+  mgr.reset();
+  expect_true("reset clears runtimeFallbackActive",
+              !mgr.runtimeFallbackActive());
+  expect_true("reset clears runtimeFallbackDiagnostics",
+              mgr.runtimeFallbackDiagnostics().empty());
+  ctrl.syncHotReloadStatus(&mgr, false, "");
+  expect_true("HR DefaultPipeline after reset from runtime fallback",
+              ctrl.hotReloadStatus().state ==
+                  RenderGraphHotReloadStatus::State::DefaultPipeline);
+}
+
+void testCycleCheckIgnoresDisabledNodes() {
+  using namespace Blunder;
+
+  // 1. Direct edge path A -> D (disabled) -> B: connecting B -> A must be allowed.
+  {
+    RenderGraphEditorController ctrl;
+    const std::string a = ctrl.addNode("CustomComputePass", 0.0f, 0.0f);
+    const std::string d = ctrl.addNode("CustomComputePass", 260.0f, 0.0f);
+    const std::string b = ctrl.addNode("CustomComputePass", 520.0f, 0.0f);
+
+    expect_true("direct connect a->d ok",
+                ctrl.connectPorts({a, "output_0", true}, {d, "input_0", false}));
+    expect_true("direct connect d->b ok",
+                ctrl.connectPorts({d, "output_0", true}, {b, "input_0", false}));
+
+    // Enabled path blocks cycle.
+    expect_true("direct cycle b->a rejected while d enabled",
+                !ctrl.canConnectPorts({b, "output_0", true},
+                                      {a, "input_0", false})
+                     .compatible);
+
+    // Disabling middle node removes it from cycle checks (matches compiler/validator).
+    expect_true("disable d ok", ctrl.setNodeEnabled(d, false));
+    expect_true("direct b->a allowed when d disabled",
+                ctrl.canConnectPorts({b, "output_0", true},
+                                     {a, "input_0", false})
+                    .compatible);
+    expect_true("direct connect b->a succeeds when d disabled",
+                ctrl.connectPorts({b, "output_0", true},
+                                  {a, "input_0", false}));
+  }
+
+  // 2. Resource-mediated path A -> res_ad -> D (disabled) -> res_db -> B:
+  //    connecting B -> A must be allowed when D is disabled.
+  {
+    RenderGraphAsset asset{};
+    asset.schema_version = k_render_graph_schema_version;
+    asset.name = "DisabledNodeResourceCycle";
+
+    auto make_tex = [](const char* id) {
+      RenderGraphResourceEntry r{};
+      r.id = id;
+      r.name = id;
+      r.kind = FrameGraphResourceKind::Transient;
+      r.shape = FrameGraphResourceShape::Texture;
+      r.format = FrameGraphFormat::R16G16B16A16_SFLOAT;
+      r.size_mode = RenderGraphSizeMode::Viewport;
+      return r;
+    };
+    asset.transients.push_back(make_tex("res_ad"));
+    asset.transients.push_back(make_tex("res_db"));
+
+    auto make_node = [](const char* id) {
+      RenderGraphNodeEntry n{};
+      n.id = id;
+      n.type = "CustomComputePass";
+      n.enabled = true;
+      n.parameters.emplace_back(
+          "shader_path", RenderGraphParamValue::makeString("shaders/pass.slang"));
+      RenderGraphPortDecl in_p{};
+      in_p.name = "input_0";
+      in_p.direction = RenderGraphPortDirection::Input;
+      in_p.shape = FrameGraphResourceShape::Texture;
+      in_p.usage = FrameGraphUsage::Storage;
+      in_p.format = FrameGraphFormat::R16G16B16A16_SFLOAT;
+      in_p.required = false;
+      in_p.set = 0;
+      in_p.binding = 0;
+      RenderGraphPortDecl out_p = in_p;
+      out_p.name = "output_0";
+      out_p.direction = RenderGraphPortDirection::Output;
+      out_p.binding = 1;
+      n.ports.push_back(in_p);
+      n.ports.push_back(out_p);
+      return n;
+    };
+    asset.nodes.push_back(make_node("a"));
+    asset.nodes.push_back(make_node("d"));
+    asset.nodes.push_back(make_node("b"));
+
+    RenderGraphEdgeEntry e0{};
+    e0.from_node = "a";
+    e0.from_port = "output_0";
+    e0.to_resource = "res_ad";
+    RenderGraphEdgeEntry e1{};
+    e1.from_resource = "res_ad";
+    e1.to_node = "d";
+    e1.to_port = "input_0";
+    RenderGraphEdgeEntry e2{};
+    e2.from_node = "d";
+    e2.from_port = "output_0";
+    e2.to_resource = "res_db";
+    RenderGraphEdgeEntry e3{};
+    e3.from_resource = "res_db";
+    e3.to_node = "b";
+    e3.to_port = "input_0";
+    asset.edges = {e0, e1, e2, e3};
+
+    RenderGraphEditorController ctrl;
+    expect_true("open resource-mediated graph ok",
+                ctrl.openFromText(serializeRenderGraphYaml(asset)));
+
+    // Enabled path blocks cycle.
+    expect_true("resource-mediated cycle b->a rejected while d enabled",
+                !ctrl.canConnectPorts({"b", "output_0", true},
+                                      {"a", "input_0", false})
+                     .compatible);
+
+    // Disabling D removes its writer/reader edges from cycle check.
+    expect_true("disable d in resource-mediated graph ok",
+                ctrl.setNodeEnabled("d", false));
+    expect_true("resource-mediated b->a allowed when d disabled",
+                ctrl.canConnectPorts({"b", "output_0", true},
+                                     {"a", "input_0", false})
+                    .compatible);
+  }
+
+  // 3. Proposed endpoint itself disabled: matches compiler (allowed).
+  {
+    RenderGraphEditorController ctrl;
+    const std::string a = ctrl.addNode("CustomComputePass", 0.0f, 0.0f);
+    const std::string b = ctrl.addNode("CustomComputePass", 260.0f, 0.0f);
+    expect_true("connect a->b ok",
+                ctrl.connectPorts({a, "output_0", true}, {b, "input_0", false}));
+    expect_true("disable b ok", ctrl.setNodeEnabled(b, false));
+    expect_true("connecting disabled endpoint b->a allowed",
+                ctrl.canConnectPorts({b, "output_0", true},
+                                     {a, "input_0", false})
+                    .compatible);
+  }
 }
 
 void testUndefinedFormatAttachmentsAndTypedDstTransient() {
@@ -779,6 +975,7 @@ int main() {
   testCompilerDiagnosticsAndFocus();
   testBidirectionalLiveSelectionSync();
   testHotReloadStatesAndReset();
+  testCycleCheckIgnoresDisabledNodes();
   testUndefinedFormatAttachmentsAndTypedDstTransient();
   testResourceMediatedEdgesAndInPlacePortRewire();
   testRedoSanitizationUndoOverflowAndViewMath();

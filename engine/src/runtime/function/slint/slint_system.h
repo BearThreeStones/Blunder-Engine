@@ -820,6 +820,8 @@ class SlintSystem final : public IEditorUiPresentation {
   uint64_t m_rg_last_synced_live_seq{0};
   uint64_t m_rg_last_synced_hr_gen{static_cast<uint64_t>(-1)};
   uint64_t m_rg_last_synced_hr_fb{static_cast<uint64_t>(-1)};
+  int m_rg_last_synced_hr_state{-1};
+  std::string m_rg_last_synced_hr_error;
   bool m_rg_last_dock_open{false};
   bool m_rg_palette_dirty{true};
   bool m_rg_capture_once_pending{false};

@@ -3764,6 +3764,7 @@ RenderSystem::recordAndSubmitViewportGraph(
 
           if (ext_diags.empty()) {
             built_from_asset = true;
+            m_render_graph_hot_reload->reportRuntimeBuildSucceeded();
             pending_ext_inits = std::move(candidate_inits);
             if (capture_live) {
               active_asset_name = active_asset->name;
@@ -3781,6 +3782,8 @@ RenderSystem::recordAndSubmitViewportGraph(
                 "[RenderSystem] active render graph external initialization "
                 "rejected; falling back to MainRenderGraphBuilder ({})",
                 ext_diags[0].message.c_str());
+            m_render_graph_hot_reload->reportRuntimeBuildFallback(
+                std::move(ext_diags));
           }
         } else {
           LOG_WARN(
@@ -3789,6 +3792,16 @@ RenderSystem::recordAndSubmitViewportGraph(
               asset_out.diagnostics.empty()
                   ? "unknown"
                   : asset_out.diagnostics[0].message.c_str());
+          std::vector<RenderGraphDiagnostic> fb_diags = asset_out.diagnostics;
+          if (fb_diags.empty()) {
+            RenderGraphDiagnostic d{};
+            d.code = RenderGraphDiagCode::CompileFailed;
+            d.severity = RenderGraphDiagSeverity::Error;
+            d.message = "Active render graph asset compile failed";
+            fb_diags.push_back(std::move(d));
+          }
+          m_render_graph_hot_reload->reportRuntimeBuildFallback(
+              std::move(fb_diags));
         }
       }
     }

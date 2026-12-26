@@ -974,7 +974,10 @@ void SlintSystem::syncRenderGraphPanel(bool force) {
                             (live_seq != m_rg_last_synced_live_seq);
   const bool hr_changed = force ||
                           (hr.active_generation != m_rg_last_synced_hr_gen) ||
-                          (hr.fallback_count != m_rg_last_synced_hr_fb);
+                          (hr.fallback_count != m_rg_last_synced_hr_fb) ||
+                          (static_cast<int>(hr.state) !=
+                           m_rg_last_synced_hr_state) ||
+                          (hr.last_error != m_rg_last_synced_hr_error);
   const bool palette_changed = force || m_rg_palette_dirty;
   if (!edit_changed && !live_changed && !hr_changed && !palette_changed) {
     return;
@@ -984,6 +987,8 @@ void SlintSystem::syncRenderGraphPanel(bool force) {
   m_rg_last_synced_live_seq = live_seq;
   m_rg_last_synced_hr_gen = hr.active_generation;
   m_rg_last_synced_hr_fb = hr.fallback_count;
+  m_rg_last_synced_hr_state = static_cast<int>(hr.state);
+  m_rg_last_synced_hr_error = hr.last_error;
 
   try {
     // 1. Toolbar & Hot Reload strip

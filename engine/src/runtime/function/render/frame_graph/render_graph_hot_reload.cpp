@@ -315,6 +315,50 @@ void RenderGraphHotReloadManager::reset() {
   m_last_reload_unix_ms = 0;
   m_reload_success_count = 0;
   m_fallback_count = 0;
+  {
+    std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+    m_runtime_fallback_active = false;
+    m_runtime_fallback_count = 0;
+    m_runtime_fallback_diagnostics.clear();
+  }
+}
+
+void RenderGraphHotReloadManager::clearRuntimeBuildStatus() {
+  std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+  m_runtime_fallback_active = false;
+  m_runtime_fallback_diagnostics.clear();
+}
+
+void RenderGraphHotReloadManager::reportRuntimeBuildSucceeded() {
+  std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+  m_runtime_fallback_active = false;
+  m_runtime_fallback_diagnostics.clear();
+}
+
+void RenderGraphHotReloadManager::reportRuntimeBuildFallback(
+    std::vector<RenderGraphDiagnostic> diagnostics) {
+  std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+  if (!m_runtime_fallback_active) {
+    ++m_runtime_fallback_count;
+  }
+  m_runtime_fallback_active = true;
+  m_runtime_fallback_diagnostics = std::move(diagnostics);
+}
+
+bool RenderGraphHotReloadManager::runtimeFallbackActive() const {
+  std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+  return m_runtime_fallback_active;
+}
+
+uint64_t RenderGraphHotReloadManager::runtimeFallbackCount() const {
+  std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+  return m_runtime_fallback_count;
+}
+
+std::vector<RenderGraphDiagnostic>
+RenderGraphHotReloadManager::runtimeFallbackDiagnostics() const {
+  std::lock_guard<std::mutex> lock(m_runtime_status_mutex);
+  return m_runtime_fallback_diagnostics;
 }
 
 void RenderGraphHotReloadManager::refreshFileStamps() {
@@ -388,6 +432,9 @@ bool RenderGraphHotReloadManager::tryApplyCandidate(
     m_last_diagnostics = std::move(diags);
     m_last_reload_ok = false;
     ++m_fallback_count;
+    if (!m_active_asset.has_value()) {
+      clearRuntimeBuildStatus();
+    }
     return false;
   }
 
@@ -395,6 +442,9 @@ bool RenderGraphHotReloadManager::tryApplyCandidate(
     m_last_diagnostics = std::move(diags);
     m_last_reload_ok = false;
     ++m_fallback_count;
+    if (!m_active_asset.has_value()) {
+      clearRuntimeBuildStatus();
+    }
     return false;
   }
 
@@ -422,6 +472,9 @@ bool RenderGraphHotReloadManager::tryApplyCandidate(
     m_last_diagnostics = std::move(compiled.diagnostics);
     m_last_reload_ok = false;
     ++m_fallback_count;
+    if (!m_active_asset.has_value()) {
+      clearRuntimeBuildStatus();
+    }
     return false;
   }
 
@@ -434,6 +487,7 @@ bool RenderGraphHotReloadManager::tryApplyCandidate(
   m_last_diagnostics.clear();
   m_last_reload_ok = true;
   ++m_reload_success_count;
+  clearRuntimeBuildStatus();
   refreshFileStamps();
   return true;
 }

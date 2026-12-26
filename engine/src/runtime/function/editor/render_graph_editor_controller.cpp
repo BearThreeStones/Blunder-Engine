@@ -995,6 +995,19 @@ bool RenderGraphEditorController::wouldIntroduceCycle(
   if (from_node == to_node) {
     return true;
   }
+  // Match RenderGraphCompiler / asset validation: exclude disabled nodes from
+  // cycle detection.
+  std::unordered_set<std::string> enabled_nodes;
+  enabled_nodes.reserve(m_asset.nodes.size());
+  for (const auto& n : m_asset.nodes) {
+    if (n.enabled) {
+      enabled_nodes.insert(n.id);
+    }
+  }
+  if (!enabled_nodes.count(std::string(from_node)) ||
+      !enabled_nodes.count(std::string(to_node))) {
+    return false;
+  }
   // Build enabled adjacency map from both direct node->node edges and
   // resource-mediated writer->reader edges.
   std::unordered_map<std::string, std::vector<std::string>> adj;
@@ -1003,13 +1016,20 @@ bool RenderGraphEditorController::wouldIntroduceCycle(
 
   for (const auto& e : m_asset.edges) {
     if (!e.from_node.empty() && !e.to_node.empty()) {
-      adj[e.from_node].push_back(e.to_node);
+      if (enabled_nodes.count(e.from_node) &&
+          enabled_nodes.count(e.to_node)) {
+        adj[e.from_node].push_back(e.to_node);
+      }
       continue;
     }
     if (!e.from_node.empty() && !e.to_resource.empty()) {
-      writers[e.to_resource].push_back(e.from_node);
+      if (enabled_nodes.count(e.from_node)) {
+        writers[e.to_resource].push_back(e.from_node);
+      }
     } else if (!e.from_resource.empty() && !e.to_node.empty()) {
-      readers[e.from_resource].push_back(e.to_node);
+      if (enabled_nodes.count(e.to_node)) {
+        readers[e.from_resource].push_back(e.to_node);
+      }
     }
   }
   for (const auto& [res_id, ws] : writers) {
@@ -1568,16 +1588,25 @@ void RenderGraphEditorController::syncHotReloadStatus(
   next.active_path = std::string(active_path);
   next.watching_file = !active_path.empty();
   if (manager != nullptr) {
+    const bool runtime_fallback = manager->runtimeFallbackActive();
+    const std::vector<RenderGraphDiagnostic> runtime_diags =
+        manager->runtimeFallbackDiagnostics();
+    const auto& manager_diags = manager->lastDiagnostics();
     next.active_generation = manager->activeGeneration();
     next.reload_success_count = manager->reloadSuccessCount();
-    next.fallback_count = manager->fallbackCount();
+    next.fallback_count =
+        manager->fallbackCount() + manager->runtimeFallbackCount();
     next.last_reload_unix_ms = manager->lastReloadUnixMs();
-    if (!manager->lastDiagnostics().empty()) {
-      next.last_error = manager->lastDiagnostics()[0].message;
+    if (runtime_fallback && !runtime_diags.empty()) {
+      next.last_error = runtime_diags[0].message;
+    } else if (!manager_diags.empty()) {
+      next.last_error = manager_diags[0].message;
     }
     if (!override_active && !manager->hasActiveAsset() &&
         !manager->hasAttemptedReload()) {
       next.state = RenderGraphHotReloadStatus::State::DefaultPipeline;
+    } else if (runtime_fallback && override_active) {
+      next.state = RenderGraphHotReloadStatus::State::ErrorDefaultFallback;
     } else if (manager->lastReloadSucceeded() && manager->hasActiveAsset() &&
                override_active) {
       next.state = RenderGraphHotReloadStatus::State::ActiveOk;
@@ -1588,7 +1617,16 @@ void RenderGraphEditorController::syncHotReloadStatus(
     } else {
       next.state = RenderGraphHotReloadStatus::State::DefaultPipeline;
     }
-    m_runtime_diagnostics = manager->lastDiagnostics();
+    if (runtime_fallback && !runtime_diags.empty()) {
+      m_runtime_diagnostics = runtime_diags;
+      if (!manager_diags.empty()) {
+        m_runtime_diagnostics.insert(m_runtime_diagnostics.end(),
+                                     manager_diags.begin(),
+                                     manager_diags.end());
+      }
+    } else {
+      m_runtime_diagnostics = manager_diags;
+    }
   } else {
     next.state = RenderGraphHotReloadStatus::State::DefaultPipeline;
     m_runtime_diagnostics.clear();
