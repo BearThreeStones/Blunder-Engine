@@ -816,11 +816,80 @@ int main() {
     expect_true("deferred_lighting.slang descriptor layout intact",
                 shaderResourceBindingsMatch(lighting.layout, bindings, count,
                                             sets, kinds));
+    const std::filesystem::path shaders_dir = shader_path.parent_path();
+    const char* fade_vs_fs[] = {"gbuffer.slang", "gbuffer_gpu_driven.slang",
+                                "pbr.slang", "pbr_gpu_driven.slang"};
+    for (const char* name : fade_vs_fs) {
+      const auto compiled = compiler.compileGraphicsProgram(
+          (shaders_dir / name).generic_string().c_str());
+      expect_true((std::string(name) + " compiles with camera_near_dither").c_str(),
+                  !compiled.vertex.spirv_code.empty() &&
+                      !compiled.fragment.spirv_code.empty());
+    }
+    const char* fade_mesh[] = {"gbuffer_mesh.slang", "pbr_mesh.slang"};
+    for (const char* name : fade_mesh) {
+      const auto compiled = compiler.compileMeshProgram(
+          (shaders_dir / name).generic_string().c_str());
+      expect_true((std::string(name) + " compiles with camera_near_dither").c_str(),
+                  !compiled.fragment.spirv_code.empty());
+    }
     compiler.shutdown();
+  }
+
+  {
+    using namespace Blunder;
+    resetJanuaryWorldLook();
+    SceneInstance scene;
+    const EntityId env_id = scene.createEntity(
+        "WorldEnvironment", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    EnvironmentComponent env{};
+    env.enabled = true;
+    scene.setEnvironment(env_id, env);
+
+    const EntityId emitter_id = scene.createEntity(
+        "GenericEmitter", Vec3(1.0f, 2.0f, 1.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    GpuParticleComponent snow{};
+    snow.amount = 20;
+    snow.lifetime = 0.5f;
+    snow.emitting = true;
+    snow.amount_ratio = 0.8f;
+    ensureGpuParticleCapacity(snow);
+    scene.setGpuParticle(emitter_id, eastl::move(snow));
+
+    const EntityId box_id = scene.createEntity(
+        "GroundBox", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    GpuParticleCollisionBoxComponent box{};
+    box.half_extents = Vec3(50.0f, 50.0f, 1.0f);
+    box.offset = Vec3(0.0f, 0.0f, -0.9f);
+    scene.setGpuParticleCollisionBox(box_id, box);
+
+    const EntityId feet_id = scene.createEntity(
+        "Footprints", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    MultiMeshComponent feet{};
+    feet.capacity = 32;
+    feet.life_duration = 12.0f;
+    feet.y_offset = 0.05f;
+    stampMultiMesh(feet, Vec3(1.0f, 2.0f, 0.0f), 0.35f);
+    scene.setMultiMesh(feet_id, eastl::move(feet));
+
+    tickJanuaryWorldLook(scene, 0.05f, false);
+    expect_true("authored environment prevents JanuaryWorldLook injection",
+                !isValid(scene.findEntityByName("JanuaryWorldLook")));
+    int snow_alive = 0;
+    int feet_active = 0;
+    int collision_boxes = 0;
+    queryJanuaryParticleStats(scene, snow_alive, feet_active, collision_boxes);
+    expect_true("generic scene particles emitted without JanuaryWorldLook",
+                snow_alive > 0);
+    expect_true("generic scene multimesh footprints active", feet_active == 1);
+    expect_true("generic scene collision box counted", collision_boxes == 1);
+    resetJanuaryWorldLook();
   }
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
+    Blunder::g_runtime_global_context.m_logger_system.reset();
     return 1;
   }
   std::printf("january_world_look_test: all passed\n");

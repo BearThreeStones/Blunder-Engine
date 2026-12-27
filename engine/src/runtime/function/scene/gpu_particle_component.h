@@ -11,6 +11,7 @@ namespace Blunder {
 
 struct GpuParticleCollisionBoxComponent final {
   Vec3 half_extents{50.0f, 50.0f, 1.0f};
+  Vec3 offset{0.0f};
 };
 
 struct GpuParticle final {
@@ -38,7 +39,7 @@ struct MultiMeshInstance final {
   Vec3 position{0.0f};
   float size{0.35f};
   float age{0.0f};
-  float lifetime{12.0f};
+  float lifetime{0.0f};
   Vec3 color{0.82f, 0.78f, 0.7f};
 };
 

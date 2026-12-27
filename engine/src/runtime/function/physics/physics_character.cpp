@@ -9,6 +9,10 @@ FixedVec3 worldUp() { return FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from
 
 Fixed walkableDot() { return Fixed::from_int(7) / Fixed::from_int(10); }
 
+FixedVec3 crossVec(FixedVec3 a, FixedVec3 b) {
+  return FixedVec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
 FixedVec3 slideAlong(FixedVec3 remaining, FixedVec3 normal) {
   const Fixed n = dot(remaining, normal);
   if (n.raw() >= 0) {
@@ -43,7 +47,12 @@ PhysicsCharacterResult moveAndSlide(const PhysicsWorld& world, const PhysicsChar
     ShapecastTrace::recordIdleMove();
   }
 
-  for (int iter = 0; iter < 4; ++iter) {
+  FixedVec3 prev_normal{};
+  bool has_prev_normal = false;
+  // Allow up to 8 iterations so sliding between two curved/tilted surfaces
+  // (where successive hits on the same surface refine the normal slightly)
+  // still gets an iteration to apply the free remaining vector.
+  for (int iter = 0; iter < 8; ++iter) {
     const Fixed len_sq = dot(remaining, remaining);
     if (len_sq.raw() == 0) {
       break;
@@ -64,7 +73,24 @@ PhysicsCharacterResult moveAndSlide(const PhysicsWorld& world, const PhysicsChar
     }
     result.pose.position = result.pose.position + dir * travel;
     remaining = remaining - dir * travel;
-    remaining = slideAlong(remaining, hit.normal);
+
+    // Two distinct walls met with zero travel and sliding along the second
+    // pushes back into the first: project onto their crease line so the
+    // character slides out cleanly instead of ping-ponging between them.
+    FixedVec3 slid = slideAlong(remaining, hit.normal);
+    if (travel.raw() == 0 && has_prev_normal &&
+        dot(slid, prev_normal).raw() < 0 &&
+        dot(hit.normal, prev_normal).raw() < (Fixed::from_int(99) / Fixed::from_int(100)).raw()) {
+      const FixedVec3 crease = crossVec(prev_normal, hit.normal);
+      const Fixed crease_len_sq = dot(crease, crease);
+      if (crease_len_sq.raw() > 0) {
+        const FixedVec3 crease_dir = crease / sqrt(crease_len_sq);
+        slid = crease_dir * dot(remaining, crease_dir);
+      }
+    }
+    remaining = slid;
+    prev_normal = hit.normal;
+    has_prev_normal = true;
 
     const Fixed up_dot = dot(hit.normal, worldUp());
     if (up_dot.raw() >= walkableDot().raw()) {

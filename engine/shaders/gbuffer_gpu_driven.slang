@@ -1,3 +1,4 @@
+#include "camera_near_dither.slang"
 #include "display_transform.slang"
 #include "gpu_driven_common.slang"
 #include "vertex_color.slang"
@@ -64,6 +65,8 @@ struct VertexOutput
     nointerpolation uint instanceId;
     [[vk::location(5)]]
     float4 color;
+    [[vk::location(6)]]
+    float3 viewDepthClipXW;
 };
 
 struct GBufferOutput
@@ -88,6 +91,7 @@ VertexOutput vertexMain(VertexInput input, uint instanceId : SV_VulkanInstanceID
     float4 worldPos = mul(inst.world, float4(input.inPosition, 1.0));
     float4 viewPos = mul(ubo.view, worldPos);
     output.sv_position = mul(ubo.projection, viewPos);
+    output.viewDepthClipXW = float3(-viewPos.z, output.sv_position.x, output.sv_position.w);
     output.worldNormal =
         normalize(mul((float3x3)inst.normalMatrix, input.inNormal));
     output.worldTangent =
@@ -144,6 +148,7 @@ GBufferOutput fragmentMain(VertexOutput input)
         baseSample.rgb * inst.baseColorFactor.rgb, input.color,
         inst.materialFlags.y, inst.materialFlags.z);
     float alpha = baseSample.a * inst.baseColorFactor.a * input.color.a;
+    clipCameraNearDither(inst.materialFlags.w, input.viewDepthClipXW, input.sv_position.xy);
     clipPackedVertexColorCoverage(input.color, inst.materialFlags.y);
 
     if (inst.metallicRoughnessFactors.w > 0.5 &&

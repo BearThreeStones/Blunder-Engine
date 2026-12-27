@@ -253,7 +253,12 @@ internal static unsafe class Native
         abi.shell_set_world_prompt != null &&
         abi.object_get_bone_world_rest_transform != null &&
         abi.gameplay_input_is_key_down != null &&
-        abi.shell_save_directory != null;
+        abi.shell_save_directory != null &&
+        abi.gpu_particle_configure != null &&
+        abi.gpu_particle_set_emitting != null &&
+        abi.gpu_particle_set_collision_box != null &&
+        abi.multimesh_configure != null &&
+        abi.multimesh_stamp != null;
 
     static void EnsureRegistered()
     {
@@ -2375,6 +2380,43 @@ internal static unsafe class Native
         footprintsActive = feet;
         collisionBoxes = boxes;
         return rc;
+    }
+
+    public static int blunder_gpu_particle_configure(
+        ulong id, int amount, float lifetime, float baseSize,
+        float minSpeed, float maxSpeed, float gravityZ)
+    {
+        EnsureRegistered();
+        return s_abi.gpu_particle_configure(
+            id, amount, lifetime, baseSize, minSpeed, maxSpeed, gravityZ);
+    }
+
+    public static int blunder_gpu_particle_set_emitting(
+        ulong id, bool emitting, float amountRatio)
+    {
+        EnsureRegistered();
+        return s_abi.gpu_particle_set_emitting(id, emitting ? 1 : 0, amountRatio);
+    }
+
+    public static int blunder_gpu_particle_set_collision_box(
+        ulong id, float hx, float hy, float hz, float ox, float oy, float oz)
+    {
+        EnsureRegistered();
+        return s_abi.gpu_particle_set_collision_box(id, hx, hy, hz, ox, oy, oz);
+    }
+
+    public static int blunder_multimesh_configure(
+        ulong id, int capacity, float lifeDuration, float yOffset)
+    {
+        EnsureRegistered();
+        return s_abi.multimesh_configure(id, capacity, lifeDuration, yOffset);
+    }
+
+    public static int blunder_multimesh_stamp(
+        ulong id, float x, float y, float z, float size, float minSpacing)
+    {
+        EnsureRegistered();
+        return s_abi.multimesh_stamp(id, x, y, z, size, minSpacing);
     }
 
     public static int blunder_world_content_get_item_state(int itemId, out int state)

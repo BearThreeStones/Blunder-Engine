@@ -58,6 +58,15 @@ void buildTriangleBvh(const PhysicsTriangle* triangles, uint32_t triangle_count,
                                 FixedVec3 direction, Fixed max_distance, Fixed& out_t,
                                 FixedVec3& out_point, FixedVec3& out_normal);
 
+/// Sweep-mode entry-only shape cast for expanded primitive Minkowski checks.
+/// When starting inside the shape: returns true (t=0, outward normal) only if
+/// moving deeper (dot(dir, outward_n) < 0); sets *out_escaping=true and returns
+/// false when moving away/tangentially so callers skip post-move overlap fallback.
+[[nodiscard]] bool raycastShapeSweep(const ColliderWorldShape& shape, FixedVec3 origin,
+                                     FixedVec3 direction, Fixed max_distance, Fixed& out_t,
+                                     FixedVec3& out_point, FixedVec3& out_normal,
+                                     bool& out_escaping);
+
 /// Sphere-swept mesh: offset faces plus edge capsules of `radius`. One triangle walk.
 [[nodiscard]] bool raycastInflatedTriangleMesh(const ColliderWorldShape& shape, FixedVec3 origin,
                                                FixedVec3 direction, Fixed max_distance, Fixed radius,

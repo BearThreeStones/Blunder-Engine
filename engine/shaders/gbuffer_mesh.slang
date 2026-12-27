@@ -1,3 +1,4 @@
+#include "camera_near_dither.slang"
 #include "display_transform.slang"
 #include "gpu_driven_common.slang"
 #include "vertex_color.slang"
@@ -75,6 +76,8 @@ struct VertexOutput
     nointerpolation uint instanceId;
     [[vk::location(5)]]
     float4 color;
+    [[vk::location(6)]]
+    float3 viewDepthClipXW;
 };
 
 struct GBufferOutput
@@ -175,6 +178,7 @@ void meshMain(uint gtid : SV_GroupThreadID, uint3 gid : SV_GroupID,
         float4 worldPos = mul(inst.world, float4(pos, 1.0));
         float4 viewPos = mul(ubo.view, worldPos);
         verts[gtid].sv_position = mul(ubo.projection, viewPos);
+        verts[gtid].viewDepthClipXW = float3(-viewPos.z, verts[gtid].sv_position.x, verts[gtid].sv_position.w);
         verts[gtid].worldNormal = normalize(mul((float3x3)inst.normalMatrix, nrm));
         verts[gtid].worldTangent = normalize(mul((float3x3)inst.normalMatrix, tan.xyz));
         verts[gtid].tangentSign = tan.w;
@@ -241,6 +245,7 @@ GBufferOutput fragmentMain(VertexOutput input)
         baseSample.rgb * inst.baseColorFactor.rgb, input.color,
         inst.materialFlags.y, inst.materialFlags.z);
     float alpha = baseSample.a * inst.baseColorFactor.a * input.color.a;
+    clipCameraNearDither(inst.materialFlags.w, input.viewDepthClipXW, input.sv_position.xy);
     clipPackedVertexColorCoverage(input.color, inst.materialFlags.y);
 
     if (inst.metallicRoughnessFactors.w > 0.5 &&

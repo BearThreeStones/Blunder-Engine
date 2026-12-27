@@ -19,6 +19,10 @@ BLUNDER_CORE_API
 void ensureJanuaryWorldLook(SceneInstance& scene);
 BLUNDER_CORE_API
 void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused);
+/// Generic scene particle and multimesh simulation + overlay draw (works for
+/// any scene regardless of whether JanuaryWorldLook is present).
+BLUNDER_CORE_API
+void tickSceneParticles(SceneInstance& scene, float delta_time, bool paused);
 BLUNDER_CORE_API
 void resetJanuaryWorldLook();
 BLUNDER_CORE_API

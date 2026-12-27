@@ -13,6 +13,11 @@ constexpr int kMaxBoxAxes = 15;
 // ~1e-6 in 32.32. Rays closer to parallel than this are treated as misses so
 // reciprocals stay far inside the representable range (|1/x| < 2^31).
 constexpr int64_t kRayParallelEpsilonRaw = int64_t{1} << 12;
+// ~6e-5 in 32.32. When starting slightly inside a collider, a direction within
+// this margin of the tangent plane (e.g. immediately after slideAlong + fixed
+// normalization) must not re-trigger a zero-distance blocking hit and freeze
+// the character for the remaining moveAndSlide iterations.
+constexpr int64_t kStartInsideDotEpsilonRaw = int64_t{1} << 18;
 
 FixedVec3 cross(FixedVec3 a, FixedVec3 b) {
   return FixedVec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
@@ -1322,11 +1327,45 @@ bool rayTriangle(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, const Phys
   return true;
 }
 
+bool rayTriangleOneSided(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
+                         const PhysicsTriangle& tri, FixedVec3 outward_normal,
+                         Fixed& out_t, FixedVec3& out_normal) {
+  if (dot(dir, outward_normal).raw() >= 0) {
+    return false;
+  }
+  const FixedVec3 e1 = tri.v1 - tri.v0;
+  const FixedVec3 e2 = tri.v2 - tri.v0;
+  const FixedVec3 pvec = cross(dir, e2);
+  const Fixed det = dot(e1, pvec);
+  if (absFixed(det).raw() < kRayParallelEpsilonRaw) {
+    return false;
+  }
+  const Fixed inv_det = Fixed::from_int(1) / det;
+  const FixedVec3 tvec = origin - tri.v0;
+  const Fixed u = dot(tvec, pvec) * inv_det;
+  if (u.raw() < 0 || u.raw() > Fixed::from_int(1).raw()) {
+    return false;
+  }
+  const FixedVec3 qvec = cross(tvec, e1);
+  const Fixed v = dot(dir, qvec) * inv_det;
+  if (v.raw() < 0 || (u + v).raw() > Fixed::from_int(1).raw()) {
+    return false;
+  }
+  const Fixed t = dot(e2, qvec) * inv_det;
+  if (t.raw() < 0 || t.raw() > max_distance.raw()) {
+    return false;
+  }
+  out_t = t;
+  out_normal = outward_normal;
+  return true;
+}
+
 bool raySphere(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 center, Fixed radius,
-               Fixed& out_t, FixedVec3& out_normal);
+               Fixed& out_t, FixedVec3& out_normal, bool entry_only = false);
 
 bool rayFiniteCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 a, FixedVec3 b,
-                       Fixed radius, Fixed& out_t, FixedVec3& out_normal) {
+                       Fixed radius, Fixed& out_t, FixedVec3& out_normal,
+                       bool entry_only = false) {
   const FixedVec3 ba = b - a;
   const Fixed baba = dot(ba, ba);
   if (baba.raw() == 0 || radius.raw() <= 0) {
@@ -1349,6 +1388,9 @@ bool rayFiniteCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, Fixe
   const Fixed two_a = Fixed::from_int(2) * a_q;
   Fixed t = (-b_q - sqrt_disc) / two_a;
   if (t.raw() < 0) {
+    if (entry_only) {
+      return false;
+    }
     t = (-b_q + sqrt_disc) / two_a;
   }
   if (t.raw() < 0 || t.raw() > max_distance.raw()) {
@@ -1368,8 +1410,21 @@ bool rayFiniteCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, Fixe
   return true;
 }
 
+FixedVec3 cylinderInsideOutwardNormal(FixedVec3 lo, Fixed r, Fixed hh) {
+  const Fixed radial_sq = lo.x * lo.x + lo.y * lo.y;
+  const Fixed radial = radial_sq.raw() > 0 ? sqrt(radial_sq) : Fixed::zero();
+  const Fixed radial_gap = r - radial;
+  const Fixed cap_gap = hh - absFixed(lo.z);
+  if (cap_gap.raw() <= radial_gap.raw() || radial.raw() == 0) {
+    const Fixed z_sign = lo.z.raw() < 0 ? Fixed::from_int(-1) : Fixed::from_int(1);
+    return FixedVec3(Fixed::zero(), Fixed::zero(), z_sign);
+  }
+  return FixedVec3(lo.x / radial, lo.y / radial, Fixed::zero());
+}
+
 bool rayCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
-                 const ColliderWorldShape& shape, Fixed& out_t, FixedVec3& out_normal) {
+                 const ColliderWorldShape& shape, Fixed& out_t, FixedVec3& out_normal,
+                 bool sweep_mode = false, bool* out_escaping = nullptr) {
   const Fixed r = shape.cylinder_radius;
   const Fixed hh = shape.cylinder_half_height;
   if (r.raw() <= 0 || hh.raw() <= 0) {
@@ -1380,6 +1435,18 @@ bool rayCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
 
   // Start-inside check.
   if (absFixed(lo.z).raw() <= hh.raw() && (lo.x * lo.x + lo.y * lo.y).raw() <= (r * r).raw()) {
+    if (sweep_mode) {
+      const FixedVec3 outward = transformDirection(shape.pose, cylinderInsideOutwardNormal(lo, r, hh));
+      if (dot(dir, outward).raw() < -kStartInsideDotEpsilonRaw) {
+        out_t = Fixed::zero();
+        out_normal = outward;
+        return true;
+      }
+      if (out_escaping != nullptr) {
+        *out_escaping = true;
+      }
+      return false;
+    }
     out_t = Fixed::zero();
     const FixedVec3 local_n = FixedVec3(-ld.x, -ld.y, -ld.z);
     const Fixed n_sq = dot(local_n, local_n);
@@ -1404,7 +1471,7 @@ bool rayCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
       const Fixed sqrt_disc = sqrt(disc);
       const Fixed two_a = Fixed::from_int(2) * a_q;
       Fixed t = (-b_q - sqrt_disc) / two_a;
-      if (t.raw() < 0) {
+      if (t.raw() < 0 && !sweep_mode) {
         t = (-b_q + sqrt_disc) / two_a;
       }
       if (t.raw() >= 0 && t.raw() <= best_t.raw()) {
@@ -1425,6 +1492,9 @@ bool rayCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
     const Fixed cap_zs[2] = {hh, -hh};
     const Fixed cap_ns[2] = {Fixed::from_int(1), Fixed::from_int(-1)};
     for (int i = 0; i < 2; ++i) {
+      if (sweep_mode && (ld.z * cap_ns[i]).raw() >= 0) {
+        continue;
+      }
       const Fixed t = (cap_zs[i] - lo.z) / ld.z;
       if (t.raw() < 0 || t.raw() > best_t.raw()) {
         continue;
@@ -1447,23 +1517,43 @@ bool rayCylinder(FixedVec3 origin, FixedVec3 dir, Fixed max_distance,
 }
 
 bool rayCapsule(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 a, FixedVec3 b,
-                Fixed radius, Fixed& out_t, FixedVec3& out_normal) {
+                Fixed radius, Fixed& out_t, FixedVec3& out_normal,
+                bool entry_only = false, bool* out_escaping = nullptr) {
+  if (entry_only && out_escaping != nullptr) {
+    const FixedVec3 cp = closestPointOnSegment(a, b, origin);
+    const FixedVec3 delta = origin - cp;
+    const Fixed dist_sq = dot(delta, delta);
+    if (dist_sq.raw() <= (radius * radius).raw()) {
+      const FixedVec3 outward =
+          dist_sq.raw() > 0 ? delta / sqrt(dist_sq)
+                            : FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(1));
+      if (dot(dir, outward).raw() < -kStartInsideDotEpsilonRaw) {
+        out_t = Fixed::zero();
+        out_normal = outward;
+        return true;
+      }
+      *out_escaping = true;
+      return false;
+    }
+  }
   bool hit = false;
   Fixed best_t = max_distance;
   FixedVec3 best_n{};
   Fixed t = Fixed::zero();
   FixedVec3 n{};
-  if (raySphere(origin, dir, max_distance, a, radius, t, n) && (!hit || t.raw() < best_t.raw())) {
+  if (raySphere(origin, dir, max_distance, a, radius, t, n, entry_only) &&
+      (!hit || t.raw() < best_t.raw())) {
     hit = true;
     best_t = t;
     best_n = n;
   }
-  if (raySphere(origin, dir, max_distance, b, radius, t, n) && (!hit || t.raw() < best_t.raw())) {
+  if (raySphere(origin, dir, max_distance, b, radius, t, n, entry_only) &&
+      (!hit || t.raw() < best_t.raw())) {
     hit = true;
     best_t = t;
     best_n = n;
   }
-  if (rayFiniteCylinder(origin, dir, max_distance, a, b, radius, t, n) &&
+  if (rayFiniteCylinder(origin, dir, max_distance, a, b, radius, t, n, entry_only) &&
       (!hit || t.raw() < best_t.raw())) {
     hit = true;
     best_t = t;
@@ -1478,7 +1568,7 @@ bool rayCapsule(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 a
 }
 
 bool raySphere(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 center, Fixed radius,
-               Fixed& out_t, FixedVec3& out_normal) {
+               Fixed& out_t, FixedVec3& out_normal, bool entry_only) {
   const FixedVec3 oc = origin - center;
   const Fixed a = dot(dir, dir);
   if (a.raw() == 0) {
@@ -1494,6 +1584,9 @@ bool raySphere(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 ce
   const Fixed two_a = Fixed::from_int(2) * a;
   Fixed t = (-b - sqrt_disc) / two_a;
   if (t.raw() < 0) {
+    if (entry_only) {
+      return false;
+    }
     t = (-b + sqrt_disc) / two_a;
   }
   if (t.raw() < 0 || t.raw() > max_distance.raw()) {
@@ -1509,13 +1602,52 @@ bool raySphere(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, FixedVec3 ce
 }
 
 bool rayBox(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, const ColliderWorldShape& box,
-            Fixed& out_t, FixedVec3& out_normal) {
+            Fixed& out_t, FixedVec3& out_normal,
+            bool sweep_mode = false, bool* out_escaping = nullptr) {
   const FixedVec3 center = transformPoint(box.pose, FixedVec3{});
   const FixedQuat inv(Fixed::from_int(0) - box.pose.rotation.x, Fixed::from_int(0) - box.pose.rotation.y,
                       Fixed::from_int(0) - box.pose.rotation.z, box.pose.rotation.w);
   const FixedVec3 local_origin = rotateVec(inv, origin - center);
   const FixedVec3 local_dir = rotateVec(inv, dir);
   const FixedVec3 he = box.box_half_extents;
+
+  if (sweep_mode &&
+      absFixed(local_origin.x).raw() <= he.x.raw() &&
+      absFixed(local_origin.y).raw() <= he.y.raw() &&
+      absFixed(local_origin.z).raw() <= he.z.raw()) {
+    const Fixed gaps[3] = {
+        he.x - absFixed(local_origin.x),
+        he.y - absFixed(local_origin.y),
+        he.z - absFixed(local_origin.z),
+    };
+    const Fixed coords[3] = {local_origin.x, local_origin.y, local_origin.z};
+    int axis = 0;
+    if (gaps[1].raw() < gaps[axis].raw()) {
+      axis = 1;
+    }
+    if (gaps[2].raw() < gaps[axis].raw()) {
+      axis = 2;
+    }
+    FixedVec3 local_n{};
+    const Fixed sign = coords[axis].raw() < 0 ? Fixed::from_int(-1) : Fixed::from_int(1);
+    if (axis == 0) {
+      local_n.x = sign;
+    } else if (axis == 1) {
+      local_n.y = sign;
+    } else {
+      local_n.z = sign;
+    }
+    const FixedVec3 outward = transformDirection(box.pose, local_n);
+    if (dot(dir, outward).raw() < -kStartInsideDotEpsilonRaw) {
+      out_t = Fixed::zero();
+      out_normal = outward;
+      return true;
+    }
+    if (out_escaping != nullptr) {
+      *out_escaping = true;
+    }
+    return false;
+  }
 
   Fixed tmin = Fixed::zero();
   Fixed tmax = max_distance;
@@ -1555,7 +1687,7 @@ bool rayBox(FixedVec3 origin, FixedVec3 dir, Fixed max_distance, const ColliderW
     }
   }
   if (tmin.raw() < 0) {
-    if (tmax.raw() < 0 || tmax.raw() > max_distance.raw()) {
+    if (sweep_mode || tmax.raw() < 0 || tmax.raw() > max_distance.raw()) {
       return false;
     }
     out_t = tmax;
@@ -1593,14 +1725,15 @@ void considerInflatedTriangleRay(FixedVec3 origin, FixedVec3 dir, Fixed max_dist
   const FixedVec3 tn = triangleNormal(tri);
   for (int side = 0; side < 2; ++side) {
     const Fixed sign = side == 0 ? Fixed::from_int(1) : Fixed::from_int(-1);
-    const FixedVec3 offset = tn * (radius * sign);
+    const FixedVec3 outward_n = tn * sign;
+    const FixedVec3 offset = outward_n * radius;
     PhysicsTriangle inflated{};
     inflated.v0 = tri.v0 + offset;
     inflated.v1 = tri.v1 + offset;
     inflated.v2 = tri.v2 + offset;
     Fixed t = Fixed::zero();
     FixedVec3 n{};
-    if (rayTriangle(origin, dir, max_distance, inflated, t, n)) {
+    if (rayTriangleOneSided(origin, dir, max_distance, inflated, outward_n, t, n)) {
       considerHit(hit, best_t, best_n, best_p, t, n, origin + dir * t);
     }
   }
@@ -1611,7 +1744,7 @@ void considerInflatedTriangleRay(FixedVec3 origin, FixedVec3 dir, Fixed max_dist
   for (const FixedVec3* edge : edges) {
     Fixed t = Fixed::zero();
     FixedVec3 n{};
-    if (rayCapsule(origin, dir, max_distance, edge[0], edge[1], radius, t, n)) {
+    if (rayCapsule(origin, dir, max_distance, edge[0], edge[1], radius, t, n, true)) {
       considerHit(hit, best_t, best_n, best_p, t, n, origin + dir * t);
     }
   }
@@ -1681,7 +1814,8 @@ void considerCapsuleShaftAgainstTriangle(FixedVec3 seg_a, FixedVec3 seg_b, Fixed
   if (absFixed(denom).raw() >= kRayParallelEpsilonRaw) {
     for (int side = 0; side < 2; ++side) {
       const Fixed sign = side == 0 ? Fixed::from_int(1) : Fixed::from_int(-1);
-      const FixedVec3 offset = tn * (radius * sign);
+      const FixedVec3 outward_n = tn * sign;
+      const FixedVec3 offset = outward_n * radius;
       PhysicsTriangle inflated{};
       inflated.v0 = tri.v0 + offset;
       inflated.v1 = tri.v1 + offset;
@@ -1694,7 +1828,7 @@ void considerCapsuleShaftAgainstTriangle(FixedVec3 seg_a, FixedVec3 seg_b, Fixed
       const FixedVec3 p = seg_a + ba * s;
       Fixed t = Fixed::zero();
       FixedVec3 n{};
-      if (rayTriangle(p, dir, max_distance, inflated, t, n)) {
+      if (rayTriangleOneSided(p, dir, max_distance, inflated, outward_n, t, n)) {
         considerHit(hit, best_t, best_n, best_p, t, n, p + dir * t);
       }
     }
@@ -1714,7 +1848,7 @@ void considerCapsuleShaftAgainstTriangle(FixedVec3 seg_a, FixedVec3 seg_b, Fixed
     }
     Fixed t = Fixed::zero();
     FixedVec3 n{};
-    if (rayCapsule(on_seg, dir, max_distance, edge[0], edge[1], radius, t, n)) {
+    if (rayCapsule(on_seg, dir, max_distance, edge[0], edge[1], radius, t, n, true)) {
       considerHit(hit, best_t, best_n, best_p, t, n, on_seg + dir * t);
     }
   }
@@ -1888,6 +2022,62 @@ bool raycastShape(const ColliderWorldShape& shape, FixedVec3 origin, FixedVec3 d
   return true;
 }
 
+bool raycastShapeSweep(const ColliderWorldShape& shape, FixedVec3 origin, FixedVec3 direction,
+                       Fixed max_distance, Fixed& out_t, FixedVec3& out_point,
+                       FixedVec3& out_normal, bool& out_escaping) {
+  out_escaping = false;
+  const Fixed dir_len_sq = dot(direction, direction);
+  if (dir_len_sq.raw() == 0 || max_distance.raw() <= 0) {
+    return false;
+  }
+  const FixedVec3 dir = direction / sqrt(dir_len_sq);
+  bool hit = false;
+  Fixed best_t = max_distance;
+  FixedVec3 best_n{};
+
+  if (shape.shape == ColliderShape::Sphere) {
+    const FixedVec3 center = transformPoint(shape.pose, FixedVec3{});
+    const FixedVec3 oc = origin - center;
+    const Fixed dist_sq = dot(oc, oc);
+    if (dist_sq.raw() <= (shape.sphere_radius * shape.sphere_radius).raw()) {
+      const FixedVec3 outward =
+          dist_sq.raw() > 0 ? oc / sqrt(dist_sq)
+                            : FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(1));
+      if (dot(dir, outward).raw() < -kStartInsideDotEpsilonRaw) {
+        hit = true;
+        best_t = Fixed::zero();
+        best_n = outward;
+      } else {
+        out_escaping = true;
+        return false;
+      }
+    } else {
+      hit = raySphere(origin, dir, max_distance, center, shape.sphere_radius, best_t, best_n,
+                      true);
+    }
+  } else if (shape.shape == ColliderShape::Box) {
+    hit = rayBox(origin, dir, max_distance, shape, best_t, best_n, true, &out_escaping);
+  } else if (shape.shape == ColliderShape::Capsule) {
+    FixedVec3 seg_a{};
+    FixedVec3 seg_b{};
+    getCapsuleSegment(shape, seg_a, seg_b);
+    hit = rayCapsule(origin, dir, max_distance, seg_a, seg_b, shape.capsule_radius, best_t,
+                     best_n, true, &out_escaping);
+  } else if (shape.shape == ColliderShape::Cylinder) {
+    hit = rayCylinder(origin, dir, max_distance, shape, best_t, best_n, true, &out_escaping);
+  } else {
+    return raycastShape(shape, origin, direction, max_distance, out_t, out_point, out_normal);
+  }
+
+  if (!hit) {
+    return false;
+  }
+  out_t = best_t;
+  out_point = origin + dir * best_t;
+  out_normal = best_n;
+  return true;
+}
+
 bool raycastInflatedTriangleMesh(const ColliderWorldShape& shape, FixedVec3 origin,
                                  FixedVec3 direction, Fixed max_distance, Fixed radius,
                                  Fixed& out_t, FixedVec3& out_point, FixedVec3& out_normal) {
@@ -1918,21 +2108,20 @@ bool raycastInflatedTriangleMesh(const ColliderWorldShape& shape, FixedVec3 orig
 
   forEachRayTriangle(shape, local_origin, local_dir, max_distance, radius, [&](uint32_t i) {
     const PhysicsTriangle tri = triangleInWorld(shape.pose, shape.triangles[i]);
+    const ContactManifold overlap = collideSphereTriangle(sphere, tri);
+    if (overlap.valid) {
+      if (dot(dir, overlap.normal).raw() < -kStartInsideDotEpsilonRaw) {
+        considerHit(hit, best_t, best_n, best_p, Fixed::zero(), overlap.normal,
+                    overlap.point_on_a);
+      }
+      return;
+    }
     bool local = false;
     Fixed local_t = max_distance;
     FixedVec3 local_n{};
     FixedVec3 local_p{};
     considerInflatedTriangleRay(origin, dir, max_distance, radius, tri, local, local_t, local_n,
                                 local_p);
-    if (!local) {
-      const ContactManifold overlap = collideSphereTriangle(sphere, tri);
-      if (overlap.valid) {
-        local = true;
-        local_t = Fixed::zero();
-        local_n = overlap.normal;
-        local_p = overlap.point_on_a;
-      }
-    }
     if (local) {
       considerHit(hit, best_t, best_n, best_p, local_t, local_n, local_p);
     }
@@ -1985,6 +2174,14 @@ bool raycastInflatedTriangleMeshCapsule(const ColliderWorldShape& shape, Physics
 
   forEachAabbTriangle(shape, local_query, [&](uint32_t i) {
     const PhysicsTriangle tri = triangleInWorld(shape.pose, shape.triangles[i]);
+    const ContactManifold overlap = collideCapsuleTriangle(cap, tri);
+    if (overlap.valid) {
+      if (dot(dir, overlap.normal).raw() < -kStartInsideDotEpsilonRaw) {
+        considerHit(hit, best_t, best_n, best_p, Fixed::zero(), overlap.normal,
+                    overlap.point_on_a);
+      }
+      return;
+    }
     bool local = false;
     Fixed local_t = max_distance;
     FixedVec3 local_n{};
@@ -1995,15 +2192,6 @@ bool raycastInflatedTriangleMeshCapsule(const ColliderWorldShape& shape, Physics
                                 local_p);
     considerCapsuleShaftAgainstTriangle(seg_a, seg_b, dir, max_distance, radius, tri, local,
                                         local_t, local_n, local_p);
-    if (!local) {
-      const ContactManifold overlap = collideCapsuleTriangle(cap, tri);
-      if (overlap.valid) {
-        local = true;
-        local_t = Fixed::zero();
-        local_n = overlap.normal;
-        local_p = overlap.point_on_a;
-      }
-    }
     if (local) {
       considerHit(hit, best_t, best_n, best_p, local_t, local_n, local_p);
     }

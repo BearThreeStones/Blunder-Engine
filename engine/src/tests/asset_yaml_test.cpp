@@ -491,6 +491,7 @@ void roundTripCookedMeshMaterialSidecar() {
   in.roughness_factor = 0.7f;
   in.alpha_mode = 1;
   in.double_sided = true;
+  in.camera_fade = true;
   in.base_color_texture = "resources/se-world/assets/lib/textures/pine.png";
   const eastl::string yaml = AssetYaml::serializeMeshCookedMaterialSidecar(in);
   expect_true("sidecar yaml has type",
@@ -502,6 +503,7 @@ void roundTripCookedMeshMaterialSidecar() {
               out.base_color_texture == in.base_color_texture);
   expect_true("sidecar alpha mask", out.alpha_mode == 1u);
   expect_true("sidecar double sided", out.double_sided);
+  expect_true("sidecar camera fade", out.camera_fade);
   expect_true("sidecar roughness",
               out.roughness_factor > 0.69f && out.roughness_factor < 0.71f);
 }
@@ -528,6 +530,25 @@ int main() {
   parseSparseMaterialOverrideAndEmptySlot();
   rebuildTextureGuidsUnionAndEmptySlotKeepsImport();
   roundTripCookedMeshMaterialSidecar();
+
+  {
+    using namespace Blunder;
+    const eastl::string yaml =
+        "type: Mesh\n"
+        "guid: 11111111-1111-4111-8111-111111111111\n"
+        "source: resources/test/tree.gltf\n"
+        "material_override:\n"
+        "  camera_fade: true\n";
+    MeshAssetDescriptor desc{};
+    expect_true("parse mesh camera_fade override",
+                AssetYaml::parseMeshDescriptor(yaml, desc));
+    expect_true("camera_fade override present and true",
+                desc.material_override.camera_fade.present &&
+                    desc.material_override.camera_fade.value);
+    const eastl::string serialized = AssetYaml::serializeMeshDescriptor(desc);
+    expect_true("serialized mesh contains camera_fade",
+                serialized.find("camera_fade: true") != eastl::string::npos);
+  }
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

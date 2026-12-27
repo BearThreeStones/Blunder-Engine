@@ -513,6 +513,7 @@ void AssetManager::writeCookedMeshMaterialSidecar(
   sidecar.alpha_cutoff = material->getAlphaCutoff();
   sidecar.double_sided = material->isDoubleSided();
   sidecar.unlit = material->isUnlit();
+  sidecar.camera_fade = material->isCameraFadeEnabled();
   if (material->getBaseColorTextureAsset()) {
     sidecar.base_color_texture =
         material->getBaseColorTextureAsset()->getVirtualPath();
@@ -625,6 +626,7 @@ bool AssetManager::applyCookedMeshMaterialSidecar(
       sidecar.metallic_factor, sidecar.roughness_factor,
       static_cast<cgltf_alpha_mode>(sidecar.alpha_mode), sidecar.alpha_cutoff,
       sidecar.double_sided, sidecar.unlit);
+  material->setCameraFadeEnabled(sidecar.camera_fade);
   const bool plateau_snow = textureUriIsPlateauSnowAlbedo(sidecar.base_color_texture.c_str());
   const bool wall_snow = textureUriIsWallSnowAlbedo(sidecar.base_color_texture.c_str());
   const bool creek_paper = textureUriIsCreekPaperAlbedo(sidecar.base_color_texture.c_str());

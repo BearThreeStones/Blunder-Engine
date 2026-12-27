@@ -222,7 +222,8 @@ void PhysicsManager::attachCollider(WorldBinding& binding, SceneInstance& scene,
     return;
   }
   if (collider->shape == ColliderShapeKind::TriangleMesh &&
-      collider->body_kind != ColliderBodyKind::Static) {
+      collider->body_kind != ColliderBodyKind::Static &&
+      collider->body_kind != ColliderBodyKind::Area) {
     return;
   }
   if (collider->shape == ColliderShapeKind::TriangleMesh && collider->triangles.empty()) {

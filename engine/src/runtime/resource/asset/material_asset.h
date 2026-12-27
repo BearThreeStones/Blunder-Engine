@@ -91,6 +91,7 @@ class MaterialAsset final : public Asset {
   float getAlphaCutoff() const { return m_alpha_cutoff; }
   bool isDoubleSided() const { return m_double_sided; }
   bool isUnlit() const { return m_unlit; }
+  bool isCameraFadeEnabled() const { return m_camera_fade; }
   bool hasPaperColor() const { return m_has_paper_color; }
   bool isPaperCard() const {
     return m_paper_card || m_has_paper_color;
@@ -148,6 +149,7 @@ class MaterialAsset final : public Asset {
   void setAlphaMode(cgltf_alpha_mode value) { m_alpha_mode = value; }
   void setUnlit(bool value) { m_unlit = value; }
   void setDoubleSided(bool value) { m_double_sided = value; }
+  void setCameraFadeEnabled(bool value) { m_camera_fade = value; }
   void setPaperColor(const glm::vec3& value) {
     m_has_paper_color = true;
     m_paper_card = true;
@@ -201,6 +203,7 @@ class MaterialAsset final : public Asset {
   float m_alpha_cutoff{0.5f};
   bool m_double_sided{false};
   bool m_unlit{false};
+  bool m_camera_fade{false};
   bool m_paper_card{false};
   bool m_has_paper_color{false};
   glm::vec3 m_paper_color{1.0f};

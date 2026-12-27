@@ -7,6 +7,7 @@ struct GpuSceneLight
     float4 axisX;
 };
 
+#include "camera_near_dither.slang"
 #include "display_transform.slang"
 #include "shadow_sampling_ubo.slang"
 #include "vertex_color.slang"
@@ -94,6 +95,8 @@ struct VertexOutput
     float tangentSign;
     [[vk::location(5)]]
     float4 color;
+    [[vk::location(6)]]
+    float3 viewDepthClipXW;
 };
 
 float4 sampleBindless(uint index, float2 uv)
@@ -109,6 +112,7 @@ VertexOutput vertexMain(VertexInput input)
     float4 worldPos = mul(ubo.model, float4(input.inPosition, 1.0));
     float4 viewPos = mul(ubo.view, worldPos);
     output.sv_position = mul(ubo.projection, viewPos);
+    output.viewDepthClipXW = float3(-viewPos.z, output.sv_position.x, output.sv_position.w);
     output.worldNormal =
         normalize(mul((float3x3)ubo.normalMatrix, input.inNormal));
     output.worldTangent =
@@ -298,6 +302,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         baseSample.rgb * ubo.baseColorFactor.rgb, input.color,
         ubo.materialFlags.y, ubo.materialFlags.z);
     float alpha = baseSample.a * ubo.baseColorFactor.a * input.color.a;
+    clipCameraNearDither(ubo.materialFlags.w, input.viewDepthClipXW, input.sv_position.xy);
     clipPackedVertexColorCoverage(input.color, ubo.materialFlags.y);
 
     // cgltf_alpha_mode: opaque=0, mask=1, blend=2. Clip MASK only.

@@ -971,6 +971,7 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
     FixedVec3 normal{};
     bool hit = false;
     bool swept_mesh = false;
+    bool escaping_overlap = false;
 
     if (world_shape.shape == ColliderShape::TriangleMesh &&
         sweep_shape == PhysicsSweepShape::Capsule) {
@@ -1033,18 +1034,27 @@ bool PhysicsWorld::shapecast(PhysicsSweepShape sweep_shape, PhysicsTransform pos
                                               expanded.box_half_extents.z + inflated);
       }
 
-      hit = raycastShape(expanded, pose.position, dir, max_distance, t, point, normal);
+      hit = raycastShapeSweep(expanded, pose.position, dir, max_distance, t, point, normal,
+                              escaping_overlap);
     }
-    if (!hit && !swept_mesh) {
+    if (!hit && !swept_mesh && !escaping_overlap) {
       ColliderWorldShape moved = query;
       moved.pose.position = pose.position + dir * max_distance;
       const ContactManifold manifold = collide(moved, world_shape);
       ++collide_fallback;
       if (manifold.valid) {
-        t = max_distance;
-        point = manifold.point_on_a;
-        normal = manifold.normal * Fixed::from_int(-1);
-        hit = true;
+        const FixedVec3 fallback_normal = manifold.normal * Fixed::from_int(-1);
+        // Only treat the endpoint overlap fallback as blocking when the sweep
+        // actually moves into the contact normal; otherwise moveAndSlide gets
+        // t = max_distance (< skin -> travel = 0) and slideAlong becomes a
+        // no-op, freezing the character permanently against tilted primitives.
+        constexpr int64_t kFallbackDotEpsilonRaw = int64_t{1} << 20;
+        if (dot(dir, fallback_normal).raw() < -kFallbackDotEpsilonRaw) {
+          t = max_distance;
+          point = manifold.point_on_a;
+          normal = fallback_normal;
+          hit = true;
+        }
       }
     }
     if (!hit) {

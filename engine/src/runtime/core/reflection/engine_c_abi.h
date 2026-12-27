@@ -573,6 +573,22 @@ BLUNDER_ENGINE_C_API int blunder_audio_get_dogwalk_stats(
 BLUNDER_ENGINE_C_API int blunder_particles_get_stats(int* out_snow_alive,
                                                      int* out_footprints_active,
                                                      int* out_collision_boxes);
+BLUNDER_ENGINE_C_API int blunder_gpu_particle_configure(
+    BlunderObjectId id, int amount, float lifetime, float base_size,
+    float min_speed, float max_speed, float gravity_z);
+BLUNDER_ENGINE_C_API int blunder_gpu_particle_set_emitting(BlunderObjectId id,
+                                                           int emitting,
+                                                           float amount_ratio);
+BLUNDER_ENGINE_C_API int blunder_gpu_particle_set_collision_box(
+    BlunderObjectId id, float hx, float hy, float hz, float ox, float oy,
+    float oz);
+BLUNDER_ENGINE_C_API int blunder_multimesh_configure(BlunderObjectId id,
+                                                     int capacity,
+                                                     float life_duration,
+                                                     float y_offset);
+BLUNDER_ENGINE_C_API int blunder_multimesh_stamp(BlunderObjectId id, float x,
+                                                 float y, float z, float size,
+                                                 float min_spacing);
 BLUNDER_ENGINE_C_API int blunder_world_content_get_item_state(int item_id,
                                                               int* out_state);
 BLUNDER_ENGINE_C_API int blunder_world_content_set_item_state(int item_id,
@@ -1014,6 +1030,17 @@ typedef struct BlunderNativeAbi {
   int (*gameplay_input_is_key_down)(int sdl_scancode, int* out_down,
                                       int* out_virtual_active);
   int (*shell_save_directory)(char* out, int capacity);
+  int (*gpu_particle_configure)(BlunderObjectId id, int amount, float lifetime,
+                                float base_size, float min_speed,
+                                float max_speed, float gravity_z);
+  int (*gpu_particle_set_emitting)(BlunderObjectId id, int emitting,
+                                   float amount_ratio);
+  int (*gpu_particle_set_collision_box)(BlunderObjectId id, float hx, float hy,
+                                        float hz, float ox, float oy, float oz);
+  int (*multimesh_configure)(BlunderObjectId id, int capacity,
+                             float life_duration, float y_offset);
+  int (*multimesh_stamp)(BlunderObjectId id, float x, float y, float z,
+                         float size, float min_spacing);
 } BlunderNativeAbi;
 
 // Fill from process-loaded blunder_engine_c symbols.

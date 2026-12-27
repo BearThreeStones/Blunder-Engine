@@ -215,6 +215,7 @@ void parseMaterialOverride(const YAML::Node& node, MeshMaterialOverride& out) {
   if (!readOptionalBool(node, "double_sided", out.double_sided)) {
     readOptionalBool(node, "twoSided", out.double_sided);
   }
+  readOptionalBool(node, "camera_fade", out.camera_fade);
   readOptionalVec4(node, "base_color", out.base_color);
   readOptionalFloat(node, "metallic", out.metallic);
   readOptionalFloat(node, "roughness", out.roughness);
@@ -272,6 +273,7 @@ void serializeMaterialOverride(YAML::Emitter& emitter,
   emitter << YAML::Key << "material_override" << YAML::Value << YAML::BeginMap;
   emitOptionalBool(emitter, "unlit", overlay.unlit);
   emitOptionalBool(emitter, "double_sided", overlay.double_sided);
+  emitOptionalBool(emitter, "camera_fade", overlay.camera_fade);
   if (overlay.base_color.present) {
     emitter << YAML::Key << "base_color" << YAML::Value;
     emitVec4(emitter, overlay.base_color.value);
@@ -600,6 +602,9 @@ bool AssetYaml::parseMeshCookedMaterialSidecar(
     bool unlit = false;
     readBoolField(root, "unlit", false, unlit);
     out_sidecar.unlit = unlit;
+    bool camera_fade = false;
+    readBoolField(root, "camera_fade", false, camera_fade);
+    out_sidecar.camera_fade = camera_fade;
     readOptionalStringField(root, "base_color_texture",
                             out_sidecar.base_color_texture);
     readOptionalStringField(root, "metallic_roughness_texture",
@@ -633,6 +638,9 @@ eastl::string AssetYaml::serializeMeshCookedMaterialSidecar(
   emitter << YAML::Key << "alpha_cutoff" << YAML::Value << sidecar.alpha_cutoff;
   emitter << YAML::Key << "double_sided" << YAML::Value << sidecar.double_sided;
   emitter << YAML::Key << "unlit" << YAML::Value << sidecar.unlit;
+  if (sidecar.camera_fade) {
+    emitter << YAML::Key << "camera_fade" << YAML::Value << sidecar.camera_fade;
+  }
   emitSidecarPath(emitter, "base_color_texture", sidecar.base_color_texture);
   emitSidecarPath(emitter, "metallic_roughness_texture",
                   sidecar.metallic_roughness_texture);
