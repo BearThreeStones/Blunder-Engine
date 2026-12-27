@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/shared_ptr.h"
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
@@ -15,10 +17,9 @@ class SceneInstance;
 
 /// Mesh attach, cameras, then empty-Skeleton hydrate. Shared by SceneSystem and
 /// Scene Thumbnail so every scene-document instantiate fills bones (ADR 0034).
-void completeSceneDocumentInstantiate(AssetManager* asset_manager,
-                                      SceneInstance& instance,
-                                      const Scene& scene,
-                                      MeshLoader* mesh_loader = nullptr);
+BLUNDER_CORE_API void completeSceneDocumentInstantiate(
+    AssetManager* asset_manager, SceneInstance& instance, const Scene& scene,
+    MeshLoader* mesh_loader = nullptr);
 
 struct SceneSystemInitInfo {
   AssetManager* asset_manager{nullptr};
@@ -26,7 +27,7 @@ struct SceneSystemInitInfo {
 };
 
 /// Loads scene assets, owns SceneInstance lifetimes, and ticks the active instance.
-class SceneSystem final {
+class BLUNDER_CORE_API SceneSystem final {
  public:
   SceneSystem() = default;
 

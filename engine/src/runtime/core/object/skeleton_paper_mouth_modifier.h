@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/core/math/math_types.h"
@@ -8,7 +10,7 @@
 namespace Blunder {
 
 /// PaperMouth jaw-open SkeletonModifier product (Phase 6).
-class SkeletonPaperMouthModifier : public SkeletonModifier {
+class BLUNDER_CORE_API SkeletonPaperMouthModifier : public SkeletonModifier {
  public:
   void setOpenAmount(float amount) { m_open_amount = amount; }
   float getOpenAmount() const { return m_open_amount; }

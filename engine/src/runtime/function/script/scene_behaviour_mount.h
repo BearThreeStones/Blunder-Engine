@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 namespace Blunder {
 
 class DotNetHost;
@@ -10,7 +12,7 @@ class SceneInstance;
 /// null-peer Behaviour slot on bound Objects (list order). When `scene` is
 /// non-null, apply each declaration's property bag after attach (bool / number /
 /// string fields that exist on the managed type; unknown keys skipped).
-void mountSceneBehaviours(SceneInstance& instance, DotNetHost& host,
+BLUNDER_CORE_API void mountSceneBehaviours(SceneInstance& instance, DotNetHost& host,
                           const Scene* scene);
 
 }  // namespace Blunder

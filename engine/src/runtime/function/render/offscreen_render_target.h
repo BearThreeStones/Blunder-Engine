@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <atomic>
 #include <cstdint>
 
@@ -19,7 +21,7 @@ class VulkanContext;
 ///
 /// Color and depth attachments are double-buffered (one set per in-flight frame)
 /// so the GPU can write buffer[slot] while Slint samples a completed buffer.
-class OffscreenRenderTarget final {
+class BLUNDER_CORE_API OffscreenRenderTarget final {
  public:
   static constexpr uint32_t k_buffer_count = 2;
 

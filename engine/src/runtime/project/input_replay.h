@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -157,28 +159,28 @@ struct InputReplayFrameStep {
 };
 
 /// Canonical key name helpers (case-insensitive parsing, canonical casing out).
-ReplayKey parseReplayKey(std::string_view name);
-const char* replayKeyName(ReplayKey key);
+BLUNDER_CORE_API ReplayKey parseReplayKey(std::string_view name);
+BLUNDER_CORE_API const char* replayKeyName(ReplayKey key);
 /// Standard USB HID / SDL3 scancode numeric value (0 when unknown/None).
-int replayKeyToSdlScancode(ReplayKey key);
+BLUNDER_CORE_API int replayKeyToSdlScancode(ReplayKey key);
 
-ReplayMouseButton parseReplayMouseButton(std::string_view name);
-const char* replayMouseButtonName(ReplayMouseButton button);
-uint32_t replayMouseButtonMask(ReplayMouseButton button);
+BLUNDER_CORE_API ReplayMouseButton parseReplayMouseButton(std::string_view name);
+BLUNDER_CORE_API const char* replayMouseButtonName(ReplayMouseButton button);
+BLUNDER_CORE_API uint32_t replayMouseButtonMask(ReplayMouseButton button);
 
 /// Parse and expand a `blunder.input_replay.v1` JSON string for `target_name`
 /// (e.g. "blunder" or "godot"). Fails closed on schema/type/range errors.
-InputReplayParseResult parseInputReplayJson(
+BLUNDER_CORE_API InputReplayParseResult parseInputReplayJson(
     std::string_view json_text, std::string_view target_name = "blunder",
     double fixed_dt_override = 0.0);
 
 /// Load and parse a `blunder.input_replay.v1` JSON file from disk.
-InputReplayParseResult loadInputReplayFile(
+BLUNDER_CORE_API InputReplayParseResult loadInputReplayFile(
     const std::filesystem::path& path, std::string_view target_name = "blunder",
     double fixed_dt_override = 0.0);
 
 /// Deterministic frame/time scheduler over an expanded `InputReplayScript`.
-class InputReplayScheduler {
+class BLUNDER_CORE_API InputReplayScheduler {
  public:
   explicit InputReplayScheduler(InputReplayScript script);
 

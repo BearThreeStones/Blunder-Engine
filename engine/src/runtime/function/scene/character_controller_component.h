@@ -2,6 +2,7 @@
 
 #include "EASTL/string.h"
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/math_types.h"
 
 #include <algorithm>
@@ -87,17 +88,7 @@ inline bool characterControllerShapeKindFromJson(const eastl::string& text,
 
 /// Seconds `MoveAndSlide` integrates. Play sets this to the frame delta.
 /// The default is 1/60 so callers that never tick still match the old step.
-inline float& characterControllerFrameDtStorage() {
-  static float dt = 1.0f / 60.0f;
-  return dt;
-}
-
-inline void setCharacterControllerFrameDt(float dt) {
-  characterControllerFrameDtStorage() = dt > 1.0e-6f ? dt : 1.0f / 60.0f;
-}
-
-inline float characterControllerFrameDt() {
-  return characterControllerFrameDtStorage();
-}
+BLUNDER_CORE_API void setCharacterControllerFrameDt(float dt);
+BLUNDER_CORE_API float characterControllerFrameDt();
 
 }  // namespace Blunder

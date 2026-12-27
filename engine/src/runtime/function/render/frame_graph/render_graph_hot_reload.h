@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -20,7 +22,7 @@ inline std::filesystem::path pathFromUtf8(std::string_view utf8) {
       reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
 }
 
-class RenderGraphHotReloadManager final {
+class BLUNDER_CORE_API RenderGraphHotReloadManager final {
  public:
   RenderGraphHotReloadManager();
   ~RenderGraphHotReloadManager();

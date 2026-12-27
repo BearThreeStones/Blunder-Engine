@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -9,7 +11,7 @@
 namespace Blunder::vulkan_backend {
 
 /// Non-owning External buffer import for Frame graph.
-class VulkanImportedGpuBuffer final : public IVulkanGpuBuffer {
+class BLUNDER_CORE_API VulkanImportedGpuBuffer final : public IVulkanGpuBuffer {
  public:
   void bind(VkBuffer buffer, uint64_t size_bytes);
 

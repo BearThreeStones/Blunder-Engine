@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -54,7 +56,7 @@ enum class GameShellCommand : int {
 
 using GameFlowHook = void (*)(float delta_time);
 
-class GameShell final {
+class BLUNDER_CORE_API GameShell final {
  public:
   static GameShell& instance();
 

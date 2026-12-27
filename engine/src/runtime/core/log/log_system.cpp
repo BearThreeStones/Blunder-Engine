@@ -7,6 +7,8 @@
 #include <spdlog/spdlog.h>
 
 #include <cstdlib>
+#include <optional>
+#include <stdexcept>
 #include <vector>
 
 #ifdef _WIN32
@@ -163,6 +165,60 @@ LogSystem::LogSystem() {
 LogSystem::~LogSystem() {
   m_logger->flush();
   spdlog::drop_all();
+}
+
+void LogSystem::logFormatted(LogLevel level, const std::string& text) {
+  if (level == LogLevel::debug) {
+    if (m_logger) {
+      m_logger->debug("{}", text);
+    }
+    return;
+  }
+
+  std::optional<ConsoleSeverity> severity;
+  switch (level) {
+    case LogLevel::info:
+      severity = ConsoleSeverity::Log;
+      break;
+    case LogLevel::warn:
+      severity = ConsoleSeverity::Warning;
+      break;
+    case LogLevel::error:
+    case LogLevel::fatal:
+      severity = ConsoleSeverity::Error;
+      break;
+    case LogLevel::debug:
+    default:
+      break;
+  }
+  if (severity) {
+    ConsoleRing::instance().append(*severity, consoleOriginForHost(), text);
+  }
+
+  if (!m_logger) {
+    if (level == LogLevel::fatal) {
+      throw std::runtime_error(text);
+    }
+    return;
+  }
+
+  switch (level) {
+    case LogLevel::info:
+      m_logger->info("{}", text);
+      break;
+    case LogLevel::warn:
+      m_logger->warn("{}", text);
+      break;
+    case LogLevel::error:
+      m_logger->error("{}", text);
+      break;
+    case LogLevel::fatal:
+      m_logger->critical("{}", text);
+      throw std::runtime_error(text);
+    case LogLevel::debug:
+    default:
+      break;
+  }
 }
 
 }  // namespace Blunder

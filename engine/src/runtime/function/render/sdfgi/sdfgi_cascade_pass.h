@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <glm/vec3.hpp>
@@ -46,9 +48,9 @@ class VulkanContext;
 ///    probe history weight, and invalidates/rebuilds only newly exposed slabs
 ///    (and unmapped probe cells when the voxel delta is not a multiple of 4).
 ///  - Renders a standalone slice debug view of any selected cascade level.
-class SdfgiCascadePass final {
+class BLUNDER_CORE_API SdfgiCascadePass final {
  public:
-  SdfgiCascadePass() = default;
+  SdfgiCascadePass();
   ~SdfgiCascadePass();
 
   void initialize(VulkanContext* context, VulkanAllocator* allocator,

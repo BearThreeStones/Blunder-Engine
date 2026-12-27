@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <atomic>
 #include <cstdint>
 #include <optional>
@@ -19,7 +21,7 @@ class RenderSystem;
 class AssetCompilerService;
 class AssetImportService;
 
-class UiContext final {
+class BLUNDER_CORE_API UiContext final {
  public:
   enum class State : uint8_t { running, draining };
 

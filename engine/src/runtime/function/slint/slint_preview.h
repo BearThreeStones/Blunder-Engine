@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -32,13 +34,13 @@ struct SlintPreviewSurface {
 };
 
 // True when `source` exports a component that inherits Window.
-bool slintSourceExportsWindow(std::string_view source);
+BLUNDER_CORE_API bool slintSourceExportsWindow(std::string_view source);
 
 // Renders the .slint file currently shown. Live C++ properties are pushed into that
 // preview only. The designer inspector edits only the selected control, writes back
 // to that control's .slint file, and runs the binding generator. The live window is
 // never patched.
-class SlintPreview {
+class BLUNDER_CORE_API SlintPreview {
  public:
   SlintPreview();
   ~SlintPreview();

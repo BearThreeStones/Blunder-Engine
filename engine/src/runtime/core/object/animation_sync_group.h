@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -34,7 +36,7 @@ struct SyncGroupFireInstruction {
 ///
 /// Member pointers are non-owning; callers must leave or destroy groups before
 /// an AnimationPlayer is destroyed (no automatic lifetime tracking).
-class AnimationSyncGroupService {
+class BLUNDER_CORE_API AnimationSyncGroupService {
  public:
   AnimationSyncGroupService();
   ~AnimationSyncGroupService();
@@ -78,6 +80,6 @@ class AnimationSyncGroupService {
   Group* findGroup(SyncGroupId id);
 };
 
-AnimationSyncGroupService& animationSyncGroupService();
+BLUNDER_CORE_API AnimationSyncGroupService& animationSyncGroupService();
 
 }  // namespace Blunder

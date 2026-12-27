@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -16,14 +18,14 @@ enum class StartupCoverPhase : uint8_t {
   startingEditor,
 };
 
-bool startupCoverShouldMount(EngineHostMode mode, bool headless);
-const char* startupCoverStageName(StartupCoverPhase phase);
+BLUNDER_CORE_API bool startupCoverShouldMount(EngineHostMode mode, bool headless);
+BLUNDER_CORE_API const char* startupCoverStageName(StartupCoverPhase phase);
 
-void startupCoverBegin(WindowSystem* window, const eastl::string& wordmark);
-void startupCoverSetPhase(StartupCoverPhase phase);
+BLUNDER_CORE_API void startupCoverBegin(WindowSystem* window, const eastl::string& wordmark);
+BLUNDER_CORE_API void startupCoverSetPhase(StartupCoverPhase phase);
 /// Pump close/resize/expose and repaint. False if the user closed the window.
-bool startupCoverPump();
-void startupCoverDismiss();
-bool startupCoverIsActive();
+BLUNDER_CORE_API bool startupCoverPump();
+BLUNDER_CORE_API void startupCoverDismiss();
+BLUNDER_CORE_API bool startupCoverIsActive();
 
 }  // namespace Blunder

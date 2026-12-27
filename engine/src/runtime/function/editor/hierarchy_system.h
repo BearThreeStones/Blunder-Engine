@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/hash_set.h"
@@ -15,7 +17,7 @@ namespace Blunder {
 class SceneInstance;
 class SceneSystem;
 
-class HierarchySystem final {
+class BLUNDER_CORE_API HierarchySystem final {
  public:
   void clearExpanded();
   void rebuildVisibleTree(SceneInstance* scene_instance);

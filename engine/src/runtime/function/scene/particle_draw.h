@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/vector.h"
@@ -19,7 +21,7 @@ struct ParticleStamp {
   int kind{0};
 };
 
-class ParticleDraw final {
+class BLUNDER_CORE_API ParticleDraw final {
  public:
   static void reset();
   static void stamp(const ParticleStamp& stamp);

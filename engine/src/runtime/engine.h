@@ -8,19 +8,20 @@
 #include "EASTL/string.h"
 #include "EASTL/unordered_set.h"
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/base/high_precision_timer.h"
 #include "runtime/core/event/event.h"
 #include "runtime/function/global/engine_host_mode.h"
 
 namespace Blunder {
 
-extern bool g_is_editor_mode;
-extern eastl::unordered_set<eastl::string> g_editor_tick_component_types;
+BLUNDER_CORE_API extern bool g_is_editor_mode;
+BLUNDER_CORE_API extern eastl::unordered_set<eastl::string> g_editor_tick_component_types;
 
 class Layer;
 class InputReplayRuntime;
 
-class BlunderEngine {
+class BLUNDER_CORE_API BlunderEngine {
   // friend class BlunderEditor;
 
   static const float s_fps_alpha;

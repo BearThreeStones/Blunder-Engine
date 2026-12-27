@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <memory>
 #include <optional>
 
@@ -82,7 +84,7 @@ struct DockAutoHideResizeInteraction {
   float start_span{0.0f};
 };
 
-class DockManager final {
+class BLUNDER_CORE_API DockManager final {
  public:
   explicit DockManager(DockAutoHideFlag auto_hide_config = DockAutoHideFlag::default_config);
 

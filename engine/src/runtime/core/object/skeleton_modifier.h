@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 namespace Blunder {
 
 class Skeleton;
@@ -8,7 +10,7 @@ using SkeletonModifierApplyFn = void (*)(Skeleton& skeleton, void* userdata);
 using SkeletonModifierChainFn = void (*)(Skeleton& skeleton, void* userdata);
 
 /// Post-pose procedural step (Phase 5). Runs after Player/Tree sample, before PoseApplied.
-class SkeletonModifier {
+class BLUNDER_CORE_API SkeletonModifier {
  public:
   virtual ~SkeletonModifier() = default;
 

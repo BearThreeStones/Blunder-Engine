@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/vector.h"
@@ -25,7 +27,7 @@ struct ThumbnailGeneratorInit {
   uint32_t thumbnail_size{128};
 };
 
-class ThumbnailGenerator final {
+class BLUNDER_CORE_API ThumbnailGenerator final {
  public:
   ThumbnailGenerator() = default;
 

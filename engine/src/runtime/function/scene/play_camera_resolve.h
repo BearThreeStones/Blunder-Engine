@@ -4,6 +4,7 @@
 
 #include <glm/ext/matrix_clip_space.hpp>
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/coordinate_system.h"
 #include "runtime/core/math/math_types.h"
 #include "runtime/function/scene/camera_component.h"
@@ -59,16 +60,8 @@ inline Mat4 cameraWorldToView(const Mat4& world) {
 
 /// Global debug camera override (e.g. F7 camera cycle). When valid and active
 /// in the scene, `resolvePlayCameraFromScene` prefers this camera over `is_main`.
-inline EntityId& debugCameraOverrideSlot() {
-  static EntityId s_override = k_invalid_entity_id;
-  return s_override;
-}
-inline void setDebugCameraOverrideEntityId(EntityId id) {
-  debugCameraOverrideSlot() = id;
-}
-inline EntityId getDebugCameraOverrideEntityId() {
-  return debugCameraOverrideSlot();
-}
+BLUNDER_CORE_API void setDebugCameraOverrideEntityId(EntityId id);
+BLUNDER_CORE_API EntityId getDebugCameraOverrideEntityId();
 
 /// Prefer override (if valid and present); else is_main; else first entry in
 /// array order. Empty → ok=false.

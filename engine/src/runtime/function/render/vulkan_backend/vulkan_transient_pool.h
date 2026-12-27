@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -17,20 +19,20 @@ class VulkanContext;
 
 namespace Blunder::vulkan_backend {
 
-VkFormat toVkFormat(FrameGraphFormat format);
-VkImageAspectFlags toVkImageBarrierAspect(FrameGraphFormat format);
-VkImageAspectFlags toVkImageViewAspect(FrameGraphFormat format);
-VkSampleCountFlagBits toVkSampleCount(uint32_t sample_count);
-VkImageUsageFlags toVkImageUsage(uint32_t fg_usage_mask,
+BLUNDER_CORE_API VkFormat toVkFormat(FrameGraphFormat format);
+BLUNDER_CORE_API VkImageAspectFlags toVkImageBarrierAspect(FrameGraphFormat format);
+BLUNDER_CORE_API VkImageAspectFlags toVkImageViewAspect(FrameGraphFormat format);
+BLUNDER_CORE_API VkSampleCountFlagBits toVkSampleCount(uint32_t sample_count);
+BLUNDER_CORE_API VkImageUsageFlags toVkImageUsage(uint32_t fg_usage_mask,
                                  FrameGraphFormat format,
                                  uint32_t extra_usage_flags = 0);
-VkBufferUsageFlags toVkBufferUsage(uint32_t fg_usage_mask,
+BLUNDER_CORE_API VkBufferUsageFlags toVkBufferUsage(uint32_t fg_usage_mask,
                                    uint32_t extra_usage_flags = 0);
-bool buildVkImageCreateInfo(const FrameGraphResourceDesc& desc,
+BLUNDER_CORE_API bool buildVkImageCreateInfo(const FrameGraphResourceDesc& desc,
                             uint32_t fg_usage_mask,
                             VkImageCreateInfo& out_image_info,
                             VkImageViewType& out_view_type);
-bool buildVkBufferCreateInfo(const FrameGraphResourceDesc& desc,
+BLUNDER_CORE_API bool buildVkBufferCreateInfo(const FrameGraphResourceDesc& desc,
                              uint32_t fg_usage_mask,
                              VkBufferCreateInfo& out_buffer_info);
 
@@ -51,7 +53,7 @@ struct VulkanTransientBufferAllocation {
   uint64_t size{0};
 };
 
-class IVulkanTransientBackend {
+class BLUNDER_CORE_API IVulkanTransientBackend {
  public:
   virtual ~IVulkanTransientBackend() = default;
 
@@ -80,7 +82,7 @@ struct VulkanTransientPoolStats {
 
 class VulkanTransientPool;
 
-class VulkanTransientTexture final : public IVulkanGpuTexture {
+class BLUNDER_CORE_API VulkanTransientTexture final : public IVulkanGpuTexture {
  public:
   VulkanTransientTexture(VulkanTransientPool* owner,
                          const VulkanTransientImageAllocation& alloc);
@@ -101,7 +103,7 @@ class VulkanTransientTexture final : public IVulkanGpuTexture {
   VulkanTransientImageAllocation m_alloc{};
 };
 
-class VulkanTransientBuffer final : public IVulkanGpuBuffer {
+class BLUNDER_CORE_API VulkanTransientBuffer final : public IVulkanGpuBuffer {
  public:
   VulkanTransientBuffer(VulkanTransientPool* owner,
                         const VulkanTransientBufferAllocation& alloc);
@@ -116,7 +118,7 @@ class VulkanTransientBuffer final : public IVulkanGpuBuffer {
   VulkanTransientBufferAllocation m_alloc{};
 };
 
-class VulkanTransientPool final {
+class BLUNDER_CORE_API VulkanTransientPool final {
  public:
   VulkanTransientPool() = default;
   ~VulkanTransientPool();

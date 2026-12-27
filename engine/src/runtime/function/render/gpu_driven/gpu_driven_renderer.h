@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <glm/mat4x4.hpp>
@@ -29,11 +31,11 @@ class VulkanTexture;
 struct ForwardFrameState;
 struct RenderPosePatch;
 
-class GpuDrivenRenderer final {
+class BLUNDER_CORE_API GpuDrivenRenderer final {
  public:
   static constexpr uint32_t k_parallel_min_grain = 128u;
 
-  GpuDrivenRenderer() = default;
+  GpuDrivenRenderer();
   ~GpuDrivenRenderer();
 
   void initialize(VulkanContext* context, VulkanAllocator* allocator,

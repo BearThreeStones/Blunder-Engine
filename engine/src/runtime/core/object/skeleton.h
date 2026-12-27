@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -16,7 +18,7 @@ struct BoneTransform {
   Vec3 scale{1.0f, 1.0f, 1.0f};
 };
 
-class Skeleton {
+class BLUNDER_CORE_API Skeleton {
  public:
   size_t getBoneCount() const { return m_bones.size(); }
 

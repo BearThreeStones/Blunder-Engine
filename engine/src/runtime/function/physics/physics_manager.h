@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
 #include "EASTL/vector.h"
@@ -25,7 +27,7 @@ struct PhysicsSceneHit {
   eastl::vector<eastl::string> groups;
 };
 
-class PhysicsManager final {
+class BLUNDER_CORE_API PhysicsManager final {
  public:
   PhysicsManager() = default;
   ~PhysicsManager();
@@ -72,8 +74,8 @@ class PhysicsManager final {
   eastl::unordered_map<const SceneInstance*, WorldBinding> m_worlds;
 };
 
-PhysicsTransform physicsPoseFromWorld(const Mat4& world);
-FixedVec3 physicsVecFromFloat(const Vec3& value);
-Vec3 floatVecFromPhysics(FixedVec3 value);
+BLUNDER_CORE_API PhysicsTransform physicsPoseFromWorld(const Mat4& world);
+BLUNDER_CORE_API FixedVec3 physicsVecFromFloat(const Vec3& value);
+BLUNDER_CORE_API Vec3 floatVecFromPhysics(FixedVec3 value);
 
 }  // namespace Blunder

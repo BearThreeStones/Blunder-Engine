@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -25,7 +27,7 @@ class AssetRegistry;
 
 /// Watches Assets/ (Content Browser refresh), Intermediate Resources/
 /// (Final invalidation + Detection), and Source archive (Detection).
-class ContentBrowserWatch final
+class BLUNDER_CORE_API ContentBrowserWatch final
 #if defined(BLUNDER_HAS_EFSW)
     : public efsw::FileWatchListener
 #endif

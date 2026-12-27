@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "runtime/core/math/math_types.h"
@@ -45,7 +47,7 @@ struct RenderView {
 
 /// Converts an existing scene ResolvedPlayCamera into a RenderView without
 /// inventing a second scene camera struct.
-RenderView fromResolvedPlayCamera(const ResolvedPlayCamera& cam,
-                                  const ViewportRect& viewport = {});
+BLUNDER_CORE_API RenderView fromResolvedPlayCamera(const ResolvedPlayCamera& cam,
+                                                   const ViewportRect& viewport = {});
 
 }  // namespace Blunder

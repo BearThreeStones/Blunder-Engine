@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -46,7 +48,7 @@ struct PickResult {
 };
 
 /// Async GPU viewport pick orchestrator (broad compute + narrow raster).
-class HybridGpuPickSystem final {
+class BLUNDER_CORE_API HybridGpuPickSystem final {
  public:
   static constexpr int k_max_peel_count = 16;
 

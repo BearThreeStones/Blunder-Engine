@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <vulkan/vulkan.h>
 
 // Forward declare VMA types without including header
@@ -10,7 +12,7 @@ namespace Blunder {
 
 class VulkanContext;
 
-class VulkanAllocator final {
+class BLUNDER_CORE_API VulkanAllocator final {
  public:
   VulkanAllocator() = default;
   ~VulkanAllocator() = default;

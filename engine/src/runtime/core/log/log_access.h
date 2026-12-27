@@ -1,9 +1,11 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 namespace Blunder {
 
 class LogSystem;
 
-LogSystem* getLogSystem();
+BLUNDER_CORE_API LogSystem* getLogSystem();
 
 }  // namespace Blunder

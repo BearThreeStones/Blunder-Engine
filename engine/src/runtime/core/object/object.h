@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/unique_ptr.h"
 #include "EASTL/vector.h"
@@ -23,10 +25,14 @@ class SkeletonPaperMouthModifier;
 class SkeletonSpringBoneModifier;
 
 BLUNDER_CLASS()
-class Object {
+class BLUNDER_CORE_API Object {
  public:
   Object() = default;
   virtual ~Object() = default;
+  Object(const Object&) = delete;
+  Object& operator=(const Object&) = delete;
+  Object(Object&&) = default;
+  Object& operator=(Object&&) = default;
 
   ObjectId getId() const { return m_id; }
 

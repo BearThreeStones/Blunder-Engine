@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -57,7 +59,7 @@ struct FrameGraphNodeDescriptor {
   FrameGraphNodeBuildFn build_fn;
 };
 
-class FrameGraphNodeRegistry final {
+class BLUNDER_CORE_API FrameGraphNodeRegistry final {
  public:
   static FrameGraphNodeRegistry createDefault();
 
@@ -76,7 +78,7 @@ class FrameGraphNodeRegistry final {
 
 /// Generates a canonical .rendergraph asset matching MainRenderGraphBuilder
 /// for the given config. Assumes all referenced external resources are wired.
-RenderGraphAsset buildDefaultMainRenderGraphAsset(
+BLUNDER_CORE_API RenderGraphAsset buildDefaultMainRenderGraphAsset(
     const MainRenderGraphConfig& config);
 
 }  // namespace Blunder

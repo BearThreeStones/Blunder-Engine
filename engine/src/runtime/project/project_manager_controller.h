@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -12,7 +14,7 @@ namespace Blunder {
 
 /// Domain logic for Project Manager actions (list + create/import/open/remove).
 /// UI hosts call this; Open success sets `pendingOpenRoot` for relaunch.
-class ProjectManagerController final {
+class BLUNDER_CORE_API ProjectManagerController final {
  public:
   explicit ProjectManagerController(std::filesystem::path store_path);
 

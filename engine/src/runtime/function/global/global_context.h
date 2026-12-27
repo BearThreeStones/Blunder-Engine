@@ -7,6 +7,7 @@
 
 #include <filesystem>
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/memory/memory_system.h"
 #include "runtime/function/global/engine_host_mode.h"
 
@@ -55,8 +56,13 @@ class AnimationSyncCinePreviewController;
 struct EngineInitParams;
 
 /// Manage the lifetime and creation/destruction order of all global system
-class RuntimeGlobalContext {
+class BLUNDER_CORE_API RuntimeGlobalContext {
  public:
+  RuntimeGlobalContext();
+  ~RuntimeGlobalContext();
+  RuntimeGlobalContext(const RuntimeGlobalContext&) = delete;
+  RuntimeGlobalContext& operator=(const RuntimeGlobalContext&) = delete;
+
   // create all global systems and initialize these systems
   void startSystems(
       const std::filesystem::path& project_root = std::filesystem::path{},
@@ -197,5 +203,5 @@ class RuntimeGlobalContext {
   bool m_attachment_preview_input_focus{false};
 };
 
-extern RuntimeGlobalContext g_runtime_global_context;
+BLUNDER_CORE_API extern RuntimeGlobalContext g_runtime_global_context;
 }  // namespace Blunder

@@ -1,12 +1,14 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/core/reflection/type_info.h"
 
 namespace Blunder {
 
-class ClassDB {
+class BLUNDER_CORE_API ClassDB {
  public:
   static void clear();
   static void registerClass(const char* name, const char* parent_name = nullptr);

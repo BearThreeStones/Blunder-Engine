@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -19,7 +21,7 @@ class VulkanContext;
 
 namespace Blunder::vulkan_backend {
 
-class VulkanCustomPassRuntime final : public ICustomPassRuntime {
+class BLUNDER_CORE_API VulkanCustomPassRuntime final : public ICustomPassRuntime {
  public:
   VulkanCustomPassRuntime() = default;
   ~VulkanCustomPassRuntime() override;

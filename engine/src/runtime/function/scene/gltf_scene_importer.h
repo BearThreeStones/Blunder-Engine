@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -18,7 +20,7 @@ class Scene;
 class SceneInstance;
 
 /// Imports a glTF scene graph into a SceneInstance (one entity per mesh primitive).
-class GltfSceneImporter final {
+class BLUNDER_CORE_API GltfSceneImporter final {
  public:
   struct ImportResult {
     bool success{false};

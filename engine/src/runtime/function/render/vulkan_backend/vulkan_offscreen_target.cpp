@@ -13,6 +13,8 @@
 
 namespace Blunder::vulkan_backend {
 
+VulkanOffscreenTarget::VulkanOffscreenTarget() = default;
+
 VulkanOffscreenTarget::~VulkanOffscreenTarget() { shutdown(); }
 
 void VulkanOffscreenTarget::initialize(VulkanContext* context,

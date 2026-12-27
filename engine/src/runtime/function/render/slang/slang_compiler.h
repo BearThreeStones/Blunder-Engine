@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -20,7 +22,7 @@ namespace Blunder {
 /// Lifetime: create once at engine startup, reuse for all shader compilations.
 /// The global session reuses in-process Slang modules. That is not Shader
 /// bytecode cache (disk).
-class SlangCompiler final {
+class BLUNDER_CORE_API SlangCompiler final {
  public:
   SlangCompiler() = default;
   ~SlangCompiler();

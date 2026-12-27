@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -223,7 +225,7 @@ inline FroxelFillResult fillFroxelGridCpu(
   return result;
 }
 
-size_t buildClusteredPointSpotList(const SceneInstance& scene,
+BLUNDER_CORE_API size_t buildClusteredPointSpotList(const SceneInstance& scene,
                                    EvaluatedLight* out_lights,
                                    size_t out_capacity,
                                    const Vec3* camera_position = nullptr);

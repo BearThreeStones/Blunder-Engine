@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -47,7 +49,7 @@ struct SceneThumbnailRenderResult {
 };
 
 /// Temporary on-disk Scene Asset still (Play camera, square aspect for thumbs).
-class SceneThumbnailRenderService final {
+class BLUNDER_CORE_API SceneThumbnailRenderService final {
  public:
   void initialize(AssetManager* asset_manager, FileSystem* file_system,
                   ISceneStillGpuBackend* backend);
@@ -65,7 +67,7 @@ class SceneThumbnailRenderService final {
   bool m_is_initialized{false};
 };
 
-MeshPreviewCameraFrame meshPreviewFrameFromPlayCamera(
+BLUNDER_CORE_API MeshPreviewCameraFrame meshPreviewFrameFromPlayCamera(
     const Vec3& position, const Vec3& forward, float vertical_fov_radians);
 
 }  // namespace Blunder

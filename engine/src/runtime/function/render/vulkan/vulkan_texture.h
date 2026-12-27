@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <vulkan/vulkan.h>
 
 #include "EASTL/string.h"
@@ -12,9 +14,9 @@ class Texture2DAsset;
 class VulkanAllocator;
 class VulkanContext;
 
-eastl::string gpuTextureCacheKey(const Texture2DAsset& asset);
+BLUNDER_CORE_API eastl::string gpuTextureCacheKey(const Texture2DAsset& asset);
 
-class VulkanTexture final {
+class BLUNDER_CORE_API VulkanTexture final {
  public:
   VulkanTexture() = default;
   ~VulkanTexture() { destroy(); }

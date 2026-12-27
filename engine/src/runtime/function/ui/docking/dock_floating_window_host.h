@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "editor_window.h"
 
 #include <SDL3/SDL.h>
@@ -442,7 +444,7 @@ struct NativeFloatPanelSnapshot {
   eastl::string console_search_text;
 };
 
-class DockFloatingWindowHost final {
+class BLUNDER_CORE_API DockFloatingWindowHost final {
  public:
   struct FloatEntry {
     DockId node_id{k_invalid_dock_id};

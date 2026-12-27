@@ -4,8 +4,7 @@ add_executable(asset_compiler
 
 target_link_libraries(asset_compiler
     PRIVATE
-        engine_runtime
-        blunder_engine_c_static
+        blunder_engine_core
         cgltf
 )
 
@@ -14,10 +13,8 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_compiler
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
-
-blunder_copy_runtime_dlls(asset_compiler)
 
 add_executable(se_world_flatten
     "se_world_flatten/main.cpp"
@@ -25,8 +22,7 @@ add_executable(se_world_flatten
 
 target_link_libraries(se_world_flatten
     PRIVATE
-        engine_runtime
-        blunder_engine_c_static
+        blunder_engine_core
         cgltf
 )
 
@@ -35,10 +31,8 @@ if(MSVC)
 endif()
 
 target_precompile_headers(se_world_flatten
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
-
-blunder_copy_runtime_dlls(se_world_flatten)
 
 add_executable(slint_binding_gen
     "slint_binding_gen/main.cpp"

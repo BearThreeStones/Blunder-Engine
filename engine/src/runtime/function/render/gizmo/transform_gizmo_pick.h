@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <optional>
 
 #include "runtime/core/math/geometry.h"
@@ -20,20 +22,20 @@ struct TransformGizmoPickContext {
   glm::vec3 camera_position{0.0f};
 };
 
-std::optional<ManipulatorAxis> pickTranslationGizmoHandle(
+BLUNDER_CORE_API std::optional<ManipulatorAxis> pickTranslationGizmoHandle(
     const TransformGizmoPickContext& ctx);
 
-std::optional<ManipulatorAxis> pickRotationGizmoHandle(
+BLUNDER_CORE_API std::optional<ManipulatorAxis> pickRotationGizmoHandle(
     const TransformGizmoPickContext& ctx);
 
-std::optional<ManipulatorAxis> pickScaleGizmoHandle(
+BLUNDER_CORE_API std::optional<ManipulatorAxis> pickScaleGizmoHandle(
     const TransformGizmoPickContext& ctx);
 
-bool gizmoHandleHighlighted(std::optional<ManipulatorAxis> active_axis,
+BLUNDER_CORE_API bool gizmoHandleHighlighted(std::optional<ManipulatorAxis> active_axis,
                             std::optional<ManipulatorAxis> hover_axis,
                             ManipulatorAxis axis);
 
-std::optional<ManipulatorAxis> pickTransformGizmoHandle(
+BLUNDER_CORE_API std::optional<ManipulatorAxis> pickTransformGizmoHandle(
     TransformGizmoMode mode, const TransformGizmoPickContext& ctx);
 
 }  // namespace Blunder

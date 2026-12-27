@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/core/object/behaviour_id.h"
@@ -12,7 +14,7 @@ namespace Blunder {
 
 /// In-process CoreCLR host (nethost / hostfxr) that loads Blunder.ScriptHost.
 /// Start failure is non-fatal: returns false and fills out_error (caller logs).
-class DotNetHost {
+class BLUNDER_CORE_API DotNetHost {
  public:
   DotNetHost() = default;
   ~DotNetHost() { shutdown(); }

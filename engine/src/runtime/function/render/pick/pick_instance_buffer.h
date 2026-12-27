@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -56,7 +58,7 @@ struct PickGpuUploadRange {
 
 /// Abstract GPU buffer sink for headless testing of multi-frame-in-flight
 /// slot switching, range coalescing, capacity growth, and deferred retirement.
-class IPickGpuSink {
+class BLUNDER_CORE_API IPickGpuSink {
  public:
   virtual ~IPickGpuSink() = default;
   virtual uint64_t createBuffer(size_t byte_size) = 0;
@@ -88,7 +90,7 @@ struct PickGpuUploadStats {
 /// SoA CPU picking table with O(1) sparse-slot lookup, O(1) swap-remove,
 /// incremental SceneInstance delta sync, dirty-range coalescing, and
 /// multi-frame-in-flight GPU buffer ring with deferred retirement.
-class PickInstanceBuffer final {
+class BLUNDER_CORE_API PickInstanceBuffer final {
  public:
   static constexpr uint32_t k_invalid_index = ~0u;
   static constexpr uint32_t k_gpu_slots = VulkanSync::k_max_frames_in_flight;

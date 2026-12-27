@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -17,7 +19,7 @@ class VulkanAllocator;
 class VulkanBuffer;
 
 /// GPU-resident indexed mesh (shared vertex/index buffers).
-class GpuMesh final {
+class BLUNDER_CORE_API GpuMesh final {
  public:
   static eastl::unique_ptr<GpuMesh> create(VulkanAllocator* allocator,
                                            const MeshAsset& mesh_asset);
@@ -58,7 +60,7 @@ class GpuMesh final {
   bool uploadVertices(const void* vertex_bytes, size_t vertex_byte_size);
 
  private:
-  GpuMesh() = default;
+  GpuMesh();
 
   static eastl::unique_ptr<GpuMesh> createInternal(
       VulkanAllocator* allocator, const void* vertex_bytes,

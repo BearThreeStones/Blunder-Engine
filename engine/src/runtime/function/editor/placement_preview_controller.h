@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -12,7 +14,7 @@ class AssetManager;
 class RenderSystem;
 
 /// Transient follow-mesh while dragging a Mesh Asset over the editor viewport.
-class PlacementPreviewController final {
+class BLUNDER_CORE_API PlacementPreviewController final {
  public:
   void setSourcePath(eastl::string virtual_path);
   void setPointerOverViewport(bool over_viewport);
