@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 namespace Blunder {
 
 /// Runtime CINE segment state: thin enter/exit hooks and in-CINE marking.
@@ -13,7 +15,7 @@ namespace Blunder {
 /// Segment end is authoritative via explicit end(); member AnimationPlayer
 /// finished notifications may assist authors but do not alone clear the
 /// in-CINE mark.
-class CineSegmentService {
+class BLUNDER_CORE_API CineSegmentService {
  public:
   CineSegmentService();
   ~CineSegmentService();
@@ -42,6 +44,6 @@ class CineSegmentService {
   bool m_suppress_gameplay_input{false};
 };
 
-CineSegmentService& cineSegmentService();
+BLUNDER_CORE_API CineSegmentService& cineSegmentService();
 
 }  // namespace Blunder

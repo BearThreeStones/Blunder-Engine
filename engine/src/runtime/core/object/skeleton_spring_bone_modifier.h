@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -11,7 +13,7 @@ namespace Blunder {
 /// Spring-chain SkeletonModifier (CloudRig / logo jiggle).
 /// Tails integrate in world space so a moving host lags; bone aim uses the
 /// child offset as the axis, and a leaf uses local +Y times end length.
-class SkeletonSpringBoneModifier : public SkeletonModifier {
+class BLUNDER_CORE_API SkeletonSpringBoneModifier : public SkeletonModifier {
  public:
   void setRootBoneName(const eastl::string& name);
   const eastl::string& getRootBoneName() const { return m_root_bone_name; }

@@ -159,6 +159,8 @@ VulkanTexture* resolveBaseColorTexture(RenderSystem& render_system,
 
 }  // namespace
 
+PickOverlay::PickOverlay() = default;
+
 PickOverlay::~PickOverlay() {
   shutdown();
 }

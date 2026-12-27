@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -47,7 +49,7 @@ struct SceneThumbnailRenderResult {
 };
 
 /// Temporary on-disk Scene Asset still (Play camera, square aspect for thumbs).
-class SceneThumbnailRenderService final {
+class BLUNDER_CORE_API SceneThumbnailRenderService final {
  public:
   void initialize(AssetManager* asset_manager, FileSystem* file_system,
                   ISceneStillGpuBackend* backend);

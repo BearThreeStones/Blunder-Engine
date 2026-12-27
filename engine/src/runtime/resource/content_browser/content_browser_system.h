@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/hash_map.h"
@@ -30,7 +32,7 @@ struct ContentBrowserInit {
   AssetRegistry* asset_registry{nullptr};
 };
 
-class ContentBrowserSystem final {
+class BLUNDER_CORE_API ContentBrowserSystem final {
  public:
   void initialize(const ContentBrowserInit& init);
   void shutdown();

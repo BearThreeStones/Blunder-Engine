@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "runtime/core/object/object.h"
 
 namespace Blunder {
@@ -9,7 +11,7 @@ using LifecycleReadyFn = void (*)(void* script_peer);
 
 // Dispatches Ready/Tick hooks once per non-null Behaviour Script Peer in list
 // order. Ready is gated by BehaviourSlot::ready_invoked (reset on peer set/clear).
-class LifecycleDispatch {
+class BLUNDER_CORE_API LifecycleDispatch {
  public:
   static void clear();
   static void setTickHook(const char* class_name, LifecycleTickFn fn);

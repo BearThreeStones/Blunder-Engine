@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -7,7 +9,7 @@
 namespace Blunder {
 
 /// Pointer-driven drag state for the content browser (Slint has no DragArea in our fork).
-class ContentBrowserDragController final {
+class BLUNDER_CORE_API ContentBrowserDragController final {
  public:
   void reset();
   void beginPress(const eastl::string& virtual_path, float x, float y);

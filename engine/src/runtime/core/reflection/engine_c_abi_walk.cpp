@@ -32,20 +32,6 @@ SceneInstance* sceneForObject(Object* object) {
 
 }  // namespace
 
-namespace Blunder {
-
-namespace {
-WalkDrive g_walk_drive{};
-}  // namespace
-
-WalkDrive currentWalkDrive() { return g_walk_drive; }
-
-void setWalkDrive(const WalkDrive& drive) { g_walk_drive = drive; }
-
-void clearWalkDrive() { g_walk_drive = WalkDrive{}; }
-
-}  // namespace Blunder
-
 extern "C" {
 
 int blunder_walk_submit(const BlunderWalkDrive* drive) {

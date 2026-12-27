@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -52,10 +54,10 @@ struct SeWorldFlattenStats {
 
 /// Offline bake of Godot `instance_asset_id` extras into one flat Scene Asset.
 /// Runtime load must not consult `asset_index.json`.
-SeWorldFlattenStats bakeSeWorldFlatten(const SeWorldFlattenOptions& options);
+BLUNDER_CORE_API SeWorldFlattenStats bakeSeWorldFlatten(const SeWorldFlattenOptions& options);
 
 /// Same bake into an in-memory Scene (no file write). `stats.success` still set.
-SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options,
+BLUNDER_CORE_API SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options,
                                             Scene& out_scene);
 
 }  // namespace Blunder

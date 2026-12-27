@@ -7,7 +7,7 @@ if(MSVC)
         CACHE STRING "MSVC debug info format (Embedded=/Z7 for sccache and parallel Ninja)"
     )
 
-    # 2. Cap parallel cl.exe workers. engine_runtime Debug PCH is ~270MB; each worker
+    # 2. Cap parallel cl.exe workers. blunder_runtime_pch Debug PCH is ~270MB; each worker
     #    maps it. Unbounded /MP + low commit free -> C3859 / C1076.
     #    Visual Studio generator turns any /MPn into
     #      <MultiProcessorCompilation>true</MultiProcessorCompilation>

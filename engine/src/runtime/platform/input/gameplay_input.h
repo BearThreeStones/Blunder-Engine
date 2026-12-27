@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +43,7 @@ struct GameplayInputSnapshot {
   float mouse_dy{0.f};
 };
 
-class GameplayInputState {
+class BLUNDER_CORE_API GameplayInputState {
  public:
   GameplayInputSnapshot sample(const GameplayInputKeys& keys);
   GameplayInputSnapshot current() const { return m_current; }
@@ -84,6 +86,6 @@ class GameplayInputState {
   std::array<bool, kMaxVirtualScancodes> m_virtual_keys{};
 };
 
-GameplayInputState& gameplayInputState();
+BLUNDER_CORE_API GameplayInputState& gameplayInputState();
 
 }  // namespace Blunder

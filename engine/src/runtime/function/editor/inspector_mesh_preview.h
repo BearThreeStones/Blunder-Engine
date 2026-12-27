@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -13,7 +15,7 @@ namespace Blunder {
 class MeshPreviewRenderService;
 
 /// Asset Inspector interactive Mesh Preview (ephemeral orbit + RT readback).
-class InspectorMeshPreview final {
+class BLUNDER_CORE_API InspectorMeshPreview final {
  public:
   void clear();
   void bindMesh(const eastl::string& mesh_virtual_path);

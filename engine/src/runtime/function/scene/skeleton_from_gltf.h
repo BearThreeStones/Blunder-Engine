@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/core/math/math_types.h"
@@ -15,25 +17,25 @@ class AssetManager;
 class SceneInstance;
 class Skeleton;
 
-void decomposeCgltfNodeLocal(const cgltf_node* node, Vec3& out_position,
+BLUNDER_CORE_API void decomposeCgltfNodeLocal(const cgltf_node* node, Vec3& out_position,
                              Quat& out_rotation, Vec3& out_scale);
 
-eastl::string gltfNodeDisplayName(const cgltf_node* node);
+BLUNDER_CORE_API eastl::string gltfNodeDisplayName(const cgltf_node* node);
 
-void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton);
+BLUNDER_CORE_API void populateSkeletonFromSkin(cgltf_skin* skin, Skeleton& skeleton);
 
 /// Fills a Skeleton from the entity mesh Intermediate glTF. Skips rebuild when
 /// the skeleton already contains the first skin joint and at least `joints_count`
 /// bones. Returns true when named bones are present. Does not spawn glTF child
 /// entities.
-bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
+BLUNDER_CORE_API bool hydrateSkeletonFromEntityMesh(AssetManager* asset_manager,
                                    SceneInstance& scene, EntityId entity_id,
                                    Skeleton& skeleton);
 
 /// After mesh attach: fill empty Skeletons on Objects that have a Skeleton
 /// (even without AnimationPlayer or AnimationTree). Returns false if any
 /// animated object's hydrate failed.
-bool hydrateEmptySkeletonsFromEntityMeshes(AssetManager* asset_manager,
+BLUNDER_CORE_API bool hydrateEmptySkeletonsFromEntityMeshes(AssetManager* asset_manager,
                                            SceneInstance& scene);
 
 }  // namespace Blunder

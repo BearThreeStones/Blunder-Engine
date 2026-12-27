@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/functional.h"
@@ -26,8 +28,12 @@ struct AssetCompilerStats {
   bool used_stamp{false};
 };
 
-class AssetCompilerService final {
+class BLUNDER_CORE_API AssetCompilerService final {
  public:
+  AssetCompilerService() = default;
+  ~AssetCompilerService() = default;
+  AssetCompilerService(const AssetCompilerService&) = delete;
+  AssetCompilerService& operator=(const AssetCompilerService&) = delete;
   void initialize(FileSystem* file_system, AssetManager* asset_manager,
                   AssetRegistry* asset_registry);
   void shutdown();

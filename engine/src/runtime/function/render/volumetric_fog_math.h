@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -179,24 +181,24 @@ inline float volumetricFogLocalAtten(float distance, float range) {
   return t * t;
 }
 
-ActiveFog pickActiveFog(const SceneInstance& scene);
-EntityId pickIlluminatingDirectional(const SceneInstance& scene);
+BLUNDER_CORE_API ActiveFog pickActiveFog(const SceneInstance& scene);
+BLUNDER_CORE_API EntityId pickIlluminatingDirectional(const SceneInstance& scene);
 
 struct EnvironmentComponent;
 struct EvaluatedLight;
 
 /// Illuminating directional lights with volumetric_fog_energy > 0 in EntityId order.
-size_t gatherFogDirectionalLights(const SceneInstance& scene,
+BLUNDER_CORE_API size_t gatherFogDirectionalLights(const SceneInstance& scene,
                                   EvaluatedLight* out_lights,
                                   size_t out_capacity);
 
 /// Linear procedural sky hemisphere radiance (excluding background_energy),
 /// matching Godot's sky radiance cubemap injected into volumetric fog.
-glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env);
+BLUNDER_CORE_API glm::vec3 computeProceduralSkyFogAmbientRadiance(const EnvironmentComponent& env);
 
 /// Illuminating point/spot lights in EntityId order. Skips directional/area and
 /// shadows-only. Cap is `out_capacity` (scatter uses `k_max_volumetric_fog_local_lights`).
-size_t gatherFogLocalLights(const SceneInstance& scene, EvaluatedLight* out_lights,
+BLUNDER_CORE_API size_t gatherFogLocalLights(const SceneInstance& scene, EvaluatedLight* out_lights,
                             size_t out_capacity);
 
 }  // namespace Blunder

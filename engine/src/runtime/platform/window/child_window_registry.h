@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <SDL3/SDL.h>
 
 #include <glm/vec2.hpp>
@@ -11,7 +13,7 @@ namespace Blunder {
 class WindowSystem;
 
 /// Owns borderless SDL child windows parented to the editor main HWND (Win32).
-class ChildWindowRegistry final {
+class BLUNDER_CORE_API ChildWindowRegistry final {
  public:
   ChildWindowRegistry() = default;
   explicit ChildWindowRegistry(WindowSystem* parent);

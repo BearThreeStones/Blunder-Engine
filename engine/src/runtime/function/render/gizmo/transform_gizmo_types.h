@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <glm/vec3.hpp>
@@ -134,47 +136,47 @@ struct GizmoAxisColor {
 };
 
 /// Per-handle scale_basis (Blender WM_gizmo_set_scale).
-float gizmoScaleBasisForAxis(ManipulatorAxis axis);
+BLUNDER_CORE_API float gizmoScaleBasisForAxis(ManipulatorAxis axis);
 
 /// Blender gizmo_orientation_axis: world axis index for color/fade (0=X, 1=Y, 2=Z).
-uint32_t gizmoOrientationAxis(ManipulatorAxis axis, bool* out_is_plane = nullptr);
+BLUNDER_CORE_API uint32_t gizmoOrientationAxis(ManipulatorAxis axis, bool* out_is_plane = nullptr);
 
-bool isPlaneManipulator(ManipulatorAxis axis);
+BLUNDER_CORE_API bool isPlaneManipulator(ManipulatorAxis axis);
 
 /// Blender gizmo_get_axis_color fade factor [0, 1]; 0 means hidden.
-float gizmoAxisFadeFactor(ManipulatorAxis axis, const float idot[3]);
+BLUNDER_CORE_API float gizmoAxisFadeFactor(ManipulatorAxis axis, const float idot[3]);
 
 /// Blender gizmo_get_axis_color + gizmo_color_get selection.
-GizmoAxisColor gizmoAxisColor(ManipulatorAxis axis, const float idot[3]);
+BLUNDER_CORE_API GizmoAxisColor gizmoAxisColor(ManipulatorAxis axis, const float idot[3]);
 
 /// True when hover should use color_hi (false for WM_GIZMO_DRAW_HOVER decor: rot_t, rot_c, scale annulus).
-bool gizmoHandleUsesHoverColorHi(ManipulatorAxis axis);
+BLUNDER_CORE_API bool gizmoHandleUsesHoverColorHi(ManipulatorAxis axis);
 
 /// Blender gizmo_color_get — pick color or color_hi (transform handles are always drawn).
-glm::vec4 gizmoColorGet(ManipulatorAxis axis, const float idot[3], bool highlight);
+BLUNDER_CORE_API glm::vec4 gizmoColorGet(ManipulatorAxis axis, const float idot[3], bool highlight);
 
 /// Mesh thickness scale relative to k_axis_line_width (stem radius in shader).
-float gizmoLineWidthScale(ManipulatorAxis axis, GizmoDrawStyle style);
+BLUNDER_CORE_API float gizmoLineWidthScale(ManipulatorAxis axis, GizmoDrawStyle style);
 
 /// Screen-space SDF stroke width in pixels (arrow stem, plane border, scale stem); 0 otherwise.
-float gizmoSdfStrokeWidthPx(GizmoDrawStyle style);
+BLUNDER_CORE_API float gizmoSdfStrokeWidthPx(GizmoDrawStyle style);
 
 /// Screen-space polyline width in pixels; 0 when style uses world-scaled geometry.
-float gizmoPolylineWidthPx(ManipulatorAxis axis, GizmoDrawStyle style);
+BLUNDER_CORE_API float gizmoPolylineWidthPx(ManipulatorAxis axis, GizmoDrawStyle style);
 
-bool isPolylineGizmoStyle(GizmoDrawStyle style);
+BLUNDER_CORE_API bool isPolylineGizmoStyle(GizmoDrawStyle style);
 
-glm::vec4 axisColorFor(ManipulatorAxis axis, bool highlight = false);
-glm::vec4 centerColor(bool highlight = false);
+BLUNDER_CORE_API glm::vec4 axisColorFor(ManipulatorAxis axis, bool highlight = false);
+BLUNDER_CORE_API glm::vec4 centerColor(bool highlight = false);
 
-glm::vec3 manipulatorLocalDirection(ManipulatorAxis axis);
-void manipulatorTranslationMask(ManipulatorAxis axis, bool out_mask[3]);
+BLUNDER_CORE_API glm::vec3 manipulatorLocalDirection(ManipulatorAxis axis);
+BLUNDER_CORE_API void manipulatorTranslationMask(ManipulatorAxis axis, bool out_mask[3]);
 
-bool isTranslationManipulator(ManipulatorAxis axis);
-bool isRotationManipulator(ManipulatorAxis axis);
-bool isScaleManipulator(ManipulatorAxis axis);
+BLUNDER_CORE_API bool isTranslationManipulator(ManipulatorAxis axis);
+BLUNDER_CORE_API bool isRotationManipulator(ManipulatorAxis axis);
+BLUNDER_CORE_API bool isScaleManipulator(ManipulatorAxis axis);
 
 /// World-space rotation axis for dial handles.
-glm::vec3 rotationAxisFor(ManipulatorAxis axis, const struct GizmoBasis& basis);
+BLUNDER_CORE_API glm::vec3 rotationAxisFor(ManipulatorAxis axis, const struct GizmoBasis& basis);
 
 }  // namespace Blunder

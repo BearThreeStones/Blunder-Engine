@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -17,7 +19,7 @@ class VulkanAllocator;
 class VulkanContext;
 
 /// GPU compute broad-phase ray vs pick-instance AABB.
-class PickBroadPhase final {
+class BLUNDER_CORE_API PickBroadPhase final {
  public:
   static constexpr uint32_t k_max_hits = 1024;
 

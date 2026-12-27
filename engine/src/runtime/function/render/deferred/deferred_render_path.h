@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <glm/mat4x4.hpp>
@@ -142,7 +144,7 @@ static_assert(ForwardRenderPath::k_max_opaque_draws % 4 == 0);
 /// Viewport, Player, Camera Preview, Mesh Preview, and Thumbnail use this path.
 /// `BLUNDER_EDITOR_DEFERRED=0` forces only the editor Viewport back to Forward.
 /// Decision: docs/adr/0062-deferred-render-path.md. VRS: docs/adr/0074.
-class DeferredRenderPath final {
+class BLUNDER_CORE_API DeferredRenderPath final {
  public:
   static constexpr uint32_t k_max_receiver_slots =
       ForwardRenderPath::k_max_opaque_draws;
@@ -155,8 +157,10 @@ class DeferredRenderPath final {
   /// Preferred receiver format (supports >16k GPU-driven instances + flag bits).
   static constexpr VkFormat k_receiver_format = VK_FORMAT_R32_UINT;
 
-  DeferredRenderPath() = default;
+  DeferredRenderPath();
   ~DeferredRenderPath();
+  DeferredRenderPath(const DeferredRenderPath&) = delete;
+  DeferredRenderPath& operator=(const DeferredRenderPath&) = delete;
 
   void initialize(const DeferredRenderPathInit& init);
   void shutdown();

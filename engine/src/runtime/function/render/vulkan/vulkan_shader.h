@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <vulkan/vulkan.h>
 
 #include "EASTL/string.h"
@@ -12,7 +14,7 @@ namespace Blunder {
 class SlangCompiler;
 
 /// 通过 SlangCompiler 编译 .slang 着色器文件并创建 VkShaderModule。
-class VulkanShader final {
+class BLUNDER_CORE_API VulkanShader final {
  public:
   /// 描述一个已编译的着色器阶段，已准备好用于创建管线。
   struct ShaderStage {

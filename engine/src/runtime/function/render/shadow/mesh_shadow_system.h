@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <glm/mat4x4.hpp>
@@ -34,9 +36,9 @@ struct GpuDrivenDraw;
 struct RenderPosePatch;
 struct ShadowSamplingUniform;
 
-class MeshShadowSystem final {
+class BLUNDER_CORE_API MeshShadowSystem final {
  public:
-  MeshShadowSystem() = default;
+  MeshShadowSystem();
   ~MeshShadowSystem();
 
   void initialize(VulkanContext* context, VulkanAllocator* allocator,

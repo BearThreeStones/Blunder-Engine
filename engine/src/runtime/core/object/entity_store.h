@@ -2,13 +2,14 @@
 
 #include "EASTL/string.h"
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/math_types.h"
 #include "runtime/function/scene/entity_id.h"
 
 namespace Blunder {
 
 /// Narrow façade so Object can materialize Transform without linking SceneInstance.
-class IEntityStore {
+class BLUNDER_CORE_API IEntityStore {
  public:
   virtual ~IEntityStore() = default;
   virtual EntityId createEntity(eastl::string name, const Vec3& position,

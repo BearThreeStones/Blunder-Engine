@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/unique_ptr.h"
 #include "EASTL/utility.h"
@@ -65,19 +67,19 @@ struct BrowserDeleteServices {
   SceneSystem* scene_system{nullptr};
 };
 
-BrowserDeleteSet buildBrowserDeleteSet(
+BLUNDER_CORE_API BrowserDeleteSet buildBrowserDeleteSet(
     const BrowserDeleteServices& services,
     const eastl::vector<eastl::string>& selected_paths);
 
-bool snapshotAndApplyBrowserDelete(const BrowserDeleteServices& services,
+BLUNDER_CORE_API bool snapshotAndApplyBrowserDelete(const BrowserDeleteServices& services,
                                    const BrowserDeleteSet& set,
                                    BrowserDeleteSnapshot& out_snapshot,
                                    eastl::string* out_error);
 
-bool restoreBrowserDeleteSnapshot(const BrowserDeleteServices& services,
+BLUNDER_CORE_API bool restoreBrowserDeleteSnapshot(const BrowserDeleteServices& services,
                                   const BrowserDeleteSnapshot& snapshot);
 
-eastl::unique_ptr<IEditorCommand> makeDeleteBrowserEntriesCommand(
+BLUNDER_CORE_API eastl::unique_ptr<IEditorCommand> makeDeleteBrowserEntriesCommand(
     BrowserDeleteServices services, BrowserDeleteSet set,
     BrowserDeleteSnapshot snapshot);
 

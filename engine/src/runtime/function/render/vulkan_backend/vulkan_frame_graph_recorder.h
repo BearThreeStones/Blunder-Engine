@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -28,24 +30,24 @@ struct VulkanBarrierCommand {
   VkBufferMemoryBarrier buffer_barrier{};
 };
 
-FrameGraphVulkanMapping mapFrameGraphBarrier(
+BLUNDER_CORE_API FrameGraphVulkanMapping mapFrameGraphBarrier(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape);
-FrameGraphVulkanMapping mapFrameGraphBarrier(
+BLUNDER_CORE_API FrameGraphVulkanMapping mapFrameGraphBarrier(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
     FrameGraphFormat format);
 
-VulkanBarrierCommand buildVulkanBarrierCommand(
+BLUNDER_CORE_API VulkanBarrierCommand buildVulkanBarrierCommand(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
     FrameGraphFormat format, VkImage image, VkImageAspectFlags aspect,
     uint32_t mip_levels, uint32_t array_layers, VkBuffer buffer,
     uint32_t graphics_queue_family = VK_QUEUE_FAMILY_IGNORED,
     uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED);
 
-VkPipelineStageFlags toVkPipelineStageFlagsForQueue(
+BLUNDER_CORE_API VkPipelineStageFlags toVkPipelineStageFlagsForQueue(
     FrameGraphStageFlags flags, FrameGraphQueueKind queue,
     bool dedicated_compute_active);
 
-class VulkanFrameGraphRecorder final : public IFrameGraphRecorder {
+class BLUNDER_CORE_API VulkanFrameGraphRecorder final : public IFrameGraphRecorder {
  public:
   void bind(FrameGraph* graph, VkCommandBuffer command_buffer,
             FrameGraphQueueKind active_queue = FrameGraphQueueKind::Graphics,

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -11,7 +13,7 @@ class Object;
 
 /// Edit Mode Sync Group + CINE preview — no DotNetHost / Behaviour Tick.
 /// Does not auto-snap Object TRS or run gameplay state machines (Design Decision 7).
-class AnimationSyncCinePreviewController final {
+class BLUNDER_CORE_API AnimationSyncCinePreviewController final {
  public:
   bool hasMembers() const { return !m_objects.empty(); }
   size_t memberCount() const { return m_objects.size(); }

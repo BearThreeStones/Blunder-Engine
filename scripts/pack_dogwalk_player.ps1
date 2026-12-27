@@ -103,6 +103,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $OutDir "engine\shaders") |
 
 $runtimeNames = @(
     "engine_player.exe",
+    "blunder_engine_core.dll",
     "blunder_engine_c.dll",
     "slint_cpp.dll",
     "slang.dll",
@@ -195,6 +196,8 @@ if (Test-Path (Join-Path $EngineRoot "scripts\uninstall_dogwalk_player.ps1")) {
 # Verify staged clean-machine manifest before archiving.
 $requiredStaged = @(
     "engine_player.exe",
+    "blunder_engine_core.dll",
+    "blunder_engine_c.dll",
     "SDL3.dll",
     "slint_cpp.dll",
     "slang.dll",

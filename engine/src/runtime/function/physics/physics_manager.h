@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
 #include "EASTL/vector.h"
@@ -25,7 +27,7 @@ struct PhysicsSceneHit {
   eastl::vector<eastl::string> groups;
 };
 
-class PhysicsManager final {
+class BLUNDER_CORE_API PhysicsManager final {
  public:
   PhysicsManager() = default;
   ~PhysicsManager();

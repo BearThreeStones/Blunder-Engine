@@ -38,6 +38,8 @@ static_assert(offsetof(SkinnedMeshVertex, weights) == offsetof(SkinnedVertex, we
 static_assert(offsetof(SkinnedMeshVertex, color) == offsetof(SkinnedVertex, color),
               "SkinnedMeshVertex/SkinnedVertex color offset mismatch");
 
+GpuMesh::GpuMesh() = default;
+
 GpuMesh::~GpuMesh() = default;
 
 eastl::unique_ptr<GpuMesh> GpuMesh::createInternal(

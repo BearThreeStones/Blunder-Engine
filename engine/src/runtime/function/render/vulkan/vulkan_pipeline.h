@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -45,7 +47,7 @@ constexpr uint32_t k_max_pipeline_color_attachments = 4;
 /// externally-owned render pass (typically OffscreenRenderTarget's render
 /// pass) so the scene can be rendered to an off-screen image instead of
 /// directly to the swapchain.
-class VulkanPipeline final {
+class BLUNDER_CORE_API VulkanPipeline final {
  public:
   VulkanPipeline() = default;
   ~VulkanPipeline() = default;

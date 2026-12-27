@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/unique_ptr.h"
 
 #include "runtime/function/render/rhi/rhi_desc.h"
@@ -9,7 +11,7 @@ namespace Blunder::rhi {
 
 class IRenderBackend;
 
-class RenderBackendFactory {
+class BLUNDER_CORE_API RenderBackendFactory {
  public:
   static eastl::unique_ptr<IRenderBackend> create(
       RenderBackendType type, const RenderBackendInitInfo& init);

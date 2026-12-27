@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -23,7 +25,7 @@ enum class AnimationPreviewState : uint8_t {
 
 /// Edit Mode animation preview — no DotNetHost / Behaviour Tick.
 /// Window path binds an AnimationTree. Player helpers remain for Phase 2 tests.
-class AnimationPreviewController final {
+class BLUNDER_CORE_API AnimationPreviewController final {
  public:
   bool hasTarget() const { return m_target_object != nullptr; }
   Object* targetObject() const { return m_target_object; }

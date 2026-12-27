@@ -1,12 +1,14 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/resource/asset/asset_descriptor.h"
 
 namespace Blunder {
 
-class AssetYaml final {
+class BLUNDER_CORE_API AssetYaml final {
  public:
   static bool parseMeshDescriptor(const eastl::string& yaml_text,
                                   MeshAssetDescriptor& out_descriptor);

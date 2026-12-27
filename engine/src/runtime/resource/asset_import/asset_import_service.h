@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <vector>
@@ -43,7 +45,7 @@ struct DeleteAssetOptions {
 /// glTF). Descriptor field `source` stores the Intermediate virtual path;
 /// Source Export also sets `archived_source` to the Resources/Source archive
 /// path.
-class AssetImportService final {
+class BLUNDER_CORE_API AssetImportService final {
  public:
   void initialize(const AssetImportServiceInit& init);
   void shutdown();

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -16,7 +18,7 @@ struct ThumbnailCachePaths {
 };
 
 /// Disk cache under `<project>/.blunder/cache/thumbnails/`.
-class ThumbnailCache final {
+class BLUNDER_CORE_API ThumbnailCache final {
  public:
   void bind(FileSystem* file_system);
   void setAssetRegistry(AssetRegistry* asset_registry);

@@ -68,10 +68,22 @@ allocator* SetDefaultAllocator(allocator* pAllocator) {
   return previous_allocator;
 }
 
-bool operator==(const allocator&, const allocator&) { return true; }
+#if defined(__GNUC__) || defined(__clang__)
+#  define BLUNDER_EASTL_OP_EXPORT __attribute__((visibility("default")))
+#else
+#  define BLUNDER_EASTL_OP_EXPORT
+#endif
+
+BLUNDER_EASTL_OP_EXPORT bool operator==(const allocator&, const allocator&) {
+  return true;
+}
 
 #if !defined(EA_COMPILER_HAS_THREE_WAY_COMPARISON)
-bool operator!=(const allocator&, const allocator&) { return false; }
+BLUNDER_EASTL_OP_EXPORT bool operator!=(const allocator&, const allocator&) {
+  return false;
+}
 #endif
+
+#undef BLUNDER_EASTL_OP_EXPORT
 
 }  // namespace eastl

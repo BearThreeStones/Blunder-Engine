@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/unique_ptr.h"
 
 #include "runtime/function/render/rhi/i_offscreen_render_target.h"
@@ -13,9 +15,9 @@ class VulkanContext;
 
 namespace vulkan_backend {
 
-class VulkanOffscreenTarget final : public rhi::IOffscreenRenderTarget {
+class BLUNDER_CORE_API VulkanOffscreenTarget final : public rhi::IOffscreenRenderTarget {
  public:
-  VulkanOffscreenTarget() = default;
+  VulkanOffscreenTarget();
   ~VulkanOffscreenTarget() override;
 
   void initialize(VulkanContext* context, VulkanAllocator* allocator,

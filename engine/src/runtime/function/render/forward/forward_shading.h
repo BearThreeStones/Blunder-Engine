@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 #include <glm/ext/vector_uint4.hpp>
@@ -76,7 +78,7 @@ struct DirectionalShadowPlacement {
   float ortho_half_extent{14.0f};
 };
 
-void computeDirectionalLightMatrices(
+BLUNDER_CORE_API void computeDirectionalLightMatrices(
     glm::vec3 light_dir, glm::vec3 focus, float ortho_half_extent,
     float near_plane, float far_plane, glm::mat4& out_light_view,
     glm::mat4& out_light_projection, glm::mat4& out_light_view_projection,
@@ -85,17 +87,17 @@ void computeDirectionalLightMatrices(
 /// Packs one evaluated Light into the GPU layout shared by pbr.slang and
 /// deferred_lighting.slang. `axis_x.w` is the shadow code: 0 none, 1 directional
 /// VSM/classic, 2+i point cube slot, 10+i spot slot.
-void packEvaluatedLight(GpuSceneLight& gpu, const EvaluatedLight& light,
+BLUNDER_CORE_API void packEvaluatedLight(GpuSceneLight& gpu, const EvaluatedLight& light,
                         EntityId shadow_caster_id, bool shadows_enabled,
                         const LocalShadowCasters* local_shadows = nullptr);
 
-void applyBlinnPhongToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
+BLUNDER_CORE_API void applyBlinnPhongToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
                                     const MaterialAsset* material,
                                     const BlinnPhongEditorSettings& editor,
                                     const ForwardFrameState& frame_state,
                                     EntityId mesh_entity_id = k_invalid_entity_id);
 
-void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
+BLUNDER_CORE_API void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
                             const MaterialAsset* material,
                             const BlinnPhongEditorSettings& editor,
                             const ForwardFrameState& frame_state,
@@ -107,24 +109,24 @@ void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
 /// metal, skip B-as-metal (`material_flags.z`), MASK cutout, two-sided cards,
 /// and skip non-tangent grain maps while preserving lit PBR shading and
 /// authored baseColorFactor.
-void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
+BLUNDER_CORE_API void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
                                  const MaterialAsset* material);
 
 /// Bindless 0 is the checker fallback. Roughness-only / paper cards keep
 /// `pbr_texture_flags.y` off so `paper_rough` cannot be sampled as a normal.
 /// Clears `material_flags.y` when albedo bindless is 0 so pending TextureLoader
 /// residency uses baseColorFactor instead of smoke-checker.
-void applyBindlessPbrMapFlags(glm::vec4& pbr_texture_flags,
+BLUNDER_CORE_API void applyBindlessPbrMapFlags(glm::vec4& pbr_texture_flags,
                               const glm::uvec4& bindless_indices,
                               glm::vec4& material_flags);
 
-float computeShadowOrthoHalfExtentFromAABB(const AABB& bounds,
+BLUNDER_CORE_API float computeShadowOrthoHalfExtentFromAABB(const AABB& bounds,
                                            const glm::vec3& light_direction);
 
 /// Sits the directional ortho camera outside `bounds` so no AABB corner is
 /// behind the light or past `far_plane`. The 30/60 courtyard defaults clip a
 /// ~175 m forest and shade it black.
-DirectionalShadowPlacement computeDirectionalShadowPlacementFromAABB(
+BLUNDER_CORE_API DirectionalShadowPlacement computeDirectionalShadowPlacementFromAABB(
     const AABB& bounds, const glm::vec3& light_direction);
 
 }  // namespace Blunder

@@ -1,5 +1,7 @@
 # engine/src/CMakeLists.txt
 
+blunder_use_bin_outputs()
+
 add_subdirectory(runtime)
 add_subdirectory(tools)
 add_subdirectory(editor)

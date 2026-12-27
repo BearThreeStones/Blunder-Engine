@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -12,7 +14,7 @@ class VulkanContext;
 
 namespace vulkan_backend {
 
-class VulkanWorkerCommandPool final {
+class BLUNDER_CORE_API VulkanWorkerCommandPool final {
  public:
   VulkanWorkerCommandPool() = default;
   ~VulkanWorkerCommandPool();

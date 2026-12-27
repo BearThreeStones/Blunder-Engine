@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -9,7 +11,7 @@
 namespace Blunder {
 
 /// Runtime entity with local TRS and parent link (EntityId, not raw pointers).
-class Entity final {
+class BLUNDER_CORE_API Entity final {
  public:
   Entity() = default;
 

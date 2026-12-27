@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/shared_ptr.h"
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
@@ -26,7 +28,7 @@ struct SceneSystemInitInfo {
 };
 
 /// Loads scene assets, owns SceneInstance lifetimes, and ticks the active instance.
-class SceneSystem final {
+class BLUNDER_CORE_API SceneSystem final {
  public:
   SceneSystem() = default;
 

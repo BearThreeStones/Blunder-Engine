@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -38,44 +40,44 @@ enum class TranslateModalConstraintOrientation : uint8_t {
   local,
 };
 
-glm::vec3 screenDeltaToViewPlaneWorld(const glm::vec3& camera_position,
+BLUNDER_CORE_API glm::vec3 screenDeltaToViewPlaneWorld(const glm::vec3& camera_position,
                                       const glm::vec3& camera_forward,
                                       const glm::vec3& camera_right,
                                       const glm::vec3& camera_up,
                                       float viewport_height_world_per_pixel,
                                       const glm::vec2& pixel_delta);
 
-glm::vec3 constrainTranslationDelta(const glm::vec3& free_delta,
+BLUNDER_CORE_API glm::vec3 constrainTranslationDelta(const glm::vec3& free_delta,
                                     ManipulatorAxis axis,
                                     const GizmoBasis& basis,
                                     const glm::vec3& view_forward);
 
-bool translateSessionShowsPlaneHandle(ManipulatorAxis active,
+BLUNDER_CORE_API bool translateSessionShowsPlaneHandle(ManipulatorAxis active,
                                       ManipulatorAxis plane);
-bool translateSessionShowsCenterHandle();
-uint32_t translateSessionGuideAxisCount(ManipulatorAxis active);
-uint32_t translateSessionGuideAxes(ManipulatorAxis active,
+BLUNDER_CORE_API bool translateSessionShowsCenterHandle();
+BLUNDER_CORE_API uint32_t translateSessionGuideAxisCount(ManipulatorAxis active);
+BLUNDER_CORE_API uint32_t translateSessionGuideAxes(ManipulatorAxis active,
                                    ManipulatorAxis out_axes[2]);
-ManipulatorAxis translateSessionOriginColorAxis(ManipulatorAxis active);
-bool translateSessionShowsConstraintGuides(ManipulatorAxis live_axis);
-bool translateSessionShowsOriginDot(ManipulatorAxis live_axis);
-bool translateSessionShowsHandleGhost(TranslateModalEntry entry);
-bool translateModalConfirmsOnMousePress(TranslateModalEntry entry);
-bool translateModalConfirmsOnMouseRelease(TranslateModalEntry entry);
+BLUNDER_CORE_API ManipulatorAxis translateSessionOriginColorAxis(ManipulatorAxis active);
+BLUNDER_CORE_API bool translateSessionShowsConstraintGuides(ManipulatorAxis live_axis);
+BLUNDER_CORE_API bool translateSessionShowsOriginDot(ManipulatorAxis live_axis);
+BLUNDER_CORE_API bool translateSessionShowsHandleGhost(TranslateModalEntry entry);
+BLUNDER_CORE_API bool translateModalConfirmsOnMousePress(TranslateModalEntry entry);
+BLUNDER_CORE_API bool translateModalConfirmsOnMouseRelease(TranslateModalEntry entry);
 
-ManipulatorAxis nearestProjectedAxis(const glm::vec3& origin,
+BLUNDER_CORE_API ManipulatorAxis nearestProjectedAxis(const glm::vec3& origin,
                                      const GizmoBasis& basis,
                                      const TranslateModalCameraState& camera,
                                      const glm::vec2& delta_pixels);
 
-float viewportHeightWorldPerPixel(const RenderView& view);
-float viewportHeightWorldPerPixel(const RenderView& view,
+BLUNDER_CORE_API float viewportHeightWorldPerPixel(const RenderView& view);
+BLUNDER_CORE_API float viewportHeightWorldPerPixel(const RenderView& view,
                                   const glm::vec3& pivot_position);
-TranslateModalCameraState cameraStateFromRenderView(const RenderView& view);
-TranslateModalCameraState cameraStateFromRenderView(
+BLUNDER_CORE_API TranslateModalCameraState cameraStateFromRenderView(const RenderView& view);
+BLUNDER_CORE_API TranslateModalCameraState cameraStateFromRenderView(
     const RenderView& view, const glm::vec3& pivot_position);
 
-class TranslateModalSession final {
+class BLUNDER_CORE_API TranslateModalSession final {
  public:
   void beginFromHandle(ManipulatorAxis axis, const GizmoBasis& basis,
                        const glm::vec2& pointer_position,

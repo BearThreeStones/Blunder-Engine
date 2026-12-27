@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <glm/mat4x4.hpp>
 
 #include "EASTL/shared_ptr.h"
@@ -25,7 +27,7 @@ struct MeshPreviewSubmeshDraw {
 
 /// Collect all glTF primitives for a Mesh descriptor or glTF path. Cooked Final
 /// assets return a single entry; Intermediate/Fast Path enumerates every primitive.
-eastl::vector<MeshPreviewSubmeshDraw> collectMeshPreviewSubmeshes(
+BLUNDER_CORE_API eastl::vector<MeshPreviewSubmeshDraw> collectMeshPreviewSubmeshes(
     AssetManager& asset_manager, const eastl::string& mesh_virtual_path);
 
 }  // namespace Blunder

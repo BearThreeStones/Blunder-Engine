@@ -4,16 +4,9 @@ add_executable(project_manager
 
 target_link_libraries(project_manager
     PRIVATE
-        engine_runtime
-        blunder_engine_c_static
+        blunder_engine_core
 )
 
-set_target_properties(project_manager PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin/Release"
-    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin/RelWithDebInfo"
-    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin/MinSizeRel"
-)
 blunder_set_debugger_working_directory(project_manager)
 
 # Open spawns sibling engine_editor from the same bin/<Config> directory.
@@ -24,11 +17,10 @@ if(MSVC)
 endif()
 
 target_precompile_headers(project_manager
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
-blunder_copy_runtime_dlls(project_manager)
-
+# Runtime DLLs are centralized on blunder_engine_core in bin/<Config>/.
 # Stage Blunder.Api.dll (+ blunder_engine_c.dll) beside bin/<Config>/.
 if(TARGET blunder_api)
     add_dependencies(project_manager blunder_api)

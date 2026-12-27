@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/unordered_set.h"
 #include "EASTL/vector.h"
 
@@ -8,7 +10,7 @@
 namespace Blunder {
 
 /// Tracks the currently selected scene entities in the editor.
-class EditorSelectionSystem final {
+class BLUNDER_CORE_API EditorSelectionSystem final {
  public:
   void clearSelection();
   void setSelection(EntityId id);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "runtime/function/slint/generated/slint_designer_inspector_panel_viewmodel.gen.h"
 #include "runtime/function/slint/slint_binding_generator.h"
 
@@ -111,85 +113,85 @@ using DesignFileWriterFn =
 using DesignGeneratorFn = std::function<SlintGenerationResult(const std::filesystem::path&)>;
 
 // Parses any `.slint` component file (Window, Rectangle, panel, or bare component).
-DesignDocument parseDesignDocument(std::string_view source);
+BLUNDER_CORE_API DesignDocument parseDesignDocument(std::string_view source);
 
 // Player HUD is not hot-refreshed. Every other editor source file is.
-bool designFileIsEditor(std::string_view filename);
+BLUNDER_CORE_API bool designFileIsEditor(std::string_view filename);
 
 // True for built-in editor UI source filenames.
-bool designFileIsEditorUi(std::string_view filename);
+BLUNDER_CORE_API bool designFileIsEditorUi(std::string_view filename);
 
 // An empty Window with no children.
-std::string designEmptyPageSource();
+BLUNDER_CORE_API std::string designEmptyPageSource();
 
 // Rectangle, Text, FlexColumn, and FlexRow (emitting FlexboxLayout). Older pages
 // may still contain VerticalLayout and HorizontalLayout; those are placed too.
-std::vector<std::string> designLibrary(std::string_view filename);
+BLUNDER_CORE_API std::vector<std::string> designLibrary(std::string_view filename);
 
 // Compile-only copy. Layout nodes become Rectangles and children receive
 // x/y from flexbox placement. The stored file is unchanged.
-std::string placeDesignSource(std::string_view source, float page_width, float page_height);
+BLUNDER_CORE_API std::string placeDesignSource(std::string_view source, float page_width, float page_height);
 
 // Computes logical hit-test rectangles for every node in `document`.
-std::vector<DesignRect> computeDesignHitRects(const DesignDocument& document, float page_width,
+BLUNDER_CORE_API std::vector<DesignRect> computeDesignHitRects(const DesignDocument& document, float page_width,
                                               float page_height);
 
 // Returns the deepest control containing `(click_x, click_y)`, or -1 if none.
-int hitTestDesignNode(const DesignDocument& document, float page_width, float page_height,
+BLUNDER_CORE_API int hitTestDesignNode(const DesignDocument& document, float page_width, float page_height,
                       float click_x, float click_y);
 
-std::vector<int> designNodePath(const DesignDocument& document, int node);
-int designNodeAt(const DesignDocument& document, const std::vector<int>& path);
+BLUNDER_CORE_API std::vector<int> designNodePath(const DesignDocument& document, int node);
+BLUNDER_CORE_API int designNodeAt(const DesignDocument& document, const std::vector<int>& path);
 
 // Writes one plain px value. Min 0. Expressions and other non-plain values are refused.
-DesignEdit setDesignLength(std::string source, int node, int slot, double px);
+BLUNDER_CORE_API DesignEdit setDesignLength(std::string source, int node, int slot, double px);
 
 // Writes or inserts one layout length (`width`, `height`, `x`, `y`, `preferred-width`,
 // `preferred-height`) on the selected control. Refuses non-plain existing expressions.
-DesignEdit setDesignLayoutLength(std::string source, int node, std::string_view prop_name,
+BLUNDER_CORE_API DesignEdit setDesignLayoutLength(std::string source, int node, std::string_view prop_name,
                                  double px);
 
 // Edits the selected control's identifier (`id := Kind`) or root component name.
-DesignEdit setDesignControlName(std::string source, int node, std::string_view new_name);
+BLUNDER_CORE_API DesignEdit setDesignControlName(std::string source, int node, std::string_view new_name);
 
 // Edits the selected control's type (`Kind` for children, `inherits <Base>` for root).
-DesignEdit setDesignControlType(std::string source, int node, std::string_view new_type);
+BLUNDER_CORE_API DesignEdit setDesignControlType(std::string source, int node, std::string_view new_type);
 
 // Edits one declared property on the selected control: name, type, `in` vs `in-out`, default.
-DesignEdit setDesignPropertyName(std::string source, int node, int prop_slot,
+BLUNDER_CORE_API DesignEdit setDesignPropertyName(std::string source, int node, int prop_slot,
                                  std::string_view new_name);
-DesignEdit setDesignPropertyType(std::string source, int node, int prop_slot,
+BLUNDER_CORE_API DesignEdit setDesignPropertyType(std::string source, int node, int prop_slot,
                                  std::string_view new_type);
-DesignEdit setDesignPropertyDirection(std::string source, int node, int prop_slot, bool is_in_out);
-DesignEdit setDesignPropertyDefault(std::string source, int node, int prop_slot,
+BLUNDER_CORE_API DesignEdit setDesignPropertyDirection(std::string source, int node, int prop_slot, bool is_in_out);
+BLUNDER_CORE_API DesignEdit setDesignPropertyDefault(std::string source, int node, int prop_slot,
                                     std::string_view new_default);
 
 // Edits or inserts `text: "...";` on the selected control.
-DesignEdit setDesignControlText(std::string source, int node, std::string_view new_text);
+BLUNDER_CORE_API DesignEdit setDesignControlText(std::string source, int node, std::string_view new_text);
 
 // Adds `in property <type> name: default;` or `in-out property <type> name: default;`
 // to the selected control.
-DesignEdit addDesignProperty(std::string source, int node, std::string_view name,
+BLUNDER_CORE_API DesignEdit addDesignProperty(std::string source, int node, std::string_view name,
                              std::string_view type, bool is_in_out,
                              std::string_view default_value);
 
 // Parses a confirmed number. Empty or non-numeric text is refused. Negatives clamp to 0.
-bool parseDesignNumber(std::string_view text, double& px);
+BLUNDER_CORE_API bool parseDesignNumber(std::string_view text, double& px);
 
 // Inserts one runtime element into the selected layout, or the root component when that
 // selection is not a layout. Works on any open `.slint` file.
-DesignEdit insertDesignElement(std::string source, std::string_view filename, int selected_node,
+BLUNDER_CORE_API DesignEdit insertDesignElement(std::string source, std::string_view filename, int selected_node,
                                std::string_view kind);
 
 // Writes `edit.source` back into `slint_file` and then runs the generator.
 // If the edit was not applied or the write fails, the generator is NOT invoked.
-DesignCommitResult commitDesignEditAndGenerate(const std::filesystem::path& slint_file,
+BLUNDER_CORE_API DesignCommitResult commitDesignEditAndGenerate(const std::filesystem::path& slint_file,
                                                DesignEdit edit,
                                                const DesignFileWriterFn& writer = {},
                                                const DesignGeneratorFn& generator = {});
 
 // True when the file on disk is no longer the baseline this edit started from.
-bool designDiskChanged(std::string_view baseline, std::string_view disk);
+BLUNDER_CORE_API bool designDiskChanged(std::string_view baseline, std::string_view disk);
 
 // Bitmask of designer inspector fields that should be loaded from parsed `.slint` source
 // into the two-way ViewModel on the next refresh. Unset bits preserve user drafts.
@@ -233,7 +235,7 @@ constexpr bool designInspectorHasField(DesignInspectorField mask, DesignInspecto
   return (static_cast<std::uint32_t>(mask) & static_cast<std::uint32_t>(field)) != 0u;
 }
 
-DesignInspectorField designInspectorLayoutField(std::string_view field);
+BLUNDER_CORE_API DesignInspectorField designInspectorLayoutField(std::string_view field);
 
 struct DesignInspectorSelection {
   bool valid{false};
@@ -257,7 +259,7 @@ struct DesignInspectorSyncState {
 // Synchronizes `vm` from `document` without overwriting uncommitted user drafts.
 // Loads all fields when the selection changes, loads selected property fields when the
 // selected property changes, and otherwise refreshes only fields marked in `state.pending_refresh`.
-void syncDesignerInspectorViewModel(DesignInspectorSyncState& state, const DesignDocument& document,
+BLUNDER_CORE_API void syncDesignerInspectorViewModel(DesignInspectorSyncState& state, const DesignDocument& document,
                                     const DesignInspectorSelection& selection,
                                     int& selected_property, std::string_view inspector_status,
                                     UiGenerated::SlintDesignerInspectorPanelViewModel& vm);

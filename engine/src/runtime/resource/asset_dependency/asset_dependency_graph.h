@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/hash_map.h"
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
@@ -17,7 +19,7 @@ struct AssetDependencyLeaves {
 
 /// Minimal Asset Dependency Graph: Scene→Mesh, Mesh→Texture (explicit),
 /// plus Intermediate leaf side-table for freshness keys.
-class AssetDependencyGraph final {
+class BLUNDER_CORE_API AssetDependencyGraph final {
  public:
   void clear();
 

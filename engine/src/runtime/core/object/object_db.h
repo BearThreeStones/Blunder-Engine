@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "runtime/core/object/object.h"
 #include "runtime/function/scene/entity_id.h"
 
@@ -7,7 +9,7 @@ namespace Blunder {
 
 class IEntityStore;
 
-class ObjectDB {
+class BLUNDER_CORE_API ObjectDB {
  public:
   using ObjectVisitorFn = void (*)(Object* object);
   using ObjectVisitorUserFn = void (*)(Object* object, void* user);

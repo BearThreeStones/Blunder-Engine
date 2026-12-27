@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -20,7 +22,7 @@ class VulkanContext;
 
 namespace vulkan_backend {
 
-class VulkanFrameGraphExecutor final {
+class BLUNDER_CORE_API VulkanFrameGraphExecutor final {
  public:
   struct ExecuteSubmitParams {
     uint32_t frame_slot{0};

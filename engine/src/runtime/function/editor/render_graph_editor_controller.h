@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -125,7 +127,7 @@ struct RenderGraphEdgeLayout {
   std::string svg_commands;  // Local-space cubic Bezier "M x0 y0 C cx0 cy0 cx1 cy1 x1 y1"
 };
 
-class RenderGraphEditorController final {
+class BLUNDER_CORE_API RenderGraphEditorController final {
  public:
   static constexpr size_t k_max_undo_depth = 100;
   static constexpr float k_min_zoom = 0.35f;

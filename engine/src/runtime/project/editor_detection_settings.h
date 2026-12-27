@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -13,7 +15,7 @@ enum class DetectionAction : uint8_t {
 };
 
 /// Load/save Detection Action under the user config home (e.g. %APPDATA%/Blunder/).
-class EditorDetectionSettings {
+class BLUNDER_CORE_API EditorDetectionSettings {
  public:
   static DetectionAction load();
   static void save(DetectionAction action);

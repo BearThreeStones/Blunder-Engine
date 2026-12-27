@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -34,7 +36,7 @@ struct SceneTextEdit final {
 /// before any Scene entity tree exists. Unchanged bytes stay in `text()`.
 /// Entities in the live instance are the position and component state; this
 /// document is the file encoding those entities are saved back into.
-class SceneDocument final {
+class BLUNDER_CORE_API SceneDocument final {
  public:
   /// Scan `text` and record entity field spans. Does not build a Scene.
   bool open(eastl::string text);

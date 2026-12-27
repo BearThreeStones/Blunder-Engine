@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "runtime/project/authorship_issue.h"
 #include "runtime/project/play_ipc.h"
 #include "runtime/project/play_pose_preview.h"
@@ -78,7 +80,7 @@ struct PlaySessionHooks {
 };
 
 /// Editor Play session: spawn Player, IPC pause/resume/stop, track exit.
-class PlaySessionController final {
+class BLUNDER_CORE_API PlaySessionController final {
  public:
   PlaySessionController();
   explicit PlaySessionController(PlaySessionHooks hooks);
