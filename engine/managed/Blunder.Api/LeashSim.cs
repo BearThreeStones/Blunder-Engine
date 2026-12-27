@@ -27,6 +27,7 @@ public static class LeashSim
     const float LimitSlack = 0.25f;
     const float UnclearCross = 0.05f;
     const float StuckDot = -0.96f;
+    const float AnchorResetDistance = 0.25f;
     const float Substep = 0.2f;
     const int MaxSubsteps = 20;
     const float VisualStep = 0.1f;
@@ -64,13 +65,42 @@ public static class LeashSim
     /// </summary>
     public static void SetFixedAnchor(bool secured, Vec3 anchorPosition)
     {
+        bool stateChanged = s_fixedAnchor != secured;
+        bool anchorMoved = secured &&
+            SimMath.Len3(SimMath.Sub(s_fixedAnchorPos, anchorPosition)) > AnchorResetDistance;
         s_fixedAnchor = secured;
         s_fixedAnchorPos = anchorPosition;
+        if (stateChanged || anchorMoved)
+        {
+            ResetTopology();
+        }
     }
 
     public static void ClearFixedAnchor()
     {
+        bool stateChanged = s_fixedAnchor;
         s_fixedAnchor = false;
+        if (stateChanged)
+        {
+            ResetTopology();
+        }
+    }
+
+    /// <summary>
+    /// Clears wrapped rope points and per-segment pivot relations so stale
+    /// topology does not survive anchor changes or session resets.
+    /// </summary>
+    public static void ResetTopology()
+    {
+        Points.Clear();
+        Snapped.Clear();
+        Relations.Clear();
+        s_prevHandler = default;
+        s_prevDog = default;
+        s_ready = false;
+        PathLength = 0f;
+        PullFactor = 0f;
+        Dragging = false;
     }
 
     public static void SyncFromSceneComponent()
@@ -299,7 +329,7 @@ public static class LeashSim
         Relations.Add(new List<Relation>());
     }
 
-    static void Wrap(Vec3 handler, Vec3 dog, List<(ulong Id, Vec3 Position)> pivots)
+    internal static void Wrap(Vec3 handler, Vec3 dog, List<(ulong Id, Vec3 Position)> pivots)
     {
         if (!s_ready || Points.Count < 2)
         {
@@ -329,6 +359,7 @@ public static class LeashSim
             Points[0] = SimMath.Lerp(s_prevHandler, handler, t);
             Points[^1] = SimMath.Lerp(s_prevDog, dog, t);
             Snap(pivots);
+            RecalcSnapping();
         }
 
         Points[0] = handler;
@@ -336,6 +367,107 @@ public static class LeashSim
         s_prevHandler = handler;
         s_prevDog = dog;
         PathLength = Polyline(Points);
+    }
+
+    static void RecalcSnapping()
+    {
+        List<int>? deletePoints = null;
+        for (int segmentIndex = 1; segmentIndex < Snapped.Count; ++segmentIndex)
+        {
+            ulong pivot = Snapped[segmentIndex];
+            if (pivot == 0)
+            {
+                continue;
+            }
+
+            Side side = Side.Unclear;
+            if (segmentIndex < Relations.Count)
+            {
+                int relIndex = IndexOf(Relations[segmentIndex], pivot);
+                if (relIndex >= 0)
+                {
+                    side = Relations[segmentIndex][relIndex].Side;
+                }
+            }
+
+            if (ShouldUnsnap(side, segmentIndex))
+            {
+                deletePoints ??= new List<int>();
+                deletePoints.Add(segmentIndex);
+            }
+        }
+
+        if (deletePoints != null)
+        {
+            RemovePoints(deletePoints);
+        }
+    }
+
+    static bool ShouldUnsnap(Side side, int segmentIndex)
+    {
+        if (segmentIndex <= 0 || segmentIndex + 1 >= Points.Count)
+        {
+            return false;
+        }
+
+        Vec2 first = SimMath.Sub2(SimMath.Ground(Points[segmentIndex]), SimMath.Ground(Points[segmentIndex - 1]));
+        Vec2 second = SimMath.Sub2(SimMath.Ground(Points[segmentIndex + 1]), SimMath.Ground(Points[segmentIndex]));
+        float firstLen = SimMath.Len2(first);
+        float secondLen = SimMath.Len2(second);
+        if (firstLen <= 1e-6f || secondLen <= 1e-6f)
+        {
+            return true;
+        }
+
+        Vec2 firstN = SimMath.Scale2(first, 1f / firstLen);
+        Vec2 secondN = SimMath.Scale2(second, 1f / secondLen);
+        if (SimMath.Dot2(firstN, secondN) < StuckDot)
+        {
+            return true;
+        }
+
+        float cross = SimMath.Cross2(first, second);
+        return (side == Side.Left && cross > 0f) || (side == Side.Right && cross < 0f);
+    }
+
+    static void RemovePoints(List<int> indices)
+    {
+        indices.Sort();
+        indices.Reverse();
+        foreach (int p in indices)
+        {
+            if (p <= 0 || p >= Points.Count - 1 || p >= Snapped.Count || p >= Relations.Count)
+            {
+                continue;
+            }
+
+            Points.RemoveAt(p);
+            ulong unsnappedPivot = Snapped[p];
+            Snapped.RemoveAt(p);
+            List<Relation> deletedRelations = Relations[p];
+            Relations.RemoveAt(p);
+
+            List<Relation> merged = Relations[p - 1];
+            foreach (Relation rel in deletedRelations)
+            {
+                int existing = IndexOf(merged, rel.Pivot);
+                if (rel.Pivot == unsnappedPivot)
+                {
+                    if (existing >= 0)
+                    {
+                        merged[existing] = rel;
+                    }
+                    else
+                    {
+                        merged.Add(rel);
+                    }
+                }
+                else if (existing < 0)
+                {
+                    merged.Add(rel);
+                }
+            }
+        }
     }
 
     static void Snap(List<(ulong Id, Vec3 Position)> pivots)
