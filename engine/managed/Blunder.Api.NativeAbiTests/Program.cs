@@ -438,6 +438,35 @@ static unsafe class Program
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
 
+        Expect(Native.AbiVersion == 22, "Native.AbiVersion is 22");
+
+        BlunderNativeAbi missingVersion = default;
+        bool rejectedMissingVersion = false;
+        try
+        {
+            Native.Register(in missingVersion);
+        }
+        catch (ArgumentException ex)
+        {
+            rejectedMissingVersion = ex.Message.Contains("incomplete", StringComparison.Ordinal);
+        }
+        Expect(rejectedMissingVersion, "Register must reject null engine_abi_version");
+
+        BlunderNativeAbi oldVersion = default;
+        oldVersion.engine_abi_version = &StubAbiVersion21;
+        bool rejectedOldVersion = false;
+        try
+        {
+            Native.Register(in oldVersion);
+        }
+        catch (ArgumentException ex)
+        {
+            rejectedOldVersion =
+                ex.Message.Contains("version 21 is older than 22", StringComparison.Ordinal);
+        }
+        Expect(rejectedOldVersion,
+            "Register must reject v21 ABI before completeness check reads appended slots");
+
         BlunderNativeAbi incomplete = default;
         incomplete.engine_abi_version = &StubAbiVersion;
         bool rejected = false;
@@ -445,9 +474,9 @@ static unsafe class Program
         {
             Native.Register(in incomplete);
         }
-        catch (ArgumentException)
+        catch (ArgumentException ex)
         {
-            rejected = true;
+            rejected = ex.Message.Contains("incomplete", StringComparison.Ordinal);
         }
 
         Expect(rejected, "Register must reject incomplete (null) tables");
@@ -1395,6 +1424,9 @@ static unsafe class Program
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubAbiVersion() => 42;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAbiVersion21() => 21;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static ulong StubObjectCreate() => 7;

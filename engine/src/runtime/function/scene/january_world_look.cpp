@@ -448,22 +448,32 @@ void flushParticleOverlay(SceneInstance& scene) {
   }
 }
 
+void tickGenericGpuParticles(SceneInstance& scene, float delta_time,
+                             EntityId skip_a = k_invalid_entity_id,
+                             EntityId skip_b = k_invalid_entity_id) {
+  scene.ensureWorldMatrices();
+  scene.forEachGpuParticle([&](EntityId emitter_id,
+                               GpuParticleComponent& system) {
+    if ((isValid(skip_a) && emitter_id == skip_a) ||
+        (isValid(skip_b) && emitter_id == skip_b)) {
+      return;
+    }
+    const Vec3 origin = Vec3(scene.getWorldMatrix(emitter_id)[3]);
+    tickGpuParticles(system, delta_time, origin, system.emitting,
+                     g_particle_rng);
+    scene.forEachGpuParticleCollisionBox(
+        [&](EntityId box_id, const GpuParticleCollisionBoxComponent& box) {
+          const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]) + box.offset;
+          for (GpuParticle& particle : system.particles) {
+            resolveParticleBoxCollision(particle, center, box.half_extents);
+          }
+        });
+  });
+}
+
 void tickSceneParticles(SceneInstance& scene, float delta_time, bool paused) {
   if (!paused) {
-    scene.ensureWorldMatrices();
-    scene.forEachGpuParticle([&](EntityId emitter_id,
-                                 GpuParticleComponent& system) {
-      const Vec3 origin = Vec3(scene.getWorldMatrix(emitter_id)[3]);
-      tickGpuParticles(system, delta_time, origin, system.emitting,
-                       g_particle_rng);
-      scene.forEachGpuParticleCollisionBox(
-          [&](EntityId box_id, const GpuParticleCollisionBoxComponent& box) {
-            const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]) + box.offset;
-            for (GpuParticle& particle : system.particles) {
-              resolveParticleBoxCollision(particle, center, box.half_extents);
-            }
-          });
-    });
+    tickGenericGpuParticles(scene, delta_time);
     scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
       tickMultiMeshAges(mesh, delta_time);
     });
@@ -510,10 +520,15 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
       applyAreaEnergies(scene, area);
     });
 
+    EntityId built_in_snow[2]{k_invalid_entity_id, k_invalid_entity_id};
+    size_t built_in_snow_count = 0;
     auto tick_snow_emitter = [&](const char* emitter_name,
                                  MotionTracker& tracker, EntityId actor_id,
                                  const Vec3& actor_pos, bool has_actor) {
       const EntityId snow_id = scene.findEntityByName(emitter_name);
+      if (built_in_snow_count < 2) {
+        built_in_snow[built_in_snow_count++] = snow_id;
+      }
       if (!isValid(snow_id) || !has_actor) {
         return;
       }
@@ -554,6 +569,8 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
     tick_snow_emitter("JanuarySnow", g_choc_snow, choc_id, choc, has_choc);
     tick_snow_emitter("JanuarySnowPinda", g_pinda_snow, pinda_id, pinda,
                       has_pinda);
+    tickGenericGpuParticles(scene, delta_time, built_in_snow[0],
+                            built_in_snow[1]);
 
     scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
       tickMultiMeshAges(mesh, delta_time);

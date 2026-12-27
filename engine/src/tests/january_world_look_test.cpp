@@ -505,6 +505,94 @@ int main() {
     expect_true("collision box present", collision_boxes >= 1);
     expect_true("particle stamps emitted to overlay", ParticleDraw::count() > 0);
 
+    // Generic emitter ticks when JanuaryWorldLook marker is present, without
+    // double-ticking the built-in snow emitters.
+    {
+      const EntityId extra = scene.createEntity(
+          "CustomEmitter", Vec3(5.0f, 6.0f, 1.0f), glm::identity<Quat>(),
+          Vec3(1.0f));
+      GpuParticleComponent extra_sys{};
+      extra_sys.amount = 8;
+      extra_sys.lifetime = 1.0f;
+      extra_sys.collision_base_size = 0.4f;
+      extra_sys.emitting = true;
+      extra_sys.amount_ratio = 1.0f;
+      ensureGpuParticleCapacity(extra_sys);
+      scene.setGpuParticle(extra, eastl::move(extra_sys));
+
+      // Both actors remain stationary on the next tick, so built-in snow ages
+      // by exactly one dt and does not spawn; CustomEmitter spawns and stamps.
+      tickJanuaryWorldLook(scene, 0.05f, false);
+      const GpuParticleComponent* choc_snow_after =
+          scene.getGpuParticle(scene.findEntityByName("JanuarySnow"));
+      float snow_age = -1.0f;
+      bool snow_size_ok = false;
+      if (choc_snow_after != nullptr) {
+        for (const GpuParticle& p : choc_snow_after->particles) {
+          if (p.alive) {
+            if (snow_age < 0.0f) {
+              snow_age = p.age;
+            }
+            if (std::fabs(p.size - 0.2f) < 1e-4f) {
+              snow_size_ok = true;
+            }
+          }
+        }
+      }
+      expect_near("built-in snow emitter is not double-ticked", snow_age, 0.05f,
+                  1e-4f);
+      expect_true("built-in snow preserves 0.2 particle size", snow_size_ok);
+
+      const GpuParticleComponent* extra_after = scene.getGpuParticle(extra);
+      int extra_alive = 0;
+      bool extra_size_ok = false;
+      float first_age_1 = -1.0f;
+      if (extra_after != nullptr) {
+        for (const GpuParticle& p : extra_after->particles) {
+          if (p.alive) {
+            ++extra_alive;
+            if (first_age_1 < 0.0f) {
+              first_age_1 = p.age;
+            }
+            if (std::fabs(p.size - 0.8f) < 1e-4f) {
+              extra_size_ok = true;
+            }
+          }
+        }
+      }
+      expect_true("generic emitter ticks under JanuaryWorldLook",
+                  extra_alive > 0);
+      expect_true(
+          "generic emitter uses configured base size under JanuaryWorldLook",
+          extra_size_ok);
+
+      bool overlay_has_custom_size = false;
+      for (const ParticleStamp& stamp : ParticleDraw::stamps()) {
+        if (stamp.kind == 0 && std::fabs(stamp.size - 0.8f) < 1e-4f) {
+          overlay_has_custom_size = true;
+          break;
+        }
+      }
+      expect_true("generic emitter stamps appear in overlay with configured size",
+                  overlay_has_custom_size);
+
+      // Next tick advances existing generic particles by dt once (not doubled).
+      tickJanuaryWorldLook(scene, 0.05f, false);
+      const GpuParticleComponent* extra_after_2 = scene.getGpuParticle(extra);
+      float first_age_2 = -1.0f;
+      if (extra_after_2 != nullptr) {
+        for (const GpuParticle& p : extra_after_2->particles) {
+          if (p.alive) {
+            first_age_2 = p.age;
+            break;
+          }
+        }
+      }
+      expect_near("generic emitter advances by single dt",
+                  first_age_2 - first_age_1, 0.05f, 1e-4f);
+      scene.destroyEntity(extra);
+    }
+
     // Runtime light_area zoning apply path: entering LightAreaClearingEntrance
     // must turn on and brighten its child spots, and leaving must dim them off.
     const EntityId clearing_spot = scene.findEntityByName("LightClearingEntrance");
@@ -885,6 +973,44 @@ int main() {
     expect_true("generic scene multimesh footprints active", feet_active == 1);
     expect_true("generic scene collision box counted", collision_boxes == 1);
     resetJanuaryWorldLook();
+  }
+
+  {
+    using namespace Blunder;
+    // Configured collision_base_size scales spawned particle size (default 0.1f -> 0.2f).
+    uint32_t rng = 123u;
+    GpuParticleComponent default_sys{};
+    default_sys.amount = 4;
+    default_sys.lifetime = 1.0f;
+    default_sys.emitting = true;
+    default_sys.amount_ratio = 1.0f;
+    tickGpuParticles(default_sys, 0.05f, Vec3(0.0f), true, rng);
+    bool default_ok = false;
+    for (const GpuParticle& p : default_sys.particles) {
+      if (p.alive) {
+        default_ok = std::fabs(p.size - 0.2f) < 1e-4f;
+        break;
+      }
+    }
+    expect_true("default collision_base_size 0.1 preserves 0.2 particle size",
+                default_ok);
+
+    GpuParticleComponent custom_sys{};
+    custom_sys.amount = 4;
+    custom_sys.lifetime = 1.0f;
+    custom_sys.collision_base_size = 0.35f;
+    custom_sys.emitting = true;
+    custom_sys.amount_ratio = 1.0f;
+    tickGpuParticles(custom_sys, 0.05f, Vec3(0.0f), true, rng);
+    bool custom_ok = false;
+    for (const GpuParticle& p : custom_sys.particles) {
+      if (p.alive) {
+        custom_ok = std::fabs(p.size - 0.7f) < 1e-4f;
+        break;
+      }
+    }
+    expect_true("custom collision_base_size 0.35 spawns 0.7 particle size",
+                custom_ok);
   }
 
   if (g_failures != 0) {

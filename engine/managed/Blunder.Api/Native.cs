@@ -12,7 +12,7 @@ internal static unsafe class Native
 {
     public const int Ok = 0;
     public const int Error = 1;
-    public const int AbiVersion = 21;
+    public const int AbiVersion = 22;
 
     static BlunderNativeAbi s_abi;
     static bool s_registered;
@@ -24,10 +24,10 @@ internal static unsafe class Native
     /// </summary>
     internal static void Register(in BlunderNativeAbi abi)
     {
-        if (!IsComplete(in abi))
+        if (abi.engine_abi_version == null)
         {
             throw new ArgumentException(
-                "BlunderNativeAbi is incomplete: every entry point must be non-null.",
+                "BlunderNativeAbi is incomplete: engine_abi_version must be non-null.",
                 nameof(abi));
         }
 
@@ -36,6 +36,13 @@ internal static unsafe class Native
         {
             throw new ArgumentException(
                 "BlunderNativeAbi version " + version + " is older than " + AbiVersion + ".",
+                nameof(abi));
+        }
+
+        if (!IsComplete(in abi))
+        {
+            throw new ArgumentException(
+                "BlunderNativeAbi is incomplete: every entry point must be non-null.",
                 nameof(abi));
         }
 

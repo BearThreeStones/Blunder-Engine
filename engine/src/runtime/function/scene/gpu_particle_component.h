@@ -153,7 +153,11 @@ inline void tickGpuParticles(GpuParticleComponent& system, float delta_time,
                              (gpuParticleRand(rng) - 0.5f) * 1.4f, speed);
     particle.age = 0.0f;
     particle.lifetime = system.lifetime;
-    particle.size = 0.2f;
+    // collision_base_size is the particle radius/half-extent (DebugDraw::cross
+    // uses stamp.size * 0.5f), so default 0.1f preserves the 0.2f render size.
+    particle.size = system.collision_base_size > 0.0f
+                        ? system.collision_base_size * 2.0f
+                        : 0.2f;
     particle.alive = true;
     ++spawned;
   }
