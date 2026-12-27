@@ -2110,6 +2110,11 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
       &blunder_object_get_bone_world_rest_transform;
   out->gameplay_input_is_key_down = &blunder_gameplay_input_is_key_down;
   out->shell_save_directory = &blunder_shell_save_directory;
+  out->gpu_particle_configure = &blunder_gpu_particle_configure;
+  out->gpu_particle_set_emitting = &blunder_gpu_particle_set_emitting;
+  out->gpu_particle_set_collision_box = &blunder_gpu_particle_set_collision_box;
+  out->multimesh_configure = &blunder_multimesh_configure;
+  out->multimesh_stamp = &blunder_multimesh_stamp;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2464,6 +2469,11 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_is_key_down,
                           "blunder_gameplay_input_is_key_down");
   BLUNDER_NATIVE_ABI_LOAD(shell_save_directory, "blunder_shell_save_directory");
+  BLUNDER_NATIVE_ABI_LOAD(gpu_particle_configure, "blunder_gpu_particle_configure");
+  BLUNDER_NATIVE_ABI_LOAD(gpu_particle_set_emitting, "blunder_gpu_particle_set_emitting");
+  BLUNDER_NATIVE_ABI_LOAD(gpu_particle_set_collision_box, "blunder_gpu_particle_set_collision_box");
+  BLUNDER_NATIVE_ABI_LOAD(multimesh_configure, "blunder_multimesh_configure");
+  BLUNDER_NATIVE_ABI_LOAD(multimesh_stamp, "blunder_multimesh_stamp");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

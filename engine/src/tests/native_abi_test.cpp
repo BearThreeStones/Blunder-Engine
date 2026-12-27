@@ -367,6 +367,16 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.gameplay_input_get_pad != nullptr);
   expect_true((std::string(label) + ": gameplay_input_set_locomotion").c_str(),
               abi.gameplay_input_set_locomotion != nullptr);
+  expect_true((std::string(label) + ": gpu_particle_configure").c_str(),
+              abi.gpu_particle_configure != nullptr);
+  expect_true((std::string(label) + ": gpu_particle_set_emitting").c_str(),
+              abi.gpu_particle_set_emitting != nullptr);
+  expect_true((std::string(label) + ": gpu_particle_set_collision_box").c_str(),
+              abi.gpu_particle_set_collision_box != nullptr);
+  expect_true((std::string(label) + ": multimesh_configure").c_str(),
+              abi.multimesh_configure != nullptr);
+  expect_true((std::string(label) + ": multimesh_stamp").c_str(),
+              abi.multimesh_stamp != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -386,7 +396,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 20", BLUNDER_ENGINE_C_ABI_VERSION >= 20);
+  expect_true("abi version >= 22", BLUNDER_ENGINE_C_ABI_VERSION >= 22);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;

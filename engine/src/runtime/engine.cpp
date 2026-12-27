@@ -803,10 +803,20 @@ bool BlunderEngine::tickOneFrame(float delta_time) {
           {
             static bool s_have_cursor_pt = false;
             static POINT s_prev_cursor_pt{};
+            const bool active_gameplay =
+                keys.focused && !keys.paused &&
+                !GameShell::instance().gameplayPaused();
             POINT cur_pt{};
-            if (GetCursorPos(&cur_pt)) {
-              if (s_have_cursor_pt && (keys.focused || cursor_in_client) &&
-                  mouse_dx == 0.0f && mouse_dy == 0.0f) {
+            if (!active_gameplay) {
+              s_have_cursor_pt = false;
+              mouse_dx = 0.0f;
+              mouse_dy = 0.0f;
+            } else if (GetCursorPos(&cur_pt)) {
+              if (!s_have_cursor_pt) {
+                mouse_dx = 0.0f;
+                mouse_dy = 0.0f;
+              } else if ((keys.focused || cursor_in_client) &&
+                         mouse_dx == 0.0f && mouse_dy == 0.0f) {
                 mouse_dx = static_cast<float>(cur_pt.x - s_prev_cursor_pt.x);
                 mouse_dy = static_cast<float>(cur_pt.y - s_prev_cursor_pt.y);
               }

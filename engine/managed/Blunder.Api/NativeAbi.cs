@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v21 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v22 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -290,6 +290,16 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, byte*, float*, float*, int> object_get_bone_world_rest_transform;
     public delegate* unmanaged[Cdecl]<int, int*, int*, int> gameplay_input_is_key_down;
     public delegate* unmanaged[Cdecl]<byte*, int, int> shell_save_directory;
+    public delegate* unmanaged[Cdecl]<ulong, int, float, float, float, float, float, int>
+        gpu_particle_configure;
+    public delegate* unmanaged[Cdecl]<ulong, int, float, int>
+        gpu_particle_set_emitting;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, float, float, float, int>
+        gpu_particle_set_collision_box;
+    public delegate* unmanaged[Cdecl]<ulong, int, float, float, int>
+        multimesh_configure;
+    public delegate* unmanaged[Cdecl]<ulong, float, float, float, float, float, int>
+        multimesh_stamp;
 }
 
 /// <summary>

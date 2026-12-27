@@ -132,8 +132,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 203 * sizeof(nint),
-            "BlunderNativeAbi layout size is 203 pointers");
+            sizeof(BlunderNativeAbi) == 208 * sizeof(nint),
+            "BlunderNativeAbi layout size is 208 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -376,6 +376,11 @@ static unsafe class Program
         abi.shell_set_world_prompt = &StubShellSetWorldPrompt;
         abi.object_get_bone_world_rest_transform = &StubObjectGetBoneWorldTransform;
         abi.gameplay_input_is_key_down = &StubIsKeyDown;
+        abi.gpu_particle_configure = &StubGpuParticleConfigure;
+        abi.gpu_particle_set_emitting = &StubGpuParticleSetEmitting;
+        abi.gpu_particle_set_collision_box = &StubGpuParticleSetCollisionBox;
+        abi.multimesh_configure = &StubMultiMeshConfigure;
+        abi.multimesh_stamp = &StubMultiMeshStamp;
 
         Native.Register(in abi);
 
@@ -433,6 +438,35 @@ static unsafe class Program
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
 
+        Expect(Native.AbiVersion == 22, "Native.AbiVersion is 22");
+
+        BlunderNativeAbi missingVersion = default;
+        bool rejectedMissingVersion = false;
+        try
+        {
+            Native.Register(in missingVersion);
+        }
+        catch (ArgumentException ex)
+        {
+            rejectedMissingVersion = ex.Message.Contains("incomplete", StringComparison.Ordinal);
+        }
+        Expect(rejectedMissingVersion, "Register must reject null engine_abi_version");
+
+        BlunderNativeAbi oldVersion = default;
+        oldVersion.engine_abi_version = &StubAbiVersion21;
+        bool rejectedOldVersion = false;
+        try
+        {
+            Native.Register(in oldVersion);
+        }
+        catch (ArgumentException ex)
+        {
+            rejectedOldVersion =
+                ex.Message.Contains("version 21 is older than 22", StringComparison.Ordinal);
+        }
+        Expect(rejectedOldVersion,
+            "Register must reject v21 ABI before completeness check reads appended slots");
+
         BlunderNativeAbi incomplete = default;
         incomplete.engine_abi_version = &StubAbiVersion;
         bool rejected = false;
@@ -440,9 +474,9 @@ static unsafe class Program
         {
             Native.Register(in incomplete);
         }
-        catch (ArgumentException)
+        catch (ArgumentException ex)
         {
-            rejected = true;
+            rejected = ex.Message.Contains("incomplete", StringComparison.Ordinal);
         }
 
         Expect(rejected, "Register must reject incomplete (null) tables");
@@ -1390,6 +1424,9 @@ static unsafe class Program
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubAbiVersion() => 42;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubAbiVersion21() => 21;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static ulong StubObjectCreate() => 7;
@@ -3621,4 +3658,26 @@ static unsafe class Program
     static int StubShellSetWorldPrompt(
         int slot, int visible, byte* tex, float wx, float wy, float wz, float sizePx)
         => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGpuParticleConfigure(
+        ulong id, int amount, float lifetime, float baseSize,
+        float minSpeed, float maxSpeed, float gravityZ) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGpuParticleSetEmitting(ulong id, int emitting, float amountRatio)
+        => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubGpuParticleSetCollisionBox(
+        ulong id, float hx, float hy, float hz, float ox, float oy, float oz)
+        => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMultiMeshConfigure(
+        ulong id, int capacity, float lifeDuration, float yOffset) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubMultiMeshStamp(
+        ulong id, float x, float y, float z, float size, float minSpacing) => Native.Ok;
 }

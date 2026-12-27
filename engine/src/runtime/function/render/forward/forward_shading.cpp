@@ -169,8 +169,9 @@ void applyBlinnPhongToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
     mesh_ubo.diffuse_color = glm::vec4(material->getDiffuseColor(), 0.0f);
     mesh_ubo.specular_color_and_shininess =
         glm::vec4(material->getSpecularColor(), material->getShininess());
-    mesh_ubo.material_flags =
-        glm::vec4(material->isUnlit() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+    mesh_ubo.material_flags = glm::vec4(
+        material->isUnlit() ? 1.0f : 0.0f, 0.0f, 0.0f,
+        material->isCameraFadeEnabled() ? 1.0f : 0.0f);
   } else {
     mesh_ubo.base_color_factor = glm::vec4(1.0f);
     mesh_ubo.diffuse_color = glm::vec4(k_mesh_default_diffuse, 0.0f);
@@ -307,6 +308,8 @@ void fillPbrMaterialFields(ForwardMeshUniformData& mesh_ubo,
     mesh_ubo.material_flags.y =
         material->hasBaseColorTexture() ? 1.0f : 0.0f;
     mesh_ubo.material_flags.z = 0.0f;
+    mesh_ubo.material_flags.w =
+        material->isCameraFadeEnabled() ? 1.0f : 0.0f;
   } else {
     mesh_ubo.base_color_factor = glm::vec4(1.0f);
     mesh_ubo.material_flags = glm::vec4(0.0f);

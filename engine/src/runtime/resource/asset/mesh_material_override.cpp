@@ -84,7 +84,7 @@ eastl::shared_ptr<MaterialAsset> cloneMaterialAsset(const MaterialAsset& source)
   meta.virtual_path = source.getVirtualPath();
   meta.absolute_path = source.getAbsolutePath();
   meta.source_timestamp = source.getSourceTimestamp();
-  return eastl::make_shared<MaterialAsset>(
+  auto copy = eastl::make_shared<MaterialAsset>(
       eastl::move(meta), source.getBaseColorFactor(),
       source.getBaseColorTexture(), source.getBaseColorTextureAsset(),
       source.getMetallicRoughnessTextureAsset(), source.getNormalTextureAsset(),
@@ -93,6 +93,8 @@ eastl::shared_ptr<MaterialAsset> cloneMaterialAsset(const MaterialAsset& source)
       source.getMetallicFactor(), source.getRoughnessFactor(),
       source.getAlphaMode(), source.getAlphaCutoff(), source.isDoubleSided(),
       source.isUnlit());
+  copy->setCameraFadeEnabled(source.isCameraFadeEnabled());
+  return copy;
 }
 
 eastl::shared_ptr<MaterialAsset> makeMeshShadingDefaultMaterial(
@@ -128,6 +130,9 @@ void applyMeshMaterialOverride(
   }
   if (overlay.double_sided.present) {
     material.setDoubleSided(overlay.double_sided.value);
+  }
+  if (overlay.camera_fade.present) {
+    material.setCameraFadeEnabled(overlay.camera_fade.value);
   }
   if (overlay.base_color.present) {
     material.setBaseColorFactor(overlay.base_color.value);

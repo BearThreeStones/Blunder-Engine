@@ -409,9 +409,82 @@ void queryJanuaryParticleStats(SceneInstance& scene, int& out_snow_alive,
       });
 }
 
+void flushParticleOverlay(SceneInstance& scene) {
+  ParticleDraw::reset();
+  scene.forEachGpuParticle([&](EntityId, GpuParticleComponent& snow) {
+    for (const GpuParticle& particle : snow.particles) {
+      if (!particle.alive) {
+        continue;
+      }
+      const float life = particle.lifetime > 1e-4f
+                             ? (1.0f - particle.age / particle.lifetime)
+                             : 1.0f;
+      ParticleStamp stamp{};
+      stamp.position = particle.position;
+      stamp.color = Vec3(0.95f, 0.97f, 1.0f);
+      stamp.size = particle.size;
+      stamp.alpha = glm::clamp(life, 0.0f, 1.0f);
+      stamp.kind = 0;
+      ParticleDraw::stamp(stamp);
+    }
+  });
+  scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
+    for (const MultiMeshInstance& inst : mesh.instances) {
+      if (inst.lifetime <= 1e-4f || inst.age >= inst.lifetime) {
+        continue;
+      }
+      const float life = 1.0f - inst.age / inst.lifetime;
+      ParticleStamp stamp{};
+      stamp.position = inst.position;
+      stamp.color = inst.color;
+      stamp.size = inst.size * glm::clamp(life, 0.15f, 1.0f);
+      stamp.alpha = glm::clamp(life, 0.0f, 1.0f);
+      stamp.kind = 1;
+      ParticleDraw::stamp(stamp);
+    }
+  });
+  if (ParticleDraw::count() > 0) {
+    stampParticlesToOverlay();
+  }
+}
+
+void tickGenericGpuParticles(SceneInstance& scene, float delta_time,
+                             EntityId skip_a = k_invalid_entity_id,
+                             EntityId skip_b = k_invalid_entity_id) {
+  scene.ensureWorldMatrices();
+  scene.forEachGpuParticle([&](EntityId emitter_id,
+                               GpuParticleComponent& system) {
+    if ((isValid(skip_a) && emitter_id == skip_a) ||
+        (isValid(skip_b) && emitter_id == skip_b)) {
+      return;
+    }
+    const Vec3 origin = Vec3(scene.getWorldMatrix(emitter_id)[3]);
+    tickGpuParticles(system, delta_time, origin, system.emitting,
+                     g_particle_rng);
+    scene.forEachGpuParticleCollisionBox(
+        [&](EntityId box_id, const GpuParticleCollisionBoxComponent& box) {
+          const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]) + box.offset;
+          for (GpuParticle& particle : system.particles) {
+            resolveParticleBoxCollision(particle, center, box.half_extents);
+          }
+        });
+  });
+}
+
+void tickSceneParticles(SceneInstance& scene, float delta_time, bool paused) {
+  if (!paused) {
+    tickGenericGpuParticles(scene, delta_time);
+    scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
+      tickMultiMeshAges(mesh, delta_time);
+    });
+  }
+  flushParticleOverlay(scene);
+}
+
 void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
   ensureJanuaryWorldLook(scene);
   if (!isValid(scene.findEntityByName("JanuaryWorldLook"))) {
+    tickSceneParticles(scene, delta_time, paused);
     return;
   }
 
@@ -447,10 +520,15 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
       applyAreaEnergies(scene, area);
     });
 
+    EntityId built_in_snow[2]{k_invalid_entity_id, k_invalid_entity_id};
+    size_t built_in_snow_count = 0;
     auto tick_snow_emitter = [&](const char* emitter_name,
                                  MotionTracker& tracker, EntityId actor_id,
                                  const Vec3& actor_pos, bool has_actor) {
       const EntityId snow_id = scene.findEntityByName(emitter_name);
+      if (built_in_snow_count < 2) {
+        built_in_snow[built_in_snow_count++] = snow_id;
+      }
       if (!isValid(snow_id) || !has_actor) {
         return;
       }
@@ -481,7 +559,7 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
       tickGpuParticles(*snow, delta_time, actor_pos, emit, g_particle_rng);
       scene.forEachGpuParticleCollisionBox(
           [&](EntityId box_id, const GpuParticleCollisionBoxComponent& box) {
-            const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]);
+            const Vec3 center = Vec3(scene.getWorldMatrix(box_id)[3]) + box.offset;
             for (GpuParticle& particle : snow->particles) {
               resolveParticleBoxCollision(particle, center, box.half_extents);
             }
@@ -491,6 +569,8 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
     tick_snow_emitter("JanuarySnow", g_choc_snow, choc_id, choc, has_choc);
     tick_snow_emitter("JanuarySnowPinda", g_pinda_snow, pinda_id, pinda,
                       has_pinda);
+    tickGenericGpuParticles(scene, delta_time, built_in_snow[0],
+                            built_in_snow[1]);
 
     scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
       tickMultiMeshAges(mesh, delta_time);
@@ -530,40 +610,7 @@ void tickJanuaryWorldLook(SceneInstance& scene, float delta_time, bool paused) {
     });
   }
 
-  ParticleDraw::reset();
-  scene.forEachGpuParticle([&](EntityId, GpuParticleComponent& snow) {
-    for (const GpuParticle& particle : snow.particles) {
-      if (!particle.alive) {
-        continue;
-      }
-      const float life = particle.lifetime > 1e-4f
-                             ? (1.0f - particle.age / particle.lifetime)
-                             : 1.0f;
-      ParticleStamp stamp{};
-      stamp.position = particle.position;
-      stamp.color = Vec3(0.95f, 0.97f, 1.0f);
-      stamp.size = particle.size;
-      stamp.alpha = glm::clamp(life, 0.0f, 1.0f);
-      stamp.kind = 0;
-      ParticleDraw::stamp(stamp);
-    }
-  });
-  scene.forEachMultiMesh([&](EntityId, MultiMeshComponent& mesh) {
-    for (const MultiMeshInstance& inst : mesh.instances) {
-      if (inst.lifetime <= 1e-4f || inst.age >= inst.lifetime) {
-        continue;
-      }
-      const float life = 1.0f - inst.age / inst.lifetime;
-      ParticleStamp stamp{};
-      stamp.position = inst.position;
-      stamp.color = inst.color;
-      stamp.size = inst.size * glm::clamp(life, 0.15f, 1.0f);
-      stamp.alpha = glm::clamp(life, 0.0f, 1.0f);
-      stamp.kind = 1;
-      ParticleDraw::stamp(stamp);
-    }
-  });
-  stampParticlesToOverlay();
+  flushParticleOverlay(scene);
 }
 
 }  // namespace Blunder

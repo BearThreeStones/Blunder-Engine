@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cstring>
 
+#include "runtime/core/object/object.h"
+#include "runtime/core/object/object_db.h"
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/audio/dogwalk_audio.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/scene/gpu_particle_component.h"
 #include "runtime/function/scene/january_world_look.h"
 #include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -17,6 +20,56 @@ using namespace Blunder;
 namespace {
 
 float clampVolume(float v) { return std::max(0.0f, std::min(1.0f, v)); }
+
+bool resolveSceneEntity(BlunderObjectId id, SceneInstance*& out_scene,
+                        EntityId& out_entity) {
+  out_scene = nullptr;
+  out_entity = k_invalid_entity_id;
+  if (!g_runtime_global_context.m_scene_system) {
+    return false;
+  }
+  SceneInstance* scene =
+      g_runtime_global_context.m_scene_system->getActiveInstance();
+  if (scene == nullptr) {
+    return false;
+  }
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  if (object == nullptr || !object->hasEntity()) {
+    return false;
+  }
+  const EntityId entity = object->getEntityId();
+  if (scene->getEntity(entity) == nullptr) {
+    return false;
+  }
+  out_scene = scene;
+  out_entity = entity;
+  return true;
+}
+
+bool multimeshOverlapsRecent(const MultiMeshComponent& mesh, const Vec3& pos,
+                             float min_spacing) {
+  if (min_spacing <= 0.0f) {
+    return false;
+  }
+  const int n = static_cast<int>(mesh.instances.size());
+  if (n <= 0) {
+    return false;
+  }
+  const int check = n < 20 ? n : 20;
+  for (int i = 0; i < check; ++i) {
+    const int idx = (mesh.next - i - 1 + n) % n;
+    const MultiMeshInstance& inst = mesh.instances[static_cast<size_t>(idx)];
+    if (inst.lifetime <= 1e-4f || inst.age >= inst.lifetime) {
+      continue;
+    }
+    const float d =
+        glm::length(Vec2(inst.position.x - pos.x, inst.position.y - pos.y));
+    if (d < min_spacing) {
+      return true;
+    }
+  }
+  return false;
+}
 
 }  // namespace
 
@@ -113,6 +166,97 @@ int blunder_particles_get_stats(int* out_snow_alive, int* out_footprints_active,
   if (out_collision_boxes != nullptr) {
     *out_collision_boxes = boxes;
   }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gpu_particle_configure(BlunderObjectId id, int amount,
+                                   float lifetime, float base_size,
+                                   float min_speed, float max_speed,
+                                   float gravity_z) {
+  SceneInstance* scene = nullptr;
+  EntityId entity = k_invalid_entity_id;
+  if (!resolveSceneEntity(id, scene, entity) || amount <= 0) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  GpuParticleComponent comp{};
+  if (GpuParticleComponent* existing = scene->getGpuParticle(entity)) {
+    comp = *existing;
+  }
+  comp.amount = amount;
+  comp.lifetime = lifetime > 0.01f ? lifetime : 0.32f;
+  comp.collision_base_size = base_size > 0.0f ? base_size : 0.1f;
+  comp.min_speed = min_speed;
+  comp.max_speed = max_speed >= min_speed ? max_speed : min_speed;
+  comp.gravity = Vec3(0.0f, 0.0f, gravity_z);
+  comp.particles.clear();
+  ensureGpuParticleCapacity(comp);
+  scene->setGpuParticle(entity, eastl::move(comp));
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gpu_particle_set_emitting(BlunderObjectId id, int emitting,
+                                      float amount_ratio) {
+  SceneInstance* scene = nullptr;
+  EntityId entity = k_invalid_entity_id;
+  if (!resolveSceneEntity(id, scene, entity)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  GpuParticleComponent* comp = scene->getGpuParticle(entity);
+  if (comp == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  comp->emitting = emitting != 0;
+  comp->amount_ratio = std::max(0.0f, std::min(1.0f, amount_ratio));
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_gpu_particle_set_collision_box(BlunderObjectId id, float hx,
+                                           float hy, float hz, float ox,
+                                           float oy, float oz) {
+  SceneInstance* scene = nullptr;
+  EntityId entity = k_invalid_entity_id;
+  if (!resolveSceneEntity(id, scene, entity)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  GpuParticleCollisionBoxComponent box{};
+  box.half_extents = Vec3(hx, hy, hz);
+  box.offset = Vec3(ox, oy, oz);
+  scene->setGpuParticleCollisionBox(entity, box);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_multimesh_configure(BlunderObjectId id, int capacity,
+                                float life_duration, float y_offset) {
+  SceneInstance* scene = nullptr;
+  EntityId entity = k_invalid_entity_id;
+  if (!resolveSceneEntity(id, scene, entity) || capacity <= 0) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  MultiMeshComponent mesh{};
+  mesh.capacity = capacity;
+  mesh.life_duration = life_duration > 0.01f ? life_duration : 12.0f;
+  mesh.y_offset = y_offset;
+  mesh.next = 0;
+  scene->setMultiMesh(entity, eastl::move(mesh));
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_multimesh_stamp(BlunderObjectId id, float x, float y, float z,
+                            float size, float min_spacing) {
+  SceneInstance* scene = nullptr;
+  EntityId entity = k_invalid_entity_id;
+  if (!resolveSceneEntity(id, scene, entity)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  MultiMeshComponent* mesh = scene->getMultiMesh(entity);
+  if (mesh == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const Vec3 pos(x, y, z);
+  if (multimeshOverlapsRecent(*mesh, pos, min_spacing)) {
+    return BLUNDER_ENGINE_OK;
+  }
+  stampMultiMesh(*mesh, pos, size > 0.0f ? size : 0.35f);
   return BLUNDER_ENGINE_OK;
 }
 
