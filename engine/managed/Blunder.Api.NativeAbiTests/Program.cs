@@ -106,6 +106,10 @@ static unsafe class Program
     static float s_audioUi = 1f;
     static int s_shellScreen;
     static int s_line3dSetCalls;
+    static ulong s_leashEntityId;
+    static string s_leashPrimaryGroup = "";
+    static string s_leashHandlerGroup = "";
+    static string s_leashPivotGroup = "";
     static readonly Dictionary<string, ulong[]> s_groupObjects = new();
     static readonly Dictionary<ulong, Vec3> s_objectPositions = new();
 
@@ -1080,15 +1084,23 @@ static unsafe class Program
         //    leaking stale wrap topology into gameplay — both on initial title and when
         //    returning to title — while preserving live ribbon rendering and normal
         //    gameplay wrapping.
+        const ulong leashId = 9000UL;
         const ulong dogId = 9001UL;
         const ulong handlerId = 9002UL;
         const ulong pivotId = 9003UL;
+        const string primaryGroup = "TestPrimary";
+        const string handlerGroup = "TestHandler";
+        const string pivotGroup = "TestPivots";
         float expectedDirectLen = MathF.Sqrt(16f + 6.25f);
         try
         {
-            s_groupObjects["Chocomel"] = [dogId];
-            s_groupObjects["Pinda"] = [handlerId];
-            s_groupObjects["LeashPivots"] = [pivotId];
+            s_leashEntityId = leashId;
+            s_leashPrimaryGroup = primaryGroup;
+            s_leashHandlerGroup = handlerGroup;
+            s_leashPivotGroup = pivotGroup;
+            s_groupObjects[primaryGroup] = [dogId];
+            s_groupObjects[handlerGroup] = [handlerId];
+            s_groupObjects[pivotGroup] = [pivotId];
             s_objectPositions[pivotId] = new Vec3(0f, 0f, 0f);
 
             // 9a. Initial title screen creates a visual wrap, which is cleared on entering gameplay.
@@ -1141,6 +1153,10 @@ static unsafe class Program
         }
         finally
         {
+            s_leashEntityId = 0;
+            s_leashPrimaryGroup = "";
+            s_leashHandlerGroup = "";
+            s_leashPivotGroup = "";
             s_groupObjects.Clear();
             s_objectPositions.Clear();
             s_line3dSetCalls = 0;
@@ -3227,7 +3243,14 @@ static unsafe class Program
         }
 
         *outId = 0;
-        if (Utf8ToString(name) != "Pivot")
+        string target = Utf8ToString(name);
+        if (s_leashEntityId != 0 && target == "Leash")
+        {
+            *outId = s_leashEntityId;
+            return Native.Ok;
+        }
+
+        if (target != "Pivot")
         {
             return Native.Error;
         }
@@ -3523,7 +3546,25 @@ static unsafe class Program
         byte* primary, int primaryCap, byte* handler, int handlerCap,
         byte* pivot, int pivotCap, byte* anchor, int anchorCap)
     {
-        return Native.Error;
+        if (id == 0 || id != s_leashEntityId || floats7 == null || flags2 == null)
+        {
+            return Native.Error;
+        }
+
+        floats7[0] = LeashSim.MaxLength;
+        floats7[1] = LeashSim.LockingThreshold;
+        floats7[2] = 0.03f;
+        floats7[3] = 0f;
+        floats7[4] = 1f;
+        floats7[5] = 0.2f;
+        floats7[6] = 0.1f;
+        flags2[0] = 1;
+        flags2[1] = 0;
+        if (primary != null && primaryCap > 0) WriteUtf8(s_leashPrimaryGroup, primary, primaryCap);
+        if (handler != null && handlerCap > 0) WriteUtf8(s_leashHandlerGroup, handler, handlerCap);
+        if (pivot != null && pivotCap > 0) WriteUtf8(s_leashPivotGroup, pivot, pivotCap);
+        if (anchor != null && anchorCap > 0) anchor[0] = 0;
+        return Native.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
