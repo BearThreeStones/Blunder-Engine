@@ -105,6 +105,13 @@ BLUNDER_CORE_API void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
                             bool double_sided,
                             EntityId mesh_entity_id = k_invalid_entity_id);
 
+/// Material-only PBR fields (base_color_factor, metallic_roughness_factors,
+/// pbr_texture_flags, material_flags) without packing scene lights or shadow
+/// uniforms. Used by GPU-driven instance packing where `ubo.lights` is unused.
+BLUNDER_CORE_API void applyPbrMaterialToMeshUniforms(
+    ForwardMeshUniformData& mesh_ubo, const MaterialAsset* material,
+    cgltf_alpha_mode alpha_mode, float alpha_cutoff, bool double_sided);
+
 /// GPU pack: roughness-named MR maps are not glTF ORM. Zero spec-default
 /// metal, skip B-as-metal (`material_flags.z`), MASK cutout, two-sided cards,
 /// and skip non-tangent grain maps while preserving lit PBR shading and

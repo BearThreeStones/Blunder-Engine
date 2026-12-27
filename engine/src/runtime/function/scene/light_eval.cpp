@@ -1,8 +1,10 @@
 #include "runtime/function/scene/light_eval.h"
 
 #include <cmath>
+#include <cstring>
 
 #include "EASTL/sort.h"
+#include "EASTL/vector.h"
 
 #include "runtime/core/math/geometry.h"
 #include "runtime/function/scene/gltf_unit_scale.h"
@@ -354,6 +356,248 @@ size_t evaluateLightsForReceiver(const SceneInstance& scene, EntityId mesh_id,
     ++written;
   }
   return written;
+}
+
+namespace {
+
+struct BatchLightEntry {
+  EntityId id{k_invalid_entity_id};
+  const LightComponent* light{nullptr};
+  uint32_t word_index{0};
+  uint32_t bit_mask{0};
+  bool linked{false};
+};
+
+// Collects unique EntityIds referenced by linked lights in `prefix` (sorted)
+// so we only run per-receiver prefix scans for entities that actually differ
+// from the unlinked base mask.
+void collectLinkedEntities(const eastl::vector<BatchLightEntry>& prefix,
+                           eastl::vector<EntityId>& out_entities) {
+  out_entities.clear();
+  for (const BatchLightEntry& entry : prefix) {
+    if (!entry.linked || entry.light == nullptr) {
+      continue;
+    }
+    for (EntityId id : entry.light->linking) {
+      if (isValid(id)) {
+        out_entities.push_back(id);
+      }
+    }
+  }
+  if (out_entities.empty()) {
+    return;
+  }
+  eastl::sort(out_entities.begin(), out_entities.end());
+  size_t write = 1;
+  for (size_t i = 1; i < out_entities.size(); ++i) {
+    if (out_entities[i] != out_entities[write - 1]) {
+      out_entities[write++] = out_entities[i];
+    }
+  }
+  out_entities.resize(write);
+}
+
+bool containsSortedEntity(const eastl::vector<EntityId>& sorted, EntityId id) {
+  size_t lo = 0;
+  size_t hi = sorted.size();
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (sorted[mid] < id) {
+      lo = mid + 1;
+    } else if (sorted[mid] > id) {
+      hi = mid;
+    } else {
+      return true;
+    }
+  }
+  return false;
+}
+
+void computeEntryMask(const eastl::vector<BatchLightEntry>& entries,
+                      size_t max_affecting, EntityId mesh_id,
+                      uint32_t* out_words, size_t word_stride) {
+  std::memset(out_words, 0, sizeof(uint32_t) * word_stride);
+  size_t affecting = 0;
+  for (const BatchLightEntry& entry : entries) {
+    if (affecting >= max_affecting) {
+      break;
+    }
+    if (entry.linked && !lightLinkingAffects(*entry.light, mesh_id)) {
+      continue;
+    }
+    if (entry.bit_mask != 0u && entry.word_index < word_stride) {
+      out_words[entry.word_index] |= entry.bit_mask;
+    }
+    ++affecting;
+  }
+}
+
+}  // namespace
+
+void buildGatherLightMasks(const SceneInstance& scene,
+                           const EvaluatedLight* scene_lights,
+                           size_t scene_light_count,
+                           const EntityId* receiver_entities,
+                           size_t receiver_count, uint32_t* out_masks) {
+  if (out_masks == nullptr || receiver_count == 0) {
+    return;
+  }
+  if (scene_lights == nullptr || scene_light_count == 0 ||
+      receiver_entities == nullptr) {
+    std::memset(out_masks, 0, sizeof(uint32_t) * receiver_count);
+    return;
+  }
+
+  eastl::vector<BatchLightEntry> entries;
+  scene.forEachLight([&](EntityId id, const LightComponent& light) {
+    if (!scene.isActiveInHierarchy(id)) {
+      return;
+    }
+    if (!light.enabled || lightContributionIsNoOpThisSlice(light)) {
+      return;
+    }
+    BatchLightEntry entry{};
+    entry.id = id;
+    entry.light = &light;
+    entry.linked = !light.linking.empty();
+    for (size_t k = 0; k < scene_light_count && k < 32u; ++k) {
+      if (scene_lights[k].entity_id == id) {
+        entry.bit_mask = 1u << static_cast<uint32_t>(k);
+        break;
+      }
+    }
+    entries.push_back(entry);
+  });
+  eastl::sort(entries.begin(), entries.end(),
+              [](const BatchLightEntry& a, const BatchLightEntry& b) {
+                return entitySlotIndex(a.id) < entitySlotIndex(b.id);
+              });
+
+  // Compute the unlinked base mask and record how many entries could ever
+  // participate before reaching k_max_evaluated_lights_per_mesh unlinked lights.
+  uint32_t base_mask = 0u;
+  size_t unlinked_seen = 0;
+  bool any_linked_before_cap = false;
+  size_t prefix_count = 0;
+  for (const BatchLightEntry& entry : entries) {
+    if (unlinked_seen >= k_max_evaluated_lights_per_mesh) {
+      break;
+    }
+    ++prefix_count;
+    if (entry.linked) {
+      any_linked_before_cap = true;
+    } else {
+      base_mask |= entry.bit_mask;
+      ++unlinked_seen;
+    }
+  }
+
+  for (size_t i = 0; i < receiver_count; ++i) {
+    out_masks[i] = base_mask;
+  }
+  if (!any_linked_before_cap) {
+    return;
+  }
+
+  entries.resize(prefix_count);
+  eastl::vector<EntityId> linked_entities;
+  collectLinkedEntities(entries, linked_entities);
+  if (linked_entities.empty()) {
+    return;
+  }
+  for (size_t i = 0; i < receiver_count; ++i) {
+    const EntityId mesh_id = receiver_entities[i];
+    if (!containsSortedEntity(linked_entities, mesh_id)) {
+      continue;
+    }
+    uint32_t mask = 0u;
+    computeEntryMask(entries, k_max_evaluated_lights_per_mesh, mesh_id, &mask,
+                     1u);
+    out_masks[i] = mask;
+  }
+}
+
+void buildEvaluatedLightMasks(const SceneInstance& scene,
+                              const EvaluatedLight* list, size_t list_count,
+                              size_t max_affecting, size_t word_stride,
+                              const EntityId* receiver_entities,
+                              const uint32_t* receiver_slots,
+                              size_t receiver_count, uint32_t* out_masks,
+                              size_t max_slots) {
+  if (out_masks == nullptr || list == nullptr || list_count == 0 ||
+      word_stride == 0 || max_affecting == 0 || receiver_entities == nullptr ||
+      receiver_slots == nullptr || receiver_count == 0 || max_slots == 0) {
+    return;
+  }
+
+  eastl::vector<BatchLightEntry> entries;
+  entries.reserve(list_count);
+  eastl::vector<uint32_t> base_words;
+  base_words.assign(word_stride, 0u);
+  size_t unlinked_seen = 0;
+  bool any_linked_before_cap = false;
+
+  for (size_t k = 0; k < list_count; ++k) {
+    if (unlinked_seen >= max_affecting) {
+      break;
+    }
+    const LightComponent* light = scene.getLight(list[k].entity_id);
+    if (light == nullptr) {
+      continue;
+    }
+    BatchLightEntry entry{};
+    entry.id = list[k].entity_id;
+    entry.light = light;
+    entry.linked = !light->linking.empty();
+    const size_t word_idx = k >> 5;
+    if (word_idx < word_stride) {
+      entry.word_index = static_cast<uint32_t>(word_idx);
+      entry.bit_mask = 1u << (static_cast<uint32_t>(k) & 31u);
+    }
+    if (entry.linked) {
+      any_linked_before_cap = true;
+    } else {
+      if (entry.bit_mask != 0u && word_idx < word_stride) {
+        base_words[word_idx] |= entry.bit_mask;
+      }
+      ++unlinked_seen;
+    }
+    entries.push_back(entry);
+  }
+
+  const size_t row_bytes = sizeof(uint32_t) * word_stride;
+  for (size_t i = 0; i < receiver_count; ++i) {
+    const uint32_t slot = receiver_slots[i];
+    if (slot < max_slots) {
+      std::memcpy(out_masks + static_cast<size_t>(slot) * word_stride,
+                  base_words.data(), row_bytes);
+    }
+  }
+  if (!any_linked_before_cap) {
+    return;
+  }
+
+  eastl::vector<EntityId> linked_entities;
+  collectLinkedEntities(entries, linked_entities);
+  if (linked_entities.empty()) {
+    return;
+  }
+  eastl::vector<uint32_t> scratch;
+  scratch.resize(word_stride);
+  for (size_t i = 0; i < receiver_count; ++i) {
+    const uint32_t slot = receiver_slots[i];
+    if (slot >= max_slots) {
+      continue;
+    }
+    const EntityId mesh_id = receiver_entities[i];
+    if (!containsSortedEntity(linked_entities, mesh_id)) {
+      continue;
+    }
+    computeEntryMask(entries, max_affecting, mesh_id, scratch.data(),
+                     word_stride);
+    std::memcpy(out_masks + static_cast<size_t>(slot) * word_stride,
+                scratch.data(), row_bytes);
+  }
 }
 
 EntityId pickDirectionalShadowCaster(const SceneInstance& scene) {

@@ -93,6 +93,25 @@ BLUNDER_CORE_API size_t evaluateLightsForReceiver(
     const SceneInstance& scene, EntityId mesh_id, const EvaluatedLight* list,
     size_t list_count, EvaluatedLight* out_lights, size_t out_capacity);
 
+/// Batch equivalent of `gatherLightsForMesh()` + bit-masking against
+/// `scene_lights[0..scene_light_count-1]` (up to 32 lights, capped at
+/// `k_max_evaluated_lights_per_mesh` per receiver).
+/// Runs O(receivers + lights) when no linked lights precede the cap.
+BLUNDER_CORE_API void buildGatherLightMasks(
+    const SceneInstance& scene, const EvaluatedLight* scene_lights,
+    size_t scene_light_count, const EntityId* receiver_entities,
+    size_t receiver_count, uint32_t* out_masks);
+
+/// Batch equivalent of `evaluateLightsForReceiver()` + bit-masking against
+/// `list[0..list_count-1]` (capped at `max_affecting` per receiver).
+/// Writes `word_stride` uint32_t words at `out_masks + slot * word_stride`
+/// for each receiver whose `receiver_slots[i] < max_slots`.
+BLUNDER_CORE_API void buildEvaluatedLightMasks(
+    const SceneInstance& scene, const EvaluatedLight* list, size_t list_count,
+    size_t max_affecting, size_t word_stride,
+    const EntityId* receiver_entities, const uint32_t* receiver_slots,
+    size_t receiver_count, uint32_t* out_masks, size_t max_slots);
+
 BLUNDER_CORE_API EntityId pickDirectionalShadowCaster(
     const SceneInstance& scene);
 

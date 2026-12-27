@@ -2618,6 +2618,27 @@ void SlintSystem::shutdown() {
   m_player_hud_mode = false;
 }
 
+void SlintSystem::clearViewportExternalTexture() {
+  m_borrowed_viewport_image_bound = false;
+  m_borrowed_viewport_vk_image = 0;
+  m_force_viewport_image_bind = true;
+  m_viewport_frame_ready = false;
+  m_viewport_image_stale = true;
+  clearBorrowedViewportImageCache();
+  if (m_window_component) {
+    MainEditorWindow& ui = *m_window_component->operator->();
+    ui.set_viewport_image(slint::Image{});
+    ui.set_viewport_image_ready(false);
+  } else if (m_player_hud_component) {
+    ::BlunderPlayerHud::PlayerHudWindow& ui =
+        *m_player_hud_component->operator->();
+    ui.set_viewport_image(slint::Image{});
+    m_player_hud_vm.viewport_image_ready = false;
+    m_player_hud_binding.push(m_player_hud_vm, ui);
+  }
+  markFullSkiaRefresh();
+}
+
 void SlintSystem::clearBorrowedViewportImageCache() {
   for (BorrowedViewportImageCacheEntry& entry : m_borrowed_viewport_cache) {
     entry = {};
@@ -2974,11 +2995,16 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
         ::BlunderPlayerHud::PlayerHudWindow& ui =
             *m_player_hud_component->operator->();
         ui.set_viewport_image(viewport_image);
-        ui.set_viewport_image_ready(true);
+        m_player_hud_vm.viewport_image_ready = true;
+        m_player_hud_binding.push(m_player_hud_vm, ui);
       }
       m_borrowed_viewport_image_bound = true;
       m_borrowed_viewport_vk_image = image;
       m_force_viewport_image_bind = false;
+    } else if (m_player_hud_component && !m_player_hud_vm.viewport_image_ready) {
+      m_player_hud_vm.viewport_image_ready = true;
+      m_player_hud_binding.push(m_player_hud_vm,
+                                *m_player_hud_component->operator->());
     }
     const bool request_skia_composite =
         force_rebind || shouldRequestViewportComposite(request_composite);
@@ -3850,9 +3876,13 @@ void SlintSystem::syncFrameTimingUi() {
     const float hud_box_h =
         frameTimingHudBoxHeight(timing->gpuTimingsUnreliable(), latest.pass_count);
     if (m_window_component) {
-      apply_hud_scalars(*m_window_component->operator->());
-      m_window_component->operator->()->set_hud_box_height(hud_box_h);
-      m_window_component->operator->()->set_hud_passes(makeHudPasses<FrameTimingPassRow>(latest));
+      const bool hud_visible = frameTimingHudVisible();
+      if (hud_visible) {
+        apply_hud_scalars(*m_window_component->operator->());
+        m_window_component->operator->()->set_hud_box_height(hud_box_h);
+        m_window_component->operator->()->set_hud_passes(
+            makeHudPasses<FrameTimingPassRow>(latest));
+      }
       const bool dock_open =
           m_dock_manager.findWidgetByPanelKind(DockPanelKind::profiler) != nullptr;
       m_window_component->operator->()->set_profiler_dock_open(dock_open);
@@ -3909,7 +3939,7 @@ void SlintSystem::syncFrameTimingUi() {
             slint::SharedString(detail));
       }
     }
-    if (m_player_hud_component) {
+    if (m_player_hud_component && frameTimingHudVisible()) {
       auto& ui = *m_player_hud_component->operator->();
       m_player_hud_vm.hud_fps = static_cast<int>(latest.fps);
       m_player_hud_vm.hud_cpu_text = std::string(std::string_view(formatHudMs(latest.cpu_ms)));

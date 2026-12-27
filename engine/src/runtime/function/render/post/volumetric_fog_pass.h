@@ -160,6 +160,7 @@ class VolumetricFogPass final {
   VkPipeline m_scatter_pipeline{VK_NULL_HANDLE};
   VkPipeline m_integrate_pipeline{VK_NULL_HANDLE};
   VkPipeline m_composite_pipeline{VK_NULL_HANDLE};
+  VkPipeline m_composite_inv45_pipeline{VK_NULL_HANDLE};
 
   VkDescriptorPool m_descriptor_pool{VK_NULL_HANDLE};
   VkDescriptorSet m_density_set[k_fog_frames]{};
@@ -192,6 +193,7 @@ class VolumetricFogPass final {
   glm::vec3 m_prev_view_forward{0.0f, 0.0f, -1.0f};
   bool m_history_valid{false};
   uint32_t m_history_index{0};
+  bool m_present_scale_is_inv45{false};
 };
 
 }  // namespace Blunder

@@ -93,7 +93,8 @@ VkPipeline createComputePipeline(VkDevice device, VkPipelineLayout layout,
 
 VkPipeline createFullscreenPipeline(
     VulkanContext* context, VkRenderPass render_pass, VkPipelineLayout layout,
-    const eastl::vector<VulkanShader::ShaderStage>& stages) {
+    const eastl::vector<VulkanShader::ShaderStage>& stages,
+    const VkSpecializationInfo* fragment_spec = nullptr) {
   eastl::vector<VkPipelineShaderStageCreateInfo> stage_infos;
   stage_infos.reserve(stages.size());
   for (const auto& stage : stages) {
@@ -102,6 +103,10 @@ VkPipeline createFullscreenPipeline(
     info.stage = stage.stage_flags;
     info.module = stage.module;
     info.pName = stage.entry_point.c_str();
+    if (stage.stage_flags == VK_SHADER_STAGE_FRAGMENT_BIT &&
+        fragment_spec != nullptr) {
+      info.pSpecializationInfo = fragment_spec;
+    }
     stage_infos.push_back(info);
   }
 
@@ -528,8 +533,26 @@ void VolumetricFogPass::createPipelines() {
   gfx.push_back({"fragmentMain", VK_SHADER_STAGE_FRAGMENT_BIT, SLANG_STAGE_FRAGMENT});
   auto stages = VulkanShader::loadFromSlang(
       device, m_compiler, "engine/shaders/volumetric_fog_composite.slang", gfx);
+  const VkSpecializationMapEntry spec_entry{0u, 0u, sizeof(VkBool32)};
+  const VkBool32 spec_inv45_off = VK_FALSE;
+  const VkBool32 spec_inv45_on = VK_TRUE;
+  VkSpecializationInfo spec_off{};
+  spec_off.mapEntryCount = 1u;
+  spec_off.pMapEntries = &spec_entry;
+  spec_off.dataSize = sizeof(VkBool32);
+  spec_off.pData = &spec_inv45_off;
+  VkSpecializationInfo spec_on{};
+  spec_on.mapEntryCount = 1u;
+  spec_on.pMapEntries = &spec_entry;
+  spec_on.dataSize = sizeof(VkBool32);
+  spec_on.pData = &spec_inv45_on;
+
   m_composite_pipeline = createFullscreenPipeline(
-      m_context, m_composite_render_pass, m_composite_pipeline_layout, stages);
+      m_context, m_composite_render_pass, m_composite_pipeline_layout, stages,
+      &spec_off);
+  m_composite_inv45_pipeline = createFullscreenPipeline(
+      m_context, m_composite_render_pass, m_composite_pipeline_layout, stages,
+      &spec_on);
   for (auto& stage : stages) {
     VulkanShader::destroyShaderModule(device, &stage.module);
   }
@@ -550,6 +573,7 @@ void VolumetricFogPass::destroyPipelines() {
   destroy(m_scatter_pipeline);
   destroy(m_integrate_pipeline);
   destroy(m_composite_pipeline);
+  destroy(m_composite_inv45_pipeline);
 }
 
 void VolumetricFogPass::destroyVolumes() {
@@ -1223,6 +1247,9 @@ void VolumetricFogPass::uploadFogUniforms(
     }
     ubo.dir_light_dirs[0].w = present_scale_x;
     ubo.dir_light_dirs[1].w = present_scale_y;
+    m_present_scale_is_inv45 =
+        std::fabs(present_scale_x - 0.8f) < 0.01f &&
+        std::fabs(present_scale_y - 0.8f) < 0.01f;
   }
 
   m_uniform_buffer[slot]->upload(&ubo, sizeof(ubo));
@@ -1374,7 +1401,11 @@ void VolumetricFogPass::recordCompositeInternal(
   begin.framebuffer = m_composite_framebuffer[slot];
   begin.renderArea.extent = {m_view_width, m_view_height};
   vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_composite_pipeline);
+  VkPipeline composite_pipeline =
+      (m_present_scale_is_inv45 && m_composite_inv45_pipeline != VK_NULL_HANDLE)
+          ? m_composite_inv45_pipeline
+          : m_composite_pipeline;
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, composite_pipeline);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_composite_pipeline_layout,
                           0, 1, &m_composite_set[slot], 0, nullptr);
   VkViewport viewport{};

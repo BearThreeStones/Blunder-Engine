@@ -2332,62 +2332,48 @@ void DeferredRenderPath::uploadLightingUniforms(
         static_cast<size_t>(k_gpu_driven_receiver_slot_count) * k_clustered_mask_words,
         0u);
 
-    auto fill_ubo_mask = [&](uint32_t slot, EntityId entity_id) {
-      if (scene == nullptr || list_count == 0 ||
-          slot >= k_gpu_driven_receiver_slot_count) {
-        return;
+    if (scene != nullptr) {
+      size_t total_receivers = opaque_draws != nullptr ? opaque_draw_count : 0u;
+      if (gpu_driven != nullptr) {
+        total_receivers += gpu_driven->packedDraws().size();
       }
-      EvaluatedLight per_receiver[k_max_evaluated_lights_per_mesh];
-      const size_t affecting = evaluateLightsForReceiver(
-          *scene, entity_id, list, list_count, per_receiver,
-          k_max_evaluated_lights_per_mesh);
-      uint32_t mask = 0;
-      for (size_t j = 0; j < affecting; ++j) {
-        for (size_t k = 0; k < list_count; ++k) {
-          if (list[k].entity_id == per_receiver[j].entity_id) {
-            mask |= 1u << static_cast<uint32_t>(k);
-            break;
+      if (total_receivers > 0u) {
+        eastl::vector<EntityId> receiver_entities;
+        eastl::vector<uint32_t> receiver_slots;
+        receiver_entities.reserve(total_receivers);
+        receiver_slots.reserve(total_receivers);
+        if (opaque_draws != nullptr) {
+          for (uint32_t draw_i = 0; draw_i < opaque_draw_count; ++draw_i) {
+            receiver_entities.push_back(opaque_draws[draw_i].entity_id);
+            receiver_slots.push_back(opaque_draws[draw_i].slot_index);
           }
         }
-      }
-      m_receiver_mask_cpu[slot] = mask;
-    };
-    auto fill_clustered_mask = [&](uint32_t slot, EntityId entity_id) {
-      if (scene == nullptr || clustered_count == 0 ||
-          slot >= k_gpu_driven_receiver_slot_count) {
-        return;
-      }
-      EvaluatedLight per_receiver[k_max_clustered_lights];
-      const size_t affecting = evaluateLightsForReceiver(
-          *scene, entity_id, clustered, clustered_count, per_receiver,
-          k_max_clustered_lights);
-      uint32_t* words =
-          m_clustered_mask_cpu.data() +
-          static_cast<size_t>(slot) * k_clustered_mask_words;
-      for (size_t j = 0; j < affecting; ++j) {
-        for (size_t k = 0; k < clustered_count; ++k) {
-          if (clustered[k].entity_id == per_receiver[j].entity_id) {
-            words[k >> 5] |= 1u << (static_cast<uint32_t>(k) & 31u);
-            break;
+        if (gpu_driven != nullptr) {
+          const eastl::vector<GpuDrivenDraw>& packed = gpu_driven->packedDraws();
+          for (const GpuDrivenDraw& draw : packed) {
+            receiver_entities.push_back(draw.entity_id);
+            receiver_slots.push_back(draw.receiver_id);
           }
         }
-      }
-    };
-    auto fill_masks = [&](uint32_t slot, EntityId entity_id) {
-      fill_ubo_mask(slot, entity_id);
-      fill_clustered_mask(slot, entity_id);
-    };
-
-    if (opaque_draws != nullptr) {
-      for (uint32_t draw_i = 0; draw_i < opaque_draw_count; ++draw_i) {
-        const ForwardOpaqueDraw& draw = opaque_draws[draw_i];
-        fill_masks(draw.slot_index, draw.entity_id);
-      }
-    }
-    if (gpu_driven != nullptr) {
-      const eastl::vector<GpuDrivenDraw>& packed = gpu_driven->packedDraws();
-      for (const GpuDrivenDraw& draw : packed) {
-        fill_masks(draw.receiver_id, draw.entity_id);
+        if (list_count > 0u) {
+          buildEvaluatedLightMasks(*scene, list, list_count,
+                                   k_max_evaluated_lights_per_mesh, 1u,
+                                   receiver_entities.data(),
+                                   receiver_slots.data(),
+                                   receiver_entities.size(),
+                                   m_receiver_mask_cpu.data(),
+                                   k_gpu_driven_receiver_slot_count);
+        }
+        if (clustered_count > 0u) {
+          buildEvaluatedLightMasks(*scene, clustered, clustered_count,
+                                   k_max_clustered_lights,
+                                   k_clustered_mask_words,
+                                   receiver_entities.data(),
+                                   receiver_slots.data(),
+                                   receiver_entities.size(),
+                                   m_clustered_mask_cpu.data(),
+                                   k_gpu_driven_receiver_slot_count);
+        }
       }
     }
     if (scene == nullptr && list_count > 0) {
