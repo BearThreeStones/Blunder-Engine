@@ -76,7 +76,14 @@ public static class GameplayAutoloads
         LeashSim.SyncFromSceneComponent();
         if (!paused)
         {
-            s_wasActiveSession = true;
+            if (!s_wasActiveSession)
+            {
+                s_wasActiveSession = true;
+                // Clear any visual-only wrap created on the title backdrop
+                // before the first active tick computes tether forces.
+                LeashSim.ResetTopology();
+            }
+
             WalkMotion.Tick(deltaTime);
             LeashSim.Tick(deltaTime);
         }

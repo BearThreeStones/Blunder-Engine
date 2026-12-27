@@ -105,6 +105,9 @@ static unsafe class Program
     static float s_audioSfx = 1f;
     static float s_audioUi = 1f;
     static int s_shellScreen;
+    static int s_line3dSetCalls;
+    static readonly Dictionary<string, ulong[]> s_groupObjects = new();
+    static readonly Dictionary<ulong, Vec3> s_objectPositions = new();
 
     static int Main()
     {
@@ -1064,13 +1067,86 @@ static unsafe class Program
         GameplayAutoloads.Tick(0.016f, paused: true);
         Expect(LeashSim.SnappedPivots == 1, "pause screen preserves wrapped pivot");
 
+        s_shellScreen = 1;
+        GameplayAutoloads.Tick(0.016f, paused: false);
+        Expect(LeashSim.SnappedPivots == 1, "resuming from pause preserves wrapped pivot");
+
         s_shellScreen = 0;
         GameplayAutoloads.Tick(0.016f, paused: true);
         Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
             "returning to title screen resets stale leash topology");
 
-        GameplayAutoloads.ResetForTests();
-        s_shellScreen = 0;
+        // 9. Title-screen visual-only ribbon updates may wrap on the backdrop without
+        //    leaking stale wrap topology into gameplay — both on initial title and when
+        //    returning to title — while preserving live ribbon rendering and normal
+        //    gameplay wrapping.
+        const ulong dogId = 9001UL;
+        const ulong handlerId = 9002UL;
+        const ulong pivotId = 9003UL;
+        float expectedDirectLen = MathF.Sqrt(16f + 6.25f);
+        try
+        {
+            s_groupObjects["Chocomel"] = [dogId];
+            s_groupObjects["Pinda"] = [handlerId];
+            s_groupObjects["LeashPivots"] = [pivotId];
+            s_objectPositions[pivotId] = new Vec3(0f, 0f, 0f);
+
+            // 9a. Initial title screen creates a visual wrap, which is cleared on entering gameplay.
+            GameplayAutoloads.ResetForTests();
+            s_shellScreen = 0;
+            s_line3dSetCalls = 0;
+            s_objectPositions[handlerId] = new Vec3(-2f, -0.5f, 0f);
+            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 1 && LeashSim.SnappedPivots == 0,
+                "initial title screen renders live leash ribbon");
+
+            s_objectPositions[dogId] = new Vec3(2f, 2f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 2 && LeashSim.SnappedPivots == 1,
+                "initial title backdrop renders live visual wrap across pivot");
+
+            s_shellScreen = 1;
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 0 &&
+                   MathF.Abs(LeashSim.PathLength - expectedDirectLen) < 0.01f,
+                $"entering gameplay from initial title clears menu wrap (snapped={LeashSim.SnappedPivots}, len={LeashSim.PathLength:F3})");
+
+            // 9b. Normal gameplay wrapping still works across active ticks.
+            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 1, "active gameplay wraps pivot normally");
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 1, "active gameplay preserves wrap across ticks");
+
+            // 9c. Returning to title screen clears gameplay wrap, keeps title ribbon live,
+            //     and clears any new title-created wrap before resuming gameplay.
+            s_shellScreen = 0;
+            s_line3dSetCalls = 0;
+            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 1 && LeashSim.SnappedPivots == 0,
+                "returning to title clears gameplay wrap while rendering live ribbon");
+
+            s_objectPositions[dogId] = new Vec3(2f, 2f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 2 && LeashSim.SnappedPivots == 1,
+                "returned title backdrop keeps live visual ribbon across pivot");
+
+            s_shellScreen = 1;
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 0 &&
+                   MathF.Abs(LeashSim.PathLength - expectedDirectLen) < 0.01f,
+                $"resuming gameplay from returned title clears menu wrap (snapped={LeashSim.SnappedPivots}, len={LeashSim.PathLength:F3})");
+        }
+        finally
+        {
+            s_groupObjects.Clear();
+            s_objectPositions.Clear();
+            s_line3dSetCalls = 0;
+            GameplayAutoloads.ResetForTests();
+            s_shellScreen = 0;
+        }
     }
 
     static void RunSyncFireOneShotSmokeTests()
@@ -2523,6 +2599,7 @@ static unsafe class Program
             return Native.Error;
         }
 
+        ++s_line3dSetCalls;
         _ = visible;
         _ = width;
         _ = r;
@@ -3021,6 +3098,21 @@ static unsafe class Program
         }
 
         string group = Utf8ToString(name);
+        if (s_groupObjects.TryGetValue(group, out ulong[]? ids))
+        {
+            *outCount = ids.Length;
+            if (outIds != null && capacity > 0)
+            {
+                int copyCount = Math.Min(ids.Length, capacity);
+                for (int i = 0; i < copyCount; ++i)
+                {
+                    outIds[i] = ids[i];
+                }
+            }
+
+            return Native.Ok;
+        }
+
         int count = s_groups.Contains(group) ? 1 : 0;
         *outCount = count;
         if (outIds == null || capacity <= 0)
@@ -3206,6 +3298,14 @@ static unsafe class Program
         if (id == 0 || x == null || y == null || z == null)
         {
             return Native.Error;
+        }
+
+        if (s_objectPositions.TryGetValue(id, out Vec3 pos))
+        {
+            *x = pos.X;
+            *y = pos.Y;
+            *z = pos.Z;
+            return Native.Ok;
         }
 
         *x = 10f;
