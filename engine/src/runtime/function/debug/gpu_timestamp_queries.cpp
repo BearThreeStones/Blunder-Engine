@@ -1,8 +1,10 @@
 #include "runtime/function/debug/gpu_timestamp_queries.h"
 
+#include <cstdio>
 #include <cstdlib>
 
 #include "runtime/core/base/macro.h"
+#include "runtime/core/debug/input_present_trace.h"
 #include "runtime/function/render/vulkan/vulkan_context.h"
 
 namespace Blunder {
@@ -208,14 +210,48 @@ void GpuTimestampQueries::harvestSlot(uint32_t slot, FrameTimingSlot& dest) {
   }
   dest.gpu_ms = total_ms;
   static int s_gpu_log = -1;
+  static int s_gpu_continuous = -1;
   if (s_gpu_log < 0) {
     const char* env = std::getenv("BLUNDER_DEBUG_INPUT_PRESENT");
     s_gpu_log = (env != nullptr && env[0] == '1') ? 0 : 1000000;
   }
-  if (s_gpu_log < 6 && dest.pass_count > 0) {
-    ++s_gpu_log;
-    for (uint32_t i = 0; i < dest.pass_count; ++i) {
-      LOG_INFO("[GpuPass] {} {:.2f}", dest.passes[i].name, dest.passes[i].gpu_ms);
+  if (s_gpu_continuous < 0) {
+    const char* env = std::getenv("BLUNDER_DEBUG_GPU_PASSES");
+    s_gpu_continuous = (env != nullptr && env[0] == '1') ? 1 : 0;
+  }
+  if (dest.pass_count > 0) {
+    if (s_gpu_continuous == 1) {
+      if (inputPresentTraceEnabled()) {
+        char buf[1024];
+        int len = std::snprintf(buf, sizeof(buf), "{\"gpuTotalMs\":%.2f",
+                                static_cast<double>(total_ms));
+        for (uint32_t i = 0; i < dest.pass_count && len > 0 &&
+                             len < static_cast<int>(sizeof(buf)) - 1;
+             ++i) {
+          const int written = std::snprintf(
+              buf + len, sizeof(buf) - static_cast<size_t>(len), ",\"%s\":%.2f",
+              dest.passes[i].name, static_cast<double>(dest.passes[i].gpu_ms));
+          if (written > 0) {
+            len += written;
+          }
+        }
+        if (len > 0 && len < static_cast<int>(sizeof(buf)) - 2) {
+          buf[len++] = '}';
+          buf[len] = '\0';
+          traceInputPresent("gpu-passes", buf);
+        }
+      } else {
+        for (uint32_t i = 0; i < dest.pass_count; ++i) {
+          LOG_INFO("[GpuPass] {} {:.2f}", dest.passes[i].name,
+                   dest.passes[i].gpu_ms);
+        }
+      }
+    } else if (s_gpu_log < 6) {
+      ++s_gpu_log;
+      for (uint32_t i = 0; i < dest.pass_count; ++i) {
+        LOG_INFO("[GpuPass] {} {:.2f}", dest.passes[i].name,
+                 dest.passes[i].gpu_ms);
+      }
     }
   }
 }

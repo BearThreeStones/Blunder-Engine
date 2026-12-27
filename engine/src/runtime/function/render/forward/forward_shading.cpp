@@ -282,20 +282,16 @@ void applyBindlessPbrMapFlags(glm::vec4& pbr_texture_flags,
   }
 }
 
-void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
-                              const MaterialAsset* material,
-                              const BlinnPhongEditorSettings& editor,
-                              const ForwardFrameState& frame_state,
-                              cgltf_alpha_mode alpha_mode, float alpha_cutoff,
-                              bool double_sided, EntityId mesh_entity_id) {
-  applyBlinnPhongToMeshUniforms(mesh_ubo, material, editor, frame_state,
-                                mesh_entity_id);
-
+void fillPbrMaterialFields(ForwardMeshUniformData& mesh_ubo,
+                           const MaterialAsset* material,
+                           cgltf_alpha_mode alpha_mode, float alpha_cutoff,
+                           bool double_sided) {
   float metallic = 1.0f;
   float roughness = 1.0f;
   bool has_metallic_roughness_texture = false;
   const char* mr_uri = nullptr;
   if (material != nullptr) {
+    mesh_ubo.base_color_factor = material->getBaseColorFactor();
     metallic = material->getMetallicFactor();
     roughness = material->getRoughnessFactor();
     has_metallic_roughness_texture = material->hasMetallicRoughnessTexture();
@@ -311,6 +307,9 @@ void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
     mesh_ubo.material_flags.y =
         material->hasBaseColorTexture() ? 1.0f : 0.0f;
     mesh_ubo.material_flags.z = 0.0f;
+  } else {
+    mesh_ubo.base_color_factor = glm::vec4(1.0f);
+    mesh_ubo.material_flags = glm::vec4(0.0f);
   }
 
   // glTF defaults both factors to 1.0 when omitted, so an unauthored material
@@ -334,6 +333,26 @@ void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
       material != nullptr && material->hasOcclusionTexture() ? 1.0f : 0.0f,
       double_sided ? 1.0f : 0.0f);
   finalizeImportedPbrSampling(mesh_ubo, material);
+}
+
+void applyPbrMaterialToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
+                                    const MaterialAsset* material,
+                                    cgltf_alpha_mode alpha_mode,
+                                    float alpha_cutoff, bool double_sided) {
+  fillPbrMaterialFields(mesh_ubo, material, alpha_mode, alpha_cutoff,
+                        double_sided);
+}
+
+void applyPbrToMeshUniforms(ForwardMeshUniformData& mesh_ubo,
+                            const MaterialAsset* material,
+                            const BlinnPhongEditorSettings& editor,
+                            const ForwardFrameState& frame_state,
+                            cgltf_alpha_mode alpha_mode, float alpha_cutoff,
+                            bool double_sided, EntityId mesh_entity_id) {
+  applyBlinnPhongToMeshUniforms(mesh_ubo, material, editor, frame_state,
+                                mesh_entity_id);
+  fillPbrMaterialFields(mesh_ubo, material, alpha_mode, alpha_cutoff,
+                        double_sided);
 }
 
 float computeShadowOrthoHalfExtentFromAABB(const AABB& bounds,

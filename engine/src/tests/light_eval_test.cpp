@@ -607,6 +607,154 @@ int main() {
                     std::fabs(evaluated.color_times_intensity.x + 3.0f) < 1e-4f);
   }
 
+  // Batch receiver light-mask equivalence tests.
+  {
+    SceneInstance scene;
+    const EntityId meshes[4] = {
+        scene.createEntity("M0", Vec3(0), glm::identity<Quat>(), Vec3(1)),
+        scene.createEntity("M1", Vec3(1, 0, 0), glm::identity<Quat>(), Vec3(1)),
+        scene.createEntity("M2", Vec3(2, 0, 0), glm::identity<Quat>(), Vec3(1)),
+        scene.createEntity("M3", Vec3(3, 0, 0), glm::identity<Quat>(), Vec3(1)),
+    };
+    for (EntityId m : meshes) {
+      scene.setMeshRenderer(m, MeshRendererComponent{});
+    }
+    // Create 12 lights: L0 linked to M0, L3 linked to M1 & M2, L5 disabled, rest unlinked.
+    for (int i = 0; i < 12; ++i) {
+      char name[16];
+      std::snprintf(name, sizeof(name), "BatchL%d", i);
+      const EntityId id = scene.createEntity(name, Vec3(0), glm::identity<Quat>(), Vec3(1));
+      LightComponent light{};
+      light.type = LightType::point;
+      light.enabled = (i != 5);
+      if (i == 0) {
+        light.linking.push_back(meshes[0]);
+      } else if (i == 3) {
+        light.linking.push_back(meshes[1]);
+        light.linking.push_back(meshes[2]);
+      }
+      scene.setLight(id, light);
+    }
+    scene.tick(0.0f);
+
+    EvaluatedLight deferred[k_max_deferred_light_list];
+    const size_t list_count =
+        buildDeferredLightList(scene, deferred, k_max_deferred_light_list);
+    // Naive gather masks.
+    uint32_t expected_gather[4]{};
+    uint32_t actual_gather[4]{};
+    for (size_t mi = 0; mi < 4; ++mi) {
+      EvaluatedLight affecting[k_max_evaluated_lights_per_mesh];
+      const size_t count = gatherLightsForMesh(
+          scene, meshes[mi], affecting, k_max_evaluated_lights_per_mesh);
+      uint32_t mask = 0u;
+      for (size_t j = 0; j < count; ++j) {
+        for (size_t k = 0; k < list_count; ++k) {
+          if (deferred[k].entity_id == affecting[j].entity_id) {
+            mask |= (1u << static_cast<uint32_t>(k));
+            break;
+          }
+        }
+      }
+      expected_gather[mi] = mask;
+    }
+    buildGatherLightMasks(scene, deferred, list_count, meshes, 4, actual_gather);
+    bool gather_ok = true;
+    for (size_t mi = 0; mi < 4; ++mi) {
+      if (actual_gather[mi] != expected_gather[mi]) {
+        gather_ok = false;
+      }
+    }
+    expect_true("buildGatherLightMasks matches gatherLightsForMesh with linked lights and 8-cap",
+                gather_ok);
+
+    // Naive evaluated masks (UBO 1-word, cap 8).
+    const uint32_t slots[4] = {0u, 2u, 5u, 7u};
+    uint32_t expected_eval[8]{};
+    uint32_t actual_eval[8]{};
+    for (size_t mi = 0; mi < 4; ++mi) {
+      EvaluatedLight affecting[k_max_evaluated_lights_per_mesh];
+      const size_t count = evaluateLightsForReceiver(
+          scene, meshes[mi], deferred, list_count, affecting,
+          k_max_evaluated_lights_per_mesh);
+      uint32_t mask = 0u;
+      for (size_t j = 0; j < count; ++j) {
+        for (size_t k = 0; k < list_count; ++k) {
+          if (deferred[k].entity_id == affecting[j].entity_id) {
+            mask |= (1u << static_cast<uint32_t>(k));
+            break;
+          }
+        }
+      }
+      expected_eval[slots[mi]] = mask;
+    }
+    buildEvaluatedLightMasks(scene, deferred, list_count,
+                             k_max_evaluated_lights_per_mesh, 1u, meshes, slots,
+                             4, actual_eval, 8u);
+    bool eval_ok = true;
+    for (size_t i = 0; i < 8; ++i) {
+      if (actual_eval[i] != expected_eval[i]) {
+        eval_ok = false;
+      }
+    }
+    expect_true("buildEvaluatedLightMasks matches evaluateLightsForReceiver (1-word cap 8)",
+                eval_ok);
+  }
+
+  // Multi-word clustered batch masks with 40 lights (0 linked + 1 linked > bit 31).
+  {
+    SceneInstance scene;
+    const EntityId mesh_a =
+        scene.createEntity("CA", Vec3(0), glm::identity<Quat>(), Vec3(1));
+    const EntityId mesh_b =
+        scene.createEntity("CB", Vec3(1, 0, 0), glm::identity<Quat>(), Vec3(1));
+    scene.setMeshRenderer(mesh_a, MeshRendererComponent{});
+    scene.setMeshRenderer(mesh_b, MeshRendererComponent{});
+    for (int i = 0; i < 40; ++i) {
+      char name[16];
+      std::snprintf(name, sizeof(name), "CL%d", i);
+      const EntityId id = scene.createEntity(name, Vec3(0), glm::identity<Quat>(), Vec3(1));
+      LightComponent light{};
+      light.type = LightType::point;
+      if (i == 35) {
+        light.linking.push_back(mesh_a);
+      }
+      scene.setLight(id, light);
+    }
+    scene.tick(0.0f);
+    EvaluatedLight clustered[64];
+    const size_t ccount = buildDeferredLightList(scene, clustered, 64);
+    expect_true("clustered fixture has 40 lights", ccount == 40);
+    const EntityId recvs[2] = {mesh_a, mesh_b};
+    const uint32_t slots[2] = {0u, 1u};
+    uint32_t actual[4]{};
+    buildEvaluatedLightMasks(scene, clustered, ccount, 64u, 2u, recvs, slots, 2,
+                             actual, 2u);
+    uint32_t expected[4]{};
+    for (size_t mi = 0; mi < 2; ++mi) {
+      EvaluatedLight affecting[64];
+      const size_t ac = evaluateLightsForReceiver(scene, recvs[mi], clustered,
+                                                  ccount, affecting, 64u);
+      for (size_t j = 0; j < ac; ++j) {
+        for (size_t k = 0; k < ccount; ++k) {
+          if (clustered[k].entity_id == affecting[j].entity_id) {
+            expected[slots[mi] * 2 + (k >> 5)] |=
+                (1u << (static_cast<uint32_t>(k) & 31u));
+            break;
+          }
+        }
+      }
+    }
+    bool cluster_ok = true;
+    for (size_t i = 0; i < 4; ++i) {
+      if (actual[i] != expected[i]) {
+        cluster_ok = false;
+      }
+    }
+    expect_true("buildEvaluatedLightMasks multi-word clustered matches naive",
+                cluster_ok);
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

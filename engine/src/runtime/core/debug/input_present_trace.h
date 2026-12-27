@@ -37,7 +37,7 @@ class InputPresentPhaseTrace {
     const double total_ms = std::chrono::duration<double, std::milli>(
                                 std::chrono::steady_clock::now() - m_t0)
                                 .count();
-    append(",\"totalMs\":%.2f}", total_ms);
+    append("%s\"totalMs\":%.2f}", m_len > 1 ? "," : "", total_ms);
     traceInputPresent(m_kind, m_buf);
   }
 
@@ -94,7 +94,7 @@ class InputPresentPhaseTrace {
   bool m_enabled;
   std::chrono::steady_clock::time_point m_t0;
   std::chrono::steady_clock::time_point m_last;
-  char m_buf[2048];
+  char m_buf[8192];
   int m_len;
 };
 

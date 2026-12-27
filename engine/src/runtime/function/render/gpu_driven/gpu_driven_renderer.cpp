@@ -11,6 +11,7 @@
 
 #include "EASTL/algorithm.h"
 #include "EASTL/sort.h"
+#include "EASTL/unordered_map.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/core/debug/physics_frame_trace.h"
 #include "runtime/function/render/forward/forward_frame_state.h"
@@ -330,31 +331,6 @@ uint64_t hashDrawIdentity(const GpuDrivenDraw* draws, uint32_t count) {
   return hash;
 }
 
-uint32_t gpuDrivenLightMask(const ForwardFrameState& frame_state, EntityId entity_id,
-                            const EvaluatedLight* scene_lights,
-                            uint32_t scene_light_count) {
-  if (!frame_state.live_scene_lighting || frame_state.lighting_scene == nullptr) {
-    return 1u;
-  }
-  if (scene_lights == nullptr || scene_light_count == 0) {
-    return 0u;
-  }
-  EvaluatedLight affecting[k_max_evaluated_lights_per_mesh];
-  const size_t affecting_count = gatherLightsForMesh(
-      *frame_state.lighting_scene, entity_id, affecting,
-      k_max_evaluated_lights_per_mesh);
-  uint32_t mask = 0;
-  for (size_t j = 0; j < affecting_count; ++j) {
-    for (uint32_t k = 0; k < scene_light_count; ++k) {
-      if (scene_lights[k].entity_id == affecting[j].entity_id) {
-        mask |= (1u << k);
-        break;
-      }
-    }
-  }
-  return mask;
-}
-
 uint64_t hashDrawTransforms(const GpuDrivenDraw* draws, uint32_t count) {
   uint64_t hash = 14695981039346656037ull;
   hash = hashMix(hash, count);
@@ -370,17 +346,45 @@ uint64_t hashDrawTransforms(const GpuDrivenDraw* draws, uint32_t count) {
   return hash;
 }
 
+struct CachedMaterialPbrFields {
+  glm::vec4 base_color_factor{1.0f};
+  glm::vec4 metallic_roughness_factors{1.0f, 1.0f, 0.5f, 0.0f};
+  glm::vec4 pbr_texture_flags{0.0f};
+  glm::vec4 material_flags{0.0f};
+};
+
 void fillInstance(GpuDrivenInstanceGpu& inst, const GpuDrivenDraw& draw,
                   BindlessTextureTable* table, VulkanTexture* fallback,
-                  const ForwardFrameState& frame_state) {
-  ForwardMeshUniformData ubo{};
+                  eastl::unordered_map<uint64_t, CachedMaterialPbrFields>&
+                      material_cache) {
   const MaterialAsset* material = draw.material.get();
-  applyPbrToMeshUniforms(ubo, material, frame_state.shading, frame_state,
-                         material != nullptr ? material->getAlphaMode()
-                                             : draw.alpha_mode,
-                         material != nullptr ? material->getAlphaCutoff()
-                                             : draw.alpha_cutoff,
-                         draw.double_sided, draw.entity_id);
+  const cgltf_alpha_mode alpha_mode =
+      material != nullptr ? material->getAlphaMode() : draw.alpha_mode;
+  const float alpha_cutoff =
+      material != nullptr ? material->getAlphaCutoff() : draw.alpha_cutoff;
+  uint32_t cutoff_bits = 0u;
+  std::memcpy(&cutoff_bits, &alpha_cutoff, sizeof(cutoff_bits));
+  const uint64_t cache_key =
+      (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(material)) << 1u) ^
+      (draw.double_sided ? 1ull : 0ull) ^
+      (material == nullptr
+           ? ((static_cast<uint64_t>(alpha_mode) << 40u) ^
+              (static_cast<uint64_t>(cutoff_bits) << 44u))
+           : 0ull);
+  auto it = material_cache.find(cache_key);
+  CachedMaterialPbrFields mat_fields{};
+  if (it != material_cache.end()) {
+    mat_fields = it->second;
+  } else {
+    ForwardMeshUniformData ubo{};
+    applyPbrMaterialToMeshUniforms(ubo, material, alpha_mode, alpha_cutoff,
+                                   draw.double_sided);
+    mat_fields.base_color_factor = ubo.base_color_factor;
+    mat_fields.metallic_roughness_factors = ubo.metallic_roughness_factors;
+    mat_fields.pbr_texture_flags = ubo.pbr_texture_flags;
+    mat_fields.material_flags = ubo.material_flags;
+    material_cache.emplace(cache_key, mat_fields);
+  }
   inst.world = draw.model;
   inst.normal_matrix = glm::inverseTranspose(glm::mat4(glm::mat3(draw.model)));
   auto bindless_index = [&](VulkanTexture* texture) -> uint32_t {
@@ -393,18 +397,19 @@ void fillInstance(GpuDrivenInstanceGpu& inst, const GpuDrivenDraw& draw,
       bindless_index(draw.base_color_texture),
       bindless_index(draw.metallic_roughness_texture),
       bindless_index(draw.normal_texture), bindless_index(draw.occlusion_texture));
-  inst.base_color_factor = ubo.base_color_factor;
-  inst.metallic_roughness_factors = ubo.metallic_roughness_factors;
-  inst.pbr_texture_flags = ubo.pbr_texture_flags;
-  inst.material_flags = ubo.material_flags;
+  inst.base_color_factor = mat_fields.base_color_factor;
+  inst.metallic_roughness_factors = mat_fields.metallic_roughness_factors;
+  inst.pbr_texture_flags = mat_fields.pbr_texture_flags;
+  inst.material_flags = mat_fields.material_flags;
   // Bindless 0 is the checker fallback, not a PBR map. Keep material_flags.z
   // (roughness-only) so the shader still skips ORM B-as-metal, and do not
   // re-enable paper_rough as a tangent normal. Also clears material_flags.y
   // when albedo is still on slot 0 (pending TextureLoader).
   applyBindlessPbrMapFlags(inst.pbr_texture_flags, inst.bindless_texture_indices,
                            inst.material_flags);
-  if (draw.base_color_texture != nullptr && draw.base_color_texture != fallback &&
-      draw.material != nullptr) {
+  static uint32_t s_bindless_logs = 0;
+  if (s_bindless_logs < 16u && draw.base_color_texture != nullptr &&
+      draw.base_color_texture != fallback && draw.material != nullptr) {
     const eastl::shared_ptr<Texture2DAsset>& albedo =
         draw.material->getBaseColorTextureAsset();
     const eastl::string& tex_path =
@@ -413,14 +418,11 @@ void fillInstance(GpuDrivenInstanceGpu& inst, const GpuDrivenDraw& draw,
                        tex_path.find("Chocomel") != eastl::string::npos ||
                        tex_path.find("snow_gen_albedo") != eastl::string::npos;
     if (watch) {
-      static uint32_t s_bindless_logs = 0;
-      if (s_bindless_logs < 16u) {
-        ++s_bindless_logs;
-        LOG_INFO(
-            "[GpuDriven] bindless tex={} idx={} flags_y={:.0f} has_map={:.0f}",
-            tex_path.c_str(), inst.bindless_texture_indices.x,
-            inst.material_flags.y, ubo.material_flags.y);
-      }
+      ++s_bindless_logs;
+      LOG_INFO(
+          "[GpuDriven] bindless tex={} idx={} flags_y={:.0f} has_map={:.0f}",
+          tex_path.c_str(), inst.bindless_texture_indices.x,
+          inst.material_flags.y, mat_fields.material_flags.y);
     }
   }
   inst.receiver_id = draw.receiver_id;
@@ -1480,6 +1482,9 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
   }
   BindlessTextureTable* table = &m_context->bindlessTextureTable();
   VulkanTexture* fallback = table->fallback();
+  eastl::unordered_map<uint64_t, CachedMaterialPbrFields> material_cache;
+  material_cache.reserve(256u);
+  (void)frame_state;
   GpuMesh* current_mesh = nullptr;
   for (uint32_t i = 0; i < count; ++i) {
     const GpuDrivenDraw& draw = draws[i];
@@ -1512,7 +1517,7 @@ void GpuDrivenRenderer::packDraws(const GpuDrivenDraw* draws, uint32_t count,
     m_packed_draws.push_back(packed);
 
     GpuDrivenInstanceGpu inst{};
-    fillInstance(inst, packed, table, fallback, frame_state);
+    fillInstance(inst, packed, table, fallback, material_cache);
     inst.meshlet_offset = m_meshlet_count;
     inst.meshlet_count = static_cast<uint32_t>(records.size());
     m_instance_cpu.push_back(inst);
@@ -2831,12 +2836,32 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
       const uint64_t lights = hashEvaluatedLights(scene_lights, scene_light_count);
       if (packed_identity_changed || lights != m_lights_fingerprint) {
         uint64_t mask_hash = 14695981039346656037ull;
-        for (uint32_t i = 0; i < m_instance_count; ++i) {
-          const uint32_t mask = gpuDrivenLightMask(
-              frame_state, m_packed_draws[i].entity_id, scene_lights,
-              scene_light_count);
-          m_instance_cpu[i].light_mask = mask;
-          mask_hash = hashMix(mask_hash, mask);
+        if (!frame_state.live_scene_lighting ||
+            frame_state.lighting_scene == nullptr) {
+          for (uint32_t i = 0; i < m_instance_count; ++i) {
+            m_instance_cpu[i].light_mask = 1u;
+            mask_hash = hashMix(mask_hash, 1u);
+          }
+        } else if (scene_light_count == 0u) {
+          for (uint32_t i = 0; i < m_instance_count; ++i) {
+            m_instance_cpu[i].light_mask = 0u;
+            mask_hash = hashMix(mask_hash, 0u);
+          }
+        } else {
+          eastl::vector<EntityId> receiver_entities;
+          eastl::vector<uint32_t> masks;
+          receiver_entities.resize(m_instance_count);
+          masks.resize(m_instance_count);
+          for (uint32_t i = 0; i < m_instance_count; ++i) {
+            receiver_entities[i] = m_packed_draws[i].entity_id;
+          }
+          buildGatherLightMasks(*frame_state.lighting_scene, scene_lights,
+                                scene_light_count, receiver_entities.data(),
+                                m_instance_count, masks.data());
+          for (uint32_t i = 0; i < m_instance_count; ++i) {
+            m_instance_cpu[i].light_mask = masks[i];
+            mask_hash = hashMix(mask_hash, masks[i]);
+          }
         }
         m_mask_fingerprint = mask_hash;
         m_lights_fingerprint = lights;

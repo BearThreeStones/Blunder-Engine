@@ -213,11 +213,6 @@ bool viewportZeroCopyDisabled() {
   return env != nullptr && (env[0] == '0' || env[0] == 'f' || env[0] == 'F');
 }
 
-bool viewportZeroCopyForced() {
-  const char* env = std::getenv("BLUNDER_VIEWPORT_ZERO_COPY");
-  return env != nullptr && env[0] == '1';
-}
-
 bool isViewportPickInputPoint(const RenderView& view, float window_x,
                               float window_y) {
   if (!isWindowPositionInViewport(Vec2(window_x, window_y), view.viewport)) {
@@ -1106,16 +1101,11 @@ bool RenderSystem::usesZeroCopyViewport() const {
       !m_viewport_layout_source->viewportUsesSharedDevice()) {
     return false;
   }
-  // Windowed Player HUD: borrowed VkImage bind + first shared present log OK, but
-  // Skia never composites into PlayerHudWindow — client stays #383838 even with
-  // #54 dirty marks and force_full_refresh. #53 restored zero-copy relying on
-  // those marks; tip repro still flat gray. CPU readback presents correctly
-  // (BLUNDER_VIEWPORT_ZERO_COPY=0 A/B). Editor Viewport keeps zero-copy.
-  // BLUNDER_VIEWPORT_ZERO_COPY=1 opts the Player back in for the copy A/B.
-  if (g_runtime_global_context.hostMode() == EngineHostMode::Player &&
-      !viewportZeroCopyForced()) {
-    return false;
-  }
+  // Zero-copy is now enabled for Player HUD as well (BLUNDER_VIEWPORT_ZERO_COPY=0
+  // falls back to CPU readback). Previously PlayerHudWindow stayed #383838
+  // because setViewportExternalTexture() updated ui.viewport_image_ready directly
+  // without updating m_player_hud_vm.viewport_image_ready, so the next ViewModel
+  // sync() reset it back to false.
   return true;
 }
 
@@ -2057,6 +2047,11 @@ void RenderSystem::applyDeferredOffscreenResize() {
 
   if (isVulkanBackend()) {
     vkDeviceWaitIdle(vkCtx(this)->getDevice());
+    resetZeroCopyPresentState();
+    if (m_viewport_layout_source != nullptr) {
+      static_cast<SlintSystem*>(m_viewport_layout_source)
+          ->clearViewportExternalTexture();
+    }
     resizeViewportReadback(width, height);
   }
   for (uint32_t i = 0; i < VulkanSync::k_max_frames_in_flight; ++i) {

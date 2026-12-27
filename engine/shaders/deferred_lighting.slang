@@ -790,6 +790,25 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         {
             continue;
         }
+        if (light.colorFlags.w >= 0.5 && light.positionType.w <= 2.5)
+        {
+            float atten = 1.0;
+            float3 lightDir = lightDirAndAtten(light, worldPos, atten);
+            if (atten <= 0.0 || dot(normal, lightDir) <= 0.0)
+            {
+                continue;
+            }
+            float shadowTerm = sampleLightShadowTermDeferred(
+                light, worldPos, normal, shadowScreenPos, shadow, shadowMap, shadowSampler,
+                ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
+                ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
+                vsmPages, vsmPageTable, pointCubes, spotMaps,
+                ubo.shadowSampling.spotViewProjections);
+            float3 radiance = light.colorFlags.rgb * atten * shadowTerm;
+            color += shadePbrLight(lightDir, radiance, normal, viewDir, albedo, metallic,
+                                   roughness, ao, twoSided);
+            continue;
+        }
         float shadowTerm = sampleLightShadowTermDeferred(
             light, worldPos, normal, shadowScreenPos, shadow, shadowMap, shadowSampler,
             ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
@@ -801,17 +820,8 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             occluder *= shadowTerm;
             continue;
         }
-        if (light.positionType.w > 2.5)
-        {
-            color += shadeAreaLight(light, worldPos, normal, viewDir, albedo,
-                                    metallic, roughness, ao, shadowTerm, twoSided);
-            continue;
-        }
-        float atten = 1.0;
-        float3 lightDir = lightDirAndAtten(light, worldPos, atten);
-        float3 radiance = light.colorFlags.rgb * atten * shadowTerm;
-        color += shadePbrLight(lightDir, radiance, normal, viewDir, albedo, metallic,
-                               roughness, ao, twoSided);
+        color += shadeAreaLight(light, worldPos, normal, viewDir, albedo,
+                                metallic, roughness, ao, shadowTerm, twoSided);
     }
 
     float3 viewPos = mul(ubo.view, float4(worldPos, 1.0)).xyz;
@@ -836,22 +846,32 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             continue;
         }
         GpuSceneLight light = clusteredLights[li];
+        if (light.colorFlags.w >= 0.5)
+        {
+            float atten = 1.0;
+            float3 lightDir = lightDirAndAtten(light, worldPos, atten);
+            if (atten <= 0.0 || dot(normal, lightDir) <= 0.0)
+            {
+                continue;
+            }
+            float shadowTerm = sampleLightShadowTermDeferred(
+                light, worldPos, normal, shadowScreenPos, shadow, shadowMap, shadowSampler,
+                ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
+                ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
+                vsmPages, vsmPageTable, pointCubes, spotMaps,
+                ubo.shadowSampling.spotViewProjections);
+            float3 radiance = light.colorFlags.rgb * atten * shadowTerm;
+            color += shadePbrLight(lightDir, radiance, normal, viewDir, albedo, metallic,
+                                   roughness, ao, twoSided);
+            continue;
+        }
         float shadowTerm = sampleLightShadowTermDeferred(
             light, worldPos, normal, shadowScreenPos, shadow, shadowMap, shadowSampler,
             ubo.lightViewProjection, ubo.shadowParams, ubo.shadowSampling.vsmLightView,
             ubo.shadowSampling.vsmOriginLevels, ubo.shadowSampling.vsmParams,
             vsmPages, vsmPageTable, pointCubes, spotMaps,
             ubo.shadowSampling.spotViewProjections);
-        if (light.colorFlags.w < 0.5)
-        {
-            occluder *= shadowTerm;
-            continue;
-        }
-        float atten = 1.0;
-        float3 lightDir = lightDirAndAtten(light, worldPos, atten);
-        float3 radiance = light.colorFlags.rgb * atten * shadowTerm;
-        color += shadePbrLight(lightDir, radiance, normal, viewDir, albedo, metallic,
-                               roughness, ao, twoSided);
+        occluder *= shadowTerm;
     }
 
     // Accumulate ambient and indirect/sky radiance before applying shadow-only

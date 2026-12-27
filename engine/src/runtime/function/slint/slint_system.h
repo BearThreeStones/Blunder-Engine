@@ -230,6 +230,10 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
                                   uint32_t height,
                                   bool request_composite = true);
 
+  /// Drops any borrowed `VkImage` reference before offscreen targets are
+  /// destroyed/resized so Skia can never sample a stale image handle.
+  void clearViewportExternalTexture();
+
   /// True when the Slint Skia renderer composites on the engine's shared Vulkan
   /// device, making zero-copy viewport presentation valid.
   bool viewportUsesSharedDevice() const;

@@ -28,6 +28,9 @@ Texture2D<float4> worldLut;
 [[vk::binding(8, 0)]]
 SamplerState worldLutSampler;
 
+[[vk::constant_id(0)]]
+const bool kEnableInv45 = true;
+
 struct VertexOutput
 {
     float4 sv_position : SV_Position;
@@ -271,17 +274,21 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float matEdge = smoothstep(0.065, 0.165, relBRange);
 
     float depth = depthTexture.Sample(depthSampler, uv).r;
-    float dN = depthTexture.Sample(depthSampler, uv + float2( 0.0,     -texel.y)).r;
-    float dS = depthTexture.Sample(depthSampler, uv + float2( 0.0,      texel.y)).r;
-    float dW = depthTexture.Sample(depthSampler, uv + float2(-texel.x,  0.0    )).r;
-    float dE = depthTexture.Sample(depthSampler, uv + float2( texel.x,  0.0    )).r;
     float zC = 1.0 / max(1.0 - depth, 1e-4);
-    float zN = 1.0 / max(1.0 - dN, 1e-4);
-    float zS = 1.0 / max(1.0 - dS, 1e-4);
-    float zW = 1.0 / max(1.0 - dW, 1e-4);
-    float zE = 1.0 / max(1.0 - dE, 1e-4);
-    float relDepthLap = max(abs(zN + zS - 2.0 * zC), abs(zW + zE - 2.0 * zC)) / zC;
-    float geomEdge = smoothstep(0.005, 0.025, relDepthLap);
+    float geomEdge = 0.0;
+    if (kEnableInv45 || contrast > 0.02)
+    {
+        float dN = depthTexture.Sample(depthSampler, uv + float2( 0.0,     -texel.y)).r;
+        float dS = depthTexture.Sample(depthSampler, uv + float2( 0.0,      texel.y)).r;
+        float dW = depthTexture.Sample(depthSampler, uv + float2(-texel.x,  0.0    )).r;
+        float dE = depthTexture.Sample(depthSampler, uv + float2( texel.x,  0.0    )).r;
+        float zN = 1.0 / max(1.0 - dN, 1e-4);
+        float zS = 1.0 / max(1.0 - dS, 1e-4);
+        float zW = 1.0 / max(1.0 - dW, 1e-4);
+        float zE = 1.0 / max(1.0 - dE, 1e-4);
+        float relDepthLap = max(abs(zN + zS - 2.0 * zC), abs(zW + zE - 2.0 * zC)) / zC;
+        geomEdge = smoothstep(0.005, 0.025, relDepthLap);
+    }
 
     float blend = smoothstep(0.02, 0.14, contrast) * 0.65 * max(geomEdge, matEdge);
     float3 avgCross = (cN + cS + cW + cE) * 0.25;
@@ -325,51 +332,54 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         // display sRGB strictly on continuous-surface shadow pixels so every
         // output pixel receives exact 1:1 stipple while geometry silhouettes,
         // material edges, text, and open snow keep full 1.25x SSAA untouched.
-        float2 presentScale = float2(ubo.dirLightDirs[0].w, ubo.dirLightDirs[1].w);
-        float stippleGate = (1.0 - geomEdge) * (1.0 - matEdge);
-        if (stippleGate > 0.01 &&
-            abs(presentScale.x - 0.8) < 0.01 &&
-            abs(presentScale.y - 0.8) < 0.01)
+        if (kEnableInv45)
         {
-            int rx = int(floor(input.sv_position.x)) % 5;
-            int ry = int(floor(input.sv_position.y)) % 5;
-            int ox0, ox1, ox2;
-            float wx0, wx1, wx2;
-            getInv45TapSpec1D(rx, ox0, wx0, ox1, wx1, ox2, wx2);
-            int oy0, oy1, oy2;
-            float wy0, wy1, wy2;
-            getInv45TapSpec1D(ry, oy0, wy0, oy1, wy1, oy2, wy2);
-
-            int oxs[3] = { ox0, ox1, ox2 };
-            float wxs[3] = { wx0, wx1, wx2 };
-            int oys[3] = { oy0, oy1, oy2 };
-            float wys[3] = { wy0, wy1, wy2 };
-
-            float3 outDisp = float3(0.0, 0.0, 0.0);
-            float maxShadowDelta = 0.0;
-            for (int iy = 0; iy < 3; ++iy)
+            float2 presentScale = float2(ubo.dirLightDirs[0].w, ubo.dirLightDirs[1].w);
+            float stippleGate = (1.0 - geomEdge) * (1.0 - matEdge);
+            if (stippleGate > 0.01 &&
+                abs(presentScale.x - 0.8) < 0.01 &&
+                abs(presentScale.y - 0.8) < 0.01)
             {
-                if (abs(wys[iy]) <= 1e-5)
+                int rx = int(floor(input.sv_position.x)) % 5;
+                int ry = int(floor(input.sv_position.y)) % 5;
+                int ox0, ox1, ox2;
+                float wx0, wx1, wx2;
+                getInv45TapSpec1D(rx, ox0, wx0, ox1, wx1, ox2, wx2);
+                int oy0, oy1, oy2;
+                float wy0, wy1, wy2;
+                getInv45TapSpec1D(ry, oy0, wy0, oy1, wy1, oy2, wy2);
+
+                int oxs[3] = { ox0, ox1, ox2 };
+                float wxs[3] = { wx0, wx1, wx2 };
+                int oys[3] = { oy0, oy1, oy2 };
+                float wys[3] = { wy0, wy1, wy2 };
+
+                float3 outDisp = float3(0.0, 0.0, 0.0);
+                float maxShadowDelta = 0.0;
+                for (int iy = 0; iy < 3; ++iy)
                 {
-                    continue;
-                }
-                float3 rowDisp = float3(0.0, 0.0, 0.0);
-                for (int ix = 0; ix < 3; ++ix)
-                {
-                    if (abs(wxs[ix]) <= 1e-5)
+                    if (abs(wys[iy]) <= 1e-5)
                     {
                         continue;
                     }
-                    float3 tapDisp = sampleInv45DisplayTap(
-                        uv, texel, oxs[ix], oys[iy], sceneCenter.rgb, zC,
-                        disp00, transmittance, fogSample.rgb, maxShadowDelta);
-                    rowDisp += wxs[ix] * tapDisp;
+                    float3 rowDisp = float3(0.0, 0.0, 0.0);
+                    for (int ix = 0; ix < 3; ++ix)
+                    {
+                        if (abs(wxs[ix]) <= 1e-5)
+                        {
+                            continue;
+                        }
+                        float3 tapDisp = sampleInv45DisplayTap(
+                            uv, texel, oxs[ix], oys[iy], sceneCenter.rgb, zC,
+                            disp00, transmittance, fogSample.rgb, maxShadowDelta);
+                        rowDisp += wxs[ix] * tapDisp;
+                    }
+                    outDisp += wys[iy] * rowDisp;
                 }
-                outDisp += wys[iy] * rowDisp;
+                const float kInvStrength = 1.00;
+                float shadowStippleMask = smoothstep(0.030, 0.075, maxShadowDelta);
+                disp00 = saturate(lerp(disp00, outDisp, kInvStrength * stippleGate * shadowStippleMask));
             }
-            const float kInvStrength = 1.00;
-            float shadowStippleMask = smoothstep(0.030, 0.075, maxShadowDelta);
-            disp00 = saturate(lerp(disp00, outDisp, kInvStrength * stippleGate * shadowStippleMask));
         }
         return float4(disp00, scene.a);
     }
