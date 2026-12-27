@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -74,7 +76,7 @@ struct TransparentSortEntry {
 };
 
 /// Hot/cold SoA storage for forward opaque or transparent draws.
-struct ForwardDrawBucketSoA {
+struct BLUNDER_CORE_API ForwardDrawBucketSoA {
   // Hot per-frame arrays.
   eastl::vector<glm::mat4> models;
   eastl::vector<AABB> local_bounds;
@@ -95,7 +97,7 @@ struct ForwardDrawBucketSoA {
 };
 
 /// Hot/cold SoA storage for GPU-driven static opaque / alpha-clip draws.
-struct GpuDrivenDrawBucketSoA {
+struct BLUNDER_CORE_API GpuDrivenDrawBucketSoA {
   // Hot per-frame arrays.
   eastl::vector<glm::mat4> models;
   eastl::vector<AABB> local_bounds;
@@ -117,7 +119,7 @@ struct GpuDrivenDrawBucketSoA {
 /// Render-side SoA draw table with O(1) sparse-slot mapping, O(1) swap-remove,
 /// generational EntityId validation, and a lazily-synced GpuDrivenDraw AoS view
 /// whose element pointers stay stable across in-place pose/texture patches.
-class RenderDrawTable final {
+class BLUNDER_CORE_API RenderDrawTable final {
  public:
   static constexpr uint32_t k_parallel_min_grain = 128u;
 

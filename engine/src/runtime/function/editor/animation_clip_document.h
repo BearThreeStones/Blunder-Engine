@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -29,7 +31,7 @@ struct AnimationClipAssetOriginInfo {
 
 /// Inspect a clip asset descriptor/path to determine whether it is an editable
 /// native `.anim.asset` or a read-only imported glTF clip.
-AnimationClipAssetOriginInfo inspectAnimationClipOrigin(
+BLUNDER_CORE_API AnimationClipAssetOriginInfo inspectAnimationClipOrigin(
     FileSystem& file_system, const AssetRegistry& asset_registry,
     const eastl::string& guid, const eastl::string& virtual_path);
 
@@ -37,7 +39,7 @@ AnimationClipAssetOriginInfo inspectAnimationClipOrigin(
 /// Mirrors AnimationTreeCanvasDocument: 100-entry coalesced Undo/Redo,
 /// save-baseline dirty tracking, strict read-only protection for imported
 /// glTF clips, and one-click Duplicate into a native editable `.anim.asset`.
-class AnimationClipDocument final {
+class BLUNDER_CORE_API AnimationClipDocument final {
  public:
   static constexpr size_t k_max_undo_depth = 100;
   static constexpr float k_default_upsert_epsilon = 1.0e-4f;

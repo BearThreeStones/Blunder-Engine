@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
 
@@ -14,7 +16,7 @@ namespace Blunder {
 
 class VulkanAllocator;
 
-struct Vertex {
+struct BLUNDER_CORE_API Vertex {
   glm::vec3 position;
   glm::vec3 normal;
   glm::vec2 uv;
@@ -26,7 +28,7 @@ struct Vertex {
   getAttributeDescriptions();
 };
 
-struct SkinnedVertex {
+struct BLUNDER_CORE_API SkinnedVertex {
   glm::vec3 position;
   glm::vec3 normal;
   glm::vec2 uv;
@@ -48,7 +50,7 @@ struct VulkanBufferUploadRange {
   VkDeviceSize size{0};
 };
 
-class VulkanBuffer final {
+class BLUNDER_CORE_API VulkanBuffer final {
  public:
   VulkanBuffer() = default;
   ~VulkanBuffer() = default;

@@ -430,6 +430,8 @@ void fillInstance(GpuDrivenInstanceGpu& inst, const GpuDrivenDraw& draw,
 
 }  // namespace
 
+GpuDrivenRenderer::GpuDrivenRenderer() = default;
+
 GpuDrivenRenderer::~GpuDrivenRenderer() { shutdown(); }
 
 void GpuDrivenRenderer::initialize(VulkanContext* context, VulkanAllocator* allocator,

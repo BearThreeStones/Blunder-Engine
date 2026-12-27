@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -18,7 +20,7 @@ enum class VariantType : uint8_t {
   String,
 };
 
-class Variant {
+class BLUNDER_CORE_API Variant {
  public:
   Variant() = default;
   explicit Variant(bool value);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <filesystem>
 
@@ -64,7 +66,7 @@ struct AssetTypeTraits<SceneAsset> {
 /// Lookup is by virtual path (relative to the FileSystem's asset root). A
 /// per-type weak cache lets identical paths share a single in-memory copy
 /// while still letting assets be released once nothing holds a strong handle.
-class AssetManager final {
+class BLUNDER_CORE_API AssetManager final {
  public:
   AssetManager() = default;
   ~AssetManager() = default;

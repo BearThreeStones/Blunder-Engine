@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -15,7 +17,7 @@ using SkeletonModifierFactory = eastl::unique_ptr<SkeletonModifier> (*)();
 class SkeletonModifierCatalog;
 
 /// Unregisters one catalog row when reset or destroyed.
-class SkeletonModifierTypeRegistration final {
+class BLUNDER_CORE_API SkeletonModifierTypeRegistration final {
  public:
   SkeletonModifierTypeRegistration() = default;
   ~SkeletonModifierTypeRegistration();
@@ -35,7 +37,7 @@ class SkeletonModifierTypeRegistration final {
   uint64_t m_id{0};
 };
 
-class SkeletonModifierCatalog final {
+class BLUNDER_CORE_API SkeletonModifierCatalog final {
  public:
   static SkeletonModifierTypeRegistration registerType(
       const char* name, SkeletonModifierFactory factory, bool show_in_add_menu);

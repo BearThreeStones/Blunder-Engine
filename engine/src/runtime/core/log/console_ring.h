@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -48,9 +50,12 @@ inline constexpr size_t kConsoleCapacity = 10000;
 inline constexpr size_t kConsoleIpcFieldCap = 16 * 1024;
 
 /// Mutex-protected Console Message ring (cap 10000, drop oldest).
-class ConsoleRing final {
+class BLUNDER_CORE_API ConsoleRing final {
  public:
   static ConsoleRing& instance();
+
+  ConsoleRing(const ConsoleRing&) = delete;
+  ConsoleRing& operator=(const ConsoleRing&) = delete;
 
   void append(ConsoleSeverity severity, ConsoleOrigin origin, std::string text,
               std::string stack = {});
@@ -87,19 +92,19 @@ class ConsoleRing final {
 };
 
 /// Format Console time as `HH:mm:ss` local from unix_ms.
-std::string formatConsoleTime(int64_t unix_ms);
+BLUNDER_CORE_API std::string formatConsoleTime(int64_t unix_ms);
 
 /// Truncate UTF-8 text to at most @p max_bytes (may cut mid-sequence at end).
-std::string truncateConsoleField(std::string value, size_t max_bytes);
+BLUNDER_CORE_API std::string truncateConsoleField(std::string value, size_t max_bytes);
 
 /// Editor Session vs Play Process based on current host mode.
-ConsoleOrigin consoleOriginForHost();
+BLUNDER_CORE_API ConsoleOrigin consoleOriginForHost();
 
 /// Process-wide Console toolbar settings (tests and Play session read this).
-ConsoleViewSettings& consoleViewSettings();
+BLUNDER_CORE_API ConsoleViewSettings& consoleViewSettings();
 
 /// Filter by severity + case-insensitive search, then optional collapse.
-std::vector<ConsoleVisibleRow> buildConsoleVisibleRows(
+BLUNDER_CORE_API std::vector<ConsoleVisibleRow> buildConsoleVisibleRows(
     const std::vector<ConsoleMessage>& messages,
     const ConsoleViewSettings& settings);
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -47,7 +49,7 @@ struct AudioSourceDesc {
   float random_pitch{1.0f};
 };
 
-class AudioSystem final {
+class BLUNDER_CORE_API AudioSystem final {
  public:
   static AudioSystem& instance();
 

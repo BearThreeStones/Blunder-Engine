@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -47,7 +49,7 @@ struct CaptureResult {
 };
 
 /// 16:9 Scene still beside Authorship (not Query / Op / Diagnose).
-CaptureResult captureScene(SceneThumbnailRenderService& service,
+BLUNDER_CORE_API CaptureResult captureScene(SceneThumbnailRenderService& service,
                            const CaptureRequest& request);
 
 }  // namespace Blunder

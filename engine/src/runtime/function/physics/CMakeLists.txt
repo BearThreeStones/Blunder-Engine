@@ -5,6 +5,9 @@ add_library(blunder_physics STATIC
     physics_collision.cpp
     physics_world.cpp
     physics_shapecast_trace.h
+    physics_shapecast_trace.cpp
+    ../../core/debug/input_present_trace.cpp
+    ../../core/debug/physics_frame_trace.cpp
 )
 
 target_include_directories(blunder_physics

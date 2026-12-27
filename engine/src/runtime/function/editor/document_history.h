@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/functional.h"
@@ -16,7 +18,7 @@ struct SelectionSnapshot {
 };
 
 /// Reversible unit on Document History. Caller applies the edit, then push().
-class IEditorCommand {
+class BLUNDER_CORE_API IEditorCommand {
  public:
   virtual ~IEditorCommand() = default;
   virtual void undo() = 0;
@@ -35,9 +37,13 @@ class IEditorCommand {
 };
 
 /// Linear document-scoped undo/redo stack (Editor History for one open scene).
-class DocumentHistory final {
+class BLUNDER_CORE_API DocumentHistory final {
  public:
   static constexpr size_t k_default_max_depth = 100;
+
+  DocumentHistory() = default;
+  DocumentHistory(const DocumentHistory&) = delete;
+  DocumentHistory& operator=(const DocumentHistory&) = delete;
 
   void setMaxDepth(size_t max_depth);
   size_t maxDepth() const { return m_max_depth; }
@@ -88,7 +94,7 @@ enum class EditorUndoScope : uint8_t {
 
 /// Inline Rename claims Ctrl+Z. Browser or Asset Inspector focus routes to
 /// Global History. Attachment property preview focus stays on Document History.
-EditorUndoScope resolveUndoScope(bool content_browser_focused,
+BLUNDER_CORE_API EditorUndoScope resolveUndoScope(bool content_browser_focused,
                                  bool inline_rename_active,
                                  bool asset_inspector_focused = false,
                                  bool attachment_preview_focused = false);

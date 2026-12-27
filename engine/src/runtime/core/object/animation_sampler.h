@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/hash_set.h"
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
@@ -29,20 +31,20 @@ inline bool animationBonePassesFilter(const eastl::string& bone_name,
 
 /// Samples clip tracks at `time` onto matching bones in `skeleton`.
 /// Bones without tracks keep rest pose. Unknown bone names are ignored.
-void sampleClipOntoSkeleton(Skeleton& skeleton, const AnimationClipData& clip,
+BLUNDER_CORE_API void sampleClipOntoSkeleton(Skeleton& skeleton, const AnimationClipData& clip,
                             float time);
 
 /// Combines two sampled clips onto `skeleton` using local TRS blend.
 /// `blend_weight` 0 = entirely clip0, 1 = entirely clip1.
 /// When `bone_filter` is enabled, bones outside the allow-list stay on clip0.
-void blendClipsOntoSkeleton(Skeleton& skeleton, const AnimationClipData& clip0,
+BLUNDER_CORE_API void blendClipsOntoSkeleton(Skeleton& skeleton, const AnimationClipData& clip0,
                             float time0, const AnimationClipData& clip1,
                             float time1, float blend_weight,
                             const AnimationBoneFilter* bone_filter = nullptr);
 
 /// Combines three sampled clips with barycentric weights (expected to sum ≈ 1).
 /// Translation/scale: weighted lerp. Rotation: signed nlerp then normalize.
-void blendThreeClipsOntoSkeleton(Skeleton& skeleton,
+BLUNDER_CORE_API void blendThreeClipsOntoSkeleton(Skeleton& skeleton,
                                  const AnimationClipData& clip0, float time0,
                                  float weight0, const AnimationClipData& clip1,
                                  float time1, float weight1,
@@ -52,21 +54,21 @@ void blendThreeClipsOntoSkeleton(Skeleton& skeleton,
 /// Applies clip tracks as bind/rest-relative additive deltas onto the current pose.
 /// Translation/scale: pose += weight * (sampled - rest). Rotation: pose *= slerp(id, sampled * inverse(rest), weight).
 /// When `bone_filter` is enabled, bones outside the allow-list are left unchanged.
-void applyAdditiveClipOntoSkeleton(
+BLUNDER_CORE_API void applyAdditiveClipOntoSkeleton(
     Skeleton& skeleton, const AnimationClipData& clip, float time, float weight,
     const AnimationBoneFilter* bone_filter = nullptr);
 
 /// Captures current local bone transforms of `skeleton` into `out_pose`.
-void captureSkeletonPoseLocal(const Skeleton& skeleton,
+BLUNDER_CORE_API void captureSkeletonPoseLocal(const Skeleton& skeleton,
                               eastl::vector<BoneTransform>& out_pose);
 
 /// Writes `pose` local bone transforms onto `skeleton` (missing entries fall back to rest).
-void applyPoseLocalOntoSkeleton(Skeleton& skeleton,
+BLUNDER_CORE_API void applyPoseLocalOntoSkeleton(Skeleton& skeleton,
                                 const eastl::vector<BoneTransform>& pose);
 
 /// Blends two local pose buffers onto `skeleton` with `blend_weight` clamped to [0, 1].
 /// Translation/scale: linear interpolation; rotation: explicit shortest-arc slerp.
-void blendPoseBuffersOntoSkeleton(Skeleton& skeleton,
+BLUNDER_CORE_API void blendPoseBuffersOntoSkeleton(Skeleton& skeleton,
                                   const eastl::vector<BoneTransform>& pose_a,
                                   const eastl::vector<BoneTransform>& pose_b,
                                   float blend_weight);

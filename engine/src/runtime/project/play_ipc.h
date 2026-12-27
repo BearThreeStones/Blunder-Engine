@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -77,39 +79,39 @@ struct PlayIpcPosesRecord {
 };
 
 /// True for IPv4 loopback addresses (`127.0.0.0/8`).
-bool isPlayIpcLoopbackHost(const std::string& host);
+BLUNDER_CORE_API bool isPlayIpcLoopbackHost(const std::string& host);
 
 /// Parses `host:port` (e.g. `127.0.0.1:54321`). Host defaults to 127.0.0.1 if
 /// only a port is given. Non-loopback hosts are rejected.
-PlayIpcEndpoint parsePlayIpcEndpoint(const std::string& endpoint);
-std::string formatPlayIpcEndpoint(const PlayIpcEndpoint& endpoint);
-PlayIpcHostCommand parsePlayIpcHostCommandLine(const std::string& line);
-PlayIpcCommand parsePlayIpcCommandLine(const std::string& line);
-const char* playIpcCommandName(PlayIpcCommand command);
+BLUNDER_CORE_API PlayIpcEndpoint parsePlayIpcEndpoint(const std::string& endpoint);
+BLUNDER_CORE_API std::string formatPlayIpcEndpoint(const PlayIpcEndpoint& endpoint);
+BLUNDER_CORE_API PlayIpcHostCommand parsePlayIpcHostCommandLine(const std::string& line);
+BLUNDER_CORE_API PlayIpcCommand parsePlayIpcCommandLine(const std::string& line);
+BLUNDER_CORE_API const char* playIpcCommandName(PlayIpcCommand command);
 
-bool parsePlayIpcLogLine(const std::string& line, PlayIpcLogRecord& out);
-std::string formatPlayIpcLogLine(const PlayIpcLogRecord& record);
+BLUNDER_CORE_API bool parsePlayIpcLogLine(const std::string& line, PlayIpcLogRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcLogLine(const PlayIpcLogRecord& record);
 
-bool parsePlayIpcFrameLine(const std::string& line, PlayIpcFrameRecord& out);
-std::string formatPlayIpcFrameLine(const PlayIpcFrameRecord& record);
+BLUNDER_CORE_API bool parsePlayIpcFrameLine(const std::string& line, PlayIpcFrameRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcFrameLine(const PlayIpcFrameRecord& record);
 
-bool parsePlayIpcErrorLine(const std::string& line, PlayIpcErrorRecord& out);
-std::string formatPlayIpcErrorLine(const std::string& code);
+BLUNDER_CORE_API bool parsePlayIpcErrorLine(const std::string& line, PlayIpcErrorRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcErrorLine(const std::string& code);
 
-bool parsePlayIpcIssueLine(const std::string& line, PlayIpcIssueRecord& out);
-std::string formatPlayIpcIssueLine(const PlayIpcIssueRecord& record);
+BLUNDER_CORE_API bool parsePlayIpcIssueLine(const std::string& line, PlayIpcIssueRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcIssueLine(const PlayIpcIssueRecord& record);
 
-bool parsePlayIpcReloadLine(const std::string& line, PlayIpcReloadRecord& out);
-std::string formatPlayIpcReloadLine(bool ok);
+BLUNDER_CORE_API bool parsePlayIpcReloadLine(const std::string& line, PlayIpcReloadRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcReloadLine(bool ok);
 
-bool parsePlayIpcPosesLine(const std::string& line, PlayIpcPosesRecord& out);
-std::string formatPlayIpcPosesLine(const PlayIpcPosesRecord& record);
+BLUNDER_CORE_API bool parsePlayIpcPosesLine(const std::string& line, PlayIpcPosesRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcPosesLine(const PlayIpcPosesRecord& record);
 
 /// Editor-side control host: binds and **holds** the listen socket (eliminates
 /// ephemeral-port TOCTOU), accepts the Player, waits for `ready`, then sends
 /// `pause` / `resume` / `stop` / `step N` / `frame` / `reload` / `patch <json>`
 /// / `raise`.
-class PlayIpcServer {
+class BLUNDER_CORE_API PlayIpcServer {
  public:
   PlayIpcServer();
   ~PlayIpcServer();
@@ -167,7 +169,7 @@ class PlayIpcServer {
 
 /// Player-side control agent: connects to the editor host, announces `ready`,
 /// then receives pause/resume/stop/step/frame/reload/patch commands.
-class PlayIpcClient {
+class BLUNDER_CORE_API PlayIpcClient {
  public:
   PlayIpcClient();
   ~PlayIpcClient();

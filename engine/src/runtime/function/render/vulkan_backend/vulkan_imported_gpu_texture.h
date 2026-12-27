@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -11,7 +13,7 @@ namespace Blunder::vulkan_backend {
 /// Non-owning External import for Frame graph. Does not create or free the
 /// image. Viewport Scene uses this for offscreen color/depth and the shadow
 /// map. Decision: docs/adr/0067-frame-graph-viewport-wire.md.
-class VulkanImportedGpuTexture final : public IVulkanGpuTexture {
+class BLUNDER_CORE_API VulkanImportedGpuTexture final : public IVulkanGpuTexture {
  public:
   void bind(VkImage image, VkImageAspectFlags aspect);
   void bind(VkImage image, VkImageView view, VkFormat format,

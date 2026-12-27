@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include <filesystem>
@@ -82,14 +84,14 @@ struct ProjectInfo {
 };
 
 /// True when `root` contains a readable Project File.
-bool isProjectDirectory(const std::filesystem::path& root);
+BLUNDER_CORE_API bool isProjectDirectory(const std::filesystem::path& root);
 
 /// `path` may be the Project root or the `project.blunder` file itself.
-bool readProjectFile(const std::filesystem::path& path, ProjectInfo& out_info);
+BLUNDER_CORE_API bool readProjectFile(const std::filesystem::path& path, ProjectInfo& out_info);
 
-bool writeProjectFile(const std::filesystem::path& root,
+BLUNDER_CORE_API bool writeProjectFile(const std::filesystem::path& root,
                       const eastl::string& name);
 
-bool writeProjectInfo(const ProjectInfo& info);
+BLUNDER_CORE_API bool writeProjectInfo(const ProjectInfo& info);
 
 }  // namespace Blunder

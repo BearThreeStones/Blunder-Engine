@@ -5,7 +5,7 @@ add_executable(translate_modal_session_tests
 )
 
 target_link_libraries(translate_modal_session_tests
-    PRIVATE engine_runtime blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -13,7 +13,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(translate_modal_session_tests
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME translate_modal_session_tests
@@ -24,7 +24,7 @@ add_executable(transform_gizmo_hover_test
 )
 
 target_link_libraries(transform_gizmo_hover_test
-    PRIVATE engine_runtime blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -32,7 +32,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(transform_gizmo_hover_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME transform_gizmo_hover_test
@@ -97,7 +97,7 @@ add_executable(placement_preview_test
 )
 
 target_link_libraries(placement_preview_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -105,7 +105,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(placement_preview_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME placement_preview_test
@@ -116,8 +116,7 @@ add_executable(spawn_mesh_primitives_test
 )
 
 target_link_libraries(spawn_mesh_primitives_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(spawn_mesh_primitives_test
@@ -129,7 +128,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(spawn_mesh_primitives_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME spawn_mesh_primitives_test
@@ -140,8 +139,7 @@ add_executable(scene_mesh_attach_test
 )
 
 target_link_libraries(scene_mesh_attach_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_mesh_attach_test
@@ -153,7 +151,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_mesh_attach_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_mesh_attach_test
@@ -164,8 +162,7 @@ add_executable(se_world_flatten_test
 )
 
 target_link_libraries(se_world_flatten_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(se_world_flatten_test
@@ -177,7 +174,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(se_world_flatten_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME se_world_flatten_test
@@ -188,8 +185,7 @@ add_executable(play_reload_scene_test
 )
 
 target_link_libraries(play_reload_scene_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(play_reload_scene_test
@@ -201,7 +197,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(play_reload_scene_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME play_reload_scene_test
@@ -212,8 +208,7 @@ add_executable(play_authorship_patch_test
 )
 
 target_link_libraries(play_authorship_patch_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(play_authorship_patch_test
@@ -225,7 +220,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(play_authorship_patch_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME play_authorship_patch_test
@@ -236,8 +231,7 @@ add_executable(play_pose_preview_test
 )
 
 target_link_libraries(play_pose_preview_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(play_pose_preview_test
@@ -249,7 +243,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(play_pose_preview_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME play_pose_preview_test
@@ -260,7 +254,7 @@ add_executable(inspector_transform_ops_test
 )
 
 target_link_libraries(inspector_transform_ops_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -268,7 +262,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(inspector_transform_ops_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME inspector_transform_ops_test
@@ -279,8 +273,7 @@ add_executable(inspector_asset_ops_test
 )
 
 target_link_libraries(inspector_asset_ops_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(inspector_asset_ops_test
@@ -299,7 +292,7 @@ add_executable(mesh_preview_orbit_camera_test
 )
 
 target_link_libraries(mesh_preview_orbit_camera_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mesh_preview_orbit_camera_test
@@ -318,7 +311,7 @@ add_executable(classdb_test
 )
 
 target_link_libraries(classdb_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -326,7 +319,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(classdb_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME classdb_test
@@ -337,7 +330,7 @@ add_executable(job_system_test
 )
 
 target_link_libraries(job_system_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -345,7 +338,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(job_system_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME job_system_test
@@ -369,7 +362,7 @@ add_executable(frame_graph_test
 )
 
 target_link_libraries(frame_graph_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -377,7 +370,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(frame_graph_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME frame_graph_test
@@ -388,7 +381,7 @@ add_executable(frame_graph_async_compute_test
 )
 
 target_link_libraries(frame_graph_async_compute_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -396,7 +389,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(frame_graph_async_compute_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME frame_graph_async_compute_test
@@ -407,7 +400,7 @@ add_executable(frame_graph_parallel_waves_test
 )
 
 target_link_libraries(frame_graph_parallel_waves_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -415,7 +408,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(frame_graph_parallel_waves_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME frame_graph_parallel_waves_test
@@ -426,7 +419,7 @@ add_executable(vulkan_async_compute_test
 )
 
 target_link_libraries(vulkan_async_compute_test
-    PRIVATE engine_runtime vma
+    PRIVATE blunder_engine_core vma
 )
 
 if(MSVC)
@@ -434,7 +427,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(vulkan_async_compute_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME vulkan_async_compute_test
@@ -445,7 +438,7 @@ add_executable(vulkan_frame_graph_parallel_test
 )
 
 target_link_libraries(vulkan_frame_graph_parallel_test
-    PRIVATE engine_runtime vma
+    PRIVATE blunder_engine_core vma
 )
 
 if(MSVC)
@@ -453,7 +446,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(vulkan_frame_graph_parallel_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME vulkan_frame_graph_parallel_test
@@ -464,7 +457,7 @@ add_executable(vulkan_frame_graph_recorder_test
 )
 
 target_link_libraries(vulkan_frame_graph_recorder_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -472,7 +465,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(vulkan_frame_graph_recorder_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME vulkan_frame_graph_recorder_test
@@ -483,7 +476,7 @@ add_executable(vulkan_transient_pool_test
 )
 
 target_link_libraries(vulkan_transient_pool_test
-    PRIVATE engine_runtime vma
+    PRIVATE blunder_engine_core vma
 )
 
 if(MSVC)
@@ -491,7 +484,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(vulkan_transient_pool_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME vulkan_transient_pool_test
@@ -502,7 +495,7 @@ add_executable(main_render_graph_builder_test
 )
 
 target_link_libraries(main_render_graph_builder_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -510,7 +503,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(main_render_graph_builder_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME main_render_graph_builder_test
@@ -521,7 +514,7 @@ add_executable(render_graph_asset_test
 )
 
 target_link_libraries(render_graph_asset_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -529,7 +522,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(render_graph_asset_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME render_graph_asset_test
@@ -540,7 +533,7 @@ add_executable(frame_graph_node_registry_test
 )
 
 target_link_libraries(frame_graph_node_registry_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -548,7 +541,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(frame_graph_node_registry_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME frame_graph_node_registry_test
@@ -559,7 +552,7 @@ add_executable(render_graph_compiler_hot_reload_test
 )
 
 target_link_libraries(render_graph_compiler_hot_reload_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -567,7 +560,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(render_graph_compiler_hot_reload_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME render_graph_compiler_hot_reload_test
@@ -578,7 +571,7 @@ add_executable(frame_graph_live_snapshot_test
 )
 
 target_link_libraries(frame_graph_live_snapshot_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -586,7 +579,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(frame_graph_live_snapshot_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME frame_graph_live_snapshot_test
@@ -597,7 +590,7 @@ add_executable(render_graph_editor_controller_test
 )
 
 target_link_libraries(render_graph_editor_controller_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -605,7 +598,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(render_graph_editor_controller_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME render_graph_editor_controller_test
@@ -616,7 +609,7 @@ add_executable(vulkan_render_graph_custom_pass_test
 )
 
 target_link_libraries(vulkan_render_graph_custom_pass_test
-    PRIVATE engine_runtime vma
+    PRIVATE blunder_engine_core vma
 )
 
 if(MSVC)
@@ -624,7 +617,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(vulkan_render_graph_custom_pass_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME vulkan_render_graph_custom_pass_test
@@ -635,7 +628,7 @@ add_executable(texture_loader_test
 )
 
 target_link_libraries(texture_loader_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -643,7 +636,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(texture_loader_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME texture_loader_test
@@ -654,7 +647,7 @@ add_executable(mesh_loader_test
 )
 
 target_link_libraries(mesh_loader_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mesh_loader_test
@@ -666,7 +659,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(mesh_loader_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME mesh_loader_test
@@ -677,7 +670,7 @@ add_executable(scene_render_sync_test
 )
 
 target_link_libraries(scene_render_sync_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_render_sync_test
@@ -689,7 +682,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_render_sync_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_render_sync_test
@@ -700,7 +693,7 @@ add_executable(scene_render_sync_dod_test
 )
 
 target_link_libraries(scene_render_sync_dod_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_render_sync_dod_test
@@ -712,7 +705,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_render_sync_dod_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_render_sync_dod_test
@@ -723,7 +716,7 @@ add_executable(pick_instance_buffer_test
 )
 
 target_link_libraries(pick_instance_buffer_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(pick_instance_buffer_test
@@ -735,7 +728,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(pick_instance_buffer_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME pick_instance_buffer_test
@@ -746,7 +739,7 @@ add_executable(render_soa_draw_picking_test
 )
 
 target_link_libraries(render_soa_draw_picking_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(render_soa_draw_picking_test
@@ -758,7 +751,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(render_soa_draw_picking_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME render_soa_draw_picking_test
@@ -769,7 +762,7 @@ add_executable(scene_render_sync_bench
 )
 
 target_link_libraries(scene_render_sync_bench
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_render_sync_bench
@@ -781,7 +774,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_render_sync_bench
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_executable(secondary_command_buffer_test
@@ -789,7 +782,7 @@ add_executable(secondary_command_buffer_test
 )
 
 target_link_libraries(secondary_command_buffer_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -797,7 +790,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(secondary_command_buffer_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME secondary_command_buffer_test
@@ -808,7 +801,7 @@ add_executable(timeline_semaphore_test
 )
 
 target_link_libraries(timeline_semaphore_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -816,7 +809,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(timeline_semaphore_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME timeline_semaphore_test
@@ -827,8 +820,7 @@ add_executable(skeleton_modifier_catalog_test
 )
 
 target_link_libraries(skeleton_modifier_catalog_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(skeleton_modifier_catalog_test
@@ -841,7 +833,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skeleton_modifier_catalog_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skeleton_modifier_catalog_test
@@ -852,8 +844,7 @@ add_executable(spring_bone_modifier_test
 )
 
 target_link_libraries(spring_bone_modifier_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_include_directories(spring_bone_modifier_test
@@ -866,7 +857,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(spring_bone_modifier_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME spring_bone_modifier_test
@@ -877,7 +868,7 @@ add_executable(variant_test
 )
 
 target_link_libraries(variant_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -885,7 +876,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(variant_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME variant_test
@@ -896,7 +887,7 @@ add_executable(object_db_test
 )
 
 target_link_libraries(object_db_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -904,7 +895,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(object_db_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME object_db_test
@@ -915,7 +906,7 @@ add_executable(behaviour_list_test
 )
 
 target_link_libraries(behaviour_list_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -923,7 +914,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(behaviour_list_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME behaviour_list_test
@@ -934,7 +925,7 @@ add_executable(object_behaviour_bag_test
 )
 
 target_link_libraries(object_behaviour_bag_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -942,7 +933,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(object_behaviour_bag_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME object_behaviour_bag_test
@@ -953,7 +944,7 @@ add_executable(behaviour_type_catalog_test
 )
 
 target_link_libraries(behaviour_type_catalog_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_compile_definitions(behaviour_type_catalog_test
@@ -965,7 +956,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(behaviour_type_catalog_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME behaviour_type_catalog_test
@@ -976,7 +967,7 @@ add_executable(inspector_behaviour_commands_test
 )
 
 target_link_libraries(inspector_behaviour_commands_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(inspector_behaviour_commands_test
@@ -988,7 +979,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(inspector_behaviour_commands_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME inspector_behaviour_commands_test
@@ -999,7 +990,7 @@ add_executable(ptrcall_lifecycle_test
 )
 
 target_link_libraries(ptrcall_lifecycle_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -1007,7 +998,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(ptrcall_lifecycle_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME ptrcall_lifecycle_test
@@ -1018,7 +1009,7 @@ add_executable(message_dispatch_test
 )
 
 target_link_libraries(message_dispatch_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -1026,7 +1017,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(message_dispatch_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME message_dispatch_test
@@ -1037,7 +1028,7 @@ add_executable(engine_c_abi_test
 )
 
 target_link_libraries(engine_c_abi_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 if(MSVC)
@@ -1045,7 +1036,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(engine_c_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME engine_c_abi_test
@@ -1057,7 +1048,7 @@ add_executable(native_abi_test
 )
 
 target_link_libraries(native_abi_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_compile_definitions(native_abi_test
@@ -1070,7 +1061,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(native_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_dependencies(native_abi_test blunder_engine_c)
@@ -1083,8 +1074,7 @@ add_executable(skeleton_modifier_product_c_abi_test
 )
 
 target_link_libraries(skeleton_modifier_product_c_abi_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_include_directories(skeleton_modifier_product_c_abi_test
@@ -1096,7 +1086,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skeleton_modifier_product_c_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skeleton_modifier_product_c_abi_test
@@ -1123,13 +1113,12 @@ add_executable(dotnet_host_test
     "dotnet_host_test.cpp"
 )
 
-# engine_runtime provides DotNetHost only. Object traffic uses LoadLibrary on
+# blunder_engine_core provides DotNetHost only. Object traffic uses LoadLibrary on
 # the staged SHARED blunder_engine_c; RegisterNativeAbi fills from that module
 # (Approach A / single-image host). In-process CoreCLR uses registered
-# BlunderNativeAbi pointers ??Api does not DllImport SHARED.
+# BlunderNativeAbi pointers -- Api does not DllImport SHARED.
 target_link_libraries(dotnet_host_test
-    PRIVATE
-        engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 set(BLUNDER_DOTNET_HOST_GAME_CSPROJ
@@ -1149,7 +1138,7 @@ if(MSVC)
     target_compile_options(dotnet_host_test PRIVATE /Zc:preprocessor)
 endif()
 
-# Do not REUSE_FROM engine_runtime PCH -- keeps the link graph minimal
+# Do not REUSE_FROM blunder_runtime_pch PCH -- keeps the link graph minimal
 # (DotNetHost must not pull Slint/ProjectManager via global_context).
 
 # Build fixture game assembly and stage beside ScriptHost + test exe.
@@ -1191,15 +1180,14 @@ add_test(NAME dotnet_host_test
          COMMAND dotnet_host_test)
 
 # Editor-style single ObjectDB: process ObjectDB + fill_from_process + managed
-# Tick. Links engine_runtime + blunder_engine_c_static; does NOT LoadLibrary
+# Tick. Links blunder_engine_core + blunder_engine_c; does NOT LoadLibrary
 # SHARED blunder_engine_c for Object create/Tick.
 add_executable(editor_dotnet_host_test
     "editor_dotnet_host_test.cpp"
 )
 
 target_link_libraries(editor_dotnet_host_test
-    PRIVATE
-        blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_compile_definitions(editor_dotnet_host_test
@@ -1252,8 +1240,7 @@ add_executable(object_message_dotnet_test
 )
 
 target_link_libraries(object_message_dotnet_test
-    PRIVATE
-        blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_compile_definitions(object_message_dotnet_test
@@ -1305,8 +1292,7 @@ add_executable(lifecycle_exception_dotnet_test
 )
 
 target_link_libraries(lifecycle_exception_dotnet_test
-    PRIVATE
-        blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_compile_definitions(lifecycle_exception_dotnet_test
@@ -1357,8 +1343,7 @@ add_executable(editor_history_test
 )
 
 target_link_libraries(editor_history_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -1366,7 +1351,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(editor_history_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME editor_history_test
@@ -1377,8 +1362,7 @@ add_executable(mesh_material_override_test
 )
 
 target_link_libraries(mesh_material_override_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mesh_material_override_test
@@ -1390,7 +1374,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(mesh_material_override_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME mesh_material_override_test
@@ -1401,8 +1385,7 @@ add_executable(gltf_color0_import_test
 )
 
 target_link_libraries(gltf_color0_import_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(gltf_color0_import_test
@@ -1415,7 +1398,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(gltf_color0_import_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME gltf_color0_import_test
@@ -1426,8 +1409,7 @@ add_executable(gltf_material_extras_test
 )
 
 target_link_libraries(gltf_material_extras_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(gltf_material_extras_test
@@ -1440,7 +1422,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(gltf_material_extras_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME gltf_material_extras_test
@@ -1451,7 +1433,7 @@ add_executable(scene_soft_delete_test
 )
 
 target_link_libraries(scene_soft_delete_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_soft_delete_test
@@ -1463,7 +1445,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_soft_delete_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_soft_delete_test
@@ -1474,8 +1456,7 @@ add_executable(editor_commands_test
 )
 
 target_link_libraries(editor_commands_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(editor_commands_test
@@ -1487,7 +1468,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(editor_commands_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME editor_commands_test
@@ -1498,8 +1479,7 @@ add_executable(authorship_contract_test
 )
 
 target_link_libraries(authorship_contract_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(authorship_contract_test
@@ -1511,7 +1491,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(authorship_contract_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME authorship_contract_test
@@ -1522,8 +1502,7 @@ add_executable(host_observation_test
 )
 
 target_link_libraries(host_observation_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(host_observation_test
@@ -1535,7 +1514,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(host_observation_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME host_observation_test
@@ -1546,8 +1525,7 @@ add_executable(headless_host_test
 )
 
 target_link_libraries(headless_host_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(headless_host_test
@@ -1559,7 +1537,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(headless_host_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME headless_host_test
@@ -1570,8 +1548,7 @@ add_executable(hierarchy_create_test
 )
 
 target_link_libraries(hierarchy_create_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(hierarchy_create_test
@@ -1584,7 +1561,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(hierarchy_create_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME hierarchy_create_test
@@ -1595,8 +1572,7 @@ add_executable(object_active_test
 )
 
 target_link_libraries(object_active_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(object_active_test
@@ -1609,7 +1585,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(object_active_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME object_active_test
@@ -1620,8 +1596,7 @@ add_executable(shader_resource_layout_test
 )
 
 target_link_libraries(shader_resource_layout_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(shader_resource_layout_test
@@ -1633,7 +1608,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(shader_resource_layout_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME shader_resource_layout_test
@@ -1647,8 +1622,7 @@ add_executable(bindless_texture_table_test
 )
 
 target_link_libraries(bindless_texture_table_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(bindless_texture_table_test
@@ -1660,7 +1634,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(bindless_texture_table_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME bindless_texture_table_test
@@ -1673,8 +1647,7 @@ add_executable(engine_gpu_cache_test
 )
 
 target_link_libraries(engine_gpu_cache_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(engine_gpu_cache_test
@@ -1686,7 +1659,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(engine_gpu_cache_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME engine_gpu_cache_test
@@ -1700,7 +1673,7 @@ add_executable(headless_camera_math_test
 )
 
 target_link_libraries(headless_camera_math_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(headless_camera_math_test
@@ -1712,7 +1685,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(headless_camera_math_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME headless_camera_math_test
@@ -1734,8 +1707,7 @@ add_executable(editor_camera_fly_test
 
 target_link_libraries(editor_camera_fly_test
     PRIVATE engine_editor_core
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(editor_camera_fly_test
@@ -1748,7 +1720,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(editor_camera_fly_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME editor_camera_fly_test
@@ -1759,8 +1731,7 @@ add_executable(selection_focus_bounds_test
 )
 
 target_link_libraries(selection_focus_bounds_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(selection_focus_bounds_test
@@ -1773,7 +1744,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(selection_focus_bounds_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME selection_focus_bounds_test
@@ -1784,8 +1755,7 @@ add_executable(hierarchy_row_icons_test
 )
 
 target_link_libraries(hierarchy_row_icons_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(hierarchy_row_icons_test
@@ -1798,7 +1768,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(hierarchy_row_icons_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME hierarchy_row_icons_test
@@ -1810,7 +1780,7 @@ add_executable(project_create_test
 )
 
 target_link_libraries(project_create_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -1818,7 +1788,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(project_create_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME project_create_test
@@ -1829,7 +1799,7 @@ add_executable(active_scene_display_test
 )
 
 target_link_libraries(active_scene_display_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -1837,7 +1807,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(active_scene_display_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME active_scene_display_test
@@ -1848,7 +1818,7 @@ add_executable(startup_cover_test
 )
 
 target_link_libraries(startup_cover_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -1856,7 +1826,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(startup_cover_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME startup_cover_test
@@ -1867,7 +1837,7 @@ add_executable(engine_open_progress_test
 )
 
 target_link_libraries(engine_open_progress_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(engine_open_progress_test
@@ -1879,7 +1849,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(engine_open_progress_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME engine_open_progress_test
@@ -1922,7 +1892,7 @@ add_executable(editor_launch_test
 )
 
 target_link_libraries(editor_launch_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(editor_launch_test
@@ -1934,7 +1904,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(editor_launch_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME editor_launch_test
@@ -1946,7 +1916,7 @@ add_executable(mcp_listen_test
 
 target_link_libraries(mcp_listen_test
     PRIVATE engine_editor_core
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mcp_listen_test
@@ -1958,7 +1928,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(mcp_listen_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME mcp_listen_test
@@ -1970,8 +1940,7 @@ add_executable(machine_adapter_test
 
 target_link_libraries(machine_adapter_test
     PRIVATE engine_editor_core
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(machine_adapter_test
@@ -1984,7 +1953,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(machine_adapter_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME machine_adapter_test
@@ -1995,7 +1964,7 @@ add_executable(play_pause_tick_gate_test
 )
 
 target_link_libraries(play_pause_tick_gate_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2003,7 +1972,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(play_pause_tick_gate_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME play_pause_tick_gate_test
@@ -2105,7 +2074,7 @@ target_include_directories(collision_gizmo_geometry_test
 )
 
 target_link_libraries(collision_gizmo_geometry_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2113,7 +2082,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(collision_gizmo_geometry_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME collision_gizmo_geometry_test
@@ -2129,7 +2098,7 @@ target_include_directories(gizmo_line_batch_test
 )
 
 target_link_libraries(gizmo_line_batch_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2137,7 +2106,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(gizmo_line_batch_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME gizmo_line_batch_test
@@ -2153,8 +2122,7 @@ target_include_directories(debug_draw_test
 )
 
 target_link_libraries(debug_draw_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 if(MSVC)
@@ -2162,7 +2130,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(debug_draw_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME debug_draw_test
@@ -2192,7 +2160,7 @@ add_executable(light_eval_test
 )
 
 target_link_libraries(light_eval_test
-    PRIVATE engine_runtime blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(light_eval_test
@@ -2206,7 +2174,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(light_eval_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME light_eval_test
@@ -2217,7 +2185,7 @@ add_executable(inspector_light_viewport_notify_test
 )
 
 target_link_libraries(inspector_light_viewport_notify_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(inspector_light_viewport_notify_test
@@ -2231,7 +2199,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(inspector_light_viewport_notify_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME inspector_light_viewport_notify_test
@@ -2266,7 +2234,7 @@ target_include_directories(play_camera_resolve_test
 )
 
 target_link_libraries(play_camera_resolve_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2274,7 +2242,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(play_camera_resolve_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME play_camera_resolve_test
@@ -2290,7 +2258,7 @@ target_include_directories(january_world_look_test
 )
 
 target_link_libraries(january_world_look_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2298,7 +2266,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(january_world_look_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME january_world_look_test
@@ -2315,7 +2283,7 @@ target_include_directories(audio_system_test
 )
 
 target_link_libraries(audio_system_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2323,7 +2291,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(audio_system_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME audio_system_test
@@ -2339,7 +2307,7 @@ target_include_directories(terrain_speed_test
 )
 
 target_link_libraries(terrain_speed_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2347,7 +2315,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(terrain_speed_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME terrain_speed_test
@@ -2363,7 +2331,7 @@ target_include_directories(align_camera_target_test
 )
 
 target_link_libraries(align_camera_target_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2371,7 +2339,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(align_camera_target_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME align_camera_target_test
@@ -2387,7 +2355,7 @@ target_include_directories(camera_preview_resolve_test
 )
 
 target_link_libraries(camera_preview_resolve_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2395,7 +2363,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(camera_preview_resolve_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME camera_preview_resolve_test
@@ -2436,8 +2404,7 @@ add_executable(mesh_preview_render_test
 )
 
 target_link_libraries(mesh_preview_render_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mesh_preview_render_test
@@ -2450,7 +2417,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(mesh_preview_render_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME mesh_preview_render_test
@@ -2461,8 +2428,7 @@ add_executable(thumbnail_generator_test
 )
 
 target_link_libraries(thumbnail_generator_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(thumbnail_generator_test
@@ -2475,7 +2441,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(thumbnail_generator_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME thumbnail_generator_test
@@ -2486,8 +2452,7 @@ add_executable(scene_thumbnail_fingerprint_test
 )
 
 target_link_libraries(scene_thumbnail_fingerprint_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_thumbnail_fingerprint_test
@@ -2499,7 +2464,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_thumbnail_fingerprint_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_thumbnail_fingerprint_test
@@ -2511,8 +2476,7 @@ add_executable(thumbnail_generation_queue_test
 )
 
 target_link_libraries(thumbnail_generation_queue_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(thumbnail_generation_queue_test
@@ -2525,7 +2489,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(thumbnail_generation_queue_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME thumbnail_generation_queue_test
@@ -2572,7 +2536,7 @@ add_executable(play_session_controller_test
 )
 
 target_link_libraries(play_session_controller_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(play_session_controller_test
@@ -2580,7 +2544,7 @@ target_include_directories(play_session_controller_test
 )
 
 if(MSVC)
-    target_precompile_headers(play_session_controller_test REUSE_FROM engine_runtime)
+    target_precompile_headers(play_session_controller_test REUSE_FROM blunder_runtime_pch)
 endif()
 
 if(WIN32)
@@ -2599,7 +2563,7 @@ add_executable(play_preflight_test
 )
 
 target_link_libraries(play_preflight_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(play_preflight_test
@@ -2607,7 +2571,7 @@ target_include_directories(play_preflight_test
 )
 
 if(MSVC)
-    target_precompile_headers(play_preflight_test REUSE_FROM engine_runtime)
+    target_precompile_headers(play_preflight_test REUSE_FROM blunder_runtime_pch)
 endif()
 
 if(WIN32)
@@ -2626,7 +2590,7 @@ add_executable(dock_tab_activation_test
 )
 
 target_link_libraries(dock_tab_activation_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dock_tab_activation_test
@@ -2642,7 +2606,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dock_tab_activation_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dock_tab_activation_test
@@ -2653,7 +2617,7 @@ add_executable(editor_session_restore_test
 )
 
 target_link_libraries(editor_session_restore_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_compile_definitions(editor_session_restore_test
@@ -2669,7 +2633,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(editor_session_restore_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME editor_session_restore_test
@@ -2695,8 +2659,7 @@ add_executable(content_browser_test
 )
 
 target_link_libraries(content_browser_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(content_browser_test
@@ -2713,7 +2676,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(content_browser_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME content_browser_test
@@ -2724,8 +2687,7 @@ add_executable(asset_yaml_test
 )
 
 target_link_libraries(asset_yaml_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2733,7 +2695,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_yaml_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_yaml_test
@@ -2744,7 +2706,7 @@ add_executable(asset_registry_test
 )
 
 target_link_libraries(asset_registry_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -2752,7 +2714,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_registry_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_registry_test
@@ -2763,7 +2725,7 @@ add_executable(scene_serializer_test
 )
 
 target_link_libraries(scene_serializer_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_serializer_test
@@ -2775,7 +2737,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_serializer_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_serializer_test
@@ -2786,7 +2748,7 @@ add_executable(scene_index_test
 )
 
 target_link_libraries(scene_index_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_index_test
@@ -2798,7 +2760,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_index_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_index_test
@@ -2809,8 +2771,9 @@ add_executable(scene_behaviour_instantiate_test
 )
 
 target_link_libraries(scene_behaviour_instantiate_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
+add_dependencies(scene_behaviour_instantiate_test blunder_engine_c)
 
 target_include_directories(scene_behaviour_instantiate_test
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
@@ -2821,7 +2784,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_behaviour_instantiate_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_behaviour_instantiate_test
@@ -2832,7 +2795,7 @@ add_executable(scene_behaviour_export_test
 )
 
 target_link_libraries(scene_behaviour_export_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_behaviour_export_test
@@ -2844,7 +2807,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_behaviour_export_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_behaviour_export_test
@@ -2855,8 +2818,7 @@ add_executable(inspector_animation_player_clip_map_test
 )
 
 target_link_libraries(inspector_animation_player_clip_map_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(inspector_animation_player_clip_map_test
@@ -2868,7 +2830,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(inspector_animation_player_clip_map_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME inspector_animation_player_clip_map_test
@@ -2879,8 +2841,7 @@ add_executable(skeleton_hydration_test
 )
 
 target_link_libraries(skeleton_hydration_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(skeleton_hydration_test
@@ -2892,7 +2853,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skeleton_hydration_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skeleton_hydration_test
@@ -2903,8 +2864,7 @@ add_executable(inspector_add_menu_commands_test
 )
 
 target_link_libraries(inspector_add_menu_commands_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(inspector_add_menu_commands_test
@@ -2917,7 +2877,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(inspector_add_menu_commands_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME inspector_add_menu_commands_test
@@ -2929,7 +2889,7 @@ add_executable(scene_behaviour_mount_test
 )
 
 target_link_libraries(scene_behaviour_mount_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_include_directories(scene_behaviour_mount_test
@@ -2947,7 +2907,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_behaviour_mount_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 if(BLUNDER_DOTNET_EXE)
@@ -2988,7 +2948,7 @@ add_executable(asset_manager_guid_test
 )
 
 target_link_libraries(asset_manager_guid_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_manager_guid_test
@@ -3000,7 +2960,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_manager_guid_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_manager_guid_test
@@ -3011,7 +2971,7 @@ add_executable(asset_compiler_freshness_test
 )
 
 target_link_libraries(asset_compiler_freshness_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_compiler_freshness_test
@@ -3023,7 +2983,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_compiler_freshness_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_compiler_freshness_test
@@ -3034,8 +2994,7 @@ add_executable(asset_manager_fast_path_test
 )
 
 target_link_libraries(asset_manager_fast_path_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_manager_fast_path_test
@@ -3047,7 +3006,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_manager_fast_path_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_manager_fast_path_test
@@ -3058,8 +3017,7 @@ add_executable(asset_dependency_graph_test
 )
 
 target_link_libraries(asset_dependency_graph_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -3067,7 +3025,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_dependency_graph_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_dependency_graph_test
@@ -3078,7 +3036,7 @@ add_executable(asset_compiler_invalidate_test
 )
 
 target_link_libraries(asset_compiler_invalidate_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_compiler_invalidate_test
@@ -3090,7 +3048,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_compiler_invalidate_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_compiler_invalidate_test
@@ -3101,8 +3059,7 @@ add_executable(asset_watch_path_test
 )
 
 target_link_libraries(asset_watch_path_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_watch_path_test
@@ -3114,7 +3071,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_watch_path_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_watch_path_test
@@ -3125,8 +3082,7 @@ add_executable(asset_import_test
 )
 
 target_link_libraries(asset_import_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_import_test
@@ -3138,7 +3094,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_import_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_import_test
@@ -3149,8 +3105,7 @@ add_executable(asset_pipeline_smoke_test
 )
 
 target_link_libraries(asset_pipeline_smoke_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(asset_pipeline_smoke_test
@@ -3162,7 +3117,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(asset_pipeline_smoke_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME asset_pipeline_smoke_test
@@ -3173,8 +3128,7 @@ add_executable(skeleton_test
 )
 
 target_link_libraries(skeleton_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(skeleton_test
@@ -3186,7 +3140,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skeleton_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skeleton_test
@@ -3197,8 +3151,7 @@ add_executable(cpu_skinning_test
 )
 
 target_link_libraries(cpu_skinning_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(cpu_skinning_test
@@ -3211,7 +3164,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(cpu_skinning_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME cpu_skinning_test
@@ -3222,8 +3175,7 @@ add_executable(mesh_skin_cook_test
 )
 
 target_link_libraries(mesh_skin_cook_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mesh_skin_cook_test
@@ -3240,7 +3192,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(mesh_skin_cook_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME mesh_skin_cook_test
@@ -3251,8 +3203,7 @@ add_executable(meshlet_cook_test
 )
 
 target_link_libraries(meshlet_cook_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(meshlet_cook_test
@@ -3265,7 +3216,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(meshlet_cook_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME meshlet_cook_test
@@ -3276,8 +3227,7 @@ add_executable(meshlet_cull_test
 )
 
 target_link_libraries(meshlet_cull_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(meshlet_cull_test
@@ -3289,7 +3239,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(meshlet_cull_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME meshlet_cull_test
@@ -3300,8 +3250,7 @@ add_executable(mesh_shader_shadow_test
 )
 
 target_link_libraries(mesh_shader_shadow_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(mesh_shader_shadow_test
@@ -3314,7 +3263,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(mesh_shader_shadow_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME mesh_shader_shadow_test
@@ -3325,8 +3274,7 @@ add_executable(froxel_grid_test
 )
 
 target_link_libraries(froxel_grid_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(froxel_grid_test
@@ -3340,7 +3288,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(froxel_grid_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME froxel_grid_test
@@ -3351,8 +3299,7 @@ add_executable(vrs_rate_test
 )
 
 target_link_libraries(vrs_rate_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(vrs_rate_test
@@ -3366,7 +3313,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(vrs_rate_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME vrs_rate_test
@@ -3377,8 +3324,7 @@ add_executable(volumetric_fog_math_test
 )
 
 target_link_libraries(volumetric_fog_math_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(volumetric_fog_math_test
@@ -3392,7 +3338,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(volumetric_fog_math_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME volumetric_fog_math_test
@@ -3406,8 +3352,7 @@ add_executable(gpu_skinning_test
 )
 
 target_link_libraries(gpu_skinning_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
     PRIVATE cgltf
 )
 
@@ -3421,7 +3366,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(gpu_skinning_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME gpu_skinning_test
@@ -3432,8 +3377,7 @@ add_executable(skinning_pose_parity_test
 )
 
 target_link_libraries(skinning_pose_parity_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(skinning_pose_parity_test
@@ -3446,7 +3390,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skinning_pose_parity_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skinning_pose_parity_test
@@ -3457,8 +3401,7 @@ add_executable(animation_player_test
 )
 
 target_link_libraries(animation_player_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_player_test
@@ -3470,7 +3413,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_player_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_player_test
@@ -3481,8 +3424,7 @@ add_executable(animation_pipeline_test
 )
 
 target_link_libraries(animation_pipeline_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
     PRIVATE cgltf
 )
 
@@ -3496,7 +3438,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_pipeline_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_pipeline_test
@@ -3507,8 +3449,7 @@ add_executable(animation_tree_test
 )
 
 target_link_libraries(animation_tree_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_test
@@ -3520,7 +3461,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_test
@@ -3531,8 +3472,7 @@ add_executable(animation_tree_phase7_test
 )
 
 target_link_libraries(animation_tree_phase7_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_phase7_test
@@ -3544,7 +3484,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_phase7_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_phase7_test
@@ -3555,8 +3495,7 @@ add_executable(animation_tree_canvas_document_test
 )
 
 target_link_libraries(animation_tree_canvas_document_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_canvas_document_test
@@ -3568,7 +3507,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_canvas_document_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_canvas_document_test
@@ -3579,8 +3518,7 @@ add_executable(animation_tree_state_machine_v2_test
 )
 
 target_link_libraries(animation_tree_state_machine_v2_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_state_machine_v2_test
@@ -3592,7 +3530,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_state_machine_v2_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_state_machine_v2_test
@@ -3603,8 +3541,7 @@ add_executable(animation_tree_canvas_document_v2_test
 )
 
 target_link_libraries(animation_tree_canvas_document_v2_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_canvas_document_v2_test
@@ -3616,7 +3553,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_canvas_document_v2_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_canvas_document_v2_test
@@ -3627,8 +3564,7 @@ add_executable(animation_tree_live_snapshot_test
 )
 
 target_link_libraries(animation_tree_live_snapshot_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_live_snapshot_test
@@ -3640,7 +3576,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_live_snapshot_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_live_snapshot_test
@@ -3651,8 +3587,7 @@ add_executable(animation_tree_editor_controller_test
 )
 
 target_link_libraries(animation_tree_editor_controller_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_editor_controller_test
@@ -3664,7 +3599,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_editor_controller_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_editor_controller_test
@@ -3676,8 +3611,7 @@ add_executable(animation_blend_space_2d_test
 )
 
 target_link_libraries(animation_blend_space_2d_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_blend_space_2d_test
@@ -3689,7 +3623,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_blend_space_2d_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_blend_space_2d_test
@@ -3700,8 +3634,7 @@ add_executable(animation_tree_asset_test
 )
 
 target_link_libraries(animation_tree_asset_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_tree_asset_test
@@ -3713,7 +3646,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_asset_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_asset_test
@@ -3724,8 +3657,7 @@ add_executable(animation_sync_group_test
 )
 
 target_link_libraries(animation_sync_group_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_sync_group_test
@@ -3737,7 +3669,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_sync_group_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_sync_group_test
@@ -3748,8 +3680,7 @@ add_executable(cine_segment_service_test
 )
 
 target_link_libraries(cine_segment_service_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(cine_segment_service_test
@@ -3761,7 +3692,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(cine_segment_service_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME cine_segment_service_test
@@ -3772,8 +3703,7 @@ add_executable(animation_sampler_test
 )
 
 target_link_libraries(animation_sampler_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_sampler_test
@@ -3785,7 +3715,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_sampler_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_sampler_test
@@ -3796,8 +3726,7 @@ add_executable(animation_frame_order_test
 )
 
 target_link_libraries(animation_frame_order_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_frame_order_test
@@ -3809,7 +3738,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_frame_order_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_frame_order_test
@@ -3820,8 +3749,7 @@ add_executable(animation_preview_controller_test
 )
 
 target_link_libraries(animation_preview_controller_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_preview_controller_test
@@ -3836,7 +3764,7 @@ if(MSVC)
         LINK_FLAGS "/INCREMENTAL:NO")
 endif()
 
-# No PCH reuse: this TU + engine_runtime PCH produced a ~250MB PDB and hung ctest
+# No PCH reuse: this TU + blunder_runtime_pch produced a ~250MB PDB and hung ctest
 # on Debug startup (see dogwalk-animation-phase-4 task 4.1).
 
 add_test(NAME animation_preview_controller_test
@@ -3847,8 +3775,7 @@ add_executable(animation_clip_anatomy_test
 )
 
 target_link_libraries(animation_clip_anatomy_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_clip_anatomy_test
@@ -3871,8 +3798,7 @@ add_executable(animation_clip_editor_test
 )
 
 target_link_libraries(animation_clip_editor_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_clip_editor_test
@@ -3887,7 +3813,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_clip_editor_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_clip_editor_test
@@ -3898,8 +3824,7 @@ add_executable(animation_player_c_abi_test
 )
 
 target_link_libraries(animation_player_c_abi_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_include_directories(animation_player_c_abi_test
@@ -3911,7 +3836,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_player_c_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_player_c_abi_test
@@ -3922,8 +3847,7 @@ add_executable(animation_tree_c_abi_test
 )
 
 target_link_libraries(animation_tree_c_abi_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_include_directories(animation_tree_c_abi_test
@@ -3935,7 +3859,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_tree_c_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_tree_c_abi_test
@@ -3946,8 +3870,7 @@ add_executable(dogwalk_december_gameplay_test
 )
 
 target_link_libraries(dogwalk_december_gameplay_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_december_gameplay_test
@@ -3959,7 +3882,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_december_gameplay_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_december_gameplay_test
@@ -3970,8 +3893,7 @@ add_executable(animation_sync_cine_c_abi_test
 )
 
 target_link_libraries(animation_sync_cine_c_abi_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 
 target_include_directories(animation_sync_cine_c_abi_test
@@ -3983,7 +3905,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_sync_cine_c_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_sync_cine_c_abi_test
@@ -3994,8 +3916,7 @@ add_executable(dogwalk_import_test_rig
 )
 
 target_link_libraries(dogwalk_import_test_rig
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_import_test_rig
@@ -4012,7 +3933,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_import_test_rig
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_import_test_rig_self
@@ -4023,8 +3944,7 @@ add_executable(dogwalk_test_rig_play_acceptance_test
 )
 
 target_link_libraries(dogwalk_test_rig_play_acceptance_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_test_rig_play_acceptance_test
@@ -4037,7 +3957,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_test_rig_play_acceptance_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_test_rig_play_acceptance_test
@@ -4048,8 +3968,7 @@ add_executable(dogwalk_phase2_blend_gate_test
 )
 
 target_link_libraries(dogwalk_phase2_blend_gate_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase2_blend_gate_test
@@ -4062,7 +3981,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase2_blend_gate_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase2_blend_gate_test
@@ -4073,8 +3992,7 @@ add_executable(dogwalk_phase3_sync_cine_gate_test
 )
 
 target_link_libraries(dogwalk_phase3_sync_cine_gate_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase3_sync_cine_gate_test
@@ -4087,7 +4005,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase3_sync_cine_gate_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase3_sync_cine_gate_test
@@ -4098,8 +4016,7 @@ add_executable(dogwalk_phase3_mini_play_acceptance_test
 )
 
 target_link_libraries(dogwalk_phase3_mini_play_acceptance_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase3_mini_play_acceptance_test
@@ -4112,7 +4029,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase3_mini_play_acceptance_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase3_mini_play_acceptance_test
@@ -4123,8 +4040,7 @@ add_executable(dogwalk_phase4_tree_gate_test
 )
 
 target_link_libraries(dogwalk_phase4_tree_gate_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase4_tree_gate_test
@@ -4137,7 +4053,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase4_tree_gate_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase4_tree_gate_test
@@ -4148,8 +4064,7 @@ add_executable(dogwalk_phase4_mini_play_acceptance_test
 )
 
 target_link_libraries(dogwalk_phase4_mini_play_acceptance_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase4_mini_play_acceptance_test
@@ -4162,7 +4077,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase4_mini_play_acceptance_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase4_mini_play_acceptance_test
@@ -4173,8 +4088,7 @@ add_executable(dogwalk_phase5_engineering_gates_test
 )
 
 target_link_libraries(dogwalk_phase5_engineering_gates_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase5_engineering_gates_test
@@ -4186,7 +4100,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase5_engineering_gates_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase5_engineering_gates_test
@@ -4197,8 +4111,7 @@ add_executable(dogwalk_phase5_lean_play_acceptance_test
 )
 
 target_link_libraries(dogwalk_phase5_lean_play_acceptance_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase5_lean_play_acceptance_test
@@ -4210,7 +4123,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase5_lean_play_acceptance_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase5_lean_play_acceptance_test
@@ -4221,8 +4134,7 @@ add_executable(dogwalk_phase7_engineering_gates_test
 )
 
 target_link_libraries(dogwalk_phase7_engineering_gates_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase7_engineering_gates_test
@@ -4234,7 +4146,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase7_engineering_gates_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase7_engineering_gates_test
@@ -4245,8 +4157,7 @@ add_executable(dogwalk_phase7_lean_play_acceptance_test
 )
 
 target_link_libraries(dogwalk_phase7_lean_play_acceptance_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase7_lean_play_acceptance_test
@@ -4258,7 +4169,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase7_lean_play_acceptance_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase7_lean_play_acceptance_test
@@ -4269,8 +4180,7 @@ add_executable(skeleton_modifier_timing_test
 )
 
 target_link_libraries(skeleton_modifier_timing_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(skeleton_modifier_timing_test
@@ -4282,7 +4192,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skeleton_modifier_timing_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skeleton_modifier_timing_test
@@ -4293,8 +4203,7 @@ add_executable(skeleton_modifier_gate_a_test
 )
 
 target_link_libraries(skeleton_modifier_gate_a_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(skeleton_modifier_gate_a_test
@@ -4306,7 +4215,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(skeleton_modifier_gate_a_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME skeleton_modifier_gate_a_test
@@ -4317,8 +4226,7 @@ add_executable(dogwalk_phase6_look_at_product_test
 )
 
 target_link_libraries(dogwalk_phase6_look_at_product_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase6_look_at_product_test
@@ -4330,7 +4238,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase6_look_at_product_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase6_look_at_product_test
@@ -4341,8 +4249,7 @@ add_executable(dogwalk_phase6_paper_mouth_test
 )
 
 target_link_libraries(dogwalk_phase6_paper_mouth_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase6_paper_mouth_test
@@ -4354,7 +4261,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase6_paper_mouth_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase6_paper_mouth_test
@@ -4365,8 +4272,7 @@ add_executable(dogwalk_phase6_skeleton_attach_test
 )
 
 target_link_libraries(dogwalk_phase6_skeleton_attach_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase6_skeleton_attach_test
@@ -4378,7 +4284,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase6_skeleton_attach_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase6_skeleton_attach_test
@@ -4389,7 +4295,7 @@ add_executable(dogwalk_phase6_modifier_serialize_test
 )
 
 target_link_libraries(dogwalk_phase6_modifier_serialize_test
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase6_modifier_serialize_test
@@ -4402,7 +4308,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase6_modifier_serialize_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase6_modifier_serialize_test
@@ -4413,8 +4319,7 @@ add_executable(dogwalk_phase6_engineering_gates_test
 )
 
 target_link_libraries(dogwalk_phase6_engineering_gates_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase6_engineering_gates_test
@@ -4426,7 +4331,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase6_engineering_gates_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase6_engineering_gates_test
@@ -4437,8 +4342,7 @@ add_executable(dogwalk_phase6_lean_play_acceptance_test
 )
 
 target_link_libraries(dogwalk_phase6_lean_play_acceptance_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(dogwalk_phase6_lean_play_acceptance_test
@@ -4450,7 +4354,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(dogwalk_phase6_lean_play_acceptance_test
-  REUSE_FROM engine_runtime
+  REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME dogwalk_phase6_lean_play_acceptance_test
@@ -4461,8 +4365,7 @@ add_executable(inspector_skeleton_modifier_commands_test
 )
 
 target_link_libraries(inspector_skeleton_modifier_commands_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(inspector_skeleton_modifier_commands_test
@@ -4475,7 +4378,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(inspector_skeleton_modifier_commands_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME inspector_skeleton_modifier_commands_test
@@ -4486,8 +4389,7 @@ add_executable(animation_method_track_gate_a_test
 )
 
 target_link_libraries(animation_method_track_gate_a_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(animation_method_track_gate_a_test
@@ -4499,7 +4401,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(animation_method_track_gate_a_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME animation_method_track_gate_a_test
@@ -4510,8 +4412,7 @@ add_executable(method_track_yaml_test
 )
 
 target_link_libraries(method_track_yaml_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -4519,7 +4420,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(method_track_yaml_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME method_track_yaml_test
@@ -4530,8 +4431,7 @@ add_executable(method_track_gltf_import_test
 )
 
 target_link_libraries(method_track_gltf_import_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(method_track_gltf_import_test
@@ -4544,7 +4444,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(method_track_gltf_import_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME method_track_gltf_import_test
@@ -4625,8 +4525,7 @@ add_executable(physics_host_test
     "physics_host_test.cpp"
 )
 target_link_libraries(physics_host_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 target_include_directories(physics_host_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
@@ -4636,7 +4535,7 @@ if(MSVC)
     target_compile_options(physics_host_test PRIVATE /Zc:preprocessor)
 endif()
 target_precompile_headers(physics_host_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 add_test(NAME physics_host_test
          COMMAND physics_host_test)
@@ -4645,8 +4544,7 @@ add_executable(physics_c_abi_test
     "physics_c_abi_test.cpp"
 )
 target_link_libraries(physics_c_abi_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core blunder_engine_c
 )
 target_include_directories(physics_c_abi_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
@@ -4656,7 +4554,7 @@ if(MSVC)
     target_compile_options(physics_c_abi_test PRIVATE /Zc:preprocessor)
 endif()
 target_precompile_headers(physics_c_abi_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 add_test(NAME physics_c_abi_test
          COMMAND physics_c_abi_test)
@@ -4665,8 +4563,7 @@ add_executable(gltf_collision_extras_test
     "gltf_collision_extras_test.cpp"
 )
 target_link_libraries(gltf_collision_extras_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
 )
 target_include_directories(gltf_collision_extras_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
@@ -4676,7 +4573,7 @@ if(MSVC)
     target_compile_options(gltf_collision_extras_test PRIVATE /Zc:preprocessor)
 endif()
 target_precompile_headers(gltf_collision_extras_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 add_test(NAME gltf_collision_extras_test
          COMMAND gltf_collision_extras_test)
@@ -4711,8 +4608,7 @@ add_executable(sdfgi_cascade_test
 )
 
 target_link_libraries(sdfgi_cascade_test
-    PRIVATE engine_runtime
-    PRIVATE blunder_engine_c_static
+    PRIVATE blunder_engine_core
     PRIVATE vma
 )
 
@@ -4727,7 +4623,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(sdfgi_cascade_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME sdfgi_cascade_test
@@ -4782,8 +4678,8 @@ endif()
 add_test(NAME slint_binding_gen_test
          COMMAND slint_binding_gen_test)
 
-# Compiles slint_readonly_preview.cpp directly: engine_runtime already defines
-# slintSourceExportsWindow via slint_preview.cpp, so do not link engine_runtime.
+# Compiles slint_readonly_preview.cpp directly: blunder_engine_core already defines
+# slintSourceExportsWindow via slint_preview.cpp, so do not link blunder_engine_core.
 add_executable(slint_readonly_preview_test
     "slint_readonly_preview_test.cpp"
     "../runtime/function/slint/slint_readonly_preview.cpp"
@@ -4813,7 +4709,7 @@ add_executable(component_pool_test
 )
 
 target_link_libraries(component_pool_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 if(MSVC)
@@ -4821,7 +4717,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(component_pool_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME component_pool_test
@@ -4832,7 +4728,7 @@ add_executable(scene_generational_entity_test
 )
 
 target_link_libraries(scene_generational_entity_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_generational_entity_test
@@ -4844,7 +4740,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_generational_entity_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_generational_entity_test
@@ -4855,7 +4751,7 @@ add_executable(scene_transform_hierarchy_soa_test
 )
 
 target_link_libraries(scene_transform_hierarchy_soa_test
-    PRIVATE engine_runtime
+    PRIVATE blunder_engine_core
 )
 
 target_include_directories(scene_transform_hierarchy_soa_test
@@ -4867,7 +4763,7 @@ if(MSVC)
 endif()
 
 target_precompile_headers(scene_transform_hierarchy_soa_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME scene_transform_hierarchy_soa_test
@@ -4878,7 +4774,7 @@ add_executable(ecs_jobified_hot_systems_test
 )
 
 target_link_libraries(ecs_jobified_hot_systems_test
-    PRIVATE engine_runtime vma
+    PRIVATE blunder_engine_core vma
 )
 
 target_include_directories(ecs_jobified_hot_systems_test
@@ -4890,45 +4786,27 @@ if(MSVC)
 endif()
 
 target_precompile_headers(ecs_jobified_hot_systems_test
-    REUSE_FROM engine_runtime
+    REUSE_FROM blunder_runtime_pch
 )
 
 add_test(NAME ecs_jobified_hot_systems_test
          COMMAND ecs_jobified_hot_systems_test)
 
-# GNU ld is left-to-right on static archives and includes whole TUs.
-# global_context.cpp calls blunder_native_abi_fill_from_process, so the
-# C-ABI archive must appear *after* engine_runtime on the link line.
-# `PRIVATE blunder_engine_c_static` (PUBLIC engine_runtime) yields the
-# reverse order and leaves the symbol undefined. Repeat C-ABI at the end.
-# Skip Approach A hosts that LoadLibrary SHARED only.
-set(_blunder_c_abi_skip dotnet_host_test)
-get_property(_blunder_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-foreach(_tgt IN LISTS _blunder_test_targets)
-  if(NOT TARGET "${_tgt}")
-    continue()
-  endif()
-  get_target_property(_type "${_tgt}" TYPE)
-  if(NOT _type STREQUAL "EXECUTABLE")
-    continue()
-  endif()
-  if(_tgt IN_LIST _blunder_c_abi_skip)
-    continue()
-  endif()
-  get_target_property(_libs "${_tgt}" LINK_LIBRARIES)
-  if(NOT _libs)
-    continue()
-  endif()
-  set(_repeat_c_abi FALSE)
-  foreach(_lib IN LISTS _libs)
-    if(_lib STREQUAL "engine_runtime" OR _lib STREQUAL "blunder_engine_c_static")
-      set(_repeat_c_abi TRUE)
-    endif()
-  endforeach()
-  if(_repeat_c_abi)
-    target_link_libraries("${_tgt}" PRIVATE blunder_engine_c_static)
-  endif()
-endforeach()
-unset(_blunder_c_abi_skip)
-unset(_blunder_test_targets)
+add_executable(shared_core_singletons_test
+    "shared_core_singletons_test.cpp"
+)
 
+target_link_libraries(shared_core_singletons_test
+    PRIVATE blunder_engine_core blunder_engine_c
+)
+
+if(MSVC)
+    target_compile_options(shared_core_singletons_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(shared_core_singletons_test
+    REUSE_FROM blunder_runtime_pch
+)
+
+add_test(NAME shared_core_singletons_test
+         COMMAND shared_core_singletons_test)

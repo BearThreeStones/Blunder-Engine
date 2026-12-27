@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -12,7 +14,7 @@ class Texture2DAsset;
 class VulkanAllocator;
 class VulkanContext;
 
-class VulkanImage final {
+class BLUNDER_CORE_API VulkanImage final {
  public:
   VulkanImage() = default;
   ~VulkanImage() = default;

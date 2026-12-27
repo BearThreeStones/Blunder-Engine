@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -20,7 +22,7 @@ struct MeshLoaderImpl;
 /// Render-owned unique Mesh Asset residency. CPU half is Jobs (cooked
 /// `.meshbin` / Fast Path into Job data). GPU half is a per-tick `GpuMesh`
 /// budget on the RHI thread. Not AssetManager. Not Texture Loader.
-class MeshLoader final {
+class BLUNDER_CORE_API MeshLoader final {
  public:
   static constexpr uint32_t kDefaultGpuMeshBudget = 4;
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -76,7 +78,7 @@ struct CustomPassRecordContext {
   float clear_color[4]{0.0f, 0.0f, 0.0f, 1.0f};
 };
 
-class ICustomPassRuntime {
+class BLUNDER_CORE_API ICustomPassRuntime {
  public:
   virtual ~ICustomPassRuntime() = default;
 
@@ -108,7 +110,7 @@ struct RenderGraphExternalBinding {
   bool concurrent_queues{false};
 };
 
-struct RenderGraphBuildInputs {
+struct BLUNDER_CORE_API RenderGraphBuildInputs {
   uint32_t width{1};
   uint32_t height{1};
   uint32_t shadow_width{1024};
@@ -175,7 +177,7 @@ struct RenderGraphNodeBuildContext {
   FrameGraphPassHandle pass_handle{};
 };
 
-class RenderGraphCompiler final {
+class BLUNDER_CORE_API RenderGraphCompiler final {
  public:
   static bool packPushConstants(
       const std::vector<RenderGraphPushConstantEntry>& entries,

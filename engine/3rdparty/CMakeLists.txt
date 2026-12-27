@@ -11,6 +11,7 @@ include(${CMAKE_SOURCE_DIR}/cmake/yaml_cpp.cmake)
 set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
 add_subdirectory(glm)
 target_compile_definitions(glm INTERFACE GLM_FORCE_INTRINSICS)
+set(SPDLOG_BUILD_PIC ON CACHE BOOL "" FORCE)
 add_subdirectory(spdlog)
 
 if(MSVC)
@@ -28,6 +29,48 @@ set(BUILD_SHARED_LIBS OFF)
 add_subdirectory(EASTL)
 set(BUILD_SHARED_LIBS ${BLUNDER_BUILD_SHARED_LIBS_SAVED})
 unset(BLUNDER_BUILD_SHARED_LIBS_SAVED)
+
+# Fold EASTL into blunder_engine_core so gpEmptyBucketArray, gSharedPtrMutex,
+# and eastl::allocator have a single instance across DLL/EXE boundaries.
+# Do NOT edit engine/3rdparty/EASTL/ submodule; configure export/import here.
+target_compile_definitions(EASTL PRIVATE EASTL_USER_DEFINED_ALLOCATOR)
+if(WIN32)
+    target_compile_definitions(EASTL PRIVATE
+        EASTL_DLL=1
+        "EASTL_API=__declspec(dllexport)"
+    )
+elseif(UNIX)
+    target_compile_definitions(EASTL PRIVATE
+        "EASTL_API=__attribute__((visibility(\"default\")))"
+    )
+endif()
+
+add_library(blunder_eastl_interface INTERFACE)
+target_include_directories(blunder_eastl_interface INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/EASTL/include"
+    $<TARGET_PROPERTY:EABase,INTERFACE_INCLUDE_DIRECTORIES>
+)
+target_compile_definitions(blunder_eastl_interface INTERFACE
+    EASTL_USER_DEFINED_ALLOCATOR
+    EASTL_OPENSOURCE=1
+    _CHAR16T
+    _CRT_SECURE_NO_WARNINGS
+    _SCL_SECURE_NO_WARNINGS
+)
+if(WIN32)
+    target_compile_definitions(blunder_eastl_interface INTERFACE EASTL_DLL=1)
+elseif(UNIX)
+    target_compile_definitions(blunder_eastl_interface INTERFACE
+        "EASTL_API=__attribute__((visibility(\"default\")))"
+    )
+endif()
+if(MSVC)
+    set(_eastl_natvis "${CMAKE_CURRENT_SOURCE_DIR}/EASTL/doc/EASTL.natvis")
+    if(EXISTS "${_eastl_natvis}")
+        target_sources(blunder_eastl_interface INTERFACE "${_eastl_natvis}")
+    endif()
+    unset(_eastl_natvis)
+endif()
 
 # Assimp — Source Export (FBX/OBJ → Intermediate glTF). Static, no tools/tests.
 set(BLUNDER_BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
@@ -76,9 +119,41 @@ if(MSVC)
     endif()
 endif()
 
-# VMA - Vulkan Memory Allocator (header-only)
+# VMA - Vulkan Memory Allocator (header-only). Shim ensures BLUNDER_CORE_API
+# is defined before VMA_CALL_PRE so vulkan_allocator.cpp exports vma* symbols
+# from blunder_engine_core without editing the submodule.
+set(_vma_shim_dir "${CMAKE_CURRENT_BINARY_DIR}/vma_shim")
+file(MAKE_DIRECTORY "${_vma_shim_dir}")
+set(_vma_shim_path "${_vma_shim_dir}/vk_mem_alloc.h")
+set(_vma_shim_content
+"// Forwarding shim: intentionally NO #pragma once so VMA_IMPLEMENTATION\n"
+"// works even when an earlier header already included vk_mem_alloc.h.\n"
+"#include \"${CMAKE_SOURCE_DIR}/engine/src/runtime/core/base/core_export.h\"\n"
+"#ifndef VMA_CALL_PRE\n"
+"#define VMA_CALL_PRE BLUNDER_CORE_API\n"
+"#endif\n"
+"#include \"${CMAKE_CURRENT_SOURCE_DIR}/VulkanMemoryAllocator/include/vk_mem_alloc.h\"\n")
+string(JOIN "" _vma_shim_joined ${_vma_shim_content})
+set(_vma_shim_write TRUE)
+if(EXISTS "${_vma_shim_path}")
+    file(READ "${_vma_shim_path}" _vma_shim_existing)
+    if(_vma_shim_existing STREQUAL _vma_shim_joined)
+        set(_vma_shim_write FALSE)
+    endif()
+endif()
+if(_vma_shim_write)
+    file(WRITE "${_vma_shim_path}" "${_vma_shim_joined}")
+endif()
+unset(_vma_shim_path)
+unset(_vma_shim_content)
+unset(_vma_shim_joined)
+unset(_vma_shim_write)
+unset(_vma_shim_existing)
 add_library(vma INTERFACE)
-target_include_directories(vma INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/VulkanMemoryAllocator/include)
+target_include_directories(vma INTERFACE
+    "${_vma_shim_dir}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/VulkanMemoryAllocator/include"
+)
 
 # STB - Single-file image loaders.
 # stb is distributed as header-only sources; we generate a single

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -39,26 +41,26 @@ inline constexpr uint64_t k_texture_staging_pool_cap_bytes =
 /// Decide whether an upload uses the reusable staging pool, allocates a
 /// one-off staging buffer (for payloads larger than the pool cap), or waits
 /// for in-flight pooled uploads to drain.
-TextureStagingRoute planTextureStagingRoute(uint64_t byte_size,
+BLUNDER_CORE_API TextureStagingRoute planTextureStagingRoute(uint64_t byte_size,
                                             uint64_t outstanding_pool_bytes,
                                             uint64_t pool_cap_bytes,
                                             bool has_reusable_free_slot);
 
 /// Returns true for common normal-map filename suffixes so tangent-space normal
 /// maps stay uncompressed RGBA8 instead of suffering 5:6:5 BC1/BC3 quantization.
-bool isLikelyNormalMapPath(const eastl::string& key);
+BLUNDER_CORE_API bool isLikelyNormalMapPath(const eastl::string& key);
 
 /// Compress an RGBA8 image into BC1 (opaque) or BC3 (alpha) blocks using stb_dxt.
 /// Falls back cleanly (returns false, leaves `out_format` as Rgba8*) when
 /// dimensions are <4 or not multiples of 4, or when `skip_bc` is true.
-bool compressRgbaToBc(const uint8_t* rgba, uint32_t width, uint32_t height,
+BLUNDER_CORE_API bool compressRgbaToBc(const uint8_t* rgba, uint32_t width, uint32_t height,
                       bool srgb, bool skip_bc, std::vector<uint8_t>& out_bytes,
                       TextureBlockFormat& out_format);
 
 /// Render-owned color material texture residency. CPU file+decode is Jobs.
 /// GPU copies use a staging pool and timeline poll. Draws keep Bindless fallback
 /// until the copy value is reached. Not AssetManager.
-class TextureLoader final {
+class BLUNDER_CORE_API TextureLoader final {
  public:
   struct InitInfo {
     JobSystem* job_system{nullptr};

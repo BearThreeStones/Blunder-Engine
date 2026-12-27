@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <memory>
 #include <utility>
 
@@ -12,7 +14,7 @@ namespace Blunder {
 
 class DockNode;
 
-class DockWidget final {
+class BLUNDER_CORE_API DockWidget final {
  public:
   DockWidget(DockId id, eastl::string title, DockPanelKind panel_kind);
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "runtime/core/math/math_types.h"
@@ -17,7 +19,7 @@ struct Line3DRibbonSegment {
 };
 
 /// Immediate-mode debug lines. World units, Z-up. Not authorship gizmos.
-class DebugDraw final {
+class BLUNDER_CORE_API DebugDraw final {
  public:
   static constexpr float k_default_width_px = 1.0f;
   static constexpr float k_xray_alpha = 0.22f;

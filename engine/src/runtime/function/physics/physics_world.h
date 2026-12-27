@@ -1,10 +1,11 @@
 #pragma once
 
+#include "../../core/base/core_export.h"
 #include "function/physics/physics_types.h"
 
 namespace Blunder {
 
-class PhysicsWorld final {
+class BLUNDER_CORE_API PhysicsWorld final {
  public:
   [[nodiscard]] static PhysicsWorld* create();
   void destroy();

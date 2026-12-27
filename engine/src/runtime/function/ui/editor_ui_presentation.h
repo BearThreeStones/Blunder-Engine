@@ -3,6 +3,7 @@
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/function/render/blinn_phong_editor_settings.h"
 #include "runtime/resource/asset_import/asset_import_service.h"
 
@@ -11,7 +12,7 @@ namespace Blunder {
 class MaterialAsset;
 
 /// Slint-facing presentation API (implemented by SlintSystem).
-class IEditorUiPresentation {
+class BLUNDER_CORE_API IEditorUiPresentation {
  public:
   virtual ~IEditorUiPresentation() = default;
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <vulkan/vulkan.h>
 
 #include "runtime/function/render/rhi/i_command_list.h"
@@ -10,7 +12,7 @@ class VulkanContext;
 
 namespace vulkan_backend {
 
-class VulkanCommandList final : public rhi::ICommandList {
+class BLUNDER_CORE_API VulkanCommandList final : public rhi::ICommandList {
  public:
   VulkanCommandList() = default;
 

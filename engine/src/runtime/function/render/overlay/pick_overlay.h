@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <cgltf.h>
@@ -22,9 +24,9 @@ class VulkanContext;
 struct RenderView;
 
 /// On-demand GPU entity-ID pick prepass for viewport selection.
-class PickOverlay final : public Overlay {
+class BLUNDER_CORE_API PickOverlay final : public Overlay {
  public:
-  PickOverlay() = default;
+  PickOverlay();
   ~PickOverlay();
 
   void initialize(VulkanContext* ctx, VulkanAllocator* alloc, SlangCompiler* compiler,

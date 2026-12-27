@@ -3,9 +3,22 @@
 add_subdirectory(core/math/fixed)
 add_subdirectory(function/physics)
 
-add_library(engine_runtime STATIC
+add_library(blunder_engine_core SHARED
     engine.cpp
     engine.h
+    "core/base/core_export.h"
+    "core/debug/input_present_trace.cpp"
+    "core/debug/physics_frame_trace.cpp"
+    "core/reflection/native_abi_provider.h"
+    "core/reflection/native_abi_provider.cpp"
+    "function/physics/physics_character.cpp"
+    "function/physics/physics_collision.cpp"
+    "function/physics/physics_world.cpp"
+    "function/physics/physics_shapecast_trace.cpp"
+    "function/scene/character_controller_state.cpp"
+    "function/scene/play_camera_override.cpp"
+    "function/scene/walk_drive.cpp"
+    "resource/asset/asset.cpp"
     "platform/input/input_system.cpp"
     "platform/input/input_system.h"
     "platform/input/gameplay_input.cpp"
@@ -452,38 +465,18 @@ add_library(engine_runtime STATIC
 
 add_subdirectory(function/render)
 
-slint_target_sources(engine_runtime NAMESPACE BlunderPm
+slint_target_sources(blunder_engine_core NAMESPACE BlunderPm
     "function/slint/project_manager.slint"
 )
-slint_target_sources(engine_runtime NAMESPACE BlunderPlayerHud
+slint_target_sources(blunder_engine_core NAMESPACE BlunderPlayerHud
     "function/slint/player_hud_window.slint"
 )
-slint_target_sources(engine_runtime
-    "function/slint/content_browser.slint"
-    "function/slint/import_mesh_dialog.slint"
-    "function/slint/engine_open_progress_dialog.slint"
-    "function/slint/play_dirty_scene_dialog.slint"
-    "function/slint/browser_delete_dialog.slint"
-    "function/slint/detection_reimport_dialog.slint"
-    "function/slint/piercing_menu.slint"
-    "function/slint/hierarchy.slint"
-    "function/slint/inspector_panel.slint"
-    "function/slint/attachment_preview_card.slint"
-    "function/slint/axis_number_field.slint"
-    "function/slint/inspector_scalar_row.slint"
-    "function/slint/color_picker.slint"
-    "function/slint/inspector_color_cell.slint"
-    "function/slint/viewport_projection_toggle.slint"
-    "function/slint/frame_timing_hud.slint"
-    "function/slint/profiler_panel.slint"
-    "function/slint/render_graph_editor_panel.slint"
-    "function/slint/slint_designer_inspector_panel.slint"
+# Compile only the three top-level Slint roots actually included from C++.
+# The other .slint files are imported directly/transitively by editor_window.slint;
+# compiling them separately in the default namespace causes LNK2005 duplicates
+# when linking SHARED blunder_engine_core (previously masked by static archive selection).
+slint_target_sources(blunder_engine_core
     "function/slint/editor_window.slint"
-    "function/slint/transform_toolbar.slint"
-    "function/slint/animation_window_panel.slint"
-    "function/slint/animation_tree_canvas_panel.slint"
-    "function/slint/camera_preview_panel.slint"
-    "function/slint/console_panel.slint"
 )
 
 # Generated editor_window.cpp is ~10MB; Debug+PCH on that TU trips MSVC C1060.
@@ -517,11 +510,20 @@ if(MSVC)
     )
 endif()
 
-target_sources(engine_runtime PRIVATE ${RENDER_SOURCES})
+target_sources(blunder_engine_core PRIVATE ${RENDER_SOURCES})
 
-target_include_directories(engine_runtime
+set_target_properties(blunder_engine_core PROPERTIES
+    OUTPUT_NAME "blunder_engine_core"
+    DEBUG_POSTFIX ""
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
+target_include_directories(blunder_engine_core
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/..
+        ${CMAKE_SOURCE_DIR}/engine/3rdparty/spdlog/include
     PRIVATE
         # Vendored RenderDoc In-Application API header (renderdoc_app.h).
         # Used by function/render/debug/renderdoc_capture.cpp to drive
@@ -533,7 +535,7 @@ target_include_directories(engine_runtime
 # ============================================================================
 # Precompiled Headers (PCH) - Reduces compilation time
 # ============================================================================
-target_precompile_headers(engine_runtime
+target_precompile_headers(blunder_engine_core
     PRIVATE
         pch.h
 )
@@ -542,7 +544,7 @@ target_precompile_headers(engine_runtime
 # working without editing runtime sources by force-including the relative header
 # on every non-SKIP_PRECOMPILE_HEADERS C++ TU (sccache caches /FI cleanly).
 if(MSVC AND CMAKE_DISABLE_PRECOMPILE_HEADERS)
-    get_target_property(_blunder_rt_sources engine_runtime SOURCES)
+    get_target_property(_blunder_rt_sources blunder_engine_core SOURCES)
     foreach(_blunder_rt_src IN LISTS _blunder_rt_sources)
         if(_blunder_rt_src MATCHES "\\.(cpp|cxx|cc)$")
             get_source_file_property(_blunder_skip_pch "${_blunder_rt_src}" SKIP_PRECOMPILE_HEADERS)
@@ -558,49 +560,65 @@ if(MSVC AND CMAKE_DISABLE_PRECOMPILE_HEADERS)
     unset(_blunder_skip_pch)
 endif()
 
-# Tell EASTL to skip its default allocator implementations;
-# we provide our own in core/memory/eastl_allocator.cpp.
-# Applied to the EASTL target directly so the define is active when
-# EASTL's own source files (allocator_eastl.cpp) and headers compile.
-target_compile_definitions(EASTL
+# Export Blunder core symbols and folded EASTL runtime from blunder_engine_core.
+target_compile_definitions(blunder_engine_core
+    PRIVATE
+        BLUNDER_CORE_EXPORTS
+    INTERFACE
+        BLUNDER_CORE_SHARED
     PUBLIC
-        EASTL_USER_DEFINED_ALLOCATOR
+        SPDLOG_COMPILED_LIB
 )
+if(WIN32)
+    target_compile_definitions(blunder_engine_core PRIVATE
+        "EASTL_API=__declspec(dllexport)"
+    )
+endif()
 
 # Enable conformant preprocessor for __VA_OPT__ support (C++20)
 if(MSVC)
-    target_compile_options(engine_runtime PRIVATE /Zc:preprocessor)
+    target_compile_options(blunder_engine_core PRIVATE /Zc:preprocessor)
+    target_compile_options(blunder_engine_core PUBLIC /wd4251 /wd4275 /utf-8)
+    # EASTL/allocator.h declares operator==(const allocator&, const allocator&)
+    # without EASTL_API, so export its definition from eastl_allocator.cpp
+    # without editing the EASTL submodule.
+    target_link_options(blunder_engine_core PRIVATE
+        "/EXPORT:??8eastl@@YA_NAEBVallocator@0@0@Z"
+    )
 endif()
 
-# Cap cl.exe /MP workers (VS generator ignores /MPn �?see cmake/compiler.cmake).
-blunder_msvc_limit_cl_mp(engine_runtime)
+# Cap cl.exe /MP workers (VS generator ignores /MPn - see cmake/compiler.cmake).
+blunder_msvc_limit_cl_mp(blunder_engine_core)
 
-target_link_libraries(engine_runtime
+target_link_libraries(blunder_engine_core
     PUBLIC
-        EASTL
+        blunder_eastl_interface
         glm
+        blunder_fixed_math
+        Vulkan::Vulkan
+        vma
+        Slint::Slint
+        SDL3::SDL3
+        # Invariant: never call spdlog::* directly outside blunder_engine_core
+        # (static spdlog keeps a per-DSO registry instance; use LogSystem).
         spdlog
-        blunder_physics
+    PRIVATE
+        $<LINK_LIBRARY:WHOLE_ARCHIVE,EASTL>
         Recast
         Detour
         DetourCrowd
         DetourTileCache
-        Vulkan::Vulkan
-        Slint::Slint
-        SDL3::SDL3
-    PRIVATE
         cgltf
         assimp
         stb
-        vma
         slang::slang
         yaml-cpp
         meshoptimizer
 )
 
 if(TARGET efsw)
-    target_compile_definitions(engine_runtime PRIVATE BLUNDER_HAS_EFSW=1)
-    target_link_libraries(engine_runtime PRIVATE efsw)
+    target_compile_definitions(blunder_engine_core PRIVATE BLUNDER_HAS_EFSW=1)
+    target_link_libraries(blunder_engine_core PRIVATE efsw)
 endif()
 
 # Local checkout: compile in Editor Session root when no --project-root so VS F5
@@ -614,7 +632,7 @@ if(NOT DEFINED BLUNDER_DEFAULT_PROJECT_ROOT OR BLUNDER_DEFAULT_PROJECT_ROOT STRE
 endif()
 
 if(NOT BLUNDER_PACKAGED_BUILD AND NOT BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
-    target_compile_definitions(engine_runtime
+    target_compile_definitions(blunder_engine_core
         PUBLIC
             BLUNDER_PROJECT_ROOT="${BLUNDER_DEFAULT_PROJECT_ROOT}"
     )
@@ -625,58 +643,60 @@ else()
 endif()
 
 if(WIN32)
-    target_link_libraries(engine_runtime PRIVATE mfplat mfreadwrite mfuuid ole32)
+    target_link_libraries(blunder_engine_core PRIVATE mfplat mfreadwrite mfuuid ole32)
 endif()
 if(BLUNDER_RENDER_BACKEND STREQUAL "d3d12")
-    target_compile_definitions(engine_runtime PRIVATE BLUNDER_RENDER_BACKEND_D3D12=1)
+    target_compile_definitions(blunder_engine_core PRIVATE BLUNDER_RENDER_BACKEND_D3D12=1)
 else()
-    target_compile_definitions(engine_runtime PRIVATE BLUNDER_RENDER_BACKEND_VULKAN=1)
+    target_compile_definitions(blunder_engine_core PRIVATE BLUNDER_RENDER_BACKEND_VULKAN=1)
 endif()
 
 if(WIN32)
-    target_link_libraries(engine_runtime PRIVATE d3d12 dxgi ws2_32)
+    target_link_libraries(blunder_engine_core PRIVATE d3d12 dxgi ws2_32)
+elseif(UNIX AND NOT APPLE)
+    target_link_libraries(blunder_engine_core PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 if(TRACY_ENABLE)
-    target_link_libraries(engine_runtime PRIVATE TracyClient)
-    target_compile_definitions(engine_runtime PRIVATE
+    target_link_libraries(blunder_engine_core PRIVATE TracyClient)
+    target_compile_definitions(blunder_engine_core PRIVATE
         TRACY_ENABLE
         TRACY_ON_DEMAND
         TRACY_ONLY_LOCALHOST
         TRACY_NO_BROADCAST
     )
-    message(STATUS "[Blunder] Tracy Client linked into engine_runtime (on-demand, localhost)")
+    message(STATUS "[Blunder] Tracy Client linked into blunder_engine_core (on-demand, localhost)")
 endif()
 
-# C-ABI lives outside engine_runtime so SHARED and static consumers do not
-# duplicate ObjectDB/ClassDB globals in one process.
-add_library(blunder_engine_c_static STATIC
-    "core/reflection/engine_c_abi.cpp"
-    "core/reflection/engine_c_abi_physics.cpp"
-    "core/reflection/engine_c_abi_debug_draw.cpp"
-    "core/reflection/engine_c_abi_camera.cpp"
-    "core/reflection/engine_c_abi_walk.cpp"
-    "core/reflection/engine_c_abi_audio.cpp"
-    "core/reflection/engine_c_abi_shell.cpp"
+# Consumer-side PCH host compiled with dllimport definitions (BLUNDER_CORE_SHARED,
+# EASTL_DLL=1) so consumers never inherit dllexport macros from blunder_engine_core.
+add_library(blunder_runtime_pch STATIC
+    "pch_stub.cpp"
 )
-target_include_directories(blunder_engine_c_static
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/..
+target_include_directories(blunder_runtime_pch
     PRIVATE
-        ${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
-target_link_libraries(blunder_engine_c_static
-    PUBLIC
-        engine_runtime
+target_link_libraries(blunder_runtime_pch
+    PRIVATE
+        blunder_eastl_interface
+        glm
+        spdlog
+)
+target_compile_definitions(blunder_runtime_pch
+    PRIVATE
+        BLUNDER_CORE_SHARED
 )
 if(MSVC)
-    target_compile_options(blunder_engine_c_static PRIVATE /Zc:preprocessor)
+    target_compile_options(blunder_runtime_pch PRIVATE /Zc:preprocessor /wd4251 /wd4275 /utf-8)
 endif()
+blunder_msvc_limit_cl_mp(blunder_runtime_pch)
+target_precompile_headers(blunder_runtime_pch
+    PRIVATE
+        pch.h
+)
 
-# SHARED C-ABI DLL for Approach A / single-image hosts (LoadLibrary +
-# blunder_native_abi_fill_from_module). In-process CoreCLR uses registered
-# BlunderNativeAbi pointers (fill_from_process / blunder_engine_c_static) �?
-# do not also LoadLibrary SHARED for Object traffic beside the static image.
+# SHARED C-ABI DLL linking the single shared blunder_engine_core image.
 add_library(blunder_engine_c SHARED
     "core/reflection/engine_c_abi.cpp"
     "core/reflection/engine_c_abi_physics.cpp"
@@ -694,25 +714,51 @@ target_include_directories(blunder_engine_c
 )
 target_link_libraries(blunder_engine_c
     PRIVATE
-        engine_runtime
+        blunder_engine_core
 )
 target_compile_definitions(blunder_engine_c
     PRIVATE
         BLUNDER_ENGINE_C_EXPORTS
+    INTERFACE
+        BLUNDER_ENGINE_C_DLL
 )
 # Keep DLL basename stable for Approach A / single-image LoadLibrary hosts.
 set_target_properties(blunder_engine_c PROPERTIES
     OUTPUT_NAME "blunder_engine_c"
     DEBUG_POSTFIX ""
-    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin/Release"
-    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin/RelWithDebInfo"
-    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin/MinSizeRel"
-    ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug"
-    ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin/Release"
-    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug"
-    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin/Release"
 )
+if(WIN32)
+    set_target_properties(blunder_engine_c PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+    )
+elseif(UNIX AND NOT APPLE)
+    # Use a linker version script instead of -fvisibility=hidden so 3rdparty
+    # header declarations without visibility attributes (e.g. eastl::operator==)
+    # remain default-visible imports while only blunder_* symbols are exported.
+    set(_blunder_c_version_script "${CMAKE_CURRENT_BINARY_DIR}/blunder_engine_c.map")
+    set(_blunder_c_version_script_content "{\n  global:\n    blunder_*;\n  local:\n    *;\n};\n")
+    set(_blunder_c_write_map TRUE)
+    if(EXISTS "${_blunder_c_version_script}")
+        file(READ "${_blunder_c_version_script}" _blunder_c_existing_map)
+        if(_blunder_c_existing_map STREQUAL _blunder_c_version_script_content)
+            set(_blunder_c_write_map FALSE)
+        endif()
+    endif()
+    if(_blunder_c_write_map)
+        file(WRITE "${_blunder_c_version_script}" "${_blunder_c_version_script_content}")
+    endif()
+    target_link_options(blunder_engine_c PRIVATE
+        "-Wl,--version-script=${_blunder_c_version_script}"
+    )
+    set_property(TARGET blunder_engine_c APPEND PROPERTY
+        LINK_DEPENDS "${_blunder_c_version_script}")
+    unset(_blunder_c_version_script)
+    unset(_blunder_c_version_script_content)
+    unset(_blunder_c_write_map)
+    unset(_blunder_c_existing_map)
+endif()
 if(MSVC)
     target_compile_options(blunder_engine_c PRIVATE /Zc:preprocessor)
 endif()
@@ -815,18 +861,42 @@ set(BLUNDER_DOTNET_EXE "${BLUNDER_DOTNET_EXE}" PARENT_SCOPE)
 
 if(BLUNDER_HAS_NETHOST)
     message(STATUS "Blunder nethost: ${BLUNDER_NETHOST_DIR}")
-    target_compile_definitions(engine_runtime PUBLIC BLUNDER_HAS_NETHOST=1)
-    # PUBLIC: static engine_runtime leaves nethost symbols unresolved for
-    # SHARED consumers (blunder_engine_c) that must also link nethost.
-    target_include_directories(engine_runtime PRIVATE "${BLUNDER_NETHOST_DIR}")
-    target_link_directories(engine_runtime PUBLIC "${BLUNDER_NETHOST_DIR}")
-    target_link_libraries(engine_runtime PUBLIC nethost)
+    target_compile_definitions(blunder_engine_core PUBLIC BLUNDER_HAS_NETHOST=1)
+    target_include_directories(blunder_engine_core PRIVATE "${BLUNDER_NETHOST_DIR}")
+    target_link_directories(blunder_engine_core PRIVATE "${BLUNDER_NETHOST_DIR}")
+    target_link_libraries(blunder_engine_core PRIVATE nethost)
+    if(UNIX AND NOT APPLE)
+        set_property(TARGET blunder_engine_core APPEND PROPERTY
+            BUILD_RPATH "${BLUNDER_NETHOST_DIR}")
+        if(EXISTS "${BLUNDER_NETHOST_DIR}/libnethost.so")
+            add_custom_command(TARGET blunder_engine_core POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${BLUNDER_NETHOST_DIR}/libnethost.so"
+                    "$<TARGET_FILE_DIR:blunder_engine_core>/libnethost.so"
+                COMMENT "Copying libnethost.so beside blunder_engine_core"
+            )
+        endif()
+    endif()
 else()
-    target_compile_definitions(engine_runtime PUBLIC BLUNDER_HAS_NETHOST=0)
+    target_compile_definitions(blunder_engine_core PUBLIC BLUNDER_HAS_NETHOST=0)
     message(WARNING
         "nethost not found (need .NET 10 host pack under DOTNET_ROOT or "
         "beside `dotnet` on PATH). DotNetHost::start will return false. "
         "Install .NET 10 SDK and/or set DOTNET_ROOT.")
+endif()
+
+# Single centralized Windows DLL staging hook beside bin/<Config>/ so all
+# executables and tests find every shared dependency without per-test copies.
+if(WIN32)
+    blunder_copy_runtime_dlls(blunder_engine_core)
+    if(BLUNDER_HAS_NETHOST AND EXISTS "${BLUNDER_NETHOST_DIR}/nethost.dll")
+        add_custom_command(TARGET blunder_engine_core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_NETHOST_DIR}/nethost.dll"
+                "$<TARGET_FILE_DIR:blunder_engine_core>/nethost.dll"
+            COMMENT "Copying nethost.dll beside blunder_engine_core"
+        )
+    endif()
 endif()
 
 set(BLUNDER_SCRIPTHOST_CSPROJ

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <atomic>
 #include <cstdint>
 
@@ -29,7 +31,7 @@ struct VulkanContextCreateInfo {
   const char* slang_build_tag{nullptr};
 };
 
-class VulkanContext final {
+class BLUNDER_CORE_API VulkanContext final {
  public:
   VulkanContext() = default;
   ~VulkanContext() = default;

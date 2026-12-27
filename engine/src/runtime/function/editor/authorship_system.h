@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -42,26 +44,26 @@ inline bool authorshipSystemEnabled(EngineHostMode host_mode) {
 }
 
 /// Load a Scene Asset from disk by Play-entry virtual path. No Authorship System.
-AuthorshipStatus loadOnDiskScene(FileSystem* file_system,
+BLUNDER_CORE_API AuthorshipStatus loadOnDiskScene(FileSystem* file_system,
                                  const eastl::string& scene_virtual_path,
                                  Scene& out_scene);
 
-AuthorshipStatus queryOnDiskNames(FileSystem* file_system,
+BLUNDER_CORE_API AuthorshipStatus queryOnDiskNames(FileSystem* file_system,
                                   const eastl::string& scene_virtual_path,
                                   eastl::vector<eastl::string>& out_names);
 
-AuthorshipStatus queryOnDiskEntity(FileSystem* file_system,
+BLUNDER_CORE_API AuthorshipStatus queryOnDiskEntity(FileSystem* file_system,
                                    const eastl::string& scene_virtual_path,
                                    const eastl::string& name,
                                    AuthorshipEntityQuery& out_entity);
 
-AuthorshipStatus diagnoseOnDiskPlay(FileSystem* file_system,
+BLUNDER_CORE_API AuthorshipStatus diagnoseOnDiskPlay(FileSystem* file_system,
                                     const eastl::string& scene_virtual_path,
                                     const std::filesystem::path& project_root,
                                     eastl::vector<Issue>& out_issues);
 
 /// Editor-only Registered System hosting the Authorship contract.
-class AuthorshipSystem final {
+class BLUNDER_CORE_API AuthorshipSystem final {
  public:
   void initialize(SceneSystem* scenes, DocumentHistory* history, FileSystem* fs,
                   EditorSelectionSystem* selection,

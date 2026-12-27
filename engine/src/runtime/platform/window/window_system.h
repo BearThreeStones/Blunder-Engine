@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <SDL3/SDL.h>
 
 #include <vulkan/vulkan.h>
@@ -20,7 +22,7 @@ struct WindowCreateInfo {
   int pos_y{0};
 };
 
-class WindowSystem final {
+class BLUNDER_CORE_API WindowSystem final {
  public:
   WindowSystem() = default;
   ~WindowSystem();

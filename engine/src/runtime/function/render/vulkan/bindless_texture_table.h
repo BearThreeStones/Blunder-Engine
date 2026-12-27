@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <mutex>
 
@@ -11,7 +13,7 @@ class VulkanTexture;
 
 /// Host-side stable indices for the Bindless texture table. Slot 0 is fallback
 /// and is never assigned to a loaded texture.
-class BindlessTextureIndexTable {
+class BLUNDER_CORE_API BindlessTextureIndexTable {
  public:
   static constexpr uint32_t k_capacity = 1024;
   static constexpr uint32_t k_fallback_index = 0;
@@ -25,7 +27,7 @@ class BindlessTextureIndexTable {
 };
 
 /// One sampled-image + sampler table per Vulkan device.
-class BindlessTextureTable {
+class BLUNDER_CORE_API BindlessTextureTable {
  public:
   void initialize(VkDevice device);
   void shutdown();

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -53,6 +55,6 @@ inline TerrainKind terrainKindFromGroups(const eastl::vector<eastl::string>& gro
 }
 
 /// Downward area ray. Ice wins over snow. None when the ray misses an area.
-TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position);
+BLUNDER_CORE_API TerrainKind probeTerrain(SceneInstance& scene, const Vec3& position);
 
 }  // namespace Blunder

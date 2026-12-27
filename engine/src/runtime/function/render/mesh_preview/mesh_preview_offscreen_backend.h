@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -37,7 +39,7 @@ class SceneInstance;
 
 /// Owns the dedicated Mesh Preview RT, deferred lighting path, and CPU readback.
 /// Separate from RenderSystem's Camera Preview and main viewport targets.
-class MeshPreviewOffscreenBackend final : public IMeshPreviewRenderBackend,
+class BLUNDER_CORE_API MeshPreviewOffscreenBackend final : public IMeshPreviewRenderBackend,
                                           public ISceneStillGpuBackend {
  public:
   static constexpr PreviewRenderTargetOwner k_render_target_owner =

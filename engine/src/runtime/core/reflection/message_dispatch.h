@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "runtime/core/object/object_id.h"
@@ -30,7 +32,7 @@ struct MessageArg {
 using MessageHookFn = void (*)(void* script_peer, MessageId id,
                                const MessageArg* args, int argc);
 
-class MessageDispatch {
+class BLUNDER_CORE_API MessageDispatch {
  public:
   static void clear();
   static MessageId registerName(const char* name);

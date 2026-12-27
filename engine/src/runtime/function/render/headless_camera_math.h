@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/geometry.h"
 #include "runtime/core/math/math_types.h"
 #include "runtime/function/render/render_view.h"
@@ -30,38 +31,38 @@ struct HeadlessOrbitBasis {
 };
 
 /// Parses "ex,ey,ez,tx,ty,tz" via std::sscanf("%f,%f,%f,%f,%f,%f") == 6.
-bool parseLookatEnv(const char* env, Vec3& out_eye, Vec3& out_target);
+BLUNDER_CORE_API bool parseLookatEnv(const char* env, Vec3& out_eye, Vec3& out_target);
 
 /// Dynamic near clip: glm::max(base_near_clip, distance * 0.002f).
-float computeDynamicNearClip(float base_near_clip, float distance);
+BLUNDER_CORE_API float computeDynamicNearClip(float base_near_clip, float distance);
 
 /// Z-up orthonormal basis from pitch/yaw.
-HeadlessOrbitBasis computeOrbitDirectionVectors(float pitch, float yaw);
+BLUNDER_CORE_API HeadlessOrbitBasis computeOrbitDirectionVectors(float pitch, float yaw);
 
 /// Projection matrix with Vulkan Y-flip and perspective/ortho cubic transition
 /// (glm::perspectiveZO / glm::orthoZO, [1][1] *= -1.0f, smooth_t = t*t*(3-2*t)).
-Mat4 computeEditorProjectionMatrix(float render_width, float render_height,
-                                   float vertical_fov, float distance,
-                                   float near_clip, float far_clip,
-                                   float projection_transition_t = 0.0f);
+BLUNDER_CORE_API Mat4 computeEditorProjectionMatrix(float render_width, float render_height,
+                                                    float vertical_fov, float distance,
+                                                    float near_clip, float far_clip,
+                                                    float projection_transition_t = 0.0f);
 
 /// Pure look-at view computation matching EditorCamera::snapLookAt.
-RenderView computeLookAtRenderView(const Vec3& eye, const Vec3& target,
-                                   const HeadlessCameraParams& params = {},
-                                   float* out_pitch = nullptr,
-                                   float* out_yaw = nullptr);
+BLUNDER_CORE_API RenderView computeLookAtRenderView(const Vec3& eye, const Vec3& target,
+                                                    const HeadlessCameraParams& params = {},
+                                                    float* out_pitch = nullptr,
+                                                    float* out_yaw = nullptr);
 
-RenderView computeLookAtRenderView(const Vec3& eye, const Vec3& target,
-                                   const ViewportRect& viewport);
+BLUNDER_CORE_API RenderView computeLookAtRenderView(const Vec3& eye, const Vec3& target,
+                                                    const ViewportRect& viewport);
 
 /// Pure world-AABB framing view computation matching EditorCamera::snapFocusOnAABB,
 /// recomputing near_clip and projection after retreat and min_eye_z lift.
-RenderView computeWorldAabbRenderView(const AABB& bounds,
-                                      const HeadlessCameraParams& params = {},
+BLUNDER_CORE_API RenderView computeWorldAabbRenderView(const AABB& bounds,
+                                                       const HeadlessCameraParams& params = {},
                                       float* out_pitch = nullptr,
                                       float* out_yaw = nullptr);
 
-RenderView computeWorldAabbRenderView(const AABB& bounds,
-                                      const ViewportRect& viewport);
+BLUNDER_CORE_API RenderView computeWorldAabbRenderView(const AABB& bounds,
+                                                       const ViewportRect& viewport);
 
 }  // namespace Blunder

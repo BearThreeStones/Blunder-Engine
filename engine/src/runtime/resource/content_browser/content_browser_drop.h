@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 namespace Blunder {
@@ -13,11 +15,11 @@ enum class ContentBrowserDragCursorKind {
   not_allowed
 };
 
-ContentBrowserDropKind classifyContentBrowserDrop(
+BLUNDER_CORE_API ContentBrowserDropKind classifyContentBrowserDrop(
     const eastl::string& virtual_path);
 
 /// Three-state cursor: pointer (viewport mesh/scene), move (folder), not-allowed.
-ContentBrowserDragCursorKind resolveContentBrowserDragCursor(
+BLUNDER_CORE_API ContentBrowserDragCursorKind resolveContentBrowserDragCursor(
     bool is_dragging, bool over_viewport, bool over_folder,
     ContentBrowserDropKind kind);
 

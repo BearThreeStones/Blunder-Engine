@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <glm/vec3.hpp>
@@ -116,7 +118,7 @@ struct MeshMaterialOverride {
 struct MeshAssetDescriptor;
 
 /// `texture_guids` = Import-discovered ∪ non-empty override slot GUIDs.
-void rebuildMeshTextureGuids(MeshAssetDescriptor& descriptor);
+BLUNDER_CORE_API void rebuildMeshTextureGuids(MeshAssetDescriptor& descriptor);
 
 struct MeshAssetDescriptor {
   eastl::string guid;

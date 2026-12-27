@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/vector.h"
 
 #include "runtime/core/math/math_types.h"
@@ -83,7 +85,7 @@ inline Mat4 multiplyMat4Simd(const Mat4& a, const Mat4& b) {
 
 /// Slot-indexed Structure-of-Arrays transform hierarchy with lazy CSR depth
 /// buckets and iterative depth-sorted world-matrix propagation.
-class TransformHierarchy final {
+class BLUNDER_CORE_API TransformHierarchy final {
  public:
   static constexpr uint32_t k_invalid_slot = ~0u;
   static constexpr uint32_t k_parallel_min_grain = 128u;

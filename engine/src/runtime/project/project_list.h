@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -15,7 +17,7 @@ struct ProjectListEntry {
   std::int64_t last_opened_unix{0};
 };
 
-class ProjectList final {
+class BLUNDER_CORE_API ProjectList final {
  public:
   bool load(const std::filesystem::path& store_path);
   bool save(const std::filesystem::path& store_path) const;
@@ -36,13 +38,13 @@ class ProjectList final {
 };
 
 /// Default user-level store path (e.g. %APPDATA%/Blunder/project_list.yaml).
-std::filesystem::path defaultProjectListStorePath();
+BLUNDER_CORE_API std::filesystem::path defaultProjectListStorePath();
 
 /// Canonical parent directory for user-created Projects (not the engine checkout).
 /// Windows: `E:/Blunder Projects`. Ensures the directory exists when possible.
-std::filesystem::path defaultProjectsDirectory();
+BLUNDER_CORE_API std::filesystem::path defaultProjectsDirectory();
 
 /// Formats Project List last-opened for Manager rows. Unset/non-positive → "—".
-eastl::string formatProjectLastOpenedDisplay(std::int64_t last_opened_unix);
+BLUNDER_CORE_API eastl::string formatProjectLastOpenedDisplay(std::int64_t last_opened_unix);
 
 }  // namespace Blunder

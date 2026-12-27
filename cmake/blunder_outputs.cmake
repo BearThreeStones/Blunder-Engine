@@ -1,7 +1,8 @@
 # Shared output-layout helpers for Blunder product and test binaries.
 #
-# Product:  ${CMAKE_BINARY_DIR}/bin/<Config>/
-# Tests:    ${CMAKE_BINARY_DIR}/tests/<Config>/
+# Product & Tests (unified so executables sit beside shared libraries):
+#   Runtime / Shared Libs: ${CMAKE_BINARY_DIR}/bin/<Config>/
+#   Static Archives:       ${CMAKE_BINARY_DIR}/lib/<Config>/
 
 # VS 2022+/2026 debugger uses Path.IsPathFullyQualified: "E:/foo" is rejected as
 # "not a complete path". Write a native Windows cwd for F5.
@@ -14,33 +15,38 @@ function(blunder_set_debugger_working_directory target)
 endfunction()
 
 macro(blunder_use_bin_outputs)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG
-        "${CMAKE_BINARY_DIR}/bin/Debug")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE
-        "${CMAKE_BINARY_DIR}/bin/Release")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO
-        "${CMAKE_BINARY_DIR}/bin/RelWithDebInfo")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL
-        "${CMAKE_BINARY_DIR}/bin/MinSizeRel")
-    if(NOT CMAKE_CONFIGURATION_TYPES AND CMAKE_BUILD_TYPE)
-        set(CMAKE_RUNTIME_OUTPUT_DIRECTORY
-            "${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE}")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin/Release")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin/RelWithDebInfo")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin/MinSizeRel")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin/Release")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin/RelWithDebInfo")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin/MinSizeRel")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/lib/Debug")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/lib/Release")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/lib/RelWithDebInfo")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/lib/MinSizeRel")
+    if(NOT CMAKE_CONFIGURATION_TYPES)
+        set(_blunder_cfg "${CMAKE_BUILD_TYPE}")
+        if(NOT _blunder_cfg)
+            set(_blunder_cfg "Debug")
+        endif()
+        set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/${_blunder_cfg}")
+        set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/${_blunder_cfg}")
+        set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/${_blunder_cfg}")
+        unset(_blunder_cfg)
+    endif()
+    if(UNIX AND NOT APPLE)
+        set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
+        set(CMAKE_BUILD_RPATH_USE_ORIGIN TRUE)
+        set(CMAKE_INSTALL_RPATH "$ORIGIN")
+        list(APPEND CMAKE_BUILD_RPATH "$ORIGIN")
     endif()
 endmacro()
 
 macro(blunder_use_test_outputs)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG
-        "${CMAKE_BINARY_DIR}/tests/Debug")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE
-        "${CMAKE_BINARY_DIR}/tests/Release")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO
-        "${CMAKE_BINARY_DIR}/tests/RelWithDebInfo")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL
-        "${CMAKE_BINARY_DIR}/tests/MinSizeRel")
-    if(NOT CMAKE_CONFIGURATION_TYPES AND CMAKE_BUILD_TYPE)
-        set(CMAKE_RUNTIME_OUTPUT_DIRECTORY
-            "${CMAKE_BINARY_DIR}/tests/${CMAKE_BUILD_TYPE}")
-    endif()
+    blunder_use_bin_outputs()
 endmacro()
 
 # Copy Slang + target runtime DLLs next to a product executable (Windows).
@@ -82,7 +88,7 @@ function(blunder_copy_runtime_dlls target)
         endif()
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_RUNTIME_DLLS:${target}>
             $<TARGET_FILE_DIR:${target}>
         COMMAND_EXPAND_LISTS

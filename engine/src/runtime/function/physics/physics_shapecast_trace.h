@@ -3,6 +3,7 @@
 /// Debug counters for MoveAndSlide shapecasts. Gated by BLUNDER_DEBUG_INPUT_PRESENT.
 /// Does not change query geometry. No BVH / rebuild path is added here.
 
+#include "../../core/base/core_export.h"
 #include "../../core/debug/input_present_trace.h"
 
 #include <chrono>
@@ -51,20 +52,11 @@ struct Tick {
   CastSample samples[8]{};
 };
 
-inline Tick& current() {
-  static Tick tick;
-  return tick;
-}
+BLUNDER_CORE_API Tick& current();
 
-inline int& shapecastDepth() {
-  static thread_local int depth = 0;
-  return depth;
-}
+BLUNDER_CORE_API int& shapecastDepth();
 
-inline Kind& currentKind() {
-  static thread_local Kind kind = Kind::Unknown;
-  return kind;
-}
+BLUNDER_CORE_API Kind& currentKind();
 
 struct ShapecastScope {
   ShapecastScope() { ++shapecastDepth(); }

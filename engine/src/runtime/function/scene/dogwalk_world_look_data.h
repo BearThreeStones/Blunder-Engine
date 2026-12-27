@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/math_types.h"
 
 namespace Blunder {
@@ -43,13 +44,21 @@ struct DogWalkAuthoredAreaVolume {
   float half_height;
 };
 
+BLUNDER_CORE_API
 extern const DogWalkAuthoredDirectional k_dogwalk_directionals[];
+BLUNDER_CORE_API
 extern const uint32_t k_dogwalk_directional_count;
+BLUNDER_CORE_API
 extern const DogWalkAuthoredSpot k_dogwalk_spots[];
+BLUNDER_CORE_API
 extern const uint32_t k_dogwalk_spot_count;
+BLUNDER_CORE_API
 extern const DogWalkAuthoredLightArea k_dogwalk_light_areas[];
+BLUNDER_CORE_API
 extern const uint32_t k_dogwalk_light_area_count;
+BLUNDER_CORE_API
 extern const DogWalkAuthoredAreaVolume k_dogwalk_area_volumes[];
+BLUNDER_CORE_API
 extern const uint32_t k_dogwalk_area_volume_count;
 
 }  // namespace Blunder

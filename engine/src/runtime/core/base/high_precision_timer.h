@@ -1,10 +1,12 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 namespace Blunder {
 
-class HighPrecisionTimer final {
+class BLUNDER_CORE_API HighPrecisionTimer final {
  public:
   void reset();
   float tick();

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/resource/asset/asset_descriptor.h"
@@ -17,21 +19,21 @@ struct AssetInspectorIdentity {
 };
 
 /// True for Content Browser Mesh descriptor paths (e.g. assets/Meshes/foo.mesh.yaml).
-bool isMeshAssetDescriptorPath(const eastl::string& virtual_path);
+BLUNDER_CORE_API bool isMeshAssetDescriptorPath(const eastl::string& virtual_path);
 
 /// Basename for UI display (e.g. Sponza.mesh.yaml).
-eastl::string meshAssetDisplayNameFromPath(const eastl::string& virtual_path);
+BLUNDER_CORE_API eastl::string meshAssetDisplayNameFromPath(const eastl::string& virtual_path);
 
 /// Fills read-only Asset Inspector identity for a Mesh descriptor virtual path.
-bool resolveMeshAssetInspectorIdentity(
+BLUNDER_CORE_API bool resolveMeshAssetInspectorIdentity(
     const eastl::string& descriptor_virtual_path, const AssetRegistry* registry,
     FileSystem* file_system, AssetInspectorIdentity& out_identity);
 
-bool loadMeshAssetDescriptor(const eastl::string& descriptor_virtual_path,
+BLUNDER_CORE_API bool loadMeshAssetDescriptor(const eastl::string& descriptor_virtual_path,
                              FileSystem* file_system,
                              MeshAssetDescriptor& out_descriptor);
 
-bool saveMeshAssetDescriptor(const eastl::string& descriptor_virtual_path,
+BLUNDER_CORE_API bool saveMeshAssetDescriptor(const eastl::string& descriptor_virtual_path,
                              FileSystem* file_system,
                              const MeshAssetDescriptor& descriptor);
 

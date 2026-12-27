@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -19,7 +21,7 @@ struct BehaviourCatalogType {
 
 /// Loads `<project>/.blunder/behaviour_catalog.json` produced by
 /// Blunder.ScriptsCatalog after a successful Scripts build.
-bool loadBehaviourTypeCatalog(const std::filesystem::path& json_path,
+BLUNDER_CORE_API bool loadBehaviourTypeCatalog(const std::filesystem::path& json_path,
                               eastl::vector<BehaviourCatalogType>& out,
                               eastl::string& error);
 

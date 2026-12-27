@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -32,27 +34,27 @@ struct SlintHotPicture {
 // except the player HUD. The extension target is extension_panel.slint in that
 // directory. Docking, menus, other components, and paths outside the directory
 // are not refreshed.
-SlintHotTarget slintHotRefreshTarget(const std::filesystem::path& slint_dir,
+BLUNDER_CORE_API SlintHotTarget slintHotRefreshTarget(const std::filesystem::path& slint_dir,
                                       const std::filesystem::path& file);
 
 // True when `source` (or a file it imports from inside the directory) imports a
 // path outside `slint_dir`, including a package import.
-bool slintHotImportLeavesDirectory(const std::filesystem::path& slint_dir,
+BLUNDER_CORE_API bool slintHotImportLeavesDirectory(const std::filesystem::path& slint_dir,
                                     const std::filesystem::path& file,
                                     std::string_view source);
 
 // Compiles `source` as `file` with the interpreter. Does not instantiate a
 // window, bind callbacks, or touch dock registration.
-SlintHotCompile slintHotCompileSource(const std::filesystem::path& slint_dir,
+BLUNDER_CORE_API SlintHotCompile slintHotCompileSource(const std::filesystem::path& slint_dir,
                                        const std::filesystem::path& file,
                                        std::string_view source);
 
 // A failed compile stores the error and leaves has_picture unchanged.
 // A successful compile clears the error.
-void slintHotNoteCompile(SlintHotPicture& picture, const SlintHotCompile& compiled);
+BLUNDER_CORE_API void slintHotNoteCompile(SlintHotPicture& picture, const SlintHotCompile& compiled);
 
 // `<executable_dir>/extensions/panel.slint`. One file. No package lookup.
-std::filesystem::path externalPanelSlintPath(const std::filesystem::path& executable_dir);
+BLUNDER_CORE_API std::filesystem::path externalPanelSlintPath(const std::filesystem::path& executable_dir);
 
 // present is false when the file is missing. ok is true only when that one file
 // compiles. Imports that leave its folder are refused. Nothing is instantiated.
@@ -62,7 +64,7 @@ struct ExternalPanelLoad {
   std::string error;
 };
 
-ExternalPanelLoad inspectExternalPanelFile(const std::filesystem::path& file);
+BLUNDER_CORE_API ExternalPanelLoad inspectExternalPanelFile(const std::filesystem::path& file);
 
 // What a successful redraw of `file` also does. A failed compile does none of this:
 // the last picture stays and the error is shown.
@@ -72,11 +74,11 @@ struct SlintHotFollowup {
   bool rebind_callbacks{false};
 };
 
-SlintHotFollowup slintHotRefreshFollowup(const std::filesystem::path& file, bool compiled_ok);
+BLUNDER_CORE_API SlintHotFollowup slintHotRefreshFollowup(const std::filesystem::path& file, bool compiled_ok);
 
 // The first time a key is seen, its stamp is remembered and the result is none.
 // A later stamp change returns `target`.
-class SlintHotWatch {
+class BLUNDER_CORE_API SlintHotWatch {
  public:
   SlintHotTarget consider(const std::string& key, std::filesystem::file_time_type stamp,
                           SlintHotTarget target);
@@ -93,7 +95,7 @@ class SlintHotWatch {
 // the executable. After a successful save, redraws that surface, reapplies its
 // dock placement, and rebinds its C++ callbacks. A compile error keeps the last
 // picture and shows the error. The editor process is not reloaded.
-class SlintHotRefresh {
+class BLUNDER_CORE_API SlintHotRefresh {
  public:
   SlintHotRefresh();
   ~SlintHotRefresh();

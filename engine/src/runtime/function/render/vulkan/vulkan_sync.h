@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -11,7 +13,7 @@ namespace Blunder {
 
 class VulkanContext;
 
-class VulkanSync final {
+class BLUNDER_CORE_API VulkanSync final {
  public:
   static constexpr uint32_t k_max_frames_in_flight = 2;
 

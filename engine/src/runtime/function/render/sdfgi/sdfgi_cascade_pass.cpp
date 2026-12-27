@@ -216,6 +216,8 @@ uint32_t countIntersectingTriangles(
 
 }  // namespace
 
+SdfgiCascadePass::SdfgiCascadePass() = default;
+
 SdfgiCascadePass::~SdfgiCascadePass() { shutdown(); }
 
 void SdfgiCascadePass::initialize(VulkanContext* context,

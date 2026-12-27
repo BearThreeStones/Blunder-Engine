@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -11,7 +13,7 @@ namespace Blunder {
 class Skeleton;
 
 /// Chain slot for a type name absent from the SkeletonModifier type catalog.
-class MissingSkeletonModifier final : public SkeletonModifier {
+class BLUNDER_CORE_API MissingSkeletonModifier final : public SkeletonModifier {
  public:
   explicit MissingSkeletonModifier(eastl::string authored_type);
 

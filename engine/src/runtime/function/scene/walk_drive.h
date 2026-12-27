@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 namespace Blunder {
 
 /// One frame of walk, leash, and camera inputs from the game script.
@@ -43,8 +45,8 @@ struct WalkDrive final {
   int use_stamina{0};
 };
 
-WalkDrive currentWalkDrive();
-void setWalkDrive(const WalkDrive& drive);
-void clearWalkDrive();
+BLUNDER_CORE_API WalkDrive currentWalkDrive();
+BLUNDER_CORE_API void setWalkDrive(const WalkDrive& drive);
+BLUNDER_CORE_API void clearWalkDrive();
 
 }  // namespace Blunder

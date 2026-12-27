@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -77,14 +79,14 @@ enum class FrameGraphQfotKind : uint8_t {
 
 inline constexpr uint32_t k_invalid_pool_slot = ~0u;
 
-const char* frameGraphFormatName(FrameGraphFormat format);
-bool isDepthFormat(FrameGraphFormat format);
-const char* frameGraphUsageName(FrameGraphUsage usage);
-const char* frameGraphQueueKindName(FrameGraphQueueKind queue);
-const char* frameGraphQfotKindName(FrameGraphQfotKind kind);
-const char* frameGraphAccessKindName(FrameGraphAccessKind access);
-const char* frameGraphResourceKindName(FrameGraphResourceKind kind);
-const char* frameGraphResourceShapeName(FrameGraphResourceShape shape);
+BLUNDER_CORE_API const char* frameGraphFormatName(FrameGraphFormat format);
+BLUNDER_CORE_API bool isDepthFormat(FrameGraphFormat format);
+BLUNDER_CORE_API const char* frameGraphUsageName(FrameGraphUsage usage);
+BLUNDER_CORE_API const char* frameGraphQueueKindName(FrameGraphQueueKind queue);
+BLUNDER_CORE_API const char* frameGraphQfotKindName(FrameGraphQfotKind kind);
+BLUNDER_CORE_API const char* frameGraphAccessKindName(FrameGraphAccessKind access);
+BLUNDER_CORE_API const char* frameGraphResourceKindName(FrameGraphResourceKind kind);
+BLUNDER_CORE_API const char* frameGraphResourceShapeName(FrameGraphResourceShape shape);
 
 struct FrameGraphResourceDesc {
   FrameGraphFormat format{FrameGraphFormat::Undefined};
@@ -278,22 +280,22 @@ struct FrameGraphBarrierSync {
   bool is_buffer{false};
 };
 
-const char* frameGraphImageLayoutName(FrameGraphImageLayout layout);
-std::string frameGraphStageFlagsName(FrameGraphStageFlags flags);
-std::string frameGraphAccessFlagsName(FrameGraphAccessFlags flags);
+BLUNDER_CORE_API const char* frameGraphImageLayoutName(FrameGraphImageLayout layout);
+BLUNDER_CORE_API std::string frameGraphStageFlagsName(FrameGraphStageFlags flags);
+BLUNDER_CORE_API std::string frameGraphAccessFlagsName(FrameGraphAccessFlags flags);
 
-FrameGraphSyncState deriveFrameGraphSyncState(
+BLUNDER_CORE_API FrameGraphSyncState deriveFrameGraphSyncState(
     const FrameGraphResourceState& state, FrameGraphResourceShape shape);
-FrameGraphBarrierSync deriveFrameGraphBarrierSync(
+BLUNDER_CORE_API FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape);
-FrameGraphSyncState deriveFrameGraphSyncState(
+BLUNDER_CORE_API FrameGraphSyncState deriveFrameGraphSyncState(
     const FrameGraphResourceState& state, FrameGraphResourceShape shape,
     FrameGraphFormat format);
-FrameGraphBarrierSync deriveFrameGraphBarrierSync(
+BLUNDER_CORE_API FrameGraphBarrierSync deriveFrameGraphBarrierSync(
     const FrameGraphBarrier& barrier, FrameGraphResourceShape shape,
     FrameGraphFormat format);
 
-class IFrameGraphAllocator {
+class BLUNDER_CORE_API IFrameGraphAllocator {
  public:
   virtual ~IFrameGraphAllocator() = default;
 
@@ -303,7 +305,7 @@ class IFrameGraphAllocator {
       const FrameGraphResourceDesc& desc) = 0;
 };
 
-class IFrameGraphRecorder {
+class BLUNDER_CORE_API IFrameGraphRecorder {
  public:
   virtual ~IFrameGraphRecorder() = default;
 
@@ -349,7 +351,7 @@ class FrameGraph;
 //   resources for reuse; same-frame graph.reset() / setup mutation releases
 //   borrowed slots back to the pool immediately when the pool frame epoch has
 //   not advanced.
-class FrameGraphTransientPool final {
+class BLUNDER_CORE_API FrameGraphTransientPool final {
  public:
   struct BackendCallbacks {
     std::function<std::unique_ptr<rhi::IGpuTexture>(
@@ -463,7 +465,7 @@ struct FrameGraphSnapshot {
   std::vector<FrameGraphSubmission> submissions;
 };
 
-class GraphBuilder final {
+class BLUNDER_CORE_API GraphBuilder final {
  public:
   explicit GraphBuilder(FrameGraph& graph);
 
@@ -498,7 +500,7 @@ class GraphBuilder final {
   FrameGraph* m_graph{nullptr};
 };
 
-class FrameGraph final {
+class BLUNDER_CORE_API FrameGraph final {
  public:
   FrameGraph() = default;
   ~FrameGraph();

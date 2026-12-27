@@ -1,4 +1,5 @@
 #include "runtime/core/reflection/engine_c_abi.h"
+#include "runtime/core/reflection/native_abi_provider.h"
 
 #include "runtime/core/log/console_ring.h"
 #include "runtime/core/math/math_types.h"
@@ -1825,6 +1826,18 @@ int blunder_skeleton_modifier_add(BlunderObjectId id, const char* type_name,
   *out_index = static_cast<int>(object->getSkeletonModifierCount()) - 1;
   return BLUNDER_ENGINE_OK;
 }
+
+namespace {
+struct NativeAbiFillerRegistrar {
+  NativeAbiFillerRegistrar() {
+    Blunder::setProcessNativeAbiFiller(&blunder_native_abi_fill_from_process);
+  }
+  ~NativeAbiFillerRegistrar() {
+    Blunder::clearProcessNativeAbiFiller(&blunder_native_abi_fill_from_process);
+  }
+};
+const NativeAbiFillerRegistrar g_native_abi_filler_registrar{};
+}  // namespace
 
 void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   if (out == nullptr) {

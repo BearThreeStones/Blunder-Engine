@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 namespace Blunder {
@@ -70,111 +72,111 @@ constexpr uint32_t k_sdfgi_cascade_slice_debug_descriptor_binding_count = 4;
 /// True when extracted (set, binding[, kind]) tuples equal expected tuples.
 /// `expected_sets` nullptr means every expected binding is set 0.
 /// `expected_kinds` nullptr skips kind comparison.
-bool shaderResourceBindingsMatch(const ShaderResourceLayout& layout,
+BLUNDER_CORE_API bool shaderResourceBindingsMatch(const ShaderResourceLayout& layout,
                                  const uint32_t* expected_bindings,
                                  uint32_t expected_count,
                                  const uint32_t* expected_sets = nullptr,
                                  const ShaderDescriptorKind* expected_kinds =
                                      nullptr);
 
-void fillSequentialExpectedBindings(uint32_t* bindings, uint32_t* count,
+BLUNDER_CORE_API void fillSequentialExpectedBindings(uint32_t* bindings, uint32_t* count,
                                     uint32_t n);
 
-void fillSkinnedShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSkinnedShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                        uint32_t* count,
                                        ShaderDescriptorKind* kinds);
 
-void fillPbrMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillPbrMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                  uint32_t* count, bool skinned,
                                  ShaderDescriptorKind* kinds);
 
 /// `engine/shaders/gbuffer.slang` / `gbuffer_skinned.slang` record-path bindings.
-void fillGBufferExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillGBufferExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                  uint32_t* count, bool skinned,
                                  ShaderDescriptorKind* kinds);
 
 /// `engine/shaders/deferred_lighting.slang` record-path bindings (set 0 only).
-void fillDeferredLightingExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillDeferredLightingExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                           uint32_t* count,
                                           ShaderDescriptorKind* kinds);
 
-void fillFroxelFillExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillFroxelFillExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                     uint32_t* count,
                                     ShaderDescriptorKind* kinds);
 
-void fillVrsSobelExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillVrsSobelExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                   uint32_t* count,
                                   ShaderDescriptorKind* kinds);
 
-void fillVrsRateMaskExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillVrsRateMaskExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                      uint32_t* count,
                                      ShaderDescriptorKind* kinds);
 
-void fillGpuDrivenPbrExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillGpuDrivenPbrExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                       uint32_t* count,
                                       ShaderDescriptorKind* kinds);
 
-void fillGpuDrivenGBufferExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillGpuDrivenGBufferExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                           uint32_t* count,
                                           ShaderDescriptorKind* kinds);
 
-void fillGpuDrivenShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillGpuDrivenShadowExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                          uint32_t* count,
                                          ShaderDescriptorKind* kinds);
 
-void fillMeshletCullExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillMeshletCullExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                      uint32_t* count,
                                      ShaderDescriptorKind* kinds);
 
-void fillMeshletEmitExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillMeshletEmitExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                      uint32_t* count,
                                      ShaderDescriptorKind* kinds);
 
-void fillMeshTaskCmdPackExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillMeshTaskCmdPackExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                          uint32_t* count,
                                          ShaderDescriptorKind* kinds);
 
-void fillHizPyramidExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillHizPyramidExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                     uint32_t* count,
                                     ShaderDescriptorKind* kinds);
 
-void fillMeshletHizRetestExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillMeshletHizRetestExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                           uint32_t* count,
                                           ShaderDescriptorKind* kinds);
 
-void fillGpuDrivenMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillGpuDrivenMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                        uint32_t* count,
                                        ShaderDescriptorKind* kinds);
 
-void fillGpuDrivenGBufferMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillGpuDrivenGBufferMeshExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                               uint32_t* count,
                                               ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeClearExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSdfgiCascadeClearExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                            uint32_t* count,
                                            ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeVoxelizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSdfgiCascadeVoxelizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                               uint32_t* count,
                                               ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeJfaExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSdfgiCascadeJfaExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                          uint32_t* count,
                                          ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeFinalizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSdfgiCascadeFinalizeExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                               uint32_t* count,
                                               ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeInjectExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSdfgiCascadeInjectExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                             uint32_t* count,
                                             ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeProbesExpectedBindings(uint32_t* bindings, uint32_t* sets,
+BLUNDER_CORE_API void fillSdfgiCascadeProbesExpectedBindings(uint32_t* bindings, uint32_t* sets,
                                             uint32_t* count,
                                             ShaderDescriptorKind* kinds);
 
-void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
+BLUNDER_CORE_API void fillSdfgiCascadeSliceDebugExpectedBindings(uint32_t* bindings,
                                                 uint32_t* sets, uint32_t* count,
                                                 ShaderDescriptorKind* kinds);
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include <cstdint>
@@ -79,7 +81,7 @@ struct EditorSessionLaunch {
   MachineCliArgs cli;
 };
 
-bool isMachineCliVerb(const char* arg);
+BLUNDER_CORE_API bool isMachineCliVerb(const char* arg);
 
 /// Resolves the Editor Session project root for `engine_editor`.
 /// Prefer `--project-root` (unquoted paths with spaces are rejoined while
@@ -89,13 +91,13 @@ bool isMachineCliVerb(const char* arg);
 /// `--mcp-attach` is a stdio bridge to the windowed editor pipe; it does not
 /// open a Session and does not require `--project-root`.
 /// Adapters require `--project-root`. CLI + `--windowed` stays forbidden.
-EditorSessionLaunch resolveEditorSessionLaunch(
+BLUNDER_CORE_API EditorSessionLaunch resolveEditorSessionLaunch(
     int argc, char** argv, bool debug_build,
     const std::filesystem::path& compiled_project_root);
 
 /// Windowed `engine_editor` (double-click, Project Manager, `--project-root`)
 /// hosts the local MCP named-pipe / Unix-socket server. Headless, `--mcp`
 /// stdio, CLI, and `--mcp-attach` do not.
-bool mcpShouldListenOnLaunch(const EditorSessionLaunch& launch);
+BLUNDER_CORE_API bool mcpShouldListenOnLaunch(const EditorSessionLaunch& launch);
 
 }  // namespace Blunder

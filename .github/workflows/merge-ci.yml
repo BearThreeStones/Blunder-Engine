@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MERGE_CI_CTEST_REGEX: "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test)$"
+  MERGE_CI_CTEST_REGEX: "^(classdb_test|variant_test|object_db_test|ptrcall_lifecycle_test|native_abi_test|shared_core_singletons_test)$"
   CMAKE_BUILD_PARALLEL_LEVEL: "1"
 
 jobs:
@@ -221,7 +221,7 @@ jobs:
           }
 
           Invoke-TimedStep "configure" { & $cmake --preset vs2026-debug -DBLUNDER_CL_MP_COUNT=1 }
-          Invoke-TimedStep "build" { & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test -- /m:1 /p:CL_MPCount=1 }
+          Invoke-TimedStep "build" { & $cmake --build build/vs2026-debug --config Debug --target classdb_test variant_test object_db_test ptrcall_lifecycle_test native_abi_test shared_core_singletons_test -- /m:1 /p:CL_MPCount=1 }
 
           $searchRoots = @(
             (Join-Path $env:GITHUB_WORKSPACE ".cmake_deps"),

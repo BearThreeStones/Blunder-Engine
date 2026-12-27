@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -14,12 +16,12 @@
 namespace Blunder {
 
 /// Device-free bytes-per-pixel helper for FrameGraphFormat (0 for Undefined).
-uint32_t frameGraphFormatBytesPerPixel(FrameGraphFormat format);
+BLUNDER_CORE_API uint32_t frameGraphFormatBytesPerPixel(FrameGraphFormat format);
 
 /// Deterministic device-free VRAM estimate for a FrameGraph resource.
 /// Buffers return desc.size; textures account for width*height*depth*layers*
 /// samples*bpp and mip chain (~1.33x when mip_count > 1).
-uint64_t estimateFrameGraphResourceBytes(FrameGraphResourceShape shape,
+BLUNDER_CORE_API uint64_t estimateFrameGraphResourceBytes(FrameGraphResourceShape shape,
                                          const FrameGraphResourceDesc& desc);
 
 /// Per-pass CPU recording timing captured by executor (device-free).
@@ -182,16 +184,16 @@ struct FrameGraphLiveCaptureMetadata {
 
 /// Maps a FrameGraph pass debug name to its exact GpuTimestampZone name if
 /// instrumented, or returns nullptr when the pass has no hardware timestamp.
-const char* mapPassNameToGpuTimestampZone(std::string_view pass_name);
+BLUNDER_CORE_API const char* mapPassNameToGpuTimestampZone(std::string_view pass_name);
 
 /// Builds a complete device-free FrameGraphLiveSnapshot from a compiled/planned
 /// FrameGraph plus capture metadata. Matches GPU zone names strictly by exact
 /// pass/zone name mapping (never invents GPU timing for unmatched passes).
-FrameGraphLiveSnapshot buildFrameGraphLiveSnapshot(
+BLUNDER_CORE_API FrameGraphLiveSnapshot buildFrameGraphLiveSnapshot(
     const FrameGraph& graph, const FrameGraphLiveCaptureMetadata& meta);
 
 /// Thread-safe single-producer / multi-consumer snapshot mailbox.
-class FrameGraphLiveSnapshotStore final {
+class BLUNDER_CORE_API FrameGraphLiveSnapshotStore final {
  public:
   void setCaptureEnabled(bool enabled) {
     m_capture_enabled.store(enabled, std::memory_order_release);

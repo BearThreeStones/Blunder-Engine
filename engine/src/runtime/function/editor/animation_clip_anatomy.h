@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -47,13 +49,13 @@ struct AnimationAnatomyRow {
 /// Group the clip's existing tracks by bone first appearance, ordering each
 /// group Position -> Rotation -> Scale and omitting channels the clip lacks.
 /// Method keys never produce rows; the bound Skeleton is never consulted.
-AnimationClipAnatomy buildClipAnatomy(const AnimationClipData& clip);
+BLUNDER_CORE_API AnimationClipAnatomy buildClipAnatomy(const AnimationClipData& clip);
 
-const char* animationAnatomyChannelLabel(AnimationAnatomyChannel channel);
+BLUNDER_CORE_API const char* animationAnatomyChannelLabel(AnimationAnatomyChannel channel);
 
 /// Editor Session chrome for Clip anatomy: bone-name filter and bone-group
 /// fold. Never reaches Document History, the Scene, or the AnimationClip.
-class AnimationAnatomySession final {
+class BLUNDER_CORE_API AnimationAnatomySession final {
  public:
   const eastl::string& filter() const { return m_filter; }
   void setFilter(const eastl::string& query) { m_filter = query; }

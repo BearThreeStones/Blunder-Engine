@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -657,7 +659,7 @@ inline glm::vec3 sdfgiClosestPointOnTriangle(const glm::vec3& p,
 }
 
 /// CPU reference twin of the GPU finalize pass: returns (albedo.rgb, signed_dist).
-glm::vec4 sdfgiEvaluateVoxelCpu(const glm::vec3& world_pos,
+BLUNDER_CORE_API glm::vec4 sdfgiEvaluateVoxelCpu(const glm::vec3& world_pos,
                                 const SdfgiTriangleGpu* triangles,
                                 size_t triangle_count, float max_distance,
                                 float tie_epsilon = 1e-4f);
@@ -668,41 +670,41 @@ glm::vec4 sdfgiEvaluateVoxelCpu(const glm::vec3& world_pos,
 ///   BLUNDER_SDFGI_SLICE_AXIS=x|y|z
 ///   BLUNDER_SDFGI_SLICE_POS=0.0..1.0
 ///   BLUNDER_SDFGI_SLICE_MODE=sdf|split|albedo|radiance
-SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv();
+BLUNDER_CORE_API SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv();
 
 /// Builds Step 2 light-injection inputs from the active scene's primary
 /// directional sun light and WorldEnvironment procedural sky settings (falling
 /// back to editor directional light when `scene == nullptr`).
-SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
+BLUNDER_CORE_API SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     const SceneInstance* scene, const EnvironmentComponent* world_env,
     bool world_look_enabled, const glm::vec3* fallback_sun_dir = nullptr,
     const glm::vec3* fallback_sun_color = nullptr);
 
 /// Path/name heuristic using existing engine conventions (se-world foliage
 /// libraries, bushes, shrubs, grass, leaves).
-bool pathLooksLikeSdfgiVegetation(const char* path_or_name);
+BLUNDER_CORE_API bool pathLooksLikeSdfgiVegetation(const char* path_or_name);
 
 /// Material/path check using existing engine paper-card flags & glTF helpers.
-bool materialLooksLikeSdfgiPaperSheet(const MaterialAsset* material,
+BLUNDER_CORE_API bool materialLooksLikeSdfgiPaperSheet(const MaterialAsset* material,
                                       const char* mesh_path);
 
 /// Classifies whether a scene MeshRendererComponent should be voxelized into
 /// the SDFGI cascade (static opaque meshes only; excludes paper sheets,
 /// vegetation, water films, transparent/alpha-mask, skinned, and dynamic rigs).
-SdfgiMeshExclusionReason classifyMeshForSdfgi(
+BLUNDER_CORE_API SdfgiMeshExclusionReason classifyMeshForSdfgi(
     const SceneInstance& scene, EntityId entity_id,
     const MeshRendererComponent& renderer);
 
 /// Gathers world-space triangles + linear albedo from static opaque meshes in
 /// `scene`. Oversized triangles (longest edge > `max_edge_length`) are
 /// midpoint-subdivided so GPU voxelization loops stay bounded and uniform.
-void gatherSdfgiStaticOpaqueTriangles(
+BLUNDER_CORE_API void gatherSdfgiStaticOpaqueTriangles(
     const SceneInstance& scene,
     eastl::vector<SdfgiTriangleGpu>& out_triangles,
     SdfgiGatherStats* out_stats = nullptr, float max_edge_length = 4.0f);
 
-const char* sdfgiExclusionReasonName(SdfgiMeshExclusionReason reason);
-const char* sdfgiSliceAxisName(SdfgiSliceAxis axis);
-const char* sdfgiSliceModeName(SdfgiSliceVisualMode mode);
+BLUNDER_CORE_API const char* sdfgiExclusionReasonName(SdfgiMeshExclusionReason reason);
+BLUNDER_CORE_API const char* sdfgiSliceAxisName(SdfgiSliceAxis axis);
+BLUNDER_CORE_API const char* sdfgiSliceModeName(SdfgiSliceVisualMode mode);
 
 }  // namespace Blunder

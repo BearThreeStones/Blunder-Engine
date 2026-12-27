@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/vector.h"
@@ -45,7 +47,7 @@ inline SceneStillExtent captureStillExtent() {
 
 /// Center-crop @p src to @p aspect, then nearest-neighbor scale to the capped
 /// still size. @p src is tightly packed RGBA8.
-bool fitRgbaToSceneStill(const uint8_t* src, uint32_t src_w, uint32_t src_h,
+BLUNDER_CORE_API bool fitRgbaToSceneStill(const uint8_t* src, uint32_t src_w, uint32_t src_h,
                          uint32_t aspect_w, uint32_t aspect_h,
                          uint32_t longest_edge, eastl::vector<uint8_t>& out_rgba,
                          SceneStillExtent& out_extent);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/function/ui/docking/dock_auto_hide.h"
@@ -7,7 +9,7 @@
 
 namespace Blunder {
 
-class DockDragController final {
+class BLUNDER_CORE_API DockDragController final {
  public:
   static constexpr float k_default_drag_threshold = 8.0f;
   static constexpr int k_invalid_auto_hide_tab_index = -2;

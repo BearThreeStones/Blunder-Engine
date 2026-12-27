@@ -4,6 +4,7 @@
 
 #include "EASTL/algorithm.h"
 #include "EASTL/numeric_limits.h"
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/math.h"
 #include "runtime/core/math/math_types.h"
 
@@ -13,7 +14,7 @@ namespace Blunder {
 // Math - Utility class with static math functions
 // ============================================================================
 
-class Math final {
+class BLUNDER_CORE_API Math final {
  public:
   // -------------------------------------------------------------------------
   // Basic Math Operations

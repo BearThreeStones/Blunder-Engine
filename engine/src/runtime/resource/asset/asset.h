@@ -6,6 +6,8 @@
 
 #include "EASTL/string.h"
 
+#include "runtime/core/base/core_export.h"
+
 namespace Blunder {
 
 /// Base class for every resource the AssetManager hands out.
@@ -14,7 +16,7 @@ namespace Blunder {
 /// and add their own typed payload + load/unload code paths. The asset itself
 /// owns CPU-side data; uploading to GPU is the responsibility of the consuming
 /// system (e.g. RenderSystem builds a VkImage from a Texture2DAsset).
-class Asset {
+class BLUNDER_CORE_API Asset {
  public:
   enum class Type : uint32_t {
     Unknown = 0,
@@ -70,10 +72,7 @@ class Asset {
   void setSourceTimestamp(uint64_t timestamp) { m_source_timestamp = timestamp; }
 
  private:
-  static uint64_t allocateRuntimeId() {
-    static std::atomic<uint64_t> s_next_runtime_id{1};
-    return s_next_runtime_id.fetch_add(1, std::memory_order_relaxed);
-  }
+  static uint64_t allocateRuntimeId();
 
   Type m_type;
   State m_state;

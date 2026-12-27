@@ -101,6 +101,8 @@ void writeOpaqueShadowBinding(VkDevice device, VkDescriptorSet descriptor_set,
 
 }  // namespace
 
+ForwardRenderPath::ForwardRenderPath() = default;
+
 ForwardRenderPath::~ForwardRenderPath() { shutdown(); }
 
 void ForwardRenderPath::initialize(const ForwardRenderPathInit& init) {

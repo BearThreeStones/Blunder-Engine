@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -74,7 +76,7 @@ enum class RenderGraphParamType : uint8_t {
   String,
 };
 
-struct RenderGraphParamValue {
+struct BLUNDER_CORE_API RenderGraphParamValue {
   RenderGraphParamType type{RenderGraphParamType::Float};
   bool bool_val{false};
   int64_t int_val{0};
@@ -201,7 +203,7 @@ struct RenderGraphResourceEntry {
   bool operator==(const RenderGraphResourceEntry& rhs) const = default;
 };
 
-struct RenderGraphNodeEntry {
+struct BLUNDER_CORE_API RenderGraphNodeEntry {
   std::string id;
   std::string type;
   std::string label;
@@ -234,7 +236,7 @@ struct RenderGraphEdgeEntry {
   bool operator==(const RenderGraphEdgeEntry& rhs) const = default;
 };
 
-struct RenderGraphAsset {
+struct BLUNDER_CORE_API RenderGraphAsset {
   uint32_t schema_version{k_render_graph_schema_version};
   std::string name;
   std::vector<std::pair<std::string, std::string>> metadata;
@@ -248,37 +250,37 @@ struct RenderGraphAsset {
   bool operator==(const RenderGraphAsset& rhs) const = default;
 };
 
-const char* renderGraphDiagCodeName(RenderGraphDiagCode code);
-const char* renderGraphDiagSeverityName(RenderGraphDiagSeverity severity);
-const char* renderGraphParamTypeName(RenderGraphParamType type);
-const char* renderGraphSizeModeName(RenderGraphSizeMode mode);
-const char* renderGraphPortDirectionName(RenderGraphPortDirection direction);
+BLUNDER_CORE_API const char* renderGraphDiagCodeName(RenderGraphDiagCode code);
+BLUNDER_CORE_API const char* renderGraphDiagSeverityName(RenderGraphDiagSeverity severity);
+BLUNDER_CORE_API const char* renderGraphParamTypeName(RenderGraphParamType type);
+BLUNDER_CORE_API const char* renderGraphSizeModeName(RenderGraphSizeMode mode);
+BLUNDER_CORE_API const char* renderGraphPortDirectionName(RenderGraphPortDirection direction);
 
-bool parseFrameGraphFormat(std::string_view text, FrameGraphFormat& out);
-bool parseFrameGraphUsage(std::string_view text, FrameGraphUsage& out);
-bool parseFrameGraphResourceShape(std::string_view text,
+BLUNDER_CORE_API bool parseFrameGraphFormat(std::string_view text, FrameGraphFormat& out);
+BLUNDER_CORE_API bool parseFrameGraphUsage(std::string_view text, FrameGraphUsage& out);
+BLUNDER_CORE_API bool parseFrameGraphResourceShape(std::string_view text,
                                   FrameGraphResourceShape& out);
-bool parseFrameGraphQueueKind(std::string_view text, FrameGraphQueueKind& out);
-bool parseRenderGraphSizeMode(std::string_view text, RenderGraphSizeMode& out);
-bool parseRenderGraphPortDirection(std::string_view text,
+BLUNDER_CORE_API bool parseFrameGraphQueueKind(std::string_view text, FrameGraphQueueKind& out);
+BLUNDER_CORE_API bool parseRenderGraphSizeMode(std::string_view text, RenderGraphSizeMode& out);
+BLUNDER_CORE_API bool parseRenderGraphPortDirection(std::string_view text,
                                    RenderGraphPortDirection& out);
-bool parseRenderGraphParamType(std::string_view text,
+BLUNDER_CORE_API bool parseRenderGraphParamType(std::string_view text,
                                RenderGraphParamType& out);
 
-bool parseRenderGraphAsset(std::string_view text, RenderGraphAsset& out_asset,
+BLUNDER_CORE_API bool parseRenderGraphAsset(std::string_view text, RenderGraphAsset& out_asset,
                            std::vector<RenderGraphDiagnostic>& out_diagnostics);
-std::string serializeRenderGraphYaml(const RenderGraphAsset& asset);
-std::string serializeRenderGraphJson(const RenderGraphAsset& asset);
+BLUNDER_CORE_API std::string serializeRenderGraphYaml(const RenderGraphAsset& asset);
+BLUNDER_CORE_API std::string serializeRenderGraphJson(const RenderGraphAsset& asset);
 
-bool validateRenderGraphAsset(
+BLUNDER_CORE_API bool validateRenderGraphAsset(
     const RenderGraphAsset& asset, const FrameGraphNodeRegistry& registry,
     std::vector<RenderGraphDiagnostic>& out_diagnostics);
 
-bool hasRenderGraphErrors(
+BLUNDER_CORE_API bool hasRenderGraphErrors(
     const std::vector<RenderGraphDiagnostic>& diagnostics);
 
-bool isRenderGraphUsageCompatibleWithShape(FrameGraphResourceShape shape,
+BLUNDER_CORE_API bool isRenderGraphUsageCompatibleWithShape(FrameGraphResourceShape shape,
                                            FrameGraphUsage usage);
-bool isRenderGraphUsageComputeLegal(FrameGraphUsage usage);
+BLUNDER_CORE_API bool isRenderGraphUsageComputeLegal(FrameGraphUsage usage);
 
 }  // namespace Blunder

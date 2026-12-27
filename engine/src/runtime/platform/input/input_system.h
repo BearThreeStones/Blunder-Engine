@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "runtime/core/base/core_export.h"
 #include "runtime/core/math/math.h"
 
 namespace Blunder {
@@ -19,9 +20,9 @@ enum class GameCommand : unsigned int {
   invalid = (unsigned int)(1 << 31)  // lost focus
 };
 
-extern unsigned int k_complement_control_command;
+BLUNDER_CORE_API extern unsigned int k_complement_control_command;
 
-class InputSystem {
+class BLUNDER_CORE_API InputSystem {
  public:
   void initialize();
   void shutdown();

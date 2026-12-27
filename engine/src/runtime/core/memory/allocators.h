@@ -1,10 +1,12 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 
 namespace Blunder {
 
-class IMemoryAllocator {
+class BLUNDER_CORE_API IMemoryAllocator {
  public:
   virtual ~IMemoryAllocator() = default;
 
@@ -14,14 +16,14 @@ class IMemoryAllocator {
   virtual void deallocate(void* ptr, size_t size = 0) = 0;
 };
 
-class HeapAllocator final : public IMemoryAllocator {
+class BLUNDER_CORE_API HeapAllocator final : public IMemoryAllocator {
  public:
   void* allocate(size_t size, size_t alignment = alignof(std::max_align_t),
                  size_t offset = 0) override;
   void deallocate(void* ptr, size_t size = 0) override;
 };
 
-class SingleFrameAllocator final : public IMemoryAllocator {
+class BLUNDER_CORE_API SingleFrameAllocator final : public IMemoryAllocator {
  public:
   SingleFrameAllocator() = default;
   explicit SingleFrameAllocator(size_t capacity);
@@ -44,7 +46,7 @@ class SingleFrameAllocator final : public IMemoryAllocator {
   size_t m_offset{0};
 };
 
-class PoolAllocator final : public IMemoryAllocator {
+class BLUNDER_CORE_API PoolAllocator final : public IMemoryAllocator {
  public:
   PoolAllocator() = default;
   PoolAllocator(size_t block_size, size_t block_count);
@@ -74,7 +76,7 @@ class PoolAllocator final : public IMemoryAllocator {
   size_t m_block_alignment{alignof(std::max_align_t)};
 };
 
-IMemoryAllocator& GetDefaultAllocator();
-IMemoryAllocator* SetDefaultAllocator(IMemoryAllocator* allocator);
+BLUNDER_CORE_API IMemoryAllocator& GetDefaultAllocator();
+BLUNDER_CORE_API IMemoryAllocator* SetDefaultAllocator(IMemoryAllocator* allocator);
 
 }  // namespace Blunder

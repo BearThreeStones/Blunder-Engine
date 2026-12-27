@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -33,7 +35,7 @@ struct AnimationTreeBreadcrumbEntry {
 /// Editor document for AnimationTree Canvas — Asset body is the truth source.
 /// Supports full topology CRUD with cascading integrity, 100-entry coalesced
 /// Undo/Redo with saved-baseline dirty tracking, and sub-graph Breadcrumbs.
-class AnimationTreeCanvasDocument final {
+class BLUNDER_CORE_API AnimationTreeCanvasDocument final {
  public:
   static constexpr size_t k_max_undo_depth = 100;
 
@@ -274,7 +276,7 @@ class AnimationTreeCanvasDocument final {
 };
 
 /// Process-wide open Canvas document (one Asset at a time for v1).
-class AnimationTreeCanvasSession final {
+class BLUNDER_CORE_API AnimationTreeCanvasSession final {
  public:
   static AnimationTreeCanvasSession& instance();
 
@@ -291,6 +293,6 @@ class AnimationTreeCanvasSession final {
   AnimationTreeCanvasDocument m_document;
 };
 
-bool isAnimationTreeAssetDescriptorPath(const eastl::string& virtual_path);
+BLUNDER_CORE_API bool isAnimationTreeAssetDescriptorPath(const eastl::string& virtual_path);
 
 }  // namespace Blunder

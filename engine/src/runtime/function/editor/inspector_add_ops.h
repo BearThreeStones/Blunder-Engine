@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
 
@@ -64,41 +66,41 @@ struct InspectorUniqueRemoveSnapshot {
   bool tree_active{false};
 };
 
-bool parseInspectorUniqueKind(const eastl::string& name,
+BLUNDER_CORE_API bool parseInspectorUniqueKind(const eastl::string& name,
                               InspectorUniqueKind& out_kind);
 
-bool isSkeletonRemoveBlocked(const Object* object);
+BLUNDER_CORE_API bool isSkeletonRemoveBlocked(const Object* object);
 
-InspectorUniqueAddResult applyInspectorUniqueAdd(
+BLUNDER_CORE_API InspectorUniqueAddResult applyInspectorUniqueAdd(
     AssetManager* asset_manager, SceneInstance& scene, EntityId entity_id,
     InspectorUniqueKind kind);
 
-void undoInspectorUniqueAdd(SceneInstance& scene, EntityId entity_id,
+BLUNDER_CORE_API void undoInspectorUniqueAdd(SceneInstance& scene, EntityId entity_id,
                             const InspectorUniqueAddResult& created);
 
-bool applyInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene,
+BLUNDER_CORE_API bool applyInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene,
                                 EntityId entity_id, InspectorUniqueKind kind,
                                 InspectorUniqueRemoveSnapshot& out_snapshot);
 
-void undoInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene,
+BLUNDER_CORE_API void undoInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene,
                                EntityId entity_id, InspectorUniqueKind kind,
                                const InspectorUniqueRemoveSnapshot& snapshot);
 
-bool applyInspectorAddClip(
+BLUNDER_CORE_API bool applyInspectorAddClip(
     SceneInstance& scene, EntityId entity_id,
     eastl::vector<AnimationPlayer::ClipBinding>& out_before,
     eastl::vector<AnimationPlayer::ClipBinding>& out_after);
 
 /// Append one complete Clip Binding (logical name + GUID). Rejects dual-empty
 /// and duplicate logical names.
-bool applyInspectorAddClipBinding(
+BLUNDER_CORE_API bool applyInspectorAddClipBinding(
     SceneInstance& scene, EntityId entity_id, const eastl::string& clip_name,
     const eastl::string& clip_guid,
     eastl::vector<AnimationPlayer::ClipBinding>& out_before,
     eastl::vector<AnimationPlayer::ClipBinding>& out_after);
 
 /// Retarget row Asset Reference; keeps logical name. Rejects dual-empty GUID.
-bool applyInspectorRetargetClipBinding(
+BLUNDER_CORE_API bool applyInspectorRetargetClipBinding(
     SceneInstance& scene, EntityId entity_id, size_t index,
     const eastl::string& clip_guid,
     eastl::vector<AnimationPlayer::ClipBinding>& out_before,
@@ -106,13 +108,13 @@ bool applyInspectorRetargetClipBinding(
 
 /// Content Browser drop onto Player clip list: `drop_target` >=0 retarget,
 /// -1 append (stem default), -2 miss (no-op).
-bool applyInspectorAnimationClipDrop(
+BLUNDER_CORE_API bool applyInspectorAnimationClipDrop(
     SceneInstance& scene, EntityId entity_id, int drop_target,
     const eastl::string& clip_stem, const eastl::string& clip_guid,
     eastl::vector<AnimationPlayer::ClipBinding>& out_before,
     eastl::vector<AnimationPlayer::ClipBinding>& out_after);
 
-bool applyInspectorRemoveClip(
+BLUNDER_CORE_API bool applyInspectorRemoveClip(
     SceneInstance& scene, EntityId entity_id, size_t index,
     eastl::vector<AnimationPlayer::ClipBinding>& out_before,
     eastl::vector<AnimationPlayer::ClipBinding>& out_after);

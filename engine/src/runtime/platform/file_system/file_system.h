@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -48,7 +50,7 @@ struct FileSystemInitInfo {
 /// directly. Everything else (AssetManager, ConfigManager, shader loader, ...)
 /// goes through this interface. This keeps path-resolution policy in one spot
 /// and makes it trivial to swap in a packaged-asset backend later.
-class FileSystem final {
+class BLUNDER_CORE_API FileSystem final {
  public:
   FileSystem() = default;
   ~FileSystem() = default;

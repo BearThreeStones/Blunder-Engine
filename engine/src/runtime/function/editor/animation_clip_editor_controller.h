@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -98,17 +100,17 @@ struct AnimationClipTimelineProjection {
 };
 
 /// Formats float args as comma-separated text (e.g. "1.00, 0.50").
-eastl::string formatMethodArgsCsv(const eastl::vector<float>& args);
+BLUNDER_CORE_API eastl::string formatMethodArgsCsv(const eastl::vector<float>& args);
 
 /// Parses comma/whitespace-separated floats. Rejects malformed or non-finite
 /// tokens. Empty/whitespace-only string succeeds with an empty vector.
-bool parseMethodArgsCsv(const eastl::string& text,
+BLUNDER_CORE_API bool parseMethodArgsCsv(const eastl::string& text,
                         eastl::vector<float>& out_args);
 
 /// Device-free, Slint-free authoring controller for AnimationWindowPanel.
 /// Owns AnimationClipDocument, selection, snap settings, coalesced drag
 /// tracking (dynamically following re-sorted key indices), and runtime sync.
-class AnimationClipEditorController final {
+class BLUNDER_CORE_API AnimationClipEditorController final {
  public:
   AnimationClipDocument& document() { return m_document; }
   const AnimationClipDocument& document() const { return m_document; }

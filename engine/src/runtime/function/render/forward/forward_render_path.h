@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -50,12 +52,14 @@ struct ForwardRenderPathInit {
 };
 
 /// Single offscreen forward pass: opaque + transparent draw list + overlays.
-class ForwardRenderPath final {
+class BLUNDER_CORE_API ForwardRenderPath final {
  public:
   static constexpr uint32_t k_max_opaque_draws = 256;
 
-  ForwardRenderPath() = default;
+  ForwardRenderPath();
   ~ForwardRenderPath();
+  ForwardRenderPath(const ForwardRenderPath&) = delete;
+  ForwardRenderPath& operator=(const ForwardRenderPath&) = delete;
 
   void initialize(const ForwardRenderPathInit& init);
   void shutdown();

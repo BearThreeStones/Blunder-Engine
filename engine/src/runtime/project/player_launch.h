@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <filesystem>
 #include <string>
 
@@ -28,6 +30,6 @@ struct PlayerLaunch {
 /// `--play-ipc`, `--headless`, `--resolution <W>x<H>`, `--save-dir <dir>`,
 /// `--replay-script <path>`, `--replay-out <dir>`, `--replay-fixed-dt <sec>`,
 /// `--replay-capture-source auto|offscreen|window`.
-PlayerLaunch parsePlayerLaunch(int argc, char** argv);
+BLUNDER_CORE_API PlayerLaunch parsePlayerLaunch(int argc, char** argv);
 
 }  // namespace Blunder

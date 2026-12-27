@@ -26,6 +26,7 @@
 #include "runtime/project/play_preflight.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/core/reflection/engine_c_abi.h"
+#include "runtime/core/reflection/native_abi_provider.h"
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/function/ui/editor_service_handles.h"
 #include "runtime/function/ui/ui_host.h"
@@ -122,7 +123,11 @@ void tryStartDotNetHost(RuntimeGlobalContext& ctx, bool force_start) {
   ctx.m_dotnet_host = eastl::make_unique<DotNetHost>();
   eastl::string error;
   BlunderNativeAbi native_abi{};
-  blunder_native_abi_fill_from_process(&native_abi);
+  if (!fillProcessNativeAbi(&native_abi)) {
+    LOG_WARN("[DotNetHost] failed to resolve blunder_engine_c NativeAbi");
+    ctx.m_dotnet_host.reset();
+    return;
+  }
   if (!ctx.m_dotnet_host->start(script_host_dll, runtimeconfig, native_abi,
                                 error)) {
     LOG_WARN("[DotNetHost] start failed (non-fatal): {}", error.c_str());
@@ -224,6 +229,9 @@ bool abortStartupCoverBoot() {
 }
 
 }  // namespace
+
+RuntimeGlobalContext::RuntimeGlobalContext() = default;
+RuntimeGlobalContext::~RuntimeGlobalContext() = default;
 
 RuntimeGlobalContext g_runtime_global_context;
 

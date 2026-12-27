@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <vulkan/vulkan.h>
 
 #include "EASTL/array.h"
@@ -19,9 +21,9 @@ namespace vulkan_backend {
 class VulkanCommandList;
 class VulkanOffscreenTarget;
 
-class VulkanGraphicsPipeline final : public rhi::IGraphicsPipeline {
+class BLUNDER_CORE_API VulkanGraphicsPipeline final : public rhi::IGraphicsPipeline {
  public:
-  VulkanGraphicsPipeline() = default;
+  VulkanGraphicsPipeline();
   ~VulkanGraphicsPipeline() override;
 
   void bind(VulkanContext* context, SlangCompiler* compiler);

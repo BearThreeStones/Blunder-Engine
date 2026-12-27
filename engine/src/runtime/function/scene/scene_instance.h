@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/shared_ptr.h"
 #include "EASTL/sort.h"
 #include "EASTL/string.h"
@@ -39,7 +41,7 @@ class Object;
 class Skeleton;
 
 /// Runtime container for entities spawned from a Scene asset (Stride SceneInstance).
-class SceneInstance final : public IEntityStore {
+class BLUNDER_CORE_API SceneInstance final : public IEntityStore {
  public:
   SceneInstance();
   ~SceneInstance();

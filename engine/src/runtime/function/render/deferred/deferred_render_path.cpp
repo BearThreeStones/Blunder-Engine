@@ -260,6 +260,8 @@ void createColorImage(VulkanContext* context, VulkanAllocator* allocator,
 
 }  // namespace
 
+DeferredRenderPath::DeferredRenderPath() = default;
+
 DeferredRenderPath::~DeferredRenderPath() { shutdown(); }
 
 void DeferredRenderPath::initialize(const DeferredRenderPathInit& init) {

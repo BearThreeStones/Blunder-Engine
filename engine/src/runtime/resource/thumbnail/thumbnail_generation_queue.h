@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/hash_map.h"
@@ -24,7 +26,7 @@ struct ThumbnailQueueCompleted {
 };
 
 /// Async thumbnail work queue with visible-grid priority over background items.
-class ThumbnailGenerationQueue final {
+class BLUNDER_CORE_API ThumbnailGenerationQueue final {
  public:
   void bind(ThumbnailGenerator* generator);
   void clear();

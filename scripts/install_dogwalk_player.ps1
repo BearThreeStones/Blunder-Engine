@@ -9,6 +9,8 @@ $ErrorActionPreference = "Stop"
 
 $required = @(
     "engine_player.exe",
+    "blunder_engine_core.dll",
+    "blunder_engine_c.dll",
     "player.json",
     "engine\shaders\deferred_lighting.slang"
 )

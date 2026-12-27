@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <functional>
 
@@ -169,7 +171,7 @@ struct MainRenderGraphCallbacks {
   PassFn on_copy;
 };
 
-class MainRenderGraphBuilder final {
+class BLUNDER_CORE_API MainRenderGraphBuilder final {
  public:
   static MainRenderGraphHandles build(
       FrameGraph& graph, const MainRenderGraphConfig& config,

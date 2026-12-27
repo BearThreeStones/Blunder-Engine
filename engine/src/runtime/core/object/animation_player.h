@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/hash_map.h"
 #include "EASTL/string.h"
 #include "EASTL/unique_ptr.h"
@@ -21,8 +23,15 @@ using AnimationClipResolveFn = bool (*)(void* userdata, const eastl::string& gui
 using PoseAppliedFn = void (*)(AnimationPlayer& player, void* userdata);
 using FinishedFn = void (*)(AnimationPlayer& player, void* userdata);
 
-class AnimationPlayer {
+class BLUNDER_CORE_API AnimationPlayer {
  public:
+  AnimationPlayer() = default;
+  ~AnimationPlayer() = default;
+  AnimationPlayer(const AnimationPlayer&) = delete;
+  AnimationPlayer& operator=(const AnimationPlayer&) = delete;
+  AnimationPlayer(AnimationPlayer&&) = default;
+  AnimationPlayer& operator=(AnimationPlayer&&) = default;
+
   struct ClipBinding final {
     eastl::string name;
     eastl::string guid;

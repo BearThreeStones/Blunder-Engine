@@ -1,12 +1,14 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 
 #include "runtime/core/memory/allocators.h"
 
 namespace Blunder {
 
-class MemorySystem final {
+class BLUNDER_CORE_API MemorySystem final {
  public:
   void initialize(size_t frame_allocator_size = 2 * 1024 * 1024,
                   size_t pool_block_size = 256,

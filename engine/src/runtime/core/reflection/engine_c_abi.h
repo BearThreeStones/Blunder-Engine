@@ -10,6 +10,12 @@
 #  else
 #    define BLUNDER_ENGINE_C_API
 #  endif
+#elif defined(__GNUC__) || defined(__clang__)
+#  if defined(BLUNDER_ENGINE_C_EXPORTS) || defined(BLUNDER_ENGINE_C_DLL)
+#    define BLUNDER_ENGINE_C_API __attribute__((visibility("default")))
+#  else
+#    define BLUNDER_ENGINE_C_API
+#  endif
 #else
 #  define BLUNDER_ENGINE_C_API
 #endif
@@ -1010,7 +1016,7 @@ typedef struct BlunderNativeAbi {
   int (*shell_save_directory)(char* out, int capacity);
 } BlunderNativeAbi;
 
-// Fill from process-linked C-ABI symbols (editor / blunder_engine_c_static).
+// Fill from process-loaded blunder_engine_c symbols.
 BLUNDER_ENGINE_C_API void blunder_native_abi_fill_from_process(
     BlunderNativeAbi* out);
 

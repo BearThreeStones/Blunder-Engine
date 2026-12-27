@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -277,7 +279,7 @@ enum class AnimationTreeLiveBindMode : uint8_t {
 /// Pure C++ device-free, Slint-free controller for Animation Visual Editor
 /// Slice 2. Operates on an external AnimationTreeCanvasDocument without owning
 /// it and never caches raw AnimationTree* pointers across frames.
-class AnimationTreeEditorController final {
+class BLUNDER_CORE_API AnimationTreeEditorController final {
  public:
   static constexpr float k_min_zoom = 0.35f;
   static constexpr float k_max_zoom = 2.0f;

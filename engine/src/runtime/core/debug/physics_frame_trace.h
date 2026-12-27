@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../base/core_export.h"
+
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -54,10 +56,7 @@ struct PhysicsFrameTrace {
   uint32_t sync_patch_cpu_skin_n{0};
   uint32_t sync_patch_palette_joints_max{0};
 
-  static PhysicsFrameTrace& current() {
-    static PhysicsFrameTrace instance;
-    return instance;
-  }
+  BLUNDER_CORE_API static PhysicsFrameTrace& current();
 
   void reset() { *this = PhysicsFrameTrace{}; }
 };
@@ -94,10 +93,7 @@ struct BehaviourFrameTrace {
   BehaviourCallBucket calls[8];
   uint32_t call_count{0};
 
-  static BehaviourFrameTrace& current() {
-    static BehaviourFrameTrace instance;
-    return instance;
-  }
+  BLUNDER_CORE_API static BehaviourFrameTrace& current();
 
   void reset() { *this = BehaviourFrameTrace{}; }
 

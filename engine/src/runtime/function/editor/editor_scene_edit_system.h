@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/function/scene/entity_id.h"
@@ -23,7 +25,7 @@ struct SceneAssetOpResult {
 };
 
 /// Tracks editable scene path, dirty state, and save to .scene.asset.
-class EditorSceneEditSystem final {
+class BLUNDER_CORE_API EditorSceneEditSystem final {
  public:
   void initialize(FileSystem* file_system, AssetManager* asset_manager,
                   SceneSystem* scene_system);

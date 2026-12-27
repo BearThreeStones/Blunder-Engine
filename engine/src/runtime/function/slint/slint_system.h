@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <cstddef>
 #include <filesystem>
@@ -86,10 +88,12 @@ namespace UiGenerated {
 struct SlintDesignerInspectorPanelViewModel;
 }
 
-class SlintSystem final : public IEditorUiPresentation {
+class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
  public:
   SlintSystem();
   ~SlintSystem();
+  SlintSystem(const SlintSystem&) = delete;
+  SlintSystem& operator=(const SlintSystem&) = delete;
 
   void initialize(const SlintSystemInitInfo& init_info);
   void shutdown();

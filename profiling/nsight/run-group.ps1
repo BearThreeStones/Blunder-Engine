@@ -1,4 +1,4 @@
-# Blunder editor viewport profiling — Nsight Systems CLI (2026.x)
+﻿# Blunder editor viewport profiling — Nsight Systems CLI (2026.x)
 # Usage (from repo root):
 #   .\profiling\nsight\run-group.ps1 -Group A
 #   .\profiling\nsight\run-group.ps1 -Group B -Duration 15
@@ -186,11 +186,7 @@ if ($staleEditor) {
     Write-Host "Note: engine_editor.exe still running (PID $($staleEditor.Id -join ',')); using engine_editor_profile.exe for capture."
 }
 
-$runtimeLibSuffix = if ($Config -eq 'Debug') { 'd' } else { '' }
-$runtimeLib = Join-Path $repoRoot "build\$buildPreset\engine\src\runtime\$Config\engine_runtime$runtimeLibSuffix.lib"
-if (-not (Test-Path $runtimeLib)) {
-    $runtimeLib = Join-Path $repoRoot "build\$buildPreset\engine\src\runtime\$Config\engine_runtimed.lib"
-}
+$runtimeLib = Join-Path $repoRoot "build\$buildPreset\bin\$Config\blunder_engine_core.dll"
 $needsProfileBuild = $false
 if ((Test-Path $runtimeLib)) {
     if (-not (Test-Path $profileExe)) {

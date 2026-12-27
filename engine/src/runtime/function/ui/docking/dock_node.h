@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <memory>
 
 #include "EASTL/vector.h"
@@ -10,7 +12,7 @@ namespace Blunder {
 
 class DockWidget;
 
-class DockNode final : public std::enable_shared_from_this<DockNode> {
+class BLUNDER_CORE_API DockNode final : public std::enable_shared_from_this<DockNode> {
  public:
   static std::shared_ptr<DockNode> makeContainer(DockId id);
   static std::shared_ptr<DockNode> makeSplit(DockId id, SplitDirection direction,

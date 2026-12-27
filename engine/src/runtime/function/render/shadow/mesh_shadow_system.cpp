@@ -170,6 +170,8 @@ void createCompareSampler(VkDevice device, float max_aniso, VkSampler* out) {
 
 }  // namespace
 
+MeshShadowSystem::MeshShadowSystem() = default;
+
 MeshShadowSystem::~MeshShadowSystem() { shutdown(); }
 
 void MeshShadowSystem::initialize(VulkanContext* context, VulkanAllocator* allocator,

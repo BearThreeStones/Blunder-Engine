@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -79,34 +81,34 @@ struct DockAutoHideInsets {
   float bottom{0.0f};
 };
 
-bool isHorizontalEdge(DockEdge edge);
-bool isVerticalEdge(DockEdge edge);
-DockSlot edgeToDockSlot(DockEdge edge);
-DockEdge defaultAutoHideEdgeForPanel(DockPanelKind panel_kind);
+BLUNDER_CORE_API bool isHorizontalEdge(DockEdge edge);
+BLUNDER_CORE_API bool isVerticalEdge(DockEdge edge);
+BLUNDER_CORE_API DockSlot edgeToDockSlot(DockEdge edge);
+BLUNDER_CORE_API DockEdge defaultAutoHideEdgeForPanel(DockPanelKind panel_kind);
 
-DockAutoHideInsets computeAutoHideInsets(const DockRect& host, float strip_thickness,
+BLUNDER_CORE_API DockAutoHideInsets computeAutoHideInsets(const DockRect& host, float strip_thickness,
                                          int left_count, int right_count, int top_count,
                                          int bottom_count);
-DockRect insetHostRect(const DockRect& host, const DockAutoHideInsets& insets);
+BLUNDER_CORE_API DockRect insetHostRect(const DockRect& host, const DockAutoHideInsets& insets);
 
-DockRect computeAutoHideTabRect(DockEdge edge, int index, int count, const DockRect& host,
+BLUNDER_CORE_API DockRect computeAutoHideTabRect(DockEdge edge, int index, int count, const DockRect& host,
                                 float strip_thickness, float tab_span);
-DockRect computeAutoHideOverlayContentRect(DockEdge edge, const DockRect& host,
+BLUNDER_CORE_API DockRect computeAutoHideOverlayContentRect(DockEdge edge, const DockRect& host,
                                            float strip_thickness, float expanded_span);
-DockRect computeAutoHideOverlayTitleRect(const DockRect& content_frame, float title_height);
-DockRect computeAutoHideResizeHandleRect(DockEdge edge, const DockRect& content_frame,
+BLUNDER_CORE_API DockRect computeAutoHideOverlayTitleRect(const DockRect& content_frame, float title_height);
+BLUNDER_CORE_API DockRect computeAutoHideResizeHandleRect(DockEdge edge, const DockRect& content_frame,
                                          float handle_thickness);
-float clampAutoHideExpandedSpan(DockEdge edge, float requested, const DockRect& inset_host,
+BLUNDER_CORE_API float clampAutoHideExpandedSpan(DockEdge edge, float requested, const DockRect& inset_host,
                                 float strip_thickness, float min_span, float max_fraction);
 
 // Outer auto-hide band depth: preview_size (32) when strip empty, else max(preview, strip).
-std::optional<DockEdge> computeAutoHideDropEdge(const DockRect& host, const glm::vec2& pointer,
+BLUNDER_CORE_API std::optional<DockEdge> computeAutoHideDropEdge(const DockRect& host, const glm::vec2& pointer,
                                                 float preview_size, float strip_thickness,
                                                 int left_tab_count, int right_tab_count,
                                                 int top_tab_count, int bottom_tab_count);
 
 // ADS: AutoHideAreaWidth = 32 when strip empty; else strip thickness
-DockRect computeAutoHideDropPreviewRect(DockEdge edge, const DockRect& host, float preview_size,
+BLUNDER_CORE_API DockRect computeAutoHideDropPreviewRect(DockEdge edge, const DockRect& host, float preview_size,
                                         float strip_thickness, int count_on_edge);
 
 struct DockAutoHideGuideLayout {
@@ -114,11 +116,11 @@ struct DockAutoHideGuideLayout {
   DockRect rect{};
 };
 
-void computeAutoHideGuideLayouts(const DockRect& host, float icon_width, float icon_height,
+BLUNDER_CORE_API void computeAutoHideGuideLayouts(const DockRect& host, float icon_width, float icon_height,
                                  float arrow_size, float arrow_gap,
                                  eastl::vector<DockAutoHideGuideLayout>& out_layouts);
 
-std::optional<DockEdge> hitAutoHideGuideEdge(const DockRect& host, float icon_width,
+BLUNDER_CORE_API std::optional<DockEdge> hitAutoHideGuideEdge(const DockRect& host, float icon_width,
                                              float icon_height, float arrow_size, float arrow_gap,
                                              const glm::vec2& pointer);
 

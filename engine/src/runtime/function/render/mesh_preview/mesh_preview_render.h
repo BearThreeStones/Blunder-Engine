@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/string.h"
@@ -74,7 +76,7 @@ inline MeshPreviewPoseMode resolveMeshPreviewPoseMode(
 }
 
 /// GPU draw/readback backend (task 1.2/1.3). Optional for API-only callers.
-class IMeshPreviewRenderBackend {
+class BLUNDER_CORE_API IMeshPreviewRenderBackend {
  public:
   virtual ~IMeshPreviewRenderBackend() = default;
 
@@ -96,7 +98,7 @@ struct MeshPreviewRenderServiceInit {
 };
 
 /// Shared Mesh Preview Render service for thumbnails and Asset Inspector.
-class MeshPreviewRenderService final {
+class BLUNDER_CORE_API MeshPreviewRenderService final {
  public:
   MeshPreviewRenderService() = default;
 

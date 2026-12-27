@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/vector.h"
@@ -14,7 +16,7 @@ enum class ThumbnailPlaceholderKind : uint8_t {
 };
 
 /// Fills `out_rgba` with `width * height * 4` RGBA8 pixels (procedural icon).
-void fillThumbnailPlaceholder(ThumbnailPlaceholderKind kind, uint32_t width,
+BLUNDER_CORE_API void fillThumbnailPlaceholder(ThumbnailPlaceholderKind kind, uint32_t width,
                               uint32_t height, eastl::vector<uint8_t>& out_rgba);
 
 }  // namespace Blunder

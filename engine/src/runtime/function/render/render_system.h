@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 #include <functional>
 
@@ -119,10 +121,12 @@ struct SharedVulkanHandles {
 ///   2. submits the command buffer signaling a timeline value and polls
 ///      previous slots asynchronously (no blocking stall), and
 ///   3. pushes the latest completed RGBA8 pixels into the viewport presenter.
-class RenderSystem final {
+class BLUNDER_CORE_API RenderSystem final {
  public:
   RenderSystem();
   ~RenderSystem();
+  RenderSystem(const RenderSystem&) = delete;
+  RenderSystem& operator=(const RenderSystem&) = delete;
 
   void initialize(const RenderSystemInitInfo& info);
   void shutdown();

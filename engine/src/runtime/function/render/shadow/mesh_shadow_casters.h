@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include "EASTL/vector.h"
@@ -20,12 +22,12 @@ struct MeshShadowCasterDraw {
   uint32_t meshlet_count{0};
 };
 
-bool meshShadowDrawIsOpaqueCaster(const GpuDrivenDraw& draw);
+BLUNDER_CORE_API bool meshShadowDrawIsOpaqueCaster(const GpuDrivenDraw& draw);
 
-void collectOpaqueMeshletCasters(const GpuDrivenDraw* draws, uint32_t count,
+BLUNDER_CORE_API void collectOpaqueMeshletCasters(const GpuDrivenDraw* draws, uint32_t count,
                                  eastl::vector<MeshShadowCasterDraw>& out_casters);
 
-void filterCastersForLight(const eastl::vector<MeshShadowCasterDraw>& casters,
+BLUNDER_CORE_API void filterCastersForLight(const eastl::vector<MeshShadowCasterDraw>& casters,
                            const LightComponent* light,
                            eastl::vector<MeshShadowCasterDraw>& out_filtered);
 
@@ -47,7 +49,7 @@ inline constexpr uint32_t k_shadow_mesh_task_group_total_limit = 1u << 22;
 /// unique-mesh batches. Meshlet budget counts each mesh once, not once per
 /// caster. Returns how many leading casters were packed. Does not drop the
 /// unpacked tail from `casters` (the VS fallback still walks the full list).
-uint32_t packShadowCasterBatches(eastl::vector<MeshShadowCasterDraw>& casters,
+BLUNDER_CORE_API uint32_t packShadowCasterBatches(eastl::vector<MeshShadowCasterDraw>& casters,
                                  uint32_t max_instances,
                                  uint32_t max_unique_meshlets,
                                  uint32_t max_batches,
@@ -63,7 +65,7 @@ struct ShadowMeshTaskDispatch {
   uint32_t meshlet_count{0};
 };
 
-void buildShadowMeshTaskDispatches(uint32_t meshlets_per_instance,
+BLUNDER_CORE_API void buildShadowMeshTaskDispatches(uint32_t meshlets_per_instance,
                                    uint32_t instance_count, uint32_t face_mul,
                                    uint32_t max_groups_per_dim,
                                    uint32_t max_groups_total,
@@ -81,11 +83,11 @@ struct LocalShadowCasters {
   uint32_t spot_dropped{0};
 };
 
-LocalShadowCasters pickLocalShadowCasters(const SceneInstance& scene);
+BLUNDER_CORE_API LocalShadowCasters pickLocalShadowCasters(const SceneInstance& scene);
 
-int32_t shadowSlotForPoint(const LocalShadowCasters& casters, EntityId id);
-int32_t shadowSlotForSpot(const LocalShadowCasters& casters, EntityId id);
-float shadowCodeForLight(const EvaluatedLight& light, EntityId directional_id,
+BLUNDER_CORE_API int32_t shadowSlotForPoint(const LocalShadowCasters& casters, EntityId id);
+BLUNDER_CORE_API int32_t shadowSlotForSpot(const LocalShadowCasters& casters, EntityId id);
+BLUNDER_CORE_API float shadowCodeForLight(const EvaluatedLight& light, EntityId directional_id,
                          const LocalShadowCasters& casters, bool shadows_enabled);
 
 }  // namespace Blunder

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstdint>
 
 #include <vulkan/vulkan.h>
@@ -36,7 +38,7 @@ enum class SecondaryPass : uint8_t {
   debug_draw = 13,
 };
 
-class SecondaryCommandBufferPool final {
+class BLUNDER_CORE_API SecondaryCommandBufferPool final {
  public:
   static constexpr uint32_t k_stream_count = 3;
   static constexpr uint32_t k_pass_count = 14;

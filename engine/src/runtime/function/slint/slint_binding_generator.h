@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -56,32 +58,32 @@ struct SlintGenerationResult {
 
 // Parses all exported components and their top-level `in` / `in-out` properties
 // from a `.slint` source string.
-std::vector<SlintComponentSpec> parseSlintComponents(std::string_view source,
+BLUNDER_CORE_API std::vector<SlintComponentSpec> parseSlintComponents(std::string_view source,
                                                      std::string_view source_filename);
 
 // True when `kind` is emitted as a typed field in the ViewModel, one-copy Binding,
 // and C# face (no reflection).
-bool slintValueKindIsBound(SlintValueKind kind);
+BLUNDER_CORE_API bool slintValueKindIsBound(SlintValueKind kind);
 
 // Emits the C++ ViewModel + one-copy Binding header for one `.slint` file's exported components.
-std::string emitSlintCppBindingHeader(const std::vector<SlintComponentSpec>& components,
+BLUNDER_CORE_API std::string emitSlintCppBindingHeader(const std::vector<SlintComponentSpec>& components,
                                       std::string_view source_filename);
 
 // Emits the generated C# face file for one exported component.
-std::string emitSlintCSharpFace(const SlintComponentSpec& component);
+BLUNDER_CORE_API std::string emitSlintCSharpFace(const SlintComponentSpec& component);
 
 // Emits an umbrella C++ header that includes every generated `*_viewmodel.gen.h`.
-std::string emitSlintCppUmbrellaHeader(const std::vector<std::string>& header_filenames);
+BLUNDER_CORE_API std::string emitSlintCppUmbrellaHeader(const std::vector<std::string>& header_filenames);
 
 // Generates C++ ViewModel + one-copy headers and C# faces for one `.slint` file.
 // Writes files only when content changes (or does not exist yet).
-SlintGenerationResult generateSlintBindingsForFile(const std::filesystem::path& slint_file,
+BLUNDER_CORE_API SlintGenerationResult generateSlintBindingsForFile(const std::filesystem::path& slint_file,
                                                    const std::filesystem::path& cpp_output_dir,
                                                    const std::filesystem::path& cs_output_dir);
 
 // Generates C++ ViewModel + one-copy headers, umbrella header, and C# faces for a list
 // of `.slint` files.
-SlintGenerationResult generateSlintBindingsForFiles(
+BLUNDER_CORE_API SlintGenerationResult generateSlintBindingsForFiles(
     const std::vector<std::filesystem::path>& slint_files,
     const std::filesystem::path& cpp_output_dir,
     const std::filesystem::path& cs_output_dir,
@@ -89,12 +91,12 @@ SlintGenerationResult generateSlintBindingsForFiles(
 
 // Returns the canonical list of all real editor windows, editor panels/dialogs,
 // and the game window (`player_hud_window.slint`) under `slint_dir`.
-std::vector<std::filesystem::path> defaultSlintBindingFiles(
+BLUNDER_CORE_API std::vector<std::filesystem::path> defaultSlintBindingFiles(
     const std::filesystem::path& slint_dir);
 
 // Default repository output directories derived from a `.slint` file inside
 // `engine/src/runtime/function/slint/...`.
-bool resolveSlintBindingOutputDirs(const std::filesystem::path& slint_file,
+BLUNDER_CORE_API bool resolveSlintBindingOutputDirs(const std::filesystem::path& slint_file,
                                    std::filesystem::path& out_cpp_dir,
                                    std::filesystem::path& out_cs_dir);
 

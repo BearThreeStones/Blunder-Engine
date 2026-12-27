@@ -1,11 +1,13 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "runtime/core/object/skeleton_modifier.h"
 
 namespace Blunder {
 
 /// Test double proving the SkeletonModifier extension point (Phase 5 Gate A).
-class SkeletonModifierTestDouble : public SkeletonModifier {
+class BLUNDER_CORE_API SkeletonModifierTestDouble : public SkeletonModifier {
  public:
   int getApplyCount() const { return m_apply_count; }
   int getRecordedOrder() const { return m_recorded_order; }

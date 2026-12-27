@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -48,7 +50,7 @@ struct ReplayCaptureManifestEntry {
   std::vector<ReplayNormalizedRect> ignore_rects;
 };
 
-class InputReplayRuntime {
+class BLUNDER_CORE_API InputReplayRuntime {
  public:
   InputReplayRuntime() = default;
   ~InputReplayRuntime();

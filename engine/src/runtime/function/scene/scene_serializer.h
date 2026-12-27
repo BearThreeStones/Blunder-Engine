@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/core/math/math_types.h"
@@ -11,7 +13,7 @@ class AssetRegistry;
 class SceneInstance;
 
 /// Serializes / deserializes .scene.asset JSON into static Scene data.
-class SceneSerializer final {
+class BLUNDER_CORE_API SceneSerializer final {
  public:
   /// When `registry` is non-null, legacy entity `"mesh"` paths are resolved to
   /// GUIDs via `AssetRegistry::findGuidForPath` when possible.

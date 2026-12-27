@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/hash_map.h"
 #include "EASTL/string.h"
 #include "EASTL/vector.h"
@@ -9,7 +11,7 @@ namespace Blunder {
 class FileSystem;
 
 /// Maps GUID → assets/.../descriptor.yaml under `.blunder/asset_registry.yaml`.
-class AssetRegistry final {
+class BLUNDER_CORE_API AssetRegistry final {
  public:
   void initialize(FileSystem* file_system);
   void shutdown();

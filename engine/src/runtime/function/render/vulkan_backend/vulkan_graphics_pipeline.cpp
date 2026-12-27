@@ -68,6 +68,8 @@ VulkanPipelineCreateInfo toVulkanPipelineCreateInfo(
 
 }  // namespace
 
+VulkanGraphicsPipeline::VulkanGraphicsPipeline() = default;
+
 VulkanGraphicsPipeline::~VulkanGraphicsPipeline() { shutdown(); }
 
 void VulkanGraphicsPipeline::bind(VulkanContext* context,

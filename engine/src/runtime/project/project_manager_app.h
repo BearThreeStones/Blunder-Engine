@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/shared_ptr.h"
 #include "EASTL/unique_ptr.h"
 
@@ -19,10 +21,13 @@ class SlintSystem;
 
 /// Lightweight Project Manager host: WindowSystem + Slint PM UI + controller.
 /// Does not start cook/scene/thumbnail systems.
-class ProjectManagerApp final {
+class BLUNDER_CORE_API ProjectManagerApp final {
  public:
   ProjectManagerApp();
   ~ProjectManagerApp();
+
+  ProjectManagerApp(const ProjectManagerApp&) = delete;
+  ProjectManagerApp& operator=(const ProjectManagerApp&) = delete;
 
   bool start();
   void shutdown();

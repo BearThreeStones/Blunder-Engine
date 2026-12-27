@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/deque.h"
 
 #include <atomic>
@@ -33,7 +35,7 @@ class JobCounter final {
   std::atomic<uint32_t> m_remaining{0};
 };
 
-class JobSystem final {
+class BLUNDER_CORE_API JobSystem final {
  public:
   JobSystem() = default;
   ~JobSystem();

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -106,7 +108,7 @@ struct BlendSpaceSampleWeight {
   float weight{0.0f};
 };
 
-class AnimationTree {
+class BLUNDER_CORE_API AnimationTree {
  public:
   void bindAnimationPlayer(AnimationPlayer* player);
   bool hasAnimationPlayer() const { return m_animation_player != nullptr; }

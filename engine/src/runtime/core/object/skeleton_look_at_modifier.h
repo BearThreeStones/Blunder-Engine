@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/core/base/core_export.h"
+
 #include "EASTL/string.h"
 
 #include "runtime/core/math/math_types.h"
@@ -9,7 +11,7 @@ namespace Blunder {
 
 /// Configurable LookAt/aim SkeletonModifier product (Phase 6).
 /// Product `target` is world space; apply converts via host world matrix.
-class SkeletonLookAtModifier : public SkeletonModifier {
+class BLUNDER_CORE_API SkeletonLookAtModifier : public SkeletonModifier {
  public:
   void setBoneName(const eastl::string& name) { m_bone_name = name; }
   const eastl::string& getBoneName() const { return m_bone_name; }
