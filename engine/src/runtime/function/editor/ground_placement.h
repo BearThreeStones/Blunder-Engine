@@ -11,6 +11,6 @@ namespace Blunder {
 BLUNDER_CORE_API Vec3 groundPlacementFromRay(const Ray& ray);
 
 /// Slint logical pointer → Ground placement via the Editor Camera.
-Vec3 groundPlacementFromWindow(float logical_x, float logical_y);
+BLUNDER_CORE_API Vec3 groundPlacementFromWindow(float logical_x, float logical_y);
 
 }  // namespace Blunder

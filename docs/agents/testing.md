@@ -12,7 +12,7 @@ Default local Windows examples use **`ninja-debug`** (`build/ninja-debug`). `vs2
 
 ```powershell
 cmake --build --preset ninja-debug --target classdb_test
-.\build\ninja-debug\engine\src\tests\classdb_test.exe
+.\build\ninja-debug\bin\Debug\classdb_test.exe
 
 # Or, from the build tree:
 ctest --test-dir build/ninja-debug/engine/src/tests -R "classdb|variant|object_db|ptrcall|engine_c_abi|dotnet_host|editor_history|scene_soft_delete|editor_commands|authorship_contract|host_observation|headless_host|machine_adapter|editor_launch|player_launch|scene_serializer|scene_index|scene_behaviour|play_" --output-on-failure
@@ -79,10 +79,10 @@ Prerequisite: **.NET 10 SDK + runtime** installed (set `DOTNET_ROOT` if CMake ca
 
 ```powershell
 cmake --build --preset ninja-debug --target editor_dotnet_host_test
-.\build\ninja-debug\engine\src\tests\editor_dotnet_host_test.exe
+.\build\ninja-debug\bin\Debug\editor_dotnet_host_test.exe
 
 cmake --build --preset ninja-debug --target dotnet_host_test
-.\build\ninja-debug\engine\src\tests\dotnet_host_test.exe
+.\build\ninja-debug\bin\Debug\dotnet_host_test.exe
 
 # Play session / IPC / preflight (no CoreCLR required for most):
 ctest --test-dir build/ninja-debug/engine/src/tests -R "play_(pause_tick_gate|ipc|session_controller|preflight)|host_observation|headless_host|machine_adapter|editor_launch|player_launch" --output-on-failure

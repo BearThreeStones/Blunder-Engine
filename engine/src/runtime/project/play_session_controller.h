@@ -42,10 +42,11 @@ struct PlaySpawnArgs {
 
 /// Argv for `engine_player`: exe, --project-root, path, --scene, scene,
 /// --play-ipc, endpoint, optional `--headless`.
-std::vector<std::string> buildPlayerSpawnArgv(const PlaySpawnArgs& args);
+BLUNDER_CORE_API std::vector<std::string> buildPlayerSpawnArgv(
+    const PlaySpawnArgs& args);
 
 /// Sibling `engine_player` next to the current executable.
-std::filesystem::path resolvePlayerExecutablePath();
+BLUNDER_CORE_API std::filesystem::path resolvePlayerExecutablePath();
 
 struct PlaySessionHooks {
   std::function<std::filesystem::path()> resolve_player;

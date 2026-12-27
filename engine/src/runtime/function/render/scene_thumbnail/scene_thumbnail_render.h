@@ -67,7 +67,7 @@ class BLUNDER_CORE_API SceneThumbnailRenderService final {
   bool m_is_initialized{false};
 };
 
-MeshPreviewCameraFrame meshPreviewFrameFromPlayCamera(
+BLUNDER_CORE_API MeshPreviewCameraFrame meshPreviewFrameFromPlayCamera(
     const Vec3& position, const Vec3& forward, float vertical_fov_radians);
 
 }  // namespace Blunder

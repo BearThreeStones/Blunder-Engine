@@ -46,45 +46,54 @@ BLUNDER_CORE_API float sceneWorldUnitsPerMetre(const SceneInstance& scene);
 /// shaded against world-space distances. Convert the lengths and let intensity
 /// carry the square so `1/d_world^2 * intensity` still equals `1/d_metre^2`.
 /// Directional light has neither range nor falloff, so it is left alone.
-void scaleEvaluatedLightToWorldUnits(EvaluatedLight& light,
-                                     float world_units_per_metre);
+BLUNDER_CORE_API void scaleEvaluatedLightToWorldUnits(
+    EvaluatedLight& light, float world_units_per_metre);
 
-Vec3 lightWorldEmit(const Mat4& world);
-Vec3 lightWorldAxisX(const Mat4& world);
-Vec3 lightShadingL(LightType type, const Vec3& world_emit,
-                   const Vec3& world_position, const Vec3& surface_position);
-float punctualRangeAttenuation(float distance, float range);
+BLUNDER_CORE_API Vec3 lightWorldEmit(const Mat4& world);
+BLUNDER_CORE_API Vec3 lightWorldAxisX(const Mat4& world);
+BLUNDER_CORE_API Vec3 lightShadingL(LightType type, const Vec3& world_emit,
+                                    const Vec3& world_position,
+                                    const Vec3& surface_position);
+BLUNDER_CORE_API float punctualRangeAttenuation(float distance, float range);
 
-bool lightLinkingAffects(const LightComponent& light, EntityId mesh_id);
-bool lightContributionIsNoOpThisSlice(const LightComponent& light);
-bool lightIsEvaluationCandidate(const LightComponent& light, EntityId mesh_id);
+BLUNDER_CORE_API bool lightLinkingAffects(const LightComponent& light,
+                                          EntityId mesh_id);
+BLUNDER_CORE_API bool lightContributionIsNoOpThisSlice(
+    const LightComponent& light);
+BLUNDER_CORE_API bool lightIsEvaluationCandidate(const LightComponent& light,
+                                                 EntityId mesh_id);
 
-void fillEvaluatedLight(EntityId entity_id, const LightComponent& light,
-                        const Mat4& world, EvaluatedLight& out_light);
+BLUNDER_CORE_API void fillEvaluatedLight(EntityId entity_id,
+                                         const LightComponent& light,
+                                         const Mat4& world,
+                                         EvaluatedLight& out_light);
 
-size_t gatherLightsForMesh(const SceneInstance& scene, EntityId mesh_id,
-                           EvaluatedLight* out_lights, size_t out_capacity);
+BLUNDER_CORE_API size_t gatherLightsForMesh(const SceneInstance& scene,
+                                            EntityId mesh_id,
+                                            EvaluatedLight* out_lights,
+                                            size_t out_capacity);
 
 /// Point and spot lights farther than `range` (plus 1 m) from `camera` are
 /// dropped. Directional and area lights are not distance-culled. A null camera
 /// keeps every candidate.
-bool punctualLightReachesCamera(const Vec3& light_position, float range_world,
-                                const Vec3& camera_position);
+BLUNDER_CORE_API bool punctualLightReachesCamera(const Vec3& light_position,
+                                                 float range_world,
+                                                 const Vec3& camera_position);
 
-size_t buildDeferredLightList(const SceneInstance& scene,
-                               EvaluatedLight* out_lights, size_t out_capacity,
-                               const Vec3* camera_position = nullptr);
+BLUNDER_CORE_API size_t buildDeferredLightList(
+    const SceneInstance& scene, EvaluatedLight* out_lights, size_t out_capacity,
+    const Vec3* camera_position = nullptr);
 
 /// Directional/area only, filtered before `out_capacity` (fullscreen deferred UBO).
-size_t buildDeferredFullscreenLightList(const SceneInstance& scene,
-                                        EvaluatedLight* out_lights,
-                                        size_t out_capacity);
+BLUNDER_CORE_API size_t buildDeferredFullscreenLightList(
+    const SceneInstance& scene, EvaluatedLight* out_lights,
+    size_t out_capacity);
 
-size_t evaluateLightsForReceiver(const SceneInstance& scene, EntityId mesh_id,
-                                  const EvaluatedLight* list, size_t list_count,
-                                  EvaluatedLight* out_lights,
-                                  size_t out_capacity);
+BLUNDER_CORE_API size_t evaluateLightsForReceiver(
+    const SceneInstance& scene, EntityId mesh_id, const EvaluatedLight* list,
+    size_t list_count, EvaluatedLight* out_lights, size_t out_capacity);
 
-EntityId pickDirectionalShadowCaster(const SceneInstance& scene);
+BLUNDER_CORE_API EntityId pickDirectionalShadowCaster(
+    const SceneInstance& scene);
 
 }  // namespace Blunder
