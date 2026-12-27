@@ -104,6 +104,14 @@ static unsafe class Program
     static float s_audioAmbience = 1f;
     static float s_audioSfx = 1f;
     static float s_audioUi = 1f;
+    static int s_shellScreen;
+    static int s_line3dSetCalls;
+    static ulong s_leashEntityId;
+    static string s_leashPrimaryGroup = "";
+    static string s_leashHandlerGroup = "";
+    static string s_leashPivotGroup = "";
+    static readonly Dictionary<string, ulong[]> s_groupObjects = new();
+    static readonly Dictionary<ulong, Vec3> s_objectPositions = new();
 
     static int Main()
     {
@@ -448,6 +456,7 @@ static unsafe class Program
         RunSceneQuerySmokeTests();
         RunDecemberGameplaySmokeTests();
         RunShellAutoSaveSyncTests();
+        RunLeashWrapAndResetTests();
         RunDebugDrawSmokeTests();
 
         if (s_failures == 0)
@@ -954,6 +963,205 @@ static unsafe class Program
             {
                 Directory.Delete(tmp, recursive: true);
             }
+        }
+    }
+
+    static void RunLeashWrapAndResetTests()
+    {
+        List<(ulong Id, Vec3 Position)> singlePivot = [(101UL, new Vec3(0f, 0f, 0f))];
+
+        // 1. Wrap around pivot on the Side.Right -> Side.Left crossing, verify it stays wrapped,
+        //    then verify it unwraps cleanly when the dog returns to the original side.
+        LeashSim.ResetTopology();
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 0, "leash starts unwrapped");
+
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "leash wraps when crossing pivot");
+        float wrappedLen = LeashSim.PathLength;
+        float expectedWrapped =
+            MathF.Sqrt(4.25f) + MathF.Sqrt(8f);
+        Expect(MathF.Abs(wrappedLen - expectedWrapped) < 0.01f,
+            $"wrapped path bends through pivot (got {wrappedLen:F3}, expected {expectedWrapped:F3})");
+
+        // Still bent around the same side -> must remain wrapped.
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(1f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "legitimate obstacle wrap is preserved");
+
+        // Swing back to the original side -> pivot must release and path becomes straight.
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 0, "leash unwraps when swinging back across pivot");
+        Expect(MathF.Abs(LeashSim.PathLength - 4f) < 0.01f,
+            $"unwrapped path returns to direct distance (got {LeashSim.PathLength:F3})");
+
+        // 2. Mirror orientation (Side.Left -> Side.Right crossing) also wraps and unwraps.
+        LeashSim.ResetTopology();
+        LeashSim.Wrap(new Vec3(-2f, 0.5f, 0f), new Vec3(2f, 0.5f, 0f), singlePivot);
+        LeashSim.Wrap(new Vec3(-2f, 0.5f, 0f), new Vec3(2f, -2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "mirror wrap snaps pivot");
+        LeashSim.Wrap(new Vec3(-2f, 0.5f, 0f), new Vec3(2f, 0.5f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 0, "mirror wrap unwraps pivot");
+
+        // 3. StuckDot hairpin release (matches intro-to-gameplay telemetry: both actors
+        //    end up on the same side of the snowman pivot at (0,0), ~0.26m apart).
+        LeashSim.ResetTopology();
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(3.5f, 2.7f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "pivot wraps before handler approaches dog");
+
+        LeashSim.Wrap(new Vec3(3.3f, 2.5f, 0f), new Vec3(3.5f, 2.7f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 0, "hairpin wrap releases via StuckDot");
+        Expect(LeashSim.PathLength < 0.5f,
+            $"hairpin release restores direct path length (got {LeashSim.PathLength:F3})");
+
+        // 4. Degenerate length release: handler moving onto the snapped pivot releases it.
+        LeashSim.ResetTopology();
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "pivot wraps before handler reaches it");
+        LeashSim.Wrap(new Vec3(0f, 0f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 0, "zero-length segment releases snapped pivot");
+
+        // 5. Multiple pivots wrap and unwind cleanly in reverse order.
+        List<(ulong Id, Vec3 Position)> twoPivots =
+        [
+            (201UL, new Vec3(-1f, 0f, 0f)),
+            (202UL, new Vec3(1f, 0f, 0f)),
+        ];
+        LeashSim.ResetTopology();
+        LeashSim.Wrap(new Vec3(-3f, -0.5f, 0f), new Vec3(3f, -0.5f, 0f), twoPivots);
+        LeashSim.Wrap(new Vec3(-3f, -0.5f, 0f), new Vec3(3f, 2.5f, 0f), twoPivots);
+        Expect(LeashSim.SnappedPivots >= 1, "multi-pivot crossing wraps");
+        LeashSim.Wrap(new Vec3(-3f, -0.5f, 0f), new Vec3(3f, -0.5f, 0f), twoPivots);
+        Expect(LeashSim.SnappedPivots == 0, "multi-pivot unwind releases all pivots");
+        Expect(MathF.Abs(LeashSim.PathLength - 6f) < 0.01f,
+            $"multi-pivot unwind restores straight length (got {LeashSim.PathLength:F3})");
+
+        // 6. Anchor state changes reset stale topology; tiny jitter while secured preserves it.
+        LeashSim.ClearFixedAnchor();
+        LeashSim.ResetTopology();
+        LeashSim.SetFixedAnchor(true, new Vec3(-2f, -0.5f, 0f));
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "secured anchor wraps pivot");
+        LeashSim.SetFixedAnchor(true, new Vec3(-2.05f, -0.5f, 0f));
+        Expect(LeashSim.SnappedPivots == 1, "small anchor jitter preserves wrap");
+        LeashSim.ClearFixedAnchor();
+        Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
+            "clearing fixed anchor resets stale leash topology");
+
+        // 7. Moving fixed anchor to a distant anchor resets stale topology.
+        LeashSim.SetFixedAnchor(true, new Vec3(-2f, -0.5f, 0f));
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "first fixed anchor wraps pivot");
+        LeashSim.SetFixedAnchor(true, new Vec3(10f, 10f, 0f));
+        Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
+            "switching fixed anchor resets stale leash topology");
+
+        // 8. GameplayAutoloads preserves wrap across pause (screen 2) and resets on return to title (screen 0).
+        GameplayAutoloads.ResetForTests();
+        s_shellScreen = 1;
+        GameplayAutoloads.Tick(0.016f, paused: false);
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
+        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
+        Expect(LeashSim.SnappedPivots == 1, "active session has wrapped pivot");
+
+        s_shellScreen = 2;
+        GameplayAutoloads.Tick(0.016f, paused: true);
+        Expect(LeashSim.SnappedPivots == 1, "pause screen preserves wrapped pivot");
+
+        s_shellScreen = 1;
+        GameplayAutoloads.Tick(0.016f, paused: false);
+        Expect(LeashSim.SnappedPivots == 1, "resuming from pause preserves wrapped pivot");
+
+        s_shellScreen = 0;
+        GameplayAutoloads.Tick(0.016f, paused: true);
+        Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
+            "returning to title screen resets stale leash topology");
+
+        // 9. Title-screen visual-only ribbon updates may wrap on the backdrop without
+        //    leaking stale wrap topology into gameplay — both on initial title and when
+        //    returning to title — while preserving live ribbon rendering and normal
+        //    gameplay wrapping.
+        const ulong leashId = 9000UL;
+        const ulong dogId = 9001UL;
+        const ulong handlerId = 9002UL;
+        const ulong pivotId = 9003UL;
+        const string primaryGroup = "TestPrimary";
+        const string handlerGroup = "TestHandler";
+        const string pivotGroup = "TestPivots";
+        float expectedDirectLen = MathF.Sqrt(16f + 6.25f);
+        try
+        {
+            s_leashEntityId = leashId;
+            s_leashPrimaryGroup = primaryGroup;
+            s_leashHandlerGroup = handlerGroup;
+            s_leashPivotGroup = pivotGroup;
+            s_groupObjects[primaryGroup] = [dogId];
+            s_groupObjects[handlerGroup] = [handlerId];
+            s_groupObjects[pivotGroup] = [pivotId];
+            s_objectPositions[pivotId] = new Vec3(0f, 0f, 0f);
+
+            // 9a. Initial title screen creates a visual wrap, which is cleared on entering gameplay.
+            GameplayAutoloads.ResetForTests();
+            s_shellScreen = 0;
+            s_line3dSetCalls = 0;
+            s_objectPositions[handlerId] = new Vec3(-2f, -0.5f, 0f);
+            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 1 && LeashSim.SnappedPivots == 0,
+                "initial title screen renders live leash ribbon");
+
+            s_objectPositions[dogId] = new Vec3(2f, 2f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 2 && LeashSim.SnappedPivots == 1,
+                "initial title backdrop renders live visual wrap across pivot");
+
+            s_shellScreen = 1;
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 0 &&
+                   MathF.Abs(LeashSim.PathLength - expectedDirectLen) < 0.01f,
+                $"entering gameplay from initial title clears menu wrap (snapped={LeashSim.SnappedPivots}, len={LeashSim.PathLength:F3})");
+
+            // 9b. Normal gameplay wrapping still works across active ticks.
+            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 1, "active gameplay wraps pivot normally");
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 1, "active gameplay preserves wrap across ticks");
+
+            // 9c. Returning to title screen clears gameplay wrap, keeps title ribbon live,
+            //     and clears any new title-created wrap before resuming gameplay.
+            s_shellScreen = 0;
+            s_line3dSetCalls = 0;
+            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 1 && LeashSim.SnappedPivots == 0,
+                "returning to title clears gameplay wrap while rendering live ribbon");
+
+            s_objectPositions[dogId] = new Vec3(2f, 2f, 0f);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(s_line3dSetCalls == 2 && LeashSim.SnappedPivots == 1,
+                "returned title backdrop keeps live visual ribbon across pivot");
+
+            s_shellScreen = 1;
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            Expect(LeashSim.SnappedPivots == 0 &&
+                   MathF.Abs(LeashSim.PathLength - expectedDirectLen) < 0.01f,
+                $"resuming gameplay from returned title clears menu wrap (snapped={LeashSim.SnappedPivots}, len={LeashSim.PathLength:F3})");
+        }
+        finally
+        {
+            s_leashEntityId = 0;
+            s_leashPrimaryGroup = "";
+            s_leashHandlerGroup = "";
+            s_leashPivotGroup = "";
+            s_groupObjects.Clear();
+            s_objectPositions.Clear();
+            s_line3dSetCalls = 0;
+            GameplayAutoloads.ResetForTests();
+            s_shellScreen = 0;
         }
     }
 
@@ -2407,6 +2615,7 @@ static unsafe class Program
             return Native.Error;
         }
 
+        ++s_line3dSetCalls;
         _ = visible;
         _ = width;
         _ = r;
@@ -2453,7 +2662,7 @@ static unsafe class Program
     {
         if (outScreen != null)
         {
-            *outScreen = 0;
+            *outScreen = s_shellScreen;
         }
 
         return Native.Ok;
@@ -2905,6 +3114,21 @@ static unsafe class Program
         }
 
         string group = Utf8ToString(name);
+        if (s_groupObjects.TryGetValue(group, out ulong[]? ids))
+        {
+            *outCount = ids.Length;
+            if (outIds != null && capacity > 0)
+            {
+                int copyCount = Math.Min(ids.Length, capacity);
+                for (int i = 0; i < copyCount; ++i)
+                {
+                    outIds[i] = ids[i];
+                }
+            }
+
+            return Native.Ok;
+        }
+
         int count = s_groups.Contains(group) ? 1 : 0;
         *outCount = count;
         if (outIds == null || capacity <= 0)
@@ -3019,7 +3243,14 @@ static unsafe class Program
         }
 
         *outId = 0;
-        if (Utf8ToString(name) != "Pivot")
+        string target = Utf8ToString(name);
+        if (s_leashEntityId != 0 && target == "Leash")
+        {
+            *outId = s_leashEntityId;
+            return Native.Ok;
+        }
+
+        if (target != "Pivot")
         {
             return Native.Error;
         }
@@ -3090,6 +3321,14 @@ static unsafe class Program
         if (id == 0 || x == null || y == null || z == null)
         {
             return Native.Error;
+        }
+
+        if (s_objectPositions.TryGetValue(id, out Vec3 pos))
+        {
+            *x = pos.X;
+            *y = pos.Y;
+            *z = pos.Z;
+            return Native.Ok;
         }
 
         *x = 10f;
@@ -3307,7 +3546,25 @@ static unsafe class Program
         byte* primary, int primaryCap, byte* handler, int handlerCap,
         byte* pivot, int pivotCap, byte* anchor, int anchorCap)
     {
-        return Native.Error;
+        if (id == 0 || id != s_leashEntityId || floats7 == null || flags2 == null)
+        {
+            return Native.Error;
+        }
+
+        floats7[0] = LeashSim.MaxLength;
+        floats7[1] = LeashSim.LockingThreshold;
+        floats7[2] = 0.03f;
+        floats7[3] = 0f;
+        floats7[4] = 1f;
+        floats7[5] = 0.2f;
+        floats7[6] = 0.1f;
+        flags2[0] = 1;
+        flags2[1] = 0;
+        if (primary != null && primaryCap > 0) WriteUtf8(s_leashPrimaryGroup, primary, primaryCap);
+        if (handler != null && handlerCap > 0) WriteUtf8(s_leashHandlerGroup, handler, handlerCap);
+        if (pivot != null && pivotCap > 0) WriteUtf8(s_leashPivotGroup, pivot, pivotCap);
+        if (anchor != null && anchorCap > 0) anchor[0] = 0;
+        return Native.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

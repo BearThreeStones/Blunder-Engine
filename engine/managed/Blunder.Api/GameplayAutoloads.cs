@@ -10,6 +10,7 @@ public static class GameplayAutoloads
     static bool s_haveFrameId;
     static ulong s_lastFrameId;
     static bool s_inTick;
+    static bool s_wasActiveSession;
 
     public static void Ready()
     {
@@ -75,6 +76,14 @@ public static class GameplayAutoloads
         LeashSim.SyncFromSceneComponent();
         if (!paused)
         {
+            if (!s_wasActiveSession)
+            {
+                s_wasActiveSession = true;
+                // Clear any visual-only wrap created on the title backdrop
+                // before the first active tick computes tether forces.
+                LeashSim.ResetTopology();
+            }
+
             WalkMotion.Tick(deltaTime);
             LeashSim.Tick(deltaTime);
         }
@@ -82,6 +91,12 @@ public static class GameplayAutoloads
                  Native.blunder_shell_get_screen(out int screen) == Native.Ok &&
                  screen == 0)
         {
+            if (s_wasActiveSession)
+            {
+                s_wasActiveSession = false;
+                LeashSim.ResetTopology();
+            }
+
             // Keep the visual leash ribbon live on the 3D title backdrop
             // without running gameplay tether forces.
             LeashSim.UpdateRibbonVisualOnly();
@@ -127,6 +142,9 @@ public static class GameplayAutoloads
         s_haveFrameId = false;
         s_lastFrameId = 0;
         s_inTick = false;
+        s_wasActiveSession = false;
+        LeashSim.ClearFixedAnchor();
+        LeashSim.ResetTopology();
         PlaytestReadings.Reset();
         Launch.Reset();
         GameContext.Clear();
