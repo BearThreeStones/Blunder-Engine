@@ -192,7 +192,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
 
   void setWin32SizeModalActive(bool active) { m_win32_size_modal = active; }
 
-  void processEvent(const SDL_Event& event);
+  bool processEvent(const SDL_Event& event);
 
   /// Pushes a fresh 3D viewport image (RGBA8, top-left origin) into the
   /// `viewport-image` property of the editor window. The pixel data is
@@ -687,6 +687,10 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   void enlargeRenderGraphDock();
   void bindRenderGraphCallbacks(MainEditorWindow& component);
   void syncRenderGraphPanel(bool force = false);
+  bool renderGraphDockIsActive() const;
+  bool handleRenderGraphShortcut(const SDL_Event& event);
+  bool isPointerOverDockSplitter(float logical_x, float logical_y) const;
+  bool isPointerOverRenderGraphPanel(float logical_x, float logical_y) const;
   void ensureAnimationTreeController();
   void enlargeAnimationTreeDock();
   void notifyViewportAfterAnimationTreeEdit();
@@ -805,6 +809,16 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   ViewportLogicalRect m_cached_viewport_logical_rect{};
   BrowserLogicalRect m_cached_browser_logical_rect{};
   BrowserLogicalRect m_cached_hierarchy_logical_rect{};
+  ViewportLogicalRect m_cached_rg_logical_rect{};
+  bool m_docking_has_render_graph{false};
+  struct CachedDockSplitterRect {
+    float x{0.0f};
+    float y{0.0f};
+    float width{0.0f};
+    float height{0.0f};
+    bool vertical{false};
+  };
+  eastl::vector<CachedDockSplitterRect> m_cached_splitter_logical_rects;
   int m_slint_dispatch_depth{0};
   const MaterialAsset* m_blinn_phong_material_source{nullptr};
   DockManager m_dock_manager;
@@ -854,6 +868,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   int m_rg_last_synced_hr_state{-1};
   std::string m_rg_last_synced_hr_error;
   bool m_rg_last_dock_open{false};
+  bool m_rg_panel_focused{false};
   bool m_rg_palette_dirty{true};
   bool m_rg_capture_once_pending{false};
   uint64_t m_rg_capture_once_base_seq{0};

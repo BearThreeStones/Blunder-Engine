@@ -104,10 +104,13 @@ void WindowSystem::pumpEvents() {
   SDL_Event event;
   while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST,
                          SDL_EVENT_LAST) > 0) {
+    bool consumed = false;
     if (m_native_event_callback) {
-      m_native_event_callback(event);
+      consumed = m_native_event_callback(event);
     }
-    processEvent(event);
+    if (!consumed) {
+      processEvent(event);
+    }
   }
   if (m_resize_notify_pending) {
     refreshWindowPixelSize();
@@ -117,10 +120,11 @@ void WindowSystem::pumpEvents() {
 
 void WindowSystem::dispatchApplicationEvent(const SDL_Event& event,
                                             bool route_to_input_layers) {
+  bool consumed = false;
   if (m_native_event_callback) {
-    m_native_event_callback(event);
+    consumed = m_native_event_callback(event);
   }
-  if (route_to_input_layers) {
+  if (route_to_input_layers && !consumed) {
     processEvent(event);
   }
   if (m_resize_notify_pending) {

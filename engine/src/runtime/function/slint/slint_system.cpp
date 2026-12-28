@@ -2306,7 +2306,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       m_window_adapter->setOwner(this);
 
       m_window_system->setNativeEventCallback(
-          [this](const SDL_Event& event) { processEvent(event); });
+          [this](const SDL_Event& event) { return processEvent(event); });
 
       syncWindowChromeSize();
       m_force_window_commit = true;
@@ -2419,7 +2419,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
       ASSERT(m_window_adapter);
       m_window_adapter->setOwner(this);
       m_window_system->setNativeEventCallback(
-          [this](const SDL_Event& event) { processEvent(event); });
+          [this](const SDL_Event& event) { return processEvent(event); });
       syncWindowChromeSize();
       m_force_window_commit = true;
       m_window_adapter->pollDrawableSize();
@@ -2489,7 +2489,7 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     wireNativeFloatingCallbacks();
 
     m_window_system->setNativeEventCallback(
-        [this](const SDL_Event& event) { processEvent(event); });
+        [this](const SDL_Event& event) { return processEvent(event); });
 
     syncWindowChromeSize();
     m_force_window_commit = true;
@@ -2601,6 +2601,7 @@ void SlintSystem::shutdown() {
   }
   m_rg_dialog_state.reset();
   m_rg_capture_once_pending = false;
+  m_rg_panel_focused = false;
   if (g_runtime_global_context.m_render_system) {
     g_runtime_global_context.m_render_system->frameGraphLiveSnapshots()
         .setCaptureEnabled(false);
@@ -9916,6 +9917,38 @@ bool SlintSystem::shouldSuppressSlintPointerForViewportCamera(
   return false;
 }
 
+bool SlintSystem::isPointerOverDockSplitter(float logical_x,
+                                            float logical_y) const {
+  constexpr float k_splitter_hit_thickness = 7.0f;
+  for (const CachedDockSplitterRect& s : m_cached_splitter_logical_rects) {
+    const float pad_x =
+        s.vertical
+            ? std::max(0.0f, (k_splitter_hit_thickness - s.width) * 0.5f)
+            : 0.0f;
+    const float pad_y =
+        s.vertical
+            ? 0.0f
+            : std::max(0.0f, (k_splitter_hit_thickness - s.height) * 0.5f);
+    if (logical_x >= s.x - pad_x && logical_x < s.x + s.width + pad_x &&
+        logical_y >= s.y - pad_y && logical_y < s.y + s.height + pad_y) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SlintSystem::isPointerOverRenderGraphPanel(float logical_x,
+                                                float logical_y) const {
+  if (!m_docking_has_render_graph) {
+    return false;
+  }
+  const ViewportLogicalRect& r = m_cached_rg_logical_rect;
+  return logical_x >= static_cast<float>(r.x) &&
+         logical_x < static_cast<float>(r.x) + static_cast<float>(r.width) &&
+         logical_y >= static_cast<float>(r.y) &&
+         logical_y < static_cast<float>(r.y) + static_cast<float>(r.height);
+}
+
 bool SlintSystem::shouldRouteMouseToInputLayers(const SDL_Event& event) const {
   // Block input layers (camera orbit etc.) while a modal dialog is open.
   if (m_window_component &&
@@ -9948,6 +9981,9 @@ bool SlintSystem::shouldRouteMouseToInputLayers(const SDL_Event& event) const {
   const eastl::array<float, 2> logical =
       mapWindowPointerToLogical(m_window_system, px, py);
   if (probeCameraPreviewPanelAtLogical(logical[0], logical[1])) {
+    return false;
+  }
+  if (isPointerOverDockSplitter(logical[0], logical[1])) {
     return false;
   }
   const ViewportLogicalRect& vp = m_cached_viewport_logical_rect;
@@ -11046,10 +11082,12 @@ void SlintSystem::syncDockingWorkspace() {
   const DockLayoutModel model = m_dock_manager.buildLayoutModel();
 
   m_docking_has_viewport = false;
+  m_docking_has_render_graph = false;
   bool has_hierarchy = false;
   bool has_browser = false;
   DockRect hierarchy_rect{};
   DockRect browser_rect{};
+  DockRect render_graph_rect{};
 
   for (const DockTileView& scan : model.tiles) {
     if (scan.active_panel_kind == DockPanelKind::viewport) {
@@ -11061,6 +11099,9 @@ void SlintSystem::syncDockingWorkspace() {
     } else if (scan.active_panel_kind == DockPanelKind::content_browser) {
       has_browser = true;
       browser_rect = scan.content_rect;
+    } else if (scan.active_panel_kind == DockPanelKind::render_graph) {
+      m_docking_has_render_graph = true;
+      render_graph_rect = scan.content_rect;
     }
   }
   for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
@@ -11073,11 +11114,27 @@ void SlintSystem::syncDockingWorkspace() {
     } else if (overlay.panel_kind == DockPanelKind::content_browser) {
       has_browser = true;
       browser_rect = overlay.content_rect;
+    } else if (overlay.panel_kind == DockPanelKind::render_graph) {
+      m_docking_has_render_graph = true;
+      render_graph_rect = overlay.content_rect;
     }
   }
 
   const float vp_origin_x = component->get_docking_origin_x();
   const float vp_origin_y = component->get_docking_origin_y();
+
+  if (m_docking_has_render_graph) {
+    ViewportLogicalRect rg_rect;
+    rg_rect.x = static_cast<int32_t>(vp_origin_x + render_graph_rect.x);
+    rg_rect.y = static_cast<int32_t>(vp_origin_y + render_graph_rect.y);
+    rg_rect.width =
+        static_cast<uint32_t>(std::max(0.0f, render_graph_rect.width));
+    rg_rect.height =
+        static_cast<uint32_t>(std::max(0.0f, render_graph_rect.height));
+    m_cached_rg_logical_rect = rg_rect;
+  } else {
+    m_cached_rg_logical_rect = {};
+  }
 
   if (m_docking_has_viewport) {
     ViewportLogicalRect docked_rect;
@@ -11243,7 +11300,17 @@ void SlintSystem::syncDockingWorkspace() {
     component->set_docking_splitters(splitter_model);
   }
   size_t splitter_idx = 0;
+  m_cached_splitter_logical_rects.clear();
+  m_cached_splitter_logical_rects.reserve(model.splitters.size());
   for (const DockSplitterView& view : model.splitters) {
+    CachedDockSplitterRect cached{};
+    cached.x = vp_origin_x + view.rect.x;
+    cached.y = vp_origin_y + view.rect.y;
+    cached.width = view.rect.width;
+    cached.height = view.rect.height;
+    cached.vertical = view.vertical_handle;
+    m_cached_splitter_logical_rects.push_back(cached);
+
     DockSplitterHandle row{};
     row.node_id = static_cast<int>(view.node_id);
     row.x = view.rect.x;
@@ -13311,7 +13378,7 @@ void SlintSystem::update() {
   endFrame();
 }
 
-void SlintSystem::processEvent(const SDL_Event& event) {
+bool SlintSystem::processEvent(const SDL_Event& event) {
   if (inputPresentTraceEnabled() && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                                      event.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
     const ViewportLogicalRect& vp = m_cached_viewport_logical_rect;
@@ -13340,6 +13407,14 @@ void SlintSystem::processEvent(const SDL_Event& event) {
       traceInputPresent("pointer-motion-camera", data);
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+      if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && m_rg_panel_focused) {
+        const SlintPointerCoords logical_ptr = mapWindowPointerToSlint(
+            m_window_system, static_cast<float>(event.button.x),
+            static_cast<float>(event.button.y));
+        if (!isPointerOverRenderGraphPanel(logical_ptr.x, logical_ptr.y)) {
+          m_rg_panel_focused = false;
+        }
+      }
       m_last_mouse_window_x = static_cast<float>(event.button.x);
       m_last_mouse_window_y = static_cast<float>(event.button.y);
       char data[128];
@@ -13351,24 +13426,25 @@ void SlintSystem::processEvent(const SDL_Event& event) {
                     static_cast<float>(event.button.y));
       traceInputPresent("pointer-button-camera", data);
     }
-    return;
+    return false;
   }
 
   if (m_floating_host.processEvent(event)) {
-    return;
+    return false;
   }
 
   if (m_open_import_dialog_event != 0 &&
       event.type == m_open_import_dialog_event) {
     openImportFileDialog();
-    return;
+    return false;
   }
 
   if (!m_window_adapter ||
       (!m_window_component && !m_project_manager_component &&
        !m_player_hud_component)) {
-    return;
+    return false;
   }
+  bool consumed = false;
   try {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     slint::Window& window = m_window_adapter->window();
@@ -13529,6 +13605,10 @@ void SlintSystem::processEvent(const SDL_Event& event) {
           if (event.button.button == SDL_BUTTON_LEFT) {
             cacheViewportLogicalRectOnly();
             cacheLayoutRects();
+          }
+          if (m_rg_panel_focused &&
+              !isPointerOverRenderGraphPanel(logical_ptr.x, logical_ptr.y)) {
+            m_rg_panel_focused = false;
           }
           const bool modal_dialog_open = m_window_component &&
               (m_window_component->operator->()->get_import_mesh_dialog_visible() ||
@@ -13693,11 +13773,14 @@ void SlintSystem::processEvent(const SDL_Event& event) {
         if (!event.key.repeat && event.key.key == SDLK_S && ctrl && !extra_mod &&
             !g_runtime_global_context.inlineRenameActive() && slintPreviewDockIsActive()) {
           m_slint_preview.save();
+          consumed = true;
           break;
         }
         if (!browserSearchFieldFocused() &&
-            (handleAnimationWindowShortcut(event) ||
+            (handleRenderGraphShortcut(event) ||
+             handleAnimationWindowShortcut(event) ||
              handleAnimationTreeShortcut(event))) {
+          consumed = true;
           break;
         }
         const slint::SharedString key_text = mapKeycode(event.key.key);
@@ -13796,6 +13879,7 @@ void SlintSystem::processEvent(const SDL_Event& event) {
     }
   }
   applyPendingViewportInvalidate();
+  return consumed;
 }
 bool SlintSystem::projectManagerNeedsRedraw() const {
   return m_project_manager_mode && m_window_adapter != nullptr &&

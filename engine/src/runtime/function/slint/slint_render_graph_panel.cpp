@@ -279,6 +279,9 @@ void SlintSystem::toggleRenderGraphDock() {
     }
     if (!dock_open) {
       m_rg_capture_once_pending = false;
+      m_rg_panel_focused = false;
+      m_docking_has_render_graph = false;
+      m_cached_rg_logical_rect = {};
     } else {
       m_rg_palette_dirty = true;
     }
@@ -301,6 +304,8 @@ void SlintSystem::toggleRenderGraphDock() {
 
 void SlintSystem::bindRenderGraphCallbacks(MainEditorWindow& component) {
   component.on_render_graph_dock_toggled([this]() { toggleRenderGraphDock(); });
+  component.on_rg_shortcut_focus_changed(
+      [this](bool focused) { m_rg_panel_focused = focused; });
 
   component.on_rg_new_requested([this]() {
     if (!m_rg_controller) return;
@@ -919,6 +924,92 @@ void SlintSystem::openRenderGraphShaderDialog(const std::string& node_id) {
       ctx, m_window_system->getNativeWindow(), filters, 2, nullptr, false);
 }
 
+bool SlintSystem::renderGraphDockIsActive() const {
+  if (!m_window_component || m_player_hud_mode || m_project_manager_mode) {
+    return false;
+  }
+  const auto widget =
+      m_dock_manager.findWidgetByPanelKind(DockPanelKind::render_graph);
+  if (!widget) {
+    return false;
+  }
+  if (!widget->isAutoHide()) {
+    if (const auto container = widget->ownerContainer()) {
+      const auto active = container->activeWidget();
+      if (active && active->id() == widget->id()) {
+        return true;
+      }
+    }
+  }
+  const DockLayoutModel model = m_dock_manager.buildLayoutModel();
+  for (const DockAutoHideOverlayView& overlay : model.auto_hide_overlays) {
+    if (overlay.panel_kind == DockPanelKind::render_graph &&
+        overlay.content_rect.valid()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SlintSystem::handleRenderGraphShortcut(const SDL_Event& event) {
+  if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat) {
+    return false;
+  }
+  if (!m_rg_controller || !m_rg_panel_focused ||
+      g_runtime_global_context.inlineRenameActive() ||
+      !renderGraphDockIsActive()) {
+    return false;
+  }
+  const bool alt_or_gui =
+      (event.key.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0;
+  const bool ctrl = (event.key.mod & SDL_KMOD_CTRL) != 0 && !alt_or_gui;
+  const bool shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;
+
+  if (ctrl && event.key.key == SDLK_Z) {
+    if (shift) {
+      m_rg_controller->redo();
+    } else {
+      m_rg_controller->undo();
+    }
+    syncRenderGraphPanel(true);
+    return true;
+  }
+  if (ctrl && event.key.key == SDLK_Y) {
+    m_rg_controller->redo();
+    syncRenderGraphPanel(true);
+    return true;
+  }
+  if (ctrl && !shift && event.key.key == SDLK_S) {
+    if (!m_rg_controller->hasFilePath()) {
+      m_rg_pending_dialog_kind = RgDialogKind::SaveGraphAs;
+    } else {
+      std::string err;
+      if (!m_rg_controller->save(&err)) {
+        LOG_WARN("[RenderGraph] save failed: {}", err.c_str());
+      }
+      syncRenderGraphPanel(true);
+    }
+    return true;
+  }
+  if (!ctrl && !alt_or_gui && event.key.key == SDLK_DELETE) {
+    if (!m_rg_controller->selectedNodeId().empty()) {
+      m_rg_controller->deleteNode(m_rg_controller->selectedNodeId());
+    } else if (m_rg_controller->selectedEdgeIndex() >= 0) {
+      m_rg_controller->disconnectEdge(
+          static_cast<size_t>(m_rg_controller->selectedEdgeIndex()));
+    }
+    syncRenderGraphPanel(true);
+    return true;
+  }
+  if (!ctrl && !alt_or_gui && !shift && event.key.key == SDLK_ESCAPE &&
+      m_rg_controller->isPortWireActive()) {
+    m_rg_controller->cancelPortWire();
+    syncRenderGraphPanel(true);
+    return true;
+  }
+  return false;
+}
+
 void SlintSystem::syncRenderGraphPanel(bool force) {
   if (!m_window_component) {
     return;
@@ -935,6 +1026,7 @@ void SlintSystem::syncRenderGraphPanel(bool force) {
   RenderSystem* rs = g_runtime_global_context.m_render_system.get();
   if (!dock_open) {
     m_rg_capture_once_pending = false;
+    m_rg_panel_focused = false;
     if (rs) {
       rs->frameGraphLiveSnapshots().setCaptureEnabled(false);
     }
@@ -1010,6 +1102,7 @@ void SlintSystem::syncRenderGraphPanel(bool force) {
                     static_cast<int>(std::lround(
                         m_rg_controller->viewState().zoom * 100.0f)));
       ui.set_rg_zoom_percent_text(slint::SharedString(zoom_buf));
+      ui.set_rg_zoom_scale(m_rg_controller->viewState().zoom);
     }
 
     if (hr_changed || edit_changed) {

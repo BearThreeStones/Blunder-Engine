@@ -150,6 +150,9 @@ export component RenderGraphEditorPanel inherits Rectangle {
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
     in property <string> zoom-percent-text: "100%";
+    in property <float> canvas-zoom-scale: 1.0;
+    in-out property <length> palette-width: 196px;
+    in-out property <length> inspector-width: 310px;
 
     // Hot Reload status strip
     in property <int> hot-reload-state: 0; // 0=Default, 1=ActiveOk, 2=Fallback, 3=Error
@@ -270,10 +273,37 @@ export component RenderGraphEditorPanel inherits Rectangle {
     callback live-resource-selected(int);
     callback diagnostic-clicked(int);
 
+    // Callbacks — Keyboard shortcut focus (false while any RG text field has focus)
+    callback shortcut-focus-changed(bool);
+
+    private property <int> focused-text-count: 0;
+
+    changed selected-node-id => {
+        root.focused-text-count = 0;
+        root.shortcut-focus-changed(rg-keys.has-focus);
+    }
+    changed has-selected-node => {
+        root.focused-text-count = 0;
+        root.shortcut-focus-changed(rg-keys.has-focus);
+    }
+    changed right-tab => {
+        root.focused-text-count = 0;
+        root.shortcut-focus-changed(rg-keys.has-focus);
+    }
+
     background: EditorTheme.window;
     clip: true;
 
-    rg-editor__root := FlexboxLayout {
+    rg-keys := FocusScope {
+        width: 100%;
+        height: 100%;
+        focus-on-click: true;
+
+        changed has-focus => {
+            root.shortcut-focus-changed(self.has-focus && root.focused-text-count == 0);
+        }
+
+        rg-editor__root := FlexboxLayout {
         width: 100%;
         height: 100%;
         flex-direction: column;
@@ -286,8 +316,6 @@ export component RenderGraphEditorPanel inherits Rectangle {
             height: 32px;
             vertical-stretch: 0;
             background: EditorTheme.toolbar;
-            border-width: 1px;
-            border-color: EditorTheme.hairline;
 
             FlexboxLayout {
                 width: 100%;
@@ -338,6 +366,14 @@ export component RenderGraphEditorPanel inherits Rectangle {
                 EditorButton { text: "Restore Default"; clicked => { root.restore-default-requested(); } }
                 EditorButton { text: "Apply"; primary: true; clicked => { root.apply-requested(); } }
             }
+
+            Rectangle {
+                x: 0px;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: EditorTheme.hairline;
+            }
         }
 
         // 2. Hot Reload Status Strip
@@ -345,8 +381,6 @@ export component RenderGraphEditorPanel inherits Rectangle {
             height: 24px;
             vertical-stretch: 0;
             background: EditorTheme.app-bar;
-            border-width: 1px;
-            border-color: EditorTheme.hairline;
 
             FlexboxLayout {
                 width: 100%;
@@ -397,23 +431,42 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     clicked => { root.reload-requested(); }
                 }
             }
+
+            Rectangle {
+                x: 0px;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: EditorTheme.hairline;
+            }
         }
 
-        // 3. Main 3-Column Body
-        rg-editor__body := FlexboxLayout {
+        // 3. Main 3-Column Body (hosted in a Rectangle so splitter hit zones sit above all columns)
+        rg-body-host := Rectangle {
             vertical-stretch: 1;
-            flex-direction: row;
-            flex-wrap: no-wrap;
-            alignment: stretch;
-            spacing: 0px;
+            clip: true;
 
-            // Left Column: Add-Node Palette
-            rg-palette := Rectangle {
-                width: 196px;
-                horizontal-stretch: 0;
-                background: EditorTheme.window;
-                border-width: 1px;
-                border-color: EditorTheme.hairline;
+            private property <length> eff-palette-w: max(120px, min(root.palette-width, max(120px, root.width * 0.4)));
+            private property <length> eff-inspector-w: max(180px, min(root.inspector-width, max(180px, root.width * 0.5)));
+            private property <length> left-split-start-x: 0px;
+            private property <length> left-split-start-w: 196px;
+            private property <length> right-split-start-x: 0px;
+            private property <length> right-split-start-w: 310px;
+
+            rg-editor__body := FlexboxLayout {
+                width: 100%;
+                height: 100%;
+                flex-direction: row;
+                flex-wrap: no-wrap;
+                alignment: stretch;
+                spacing: 0px;
+
+                // Left Column: Add-Node Palette
+                rg-palette := Rectangle {
+                    width: rg-body-host.eff-palette-w;
+                    horizontal-stretch: 0;
+                    background: EditorTheme.window;
+                    clip: true;
 
                 FlexboxLayout {
                     width: 100%;
@@ -437,6 +490,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         placeholder: "Filter nodes...";
                         edited => { root.palette-filter-changed(root.palette-search, root.palette-category); }
                         accepted => { root.palette-filter-changed(root.palette-search, root.palette-category); }
+                        focus-changed(f) => {
+                            root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                            root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                        }
                     }
 
                     // Category pills (scrollable horizontal row wrap)
@@ -528,12 +585,22 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                     width: 100%;
                                     height: 100%;
                                     mouse-cursor: pointer;
-                                    clicked => { root.palette-add-node(item.type-id); }
+                                    clicked => {
+                                        rg-keys.focus();
+                                        root.palette-add-node(item.type-id);
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            // Left visible 1px hairline divider (palette ↔ canvas)
+            Rectangle {
+                width: 1px;
+                horizontal-stretch: 0;
+                background: (rg-left-split-ta.has-hover || rg-left-split-ta.pressed) ? EditorTheme.accent-line : EditorTheme.hairline;
             }
 
             // Center Column: Interactive Node Canvas
@@ -544,6 +611,9 @@ export component RenderGraphEditorPanel inherits Rectangle {
                 background: EditorTheme.viewport;
                 clip: true;
 
+                private property <float> clamped-zoom: max(0.35, min(2.0, root.canvas-zoom-scale));
+                private property <length> port-hit-sz: max(10px, 12px * rg-canvas.clamped-zoom);
+                private property <length> port-vis-sz: max(6px, min(14px, 12px * rg-canvas.clamped-zoom));
                 private property <bool> is-panning: false;
                 private property <length> pan-last-x: 0px;
                 private property <length> pan-last-y: 0px;
@@ -567,6 +637,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     height: 100%;
                     pointer-event(event) => {
                         if (event.kind == PointerEventKind.down) {
+                            rg-keys.focus();
                             if (event.button == PointerEventButton.right) {
                                 root.canvas-cancel-wire();
                             } else if (event.button == PointerEventButton.left || event.button == PointerEventButton.middle) {
@@ -635,7 +706,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         width: 100%;
                         height: 100%;
                         mouse-cursor: pointer;
-                        clicked => { root.edge-selected(edge.edge-index); }
+                        clicked => {
+                            rg-keys.focus();
+                            root.edge-selected(edge.edge-index);
+                        }
                         Tooltip { text: @markdown("\{edge.resource-label}"); }
                     }
                 }
@@ -663,7 +737,16 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     y: node.y;
                     width: node.width;
                     height: node.height;
-                    border-radius: 6px;
+                    clip: true;
+
+                    private property <float> zoom-scale: rg-canvas.clamped-zoom;
+                    private property <length> header-h: 26px * node-rect.zoom-scale;
+                    private property <length> pad-x: max(3px, 8px * node-rect.zoom-scale);
+                    private property <length> body-pad-y: max(1px, 3px * node-rect.zoom-scale);
+                    private property <length> type-h: max(7px, 11px * node-rect.zoom-scale);
+                    private property <length> badge-h: max(4px, 15px * node-rect.zoom-scale);
+
+                    border-radius: max(2px, 6px * node-rect.zoom-scale);
                     background: node.enabled ? #2B2F36 : #23262B;
                     opacity: node.enabled ? 1.0 : 0.6;
                     border-width: node.selected || node.live-highlighted || node.has-error ? 2px : 1px;
@@ -673,18 +756,117 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         : node.has-warning ? #E0A060
                         : EditorTheme.hairline;
 
-                    // Header bar (selection + drag)
+                    // Node Body container (declared before header so body never paints over header)
+                    Rectangle {
+                        x: 0px;
+                        y: node-rect.header-h;
+                        width: parent.width;
+                        height: max(0px, parent.height - node-rect.header-h);
+                        clip: true;
+
+                        // Body click selection / drag (allows dragging small nodes at low zoom)
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    rg-keys.focus();
+                                    rg-canvas.dragging-node-id = node.node-id;
+                                    rg-canvas.drag-start-x = self.absolute-position.x + self.mouse-x;
+                                    rg-canvas.drag-start-y = self.absolute-position.y + self.mouse-y;
+                                    root.node-drag-start(node.node-id);
+                                } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && rg-canvas.dragging-node-id == node.node-id) {
+                                    rg-canvas.dragging-node-id = "";
+                                    root.node-drag-end(node.node-id);
+                                }
+                            }
+                            moved => {
+                                if (rg-canvas.dragging-node-id == node.node-id) {
+                                    root.node-drag-move(
+                                        node.node-id,
+                                        ((self.absolute-position.x + self.mouse-x) - rg-canvas.drag-start-x) / 1px,
+                                        ((self.absolute-position.y + self.mouse-y) - rg-canvas.drag-start-y) / 1px);
+                                } else if (root.wire-active) {
+                                    root.canvas-pointer-moved(
+                                        ((self.absolute-position.x + self.mouse-x) - rg-canvas.absolute-position.x) / 1px,
+                                        ((self.absolute-position.y + self.mouse-y) - rg-canvas.absolute-position.y) / 1px);
+                                }
+                            }
+                        }
+
+                        Text {
+                            x: node-rect.pad-x;
+                            y: node-rect.body-pad-y;
+                            width: max(0px, parent.width - 2 * node-rect.pad-x - (node.selected && node-rect.zoom-scale >= 0.5 ? max(10px, 14px * node-rect.zoom-scale) + max(2px, 4px * node-rect.zoom-scale) : 0px));
+                            height: node-rect.type-h;
+                            text: node.type-id;
+                            color: EditorTheme.muted;
+                            font-size: max(5.5px, 9px * node-rect.zoom-scale);
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        if node.live-badge != "": Rectangle {
+                            x: node-rect.pad-x;
+                            y: max(node-rect.body-pad-y + node-rect.type-h, parent.height - node-rect.badge-h - max(1px, 5px * node-rect.zoom-scale));
+                            height: node-rect.badge-h;
+                            width: max(0px, parent.width - 2 * node-rect.pad-x);
+                            border-radius: max(1px, 3px * node-rect.zoom-scale);
+                            background: node.live-executed ? #1D352B : #3A2C2C;
+                            clip: true;
+
+                            if node-rect.badge-h >= 9px: Text {
+                                x: max(2px, 4px * node-rect.zoom-scale);
+                                width: max(0px, parent.width - 2 * max(2px, 4px * node-rect.zoom-scale));
+                                height: 100%;
+                                text: node.live-badge;
+                                color: node.live-executed ? #76D69B : #E08080;
+                                font-size: max(5.5px, 9px * node-rect.zoom-scale);
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        if node.selected && node-rect.zoom-scale >= 0.5: Rectangle {
+                            width: max(10px, 14px * node-rect.zoom-scale);
+                            height: max(10px, 14px * node-rect.zoom-scale);
+                            x: parent.width - self.width - max(2px, 4px * node-rect.zoom-scale);
+                            y: node-rect.body-pad-y;
+                            border-radius: max(2px, 3px * node-rect.zoom-scale);
+                            background: del-ta.has-hover ? #E06060 : #444A52;
+                            Text {
+                                text: "×";
+                                color: #FFFFFF;
+                                font-size: max(7px, 10px * node-rect.zoom-scale);
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            del-ta := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    rg-keys.focus();
+                                    root.node-delete-requested(node.node-id);
+                                }
+                            }
+                        }
+                    }
+
+                    // Header bar (selection + drag; declared after body so header always stays on top)
                     Rectangle {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
-                        height: 26px;
-                        border-top-left-radius: 5px;
-                        border-top-right-radius: 5px;
+                        height: node-rect.header-h;
+                        border-top-left-radius: max(1px, 5px * node-rect.zoom-scale);
+                        border-top-right-radius: max(1px, 5px * node-rect.zoom-scale);
                         background: node.is-async-compute ? #254852
                             : node.is-custom ? #36325C
                             : node.sink ? #2B4A38
                             : #353C46;
+                        clip: true;
 
                         header-ta := TouchArea {
                             width: 100%;
@@ -692,6 +874,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                             mouse-cursor: pointer;
                             pointer-event(event) => {
                                 if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    rg-keys.focus();
                                     rg-canvas.dragging-node-id = node.node-id;
                                     rg-canvas.drag-start-x = self.absolute-position.x + self.mouse-x;
                                     rg-canvas.drag-start-y = self.absolute-position.y + self.mouse-y;
@@ -721,145 +904,84 @@ export component RenderGraphEditorPanel inherits Rectangle {
                             flex-direction: row;
                             flex-wrap: no-wrap;
                             alignment: stretch;
-                            padding-left: 7px;
-                            padding-right: 5px;
-                            spacing: 4px;
+                            padding-left: max(3px, 7px * node-rect.zoom-scale);
+                            padding-right: max(2px, 5px * node-rect.zoom-scale);
+                            spacing: max(2px, 4px * node-rect.zoom-scale);
                             cross-axis-alignment: center;
 
                             Text {
                                 text: node.label;
                                 color: EditorTheme.default-text;
-                                font-size: 11px;
+                                font-size: max(6px, 11px * node-rect.zoom-scale);
                                 font-weight: 600;
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
 
-                            Rectangle {
-                                height: 15px;
-                                border-radius: 3px;
+                            if node-rect.zoom-scale >= 0.55: Rectangle {
+                                height: max(8px, 15px * node-rect.zoom-scale);
+                                border-radius: max(2px, 3px * node-rect.zoom-scale);
                                 horizontal-stretch: 0;
                                 background: node.is-async-compute ? #1C7C8C : #46505E;
                                 FlexboxLayout {
-                                    padding-left: 4px;
-                                    padding-right: 4px;
+                                    padding-left: max(2px, 4px * node-rect.zoom-scale);
+                                    padding-right: max(2px, 4px * node-rect.zoom-scale);
                                     alignment: center;
                                     cross-axis-alignment: center;
                                     Text {
                                         text: node.queue-label;
                                         color: #E8EBEF;
-                                        font-size: 9px;
+                                        font-size: max(5.5px, 9px * node-rect.zoom-scale);
                                         vertical-alignment: center;
                                     }
                                 }
                             }
 
-                            if node.sink: Rectangle {
-                                height: 15px;
-                                border-radius: 3px;
+                            if node.sink && node-rect.zoom-scale >= 0.55: Rectangle {
+                                height: max(8px, 15px * node-rect.zoom-scale);
+                                border-radius: max(2px, 3px * node-rect.zoom-scale);
                                 horizontal-stretch: 0;
                                 background: #3D8B5B;
                                 FlexboxLayout {
-                                    padding-left: 3px;
-                                    padding-right: 3px;
+                                    padding-left: max(2px, 3px * node-rect.zoom-scale);
+                                    padding-right: max(2px, 3px * node-rect.zoom-scale);
                                     alignment: center;
                                     cross-axis-alignment: center;
                                     Text {
                                         text: "SINK";
                                         color: #FFFFFF;
-                                        font-size: 8px;
+                                        font-size: max(5px, 8px * node-rect.zoom-scale);
                                         vertical-alignment: center;
                                     }
                                 }
                             }
                         }
                     }
-
-                    // Node Body click selection (below header, behind delete button)
-                    TouchArea {
-                        x: 0px;
-                        y: 26px;
-                        width: parent.width;
-                        height: max(0px, parent.height - 26px);
-                        mouse-cursor: pointer;
-                        clicked => { root.node-selected(node.node-id); }
-                        moved => {
-                            if (root.wire-active) {
-                                root.canvas-pointer-moved(
-                                    ((self.absolute-position.x + self.mouse-x) - rg-canvas.absolute-position.x) / 1px,
-                                    ((self.absolute-position.y + self.mouse-y) - rg-canvas.absolute-position.y) / 1px);
-                            }
-                        }
-                    }
-
-                    // Node Body
-                    Text {
-                        x: 8px;
-                        y: 30px;
-                        width: parent.width - 16px;
-                        text: node.type-id;
-                        color: EditorTheme.muted;
-                        font-size: 9px;
-                        overflow: elide;
-                    }
-
-                    if node.live-badge != "": Rectangle {
-                        x: 8px;
-                        y: parent.height - 20px;
-                        height: 15px;
-                        width: parent.width - 16px;
-                        border-radius: 3px;
-                        background: node.live-executed ? #1D352B : #3A2C2C;
-                        Text {
-                            x: 4px;
-                            width: parent.width - 8px;
-                            height: 100%;
-                            text: node.live-badge;
-                            color: node.live-executed ? #76D69B : #E08080;
-                            font-size: 9px;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                    }
-
-                    if node.selected: Rectangle {
-                        x: parent.width - 18px;
-                        y: 30px;
-                        width: 14px;
-                        height: 14px;
-                        border-radius: 3px;
-                        background: del-ta.has-hover ? #E06060 : #444A52;
-                        Text {
-                            text: "×";
-                            color: #FFFFFF;
-                            font-size: 10px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        del-ta := TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            mouse-cursor: pointer;
-                            clicked => { root.node-delete-requested(node.node-id); }
-                        }
-                    }
                 }
 
-                // Ports Layer
+                // Ports Layer (scaled visual pins centered on exact port attachment coordinates)
                 for port in root.canvas-ports: Rectangle {
-                    x: port.x - 6px;
-                    y: port.y - 6px;
-                    width: 12px;
-                    height: 12px;
-                    border-radius: port.shape-kind == 1 ? 2px : 6px;
-                    background: port.is-drag-source ? #FFFFFF
-                        : port.connected ? (port.shape-kind == 1 ? #E0A060 : #5C9DFF)
-                        : #2A2D31;
-                    border-width: (port.is-compat-target || port.is-incompat-target || port.is-drag-source) ? 2px : 1.5px;
-                    border-color: port.is-compat-target ? #57C278
-                        : port.is-incompat-target ? #E06060
-                        : port.is-drag-source ? #FFFFFF
-                        : (port.shape-kind == 1 ? #E0A060 : #7FA8D8);
+                    x: port.x - rg-canvas.port-hit-sz / 2;
+                    y: port.y - rg-canvas.port-hit-sz / 2;
+                    width: rg-canvas.port-hit-sz;
+                    height: rg-canvas.port-hit-sz;
+                    background: transparent;
+
+                    Rectangle {
+                        width: rg-canvas.port-vis-sz;
+                        height: rg-canvas.port-vis-sz;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: port.shape-kind == 1 ? max(1px, 2px * rg-canvas.clamped-zoom) : self.width / 2;
+                        background: port.is-drag-source ? #FFFFFF
+                            : port.connected ? (port.shape-kind == 1 ? #E0A060 : #5C9DFF)
+                            : #2A2D31;
+                        border-width: (port.is-compat-target || port.is-incompat-target || port.is-drag-source) ? 2px : 1.5px;
+                        border-color: port.is-compat-target ? #57C278
+                            : port.is-incompat-target ? #E06060
+                            : port.is-drag-source ? #FFFFFF
+                            : (port.shape-kind == 1 ? #E0A060 : #7FA8D8);
+                    }
 
                     TouchArea {
                         width: 100%;
@@ -867,6 +989,7 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         mouse-cursor: pointer;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
+                                rg-keys.focus();
                                 if (event.button == PointerEventButton.right) {
                                     root.port-disconnect-requested(port.node-id, port.port-name, port.is-output);
                                 } else if (event.button == PointerEventButton.left) {
@@ -899,13 +1022,19 @@ export component RenderGraphEditorPanel inherits Rectangle {
                 }
             }
 
+            // Right visible 1px hairline divider (canvas ↔ inspector)
+            Rectangle {
+                width: 1px;
+                horizontal-stretch: 0;
+                background: (rg-right-split-ta.has-hover || rg-right-split-ta.pressed) ? EditorTheme.accent-line : EditorTheme.hairline;
+            }
+
             // Right Column: Tabbed Node Inspector / Live Inspector
             rg-inspector := Rectangle {
-                width: 310px;
+                width: rg-body-host.eff-inspector-w;
                 horizontal-stretch: 0;
                 background: EditorTheme.window;
-                border-width: 1px;
-                border-color: EditorTheme.hairline;
+                clip: true;
 
                 FlexboxLayout {
                     x: 0px;
@@ -934,12 +1063,11 @@ export component RenderGraphEditorPanel inherits Rectangle {
                         insp-col := VerticalLayout {
                             x: 0px;
                             y: 0px;
-                            width: 298px;
+                            width: max(0px, rg-inspector.width - 12px);
                             spacing: 6px;
                             alignment: start;
 
                             if !root.has-selected-node: Text {
-                                width: 298px;
                                 text: root.asset-summary-text;
                                 color: EditorTheme.muted;
                                 font-size: EditorTheme.font-sm;
@@ -963,6 +1091,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                     text: root.selected-node-label;
                                     placeholder-text: "Label";
                                     accepted => { root.selected-label-committed(self.text); }
+                                    focus-changed(f) => {
+                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                    }
                                 }
 
                                 FlexboxLayout {
@@ -1039,6 +1171,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                             horizontal-stretch: 1;
                                             text: param.text-value;
                                             accepted => { root.param-text-committed(param.name, self.text); }
+                                            focus-changed(f) => {
+                                                root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                            }
                                         }
 
                                         if param.is-shader-path: EditorButton {
@@ -1100,6 +1236,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     accepted => {
                                                         root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
                                                     }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                                    }
                                                 }
                                                 EditorButton {
                                                     text: "×";
@@ -1156,6 +1296,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     accepted => {
                                                         root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
                                                     }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                                    }
                                                 }
                                                 Text {
                                                     text: "b";
@@ -1168,6 +1312,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     text: "\{cp.binding-index}";
                                                     accepted => {
                                                         root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
                                                     }
                                                 }
                                             }
@@ -1183,6 +1331,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     accepted => {
                                                         root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
                                                     }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                                    }
                                                 }
                                                 cp-fmt := EditorCompactField {
                                                     horizontal-stretch: 1;
@@ -1190,6 +1342,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     placeholder-text: "Format";
                                                     accepted => {
                                                         root.custom-port-edited(cp.port-index, cp-name.text, cp.direction-text, cp.shape-text, cp-usage.text, cp-fmt.text, cp-set.text, cp-bind.text);
+                                                    }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
                                                     }
                                                 }
                                             }
@@ -1259,6 +1415,10 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     horizontal-stretch: 1;
                                                     text: pc.name;
                                                     accepted => { root.push-const-edited(pc.pc-index, pc-name.text, pc-type.text, pc-val.text); }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                                    }
                                                 }
                                                 EditorButton {
                                                     text: "×";
@@ -1274,11 +1434,19 @@ export component RenderGraphEditorPanel inherits Rectangle {
                                                     width: 56px;
                                                     text: pc.type-text;
                                                     accepted => { root.push-const-edited(pc.pc-index, pc-name.text, pc-type.text, pc-val.text); }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                                    }
                                                 }
                                                 pc-val := EditorCompactField {
                                                     horizontal-stretch: 1;
                                                     text: pc.value-text;
                                                     accepted => { root.push-const-edited(pc.pc-index, pc-name.text, pc-type.text, pc-val.text); }
+                                                    focus-changed(f) => {
+                                                        root.focused-text-count = f ? root.focused-text-count + 1 : max(0, root.focused-text-count - 1);
+                                                        root.shortcut-focus-changed(rg-keys.has-focus && root.focused-text-count == 0);
+                                                    }
                                                 }
                                             }
                                         }
@@ -1577,6 +1745,66 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     }
                 }
             }
+            }
+
+            // Draggable 7px transparent splitter hit zones centered over the 1px hairlines
+            Rectangle {
+                x: rg-body-host.eff-palette-w - 3px;
+                y: 0px;
+                width: 7px;
+                height: 100%;
+                background: transparent;
+
+                rg-left-split-ta := TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: MouseCursor.ew-resize;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                            rg-keys.focus();
+                            rg-body-host.left-split-start-x = self.absolute-position.x + self.mouse-x;
+                            rg-body-host.left-split-start-w = rg-body-host.eff-palette-w;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.palette-width = max(
+                                140px,
+                                min(min(420px, max(140px, rg-body-host.width - rg-body-host.eff-inspector-w - 200px)),
+                                    rg-body-host.left-split-start-w + ((self.absolute-position.x + self.mouse-x) - rg-body-host.left-split-start-x)));
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: rg-body-host.width - rg-body-host.eff-inspector-w - 4px;
+                y: 0px;
+                width: 7px;
+                height: 100%;
+                background: transparent;
+
+                rg-right-split-ta := TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: MouseCursor.ew-resize;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                            rg-keys.focus();
+                            rg-body-host.right-split-start-x = self.absolute-position.x + self.mouse-x;
+                            rg-body-host.right-split-start-w = rg-body-host.eff-inspector-w;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.inspector-width = max(
+                                220px,
+                                min(min(600px, max(220px, rg-body-host.width - rg-body-host.eff-palette-w - 200px)),
+                                    rg-body-host.right-split-start-w + (rg-body-host.right-split-start-x - (self.absolute-position.x + self.mouse-x))));
+                        }
+                    }
+                }
+            }
         }
 
         // 4. Bottom Inline Diagnostics Strip
@@ -1584,8 +1812,6 @@ export component RenderGraphEditorPanel inherits Rectangle {
             height: root.diag-expanded ? 108px : 24px;
             vertical-stretch: 0;
             background: EditorTheme.app-bar;
-            border-width: 1px;
-            border-color: EditorTheme.hairline;
 
             FlexboxLayout {
                 width: 100%;
@@ -1710,6 +1936,15 @@ export component RenderGraphEditorPanel inherits Rectangle {
                     }
                 }
             }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: EditorTheme.hairline;
+            }
         }
+    }
     }
 }

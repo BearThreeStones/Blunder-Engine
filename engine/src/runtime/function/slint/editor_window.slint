@@ -798,6 +798,9 @@ export component MainEditorWindow inherits Window {
     in property <bool> rg-can-undo: false;
     in property <bool> rg-can-redo: false;
     in property <string> rg-zoom-percent-text: "100%";
+    in property <float> rg-zoom-scale: 1.0;
+    in-out property <length> rg-palette-width: 196px;
+    in-out property <length> rg-inspector-width: 310px;
     in property <int> rg-hot-reload-state: 0;
     in property <string> rg-hot-reload-badge: "Default Pipeline";
     in property <string> rg-hot-reload-error: "";
@@ -850,6 +853,7 @@ export component MainEditorWindow inherits Window {
     in property <[RenderGraphDiagRow]> rg-diagnostics: [];
 
     callback render-graph-dock-toggled();
+    callback rg-shortcut-focus-changed(bool);
     callback rg-new-requested();
     callback rg-open-requested();
     callback rg-save-requested();
@@ -1261,6 +1265,14 @@ export component MainEditorWindow inherits Window {
                     width: tile.tab-width;
                     height: tile.tab-height;
                     background: EditorTheme.app-bar;
+
+                    Rectangle {
+                        x: 0px;
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: EditorTheme.hairline;
+                    }
                 }
 
                 for tile in root.docking-tiles: Rectangle {
@@ -1269,8 +1281,7 @@ export component MainEditorWindow inherits Window {
                     width: tile.content-width;
                     height: tile.content-height;
                     background: EditorTheme.window;
-                    border-color: EditorTheme.hairline;
-                    border-width: 1px;
+                    border-width: 0px;
                     // Viewport chrome is square; other dock tiles keep radius-surface.
                     border-radius: tile.active-panel-kind == 1 ? 0px : EditorTheme.radius-surface;
                     clip: true;
@@ -1851,6 +1862,10 @@ export component MainEditorWindow inherits Window {
                         can-undo: root.rg-can-undo;
                         can-redo: root.rg-can-redo;
                         zoom-percent-text: root.rg-zoom-percent-text;
+                        canvas-zoom-scale: root.rg-zoom-scale;
+                        palette-width <=> root.rg-palette-width;
+                        inspector-width <=> root.rg-inspector-width;
+                        shortcut-focus-changed(f) => { root.rg-shortcut-focus-changed(f); }
                         hot-reload-state: root.rg-hot-reload-state;
                         hot-reload-badge: root.rg-hot-reload-badge;
                         hot-reload-error: root.rg-hot-reload-error;
@@ -2488,6 +2503,10 @@ export component MainEditorWindow inherits Window {
                         can-undo: root.rg-can-undo;
                         can-redo: root.rg-can-redo;
                         zoom-percent-text: root.rg-zoom-percent-text;
+                        canvas-zoom-scale: root.rg-zoom-scale;
+                        palette-width <=> root.rg-palette-width;
+                        inspector-width <=> root.rg-inspector-width;
+                        shortcut-focus-changed(f) => { root.rg-shortcut-focus-changed(f); }
                         hot-reload-state: root.rg-hot-reload-state;
                         hot-reload-badge: root.rg-hot-reload-badge;
                         hot-reload-error: root.rg-hot-reload-error;

@@ -26,7 +26,7 @@ struct DockLayoutMetrics {
   // Keep in sync with DockChromeMetrics.bar-height in docking_panel.slint
   float chrome_bar_height{32.0f};
   float tab_bar_height{32.0f};
-  float splitter_thickness{6.0f};
+  float splitter_thickness{1.0f};
   float tab_width{132.0f};
   float edge_slot_fraction{0.25f};
   float slot_hysteresis_px{4.0f};

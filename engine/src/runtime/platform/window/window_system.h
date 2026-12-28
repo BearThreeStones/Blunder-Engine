@@ -94,7 +94,7 @@ class BLUNDER_CORE_API WindowSystem final {
   void setEventCallback(const EventCallbackFn& callback) {
     m_event_callback = callback;
   }
-  void setNativeEventCallback(const eastl::function<void(const SDL_Event&)>& callback) {
+  void setNativeEventCallback(const eastl::function<bool(const SDL_Event&)>& callback) {
     m_native_event_callback = callback;
   }
 
@@ -129,6 +129,6 @@ class BLUNDER_CORE_API WindowSystem final {
   bool m_win32_modal_size_loop{false};
   int m_startup_foreground_frames{0};
   EventCallbackFn m_event_callback;
-  eastl::function<void(const SDL_Event&)> m_native_event_callback;
+  eastl::function<bool(const SDL_Event&)> m_native_event_callback;
 };
 }  // namespace Blunder

@@ -2,7 +2,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1116,6 +1118,88 @@ void testDefaultVolumetricFogConfigsValidateCleanly() {
               saw_color_in && saw_snapshot_out);
 }
 
+void testMinimumZoomLayoutAndSlintInvariants() {
+  using namespace Blunder;
+  RenderGraphEditorController ctrl;
+  MainRenderGraphConfig cfg{};
+  cfg.width = 1280;
+  cfg.height = 720;
+  cfg.use_deferred = true;
+  cfg.enable_gpu_driven = true;
+  cfg.enable_shadows = true;
+  ctrl.newFromDefault(cfg);
+
+  // At minimum zoom, all node dimensions scale by k_min_zoom and all ports lie on node bounds.
+  ctrl.setZoom(RenderGraphEditorController::k_min_zoom);
+  expect_true("zoom clamped to k_min_zoom",
+              std::fabs(ctrl.viewState().zoom - RenderGraphEditorController::k_min_zoom) < 0.001f);
+
+  std::vector<RenderGraphNodeLayout> nodes;
+  std::vector<RenderGraphPortLayout> ports;
+  std::vector<RenderGraphEdgeLayout> edges;
+  ctrl.buildCanvasLayout(nodes, ports, edges);
+  expect_true("min zoom layout has nodes", !nodes.empty());
+  const float expected_w = 210.0f * RenderGraphEditorController::k_min_zoom;
+  const float min_expected_h = 72.0f * RenderGraphEditorController::k_min_zoom;
+  for (const auto& nl : nodes) {
+    expect_true("min zoom node width scales by k_min_zoom",
+                std::fabs(nl.screen_w - expected_w) < 0.05f);
+    expect_true("min zoom node height respects floor",
+                nl.screen_h >= min_expected_h - 0.05f);
+    for (const auto& pl : ports) {
+      if (pl.node_id != nl.node_id) continue;
+      expect_true("min zoom port Y stays inside node bounds",
+                  pl.screen_y >= nl.screen_y - 0.05f &&
+                      pl.screen_y <= nl.screen_y + nl.screen_h + 0.05f);
+      const float expected_x = pl.is_output ? (nl.screen_x + nl.screen_w) : nl.screen_x;
+      expect_true("min zoom port X attaches to node edge",
+                  std::fabs(pl.screen_x - expected_x) < 0.05f);
+    }
+  }
+
+  // Undo/redo restores exact node set & selection after add/move/delete.
+  const size_t initial_count = ctrl.asset().nodes.size();
+  const std::string added = ctrl.addNode("CustomComputePass", 300.0f, 150.0f);
+  expect_true("added node for undo check", !added.empty());
+  ctrl.selectNode(added);
+  ctrl.setNodeEditorPos(added, 420.0f, 210.0f, true);
+  expect_true("delete added node", ctrl.deleteNode(added));
+  expect_true("undo delete restores node", ctrl.undo() && ctrl.asset().findNode(added) != nullptr);
+  expect_true("undo move restores pos", ctrl.undo());
+  const RenderGraphNodeEntry* restored = ctrl.asset().findNode(added);
+  expect_true("restored node at original pos",
+              restored && std::fabs(restored->editor_pos[0] - 300.0f) < 0.05f &&
+                  std::fabs(restored->editor_pos[1] - 150.0f) < 0.05f);
+  expect_true("undo add restores count", ctrl.undo() && ctrl.asset().nodes.size() == initial_count);
+  expect_true("redo add restores node", ctrl.redo() && ctrl.asset().findNode(added) != nullptr);
+
+  // Source-level Slint layout, shortcut, and resizable splitter invariants.
+  const std::filesystem::path repo_root =
+      std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+  const std::filesystem::path rg_slint_path =
+      repo_root / "engine" / "src" / "runtime" / "function" / "slint" /
+      "render_graph_editor_panel.slint";
+  std::ifstream in(rg_slint_path, std::ios::binary);
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  const std::string rg_slint = ss.str();
+  expect_true("render_graph_editor_panel.slint readable", !rg_slint.empty());
+  expect_true("rg panel declares canvas-zoom-scale",
+              rg_slint.find("in property <float> canvas-zoom-scale: 1.0;") != std::string::npos);
+  expect_true("rg node-rect clips content",
+              rg_slint.find("node-rect := Rectangle {") != std::string::npos &&
+                  rg_slint.find("clip: true;") != std::string::npos);
+  expect_true("rg inspector removes hardcoded width: 298px",
+              rg_slint.find("width: 298px;") == std::string::npos);
+  expect_true("rg palette and inspector have draggable ew-resize splitters",
+              rg_slint.find("rg-left-split-ta := TouchArea") != std::string::npos &&
+                  rg_slint.find("rg-right-split-ta := TouchArea") != std::string::npos &&
+                  rg_slint.find("MouseCursor.ew-resize") != std::string::npos);
+  expect_true("rg panel wraps root in FocusScope and emits shortcut-focus-changed",
+              rg_slint.find("rg-keys := FocusScope") != std::string::npos &&
+                  rg_slint.find("callback shortcut-focus-changed(bool);") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -1135,6 +1219,7 @@ int main() {
   testRedoSanitizationUndoOverflowAndViewMath();
   testInitialViewportResizeAutoFitAndManualPanPreserved();
   testDefaultVolumetricFogConfigsValidateCleanly();
+  testMinimumZoomLayoutAndSlintInvariants();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d FAIL\n", g_failures);

@@ -338,6 +338,7 @@ export component DockChromeBar inherits Rectangle {
 
 export component DockSplittersLayer inherits Rectangle {
     in property <[DockSplitterHandle]> splitters: [];
+    private property <length> hit-thickness: 7px;
 
     callback splitter-pressed(int, length, length);
     callback splitter-moved(int, length, length);
@@ -346,13 +347,23 @@ export component DockSplittersLayer inherits Rectangle {
     background: transparent;
 
     for handle in root.splitters: Rectangle {
-        x: handle.x;
-        y: handle.y;
-        width: handle.width;
-        height: handle.height;
-        background: split-area.has-hover ? EditorTheme.accent-line : EditorTheme.hairline;
+        x: handle.vertical ? handle.x - max(0px, (root.hit-thickness - handle.width) / 2) : handle.x;
+        y: handle.vertical ? handle.y : handle.y - max(0px, (root.hit-thickness - handle.height) / 2);
+        width: handle.vertical ? max(handle.width, root.hit-thickness) : handle.width;
+        height: handle.vertical ? handle.height : max(handle.height, root.hit-thickness);
+        background: transparent;
+
+        Rectangle {
+            x: handle.vertical ? (parent.width - 1px) / 2 : 0px;
+            y: handle.vertical ? 0px : (parent.height - 1px) / 2;
+            width: handle.vertical ? 1px : parent.width;
+            height: handle.vertical ? parent.height : 1px;
+            background: (split-area.has-hover || split-area.pressed) ? EditorTheme.accent-line : EditorTheme.hairline;
+        }
 
         split-area := TouchArea {
+            width: 100%;
+            height: 100%;
             mouse-cursor: handle.vertical ? MouseCursor.ew-resize : MouseCursor.ns-resize;
             moved => {
                 root.splitter-moved(handle.node-id,
@@ -958,7 +969,15 @@ export component DockAutoHideOverlaysLayer inherits Rectangle {
             y: overlay.resize-y - overlay.frame-y;
             width: overlay.resize-width;
             height: overlay.resize-height;
-            background: resize-touch.has-hover ? EditorTheme.accent : EditorTheme.button;
+            background: transparent;
+
+            Rectangle {
+                x: overlay.edge == 0 ? parent.width - 1px : 0px;
+                y: overlay.edge == 2 ? parent.height - 1px : 0px;
+                width: (overlay.edge == 0 || overlay.edge == 1) ? 1px : parent.width;
+                height: (overlay.edge == 2 || overlay.edge == 3) ? 1px : parent.height;
+                background: (resize-touch.has-hover || resize-touch.pressed) ? EditorTheme.accent : EditorTheme.hairline;
+            }
 
             resize-touch := TouchArea {
                 width: parent.width;
@@ -1015,6 +1034,14 @@ export component DockingHost inherits Rectangle {
         width: tile.tab-width;
         height: tile.tab-height;
         background: EditorTheme.app-bar;
+
+        Rectangle {
+            x: 0px;
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: EditorTheme.hairline;
+        }
     }
 
     for tile in root.tiles: Rectangle {
@@ -1023,8 +1050,7 @@ export component DockingHost inherits Rectangle {
         width: tile.content-width;
         height: tile.content-height;
         background: EditorTheme.window;
-        border-color: EditorTheme.hairline;
-        border-width: 1px;
+        border-width: 0px;
         border-radius: EditorTheme.radius-surface;
         clip: true;
     }
