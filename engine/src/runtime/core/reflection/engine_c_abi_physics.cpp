@@ -444,3 +444,15 @@ int blunder_object_get_world_position(BlunderObjectId id, float* x, float* y,
 }
 
 }  // extern "C"
+
+namespace Blunder {
+namespace detail {
+
+void syncObjectEnabledToScene(Object* object, bool enabled) {
+  if (SceneInstance* scene = sceneForObject(object)) {
+    scene->setObjectActive(object->getEntityId(), enabled);
+  }
+}
+
+}  // namespace detail
+}  // namespace Blunder
