@@ -9,13 +9,15 @@
 #include "EASTL/array.h"
 #include "EASTL/vector.h"
 
+#include "runtime/function/render/rhi/rhi_types.h"
+
 namespace Blunder {
 
 class VulkanContext;
 
 class BLUNDER_CORE_API VulkanSync final {
  public:
-  static constexpr uint32_t k_max_frames_in_flight = 2;
+  static constexpr uint32_t k_max_frames_in_flight = rhi::k_max_frames_in_flight;
 
   VulkanSync() = default;
   ~VulkanSync() = default;

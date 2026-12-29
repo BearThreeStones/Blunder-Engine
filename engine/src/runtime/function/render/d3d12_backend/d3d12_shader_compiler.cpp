@@ -2,6 +2,7 @@
 
 #include <slang.h>
 
+#include "runtime/core/base/macro.h"
 #include "runtime/function/render/slang/slang_compiler.h"
 
 namespace Blunder::d3d12_backend {
@@ -15,7 +16,7 @@ int toSlangStage(rhi::ShaderStage stage) {
     case rhi::ShaderStage::Fragment:
       return SLANG_STAGE_FRAGMENT;
     default:
-      return SLANG_STAGE_VERTEX;
+      return SLANG_STAGE_NONE;
   }
 }
 
@@ -30,8 +31,14 @@ rhi::ShaderBytecode D3D12ShaderCompiler::compile(const char* source_path,
   if (!m_compiler) {
     return result;
   }
-  const SlangCompiler::ShaderResult dxil = m_compiler->compileShaderDxil(
-      source_path, entry_point, toSlangStage(stage));
+  const int slang_stage = toSlangStage(stage);
+  if (slang_stage == SLANG_STAGE_NONE) {
+    LOG_ERROR("[D3D12ShaderCompiler] Unsupported shader stage: {}",
+              static_cast<int>(stage));
+    return result;
+  }
+  const SlangCompiler::ShaderResult dxil =
+      m_compiler->compileShaderDxil(source_path, entry_point, slang_stage);
   result.code = dxil.dxil_code;
   result.entry_point_name = dxil.entry_point_name;
   result.format = rhi::ShaderBytecodeFormat::Dxil;

@@ -1,14 +1,14 @@
 #include "runtime/function/render/d3d12_backend/d3d12_frame_sync.h"
 
 #include "runtime/function/render/d3d12_backend/d3d12_render_backend.h"
-#include "runtime/function/render/vulkan/vulkan_sync.h"
+#include "runtime/function/render/rhi/rhi_types.h"
 
 namespace Blunder::d3d12_backend {
 
 void D3D12FrameSync::bind(D3D12RenderBackend* backend) { m_backend = backend; }
 
 uint32_t D3D12FrameSync::maxFramesInFlight() const {
-  return VulkanSync::k_max_frames_in_flight;
+  return rhi::k_max_frames_in_flight;
 }
 
 void D3D12FrameSync::waitForFrame(uint32_t frame_index) {
