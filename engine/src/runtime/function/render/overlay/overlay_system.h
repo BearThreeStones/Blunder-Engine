@@ -133,6 +133,15 @@ class OverlaySystem final {
   bool collisionGizmosVisible() const { return m_collision_gizmos_visible; }
   void setCollisionGizmosVisible(bool visible);
 
+  bool axesOverlayVisible() const { return m_axes.visible(); }
+  void setAxesOverlayVisible(bool visible) { m_axes.setVisible(visible); }
+  bool originsOverlayVisible() const { return m_origins.visible(); }
+  void setOriginsOverlayVisible(bool visible) { m_origins.setVisible(visible); }
+  bool wireframeOverlayVisible() const { return m_wireframe.visible(); }
+  void setWireframeOverlayVisible(bool visible) {
+    m_wireframe.setVisible(visible);
+  }
+
   bool debugDrawInGameEnabled() const;
   void setDebugDrawInGameEnabled(bool enabled);
 

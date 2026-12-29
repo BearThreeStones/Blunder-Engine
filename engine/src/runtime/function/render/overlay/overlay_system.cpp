@@ -70,6 +70,9 @@ void OverlaySystem::initialize(VulkanContext* ctx, VulkanAllocator* alloc,
   m_hybrid_pick.initialize(ctx, alloc, compiler, &m_pick);
 
   m_grid.initialize(ctx, alloc, m_resources, compiler);
+  m_axes.initialize(m_resources, compiler);
+  m_wireframe.initialize(m_resources, compiler);
+  m_origins.initialize(m_resources, compiler);
   m_navigate_gizmo.initialize(m_resources, compiler);
   m_transform_gizmo.initialize(m_resources, compiler);
   m_camera_gizmo.initialize(m_resources, compiler);
@@ -92,9 +95,10 @@ void OverlaySystem::shutdown() {
   m_camera_gizmo.shutdown();
   m_light_gizmo.shutdown();
   m_debug_draw.shutdown();
+  m_origins.shutdown();
+  m_wireframe.shutdown();
+  m_axes.shutdown();
   m_grid.shutdown();
-  m_outline.shutdown();
-  m_outline_targets.shutdown();
   m_line_pass.shutdown();
   m_line_targets.shutdown();
   m_debug_draw_pass.shutdown();
@@ -228,7 +232,6 @@ void OverlaySystem::begin_sync(const ForwardFrameState& frame_state,
     m_camera_gizmo.enabled_ = false;
     m_light_gizmo.enabled_ = false;
   }
-  m_outline.begin_sync(m_resources, m_state);
   m_anti_aliasing.begin_sync(m_resources, m_state);
 }
 
@@ -243,7 +246,7 @@ void OverlaySystem::setWorldDisplayGrade(bool look_enabled, int tonemap_mode,
 }
 
 bool OverlaySystem::hasActiveLineOverlays() const {
-  return m_axes.isEnabled() || m_wireframe.isEnabled();
+  return false;
 }
 
 bool OverlaySystem::hasActiveOutline() const {
@@ -267,7 +270,6 @@ void OverlaySystem::draw_scene_overlays(VkCommandBuffer cmd) {
   m_grid.draw(cmd, m_state);
   m_axes.draw(cmd, m_state);
   m_wireframe.draw(cmd, m_state);
-  m_origins.draw_color_only(cmd, m_state);
 }
 
 void OverlaySystem::draw_outline(VkCommandBuffer cmd) {
@@ -347,6 +349,7 @@ void OverlaySystem::draw_screen_overlays(VkCommandBuffer cmd) {
       m_native_offscreen->getFramebuffer());
   m_camera_gizmo.draw_screen(secondary, m_state);
   m_light_gizmo.draw_screen(secondary, m_state);
+  m_origins.draw_screen(secondary, m_state);
   m_transform_gizmo.draw_screen(secondary, m_state);
   m_navigate_gizmo.draw_screen(secondary, m_state);
   pool.end(SecondaryStream::viewport, SecondaryPass::screen_overlay,

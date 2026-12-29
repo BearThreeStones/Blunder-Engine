@@ -1,10 +1,17 @@
 #include "runtime/core/reflection/engine_c_abi.h"
 #include "runtime/function/global/engine_host_mode.h"
+#include "runtime/function/render/overlay/axes_overlay.h"
 #include "runtime/function/render/overlay/debug_draw.h"
 #include "runtime/function/render/overlay/debug_draw_geometry.h"
 #include "runtime/function/render/overlay/editor_overlay_policy.h"
+#include "runtime/function/render/overlay/origins_overlay.h"
 #include "runtime/function/render/overlay/overlay_state.h"
+#include "runtime/function/render/overlay/wireframe_overlay.h"
 #include "runtime/function/scene/gltf_unit_scale.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/resource/asset/mesh_asset.h"
+
+#include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -88,6 +95,81 @@ int main() {
               DebugDraw::commandCount() == 1u);
 
   expect_true("c-abi version 22", BLUNDER_ENGINE_C_ABI_VERSION == 22);
+
+  // World Axes overlay command stream
+  {
+    GizmoLineCommandStream axes_stream;
+    OverlayState axes_state{};
+    axes_state.is_perspective = true;
+    axes_state.camera_distance = 10.0f;
+    buildWorldAxesCommands(axes_state, axes_stream);
+    expect_true("world axes emits 6 lines (+XYZ and -XYZ)",
+                axes_stream.size() == 6u);
+    expect_true("world axes +X scales with camera distance",
+                std::fabs(axes_stream.commands()[0].p1.x - 6.0f) < 1e-4f);
+    axes_state.camera_distance = 0.5f;
+    buildWorldAxesCommands(axes_state, axes_stream);
+    expect_true("world axes clamps min length to 2.0",
+                std::fabs(axes_stream.commands()[0].p1.x - 2.0f) < 1e-4f);
+    axes_state.camera_distance = 5000.0f;
+    buildWorldAxesCommands(axes_state, axes_stream);
+    expect_true("world axes clamps max length to 500.0",
+                std::fabs(axes_stream.commands()[0].p1.x - 500.0f) < 1e-4f);
+  }
+
+  // Origins + Wireframe overlay command streams
+  {
+    SceneInstance scene;
+    Asset::Meta meta;
+    meta.virtual_path = "assets/Meshes/quad.mesh.yaml";
+    eastl::vector<MeshVertex> verts(4);
+    verts[0].position = Vec3(0.0f, 0.0f, 0.0f);
+    verts[1].position = Vec3(1.0f, 0.0f, 0.0f);
+    verts[2].position = Vec3(1.0f, 1.0f, 0.0f);
+    verts[3].position = Vec3(0.0f, 1.0f, 0.0f);
+    eastl::vector<uint32_t> indices = {0u, 1u, 2u, 0u, 2u, 3u};
+    auto quad = eastl::make_shared<MeshAsset>(meta, verts, indices,
+                                              AssetHandle{}, nullptr);
+
+    eastl::vector<std::pair<uint32_t, uint32_t>> edges;
+    extractUniqueMeshEdges(*quad, edges);
+    expect_true("quad unique edge dedup yields 5 edges", edges.size() == 5u);
+    extractUniqueMeshEdges(*quad, edges, 3u);
+    expect_true("edge cap honored", edges.size() == 3u);
+
+    const EntityId root = scene.createEntity(
+        "RootMesh", Vec3(1.0f, 2.0f, 3.0f), glm::identity<Quat>(), Vec3(1.0f));
+    MeshRendererComponent mr{};
+    mr.mesh = quad;
+    scene.setMeshRenderer(root, mr);
+    const EntityId child = scene.createEntity(
+        "ChildMesh", Vec3(0.0f, 0.0f, 2.0f), glm::identity<Quat>(), Vec3(1.0f),
+        root);
+    scene.setMeshRenderer(child, mr);
+    const EntityId cam_id = scene.createEntity(
+        "Cam", Vec3(0.0f, -5.0f, 2.0f), glm::identity<Quat>(), Vec3(1.0f));
+    scene.setCamera(cam_id, CameraComponent{});
+    const EntityId light_id = scene.createEntity(
+        "Sun", Vec3(0.0f, 0.0f, 8.0f), glm::identity<Quat>(), Vec3(1.0f));
+    scene.setLight(light_id, LightComponent{});
+    (void)scene.createEntity("EmptyNode", Vec3(0.0f), glm::identity<Quat>(),
+                             Vec3(1.0f));
+    scene.ensureWorldMatrices();
+
+    GizmoLineCommandStream origins_stream;
+    buildSceneOriginCommands(scene, root, origins_stream);
+    expect_true("origins collects mesh+child+cam+light (skips empty)",
+                origins_stream.size() == 4u);
+    buildSceneOriginCommands(scene, root, origins_stream, 2u);
+    expect_true("origins cap honored", origins_stream.size() == 2u);
+
+    GizmoLineCommandStream wire_stream;
+    buildSelectedWireframeCommands(scene, root, wire_stream);
+    expect_true("wireframe traverses selected root and child (5+5=10 edges)",
+                wire_stream.size() == 10u);
+    buildSelectedWireframeCommands(scene, root, wire_stream, 7u);
+    expect_true("wireframe edge cap honored", wire_stream.size() == 7u);
+  }
 
   DebugDraw::reset();
   if (g_failures != 0) {

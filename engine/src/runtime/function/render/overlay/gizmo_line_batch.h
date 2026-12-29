@@ -38,7 +38,9 @@ class GizmoLineBatch final {
   GizmoLineBatch() = default;
   ~GizmoLineBatch();
 
-  void initialize(const OverlayResources& res, SlangCompiler* compiler);
+  void initialize(const OverlayResources& res, SlangCompiler* compiler,
+                  VkRenderPass render_pass = VK_NULL_HANDLE,
+                  bool enable_depth_test = false);
   void shutdown();
 
   void begin();
