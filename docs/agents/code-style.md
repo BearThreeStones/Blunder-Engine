@@ -4,11 +4,11 @@
 
 | Element | Convention | Example |
 |---------|------------|---------|
-| Classes | PascalCase | `LogSystem`, `InputSystem` |
+| Classes | PascalCase | `LogSystem`, `SceneSystem` |
 | Methods | camelCase/PascalCase | `initialize()`, `Tick()` |
-| Member vars | m_prefix | `m_logger`, `m_game_command` |
+| Member vars | m_prefix | `m_logger`, `m_frame_id` |
 | Local vars | snake_case | `console_sink` |
-| Constants | k_prefix | `k_complement_control_command` |
+| Constants | k_prefix | `k_project_file_name` |
 | Enums | PascalCase class, lowercase values | `LogLevel::debug` |
 | Macros | SCREAMING_CASE | `LOG_DEBUG`, `ASSERT` |
 | Template params | ALL_CAPS | `TARGS` |
@@ -49,9 +49,16 @@ LOG_FATAL("Fatal - throws: {}", msg);
 
 ## Memory Management
 
-- `std::shared_ptr` for system singletons
+- `eastl::shared_ptr` / `eastl::unique_ptr` for `RuntimeGlobalContext` system singletons
 - Global context: `g_runtime_global_context`
 - Reset in reverse order during shutdown
+
+## std vs EASTL Boundary
+
+- **Core runtime / hot paths / `RuntimeGlobalContext` / `SceneInstance` / containers crossing `blunder_engine_core` DLL boundaries**: use `eastl::` (`eastl::vector`, `eastl::string`, `eastl::unordered_map`, `eastl::shared_ptr`, `eastl::unique_ptr`, `eastl::span`).
+- **OS / I/O / concurrency / project & CLI glue** (`std::filesystem::path`, `std::ifstream`/`std::ofstream`, `std::mutex`/`std::condition_variable`/`std::atomic`, `std::chrono`, `std::string_view`, `runtime/project/`, `tools/`, standalone tests): use `std::`.
+- **C-ABI (`engine_c_abi*.h`)**: POD, fixed-width integers, and `const char*` only — never `std::` or `eastl::`.
+- **Evolution**: apply to new code and localized edits; do not bulk-replace existing files.
 
 ## Error Handling
 

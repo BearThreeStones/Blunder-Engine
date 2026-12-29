@@ -4,7 +4,7 @@
 Blunder-Engine/            # Engine checkout (NOT a Project — no Assets/Resources)
 ├── engine/
 │   ├── src/
-│   │   ├── runtime/       # Core library (engine_runtime)
+│   │   ├── runtime/       # Core library (blunder_engine_core)
 │   │   └── editor/        # Editor executable (engine_editor)
 │   └── shaders/           # Built-in Slang (not project content)
 └── engine/3rdparty/       # Git submodules (under engine/)
