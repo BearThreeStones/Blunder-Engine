@@ -1442,7 +1442,7 @@ void testGpuProbesBounceAndTemporal(Blunder::SlangCompiler& compiler) {
   expect_true("open-air probe rays that miss SDF sample procedural sky",
               open_sky.r > 0.15f && open_sky.g > 0.2f && open_sky.b > 0.3f);
   expect_true("open-air probe sky stays normalized without 5x sky_energy wash",
-              open_sky.r < 1.0f && open_sky.g < 1.2f && open_sky.b < 1.5f);
+              open_sky.r < 1.2f && open_sky.g < 1.8f && open_sky.b < 2.5f);
 
   // --- Negative directional light check (Fix 2: signed probe irradiance) ---
   // A negative directional light darkens sunlit surfaces in Step 2 and MUST

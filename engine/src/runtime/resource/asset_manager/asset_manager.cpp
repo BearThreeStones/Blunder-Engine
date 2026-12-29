@@ -1296,6 +1296,9 @@ eastl::shared_ptr<MeshAsset> AssetManager::loadMesh(
       }
       if (loaded) {
         requestCookAfterFastPath(descriptor.guid);
+      } else if (endsWithSuffix(canonicalKey(descriptor.source), ".dae")) {
+        // ADR 0019 fail-soft: keep legacy COLLADA descriptors loadable via Assimp.
+        loaded = loadMesh(descriptor.source);
       }
     }
     if (!loaded) {

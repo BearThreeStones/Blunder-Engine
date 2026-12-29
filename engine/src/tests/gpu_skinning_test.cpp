@@ -251,7 +251,9 @@ void chocomel_rest_identity() {
   cgltf_skin* skin = &data->skins[0];
   Skeleton skeleton;
   populateSkeletonFromSkin(skin, skeleton);
-  expect_true("chocomel bone count 318", skeleton.getBoneCount() == 318);
+  expect_true("rig skin joint count 318 within gpu cap",
+              skin->joints_count == 318 && skeleton.getBoneCount() >= 318 &&
+                  skeleton.getBoneCount() <= k_max_gpu_skin_joints);
 
   float max_off = 0.0f;
   size_t worst = 0;

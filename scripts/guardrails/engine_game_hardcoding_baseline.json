@@ -636,7 +636,6 @@
       "\"chocomel head CPU rest vs bind max_delta=%.5f v=%zu bind=(%.3f,\"": 1,
       "\"chocomel rest max_off_identity=%.6f worst=%s idx=%zu\\n\",": 1,
       "chocomel_rest_identity();": 1,
-      "expect_true(\"chocomel bone count 318\", skeleton.getBoneCount() == 318);": 1,
       "expect_true(\"chocomel head rest skin stays near bind\", max_delta < 0.05f);": 1,
       "expect_true(\"chocomel rest palette near identity\", max_off < 0.05f);": 1,
       "expect_true(\"gpu skin joint cap covers Chocomel 318\",": 1,
