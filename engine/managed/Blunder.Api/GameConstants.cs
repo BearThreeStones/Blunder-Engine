@@ -3,8 +3,8 @@ namespace Blunder;
 /// <summary>Godot Constants autoload: interactable ids and terrain.</summary>
 public enum InteractableId
 {
-    Chocomel = 0,
-    Pinda = 1,
+    PrimaryActor = 0,
+    SecondaryActor = 1,
     Snowman = 2,
     Gate = 3,
     Willow = 4,

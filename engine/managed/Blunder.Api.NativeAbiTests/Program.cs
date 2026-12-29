@@ -749,13 +749,13 @@ static unsafe class Program
         tree.TimeSeekExplicitElapse = true;
         Expect(s_timeSeekExplicit == 1, "TimeSeekExplicitElapse set");
         Expect(tree.TimeSeekExplicitElapse, "TimeSeekExplicitElapse get");
-        Expect(tree.SetBlend2Clips("is_right", "POSE-chocomel-turn_left", "POSE-chocomel-turn_right"),
+        Expect(tree.SetBlend2Clips("is_right", "POSE-actor-turn_left", "POSE-actor-turn_right"),
             "SetBlend2Clips");
         tree.SetBlend2Amount("is_right", 0.4f);
         Expect(Math.Abs(tree.GetBlend2Amount("is_right") - 0.4f) < 0.0001f, "Blend2 amount");
         tree.SetBlend2BoneFilterEnabled("Bark Blending", true);
         Expect(tree.AddBlend2BoneFilterBone("Bark Blending", "P-ear-1-L"), "Blend2 bone filter");
-        Expect(tree.SetStateClip("Idle", "LOOP-chocomel-idle"), "SetStateClip Idle");
+        Expect(tree.SetStateClip("Idle", "LOOP-actor-idle"), "SetStateClip Idle");
         Expect(tree.CurrentState == "Idle", "CurrentState Idle");
 
         s_paperMouthOpenAmount = 0.0f;
@@ -923,12 +923,57 @@ static unsafe class Program
         Expect(Wiggle.Count == 1, "Wiggle registered");
         Launch.ShowLogos();
         Expect(Launch.Shown, "Launch shown");
-        Expect(GameMessages.PindaWalk == "PindaWalk", "PindaWalk contract");
-        Expect(GameMessages.PindaIdle == "PindaIdle", "PindaIdle contract");
+        int hostReady = 0;
+        int hostReset = 0;
+        int hostPostCamera = 0;
         int hostTicks = 0;
         bool hostLastPaused = false;
+        string origPrimary = GameplayHost.PrimaryActorGroup;
+        string origSecondary = GameplayHost.SecondaryActorGroup;
+        string origSubdir = GameplayHost.DefaultSaveSubdir;
+        bool origInInteraction = Persist.ActorInInteraction;
+        GameState origState = GameStatus.Current;
+        bool origBlockAutoSave = Persist.BlockAutoSave;
+        bool origSequenceGate = Persist.SequenceGateActive;
         try
         {
+            GameplayHost.PrimaryActorGroup = "TestPrimary";
+            GameplayHost.SecondaryActorGroup = "TestSecondary";
+            GameplayHost.DefaultSaveSubdir = "TestGame";
+            Expect(GameplayHost.PrimaryActorGroup == "TestPrimary" &&
+                   GameplayHost.SecondaryActorGroup == "TestSecondary" &&
+                   GameplayHost.DefaultSaveSubdir == "TestGame",
+                "GameplayHost actor/save defaults round-trip");
+            Expect(GameplayHost.IsNativeRegistered, "GameplayHost.IsNativeRegistered matches ABI state");
+
+            GameplayHost.SetReadyHook(() => hostReady++);
+            GameplayHost.SetResetHook(() => hostReset++);
+            GameplayHost.SetPostCameraTickHook((dt, paused) =>
+            {
+                if (dt > 0f && !paused)
+                {
+                    hostPostCamera++;
+                    return true;
+                }
+
+                return false;
+            });
+            Expect(GameplayHost.InvokePostCameraTick(0.016f, paused: false) && hostPostCamera == 1,
+                "GameplayHost post-camera tick hook returns dirty");
+            Expect(!GameplayHost.InvokePostCameraTick(0.016f, paused: true) && hostPostCamera == 1,
+                "GameplayHost post-camera tick hook paused branch");
+            GameplayHost.InvokeReady();
+            GameplayHost.InvokeReset();
+            Expect(hostReady == 1 && hostReset == 1, "GameplayHost ready/reset hooks");
+
+            GameStatus.SetState(GameState.Gameplay);
+            Persist.BlockAutoSave = false;
+            Persist.SequenceGateActive = false;
+            Persist.ActorInInteraction = true;
+            Expect(!Persist.CanSave, "Persist.ActorInInteraction blocks CanSave");
+            Persist.ActorInInteraction = false;
+            Expect(Persist.CanSave, "Persist.CanSave restores after ActorInInteraction clears");
+
             GameplayHost.SetPlaytestStatusProvider(() => "fsm custom loco 1 msg Custom");
             Expect(GameplayHost.GetPlaytestStatus() == "fsm custom loco 1 msg Custom",
                 "GameplayHost playtest status provider");
@@ -946,6 +991,16 @@ static unsafe class Program
         }
         finally
         {
+            GameplayHost.PrimaryActorGroup = origPrimary;
+            GameplayHost.SecondaryActorGroup = origSecondary;
+            GameplayHost.DefaultSaveSubdir = origSubdir;
+            Persist.ActorInInteraction = origInInteraction;
+            Persist.BlockAutoSave = origBlockAutoSave;
+            Persist.SequenceGateActive = origSequenceGate;
+            GameStatus.SetState(origState);
+            GameplayHost.SetReadyHook(null);
+            GameplayHost.SetResetHook(null);
+            GameplayHost.SetPostCameraTickHook(null);
             GameplayHost.SetTickHook(null);
             GameplayHost.SetPlaytestStatusProvider(null);
         }

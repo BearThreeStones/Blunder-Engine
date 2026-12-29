@@ -31,8 +31,8 @@ public static class CameraRig
     public static float DofTransition { get; set; } = 2f;
     public static float DofAmount { get; set; } = 0.55f;
     public static CameraFollowMode Mode { get; set; } = CameraFollowMode.Follow;
-    public static string PrimaryGroup { get; set; } = "Chocomel";
-    public static string SecondaryGroup { get; set; } = "Pinda";
+    public static string PrimaryGroup { get; set; } = "Player";
+    public static string SecondaryGroup { get; set; } = "Companion";
     public static ulong CameraId { get; private set; }
     public static ulong PrimaryId { get; set; }
     public static ulong SecondaryId { get; set; }
@@ -51,6 +51,32 @@ public static class CameraRig
     static float s_lagZoom;
     static bool s_lagReady;
     static ulong s_syncedFollowCameraId;
+
+    public static bool SetView(
+        ulong cameraId,
+        float fov,
+        float nearPlane,
+        float farPlane,
+        bool dofEnabled,
+        float dofFocus,
+        float dofTransition,
+        float dofAmount)
+    {
+        if (cameraId == 0 || !Native.IsRegistered)
+        {
+            return false;
+        }
+
+        return Native.blunder_camera_set_view(
+            cameraId,
+            fov,
+            nearPlane,
+            farPlane,
+            dofEnabled ? 1 : 0,
+            dofFocus,
+            dofTransition,
+            dofAmount) == Native.Ok;
+    }
 
     public static void BindCamera(ulong id)
     {

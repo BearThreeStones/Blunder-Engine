@@ -13,8 +13,8 @@ public static class LeashSim
     static float s_colorR = 1f;
     static float s_colorG = 0.2082f;
     static float s_colorB = 0.132f;
-    static string s_primaryGroup = "Chocomel";
-    static string s_handlerGroup = "Pinda";
+    static string s_primaryGroup = "Player";
+    static string s_handlerGroup = "Companion";
     static string s_pivotGroup = "LeashPivots";
     static bool s_configSynced;
     const float StaminaMax = 10f;
@@ -101,6 +101,19 @@ public static class LeashSim
         PathLength = 0f;
         PullFactor = 0f;
         Dragging = false;
+    }
+
+    public static void SetDefaultGroups(string primaryGroup, string handlerGroup)
+    {
+        if (!string.IsNullOrEmpty(primaryGroup))
+        {
+            s_primaryGroup = primaryGroup;
+        }
+
+        if (!string.IsNullOrEmpty(handlerGroup))
+        {
+            s_handlerGroup = handlerGroup;
+        }
     }
 
     public static void SyncFromSceneComponent()

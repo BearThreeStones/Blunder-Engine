@@ -34,55 +34,14 @@
     "engine/managed/Blunder.Api.NativeAbiTests/Program.cs": {
       "\"Audio.TryGetDogWalkStats returns placed sources / layers / zones\");": 1,
       "Expect(Audio.TryGetDogWalkStats(out DogWalkAudioStats audioStats) &&": 1,
-      "Expect(GameMessages.PindaIdle == \"PindaIdle\", \"PindaIdle contract\");": 1,
-      "Expect(GameMessages.PindaWalk == \"PindaWalk\", \"PindaWalk contract\");": 1,
-      "Expect(tree.SetBlend2Clips(\"is_right\", \"POSE-chocomel-turn_left\", \"POSE-chocomel-turn_right\"),": 1,
-      "Expect(tree.SetStateClip(\"Idle\", \"LOOP-chocomel-idle\"), \"SetStateClip Idle\");": 1,
       "abi.audio_get_dogwalk_stats = &StubAudioGetDogWalkStats;": 1,
       "static int StubAudioGetDogWalkStats(": 1
     },
     "engine/managed/Blunder.Api/Audio.cs": {
-      "/// Managed bridge to native AudioSystem bus volumes and DogWalk audio / particle stats.": 1,
       "Native.blunder_audio_get_dogwalk_stats(": 1,
       "public readonly record struct DogWalkAudioStats(": 1,
       "public static bool TryGetDogWalkStats(out DogWalkAudioStats stats)": 1,
       "stats = new DogWalkAudioStats(placed, layers, zones, activeZone, playing);": 1
-    },
-    "engine/managed/Blunder.Api/CameraRig.cs": {
-      "public static string PrimaryGroup { get; set; } = \"Chocomel\";": 1,
-      "public static string SecondaryGroup { get; set; } = \"Pinda\";": 1
-    },
-    "engine/managed/Blunder.Api/GameConstants.cs": {
-      "Chocomel = 0,": 1,
-      "Pinda = 1,": 1
-    },
-    "engine/managed/Blunder.Api/GameContext.cs": {
-      "/// Kid is the Pinda group, never Find(\"Pinda\") (that hits the dog skeleton empty).": 1,
-      "Chocomel = ObjectHandle.Find(ChocomelName);": 1,
-      "Chocomel = null;": 1,
-      "ObjectHandle? named = ObjectHandle.Find(PindaKidName);": 1,
-      "ObjectHandle[] kids = ObjectHandle.FindObjectsInGroup(PindaGroup);": 1,
-      "Pinda = FindPindaKid();": 1,
-      "Pinda = null;": 1,
-      "public const string ChocomelName = \"Chocomel\";": 1,
-      "public const string PindaGroup = \"Pinda\";": 1,
-      "public const string PindaKidName = \"PindaKid\";": 1,
-      "public static ObjectHandle? Chocomel { get; private set; }": 1,
-      "public static ObjectHandle? FindPindaKid()": 1,
-      "public static ObjectHandle? Pinda { get; private set; }": 1
-    },
-    "engine/managed/Blunder.Api/GameMessages.cs": {
-      "/// <see cref=\"PindaWalk\"/> / <see cref=\"PindaIdle\"/>. Kid handles OnMessage.": 1,
-      "/// Never Find(\"Pinda\"). No PlayerContext.": 1,
-      "public const string CameraMagnetEnter = \"ChocomelEnteredCameraMagnetZone\";": 1,
-      "public const string CameraMagnetExit = \"ChocomelExitedCameraMagnetZone\";": 1,
-      "public const string PindaIdle = \"PindaIdle\";": 1,
-      "public const string PindaTrippingHazard = \"PindaTrippingHazard\";": 1,
-      "public const string PindaWalk = \"PindaWalk\";": 1
-    },
-    "engine/managed/Blunder.Api/LeashSim.cs": {
-      "static string s_handlerGroup = \"Pinda\";": 1,
-      "static string s_primaryGroup = \"Chocomel\";": 1
     },
     "engine/managed/Blunder.Api/Native.cs": {
       "abi.audio_get_dogwalk_stats != null &&": 1,
@@ -91,32 +50,6 @@
     },
     "engine/managed/Blunder.Api/NativeAbi.cs": {
       "audio_get_dogwalk_stats;": 1
-    },
-    "engine/managed/Blunder.Api/Persist.cs": {
-      "!PindaInInteraction;": 1,
-      "\"DogWalk\");": 1,
-      "PindaInInteraction = false;": 1,
-      "public static bool PindaInInteraction { get; set; }": 1
-    },
-    "engine/managed/Blunder.Api/PlaytestReadings.cs": {
-      "ObjectHandle[] dogs = ObjectHandle.FindObjectsInGroup(\"Chocomel\");": 1,
-      "ObjectHandle[] kids = ObjectHandle.FindObjectsInGroup(\"Pinda\");": 1
-    },
-    "engine/managed/Blunder.Api/WalkMotion.cs": {
-      "(state == \"Pulling\" || state == \"Pushing Pinda\"))": 1,
-      "? \"Pushing Pinda\"": 1,
-      "ObjectHandle? dog = FirstInGroup(\"Chocomel\");": 1,
-      "ObjectHandle? kid = FirstInGroup(\"Pinda\");": 1,
-      "current == \"Pushing Pinda\" ||": 1
-    },
-    "engine/managed/Blunder.Api/WorldContent.cs": {
-      "/// Managed bridge to native DogWalk world content (collectibles, snowman,": 1
-    },
-    "engine/managed/Blunder.Api/WorldParade.cs": {
-      "ObjectHandle? actor = WalkMotion.FirstInGroup(\"Pinda\") ?? WalkMotion.FirstInGroup(\"Chocomel\");": 1
-    },
-    "engine/shaders/deferred_lighting.slang": {
-      "// Trilinear sample of DogWalk's real 33x33x33 3D LUT strip (`lut_world_01.png`,": 1
     },
     "engine/src/runtime/core/reflection/engine_c_abi.cpp": {
       "\"blunder_audio_get_dogwalk_stats\");": 1,

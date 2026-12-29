@@ -221,6 +221,23 @@ public sealed class ObjectHandle
 
     public static ObjectHandle Create() => GetOrCreate(Native.blunder_object_create());
 
+    public static ObjectHandle? Create(string name, Vec3 position, Quat rotation, Vec3 scale)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_scene_create_object(
+                name,
+                position.X, position.Y, position.Z,
+                rotation.X, rotation.Y, rotation.Z, rotation.W,
+                scale.X, scale.Y, scale.Z,
+                out ulong id) != Native.Ok ||
+            id == 0)
+        {
+            return null;
+        }
+
+        return GetOrCreate(id);
+    }
+
     public bool Destroy()
     {
         _animationPlayer?.DetachNativeListeners();

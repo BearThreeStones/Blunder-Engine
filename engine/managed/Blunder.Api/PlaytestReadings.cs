@@ -101,7 +101,7 @@ public static class PlaytestReadings
         float dogSpeed = 0f;
         float kidSpeed = 0f;
 
-        ObjectHandle[] dogs = ObjectHandle.FindObjectsInGroup("Chocomel");
+        ObjectHandle[] dogs = ObjectHandle.FindObjectsInGroup(GameplayHost.PrimaryActorGroup);
         if (dogs.Length > 0)
         {
             ObjectHandle dog = dogs[0];
@@ -110,7 +110,7 @@ public static class PlaytestReadings
             terrain = WalkMotion.Probe(dogPos);
         }
 
-        ObjectHandle[] kids = ObjectHandle.FindObjectsInGroup("Pinda");
+        ObjectHandle[] kids = ObjectHandle.FindObjectsInGroup(GameplayHost.SecondaryActorGroup);
         if (kids.Length > 0)
         {
             ObjectHandle kid = kids[0];

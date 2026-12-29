@@ -1,7 +1,7 @@
 namespace Blunder;
 
 /// <summary>
-/// Managed bridge to native DogWalk world content (collectibles, snowman,
+/// Managed bridge to native world content (collectibles, snowman,
 /// fence gate, Label3D expressions) and Slint GameShell subtitles.
 /// </summary>
 public static class WorldContent
@@ -90,6 +90,18 @@ public static class WorldContent
 
         return Native.blunder_world_content_show_label(entityName, text ?? string.Empty, durationSeconds) ==
                Native.Ok;
+    }
+
+    public static bool ShowLabel(
+        ulong entityId, string text, float heightOffset = 1.45f, float durationSeconds = 2.0f)
+    {
+        if (entityId == 0 || !Native.IsRegistered)
+        {
+            return false;
+        }
+
+        return Native.blunder_label3d_show(
+            entityId, text ?? string.Empty, heightOffset, durationSeconds) == Native.Ok;
     }
 
     public static bool ShowSubtitle(string textOrKey, float durationSeconds = 2.5f)

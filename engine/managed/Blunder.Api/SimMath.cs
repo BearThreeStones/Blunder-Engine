@@ -1,6 +1,6 @@
 namespace Blunder;
 
-static class SimMath
+public static class SimMath
 {
     public static float Len2(Vec2 v) => MathF.Sqrt((v.X * v.X) + (v.Y * v.Y));
 

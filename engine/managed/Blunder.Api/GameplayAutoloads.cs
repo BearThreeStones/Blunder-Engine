@@ -2,7 +2,7 @@ namespace Blunder;
 
 /// <summary>
 /// Ticks the 11 Godot autoload responsibilities from C#. Signal work stays
-/// <see cref="Message.Send"/> 1:1 via <see cref="GameMessages"/>.
+/// <see cref="Message.Send"/> 1:1.
 /// </summary>
 public static class GameplayAutoloads
 {
@@ -22,7 +22,7 @@ public static class GameplayAutoloads
         s_ready = true;
         Launch.ShowLogos();
         GameSettings.Load();
-        GameContext.Bind();
+        GameplayHost.InvokeReady();
         Assignment.MarkSceneSnowVisuals();
         // Do not ConsumePendingContinue here: Continue writes the marker after Ready.
         // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
@@ -102,10 +102,10 @@ public static class GameplayAutoloads
             LeashSim.UpdateRibbonVisualOnly();
         }
         CameraRig.Tick(deltaTime, paused);
-        WorldParade.Tick(deltaTime, paused);
+        bool worldDirty = GameplayHost.InvokePostCameraTick(deltaTime, paused);
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
-        if (WorldParade.ConsumeStatusDirty() || WorldContent.SyncFromNativeToGameStatus())
+        if (worldDirty || WorldContent.SyncFromNativeToGameStatus())
         {
             Persist.RequestAutoSave();
         }
@@ -146,7 +146,7 @@ public static class GameplayAutoloads
         LeashSim.ResetTopology();
         PlaytestReadings.Reset();
         Launch.Reset();
-        GameContext.Clear();
+        GameplayHost.InvokeReset();
         Topple.Clear();
         Wiggle.Clear();
         Persist.ClearRegistrations();
