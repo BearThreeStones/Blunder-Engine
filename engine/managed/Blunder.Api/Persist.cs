@@ -141,25 +141,53 @@ public static class Persist
     public static string SavePath(string key = DefaultKey) =>
         Path.Combine(SaveDirectory, "savegame_" + key + ".save");
 
+    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
     public static string PendingContinuePath =>
         Path.Combine(SaveDirectory, "pending_continue");
 
+    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
     public static string PendingManualSavePath =>
         Path.Combine(SaveDirectory, "pending_manual_save");
 
+    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
     public static string PendingSettingsReloadPath =>
         Path.Combine(SaveDirectory, "pending_settings_reload");
 
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
 
     /// <summary>
-    /// Consumes HUD Continue / Save / Settings markers written by native <c>GameShell</c>.
-    /// Call from Tick after Continue/Save — not from Ready (marker is written after Ready).
+    /// Consumes HUD Continue / Save / Settings requests raised by native <c>GameShell</c>
+    /// over C-ABI. Retains legacy disk marker fallback only when <c>!Native.IsRegistered</c>
+    /// for standalone managed tests.
     /// </summary>
     public static void ProcessShellMarkers(string key = DefaultKey)
     {
-        // Propagate shell Auto-Save / DoF / volumes into managed GameSettings (Codex P2).
-        if (!GameSettings.SyncPendingReload() && TryDeleteMarker(PendingSettingsReloadPath))
+        bool reloaded = GameSettings.SyncPendingReload();
+        uint reqs = PlayShell.PeekRequests();
+        if ((reqs & PlayShell.ReqManualSave) != 0u)
+        {
+            SaveGameForced(key);
+            PlayShell.AckRequest(PlayShell.ReqManualSave, true);
+        }
+
+        if ((reqs & PlayShell.ReqContinueLoad) != 0u)
+        {
+            bool loaded = LoadGame(key);
+            if (loaded)
+            {
+                WorldContent.PushGameStatusToNative();
+            }
+
+            PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
+        }
+
+        if (Native.IsRegistered)
+        {
+            return;
+        }
+
+#pragma warning disable CS0618
+        if (!reloaded && TryDeleteMarker(PendingSettingsReloadPath))
         {
             GameSettings.Load();
         }
@@ -169,21 +197,33 @@ public static class Persist
             SaveGameForced(key);
         }
 
-        if (File.Exists(PendingContinuePath))
+        if (File.Exists(PendingContinuePath) && ConsumePendingContinue(key))
         {
-            if (ConsumePendingContinue(key))
-            {
-                WorldContent.PushGameStatusToNative();
-            }
+            WorldContent.PushGameStatusToNative();
         }
+#pragma warning restore CS0618
     }
 
     public static bool ConsumePendingContinue(string key = DefaultKey)
     {
+        if ((PlayShell.PeekRequests() & PlayShell.ReqContinueLoad) != 0u)
+        {
+            bool loaded = LoadGame(key);
+            PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
+            return loaded;
+        }
+
+        if (Native.IsRegistered)
+        {
+            return false;
+        }
+
+#pragma warning disable CS0618
         if (!TryDeleteMarker(PendingContinuePath))
         {
             return false;
         }
+#pragma warning restore CS0618
 
         return LoadGame(key);
     }

@@ -4704,6 +4704,25 @@ endif()
 add_test(NAME slint_readonly_preview_test
          COMMAND slint_readonly_preview_test)
 
+add_executable(slint_dynamic_hud_test
+    "slint_dynamic_hud_test.cpp"
+)
+
+target_link_libraries(slint_dynamic_hud_test
+    PRIVATE blunder_engine_core blunder_engine_c Slint::Slint
+)
+
+target_include_directories(slint_dynamic_hud_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(slint_dynamic_hud_test PRIVATE /Zc:preprocessor /utf-8)
+endif()
+
+add_test(NAME slint_dynamic_hud_test
+         COMMAND slint_dynamic_hud_test)
+
 add_executable(component_pool_test
     "component_pool_test.cpp"
 )

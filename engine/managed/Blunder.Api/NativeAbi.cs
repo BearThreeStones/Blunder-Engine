@@ -300,6 +300,34 @@ public unsafe struct BlunderNativeAbi
         multimesh_configure;
     public delegate* unmanaged[Cdecl]<ulong, float, float, float, float, float, int>
         multimesh_stamp;
+    public delegate* unmanaged[Cdecl]<uint*, int>
+        shell_peek_requests;
+    public delegate* unmanaged[Cdecl]<uint, int, int>
+        shell_ack_request;
+    public delegate* unmanaged[Cdecl]<uint, int>
+        shell_request_action;
+    public delegate* unmanaged[Cdecl]<int*, int>
+        hud_is_dynamic;
+    public delegate* unmanaged[Cdecl]<byte*, int, int>
+        hud_set_bool;
+    public delegate* unmanaged[Cdecl]<byte*, int*, int>
+        hud_get_bool;
+    public delegate* unmanaged[Cdecl]<byte*, int, int>
+        hud_set_int;
+    public delegate* unmanaged[Cdecl]<byte*, int*, int>
+        hud_get_int;
+    public delegate* unmanaged[Cdecl]<byte*, float, int>
+        hud_set_float;
+    public delegate* unmanaged[Cdecl]<byte*, float*, int>
+        hud_get_float;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, int>
+        hud_set_string;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, int, int>
+        hud_get_string;
+    public delegate* unmanaged[Cdecl]<byte*, byte*, int>
+        hud_set_image;
+    public delegate* unmanaged[Cdecl]<byte*, int, byte*, int, int*, int>
+        hud_poll_callback;
 }
 
 /// <summary>

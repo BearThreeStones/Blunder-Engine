@@ -641,6 +641,24 @@ BLUNDER_ENGINE_C_API int blunder_shell_stop_video(void);
 BLUNDER_ENGINE_C_API int blunder_shell_set_world_prompt(
     int slot, int visible, const char* texture_path,
     float wx, float wy, float wz, float size_px);
+BLUNDER_ENGINE_C_API int blunder_shell_peek_requests(uint32_t* out_mask);
+BLUNDER_ENGINE_C_API int blunder_shell_ack_request(uint32_t mask, int succeeded);
+BLUNDER_ENGINE_C_API int blunder_shell_request_action(uint32_t mask);
+BLUNDER_ENGINE_C_API int blunder_hud_is_dynamic(int* out_dynamic);
+BLUNDER_ENGINE_C_API int blunder_hud_set_bool(const char* name, int value);
+BLUNDER_ENGINE_C_API int blunder_hud_get_bool(const char* name, int* out_value);
+BLUNDER_ENGINE_C_API int blunder_hud_set_int(const char* name, int value);
+BLUNDER_ENGINE_C_API int blunder_hud_get_int(const char* name, int* out_value);
+BLUNDER_ENGINE_C_API int blunder_hud_set_float(const char* name, float value);
+BLUNDER_ENGINE_C_API int blunder_hud_get_float(const char* name, float* out_value);
+BLUNDER_ENGINE_C_API int blunder_hud_set_string(const char* name, const char* value);
+BLUNDER_ENGINE_C_API int blunder_hud_get_string(const char* name, char* out_buf,
+                                                int capacity);
+BLUNDER_ENGINE_C_API int blunder_hud_set_image(const char* name,
+                                               const char* content_rel_path);
+BLUNDER_ENGINE_C_API int blunder_hud_poll_callback(char* out_name, int name_cap,
+                                                   char* out_arg, int arg_cap,
+                                                   int* out_has_event);
 
 typedef void (*BlunderPtrCallFn)(void* instance, const void** args, void* ret);
 BLUNDER_ENGINE_C_API int blunder_ptrcall(const char* class_name,
@@ -1041,6 +1059,21 @@ typedef struct BlunderNativeAbi {
                              float life_duration, float y_offset);
   int (*multimesh_stamp)(BlunderObjectId id, float x, float y, float z,
                          float size, float min_spacing);
+  int (*shell_peek_requests)(uint32_t* out_mask);
+  int (*shell_ack_request)(uint32_t mask, int succeeded);
+  int (*shell_request_action)(uint32_t mask);
+  int (*hud_is_dynamic)(int* out_dynamic);
+  int (*hud_set_bool)(const char* name, int value);
+  int (*hud_get_bool)(const char* name, int* out_value);
+  int (*hud_set_int)(const char* name, int value);
+  int (*hud_get_int)(const char* name, int* out_value);
+  int (*hud_set_float)(const char* name, float value);
+  int (*hud_get_float)(const char* name, float* out_value);
+  int (*hud_set_string)(const char* name, const char* value);
+  int (*hud_get_string)(const char* name, char* out_buf, int capacity);
+  int (*hud_set_image)(const char* name, const char* content_rel_path);
+  int (*hud_poll_callback)(char* out_name, int name_cap, char* out_arg,
+                           int arg_cap, int* out_has_event);
 } BlunderNativeAbi;
 
 // Fill from process-loaded blunder_engine_c symbols.

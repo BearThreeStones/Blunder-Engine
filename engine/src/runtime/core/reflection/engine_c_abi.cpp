@@ -2115,6 +2115,20 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->gpu_particle_set_collision_box = &blunder_gpu_particle_set_collision_box;
   out->multimesh_configure = &blunder_multimesh_configure;
   out->multimesh_stamp = &blunder_multimesh_stamp;
+  out->shell_peek_requests = &blunder_shell_peek_requests;
+  out->shell_ack_request = &blunder_shell_ack_request;
+  out->shell_request_action = &blunder_shell_request_action;
+  out->hud_is_dynamic = &blunder_hud_is_dynamic;
+  out->hud_set_bool = &blunder_hud_set_bool;
+  out->hud_get_bool = &blunder_hud_get_bool;
+  out->hud_set_int = &blunder_hud_set_int;
+  out->hud_get_int = &blunder_hud_get_int;
+  out->hud_set_float = &blunder_hud_set_float;
+  out->hud_get_float = &blunder_hud_get_float;
+  out->hud_set_string = &blunder_hud_set_string;
+  out->hud_get_string = &blunder_hud_get_string;
+  out->hud_set_image = &blunder_hud_set_image;
+  out->hud_poll_callback = &blunder_hud_poll_callback;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2474,6 +2488,20 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(gpu_particle_set_collision_box, "blunder_gpu_particle_set_collision_box");
   BLUNDER_NATIVE_ABI_LOAD(multimesh_configure, "blunder_multimesh_configure");
   BLUNDER_NATIVE_ABI_LOAD(multimesh_stamp, "blunder_multimesh_stamp");
+  BLUNDER_NATIVE_ABI_LOAD(shell_peek_requests, "blunder_shell_peek_requests");
+  BLUNDER_NATIVE_ABI_LOAD(shell_ack_request, "blunder_shell_ack_request");
+  BLUNDER_NATIVE_ABI_LOAD(shell_request_action, "blunder_shell_request_action");
+  BLUNDER_NATIVE_ABI_LOAD(hud_is_dynamic, "blunder_hud_is_dynamic");
+  BLUNDER_NATIVE_ABI_LOAD(hud_set_bool, "blunder_hud_set_bool");
+  BLUNDER_NATIVE_ABI_LOAD(hud_get_bool, "blunder_hud_get_bool");
+  BLUNDER_NATIVE_ABI_LOAD(hud_set_int, "blunder_hud_set_int");
+  BLUNDER_NATIVE_ABI_LOAD(hud_get_int, "blunder_hud_get_int");
+  BLUNDER_NATIVE_ABI_LOAD(hud_set_float, "blunder_hud_set_float");
+  BLUNDER_NATIVE_ABI_LOAD(hud_get_float, "blunder_hud_get_float");
+  BLUNDER_NATIVE_ABI_LOAD(hud_set_string, "blunder_hud_set_string");
+  BLUNDER_NATIVE_ABI_LOAD(hud_get_string, "blunder_hud_get_string");
+  BLUNDER_NATIVE_ABI_LOAD(hud_set_image, "blunder_hud_set_image");
+  BLUNDER_NATIVE_ABI_LOAD(hud_poll_callback, "blunder_hud_poll_callback");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

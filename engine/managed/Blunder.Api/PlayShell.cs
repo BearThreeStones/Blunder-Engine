@@ -30,6 +30,13 @@ public static class PlayShell
     public const int CmdSaveGame = 12;
     public const int CmdLoadGame = 13;
 
+    public const uint ReqNone = 0u;
+    public const uint ReqContinueLoad = 1u << 0;
+    public const uint ReqManualSave = 1u << 1;
+    public const uint ReqSettingsReload = 1u << 2;
+
+    static uint s_managedPendingRequests;
+
     public const int BubbleNone = 0;
     public const int BubbleBranch = 1;
     public const int BubbleSnowman = 2;
@@ -96,6 +103,40 @@ public static class PlayShell
 
         return command;
     }
+
+    public static uint PeekRequests()
+    {
+        if (!Native.IsRegistered)
+        {
+            return s_managedPendingRequests;
+        }
+
+        return Native.blunder_shell_peek_requests(out uint mask) == Native.Ok ? mask : ReqNone;
+    }
+
+    public static void RequestAction(uint mask)
+    {
+        if (!Native.IsRegistered)
+        {
+            s_managedPendingRequests |= mask;
+            return;
+        }
+
+        Native.blunder_shell_request_action(mask);
+    }
+
+    public static void AckRequest(uint mask, bool succeeded = true)
+    {
+        if (!Native.IsRegistered)
+        {
+            s_managedPendingRequests &= ~mask;
+            return;
+        }
+
+        Native.blunder_shell_ack_request(mask, succeeded ? 1 : 0);
+    }
+
+    public static void ResetManagedRequestsForTests() => s_managedPendingRequests = ReqNone;
 
     public static void SetQuitLabel(string text) => Native.blunder_shell_set_quit_label(text);
 

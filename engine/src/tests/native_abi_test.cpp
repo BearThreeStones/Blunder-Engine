@@ -378,6 +378,34 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.multimesh_configure != nullptr);
   expect_true((std::string(label) + ": multimesh_stamp").c_str(),
               abi.multimesh_stamp != nullptr);
+  expect_true((std::string(label) + ": shell_peek_requests").c_str(),
+              abi.shell_peek_requests != nullptr);
+  expect_true((std::string(label) + ": shell_ack_request").c_str(),
+              abi.shell_ack_request != nullptr);
+  expect_true((std::string(label) + ": shell_request_action").c_str(),
+              abi.shell_request_action != nullptr);
+  expect_true((std::string(label) + ": hud_is_dynamic").c_str(),
+              abi.hud_is_dynamic != nullptr);
+  expect_true((std::string(label) + ": hud_set_bool").c_str(),
+              abi.hud_set_bool != nullptr);
+  expect_true((std::string(label) + ": hud_get_bool").c_str(),
+              abi.hud_get_bool != nullptr);
+  expect_true((std::string(label) + ": hud_set_int").c_str(),
+              abi.hud_set_int != nullptr);
+  expect_true((std::string(label) + ": hud_get_int").c_str(),
+              abi.hud_get_int != nullptr);
+  expect_true((std::string(label) + ": hud_set_float").c_str(),
+              abi.hud_set_float != nullptr);
+  expect_true((std::string(label) + ": hud_get_float").c_str(),
+              abi.hud_get_float != nullptr);
+  expect_true((std::string(label) + ": hud_set_string").c_str(),
+              abi.hud_set_string != nullptr);
+  expect_true((std::string(label) + ": hud_get_string").c_str(),
+              abi.hud_get_string != nullptr);
+  expect_true((std::string(label) + ": hud_set_image").c_str(),
+              abi.hud_set_image != nullptr);
+  expect_true((std::string(label) + ": hud_poll_callback").c_str(),
+              abi.hud_poll_callback != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -466,6 +494,17 @@ int main() {
   expect_true("cabi game_shell_show_subtitle ok",
               blunder_game_shell_show_subtitle("sub.lets_walk", 2.0f) ==
                   BLUNDER_ENGINE_OK);
+  uint32_t shell_req_mask = 0u;
+  expect_true("cabi shell request action ok",
+              blunder_shell_request_action(1u << 1) == BLUNDER_ENGINE_OK);
+  expect_true("cabi shell peek requests ok",
+              blunder_shell_peek_requests(&shell_req_mask) == BLUNDER_ENGINE_OK &&
+                  (shell_req_mask & (1u << 1)) != 0u);
+  expect_true("cabi shell ack request ok",
+              blunder_shell_ack_request(1u << 1, 1) == BLUNDER_ENGINE_OK);
+  expect_true("cabi shell peek cleared after ack",
+              blunder_shell_peek_requests(&shell_req_mask) == BLUNDER_ENGINE_OK &&
+                  (shell_req_mask & (1u << 1)) == 0u);
 
   const std::filesystem::path dll_path = sharedEngineCPath();
   expect_true("shared dll path defined", !dll_path.empty());
