@@ -181,14 +181,25 @@ int main() {
                   float_near(lz, 3.0f, 0.001f));
 
   BlunderObjectId twin_abi = 0;
-  expect_true("duplicate name last wins",
+  expect_true("duplicate name first wins",
               blunder_scene_find_object("Twin", &twin_abi) == BLUNDER_ENGINE_OK &&
-                  twin_abi != 0 && twin_abi != twin_first_abi);
+                  twin_abi != 0 && twin_abi == twin_first_abi);
   float tx = 0, ty = 0, tz = 0;
-  expect_true("duplicate find is the later twin",
+  expect_true("duplicate find is the first twin",
               blunder_object_get_vec3_property(twin_abi, "Object", "position", &tx, &ty,
                                               &tz) == BLUNDER_ENGINE_OK &&
-                  float_near(tx, 2.0f, 0.001f));
+                  float_near(tx, 1.0f, 0.001f));
+  expect_true("destroy first twin", scene.destroyEntity(twin_first));
+  BlunderObjectId twin_promoted = 0;
+  expect_true("destroy promotes next twin",
+              blunder_scene_find_object("Twin", &twin_promoted) ==
+                      BLUNDER_ENGINE_OK &&
+                  twin_promoted != 0 && twin_promoted != twin_first_abi);
+  float px = 0, py = 0, pz = 0;
+  expect_true("promoted twin is the later twin",
+              blunder_object_get_vec3_property(twin_promoted, "Object", "position",
+                                              &px, &py, &pz) == BLUNDER_ENGINE_OK &&
+                  float_near(px, 2.0f, 0.001f));
 
   BlunderObjectId sleeper_abi = 0;
   expect_true("inactive still findable",
