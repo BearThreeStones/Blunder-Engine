@@ -2444,7 +2444,7 @@ void RenderSystem::refreshMeshDrawTextures() {
   VulkanTexture* fallback = m_fallback_texture;
   uint32_t albedo_assets = 0;
   uint32_t albedo_bound = 0;
-  uint32_t chocomel_miss = 0;
+  uint32_t fallback_miss = 0;
   auto resolve_slot =
       [&](const eastl::shared_ptr<Texture2DAsset>& asset, VulkanTexture*& slot,
           bool is_albedo) -> bool {
@@ -2469,11 +2469,7 @@ void RenderSystem::refreshMeshDrawTextures() {
           if (next != nullptr && next != fallback) {
             ++albedo_bound;
           } else {
-            const eastl::string& key = asset->getVirtualPath();
-            if (key.find("chocomel") != eastl::string::npos ||
-                key.find("Chocomel") != eastl::string::npos) {
-              ++chocomel_miss;
-            }
+            ++fallback_miss;
           }
         }
         if (next != slot) {
@@ -2508,8 +2504,8 @@ void RenderSystem::refreshMeshDrawTextures() {
   if ((++s_refresh_log % 60u) == 1u) {
     LOG_INFO(
         "[RenderSystem] draw textures albedo_assets={} bound={} "
-        "chocomel_miss={} opaque={} gpu_driven={} changed={}",
-        albedo_assets, albedo_bound, chocomel_miss,
+        "fallback_miss={} opaque={} gpu_driven={} changed={}",
+        albedo_assets, albedo_bound, fallback_miss,
         static_cast<uint32_t>(m_draw_table.opaqueCount()),
         static_cast<uint32_t>(m_draw_table.gpuDrivenCount()), changed ? 1 : 0);
   }

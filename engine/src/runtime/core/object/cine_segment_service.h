@@ -8,7 +8,7 @@ namespace Blunder {
 ///
 /// Pose alignment (Object TRS snap/restore), gameplay state-machine transitions,
 /// and control handoff on Enter/End remain **C# Behaviour** responsibilities —
-/// this service does not auto-snap transforms or drive DogWalk state machines
+/// this service does not auto-snap transforms or drive game state machines
 /// (CONTEXT **CINE**; [ADR 0023](../../../docs/adr/0023-animation-sync-group.md);
 /// acceptance-checklist P4).
 ///

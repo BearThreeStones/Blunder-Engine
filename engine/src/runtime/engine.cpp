@@ -1044,7 +1044,7 @@ void BlunderEngine::tickBehavioursAndAnimations(
 
 void BlunderEngine::tickWorldFollowLookAndAudio(
     float delta_time, InputPresentPhaseTrace& phases) {
-  // Player host ticks DogWalk C# (camera, leash, walk) after Behaviour TRS.
+  // Player host ticks project C# gameplay (camera, leash, walk) after Behaviour TRS.
   // Editor Play keeps fly.
   if (!g_runtime_global_context.m_scene_system) {
     return;

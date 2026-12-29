@@ -234,9 +234,6 @@
     "engine/shaders/deferred_lighting.slang": {
       "// Trilinear sample of DogWalk's real 33x33x33 3D LUT strip (`lut_world_01.png`,": 1
     },
-    "engine/src/runtime/core/object/cine_segment_service.h": {
-      "/// this service does not auto-snap transforms or drive DogWalk state machines": 1
-    },
     "engine/src/runtime/core/reflection/engine_c_abi.cpp": {
       "\"blunder_audio_get_dogwalk_stats\");": 1,
       "BLUNDER_NATIVE_ABI_LOAD(audio_get_dogwalk_stats,": 1,
@@ -247,56 +244,7 @@
       "int (*audio_get_dogwalk_stats)(int* out_placed_sources, int* out_music_layers,": 1
     },
     "engine/src/runtime/core/reflection/engine_c_abi_audio.cpp": {
-      "if (!isValid(target) && std::strcmp(entity_name, \"PindaKid\") == 0) {": 1,
-      "int blunder_audio_get_dogwalk_stats(int* out_placed_sources,": 1,
-      "target = scene->findEntityByName(\"Pinda\");": 1
-    },
-    "engine/src/runtime/engine.cpp": {
-      "// Player host ticks DogWalk C# (camera, leash, walk) after Behaviour TRS.": 1
-    },
-    "engine/src/runtime/function/physics/physics_manager.cpp": {
-      "// when the entity is unparented (DogWalk fixture). Parented: convert via parent world.": 1
-    },
-    "engine/src/runtime/function/render/deferred/deferred_render_path.cpp": {
-      "\"[Deferred] bindless chocomel idx={} flags_y={:.0f} \"": 1,
-      "// DogWalk world look already has authored suns, sky, and SDFGI. Stacking": 1,
-      "if (tex_path.find(\"chocomel\") != eastl::string::npos ||": 1,
-      "tex_path.find(\"Chocomel\") != eastl::string::npos) {": 1
-    },
-    "engine/src/runtime/function/render/forward/forward_render_path.cpp": {
-      "\"[Forward] bindless chocomel idx={} flags_y={:.0f} skinned={}\",": 1,
-      "if (tex_path.find(\"chocomel\") != eastl::string::npos ||": 1,
-      "tex_path.find(\"Chocomel\") != eastl::string::npos) {": 1
-    },
-    "engine/src/runtime/function/render/gpu_driven/gpu_driven_renderer.cpp": {
-      "const bool watch = tex_path.find(\"chocomel\") != eastl::string::npos ||": 1,
-      "tex_path.find(\"Chocomel\") != eastl::string::npos ||": 1
-    },
-    "engine/src/runtime/function/render/render_system.cpp": {
-      "\"chocomel_miss={} opaque={} gpu_driven={} changed={}\",": 1,
-      "++chocomel_miss;": 1,
-      "albedo_assets, albedo_bound, chocomel_miss,": 1,
-      "if (key.find(\"chocomel\") != eastl::string::npos ||": 1,
-      "key.find(\"Chocomel\") != eastl::string::npos) {": 1,
-      "uint32_t chocomel_miss = 0;": 1
-    },
-    "engine/src/runtime/function/scene/gltf_scene_importer.cpp": {
-      "// AnimationTree / AnimationPlayer), not on every GEO mesh node. Chocomel": 1,
-      "// Walk live entities, not findEntityByName. Duplicate names (Chocomel Unique": 1,
-      "if (containsInsensitive(name, \"chocomel\")) {": 1
-    },
-    "engine/src/runtime/function/scene/gpu_skinning.h": {
-      "/// (512 × 64 B = 32 KiB). Covers Chocomel 318 / Pinda 215. Not a UBO.": 1
-    },
-    "engine/src/runtime/function/scene/localization.h": {
-      "/// Runtime localization string table for the DogWalk Slint game shell and": 1
-    },
-    "engine/src/runtime/function/scene/walk_drive.h": {
-      "/// The engine applies this. It does not own the DogWalk numbers.": 1,
-      "/// pull/drag uses the same stamina as DogWalkVitals.": 1
-    },
-    "engine/src/runtime/function/script/dotnet_host.h": {
-      "/// One DogWalk C# frame (camera, leash, walk). No-op when the host is down.": 1
+      "int blunder_audio_get_dogwalk_stats(int* out_placed_sources,": 1
     },
     "engine/src/tests/CMakeLists.txt": {
       "\"dogwalk_december_gameplay_test.cpp\"": 1,

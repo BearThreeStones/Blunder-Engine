@@ -11,7 +11,7 @@
 namespace Blunder {
 
 /// Max joint matrices in the GPU skinning storage buffer
-/// (512 × 64 B = 32 KiB). Covers Chocomel 318 / Pinda 215. Not a UBO.
+/// (512 × 64 B = 32 KiB). Covers large character rigs (300+ joints). Not a UBO.
 /// Shaders bind this as ByteAddressBuffer and Load4 at joint*64 + col*16,
 /// then blend GLM columns (c0*px+c1*py+c2*pz+c3*pw).
 constexpr uint32_t k_max_gpu_skin_joints = 512;
