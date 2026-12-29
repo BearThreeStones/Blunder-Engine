@@ -4,6 +4,7 @@
 // the same Matrix Palette SSBO as pbr_skinned.slang (binding 1 here because the
 // G-buffer set 0 has no shadow map).
 
+#include "camera_near_dither.slang"
 #include "display_transform.slang"
 #include "vertex_color.slang"
 #include "gpu_skin_palette.slang"
@@ -69,6 +70,8 @@ struct VertexOutput
     float tangentSign;
     [[vk::location(4)]]
     float4 color;
+    [[vk::location(5)]]
+    float3 viewDepthClipXW;
 };
 
 struct GBufferOutput
@@ -97,6 +100,8 @@ VertexOutput vertexMain(VertexInput input)
     float4 worldPos = mul(ubo.model, skinnedPos);
     float4 viewPos = mul(ubo.view, worldPos);
     output.sv_position = mul(ubo.projection, viewPos);
+    output.viewDepthClipXW =
+        float3(-viewPos.z, output.sv_position.x, output.sv_position.w);
     output.worldNormal =
         normalize(mul((float3x3)ubo.normalMatrix, skinnedNormal));
     output.worldTangent =
@@ -152,6 +157,8 @@ GBufferOutput fragmentMain(VertexOutput input)
         baseSample.rgb * ubo.baseColorFactor.rgb, input.color,
         ubo.materialFlags.y, ubo.materialFlags.z);
     float alpha = baseSample.a * ubo.baseColorFactor.a * input.color.a;
+    clipCameraNearDither(ubo.materialFlags.w, input.viewDepthClipXW,
+                         input.sv_position.xy);
     clipPackedVertexColorCoverage(input.color, ubo.materialFlags.y);
 
     if (ubo.metallicRoughnessFactors.w > 0.5 &&

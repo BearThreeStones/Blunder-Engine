@@ -7,16 +7,18 @@
 namespace Blunder {
 
 bool shouldUseGpuSkinning(const MeshAsset& mesh_asset) {
-  // Chocomel rest+converted walk is intact on the CPU palette (gpu_skinning_test).
-  // GPU skin still tears the live mesh; keep GPU behind an explicit opt-in until
-  // a capture of Chocomel is one piece. BLUNDER_FORCE_CPU_SKIN remains a no-op
-  // alias for the default.
+  // GPU skinning is default-on for cooked Final skins.
+  // Opt out via BLUNDER_FORCE_CPU_SKIN=1 or BLUNDER_FORCE_GPU_SKIN=0.
   static const int mode = []() {
-    const char* force_gpu = std::getenv("BLUNDER_FORCE_GPU_SKIN");
-    if (force_gpu != nullptr && force_gpu[0] != '\0' && force_gpu[0] != '0') {
-      return 1;
+    const char* force_cpu = std::getenv("BLUNDER_FORCE_CPU_SKIN");
+    if (force_cpu != nullptr && force_cpu[0] != '\0' && force_cpu[0] != '0') {
+      return 0;
     }
-    return 0;
+    const char* force_gpu = std::getenv("BLUNDER_FORCE_GPU_SKIN");
+    if (force_gpu != nullptr && force_gpu[0] == '0' && force_gpu[1] == '\0') {
+      return 0;
+    }
+    return 1;
   }();
   if (mode == 0) {
     return false;
