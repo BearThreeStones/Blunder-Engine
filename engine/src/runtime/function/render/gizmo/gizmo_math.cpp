@@ -119,10 +119,6 @@ float computeGizmoPixelSizeNoUiScale(const TransformGizmoScaleContext& ctx) {
   return pixsize * depth;
 }
 
-float computeView3dPixelSizeNoUiScale(const TransformGizmoScaleContext& ctx) {
-  return computeGizmoPixelSizeNoUiScale(ctx);
-}
-
 namespace {
 
 float computeEffectiveGizmoSize(const TransformGizmoScaleContext& ctx) {

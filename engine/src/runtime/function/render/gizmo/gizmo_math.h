@@ -52,9 +52,6 @@ BLUNDER_CORE_API float computeViewportPixsize(const glm::mat4& projection, float
 /// Blender ED_view3d_pixel_size_no_ui_scale: ortho=pixsize, persp=pixsize×depth.
 BLUNDER_CORE_API float computeGizmoPixelSizeNoUiScale(const TransformGizmoScaleContext& ctx);
 
-/// Deprecated alias for computeGizmoPixelSizeNoUiScale.
-BLUNDER_CORE_API float computeView3dPixelSizeNoUiScale(const TransformGizmoScaleContext& ctx);
-
 #ifndef NDEBUG
 /// Logs when Persp/Ortho group_scale ratio falls outside [0.85, 1.15].
 BLUNDER_CORE_API void debugLogGizmoScaleParity(const TransformGizmoScaleContext& perspective,

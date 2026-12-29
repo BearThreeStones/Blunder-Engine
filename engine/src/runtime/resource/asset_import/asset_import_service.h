@@ -119,14 +119,6 @@ class BLUNDER_CORE_API AssetImportService final {
   /// FBX/OBJ whitelist for Assimp Source Export (v1).
   static bool isMeshSourceExportExtension(const eastl::string& extension_lower);
 
-  /// Deprecated aliases — prefer Intermediate names above.
-  static bool isMeshSourceExtension(const eastl::string& extension_lower) {
-    return isMeshIntermediateExtension(extension_lower);
-  }
-  static bool isTextureSourceExtension(const eastl::string& extension_lower) {
-    return isTextureIntermediateExtension(extension_lower);
-  }
-
  private:
   ImportResult importMeshIntermediate(
       const std::filesystem::path& input_absolute,
