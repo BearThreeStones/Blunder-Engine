@@ -387,7 +387,7 @@ public sealed class ObjectHandle
         }
     }
 
-    /// <summary>DogWalk follow rig on this camera. The rig is C#, not an engine Unique.</summary>
+    /// <summary>Follow rig on this camera. The rig is C#, not an engine Unique.</summary>
     public CameraFollow EnsureCameraFollow()
     {
         CameraRig.BindCamera(Id);

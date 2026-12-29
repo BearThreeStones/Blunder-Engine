@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Inputs for one engine walk step. DogWalk fills this. The engine does not
+/// Inputs for one engine walk step. The game script fills this. The engine does not
 /// keep the meters-per-second sheet.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]

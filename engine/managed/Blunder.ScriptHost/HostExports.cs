@@ -73,6 +73,7 @@ public static class HostExports
 
             string fullPath = Path.GetFullPath(path);
             s_gameAssembly = s_gameAlc.LoadFromAssemblyPath(fullPath);
+            RuntimeHelpers.RunModuleConstructor(s_gameAssembly.ManifestModule.ModuleHandle);
             return Native.Ok;
         }
         catch (Exception ex)
@@ -542,7 +543,7 @@ public static class HostExports
     {
         try
         {
-            global::Blunder.GameplayAutoloads.Tick(deltaTime, paused != 0);
+            global::Blunder.GameplayHost.Tick(deltaTime, paused != 0);
         }
         catch (Exception ex)
         {

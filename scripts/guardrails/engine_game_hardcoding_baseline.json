@@ -8,8 +8,6 @@
   ],
   "path_matches": [
     "engine/Resources/Fixtures/dogwalk_test_rig/dogwalk_test_rig.gltf",
-    "engine/managed/Blunder.Api/ChocomelAnimationTree.cs",
-    "engine/managed/Blunder.Api/PindaGameplay.cs",
     "engine/src/tests/dogwalk_december_gameplay_test.cpp",
     "engine/src/tests/dogwalk_import_test_rig.cpp",
     "engine/src/tests/dogwalk_phase2_blend_gate_test.cpp",
@@ -36,20 +34,10 @@
     "engine/managed/Blunder.Api.NativeAbiTests/Program.cs": {
       "\"Audio.TryGetDogWalkStats returns placed sources / layers / zones\");": 1,
       "Expect(Audio.TryGetDogWalkStats(out DogWalkAudioStats audioStats) &&": 1,
-      "Expect(ChocomelAnimationTree.Apply(tree), \"ChocomelAnimationTree.Apply\");": 1,
       "Expect(GameMessages.PindaIdle == \"PindaIdle\", \"PindaIdle contract\");": 1,
       "Expect(GameMessages.PindaWalk == \"PindaWalk\", \"PindaWalk contract\");": 1,
-      "Expect(pinda.ApplyTree(tree), \"PindaGameplay.ApplyTree\");": 1,
-      "Expect(pinda.BeginInteraction(tree, PindaInteraction.Hug), \"Pinda hug\");": 1,
-      "Expect(pinda.BeginInteraction(tree, PindaInteraction.Pet), \"Pinda pet\");": 1,
-      "Expect(pinda.BeginInteraction(tree, PindaInteraction.Snowman), \"Pinda snowman\");": 1,
-      "Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), \"Pinda opening\");": 1,
-      "Expect(pinda.Travel(tree, PindaCharacterState.Gate), \"Pinda door\");": 1,
-      "Expect(pinda.Travel(tree, PindaCharacterState.Sliding), \"Pinda ice\");": 1,
-      "Expect(pinda.Travel(tree, PindaCharacterState.Stuck), \"Pinda stuck\");": 1,
       "Expect(tree.SetBlend2Clips(\"is_right\", \"POSE-chocomel-turn_left\", \"POSE-chocomel-turn_right\"),": 1,
       "Expect(tree.SetStateClip(\"Idle\", \"LOOP-chocomel-idle\"), \"SetStateClip Idle\");": 1,
-      "PindaGameplay pinda = new();": 1,
       "abi.audio_get_dogwalk_stats = &StubAudioGetDogWalkStats;": 1,
       "static int StubAudioGetDogWalkStats(": 1
     },
@@ -63,37 +51,6 @@
     "engine/managed/Blunder.Api/CameraRig.cs": {
       "public static string PrimaryGroup { get; set; } = \"Chocomel\";": 1,
       "public static string SecondaryGroup { get; set; } = \"Pinda\";": 1
-    },
-    "engine/managed/Blunder.Api/ChocomelAnimationTree.cs": {
-      "/// Godot Chocomel AnimationTree: Idle nest, walk/trot/run, Dig, Sleep, Pet,": 1,
-      "TryStateClip(tree, LickingPinda, ClipLick);": 1,
-      "TryStateClip(tree, PushingPinda, ClipPushPinda);": 1,
-      "public const string ClipBark = \"ACTN-chocomel-bark\";": 1,
-      "public const string ClipDig = \"LOOP-chocomel-dig\";": 1,
-      "public const string ClipIdle = \"LOOP-chocomel-idle\";": 1,
-      "public const string ClipIdleSitting = \"LOOP-chocomel-idle_sitting\";": 1,
-      "public const string ClipLick = \"SYNC-chocomel-licking\";": 1,
-      "public const string ClipPet01 = \"SYNC-chocomel-pet01\";": 1,
-      "public const string ClipPet02 = \"SYNC-chocomel-pet02\";": 1,
-      "public const string ClipPet03 = \"SYNC-chocomel-pet03\";": 1,
-      "public const string ClipPet04 = \"SYNC-chocomel-pet04\";": 1,
-      "public const string ClipPet05 = \"SYNC-chocomel-pet05\";": 1,
-      "public const string ClipPet06 = \"SYNC-chocomel-pet06\";": 1,
-      "public const string ClipPull = \"LOOP-chocomel-pulling\";": 1,
-      "public const string ClipPush = \"LOOP-chocomel-pushing\";": 1,
-      "public const string ClipPushPinda = \"SYNC-chocomel-push_slowly\";": 1,
-      "public const string ClipRun = \"LOOP-chocomel-run\";": 1,
-      "public const string ClipSittingDown = \"ACTN-chocomel-sitting_down\";": 1,
-      "public const string ClipSleep = \"LOOP-chocomel-sleeping\";": 1,
-      "public const string ClipSnuggle = \"SYNC-chocomel-snuggle\";": 1,
-      "public const string ClipTrot = \"LOOP-chocomel-trot\";": 1,
-      "public const string ClipTurnLeft = \"POSE-chocomel-turn_left\";": 1,
-      "public const string ClipTurnRight = \"POSE-chocomel-turn_right\";": 1,
-      "public const string ClipWake = \"ACTN-chocomel-wake_up\";": 1,
-      "public const string ClipWalk = \"LOOP-chocomel-walk\";": 1,
-      "public const string LickingPinda = \"Licking Pinda\";": 1,
-      "public const string PushingPinda = \"Pushing Pinda\";": 1,
-      "public static class ChocomelAnimationTree": 1
     },
     "engine/managed/Blunder.Api/GameConstants.cs": {
       "Chocomel = 0,": 1,
@@ -123,11 +80,6 @@
       "public const string PindaTrippingHazard = \"PindaTrippingHazard\";": 1,
       "public const string PindaWalk = \"PindaWalk\";": 1
     },
-    "engine/managed/Blunder.Api/GameplayAutoloads.cs": {
-      "\" loco \" + PindaGameplay.LatestLoco.ToString(System.Globalization.CultureInfo.InvariantCulture) +": 1,
-      "\" msg \" + PindaGameplay.LatestMessage +": 1,
-      "\"fsm \" + PindaGameplay.LatestState +": 1
-    },
     "engine/managed/Blunder.Api/LeashSim.cs": {
       "static string s_handlerGroup = \"Pinda\";": 1,
       "static string s_primaryGroup = \"Chocomel\";": 1
@@ -140,80 +92,15 @@
     "engine/managed/Blunder.Api/NativeAbi.cs": {
       "audio_get_dogwalk_stats;": 1
     },
-    "engine/managed/Blunder.Api/ObjectHandle.cs": {
-      "/// <summary>DogWalk follow rig on this camera. The rig is C#, not an engine Unique.</summary>": 1
-    },
     "engine/managed/Blunder.Api/Persist.cs": {
       "!PindaInInteraction;": 1,
       "\"DogWalk\");": 1,
       "PindaInInteraction = false;": 1,
       "public static bool PindaInInteraction { get; set; }": 1
     },
-    "engine/managed/Blunder.Api/PindaGameplay.cs": {
-      "/// Godot Pinda character_states used by the December FSM. Kid must not read": 1,
-      "/// Godot Pinda gameplay FSM: catch up, ice, stuck BlendSpace2D, pet, hug,": 1,
-      "CharacterState = PindaCharacterState.CatchingUp;": 1,
-      "CharacterState = PindaCharacterState.Gate;": 1,
-      "CharacterState = PindaCharacterState.Interaction;": 1,
-      "Interaction = PindaInteraction.None;": 2,
-      "LatestMessage = walking ? \"PindaWalk\" : \"PindaIdle\";": 1,
-      "LatestState = CharacterState == PindaCharacterState.Interaction": 1,
-      "PindaCharacterState.CatchingUp;": 1,
-      "PindaCharacterState.Cinematic => Opening,": 1,
-      "PindaCharacterState.Gate => UnlockGate,": 1,
-      "PindaCharacterState.Interaction => interaction switch": 1,
-      "PindaCharacterState.Sliding => IceMovement,": 1,
-      "PindaCharacterState.Stuck => Stuck,": 1,
-      "PindaInteraction.Hug => Snuggle,": 1,
-      "PindaInteraction.Pet => PettingLoops,": 1,
-      "PindaInteraction.Snowman => DecoratingSnowman,": 1,
-      "Travel(tree, PindaCharacterState.CatchingUp);": 1,
-      "WalkingToChocomel,": 1,
-      "if (CharacterState is PindaCharacterState.Cinematic": 1,
-      "if (state == PindaCharacterState.Stuck)": 1,
-      "if (walking && CharacterState != PindaCharacterState.CatchingUp)": 1,
-      "or PindaCharacterState.Gate": 1,
-      "or PindaCharacterState.Interaction": 1,
-      "or PindaCharacterState.Sliding)": 1,
-      "or PindaCharacterState.Stuck": 1,
-      "public PindaCharacterState CharacterState { get; private set; } =": 1,
-      "public PindaInteraction Interaction { get; private set; }": 1,
-      "public bool BeginInteraction(AnimationTree tree, PindaInteraction interaction)": 1,
-      "public bool Travel(AnimationTree tree, PindaCharacterState state)": 1,
-      "public const string ClipFallen = \"LOOP-pinda-fallen\";": 1,
-      "public const string ClipFallenDragged = \"LOOP-pinda-fallen_dragged\";": 1,
-      "public const string ClipIceIdle = \"LOOP-Pinda-idle_ice\";": 1,
-      "public const string ClipIdle = \"LOOP-pinda-idle_neutral\";": 1,
-      "public const string ClipOpenGate = \"CINE-pinda-celebrate_gate\";": 1,
-      "public const string ClipOpening = \"CINE-pinda-intro\";": 1,
-      "public const string ClipPet01 = \"SYNC-pinda-pet01\";": 1,
-      "public const string ClipPet02 = \"SYNC-pinda-pet02\";": 1,
-      "public const string ClipPet03 = \"SYNC-pinda-pet03\";": 1,
-      "public const string ClipPet04 = \"SYNC-pinda-pet04\";": 1,
-      "public const string ClipPet05 = \"SYNC-pinda-pet05\";": 1,
-      "public const string ClipPet06 = \"SYNC-pinda-pet06\";": 1,
-      "public const string ClipSnowDragged = \"LOOP-pinda-snow_dragged\";": 1,
-      "public const string ClipSnowman = \"CINE-pinda-attach_branch\";": 1,
-      "public const string ClipSnuggle = \"SYNC-pinda-snuggle\";": 1,
-      "public const string ClipStuckSnow = \"LOOP-pinda-stuck_snow\";": 1,
-      "public const string ClipUnlock = \"CINE-pinda-unlocking_gate\";": 1,
-      "public const string ClipWalk = \"LOOP-pinda-walk\";": 1,
-      "public enum PindaCharacterState": 1,
-      "public enum PindaInteraction": 1,
-      "public sealed class PindaGameplay": 1,
-      "static string AnimFor(PindaCharacterState state, PindaInteraction interaction) =>": 1,
-      "string anim = AnimFor(PindaCharacterState.Interaction, interaction);": 1,
-      "string anim = AnimFor(state, PindaInteraction.None);": 1
-    },
     "engine/managed/Blunder.Api/PlaytestReadings.cs": {
       "ObjectHandle[] dogs = ObjectHandle.FindObjectsInGroup(\"Chocomel\");": 1,
       "ObjectHandle[] kids = ObjectHandle.FindObjectsInGroup(\"Pinda\");": 1
-    },
-    "engine/managed/Blunder.Api/SpringBoneChains.cs": {
-      "// Chocomel glTF bone hierarchy:": 1
-    },
-    "engine/managed/Blunder.Api/WalkDrive.cs": {
-      "/// Inputs for one engine walk step. DogWalk fills this. The engine does not": 1
     },
     "engine/managed/Blunder.Api/WalkMotion.cs": {
       "(state == \"Pulling\" || state == \"Pushing Pinda\"))": 1,

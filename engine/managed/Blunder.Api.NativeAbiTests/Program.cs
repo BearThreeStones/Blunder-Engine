@@ -925,24 +925,31 @@ static unsafe class Program
         Expect(Launch.Shown, "Launch shown");
         Expect(GameMessages.PindaWalk == "PindaWalk", "PindaWalk contract");
         Expect(GameMessages.PindaIdle == "PindaIdle", "PindaIdle contract");
-        ObjectHandle host = ObjectHandle.GetOrCreate(7);
-        AnimationTree tree = host.EnsureAnimationTree();
-        Expect(ChocomelAnimationTree.Apply(tree), "ChocomelAnimationTree.Apply");
-        PindaGameplay pinda = new();
-        Expect(pinda.ApplyTree(tree), "PindaGameplay.ApplyTree");
-        Expect(pinda.Travel(tree, PindaCharacterState.Sliding), "Pinda ice");
-        Expect(pinda.Travel(tree, PindaCharacterState.Stuck), "Pinda stuck");
-        Expect(pinda.BeginInteraction(tree, PindaInteraction.Pet), "Pinda pet");
-        Expect(pinda.BeginInteraction(tree, PindaInteraction.Hug), "Pinda hug");
-        Expect(pinda.BeginInteraction(tree, PindaInteraction.Snowman), "Pinda snowman");
-        Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
-        Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
-        Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
-        Expect(SpringBoneChains.CloudRig.Length == 21, "CloudRig chain count");
-        SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
-        Expect(logo.Length == 4, "ApplyLogo");
-        SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
-        Expect(cloud.Length == 21, "ApplyCloudRig");
+        int hostTicks = 0;
+        bool hostLastPaused = false;
+        try
+        {
+            GameplayHost.SetPlaytestStatusProvider(() => "fsm custom loco 1 msg Custom");
+            Expect(GameplayHost.GetPlaytestStatus() == "fsm custom loco 1 msg Custom",
+                "GameplayHost playtest status provider");
+            GameplayHost.SetTickHook((dt, paused) =>
+            {
+                if (dt > 0f)
+                {
+                    hostTicks++;
+                }
+
+                hostLastPaused = paused;
+            });
+            GameplayHost.Tick(0.016f, paused: true);
+            Expect(hostTicks == 1 && hostLastPaused, "GameplayHost tick hook");
+        }
+        finally
+        {
+            GameplayHost.SetTickHook(null);
+            GameplayHost.SetPlaytestStatusProvider(null);
+        }
+        Expect(GameplayHost.GetPlaytestStatus() == null, "GameplayHost status cleared");
         GameplayAutoloads.ResetForTests();
     }
 

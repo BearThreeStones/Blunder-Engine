@@ -124,10 +124,9 @@ public static class GameplayAutoloads
         string readings = PlaytestReadings.Sample(deltaTime);
         Native.blunder_log(Debug.SeverityLog, "PN " + readings, null);
 
+        string status = GameplayHost.GetPlaytestStatus() ?? "fsm idle loco 0 msg none";
         string note =
-            "fsm " + PindaGameplay.LatestState +
-            " loco " + PindaGameplay.LatestLoco.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-            " msg " + PindaGameplay.LatestMessage +
+            status +
             " L" + LeashSim.PathLength.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) +
             " game " + GameStatus.Current +
             " save " + (GameSettings.AutoSave ? "1" : "0") +
