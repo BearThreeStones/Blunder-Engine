@@ -265,7 +265,7 @@ public static class LeashSim
         for (int hold = 0; hold < 4 && PathLength > maxLength + 1e-3f; ++hold)
         {
             HoldDog(dog, maxLength);
-            Wrap(kid.WorldPosition, dog.WorldPosition, pivots);
+            Wrap(kid!.WorldPosition, dog.WorldPosition, pivots);
             WriteLine(BuildVisualWithEndpoints(dog, kid));
         }
     }
