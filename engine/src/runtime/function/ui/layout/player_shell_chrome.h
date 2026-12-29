@@ -78,6 +78,8 @@ struct ShellChromeState {
   bool return_focus_settings{false};
   bool continue_mask{false};
   float cover_age{0.0f};
+  /// Negative means unset (uses kShellCoverSeconds).
+  float cover_seconds{-1.0f};
   bool auto_save{true};
   const char* window_mode{"WINDOWED"};
   const char* shadow{"DEFAULT"};
@@ -124,17 +126,13 @@ BLUNDER_CORE_API std::vector<std::string> shellTitleLabels();
 BLUNDER_CORE_API std::vector<std::string> shellPauseLabels(bool can_save);
 BLUNDER_CORE_API std::vector<std::string> shellSettingsLabels(const ShellChromeState& state);
 BLUNDER_CORE_API const char* shellBubbleName(ShellBubble bubble);
-BLUNDER_CORE_API
-const char* shellDogWalkFontFileName();
-BLUNDER_CORE_API
-const char* shellDogWalkFontFamily();
 /// Resolve a project-relative UI font file (or project-local fallback).
 /// Never probes hardcoded external machine paths.
 BLUNDER_CORE_API std::string resolveProjectUiFontPath(const std::string& project_root,
                                      const std::string& configured_font_file);
-/// Project-local UI font lookup for the active project (empty when absent).
-BLUNDER_CORE_API
-std::string shellDogWalkFontPath();
+/// Resolve a project-configured UI font family (empty when unset).
+BLUNDER_CORE_API std::string resolveProjectUiFontFamily(
+    const std::string& configured_font_family);
 BLUNDER_CORE_API bool shellSettingAppliesNow(const char* key);
 BLUNDER_CORE_API float shellTextWidth(const char* utf8, float font_px);
 BLUNDER_CORE_API bool shellLabelFits(const ShellControl& control);

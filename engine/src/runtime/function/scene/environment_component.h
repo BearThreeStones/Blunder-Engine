@@ -108,9 +108,12 @@ inline bool environmentComponentsEqual(const EnvironmentComponent& a,
          a.color_lut_path == b.color_lut_path;
 }
 
-inline EnvironmentComponent dogWalkWorldEnvironment() {
+inline EnvironmentComponent defaultWorldEnvironment(
+    const char* color_lut_path = "") {
   EnvironmentComponent env;
-  env.color_lut_path = "Resources/Textures/lut_world_01.png";
+  if (color_lut_path != nullptr && color_lut_path[0] != '\0') {
+    env.color_lut_path = color_lut_path;
+  }
   return env;
 }
 

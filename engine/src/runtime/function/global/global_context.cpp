@@ -39,7 +39,6 @@
 #include "runtime/core/layer/layer.h"
 #include "runtime/function/ui/viewport/viewport_input_layer.h"
 #include "runtime/platform/file_system/file_system.h"
-#include "runtime/platform/input/input_system.h"
 // #include "runtime/function/particle/particle_manager.h"
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/physics/physics_manager.h"
@@ -622,9 +621,6 @@ void RuntimeGlobalContext::startSystems(
     m_placement_preview = eastl::make_unique<PlacementPreviewController>();
   }
 
-  m_input_system = eastl::make_shared<InputSystem>();
-  m_input_system->initialize();
-
   m_layer_stack = eastl::make_shared<LayerStack>();
   if (Layer* viewport_input = new ViewportInputLayer(m_render_system)) {
     m_layer_stack->pushOverlay(viewport_input);
@@ -711,11 +707,6 @@ void RuntimeGlobalContext::shutdownSystems() {
     m_render_system.reset();
   }
   m_frame_timing.reset();
-
-  if (m_input_system) {
-    m_input_system->shutdown();
-    m_input_system.reset();
-  }
 
   // Tear down SDL audio streams before WindowSystem::shutdown() calls SDL_Quit().
   AudioSystem::instance().shutdown();

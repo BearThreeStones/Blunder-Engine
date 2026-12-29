@@ -1,8 +1,7 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/core/object/object_db.h"
 #include "runtime/function/audio/audio_system.h"
-#include "runtime/function/audio/dogwalk_audio.h"
-#include "runtime/function/audio/dogwalk_audio_data.h"
+#include "runtime/function/audio/scene_audio_ambience.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/game_shell.h"
@@ -174,31 +173,133 @@ int main() {
   }
 
   {
+    const char* preset_yaml = R"(
+actors:
+  primary_actor: "ActorPrimary"
+  secondary_actor: "ActorSecondary"
+  secondary_actor_group: "SecondaryGroup"
+  anchor_entity: "AnchorNode"
+intro_clip: "music/INTRO.ogg"
+outro_clip: "music/OUTRO.ogg"
+music_move_bits: [3, 15, 27, 57, 65, 129, 384, 896]
+music_move_written: [1023, 511, 1023, 1023, 1023, 1023, 1023, 16383]
+music_zone_bits: [0, 0, 1024, 129, 2048, 2050, 4096, 8192]
+music_zone_written: [15360, 15360, 15360, 16383, 15360, 16383, 16383, 16383]
+ignore_move_zones: [3, 5, 6, 7]
+music_layers:
+  - "music/LAYER_0.ogg"
+  - "music/LAYER_1.ogg"
+  - "music/LAYER_2.ogg"
+clips:
+  - "sfx/__blunder_missing__/ambient.ogg"
+  - "sfx/__blunder_missing__/step_primary.ogg"
+  - "sfx/__blunder_missing__/step_secondary.ogg"
+music_zones:
+  - name: "ZoneForest"
+    layer: 2
+    position: [-33.96, -45.76, 0.0]
+    radius: 12.0
+    custom_bits: 0
+    custom_written: 0
+  - name: "ZoneHint"
+    layer: 5
+    position: [56.0, -28.0, 0.0]
+    radius: 26.0
+    custom_bits: 0
+    custom_written: 0
+sources:
+  - name: "WorldWind"
+    follow: "world"
+    follow_name: ""
+    position: [0.0, 0.0, 0.0]
+    volume_db: -6.0
+    pitch: 1.0
+    unit_size: 4.0
+    max_db: 0.0
+    max_distance: 40.0
+    panning_strength: 1.0
+    bus: 2
+    autoplay: true
+    looping: true
+    footstep: false
+    random_pitch: 0.0
+    clip_offset: 0
+    clip_count: 1
+  - name: "PrimaryStep"
+    follow: "primary"
+    follow_name: ""
+    position: [0.0, 0.0, 0.0]
+    volume_db: -4.0
+    pitch: 1.0
+    unit_size: 3.0
+    max_db: 0.0
+    max_distance: 25.0
+    panning_strength: 1.0
+    bus: 3
+    autoplay: false
+    looping: true
+    footstep: true
+    random_pitch: 0.0
+    clip_offset: 1
+    clip_count: 1
+  - name: "SecondaryStep"
+    follow: "secondary"
+    follow_name: ""
+    position: [0.0, 0.0, 0.0]
+    volume_db: -4.0
+    pitch: 1.0
+    unit_size: 3.0
+    max_db: 0.0
+    max_distance: 25.0
+    panning_strength: 1.0
+    bus: 3
+    autoplay: false
+    looping: true
+    footstep: true
+    random_pitch: 0.0
+    clip_offset: 2
+    clip_count: 1
+)";
+
+    SceneAudioPreset bad_preset{};
+    expect_true("invalid audio yaml rejected",
+                !loadSceneAudioPresetFromText("sources: [unclosed", bad_preset));
+    expect_true("missing audio yaml file rejected",
+                !loadSceneAudioPresetFile("nonexistent_audio_preset.yaml",
+                                          bad_preset));
+
+    SceneAudioPreset preset{};
+    expect_true("inline audio yaml loads",
+                loadSceneAudioPresetFromText(preset_yaml, preset));
+    expect_true("preset counts match",
+                preset.clips.size() == 3u && preset.sources.size() == 3u &&
+                    preset.music_zones.size() == 2u &&
+                    preset.music_layers.size() == 3u);
+
     AudioSystem& audio = AudioSystem::instance();
     audio.shutdown();
     audio.initialize(false);
-    audio.addSearchRoot(R"(E:\Godot Projects\dogwalk-repo\pro\game\assets)");
-    resetDogWalkAudio();
+    clearSceneAudioPreset();
+    setSceneAudioPreset(preset);
+    resetSceneAudioAmbience();
     std::fprintf(stderr, "step ensure-world\n");
     std::fflush(stderr);
-    ensureDogWalkAudio(nullptr, false);
+    ensureSceneAudioAmbience(nullptr, false);
     std::fprintf(stderr, "step ensure-world done sources=%d\n",
-                 dogWalkPlacedSourceCount());
+                 sceneAudioPlacedSourceCount());
     std::fflush(stderr);
-    expect_true("placed at least 137 3d sources",
-                dogWalkPlacedSourceCount() >= 137);
-    expect_true("engine source count includes world",
-                audio.sourceCount() >= 137u);
-    expect_true("music layers", dogWalkMusicLayerCount() == 14);
-    expect_true("music zones accessor", dogWalkMusicZoneCount() >= 8);
-    expect_true("authored source table", k_dogwalk_audio_source_count >= 137u);
-    expect_true("music zones", k_dogwalk_music_zone_count >= 8u);
-    expect_true("intro clip", audio.findSource("BGM_Intro") != k_invalid_audio_source);
-    expect_true("footstep source", audio.findSource("FootstepSound") !=
-                                       k_invalid_audio_source);
-    expect_true("pinda footstep source",
-                audio.findSource("FootstepSnowLiftSound") !=
-                    k_invalid_audio_source);
+    expect_true("placed 3 spatial sources from preset",
+                sceneAudioPlacedSourceCount() == 3);
+    expect_true("engine source count includes preset",
+                audio.sourceCount() >= 3u);
+    expect_true("music layers from preset", sceneAudioMusicLayerCount() == 3);
+    expect_true("music zones from preset", sceneAudioMusicZoneCount() == 2);
+    expect_true("intro clip source created",
+                audio.findSource("BGM_Intro") != k_invalid_audio_source);
+    expect_true("primary footstep source created",
+                audio.findSource("PrimaryStep") != k_invalid_audio_source);
+    expect_true("secondary footstep source created",
+                audio.findSource("SecondaryStep") != k_invalid_audio_source);
     expect_true("missing clip stays invalid, not a beep",
                 audio.loadClip("sfx/__blunder_missing__/nope.ogg") ==
                     k_invalid_audio_clip);
@@ -247,31 +348,30 @@ int main() {
     AudioSystem& audio = AudioSystem::instance();
     audio.shutdown();
     audio.initialize(false);
-    resetDogWalkAudio();
+    resetSceneAudioAmbience();
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
-    ensureDogWalkAudio(nullptr, true);
+    ensureSceneAudioAmbience(nullptr, true);
     AudioBusVolumes volumes{};
     audio.applyBusVolumes(volumes);
-    expect_true("missing dogwalk clips do not beep", mixPeak(audio) < 0.0005f);
+    expect_true("missing preset clips do not beep", mixPeak(audio) < 0.0005f);
     expect_true("autoplay without files does not start voices",
                 audio.playingCount() == 0);
 
     SceneInstance silent_scene;
-    const EntityId silent_choc = silent_scene.createEntity(
-        "Chocomel", Vec3(-33.96f, -45.76f, 0.0f), glm::identity<Quat>(),
+    const EntityId silent_actor = silent_scene.createEntity(
+        "ActorPrimary", Vec3(-33.96f, -45.76f, 0.0f), glm::identity<Quat>(),
         Vec3(1.0f));
-    silent_scene.addGroup(silent_choc, "Chocomel");
     silent_scene.ensureWorldMatrices();
-    tickDogWalkAudio(&silent_scene, 0.05f, false, true);
-    silent_scene.setTransform(silent_choc, Vec3(-32.0f, -44.0f, 0.0f),
+    tickSceneAudioAmbience(&silent_scene, 0.05f, false, true);
+    silent_scene.setTransform(silent_actor, Vec3(-32.0f, -44.0f, 0.0f),
                               glm::identity<Quat>(), Vec3(1.0f));
     silent_scene.ensureWorldMatrices();
     for (int i = 0; i < 8; ++i) {
-      tickDogWalkAudio(&silent_scene, 0.05f, false, true);
+      tickSceneAudioAmbience(&silent_scene, 0.05f, false, true);
     }
     expect_true("missing footsteps do not retrigger",
-                dogWalkFootstepPlayingCount() == 0);
+                sceneAudioFootstepPlayingCount() == 0);
     expect_true("missing clips stay silent while moving", mixPeak(audio) < 0.0005f);
   }
 
@@ -281,24 +381,22 @@ int main() {
     AudioSystem& audio = AudioSystem::instance();
     audio.shutdown();
     audio.initialize(false);
-    audio.addSearchRoot(R"(E:\Godot Projects\dogwalk-repo\pro\game\assets)");
-    resetDogWalkAudio();
+    resetSceneAudioAmbience();
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
     GameShell::instance().newGame();
 
     SceneInstance scene;
-    const EntityId choc = scene.createEntity(
-        "Chocomel", Vec3(-33.96f, -45.76f, 0.0f), glm::identity<Quat>(),
+    const EntityId primary_actor = scene.createEntity(
+        "ActorPrimary", Vec3(-33.96f, -45.76f, 0.0f), glm::identity<Quat>(),
         Vec3(1.0f));
-    scene.addGroup(choc, "Chocomel");
-    // Decoy dog skeleton empty named "Pinda" must be ignored in favor of PindaKid / group Pinda.
-    (void)scene.createEntity("Pinda", Vec3(999.0f, 999.0f, 0.0f),
+    // Decoy node must be ignored in favor of ActorSecondary.
+    (void)scene.createEntity("DecoySecondary", Vec3(999.0f, 999.0f, 0.0f),
                              glm::identity<Quat>(), Vec3(1.0f));
-    const EntityId pinda_kid = scene.createEntity(
-        "PindaKid", Vec3(-35.0f, -45.76f, 0.0f), glm::identity<Quat>(),
+    const EntityId secondary_actor = scene.createEntity(
+        "ActorSecondary", Vec3(-35.0f, -45.76f, 0.0f), glm::identity<Quat>(),
         Vec3(1.0f));
-    scene.addGroup(pinda_kid, "Pinda");
+    scene.addGroup(secondary_actor, "SecondaryGroup");
     CameraComponent cam{};
     cam.is_main = true;
     const EntityId cam_id = scene.createEntity(
@@ -309,46 +407,54 @@ int main() {
 
     std::fprintf(stderr, "step tick1\n");
     std::fflush(stderr);
-    tickDogWalkAudio(&scene, 0.05f, false, true);
-    std::fprintf(stderr, "step tick1 done zone=%d\n", dogWalkActiveMusicZone());
+    tickSceneAudioAmbience(&scene, 0.05f, false, true);
+    std::fprintf(stderr, "step tick1 done zone=%d\n",
+                 sceneAudioActiveMusicZone());
     std::fflush(stderr);
-    const AudioSourceId foot = audio.findSource("FootstepSound");
-    const AudioSourceId pinda_foot = audio.findSource("FootstepSnowLiftSound");
-    expect_true("footstep source after tick", foot != k_invalid_audio_source);
-    expect_true("pinda footstep source after tick",
-                pinda_foot != k_invalid_audio_source);
+    const AudioSourceId foot = audio.findSource("PrimaryStep");
+    const AudioSourceId secondary_foot = audio.findSource("SecondaryStep");
+    const AudioSourceId layer0 = audio.findSource("music/LAYER_0.ogg");
+    expect_true("primary footstep source after tick",
+                foot != k_invalid_audio_source);
+    expect_true("secondary footstep source after tick",
+                secondary_foot != k_invalid_audio_source);
     if (audio.sourceClipCount(foot) == 0) {
       audio.addSourceClip(foot, audio.makeTone("foot-tone", 180.0f, 0.4f));
       audio.setSourceLooping(foot, true);
     }
-    if (audio.sourceClipCount(pinda_foot) == 0) {
-      audio.addSourceClip(pinda_foot,
-                          audio.makeTone("pinda-foot-tone", 210.0f, 0.4f));
-      audio.setSourceLooping(pinda_foot, true);
+    if (audio.sourceClipCount(secondary_foot) == 0) {
+      audio.addSourceClip(secondary_foot,
+                          audio.makeTone("secondary-foot-tone", 210.0f, 0.4f));
+      audio.setSourceLooping(secondary_foot, true);
     }
-    scene.setTransform(choc, Vec3(-32.0f, -44.0f, 0.0f), glm::identity<Quat>(),
-                       Vec3(1.0f));
-    scene.setTransform(pinda_kid, Vec3(-33.5f, -44.5f, 0.0f),
+    if (layer0 != k_invalid_audio_source && audio.sourceClipCount(layer0) == 0) {
+      audio.addSourceClip(layer0, audio.makeTone("layer0-tone", 260.0f, 0.4f));
+      audio.setSourceLooping(layer0, true);
+    }
+    scene.setTransform(primary_actor, Vec3(-32.0f, -44.0f, 0.0f),
+                       glm::identity<Quat>(), Vec3(1.0f));
+    scene.setTransform(secondary_actor, Vec3(-33.5f, -44.5f, 0.0f),
                        glm::identity<Quat>(), Vec3(1.0f));
     scene.ensureWorldMatrices();
     std::fprintf(stderr, "step tick2\n");
     std::fflush(stderr);
-    tickDogWalkAudio(&scene, 0.05f, false, true);
+    tickSceneAudioAmbience(&scene, 0.05f, false, true);
     std::fprintf(stderr, "step tick2 done feet=%d playing=%u\n",
-                 dogWalkFootstepPlayingCount(), audio.playingCount());
+                 sceneAudioFootstepPlayingCount(), audio.playingCount());
     std::fflush(stderr);
-    expect_true("forest zone from chocomel", dogWalkActiveMusicZone() == 2);
-    expect_true("both chocomel and pinda footsteps play when moving",
-                dogWalkFootstepPlayingCount() >= 2);
+    expect_true("forest zone from primary actor",
+                sceneAudioActiveMusicZone() == 2);
+    expect_true("both primary and secondary footsteps play when moving",
+                sceneAudioFootstepPlayingCount() >= 2);
     expect_true("gameplay music layers playing",
-                audio.isPlaying(audio.findSource(k_dogwalk_music_layers[0])) ||
-                    audio.playingCount() > 0);
-    // Move to Fence Hint zone and confirm music zone switches.
-    scene.setTransform(choc, Vec3(56.0f, -28.0f, 0.0f), glm::identity<Quat>(),
-                       Vec3(1.0f));
+                audio.playingCount() > 0);
+    // Move to ZoneHint and confirm music zone switches.
+    scene.setTransform(primary_actor, Vec3(56.0f, -28.0f, 0.0f),
+                       glm::identity<Quat>(), Vec3(1.0f));
     scene.ensureWorldMatrices();
-    tickDogWalkAudio(&scene, 0.05f, false, true);
-    expect_true("fence hint zone from chocomel", dogWalkActiveMusicZone() == 5);
+    tickSceneAudioAmbience(&scene, 0.05f, false, true);
+    expect_true("hint zone from primary actor",
+                sceneAudioActiveMusicZone() == 5);
     std::fprintf(stderr, "step expects done\n");
     std::fflush(stderr);
   }
@@ -356,7 +462,8 @@ int main() {
   std::fprintf(stderr, "step shutdown\n");
   std::fflush(stderr);
   AudioSystem::instance().shutdown();
-  resetDogWalkAudio();
+  resetSceneAudioAmbience();
+  clearSceneAudioPreset();
   GameShell::instance().reset();
   ObjectDB::clear();
   g_runtime_global_context.m_logger_system.reset();

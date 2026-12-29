@@ -1,4 +1,5 @@
 #include "runtime/core/reflection/engine_c_abi.h"
+#include "runtime/function/audio/scene_audio_ambience.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include <cstdio>
@@ -422,12 +423,34 @@ int main() {
                   vam > 0.54f && vam < 0.56f && vsfx > 0.74f && vsfx < 0.76f &&
                   vui > 0.84f && vui < 0.86f);
   int placed = -1, layers = -1, zones = -1, active_zone = -1, playing = -1;
-  expect_true("cabi audio stats ok",
-              blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,
-                                              &active_zone, &playing) ==
-                  BLUNDER_ENGINE_OK);
-  expect_true("cabi audio music layers and zones",
-              layers == 14 && zones >= 8);
+  auto query_audio_stats = [&]() {
+    int rc = BLUNDER_ENGINE_ERROR;
+    rc =
+        blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,
+                                        &active_zone, &playing);
+    return rc;
+  };
+  Blunder::clearSceneAudioPreset();
+  Blunder::resetSceneAudioAmbience();
+  expect_true("cabi audio stats ok without preset",
+              query_audio_stats() == BLUNDER_ENGINE_OK);
+  expect_true("cabi audio stats zero layers and zones without preset",
+              layers == 0 && zones == 0);
+  Blunder::SceneAudioPreset test_audio{};
+  expect_true(
+      "cabi audio inline preset loads",
+      Blunder::loadSceneAudioPresetFromText(
+          "music_layers:\n  - \"music/L0.ogg\"\n  - \"music/L1.ogg\"\n"
+          "music_zones:\n  - name: \"Z0\"\n    layer: 1\n"
+          "    position: [0.0, 0.0, 0.0]\n    radius: 5.0\n",
+          test_audio));
+  Blunder::setSceneAudioPreset(test_audio);
+  expect_true("cabi audio stats ok with preset",
+              query_audio_stats() == BLUNDER_ENGINE_OK);
+  expect_true("cabi audio music layers and zones reflect loaded preset",
+              layers == 2 && zones == 1);
+  Blunder::clearSceneAudioPreset();
+  Blunder::resetSceneAudioAmbience();
   int snow_alive = -1, feet_active = -1, boxes = -1;
   expect_true("cabi particle stats ok",
               blunder_particles_get_stats(&snow_alive, &feet_active, &boxes) ==

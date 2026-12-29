@@ -18,8 +18,11 @@ namespace Blunder {
 BLUNDER_CORE_API extern bool g_is_editor_mode;
 BLUNDER_CORE_API extern eastl::unordered_set<eastl::string> g_editor_tick_component_types;
 
+class FrameTimingService;
+class InputPresentPhaseTrace;
 class Layer;
 class InputReplayRuntime;
+class SlintSystem;
 
 class BLUNDER_CORE_API BlunderEngine {
   // friend class BlunderEditor;
@@ -79,6 +82,26 @@ class BLUNDER_CORE_API BlunderEngine {
   bool rendererTick(float delta_time);
 
   void calculateFPS(float delta_time);
+
+ private:
+  void tickContentBrowserAndDeferredMaterials(bool tick_content_browser,
+                                              SlintSystem* slint_system);
+  void tickGameplayInputAndShell(float delta_time, SlintSystem* slint_system);
+  void tickSceneAndEditorPreviews(float delta_time,
+                                  InputPresentPhaseTrace& phases);
+  void tickPhysicsStep(float delta_time, InputPresentPhaseTrace& phases);
+  void tickBehavioursAndAnimations(float delta_time,
+                                   InputPresentPhaseTrace& phases);
+  void tickWorldFollowLookAndAudio(float delta_time,
+                                   InputPresentPhaseTrace& phases);
+  void syncSceneToRenderAndRecordTrace(float delta_time,
+                                       FrameTimingService* timing,
+                                       InputPresentPhaseTrace& phases);
+  void tickRendererAndPresent(float delta_time, bool defer_heavy,
+                              SlintSystem* slint_system,
+                              InputPresentPhaseTrace& phases);
+  void updateWindowTitle(float delta_time, SlintSystem* slint_system);
+  bool evaluateReplayAndExitConditions();
 
  protected:
   bool m_is_quit{false};

@@ -6,21 +6,21 @@
 
 namespace Blunder {
 
-/// Godot shader globals `chocomel_position` / `pinda_position` plus paper-default
-/// surface math mirrored in `engine/shaders/deferred_lighting.slang`.
+/// World-space focal points that drive subtle proximity paper-fiber wear in
+/// `engine/shaders/deferred_lighting.slang`.
 struct PaperLookGlobals {
-  Vec3 chocomel_position{0.0f};
-  Vec3 pinda_position{0.0f};
+  static constexpr int k_max_wear_foci = 2;
+  Vec3 wear_foci[k_max_wear_foci]{Vec3(0.0f), Vec3(0.0f)};
 };
 
 inline Vec3 paperFiberColor() { return Vec3(0.95f, 0.93f, 0.87f); }
 
 inline float paperProximityWear(const Vec3& world_position,
                                 const PaperLookGlobals& globals) {
-  const Vec3 choc = world_position - globals.chocomel_position;
-  const Vec3 pinda = world_position - globals.pinda_position;
-  const float d0 = glm::length(Vec3(choc.x, choc.y, 0.0f));
-  const float d1 = glm::length(Vec3(pinda.x, pinda.y, 0.0f));
+  const Vec3 delta0 = world_position - globals.wear_foci[0];
+  const Vec3 delta1 = world_position - globals.wear_foci[1];
+  const float d0 = glm::length(Vec3(delta0.x, delta0.y, 0.0f));
+  const float d1 = glm::length(Vec3(delta1.x, delta1.y, 0.0f));
   const float d = d0 < d1 ? d0 : d1;
   return glm::clamp(1.0f - d / 2.0f, 0.0f, 1.0f);
 }

@@ -403,6 +403,10 @@ class BLUNDER_CORE_API RenderSystem final {
   void initializeTextureLoader();
   void tickVulkan(float delta_time, uint32_t target_width,
                   uint32_t target_height);
+  void buildViewportDrawLists(
+      const glm::vec3& camera_position,
+      eastl::vector<ForwardOpaqueDraw>& opaque_draws,
+      eastl::vector<ForwardOpaqueDraw>& transparent_draws);
   struct ViewportGraphSubmitResult {
     bool ok{false};
     uint64_t final_graphics_timeline{0};
