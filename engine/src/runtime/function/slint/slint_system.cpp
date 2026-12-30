@@ -4162,6 +4162,8 @@ int32_t resolveContentBrowserTreeOriginY(const MainEditorWindow& ui) {
   return browser_origin_y + k_tree_chrome_height_px;
 }
 
+std::filesystem::path g_last_catalog_refresh_root;
+
 bool loadInspectorBehaviourCatalog(eastl::vector<BehaviourCatalogType>& out) {
   out.clear();
   if (!g_runtime_global_context.m_file_system) {
@@ -4169,9 +4171,8 @@ bool loadInspectorBehaviourCatalog(eastl::vector<BehaviourCatalogType>& out) {
   }
   const std::filesystem::path project_root =
       g_runtime_global_context.m_file_system->getProjectRoot();
-  static std::filesystem::path s_last_catalog_refresh_root;
-  if (s_last_catalog_refresh_root != project_root) {
-    s_last_catalog_refresh_root = project_root;
+  if (g_last_catalog_refresh_root != project_root) {
+    g_last_catalog_refresh_root = project_root;
     ensureProjectBehaviourCatalog(project_root);
   }
   const std::filesystem::path catalog_path =
@@ -5854,6 +5855,13 @@ void SlintSystem::fireAnimationSyncPreview() {
   syncAnimationWindowFromPreview();
   notifyViewportAfterAnimationPreviewFrame(
       g_runtime_global_context.m_render_system.get(), this);
+}
+
+void SlintSystem::invalidateBehaviourCatalog() {
+  g_last_catalog_refresh_root.clear();
+  if (m_window_component) {
+    syncInspectorBehavioursFromSelection();
+  }
 }
 
 void SlintSystem::syncInspectorBehavioursFromSelection() {

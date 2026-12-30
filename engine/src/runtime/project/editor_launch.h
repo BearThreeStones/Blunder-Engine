@@ -68,6 +68,9 @@ struct MachineCliArgs {
   float sphere_radius{0.5f};
   float capsule_radius{0.5f};
   float capsule_half_height{0.5f};
+  bool scripts_build{true};
+  eastl::string scripts_dll_path;
+  eastl::string scripts_project_root;
 };
 
 struct EditorSessionLaunch {

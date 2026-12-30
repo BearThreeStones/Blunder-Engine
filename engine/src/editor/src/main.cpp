@@ -124,6 +124,7 @@ Blunder::MachineAdapterHost makeHost() {
   host.editor_camera =
       g_viewport_controller ? g_viewport_controller->camera() : nullptr;
   host.physics = ctx.m_physics_manager.get();
+  host.dotnet_host = ctx.m_dotnet_host.get();
   host.pump = []() {
     if (g_engine) {
       g_engine->tickOneFrame(1.0f / 60.0f);

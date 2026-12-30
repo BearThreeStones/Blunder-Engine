@@ -12,6 +12,12 @@
 
 namespace Blunder {
 
+struct ScriptReloadResult {
+  bool ok{false};
+  bool old_alc_unloaded{true};
+  eastl::string error;
+};
+
 /// In-process CoreCLR host (nethost / hostfxr) that loads Blunder.ScriptHost.
 /// Start failure is non-fatal: returns false and fills out_error (caller logs).
 class BLUNDER_CORE_API DotNetHost {
@@ -32,6 +38,16 @@ class BLUNDER_CORE_API DotNetHost {
   bool loadGameAssembly(const std::filesystem::path& game_dll,
                         eastl::string& out_error);
 
+  /// Detaches all native peers, clears managed delegate/handle registries,
+  /// unloads the collectible game AssemblyLoadContext, and runs a bounded GC
+  /// loop verifying via WeakReference that the ALC was reclaimed.
+  bool unloadGameAssembly(bool* out_unloaded, eastl::string& out_error);
+
+  /// Fail-fast validation before unload, then unloads the current game ALC
+  /// and loads `game_dll` (+ sibling PDB) from memory streams into a fresh
+  /// collectible ALC.
+  ScriptReloadResult reloadGameAssembly(const std::filesystem::path& game_dll);
+
   bool attachBehaviour(ObjectId object, const char* clr_type_name,
                        BehaviourId* out_id, eastl::string& out_error);
 
@@ -40,6 +56,12 @@ class BLUNDER_CORE_API DotNetHost {
   bool applyBehaviourProperties(ObjectId object, BehaviourId behaviour_id,
                                 const char* utf8_json,
                                 eastl::string& out_error);
+
+  /// Capture supported public instance fields/properties from a mounted
+  /// Behaviour as a UTF-8 JSON object for hot-reload state preservation.
+  bool captureBehaviourProperties(ObjectId object, BehaviourId behaviour_id,
+                                  eastl::string& out_json,
+                                  eastl::string& out_error);
 
   /// Test seam: resolve `HostExports.GetProbeTickCount` / sibling FoundSibling
   /// / GetProbePropertyOk via reflection on the already-loaded game assembly.
@@ -56,6 +78,11 @@ class BLUNDER_CORE_API DotNetHost {
 
   /// True after a successful `loadGameAssembly`.
   bool hasGameAssembly() const { return m_game_assembly_loaded; }
+
+  /// Path passed to the most recent successful `loadGameAssembly`.
+  const std::filesystem::path& loadedGameAssemblyPath() const {
+    return m_loaded_game_dll;
+  }
 
   /// One project C# gameplay frame (camera, leash, walk). No-op when the host is down.
   bool tickGameplay(float delta_time, bool paused);
@@ -75,11 +102,16 @@ class BLUNDER_CORE_API DotNetHost {
   void* m_load_assembly_and_get_fn{nullptr};
 
   using LoadGameAssemblyFn = int (*)(const char* utf8_path);
+  using UnloadGameAssemblyFn = int (*)(int* out_unloaded);
   using AttachBehaviourFn = int (*)(uint64_t object_id, const char* utf8_type,
                                     uint64_t* out_behaviour_id);
   using ApplyBehaviourPropertiesFn = int (*)(uint64_t object_id,
                                              uint64_t behaviour_id,
                                              const char* utf8_json);
+  using CaptureBehaviourPropertiesFn = int (*)(uint64_t object_id,
+                                               uint64_t behaviour_id,
+                                               char* utf8_out, int capacity,
+                                               int* out_length);
   using RegisterNativeAbiFn = int (*)(const BlunderNativeAbi* abi);
   using RegisterLifecycleHooksFn = void (*)();
   using ShutdownCleanupFn = void (*)();
@@ -87,8 +119,10 @@ class BLUNDER_CORE_API DotNetHost {
   using GetProbeTickCountFn = int (*)();
 
   LoadGameAssemblyFn m_load_game{nullptr};
+  UnloadGameAssemblyFn m_unload_game{nullptr};
   AttachBehaviourFn m_attach{nullptr};
   ApplyBehaviourPropertiesFn m_apply_props{nullptr};
+  CaptureBehaviourPropertiesFn m_capture_props{nullptr};
   RegisterNativeAbiFn m_register_abi{nullptr};
   RegisterLifecycleHooksFn m_register_hooks{nullptr};
   ShutdownCleanupFn m_shutdown_cleanup{nullptr};
@@ -100,6 +134,7 @@ class BLUNDER_CORE_API DotNetHost {
   GetProbeTickCountFn m_get_message_probe_last_id{nullptr};
   GetProbeTickCountFn m_get_probe_object_bag_wins_ok{nullptr};
   bool m_game_assembly_loaded{false};
+  std::filesystem::path m_loaded_game_dll;
 };
 
 }  // namespace Blunder

@@ -60,7 +60,7 @@ bool isMachineCliVerb(const char* arg) {
   return eq(arg, "query") || eq(arg, "op") || eq(arg, "diagnose") ||
          eq(arg, "capture") || eq(arg, "play-frame") || eq(arg, "save") ||
          eq(arg, "ray") || eq(arg, "shapecast") || eq(arg, "group") ||
-         eq(arg, "collider");
+         eq(arg, "collider") || eq(arg, "scripts.reload");
 }
 
 EditorSessionLaunch resolveEditorSessionLaunch(
@@ -307,6 +307,18 @@ EditorSessionLaunch resolveEditorSessionLaunch(
       if (takeValue(argc, argv, i, value)) {
         cli.capsule_half_height = parseFloat(value, 0.5f);
       }
+      continue;
+    }
+    if (eq(arg, "--no-build")) {
+      cli.scripts_build = false;
+      continue;
+    }
+    if (eq(arg, "--build")) {
+      cli.scripts_build = true;
+      continue;
+    }
+    if (eq(arg, "--dll")) {
+      takeValue(argc, argv, i, cli.scripts_dll_path);
       continue;
     }
     if (arg[0] == '-') {

@@ -15,6 +15,8 @@
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/script/dotnet_host.h"
+#include "runtime/function/script/scene_behaviour_mount.h"
 #include "runtime/function/slint/slint_system.h"
 #include "runtime/project/play_frame.h"
 #include "runtime/project/play_pose_preview.h"
@@ -40,6 +42,7 @@ namespace {
 // old 15s Play ready wait. Mesh-preview stills also cap at 256 forward draws.
 constexpr int k_play_start_timeout_ms = 180000;
 constexpr int k_play_frame_timeout_ms = 120000;
+constexpr int k_scripts_reload_ipc_timeout_ms = 30000;
 constexpr int k_live_capture_warmup_ticks = 24;
 constexpr int k_live_capture_mesh_wait_ms = 60000;
 constexpr int k_live_capture_texture_wait_ms = 20000;
@@ -706,6 +709,33 @@ std::string machineResultJson(const MachineResult& result) {
     jsonAppendEscaped(out, result.collider_body);
     out += '}';
   }
+  if (result.has_scripts_reload) {
+    const MachineScriptsReloadResult& sr = result.scripts_reload;
+    out += ",\"scripts_reload\":{\"built\":";
+    out += sr.built ? "true" : "false";
+    out += ",\"catalog_refreshed\":";
+    out += sr.catalog_refreshed ? "true" : "false";
+    out += ",\"dll_path\":";
+    jsonAppendEscaped(out, sr.dll_path);
+    out += ",\"target\":";
+    jsonAppendEscaped(out, sr.target);
+    out += ",\"runtime_reloaded\":";
+    out += sr.runtime_reloaded ? "true" : "false";
+    out += ",\"old_alc_unloaded\":";
+    out += sr.old_alc_unloaded ? "true" : "false";
+    out += ",\"remounted_count\":";
+    out += std::to_string(sr.remounted_count);
+    out += ",\"skipped_count\":";
+    out += std::to_string(sr.skipped_count);
+    out += ",\"skipped_types\":[";
+    for (size_t i = 0; i < sr.skipped_types.size(); ++i) {
+      if (i != 0) {
+        out += ',';
+      }
+      jsonAppendEscaped(out, sr.skipped_types[i]);
+    }
+    out += "]}";
+  }
   out += ",\"width\":";
   out += std::to_string(result.width);
   out += ",\"height\":";
@@ -1082,6 +1112,171 @@ void dispatchMachineAdapter(const EditorSessionLaunch& launch,
       writeStill(runCapture(host, req), launch, out);
       return;
     }
+  }
+
+  if (verb == "scripts.reload") {
+    out.has_scripts_reload = true;
+    MachineScriptsReloadResult& sr = out.scripts_reload;
+    sr.target = "catalog_only";
+
+    std::filesystem::path project_root = host.project_root;
+    if (!launch.cli.scripts_project_root.empty()) {
+      project_root =
+          std::filesystem::path(launch.cli.scripts_project_root.c_str());
+    } else if (project_root.empty() && !launch.project_root.empty()) {
+      project_root = launch.project_root;
+    }
+
+    std::filesystem::path resolved_dll;
+    const bool explicit_dll = !launch.cli.scripts_dll_path.empty();
+    if (explicit_dll) {
+      resolved_dll = std::filesystem::path(launch.cli.scripts_dll_path.c_str());
+    }
+
+    if (project_root.empty() && !explicit_dll) {
+      fail(out, k_request_scripts_project_root_required);
+      return;
+    }
+
+    if (launch.cli.scripts_build && !explicit_dll) {
+      if (project_root.empty()) {
+        fail(out, k_request_scripts_project_root_required);
+        return;
+      }
+      const ScriptsBuildResult built =
+          host.build_scripts_override
+              ? host.build_scripts_override(project_root)
+              : buildProjectScripts(project_root);
+      if (!built.ok) {
+        Issue issue;
+        issue.code = k_issue_scripts_build_failed;
+        issue.severity = IssueSeverity::error;
+        issue.explanation = built.error.empty() ? "scripts build failed"
+                                                : built.error;
+        out.issues.push_back(eastl::move(issue));
+        fail(out, k_request_scripts_build_failed);
+        return;
+      }
+      sr.built = true;
+      resolved_dll = built.output_dll;
+      std::error_code ec;
+      const std::filesystem::path catalog_json =
+          project_root / ".blunder" / "behaviour_catalog.json";
+      sr.catalog_refreshed = std::filesystem::is_regular_file(catalog_json, ec);
+    } else {
+      if (resolved_dll.empty() && !project_root.empty()) {
+        resolved_dll = findProjectGameAssemblyDll(project_root);
+      }
+      std::error_code ec;
+      if (resolved_dll.empty() ||
+          !std::filesystem::is_regular_file(resolved_dll, ec) || ec) {
+        Issue issue;
+        issue.code = k_issue_scripts_missing_output;
+        issue.severity = IssueSeverity::error;
+        issue.address = resolved_dll.generic_string().c_str();
+        issue.explanation = "game assembly DLL not found";
+        out.issues.push_back(eastl::move(issue));
+        fail(out, k_request_scripts_missing_output);
+        return;
+      }
+      if (!project_root.empty()) {
+        sr.catalog_refreshed =
+            refreshProjectBehaviourCatalog(project_root, resolved_dll);
+      }
+    }
+
+    sr.dll_path = resolved_dll.generic_string().c_str();
+    if (SlintSystem* slint = g_runtime_global_context.m_slint_system.get()) {
+      slint->invalidateBehaviourCatalog();
+    }
+
+    if (host.play != nullptr &&
+        (host.play->state() == PlaySessionState::Playing ||
+         host.play->state() == PlaySessionState::Paused)) {
+      sr.target = "play_ipc";
+      PlayIpcScriptsReloadRecord ipc_ack{};
+      const bool ipc_ok = host.play->reloadScripts(
+          resolved_dll.generic_string(), k_scripts_reload_ipc_timeout_ms,
+          ipc_ack, [&host]() { pumpHost(host); });
+      sr.old_alc_unloaded = ipc_ack.unloaded;
+      sr.remounted_count = ipc_ack.remounted;
+      sr.skipped_count = ipc_ack.skipped;
+      sr.runtime_reloaded = ipc_ok;
+      if (!ipc_ok) {
+        Issue issue;
+        issue.code = ipc_ack.error.find("timed out") != std::string::npos
+                         ? k_request_scripts_play_ipc_timeout
+                         : k_request_scripts_play_ipc_failed;
+        issue.severity = IssueSeverity::error;
+        issue.address = sr.dll_path;
+        issue.explanation = ipc_ack.error.empty()
+                                ? "Play IPC scripts reload failed"
+                                : ipc_ack.error.c_str();
+        out.issues.push_back(eastl::move(issue));
+        fail(out, issue.code.c_str());
+        return;
+      }
+      if (!sr.old_alc_unloaded) {
+        Issue issue;
+        issue.code = k_issue_scripts_alc_pinned;
+        issue.severity = IssueSeverity::warning;
+        issue.address = sr.dll_path;
+        issue.explanation = "old game AssemblyLoadContext stayed alive after GC";
+        out.issues.push_back(eastl::move(issue));
+      }
+      succeed(out);
+      return;
+    }
+
+    DotNetHost* dotnet = host.dotnet_host;
+    if (dotnet == nullptr) {
+      dotnet = g_runtime_global_context.m_dotnet_host.get();
+    }
+    if (dotnet != nullptr && dotnet->isRunning()) {
+      sr.target = "in_process";
+      const SceneScriptsReloadReport report = reloadRuntimeScriptsInProcess(
+          *dotnet, host.live_scene, nullptr, resolved_dll);
+      sr.old_alc_unloaded = report.old_alc_unloaded;
+      sr.remounted_count = report.remounted_count;
+      sr.skipped_count = report.skipped_count;
+      sr.skipped_types = report.skipped_types;
+      sr.runtime_reloaded = report.ok;
+      if (!report.ok) {
+        Issue issue;
+        issue.code = k_request_scripts_load_failed;
+        issue.severity = IssueSeverity::error;
+        issue.address = sr.dll_path;
+        issue.explanation = report.error.empty()
+                                ? "DotNetHost reloadGameAssembly failed"
+                                : report.error;
+        out.issues.push_back(eastl::move(issue));
+        fail(out, k_request_scripts_load_failed);
+        return;
+      }
+      for (const eastl::string& missing_type : report.skipped_types) {
+        Issue issue;
+        issue.code = k_issue_scripts_type_missing;
+        issue.severity = IssueSeverity::warning;
+        issue.address = missing_type;
+        issue.explanation = "Behaviour type removed or unmountable after reload";
+        out.issues.push_back(eastl::move(issue));
+      }
+      if (!sr.old_alc_unloaded) {
+        Issue issue;
+        issue.code = k_issue_scripts_alc_pinned;
+        issue.severity = IssueSeverity::warning;
+        issue.address = sr.dll_path;
+        issue.explanation = "old game AssemblyLoadContext stayed alive after GC";
+        out.issues.push_back(eastl::move(issue));
+      }
+      succeed(out);
+      return;
+    }
+
+    sr.target = "catalog_only";
+    sr.runtime_reloaded = false;
+    succeed(out);
+    return;
   }
 
   if (verb == "play" || verb == "pause" || verb == "resume" || verb == "stop" ||

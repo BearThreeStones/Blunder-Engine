@@ -66,6 +66,9 @@ struct PlaySessionHooks {
   std::function<std::vector<PlayIpcErrorRecord>()> ipc_poll_errors;
   std::function<std::vector<PlayIpcIssueRecord>()> ipc_poll_issues;
   std::function<std::vector<PlayIpcReloadRecord>()> ipc_poll_reloads;
+  std::function<bool(const std::string& dll_path)> ipc_send_reload_scripts;
+  std::function<std::vector<PlayIpcScriptsReloadRecord>()>
+      ipc_poll_scripts_reloads;
   std::function<std::vector<PlayIpcPosesRecord>()> ipc_poll_poses;
   std::function<bool(const std::string& json)> ipc_send_patch;
   /// Windowed Play: after handshake, show/raise the player OS window. Unset
@@ -133,6 +136,9 @@ class BLUNDER_CORE_API PlaySessionController final {
   bool resume();
   bool stop();
   bool reload();
+  bool reloadScripts(const std::string& dll_path, int timeout_ms,
+                     PlayIpcScriptsReloadRecord& out,
+                     std::function<void()> pump = {});
   bool sendPatch(const std::string& json);
   bool step(uint32_t ticks);
   bool requestPlayFrame();

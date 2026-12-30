@@ -206,19 +206,63 @@ bool runDotnetCatalog(const fs::path& catalog_dll, const fs::path& game_dll,
 
 void tryRefreshBehaviourCatalog(const fs::path& project_root,
                                 const fs::path& output_dll) {
+  (void)refreshProjectBehaviourCatalog(project_root, output_dll);
+}
+
+}  // namespace
+
+std::filesystem::path findProjectGameAssemblyDll(
+    const std::filesystem::path& project_root) {
+  if (project_root.empty()) {
+    return {};
+  }
+  const fs::path csproj = findScriptsCsproj(project_root);
+  const fs::path out_dir = project_root / ".blunder" / "scripts_bin";
+  if (!csproj.empty()) {
+    return findBuiltDll(out_dir, csproj);
+  }
+  std::error_code ec;
+  if (!fs::is_directory(out_dir, ec)) {
+    return {};
+  }
+  for (const fs::directory_entry& entry : fs::directory_iterator(out_dir, ec)) {
+    if (ec) {
+      break;
+    }
+    if (!entry.is_regular_file(ec) || entry.path().extension() != ".dll") {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    if (name == "Blunder.Api.dll" || name == "Blunder.ScriptHost.dll") {
+      continue;
+    }
+    return entry.path();
+  }
+  return {};
+}
+
+bool refreshProjectBehaviourCatalog(const std::filesystem::path& project_root,
+                                    const std::filesystem::path& game_dll) {
+  if (project_root.empty() || game_dll.empty()) {
+    return false;
+  }
+  std::error_code ec;
+  if (!fs::is_regular_file(game_dll, ec)) {
+    return false;
+  }
+
   const fs::path engine_dir = queryExecutableDir();
   if (engine_dir.empty()) {
     std::fprintf(stderr,
                  "warning: behaviour catalog skipped (executable dir unknown)\n");
-    return;
+    return false;
   }
 
   const fs::path catalog_dll = engine_dir / "Blunder.ScriptsCatalog.dll";
-  std::error_code ec;
   if (!fs::is_regular_file(catalog_dll, ec)) {
     std::fprintf(stderr,
                  "warning: behaviour catalog skipped (ScriptsCatalog missing)\n");
-    return;
+    return false;
   }
 
   const fs::path out_json =
@@ -227,17 +271,17 @@ void tryRefreshBehaviourCatalog(const fs::path& project_root,
   if (ec) {
     std::fprintf(stderr,
                  "warning: behaviour catalog skipped (cannot create .blunder)\n");
-    return;
+    return false;
   }
 
-  if (!runDotnetCatalog(catalog_dll, output_dll, out_json)) {
+  if (!runDotnetCatalog(catalog_dll, game_dll, out_json)) {
     std::fprintf(stderr,
                  "warning: behaviour catalog refresh failed; keeping prior "
                  "catalog if present\n");
+    return false;
   }
+  return fs::is_regular_file(out_json, ec);
 }
-
-}  // namespace
 
 ScriptsBuildResult buildProjectScripts(const fs::path& project_root) {
   ScriptsBuildResult result;

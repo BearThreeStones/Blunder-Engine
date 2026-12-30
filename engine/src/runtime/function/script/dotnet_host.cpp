@@ -232,8 +232,10 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
 #ifdef _WIN32
   const char_t* type_name = L"Blunder.ScriptHost.HostExports, Blunder.ScriptHost";
   const char_t* load_name = L"LoadGameAssembly";
+  const char_t* unload_name = L"UnloadGameAssembly";
   const char_t* attach_name = L"AttachBehaviour";
   const char_t* apply_props_name = L"ApplyBehaviourProperties";
+  const char_t* capture_props_name = L"CaptureBehaviourProperties";
   const char_t* register_abi_name = L"RegisterNativeAbi";
   const char_t* register_name = L"RegisterLifecycleHooks";
   const char_t* shutdown_name = L"ShutdownCleanup";
@@ -241,8 +243,10 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
 #else
   const char_t* type_name = "Blunder.ScriptHost.HostExports, Blunder.ScriptHost";
   const char_t* load_name = "LoadGameAssembly";
+  const char_t* unload_name = "UnloadGameAssembly";
   const char_t* attach_name = "AttachBehaviour";
   const char_t* apply_props_name = "ApplyBehaviourProperties";
+  const char_t* capture_props_name = "CaptureBehaviourProperties";
   const char_t* register_abi_name = "RegisterNativeAbi";
   const char_t* register_name = "RegisterLifecycleHooks";
   const char_t* shutdown_name = "ShutdownCleanup";
@@ -258,6 +262,16 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
     return false;
   }
   m_load_game = reinterpret_cast<LoadGameAssemblyFn>(fn);
+
+  fn = nullptr;
+  rc = load_and_get(dll_path.c_str(), type_name, unload_name,
+                    UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
+  if (rc != 0 || fn == nullptr) {
+    out_error = "Failed to resolve HostExports.UnloadGameAssembly code=";
+    out_error += intToEastl(rc);
+    return false;
+  }
+  m_unload_game = reinterpret_cast<UnloadGameAssemblyFn>(fn);
 
   fn = nullptr;
   rc = load_and_get(dll_path.c_str(), type_name, attach_name,
@@ -278,6 +292,16 @@ bool DotNetHost::resolveExports(const std::filesystem::path& script_host_dll,
     return false;
   }
   m_apply_props = reinterpret_cast<ApplyBehaviourPropertiesFn>(fn);
+
+  fn = nullptr;
+  rc = load_and_get(dll_path.c_str(), type_name, capture_props_name,
+                    UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
+  if (rc != 0 || fn == nullptr) {
+    out_error = "Failed to resolve HostExports.CaptureBehaviourProperties code=";
+    out_error += intToEastl(rc);
+    return false;
+  }
+  m_capture_props = reinterpret_cast<CaptureBehaviourPropertiesFn>(fn);
 
   fn = nullptr;
   rc = load_and_get(dll_path.c_str(), type_name, register_abi_name,
@@ -352,12 +376,82 @@ bool DotNetHost::loadGameAssembly(const std::filesystem::path& game_dll,
   const std::string utf8 = pathToUtf8(game_dll);
   const int rc = m_load_game(utf8.c_str());
   if (rc != 0) {
+    m_game_assembly_loaded = false;
+    m_loaded_game_dll.clear();
     out_error = "LoadGameAssembly failed code=";
     out_error += intToEastl(rc);
     return false;
   }
   m_game_assembly_loaded = true;
+  m_loaded_game_dll = game_dll;
   return true;
+}
+
+bool DotNetHost::unloadGameAssembly(bool* out_unloaded,
+                                    eastl::string& out_error) {
+  out_error.clear();
+  if (out_unloaded != nullptr) {
+    *out_unloaded = true;
+  }
+  if (!m_running || m_unload_game == nullptr) {
+    out_error = "DotNetHost is not running";
+    if (out_unloaded != nullptr) {
+      *out_unloaded = false;
+    }
+    return false;
+  }
+
+  int unloaded_flag = 0;
+  const int rc = m_unload_game(&unloaded_flag);
+  m_game_assembly_loaded = false;
+  m_loaded_game_dll.clear();
+  if (out_unloaded != nullptr) {
+    *out_unloaded = (unloaded_flag != 0);
+  }
+  if (rc != 0) {
+    out_error = "UnloadGameAssembly failed code=";
+    out_error += intToEastl(rc);
+    return false;
+  }
+  return true;
+}
+
+ScriptReloadResult DotNetHost::reloadGameAssembly(
+    const std::filesystem::path& game_dll) {
+  ScriptReloadResult res;
+  if (!m_running || m_load_game == nullptr || m_unload_game == nullptr) {
+    res.error = "DotNetHost is not running";
+    res.old_alc_unloaded = false;
+    return res;
+  }
+
+  // Fail fast before tearing down the currently loaded assembly.
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(game_dll, ec) || ec) {
+    res.error = "Game assembly not found: ";
+    res.error += pathToUtf8(game_dll).c_str();
+    res.old_alc_unloaded = false;
+    return res;
+  }
+  const auto size = std::filesystem::file_size(game_dll, ec);
+  if (ec || size == 0) {
+    res.error = "Game assembly is empty or unreadable: ";
+    res.error += pathToUtf8(game_dll).c_str();
+    res.old_alc_unloaded = false;
+    return res;
+  }
+
+  eastl::string err;
+  if (!unloadGameAssembly(&res.old_alc_unloaded, err)) {
+    res.error = err;
+    return res;
+  }
+  if (!loadGameAssembly(game_dll, err)) {
+    res.error = err;
+    return res;
+  }
+  res.ok = true;
+  return res;
 }
 
 bool DotNetHost::attachBehaviour(ObjectId object, const char* clr_type_name,
@@ -410,6 +504,40 @@ bool DotNetHost::applyBehaviourProperties(ObjectId object, BehaviourId behaviour
     out_error = "ApplyBehaviourProperties failed";
     return false;
   }
+  return true;
+}
+
+bool DotNetHost::captureBehaviourProperties(ObjectId object,
+                                            BehaviourId behaviour_id,
+                                            eastl::string& out_json,
+                                            eastl::string& out_error) {
+  out_json.clear();
+  out_error.clear();
+  if (!m_running || m_capture_props == nullptr) {
+    out_error = "DotNetHost is not running";
+    return false;
+  }
+  if (!isValid(object) || !isValidBehaviourId(behaviour_id)) {
+    out_error = "captureBehaviourProperties requires valid object and behaviour id";
+    return false;
+  }
+
+  std::vector<char> buf(4096, '\0');
+  int needed = 0;
+  int rc = m_capture_props(static_cast<uint64_t>(object),
+                           static_cast<uint64_t>(behaviour_id), buf.data(),
+                           static_cast<int>(buf.size()), &needed);
+  if (rc != 0 && needed > 0 && static_cast<size_t>(needed) + 1 > buf.size()) {
+    buf.assign(static_cast<size_t>(needed) + 1, '\0');
+    rc = m_capture_props(static_cast<uint64_t>(object),
+                         static_cast<uint64_t>(behaviour_id), buf.data(),
+                         static_cast<int>(buf.size()), &needed);
+  }
+  if (rc != 0) {
+    out_error = "CaptureBehaviourProperties failed";
+    return false;
+  }
+  out_json.assign(buf.data(), static_cast<size_t>(needed > 0 ? needed : 0));
   return true;
 }
 
@@ -577,8 +705,10 @@ void DotNetHost::shutdown() {
   }
 
   m_load_game = nullptr;
+  m_unload_game = nullptr;
   m_attach = nullptr;
   m_apply_props = nullptr;
+  m_capture_props = nullptr;
   m_register_abi = nullptr;
   m_register_hooks = nullptr;
   m_shutdown_cleanup = nullptr;
@@ -591,6 +721,7 @@ void DotNetHost::shutdown() {
   m_get_probe_object_bag_wins_ok = nullptr;
   m_load_assembly_and_get_fn = nullptr;
   m_game_assembly_loaded = false;
+  m_loaded_game_dll.clear();
   m_running = false;
 
   if (m_host_context != nullptr && m_hostfxr_lib != nullptr) {
@@ -613,8 +744,10 @@ void DotNetHost::closeHandles() {
   m_host_context = nullptr;
   m_load_assembly_and_get_fn = nullptr;
   m_load_game = nullptr;
+  m_unload_game = nullptr;
   m_attach = nullptr;
   m_apply_props = nullptr;
+  m_capture_props = nullptr;
   m_register_abi = nullptr;
   m_register_hooks = nullptr;
   m_shutdown_cleanup = nullptr;
@@ -626,6 +759,7 @@ void DotNetHost::closeHandles() {
   m_get_message_probe_last_id = nullptr;
   m_get_probe_object_bag_wins_ok = nullptr;
   m_game_assembly_loaded = false;
+  m_loaded_game_dll.clear();
   m_running = false;
 }
 
@@ -670,6 +804,23 @@ bool DotNetHost::loadGameAssembly(const std::filesystem::path&,
   return false;
 }
 
+bool DotNetHost::unloadGameAssembly(bool* out_unloaded,
+                                    eastl::string& out_error) {
+  if (out_unloaded != nullptr) {
+    *out_unloaded = false;
+  }
+  out_error = "nethost not available";
+  return false;
+}
+
+ScriptReloadResult DotNetHost::reloadGameAssembly(
+    const std::filesystem::path&) {
+  ScriptReloadResult res;
+  res.old_alc_unloaded = false;
+  res.error = "nethost not available";
+  return res;
+}
+
 bool DotNetHost::attachBehaviour(ObjectId, const char*, BehaviourId* out_id,
                                  eastl::string& out_error) {
   if (out_id != nullptr) {
@@ -681,6 +832,14 @@ bool DotNetHost::attachBehaviour(ObjectId, const char*, BehaviourId* out_id,
 
 bool DotNetHost::applyBehaviourProperties(ObjectId, BehaviourId, const char*,
                                           eastl::string& out_error) {
+  out_error = "nethost not available";
+  return false;
+}
+
+bool DotNetHost::captureBehaviourProperties(ObjectId, BehaviourId,
+                                            eastl::string& out_json,
+                                            eastl::string& out_error) {
+  out_json.clear();
   out_error = "nethost not available";
   return false;
 }
@@ -712,7 +871,11 @@ void DotNetHost::closeHandles() {
   m_host_context = nullptr;
   m_load_assembly_and_get_fn = nullptr;
   m_load_game = nullptr;
+  m_unload_game = nullptr;
   m_attach = nullptr;
+  m_apply_props = nullptr;
+  m_capture_props = nullptr;
+  m_register_abi = nullptr;
   m_register_hooks = nullptr;
   m_shutdown_cleanup = nullptr;
   m_tick_gameplay = nullptr;
@@ -723,6 +886,7 @@ void DotNetHost::closeHandles() {
   m_get_message_probe_last_id = nullptr;
   m_get_probe_object_bag_wins_ok = nullptr;
   m_game_assembly_loaded = false;
+  m_loaded_game_dll.clear();
   m_running = false;
 }
 

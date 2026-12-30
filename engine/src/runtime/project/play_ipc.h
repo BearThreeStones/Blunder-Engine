@@ -16,6 +16,7 @@ enum class PlayIpcCommand : uint8_t {
   Step,
   Frame,
   Reload,
+  ReloadScripts,
   Patch,
   Raise,
   Unknown,
@@ -25,6 +26,7 @@ struct PlayIpcHostCommand {
   PlayIpcCommand command{PlayIpcCommand::Unknown};
   uint32_t step_ticks{0};
   std::string patch_json;
+  std::string scripts_dll_path;
 };
 
 struct PlayIpcEndpoint {
@@ -67,6 +69,14 @@ struct PlayIpcReloadRecord {
   bool ok{false};
 };
 
+struct PlayIpcScriptsReloadRecord {
+  bool ok{false};
+  bool unloaded{false};
+  uint32_t remounted{0};
+  uint32_t skipped{0};
+  std::string error;
+};
+
 struct PlayIpcPoseEntity {
   std::string name;
   float t[3]{0.f, 0.f, 0.f};
@@ -104,6 +114,11 @@ BLUNDER_CORE_API std::string formatPlayIpcIssueLine(const PlayIpcIssueRecord& re
 BLUNDER_CORE_API bool parsePlayIpcReloadLine(const std::string& line, PlayIpcReloadRecord& out);
 BLUNDER_CORE_API std::string formatPlayIpcReloadLine(bool ok);
 
+BLUNDER_CORE_API bool parsePlayIpcScriptsReloadLine(const std::string& line,
+                                                    PlayIpcScriptsReloadRecord& out);
+BLUNDER_CORE_API std::string formatPlayIpcScriptsReloadLine(
+    const PlayIpcScriptsReloadRecord& record);
+
 BLUNDER_CORE_API bool parsePlayIpcPosesLine(const std::string& line, PlayIpcPosesRecord& out);
 BLUNDER_CORE_API std::string formatPlayIpcPosesLine(const PlayIpcPosesRecord& record);
 
@@ -136,6 +151,7 @@ class BLUNDER_CORE_API PlayIpcServer {
   bool sendStep(uint32_t ticks);
   bool sendFrameRequest();
   bool sendReload();
+  bool sendReloadScripts(const std::string& dll_path);
   bool sendPatch(const std::string& json);
   bool sendLine(const std::string& line);
 
@@ -145,6 +161,7 @@ class BLUNDER_CORE_API PlayIpcServer {
   std::vector<PlayIpcErrorRecord> pollErrors();
   std::vector<PlayIpcIssueRecord> pollIssues();
   std::vector<PlayIpcReloadRecord> pollReloads();
+  std::vector<PlayIpcScriptsReloadRecord> pollScriptsReloads();
   std::vector<PlayIpcPosesRecord> pollPoses();
 
   void close();
@@ -164,6 +181,7 @@ class BLUNDER_CORE_API PlayIpcServer {
   std::vector<PlayIpcErrorRecord> m_pending_errors;
   std::vector<PlayIpcIssueRecord> m_pending_issues;
   std::vector<PlayIpcReloadRecord> m_pending_reloads;
+  std::vector<PlayIpcScriptsReloadRecord> m_pending_scripts_reloads;
   std::vector<PlayIpcPosesRecord> m_pending_poses;
 };
 
@@ -200,6 +218,7 @@ class BLUNDER_CORE_API PlayIpcClient {
 
   bool sendIssue(const PlayIpcIssueRecord& record);
   bool sendReloadAck(bool ok);
+  bool sendScriptsReloadAck(const PlayIpcScriptsReloadRecord& record);
   bool sendPoses(const PlayIpcPosesRecord& record);
 
   void setCommandHandler(std::function<void(PlayIpcHostCommand)> handler);

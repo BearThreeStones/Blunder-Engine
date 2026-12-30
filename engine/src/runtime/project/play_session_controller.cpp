@@ -439,6 +439,12 @@ PlaySessionHooks PlaySessionController::makeDefaultHooks() {
   hooks.ipc_poll_errors = [runtime]() { return runtime->host->pollErrors(); };
   hooks.ipc_poll_issues = [runtime]() { return runtime->host->pollIssues(); };
   hooks.ipc_poll_reloads = [runtime]() { return runtime->host->pollReloads(); };
+  hooks.ipc_send_reload_scripts = [runtime](const std::string& dll_path) {
+    return runtime->host->sendReloadScripts(dll_path);
+  };
+  hooks.ipc_poll_scripts_reloads = [runtime]() {
+    return runtime->host->pollScriptsReloads();
+  };
   hooks.ipc_poll_poses = [runtime]() { return runtime->host->pollPoses(); };
   hooks.ipc_send_patch = [runtime](const std::string& json) {
     return runtime->host->sendPatch(json);
@@ -680,6 +686,52 @@ bool PlaySessionController::reload() {
     return false;
   }
   return true;
+}
+
+bool PlaySessionController::reloadScripts(const std::string& dll_path,
+                                          int timeout_ms,
+                                          PlayIpcScriptsReloadRecord& out,
+                                          std::function<void()> pump) {
+  out = {};
+  if (!reloadEnabled()) {
+    out.error = "play session not active";
+    m_last_error = out.error;
+    return false;
+  }
+  if (!m_hooks.ipc_send_reload_scripts ||
+      !m_hooks.ipc_send_reload_scripts(dll_path)) {
+    out.error = "failed to send reload-scripts";
+    m_last_error = out.error;
+    return false;
+  }
+  if (!m_hooks.ipc_poll_scripts_reloads) {
+    out.error = "reload-scripts poll hook unavailable";
+    m_last_error = out.error;
+    return false;
+  }
+
+  const auto deadline =
+      now() + std::chrono::milliseconds(timeout_ms < 0 ? 0 : timeout_ms);
+  for (;;) {
+    std::vector<PlayIpcScriptsReloadRecord> records =
+        m_hooks.ipc_poll_scripts_reloads();
+    if (!records.empty()) {
+      out = std::move(records.back());
+      if (!out.ok && !out.error.empty()) {
+        m_last_error = out.error;
+      }
+      return out.ok;
+    }
+    if (now() >= deadline) {
+      out.error = "reload-scripts timed out";
+      m_last_error = out.error;
+      return false;
+    }
+    if (pump) {
+      pump();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 }
 
 bool PlaySessionController::sendPatch(const std::string& json) {

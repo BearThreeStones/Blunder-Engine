@@ -5,6 +5,7 @@
 
 #include "runtime/function/editor/authorship_system.h"
 #include "runtime/function/render/scene_thumbnail/capture.h"
+#include "runtime/function/script/scripts_builder.h"
 #include "runtime/project/authorship_issue.h"
 #include "runtime/project/editor_launch.h"
 
@@ -15,6 +16,7 @@
 
 namespace Blunder {
 
+class DotNetHost;
 class EditorCamera;
 class EditorSceneEditSystem;
 class FileSystem;
@@ -40,6 +42,30 @@ inline constexpr const char* k_request_vrs_window_required =
 inline constexpr const char* k_request_select_name_required =
     "select.name_required";
 inline constexpr const char* k_request_select_unknown = "select.unknown";
+inline constexpr const char* k_request_scripts_project_root_required =
+    "scripts.project_root_required";
+inline constexpr const char* k_request_scripts_build_failed =
+    "scripts.build_failed";
+inline constexpr const char* k_request_scripts_missing_output =
+    "scripts.missing_output";
+inline constexpr const char* k_request_scripts_load_failed =
+    "scripts.load_failed";
+inline constexpr const char* k_request_scripts_play_ipc_failed =
+    "scripts.play_ipc_failed";
+inline constexpr const char* k_request_scripts_play_ipc_timeout =
+    "scripts.play_ipc_timeout";
+
+struct MachineScriptsReloadResult {
+  bool built{false};
+  bool catalog_refreshed{false};
+  eastl::string dll_path;
+  eastl::string target;  // "in_process" | "play_ipc" | "catalog_only"
+  bool runtime_reloaded{false};
+  bool old_alc_unloaded{true};
+  uint32_t remounted_count{0};
+  uint32_t skipped_count{0};
+  eastl::vector<eastl::string> skipped_types;
+};
 
 struct MachineAdapterHost {
   std::filesystem::path project_root;
@@ -51,9 +77,12 @@ struct MachineAdapterHost {
   EditorSceneEditSystem* scene_edit{nullptr};
   EditorCamera* editor_camera{nullptr};
   PhysicsManager* physics{nullptr};
+  DotNetHost* dotnet_host{nullptr};
   std::function<void()> pump;
   std::function<CaptureResult(const CaptureRequest&)> capture_override;
   std::function<bool()> save_live;
+  std::function<ScriptsBuildResult(const std::filesystem::path&)>
+      build_scripts_override;
 };
 
 struct MachineResult {
@@ -99,6 +128,8 @@ struct MachineResult {
   eastl::string physics_groups;
   eastl::string collider_shape;
   eastl::string collider_body;
+  bool has_scripts_reload{false};
+  MachineScriptsReloadResult scripts_reload;
   int exit_code{1};
 };
 

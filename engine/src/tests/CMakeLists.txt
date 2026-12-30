@@ -2943,6 +2943,52 @@ endif()
 add_test(NAME scene_behaviour_mount_test
          COMMAND scene_behaviour_mount_test)
 
+# End-to-end true in-process C# script hot reload (collectible ALC + PDB +
+# non-locking overwrite + snapshot/remount + failure recovery + peer isolation).
+add_executable(dotnet_hot_reload_test
+    "dotnet_hot_reload_test.cpp"
+)
+
+target_link_libraries(dotnet_hot_reload_test
+    PRIVATE blunder_engine_core blunder_engine_c
+)
+
+target_include_directories(dotnet_hot_reload_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_compile_definitions(dotnet_hot_reload_test
+    PRIVATE
+        "BLUNDER_SCRIPT_HOST_DIR=R\"(${CMAKE_BINARY_DIR}/bin/$<CONFIG>)\""
+)
+
+if(MSVC)
+    target_compile_options(dotnet_hot_reload_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(dotnet_hot_reload_test
+    REUSE_FROM blunder_runtime_pch
+)
+
+if(BLUNDER_HAS_NETHOST AND WIN32)
+    add_custom_command(TARGET dotnet_hot_reload_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_NETHOST_DIR}/nethost.dll"
+                "$<TARGET_FILE_DIR:dotnet_hot_reload_test>/nethost.dll"
+        VERBATIM
+    )
+endif()
+
+if(TARGET blunder_script_host)
+    add_dependencies(dotnet_hot_reload_test blunder_script_host)
+endif()
+if(TARGET blunder_api)
+    add_dependencies(dotnet_hot_reload_test blunder_api)
+endif()
+
+add_test(NAME dotnet_hot_reload_test
+         COMMAND dotnet_hot_reload_test)
+
 add_executable(asset_manager_guid_test
     "asset_manager_guid_test.cpp"
 )

@@ -514,6 +514,7 @@ static unsafe class Program
         RunDecemberGameplaySmokeTests();
         RunShellAutoSaveSyncTests();
         RunLeashWrapAndResetTests();
+        RunResetForReloadTests();
         RunDebugDrawSmokeTests();
 
         if (s_failures == 0)
@@ -524,6 +525,66 @@ static unsafe class Program
 
         Console.Error.WriteLine($"Blunder.Api.NativeAbiTests: {s_failures} failure(s)");
         return 1;
+    }
+
+    static void RunResetForReloadTests()
+    {
+        Expect(Native.IsRegistered, "ResetForReload pre: Native.IsRegistered is true");
+
+        bool subtitleCalled = false;
+        bool labelCalled = false;
+        bool saveCalled = false;
+        bool toppleCalled = false;
+        bool wiggleCalled = false;
+        bool audioCalled = false;
+        bool tickHookCalled = false;
+        bool resetHookCalled = false;
+
+        WorldContent.SetTestSinks(
+            (_, _) => subtitleCalled = true,
+            (_, _, _) => labelCalled = true);
+        Func<string> save = () => { saveCalled = true; return "{}"; };
+        Action<string> load = _ => { };
+        Persist.Register(save, load);
+        Action<float> topple = _ => toppleCalled = true;
+        Action<float> wiggle = _ => wiggleCalled = true;
+        Topple.Register(topple);
+        Wiggle.Register(wiggle);
+        Audio.SetBusVolumeSinkForTests(_ => audioCalled = true);
+        GameplayHost.SetTickHook((_, _) => tickHookCalled = true);
+        GameplayHost.SetResetHook(() => resetHookCalled = true);
+        GameplayHost.SetPlaytestStatusProvider(() => "custom");
+        GameplayHost.PrimaryActorGroup = "CustomPrimary";
+        PlayShell.SetHook(_ => { });
+        _ = ObjectHandle.GetOrCreate(42);
+
+        GameplayAutoloads.ResetForReload();
+
+        Expect(resetHookCalled, "ResetForReload invokes GameplayHost reset hook");
+        Expect(Native.IsRegistered, "ResetForReload preserves Native.IsRegistered");
+        Expect(GameplayHost.GetPlaytestStatus() == null, "ResetForReload clears playtest provider");
+        Expect(GameplayHost.PrimaryActorGroup == "Player", "ResetForReload restores PrimaryActorGroup");
+        Expect(!Topple.IsRegistered(topple), "ResetForReload clears Topple registrations");
+        Expect(!Wiggle.IsRegistered(wiggle), "ResetForReload clears Wiggle registrations");
+
+        WorldContent.ShowSubtitle("hello");
+        WorldContent.ShowLabel("Actor", "hi");
+        Expect(!subtitleCalled, "ResetForReload clears WorldContent subtitle sink");
+        Expect(!labelCalled, "ResetForReload clears WorldContent label sink");
+
+        Audio.SetBusVolumes(0.5f, 0.5f, 0.5f, 0.5f, 0.5f);
+        Expect(!audioCalled, "ResetForReload clears Audio test sink");
+
+        Topple.Tick(0.016f);
+        Wiggle.Tick(0.016f);
+        Expect(!toppleCalled && !wiggleCalled, "ResetForReload cleared Topple/Wiggle delegates");
+
+        Persist.Unregister(save, load);
+        Expect(!saveCalled, "ResetForReload leaves no stale Persist save delegate");
+
+        GameplayHost.SetTickHook((_, _) => { });
+        GameplayHost.SetTickHook(null);
+        Expect(!tickHookCalled, "ResetForReload cleared previous GameplayHost tick hook");
     }
 
     static void RunPlaytestReadingsSelfTests()

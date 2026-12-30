@@ -27,6 +27,10 @@ inline constexpr const char* k_issue_scripts_missing_output =
     "scripts.missing_output";
 inline constexpr const char* k_issue_scripts_build_failed =
     "scripts.build_failed";
+inline constexpr const char* k_issue_scripts_type_missing =
+    "scripts.type_missing";
+inline constexpr const char* k_issue_scripts_alc_pinned =
+    "scripts.alc_pinned";
 inline constexpr const char* k_issue_play_patch_unknown_address =
     "play.patch_unknown_address";
 

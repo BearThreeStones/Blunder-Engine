@@ -143,6 +143,49 @@ public static class GameplayAutoloads
         Native.blunder_log(Debug.SeverityLog, "PT " + note, null);
     }
 
+    /// <summary>
+    /// Releases every managed delegate, sink, handle registry, and autoload
+    /// flag that can pin a collectible game AssemblyLoadContext. Leaves
+    /// <see cref="Native.IsRegistered"/> intact for subsequent hot reload.
+    /// </summary>
+    public static void ResetForReload()
+    {
+        s_ready = false;
+        s_haveFrameId = false;
+        s_lastFrameId = 0;
+        s_inTick = false;
+        s_wasActiveSession = false;
+        LeashSim.ClearFixedAnchor();
+        LeashSim.ResetTopology();
+        PlaytestReadings.Reset();
+        Launch.Reset();
+        try
+        {
+            GameplayHost.InvokeReset();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+
+        GameplayHost.SetReadyHook(null);
+        GameplayHost.SetResetHook(null);
+        GameplayHost.SetTickHook(null);
+        GameplayHost.SetPostCameraTickHook(null);
+        GameplayHost.SetPlaytestStatusProvider(null);
+        GameplayHost.PrimaryActorGroup = "Player";
+        GameplayHost.SecondaryActorGroup = "Companion";
+        GameplayHost.DefaultSaveSubdir = "Default";
+        Topple.Clear();
+        Wiggle.Clear();
+        Persist.ClearRegistrations();
+        Audio.SetBusVolumeSinkForTests(null);
+        WorldContent.SetTestSinks(null, null);
+        PlayShell.SetHook(null);
+        PlayShell.ResetManagedRequestsForTests();
+        ObjectHandle.ClearRegistry();
+    }
+
     public static void ResetForTests()
     {
         s_ready = false;
@@ -163,6 +206,7 @@ public static class GameplayAutoloads
         GameSettings.SettingsDirectory = null;
         GameSettings.Reset();
         Audio.SetBusVolumeSinkForTests(null);
+        WorldContent.SetTestSinks(null, null);
         InputController.BypassControls = false;
         InputController.ResetMovementInput();
         PlayShell.ResetManagedRequestsForTests();
