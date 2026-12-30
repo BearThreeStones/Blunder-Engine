@@ -41,6 +41,12 @@
 
 using namespace Blunder;
 
+namespace Blunder {
+namespace detail {
+void syncObjectEnabledToScene(Object* object, bool enabled);
+}  // namespace detail
+}  // namespace Blunder
+
 namespace {
 
 BlunderMessageHook g_blunder_message_hook = nullptr;
@@ -216,10 +222,14 @@ int blunder_object_set_bool_property(BlunderObjectId id, const char* class_name,
   if (instance == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  return ClassDB::setProperty(instance, class_name, property_name,
-                              Variant(value != 0))
-             ? BLUNDER_ENGINE_OK
-             : BLUNDER_ENGINE_ERROR;
+  const bool ok = ClassDB::setProperty(instance, class_name, property_name,
+                                       Variant(value != 0));
+  if (ok && class_name != nullptr && property_name != nullptr &&
+      std::strcmp(class_name, "Object") == 0 &&
+      std::strcmp(property_name, "enabled") == 0) {
+    Blunder::detail::syncObjectEnabledToScene(object, value != 0);
+  }
+  return ok ? BLUNDER_ENGINE_OK : BLUNDER_ENGINE_ERROR;
 }
 
 int blunder_object_get_bool_property(BlunderObjectId id, const char* class_name,
