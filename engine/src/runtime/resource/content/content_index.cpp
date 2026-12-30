@@ -20,16 +20,48 @@ bool endsWith(const eastl::string& value, const char* suffix) {
   return value.compare(value.size() - suffix_length, suffix_length, suffix) == 0;
 }
 
-bool shouldSkipEntry(const DirectoryEntry& entry) {
+bool isSkippedScriptSegment(const eastl::string& relative_path) {
+  const char* p = relative_path.c_str();
+  const size_t len = relative_path.size();
+  size_t start = 0;
+  while (start < len) {
+    size_t slash = start;
+    while (slash < len && p[slash] != '/' && p[slash] != '\\') {
+      ++slash;
+    }
+    const size_t seg_len = slash - start;
+    if (seg_len == 3) {
+      const char c0 = static_cast<char>(p[start] | 0x20);
+      const char c1 = static_cast<char>(p[start + 1] | 0x20);
+      const char c2 = static_cast<char>(p[start + 2] | 0x20);
+      if ((c0 == 'b' && c1 == 'i' && c2 == 'n') ||
+          (c0 == 'o' && c1 == 'b' && c2 == 'j')) {
+        return true;
+      }
+    }
+    start = slash + 1;
+  }
+  return false;
+}
+
+bool shouldSkipEntry(ContentRoot root, const DirectoryEntry& entry) {
   if (!entry.is_directory && endsWith(entry.relative_path, ".gitkeep")) {
+    return true;
+  }
+  if (root == ContentRoot::Scripts &&
+      isSkippedScriptSegment(entry.relative_path)) {
     return true;
   }
   return false;
 }
 
 eastl::string buildVirtualPath(ContentRoot root, const eastl::string& relative) {
-  const char* prefix =
-      root == ContentRoot::Resources ? "resources/" : "assets/";
+  const char* prefix = "assets/";
+  if (root == ContentRoot::Resources) {
+    prefix = "resources/";
+  } else if (root == ContentRoot::Scripts) {
+    prefix = "scripts/";
+  }
   eastl::string virtual_path(prefix);
   virtual_path.append(relative);
   return virtual_path;
@@ -61,7 +93,7 @@ eastl::vector<ContentEntry> ContentIndex::scan(const FileSystem& file_system,
       if ((entries.size() & 0xFFu) == 0u && !bootWorkHeartbeatContinue()) {
         return;
       }
-      if (shouldSkipEntry(dir_entry)) {
+      if (shouldSkipEntry(root, dir_entry)) {
         continue;
       }
 
@@ -87,6 +119,9 @@ eastl::vector<ContentEntry> ContentIndex::scan(const FileSystem& file_system,
   };
 
   scan_root(ContentRoot::Assets, file_system.getAssetRoot());
+  if (!file_system.getScriptsRoot().empty()) {
+    scan_root(ContentRoot::Scripts, file_system.getScriptsRoot());
+  }
   return entries;
 }
 

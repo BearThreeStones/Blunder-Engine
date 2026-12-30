@@ -165,6 +165,7 @@ export component MainEditorWindow inherits Window {
     callback browser-item-press(string, float, float);
     callback browser-item-move(string, float, float);
     callback browser-item-release(string, float, float);
+    callback browser-item-double-clicked(string);
     callback browser-search-changed(string);
     callback browser-search-focus-changed(bool);
     callback browser-path-segment-clicked(string);
@@ -461,6 +462,7 @@ export component MainEditorWindow inherits Window {
     callback inspector-add-behaviour(string);
     callback inspector-remove-behaviour(int);
     callback inspector-reorder-behaviour(int, int);
+    callback inspector-open-behaviour-script(string);
     callback inspector-commit-behaviour-prop(int, string, string, float, bool, bool);
     callback inspector-add-skeleton-modifier(string);
     callback inspector-remove-skeleton-modifier(int);
@@ -1008,6 +1010,8 @@ export component MainEditorWindow inherits Window {
     in-out property <string> ps-stick-outer-deadzone: "0.75";
     in-out property <string> ps-mouse-sensitivity: "1.0";
     in-out property <string> ps-pan-smoothing: "5.0";
+    in-out property <string> ps-external-editor-exe: "code";
+    in-out property <string> ps-external-editor-args: "-g {file}:{line}";
     callback project-settings-opened();
     callback project-settings-saved();
     callback project-settings-cancelled();
@@ -1400,6 +1404,7 @@ export component MainEditorWindow inherits Window {
                         item-press(path, x, y) => { root.browser-item-press(path, x, y); }
                         item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                         item-release(path, x, y) => { root.browser-item-release(path, x, y); }
+                        item-double-clicked(path) => { root.browser-item-double-clicked(path); }
                         search-changed(text) => { root.browser-search-changed(text); }
                         search-focus-changed(focused) => { root.browser-search-focus-changed(focused); }
                         path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
@@ -1538,6 +1543,7 @@ export component MainEditorWindow inherits Window {
                         add-behaviour(type) => { root.inspector-add-behaviour(type); }
                         remove-behaviour(id) => { root.inspector-remove-behaviour(id); }
                         reorder-behaviour(from, to) => { root.inspector-reorder-behaviour(from, to); }
+                        open-behaviour-script(type-name) => { root.inspector-open-behaviour-script(type-name); }
                         commit-behaviour-prop(id, key, text, number, flag, commit) => {
                             root.inspector-commit-behaviour-prop(id, key, text, number, flag, commit);
                         }
@@ -2801,6 +2807,7 @@ export component MainEditorWindow inherits Window {
                         item-press(path, x, y) => { root.browser-item-press(path, x, y); }
                         item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                         item-release(path, x, y) => { root.browser-item-release(path, x, y); }
+                        item-double-clicked(path) => { root.browser-item-double-clicked(path); }
                         search-changed(text) => { root.browser-search-changed(text); }
                         search-focus-changed(focused) => { root.browser-search-focus-changed(focused); }
                         path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
@@ -2939,6 +2946,7 @@ export component MainEditorWindow inherits Window {
                         add-behaviour(type) => { root.inspector-add-behaviour(type); }
                         remove-behaviour(id) => { root.inspector-remove-behaviour(id); }
                         reorder-behaviour(from, to) => { root.inspector-reorder-behaviour(from, to); }
+                        open-behaviour-script(type-name) => { root.inspector-open-behaviour-script(type-name); }
                         commit-behaviour-prop(id, key, text, number, flag, commit) => {
                             root.inspector-commit-behaviour-prop(id, key, text, number, flag, commit);
                         }
@@ -3300,6 +3308,8 @@ export component MainEditorWindow inherits Window {
             stick-outer-deadzone <=> root.ps-stick-outer-deadzone;
             mouse-sensitivity <=> root.ps-mouse-sensitivity;
             pan-smoothing <=> root.ps-pan-smoothing;
+            external-editor-exe <=> root.ps-external-editor-exe;
+            external-editor-args <=> root.ps-external-editor-args;
             saved => { root.project-settings-saved(); }
             cancelled => { root.project-settings-cancelled(); }
         }

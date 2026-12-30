@@ -238,6 +238,8 @@ add_library(blunder_engine_core SHARED
     "project/editor_session_restore.cpp"
     "project/editor_detection_settings.h"
     "project/editor_detection_settings.cpp"
+    "project/external_editor.h"
+    "project/external_editor.cpp"
     "project/project_relaunch.h"
     "project/project_relaunch.cpp"
     "project/project_manager_controller.h"

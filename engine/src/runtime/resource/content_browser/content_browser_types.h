@@ -16,6 +16,7 @@ enum class BrowserEntryKind : int32_t {
   texture = 3,
   animation_clip = 4,
   file = 5,
+  script = 6,
 };
 
 enum class BrowserGridSortColumn : int32_t {

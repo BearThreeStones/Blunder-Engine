@@ -23,6 +23,7 @@
 #include "runtime/function/ui/editor_ui_presentation.h"
 #include "runtime/function/ui/engine_open_progress.h"
 #include "runtime/resource/content_browser/content_browser_system.h"
+#include "runtime/project/external_editor.h"
 #include "runtime/project/play_session_controller.h"
 #include "runtime/project/play_preflight.h"
 #include "runtime/function/script/scripts_builder.h"
@@ -751,6 +752,57 @@ void UiHost::dispatch(const UiEvent& event, const UiContext::LockedServices& ser
     case UiEventKind::openSceneAsset:
       openSceneAssetPath(services, event.path);
       break;
+    case UiEventKind::openScriptInExternalEditor: {
+      if (event.path.empty() || !services.content_browser) {
+        break;
+      }
+      const std::string ext =
+          std::filesystem::path(event.path.c_str()).extension().string();
+      bool is_cs = ext.size() == 3 && ext[0] == '.' &&
+                   (ext[1] == 'c' || ext[1] == 'C') &&
+                   (ext[2] == 's' || ext[2] == 'S');
+      if (!is_cs) {
+        break;
+      }
+      const std::filesystem::path abs_path =
+          services.content_browser->resolveVirtualAbsolute(event.path);
+      const std::filesystem::path project_root =
+          g_runtime_global_context.m_file_system
+              ? g_runtime_global_context.m_file_system->getProjectRoot()
+              : std::filesystem::path{};
+      const ExternalEditorSettings settings =
+          ExternalEditorSettingsStore::load();
+      eastl::string err;
+      if (!launchExternalEditor(settings, abs_path, 1, project_root, &err)) {
+        LOG_WARN("[ExternalEditor] Failed to open script '{}': {}",
+                 abs_path.generic_string(), err.c_str());
+      }
+      break;
+    }
+    case UiEventKind::openBehaviourInExternalEditor: {
+      if (event.path.empty() || !g_runtime_global_context.m_file_system) {
+        break;
+      }
+      const std::filesystem::path project_root =
+          g_runtime_global_context.m_file_system->getProjectRoot();
+      const BehaviourScriptLocation loc =
+          resolveBehaviourScriptLocation(project_root, event.path);
+      if (!loc.found) {
+        LOG_WARN("[ExternalEditor] Could not locate .cs source for Behaviour '{}'",
+                 event.path.c_str());
+        break;
+      }
+      const ExternalEditorSettings settings =
+          ExternalEditorSettingsStore::load();
+      eastl::string err;
+      if (!launchExternalEditor(settings, loc.file, loc.line, project_root,
+                                &err)) {
+        LOG_WARN("[ExternalEditor] Failed to open Behaviour '{}' ({}:{}): {}",
+                 event.path.c_str(), loc.file.generic_string(), loc.line,
+                 err.c_str());
+      }
+      break;
+    }
     case UiEventKind::openDirtySaveAndOpen: {
       if (m_presentation) {
         m_presentation->hideOpenDirtySceneDialog();

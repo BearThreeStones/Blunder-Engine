@@ -63,6 +63,22 @@ fs::path makeTempProject() {
   fs::create_directories(root / "Assets" / "Meshes");
   fs::create_directories(root / "Assets" / "Scenes");
   fs::create_directories(root / "Resources");
+  fs::create_directories(root / "Scripts" / "bin" / "Debug");
+  fs::create_directories(root / "Scripts" / "obj");
+  {
+    std::ofstream out(root / "Scripts" / "Foo.cs", std::ios::binary);
+    out << "class Foo {}\n";
+  }
+  {
+    std::ofstream out(root / "Scripts" / "bin" / "Debug" / "Ignored.cs",
+                      std::ios::binary);
+    out << "class Ignored {}\n";
+  }
+  {
+    std::ofstream out(root / "Scripts" / "obj" / "IgnoredObj.cs",
+                      std::ios::binary);
+    out << "class IgnoredObj {}\n";
+  }
   {
     std::ofstream out(root / "Assets" / "README.md", std::ios::binary);
     out << "hello\n";
@@ -123,6 +139,14 @@ int main() {
               hasVirtualPath(entries, "assets/README.md"));
   expect_true("scan includes nested file",
               hasVirtualPath(entries, "assets/Meshes/note.txt"));
+  expect_true("scan includes synthetic scripts/ root",
+              hasVirtualPath(entries, "scripts/"));
+  expect_true("scan includes Scripts/Foo.cs",
+              hasVirtualPath(entries, "scripts/Foo.cs"));
+  expect_true("scan skips Scripts/bin/",
+              !hasVirtualPath(entries, "scripts/bin/Debug/Ignored.cs"));
+  expect_true("scan skips Scripts/obj/",
+              !hasVirtualPath(entries, "scripts/obj/IgnoredObj.cs"));
 
   bool meshes_is_dir = false;
   for (const ContentEntry& entry : entries) {
@@ -170,6 +194,18 @@ int main() {
       classifyBrowserEntry(
           false, eastl::string("assets/Trees/t.animationtree.yaml")) ==
           BrowserEntryKind::file);
+  expect_true(
+      ".cs classifies as script",
+      classifyBrowserEntry(false, eastl::string("scripts/Foo.cs")) ==
+          BrowserEntryKind::script);
+  expect_true(
+      ".CS classifies as script",
+      classifyBrowserEntry(false, eastl::string("scripts/Bar.CS")) ==
+          BrowserEntryKind::script);
+  expect_eq_string(
+      "Script label",
+      eastl::string(browserEntryTypeLabel(BrowserEntryKind::script)),
+      "C# Script");
   expect_eq_string("Folder label",
                    eastl::string(browserEntryTypeLabel(BrowserEntryKind::folder)),
                    "Folder");
@@ -314,6 +350,10 @@ int main() {
     browser_init.asset_registry = &registry;
     browser.initialize(browser_init);
     browser.refresh();
+
+    expect_true("resolveVirtualAbsolute scripts/Foo.cs",
+                browser.resolveVirtualAbsolute("scripts/Foo.cs") ==
+                    (project / "Scripts" / "Foo.cs"));
 
     browser.beginInlineRename("assets/Scenes/pick_test.scene.asset");
     expect_eq_string(

@@ -164,6 +164,7 @@ export component FilesystemHistoryHost {
     callback item-press(string, float, float);
     callback item-move(string, float, float);
     callback item-release(string, float, float);
+    callback item-double-clicked(string);
     callback layout-drag-active-changed(bool);
     callback search-changed(string);
     callback search-focus-changed(bool);
@@ -264,6 +265,7 @@ export component FilesystemHistoryHost {
             item-press(path, x, y) => { root.item-press(path, x, y); }
             item-move(path, x, y) => { root.item-move(path, x, y); }
             item-release(path, x, y) => { root.item-release(path, x, y); }
+            item-double-clicked(path) => { root.item-double-clicked(path); }
             layout-drag-active-changed(active) => {
                 root.layout-drag-active-changed(active);
             }

@@ -19,6 +19,29 @@ bool endsWithSuffix(const eastl::string& value, const char* suffix) {
          0;
 }
 
+bool endsWithSuffixCaseInsensitive(const eastl::string& value,
+                                     const char* suffix) {
+  const size_t suffix_length = std::strlen(suffix);
+  if (value.size() < suffix_length) {
+    return false;
+  }
+  const size_t offset = value.size() - suffix_length;
+  for (size_t i = 0; i < suffix_length; ++i) {
+    char a = value[offset + i];
+    char b = suffix[i];
+    if (a >= 'A' && a <= 'Z') {
+      a = static_cast<char>(a - 'A' + 'a');
+    }
+    if (b >= 'A' && b <= 'Z') {
+      b = static_cast<char>(b - 'A' + 'a');
+    }
+    if (a != b) {
+      return false;
+    }
+  }
+  return true;
+}
+
 int compareKeys(const ContentBrowserGridItem& a,
                 const ContentBrowserGridItem& b,
                 BrowserGridSortColumn column) {
@@ -74,6 +97,9 @@ BrowserEntryKind classifyBrowserEntry(bool is_directory,
       endsWithSuffix(virtual_path, ".anim.asset")) {
     return BrowserEntryKind::animation_clip;
   }
+  if (endsWithSuffixCaseInsensitive(virtual_path, ".cs")) {
+    return BrowserEntryKind::script;
+  }
   return BrowserEntryKind::file;
 }
 
@@ -89,6 +115,8 @@ const char* browserEntryTypeLabel(BrowserEntryKind kind) {
       return "Texture";
     case BrowserEntryKind::animation_clip:
       return "AnimationClip";
+    case BrowserEntryKind::script:
+      return "C# Script";
     case BrowserEntryKind::file:
     default:
       return "File";

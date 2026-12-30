@@ -493,6 +493,8 @@ class BLUNDER_CORE_API DockFloatingWindowHost final {
     std::function<void(const slint::SharedString&)> on_inspector_add_behaviour;
     std::function<void(int)> on_inspector_remove_behaviour;
     std::function<void(int, int)> on_inspector_reorder_behaviour;
+    std::function<void(const slint::SharedString&)>
+        on_inspector_open_behaviour_script;
     std::function<void(int, const slint::SharedString&, const slint::SharedString&, float, bool,
                        bool)>
         on_inspector_commit_behaviour_prop;
@@ -535,6 +537,8 @@ class BLUNDER_CORE_API DockFloatingWindowHost final {
     std::function<void(const slint::SharedString&, float, float)> on_browser_item_press;
     std::function<void(const slint::SharedString&, float, float)> on_browser_item_move;
     std::function<void(const slint::SharedString&, float, float)> on_browser_item_release;
+    std::function<void(const slint::SharedString&)>
+        on_browser_item_double_clicked;
     std::function<void(const slint::SharedString&)> on_browser_search_changed;
     std::function<void(const slint::SharedString&)> on_browser_path_segment_clicked;
     std::function<void(int)> on_browser_sort_clicked;

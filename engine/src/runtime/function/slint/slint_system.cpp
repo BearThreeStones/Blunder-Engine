@@ -49,6 +49,7 @@
 #include "runtime/resource/asset_registry/asset_registry.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/project/project_file.h"
+#include "runtime/project/external_editor.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/media/video_decoder.h"
 #include "runtime/function/script/scripts_builder.h"
@@ -1529,6 +1530,11 @@ void SlintSystem::bindEditorWindowCallbacks() {
     applyInspectorReorderBehaviours(static_cast<size_t>(from_index),
                                     static_cast<size_t>(to_index));
   });
+  component.on_inspector_open_behaviour_script(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& type_name) {
+        host.enqueue(UiEvent::withPath(UiEventKind::openBehaviourInExternalEditor,
+                                       eastl::string(type_name.data())));
+      }));
   component.on_inspector_commit_behaviour_prop(
       [this](int behaviour_id, const slint::SharedString& key,
              const slint::SharedString& text, float number, bool flag, bool commit) {
@@ -1771,6 +1777,11 @@ void SlintSystem::bindEditorWindowCallbacks() {
       [this](const slint::SharedString& path, bool ctrl, bool shift) {
         applyBrowserGridSelection(eastl::string(path.data()), ctrl, shift);
       });
+  component.on_browser_item_double_clicked(UiCallbackBinder::bind(
+      m_ui_host, [](UiHost& host, const slint::SharedString& path) {
+        host.enqueue(UiEvent::withPath(UiEventKind::openScriptInExternalEditor,
+                                       eastl::string(path.data())));
+      }));
   component.on_browser_sort_clicked([this](int column) {
     applyBrowserGridSort(column);
   });
@@ -1831,6 +1842,12 @@ void SlintSystem::bindEditorWindowCallbacks() {
         fmt(info.input_settings.virtual_stick_outer_deadzone));
     ui.set_ps_mouse_sensitivity(fmt(info.input_settings.mouse_sensitivity));
     ui.set_ps_pan_smoothing(fmt(info.input_settings.pan_smoothing));
+    const ExternalEditorSettings ext_editor =
+        ExternalEditorSettingsStore::load();
+    ui.set_ps_external_editor_exe(
+        slint::SharedString(ext_editor.executable.c_str()));
+    ui.set_ps_external_editor_args(
+        slint::SharedString(ext_editor.args_template.c_str()));
     ui.set_project_settings_dialog_visible(true);
   });
   component.on_project_settings_saved([this]() {
@@ -1899,6 +1916,12 @@ void SlintSystem::bindEditorWindowCallbacks() {
         parse_float(ui.get_ps_pan_smoothing(), info.input_settings.pan_smoothing);
     if (writeProjectInfo(info)) {
       GameShell::instance().reloadProjectConfig();
+    }
+    ExternalEditorSettings ext_editor{};
+    ext_editor.executable = ui.get_ps_external_editor_exe().data();
+    ext_editor.args_template = ui.get_ps_external_editor_args().data();
+    if (!ext_editor.executable.empty()) {
+      ExternalEditorSettingsStore::save(ext_editor);
     }
     ui.set_project_settings_dialog_visible(false);
   });
@@ -12189,6 +12212,14 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     applyInspectorReorderBehaviours(static_cast<size_t>(from_index),
                                     static_cast<size_t>(to_index));
   };
+  callbacks.on_inspector_open_behaviour_script =
+      [this](const slint::SharedString& type_name) {
+        if (auto host = m_ui_host.lock()) {
+          host->enqueue(
+              UiEvent::withPath(UiEventKind::openBehaviourInExternalEditor,
+                                eastl::string(type_name.data())));
+        }
+      };
   callbacks.on_inspector_commit_behaviour_prop =
       [this](int behaviour_id, const slint::SharedString& key,
              const slint::SharedString& text, float number, bool flag, bool commit) {
@@ -12500,6 +12531,14 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_browser_grid_select =
       [this](const slint::SharedString& path, bool ctrl, bool shift) {
         applyBrowserGridSelection(eastl::string(path.data()), ctrl, shift);
+      };
+  callbacks.on_browser_item_double_clicked =
+      [this](const slint::SharedString& path) {
+        if (auto host = m_ui_host.lock()) {
+          host->enqueue(
+              UiEvent::withPath(UiEventKind::openScriptInExternalEditor,
+                                eastl::string(path.data())));
+        }
       };
   callbacks.on_browser_sort_clicked = [this](int column) {
     applyBrowserGridSort(column);

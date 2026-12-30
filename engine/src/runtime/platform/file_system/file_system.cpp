@@ -96,6 +96,7 @@ void FileSystem::initialize(const FileSystemInitInfo& info) {
   m_asset_root = m_project_root / info.assets_subdir;
   m_resources_root = m_project_root / info.resources_subdir;
   m_shader_root = m_project_root / info.shader_subdir;
+  m_scripts_root = m_project_root / info.scripts_subdir;
 
   m_is_initialized = true;
 
@@ -114,6 +115,7 @@ void FileSystem::shutdown() {
   m_asset_root.clear();
   m_resources_root.clear();
   m_shader_root.clear();
+  m_scripts_root.clear();
   m_executable_dir.clear();
 }
 
@@ -156,6 +158,13 @@ fs::path FileSystem::resolveShader(const fs::path& relative) const {
   return m_shader_root / relative;
 }
 
+fs::path FileSystem::resolveScript(const fs::path& relative) const {
+  if (relative.is_absolute()) {
+    return relative;
+  }
+  return m_scripts_root / relative;
+}
+
 fs::path FileSystem::resolveContentPath(const fs::path& path) const {
   if (path.empty()) {
     return {};
@@ -181,6 +190,9 @@ fs::path FileSystem::resolveContentPath(const fs::path& path) const {
   }
   if (lower.rfind("shaders/", 0) == 0) {
     return resolveShader(fs::path(generic.substr(8)));
+  }
+  if (lower.rfind("scripts/", 0) == 0) {
+    return resolveScript(fs::path(generic.substr(8)));
   }
   return resolve(path);
 }
