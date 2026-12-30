@@ -333,6 +333,8 @@ void addDefaultRoots(AudioSystem& audio) {
       audio.addSearchRoot((root / "Resources" / "Audio").string().c_str());
       audio.addSearchRoot((root / "Resources" / "assets").string().c_str());
       audio.addSearchRoot((root / "Audio").string().c_str());
+      audio.addSearchRoot((root / "Assets").string().c_str());
+      audio.addSearchRoot((root / "Assets" / "Audio").string().c_str());
       audio.addSearchRoot((root / "assets").string().c_str());
       audio.addSearchRoot((root / "assets" / "Audio").string().c_str());
     }
@@ -348,7 +350,6 @@ void autoDiscoverProjectPreset() {
   if (s.has_preset || s.auto_discover_attempted) {
     return;
   }
-  s.auto_discover_attempted = true;
   if (!g_runtime_global_context.m_file_system) {
     return;
   }
@@ -356,6 +357,7 @@ void autoDiscoverProjectPreset() {
   if (root.empty()) {
     return;
   }
+  s.auto_discover_attempted = true;
   const std::filesystem::path candidate = root / k_default_preset_rel;
   if (!std::filesystem::is_regular_file(candidate)) {
     return;
@@ -582,34 +584,11 @@ void tickSceneAudioAmbience(SceneInstance* scene, float delta_time, bool paused,
   volumes.ui = shell.settings().ui_volume;
   audio.applyBusVolumes(volumes);
 
-  if (!s.has_preset) {
-    return;
-  }
-  const SceneAudioPreset& preset = s.preset;
-
-  if (s.last_scene != scene) {
-    s.last_scene = scene;
-    s.have_primary = false;
-    s.have_secondary = false;
-    for (Placed& placed : s.sources) {
-      placed.follow_id = k_invalid_entity_id;
-      placed.follow_scanned = false;
-    }
-  }
-
-  EntityId primary_id = k_invalid_entity_id;
-  EntityId secondary_id = k_invalid_entity_id;
-  Vec3 primary{0.0f};
-  Vec3 secondary{0.0f};
   Vec3 listener{0.0f};
   Vec3 forward(0.0f, 1.0f, 0.0f);
   Vec3 up(0.0f, 0.0f, 1.0f);
-  bool have_primary = false;
-  bool have_secondary = false;
+  EntityId cam_id = k_invalid_entity_id;
   if (scene != nullptr) {
-    resolveActors(*scene, preset, have_primary, primary_id, primary,
-                  have_secondary, secondary_id, secondary);
-    EntityId cam_id = k_invalid_entity_id;
     scene->forEachCamera([&](EntityId id, const CameraComponent& cam) {
       if (!scene->isActiveInHierarchy(id)) {
         return;
@@ -629,7 +608,34 @@ void tickSceneAudioAmbience(SceneInstance* scene, float delta_time, bool paused,
       if (glm::length(y) > 1.0e-4f) {
         up = glm::normalize(y);
       }
-    } else if (have_primary) {
+    }
+  }
+  if (!s.has_preset) {
+    audio.setListener(listener, forward, up);
+    return;
+  }
+  const SceneAudioPreset& preset = s.preset;
+
+  if (s.last_scene != scene) {
+    s.last_scene = scene;
+    s.have_primary = false;
+    s.have_secondary = false;
+    for (Placed& placed : s.sources) {
+      placed.follow_id = k_invalid_entity_id;
+      placed.follow_scanned = false;
+    }
+  }
+
+  EntityId primary_id = k_invalid_entity_id;
+  EntityId secondary_id = k_invalid_entity_id;
+  Vec3 primary{0.0f};
+  Vec3 secondary{0.0f};
+  bool have_primary = false;
+  bool have_secondary = false;
+  if (scene != nullptr) {
+    resolveActors(*scene, preset, have_primary, primary_id, primary,
+                  have_secondary, secondary_id, secondary);
+    if (!isValid(cam_id) && have_primary) {
       listener = primary;
     }
   }

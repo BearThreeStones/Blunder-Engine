@@ -165,6 +165,7 @@ bool SlintDynamicHud::loadFromProject(const std::filesystem::path& project_root,
                                       std::string_view font_file_rel_path,
                                       bool show_window,
                                       std::string* out_error) {
+  const bool was_active = (g_active_dynamic_hud == this);
   unload();
   auto fail = [&](std::string msg) -> bool {
     m_impl->last_error = std::move(msg);
@@ -269,6 +270,9 @@ bool SlintDynamicHud::loadFromProject(const std::filesystem::path& project_root,
     m_impl->instance = std::move(handle);
     m_impl->project_root = canonicalNormalized(project_root);
     m_impl->last_error.clear();
+    if (was_active) {
+      g_active_dynamic_hud = this;
+    }
     if (out_error != nullptr) {
       out_error->clear();
     }
@@ -286,7 +290,10 @@ void SlintDynamicHud::unload() {
   if (g_active_dynamic_hud == this) {
     g_active_dynamic_hud = nullptr;
   }
-  m_impl->instance.reset();
+  if (m_impl->instance.has_value()) {
+    (*m_impl->instance)->hide();
+    m_impl->instance.reset();
+  }
   m_impl->project_root.clear();
   m_impl->declared_properties.clear();
   m_impl->property_aliases.clear();
@@ -488,7 +495,16 @@ bool SlintDynamicHud::setImageFromContentPath(
     if (!std::filesystem::is_regular_file(abs, ec) || ec) {
       return false;
     }
-    slint::Image loaded = slint::Image::load_from_path(abs.string().c_str());
+    slint::Image loaded;
+    try {
+      loaded = slint::Image::load_from_path(abs.string().c_str());
+    } catch (const std::exception&) {
+      return false;
+    }
+    const auto sz = loaded.size();
+    if (sz.width == 0u || sz.height == 0u) {
+      return false;
+    }
     it = m_impl->image_cache.emplace(cache_key, std::move(loaded)).first;
   }
   return (*m_impl->instance)

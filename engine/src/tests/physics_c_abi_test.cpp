@@ -48,8 +48,8 @@ int main() {
   ObjectDB::clear();
   ClassDB::initialize();
 
-  expect_true("abi version 22", blunder_engine_abi_version() == 22);
-  expect_true("header version 22", BLUNDER_ENGINE_C_ABI_VERSION == 22);
+  expect_true("abi version 23", blunder_engine_abi_version() == 23);
+  expect_true("header version 23", BLUNDER_ENGINE_C_ABI_VERSION == 23);
 
   auto scenes = eastl::make_shared<SceneSystem>();
   g_runtime_global_context.m_scene_system = scenes;

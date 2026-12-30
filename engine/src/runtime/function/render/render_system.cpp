@@ -1597,7 +1597,7 @@ bool RenderSystem::recordCameraPreviewPass(
   m_draw_table.buildSortedTransparentDraws(cam.position,
                                            preview_transparent_draws,
                                            m_transparent_sort_scratch,
-                                           /*include_bone_palette=*/false,
+                                           /*include_bone_palette=*/true,
                                            resolveJobSystem());
 
   if (!m_camera_preview_deferred) {

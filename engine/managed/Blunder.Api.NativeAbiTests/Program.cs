@@ -461,7 +461,7 @@ static unsafe class Program
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
 
-        Expect(Native.AbiVersion == 22, "Native.AbiVersion is 22");
+        Expect(Native.AbiVersion == 23, "Native.AbiVersion is 23");
 
         BlunderNativeAbi missingVersion = default;
         bool rejectedMissingVersion = false;
@@ -476,7 +476,7 @@ static unsafe class Program
         Expect(rejectedMissingVersion, "Register must reject null engine_abi_version");
 
         BlunderNativeAbi oldVersion = default;
-        oldVersion.engine_abi_version = &StubAbiVersion21;
+        oldVersion.engine_abi_version = &StubAbiVersion22;
         bool rejectedOldVersion = false;
         try
         {
@@ -485,10 +485,10 @@ static unsafe class Program
         catch (ArgumentException ex)
         {
             rejectedOldVersion =
-                ex.Message.Contains("version 21 is older than 22", StringComparison.Ordinal);
+                ex.Message.Contains("version 22 is older than 23", StringComparison.Ordinal);
         }
         Expect(rejectedOldVersion,
-            "Register must reject v21 ABI before completeness check reads appended slots");
+            "Register must reject v22 ABI before completeness check reads appended slots");
 
         BlunderNativeAbi incomplete = default;
         incomplete.engine_abi_version = &StubAbiVersion;
@@ -1557,7 +1557,7 @@ static unsafe class Program
     static int StubAbiVersion() => 42;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubAbiVersion21() => 21;
+    static int StubAbiVersion22() => 22;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static ulong StubObjectCreate() => 7;

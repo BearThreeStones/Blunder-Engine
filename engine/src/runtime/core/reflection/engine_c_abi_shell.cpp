@@ -271,6 +271,9 @@ int blunder_hud_poll_callback(char* out_name, int name_cap, char* out_arg,
     return BLUNDER_ENGINE_ERROR;
   }
   *out_has_event = 0;
+  if (out_name == nullptr || name_cap <= 0) {
+    return BLUNDER_ENGINE_ERROR;
+  }
   Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
   if (hud == nullptr || !hud->isLoaded()) {
     return BLUNDER_ENGINE_OK;
@@ -279,10 +282,8 @@ int blunder_hud_poll_callback(char* out_name, int name_cap, char* out_arg,
   if (!hud->pollCallback(event)) {
     return BLUNDER_ENGINE_OK;
   }
-  if (out_name != nullptr && name_cap > 0) {
-    std::snprintf(out_name, static_cast<size_t>(name_cap), "%s",
-                  event.name.c_str());
-  }
+  std::snprintf(out_name, static_cast<size_t>(name_cap), "%s",
+                event.name.c_str());
   if (out_arg != nullptr && arg_cap > 0) {
     std::snprintf(out_arg, static_cast<size_t>(arg_cap), "%s",
                   event.arg.c_str());

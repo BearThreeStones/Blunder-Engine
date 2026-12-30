@@ -243,6 +243,9 @@ bool buildClipData(const cgltf_data* data, const cgltf_animation& animation,
       }
     }
   }
+  while (!extras_json.empty() && extras_json.back() == '\0') {
+    extras_json.pop_back();
+  }
   if (!extras_json.empty()) {
     try {
       const YAML::Node extras = YAML::Load(extras_json);

@@ -60,12 +60,12 @@ public static class PlayShell
         }
     }
 
-    public static unsafe void SetHook(Action<float> hook)
+    public static unsafe void SetHook(Action<float>? hook)
     {
         s_hook = hook;
         if (Native.IsRegistered)
         {
-            Native.blunder_flow_set_hook(&OnFlow);
+            Native.blunder_flow_set_hook(hook != null ? &OnFlow : null);
         }
     }
 
@@ -274,5 +274,15 @@ public static class PlayShell
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static void OnFlow(float deltaTime) => s_hook?.Invoke(deltaTime);
+    static void OnFlow(float deltaTime)
+    {
+        try
+        {
+            s_hook?.Invoke(deltaTime);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+    }
 }

@@ -12,7 +12,7 @@ internal static unsafe class Native
 {
     public const int Ok = 0;
     public const int Error = 1;
-    public const int AbiVersion = 22;
+    public const int AbiVersion = 23;
 
     static BlunderNativeAbi s_abi;
     static bool s_registered;

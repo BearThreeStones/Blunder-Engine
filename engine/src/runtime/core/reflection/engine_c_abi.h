@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 22
+#define BLUNDER_ENGINE_C_ABI_VERSION 23
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;

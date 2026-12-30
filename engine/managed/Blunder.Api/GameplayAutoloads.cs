@@ -19,11 +19,11 @@ public static class GameplayAutoloads
             return;
         }
 
-        s_ready = true;
         Launch.ShowLogos();
         GameSettings.Load();
         GameplayHost.InvokeReady();
         Assignment.MarkSceneSnowVisuals();
+        s_ready = true;
         // Do not ConsumePendingContinue here: Continue writes the marker after Ready.
         // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
     }
@@ -102,7 +102,15 @@ public static class GameplayAutoloads
             LeashSim.UpdateRibbonVisualOnly();
         }
         CameraRig.Tick(deltaTime, paused);
-        bool worldDirty = GameplayHost.InvokePostCameraTick(deltaTime, paused);
+        bool worldDirty = false;
+        try
+        {
+            worldDirty = GameplayHost.InvokePostCameraTick(deltaTime, paused);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
         if (worldDirty || WorldContent.SyncFromNativeToGameStatus())
