@@ -2,7 +2,7 @@ namespace Blunder;
 
 /// <summary>
 /// Ticks the 11 Godot autoload responsibilities from C#. Signal work stays
-/// <see cref="Message.Send"/> 1:1 via <see cref="GameMessages"/>.
+/// <see cref="Message.Send"/> 1:1.
 /// </summary>
 public static class GameplayAutoloads
 {
@@ -19,11 +19,11 @@ public static class GameplayAutoloads
             return;
         }
 
-        s_ready = true;
         Launch.ShowLogos();
         GameSettings.Load();
-        GameContext.Bind();
+        GameplayHost.InvokeReady();
         Assignment.MarkSceneSnowVisuals();
+        s_ready = true;
         // Do not ConsumePendingContinue here: Continue writes the marker after Ready.
         // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
     }
@@ -102,10 +102,18 @@ public static class GameplayAutoloads
             LeashSim.UpdateRibbonVisualOnly();
         }
         CameraRig.Tick(deltaTime, paused);
-        WorldParade.Tick(deltaTime, paused);
+        bool worldDirty = false;
+        try
+        {
+            worldDirty = GameplayHost.InvokePostCameraTick(deltaTime, paused);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
-        if (WorldParade.ConsumeStatusDirty() || WorldContent.SyncFromNativeToGameStatus())
+        if (worldDirty || WorldContent.SyncFromNativeToGameStatus())
         {
             Persist.RequestAutoSave();
         }
@@ -124,10 +132,9 @@ public static class GameplayAutoloads
         string readings = PlaytestReadings.Sample(deltaTime);
         Native.blunder_log(Debug.SeverityLog, "PN " + readings, null);
 
+        string status = GameplayHost.GetPlaytestStatus() ?? "fsm idle loco 0 msg none";
         string note =
-            "fsm " + PindaGameplay.LatestState +
-            " loco " + PindaGameplay.LatestLoco.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-            " msg " + PindaGameplay.LatestMessage +
+            status +
             " L" + LeashSim.PathLength.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) +
             " game " + GameStatus.Current +
             " save " + (GameSettings.AutoSave ? "1" : "0") +
@@ -147,7 +154,7 @@ public static class GameplayAutoloads
         LeashSim.ResetTopology();
         PlaytestReadings.Reset();
         Launch.Reset();
-        GameContext.Clear();
+        GameplayHost.InvokeReset();
         Topple.Clear();
         Wiggle.Clear();
         Persist.ClearRegistrations();

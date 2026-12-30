@@ -2369,7 +2369,7 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_set_spring_bone_stiffness,
                           "blunder_skeleton_modifier_set_spring_bone_stiffness");
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_get_spring_bone_stiffness,
-                          "blunder_skeleton_modifier_set_spring_bone_stiffness");
+                          "blunder_skeleton_modifier_get_spring_bone_stiffness");
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_set_spring_bone_drag,
                           "blunder_skeleton_modifier_set_spring_bone_drag");
   BLUNDER_NATIVE_ABI_LOAD(skeleton_modifier_get_spring_bone_drag,

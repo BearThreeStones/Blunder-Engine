@@ -391,9 +391,8 @@ float3 tonemapAgx(float3 color)
     return max(val, float3(0.0, 0.0, 0.0));
 }
 
-// Trilinear sample of DogWalk's real 33x33x33 3D LUT strip (`lut_world_01.png`,
-// 1089x33: X = slice_b * N + r, Y = g) applied in display sRGB space to match
-// Godot `WorldEnvironment.adjustment_color_correction`.
+// Trilinear sample of a 33x33x33 3D LUT strip (1089x33: X = slice_b * N + r,
+// Y = g) applied in display sRGB space to match color correction grading.
 float3 sampleWorldLut3D(float3 srgb)
 {
     uint lutW;

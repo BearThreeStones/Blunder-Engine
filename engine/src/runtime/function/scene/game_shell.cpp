@@ -245,11 +245,14 @@ void GameShell::clearShellAction(uint32_t mask) {
 }
 
 void GameShell::ackShellRequest(uint32_t mask, bool succeeded) {
+  const uint32_t manual_save =
+      static_cast<uint32_t>(GameShellRequest::ManualSave);
+  const bool manual_save_was_pending =
+      (m_pending_requests & manual_save) != 0u;
   m_pending_requests &= ~mask;
   m_last_ack_mask = mask;
   m_last_ack_succeeded = succeeded;
-  if ((mask & static_cast<uint32_t>(GameShellRequest::ManualSave)) != 0u &&
-      succeeded) {
+  if (manual_save_was_pending && (mask & manual_save) != 0u && succeeded) {
     m_continue_enabled = true;
   }
 }

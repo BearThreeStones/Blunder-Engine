@@ -60,12 +60,12 @@ public static class PlayShell
         }
     }
 
-    public static unsafe void SetHook(Action<float> hook)
+    public static unsafe void SetHook(Action<float>? hook)
     {
         s_hook = hook;
         if (Native.IsRegistered)
         {
-            Native.blunder_flow_set_hook(&OnFlow);
+            Native.blunder_flow_set_hook(hook != null ? &OnFlow : null);
         }
     }
 
@@ -93,6 +93,24 @@ public static class PlayShell
 
     public static void SetSubtitle(string text, float seconds) =>
         Native.blunder_shell_set_subtitle(text, seconds);
+
+    public static bool SendGameShellCommand(int command, float value = 0f) =>
+        Native.IsRegistered && Native.blunder_game_shell_command(command, value) == Native.Ok;
+
+    public static bool TryGetGameShellState(out int screen, out bool ending, out float blend)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_game_shell_get_state(out screen, out int endingFlag, out blend) != Native.Ok)
+        {
+            screen = ScreenGameplay;
+            ending = false;
+            blend = 0f;
+            return false;
+        }
+
+        ending = endingFlag != 0;
+        return true;
+    }
 
     public static int TakeCommand()
     {
@@ -256,5 +274,15 @@ public static class PlayShell
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static void OnFlow(float deltaTime) => s_hook?.Invoke(deltaTime);
+    static void OnFlow(float deltaTime)
+    {
+        try
+        {
+            s_hook?.Invoke(deltaTime);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+    }
 }

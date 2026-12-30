@@ -72,7 +72,9 @@ public static class HostExports
             }
 
             string fullPath = Path.GetFullPath(path);
-            s_gameAssembly = s_gameAlc.LoadFromAssemblyPath(fullPath);
+            Assembly loaded = s_gameAlc.LoadFromAssemblyPath(fullPath);
+            RuntimeHelpers.RunModuleConstructor(loaded.ManifestModule.ModuleHandle);
+            s_gameAssembly = loaded;
             return Native.Ok;
         }
         catch (Exception ex)
@@ -361,6 +363,17 @@ public static class HostExports
         PeerTable.Clear();
         Native.blunder_lifecycle_clear_hooks();
         Native.blunder_message_clear_hook();
+        GameplayAutoloads.ResetForTests();
+        GameplayHost.SetReadyHook(null);
+        GameplayHost.SetResetHook(null);
+        GameplayHost.SetTickHook(null);
+        GameplayHost.SetPostCameraTickHook(null);
+        GameplayHost.SetPlaytestStatusProvider(null);
+        GameplayHost.PrimaryActorGroup = "Player";
+        GameplayHost.SecondaryActorGroup = "Companion";
+        GameplayHost.DefaultSaveSubdir = "Default";
+        PlayShell.SetHook(null);
+        PlayShell.ResetManagedRequestsForTests();
         ObjectHandle.ClearRegistry();
     }
 
@@ -542,7 +555,7 @@ public static class HostExports
     {
         try
         {
-            global::Blunder.GameplayAutoloads.Tick(deltaTime, paused != 0);
+            global::Blunder.GameplayHost.Tick(deltaTime, paused != 0);
         }
         catch (Exception ex)
         {

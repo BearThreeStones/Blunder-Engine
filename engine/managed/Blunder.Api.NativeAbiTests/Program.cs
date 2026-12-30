@@ -461,7 +461,7 @@ static unsafe class Program
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
 
-        Expect(Native.AbiVersion == 22, "Native.AbiVersion is 22");
+        Expect(Native.AbiVersion == 23, "Native.AbiVersion is 23");
 
         BlunderNativeAbi missingVersion = default;
         bool rejectedMissingVersion = false;
@@ -476,7 +476,7 @@ static unsafe class Program
         Expect(rejectedMissingVersion, "Register must reject null engine_abi_version");
 
         BlunderNativeAbi oldVersion = default;
-        oldVersion.engine_abi_version = &StubAbiVersion21;
+        oldVersion.engine_abi_version = &StubAbiVersion22;
         bool rejectedOldVersion = false;
         try
         {
@@ -485,10 +485,10 @@ static unsafe class Program
         catch (ArgumentException ex)
         {
             rejectedOldVersion =
-                ex.Message.Contains("version 21 is older than 22", StringComparison.Ordinal);
+                ex.Message.Contains("version 22 is older than 23", StringComparison.Ordinal);
         }
         Expect(rejectedOldVersion,
-            "Register must reject v21 ABI before completeness check reads appended slots");
+            "Register must reject v22 ABI before completeness check reads appended slots");
 
         BlunderNativeAbi incomplete = default;
         incomplete.engine_abi_version = &StubAbiVersion;
@@ -749,13 +749,13 @@ static unsafe class Program
         tree.TimeSeekExplicitElapse = true;
         Expect(s_timeSeekExplicit == 1, "TimeSeekExplicitElapse set");
         Expect(tree.TimeSeekExplicitElapse, "TimeSeekExplicitElapse get");
-        Expect(tree.SetBlend2Clips("is_right", "POSE-chocomel-turn_left", "POSE-chocomel-turn_right"),
+        Expect(tree.SetBlend2Clips("is_right", "POSE-actor-turn_left", "POSE-actor-turn_right"),
             "SetBlend2Clips");
         tree.SetBlend2Amount("is_right", 0.4f);
         Expect(Math.Abs(tree.GetBlend2Amount("is_right") - 0.4f) < 0.0001f, "Blend2 amount");
         tree.SetBlend2BoneFilterEnabled("Bark Blending", true);
         Expect(tree.AddBlend2BoneFilterBone("Bark Blending", "P-ear-1-L"), "Blend2 bone filter");
-        Expect(tree.SetStateClip("Idle", "LOOP-chocomel-idle"), "SetStateClip Idle");
+        Expect(tree.SetStateClip("Idle", "LOOP-actor-idle"), "SetStateClip Idle");
         Expect(tree.CurrentState == "Idle", "CurrentState Idle");
 
         s_paperMouthOpenAmount = 0.0f;
@@ -923,26 +923,88 @@ static unsafe class Program
         Expect(Wiggle.Count == 1, "Wiggle registered");
         Launch.ShowLogos();
         Expect(Launch.Shown, "Launch shown");
-        Expect(GameMessages.PindaWalk == "PindaWalk", "PindaWalk contract");
-        Expect(GameMessages.PindaIdle == "PindaIdle", "PindaIdle contract");
-        ObjectHandle host = ObjectHandle.GetOrCreate(7);
-        AnimationTree tree = host.EnsureAnimationTree();
-        Expect(ChocomelAnimationTree.Apply(tree), "ChocomelAnimationTree.Apply");
-        PindaGameplay pinda = new();
-        Expect(pinda.ApplyTree(tree), "PindaGameplay.ApplyTree");
-        Expect(pinda.Travel(tree, PindaCharacterState.Sliding), "Pinda ice");
-        Expect(pinda.Travel(tree, PindaCharacterState.Stuck), "Pinda stuck");
-        Expect(pinda.BeginInteraction(tree, PindaInteraction.Pet), "Pinda pet");
-        Expect(pinda.BeginInteraction(tree, PindaInteraction.Hug), "Pinda hug");
-        Expect(pinda.BeginInteraction(tree, PindaInteraction.Snowman), "Pinda snowman");
-        Expect(pinda.Travel(tree, PindaCharacterState.Gate), "Pinda door");
-        Expect(pinda.Travel(tree, PindaCharacterState.Cinematic), "Pinda opening");
-        Expect(SpringBoneChains.Logo.Length == 4, "logo chain count");
-        Expect(SpringBoneChains.CloudRig.Length == 21, "CloudRig chain count");
-        SpringBone[] logo = SpringBoneChains.ApplyLogo(host);
-        Expect(logo.Length == 4, "ApplyLogo");
-        SpringBone[] cloud = SpringBoneChains.ApplyCloudRig(host);
-        Expect(cloud.Length == 21, "ApplyCloudRig");
+        int hostReady = 0;
+        int hostReset = 0;
+        int hostPostCamera = 0;
+        int hostTicks = 0;
+        bool hostLastPaused = false;
+        string origPrimary = GameplayHost.PrimaryActorGroup;
+        string origSecondary = GameplayHost.SecondaryActorGroup;
+        string origSubdir = GameplayHost.DefaultSaveSubdir;
+        bool origInInteraction = Persist.ActorInInteraction;
+        GameState origState = GameStatus.Current;
+        bool origBlockAutoSave = Persist.BlockAutoSave;
+        bool origSequenceGate = Persist.SequenceGateActive;
+        try
+        {
+            GameplayHost.PrimaryActorGroup = "TestPrimary";
+            GameplayHost.SecondaryActorGroup = "TestSecondary";
+            GameplayHost.DefaultSaveSubdir = "TestGame";
+            Expect(GameplayHost.PrimaryActorGroup == "TestPrimary" &&
+                   GameplayHost.SecondaryActorGroup == "TestSecondary" &&
+                   GameplayHost.DefaultSaveSubdir == "TestGame",
+                "GameplayHost actor/save defaults round-trip");
+            Expect(GameplayHost.IsNativeRegistered, "GameplayHost.IsNativeRegistered matches ABI state");
+
+            GameplayHost.SetReadyHook(() => hostReady++);
+            GameplayHost.SetResetHook(() => hostReset++);
+            GameplayHost.SetPostCameraTickHook((dt, paused) =>
+            {
+                if (dt > 0f && !paused)
+                {
+                    hostPostCamera++;
+                    return true;
+                }
+
+                return false;
+            });
+            Expect(GameplayHost.InvokePostCameraTick(0.016f, paused: false) && hostPostCamera == 1,
+                "GameplayHost post-camera tick hook returns dirty");
+            Expect(!GameplayHost.InvokePostCameraTick(0.016f, paused: true) && hostPostCamera == 1,
+                "GameplayHost post-camera tick hook paused branch");
+            GameplayHost.InvokeReady();
+            GameplayHost.InvokeReset();
+            Expect(hostReady == 1 && hostReset == 1, "GameplayHost ready/reset hooks");
+
+            GameStatus.SetState(GameState.Gameplay);
+            Persist.BlockAutoSave = false;
+            Persist.SequenceGateActive = false;
+            Persist.ActorInInteraction = true;
+            Expect(!Persist.CanSave, "Persist.ActorInInteraction blocks CanSave");
+            Persist.ActorInInteraction = false;
+            Expect(Persist.CanSave, "Persist.CanSave restores after ActorInInteraction clears");
+
+            GameplayHost.SetPlaytestStatusProvider(() => "fsm custom loco 1 msg Custom");
+            Expect(GameplayHost.GetPlaytestStatus() == "fsm custom loco 1 msg Custom",
+                "GameplayHost playtest status provider");
+            GameplayHost.SetTickHook((dt, paused) =>
+            {
+                if (dt > 0f)
+                {
+                    hostTicks++;
+                }
+
+                hostLastPaused = paused;
+            });
+            GameplayHost.Tick(0.016f, paused: true);
+            Expect(hostTicks == 1 && hostLastPaused, "GameplayHost tick hook");
+        }
+        finally
+        {
+            GameplayHost.PrimaryActorGroup = origPrimary;
+            GameplayHost.SecondaryActorGroup = origSecondary;
+            GameplayHost.DefaultSaveSubdir = origSubdir;
+            Persist.ActorInInteraction = origInInteraction;
+            Persist.BlockAutoSave = origBlockAutoSave;
+            Persist.SequenceGateActive = origSequenceGate;
+            GameStatus.SetState(origState);
+            GameplayHost.SetReadyHook(null);
+            GameplayHost.SetResetHook(null);
+            GameplayHost.SetPostCameraTickHook(null);
+            GameplayHost.SetTickHook(null);
+            GameplayHost.SetPlaytestStatusProvider(null);
+        }
+        Expect(GameplayHost.GetPlaytestStatus() == null, "GameplayHost status cleared");
         GameplayAutoloads.ResetForTests();
     }
 
@@ -1495,7 +1557,7 @@ static unsafe class Program
     static int StubAbiVersion() => 42;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubAbiVersion21() => 21;
+    static int StubAbiVersion22() => 22;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static ulong StubObjectCreate() => 7;

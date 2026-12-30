@@ -20,7 +20,7 @@ public readonly record struct WorldParticleStats(
     int CollisionBoxes);
 
 /// <summary>
-/// Managed bridge to native AudioSystem bus volumes and DogWalk audio / particle stats.
+/// Managed bridge to native AudioSystem bus volumes and world audio / particle stats.
 /// Safe to call when Native ABI is unregistered (unit tests can install a bus volume sink).
 /// </summary>
 public static class Audio

@@ -36,6 +36,8 @@ public static class WalkMotion
     public const float KidPullSnow = 1.5f;
     public const float KidPullIce = 10f;
 
+    public static string PushStateName { get; set; } = "Pushing";
+
     static Vec2 s_plan;
     static Vec2 s_heading = new(1f, 0f);
 
@@ -88,7 +90,7 @@ public static class WalkMotion
             return;
         }
 
-        ObjectHandle? dog = FirstInGroup("Chocomel");
+        ObjectHandle? dog = FirstInGroup(GameplayHost.PrimaryActorGroup);
         CharacterController? controller = dog?.CharacterController;
         if (dog == null || controller == null)
         {
@@ -138,7 +140,7 @@ public static class WalkMotion
         else
         {
             WalkTerrain terrain = Probe(dog.WorldPosition);
-            ObjectHandle? kid = FirstInGroup("Pinda");
+            ObjectHandle? kid = FirstInGroup(GameplayHost.SecondaryActorGroup);
             float kidDistance = 1e9f;
             Vec2 toKid = default;
             float kidSpeed = 0f;
@@ -339,7 +341,7 @@ public static class WalkMotion
         if (speed >= moveGate)
         {
             state = pose == 2
-                ? "Pushing Pinda"
+                ? PushStateName
                 : pose == 1 ? "Pulling" : "Moving";
         }
 
@@ -352,7 +354,7 @@ public static class WalkMotion
                 current == "Idle" ||
                 current == "Moving" ||
                 current == "Pulling" ||
-                current == "Pushing Pinda" ||
+                current == PushStateName ||
                 current == "Locomotion";
             if (speed < moveGate && !locomotion)
             {
@@ -371,7 +373,7 @@ public static class WalkMotion
             if (current != state)
             {
                 if (!tree.Travel(state) &&
-                    (state == "Pulling" || state == "Pushing Pinda"))
+                    (state == "Pulling" || state == PushStateName))
                 {
                     tree.Travel("Moving");
                 }

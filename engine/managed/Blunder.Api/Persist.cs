@@ -7,7 +7,7 @@ namespace Blunder;
 /// Godot SaveManager autoload. Walks registered savers and the <c>Persist</c> group.
 /// Auto-save runs every 5 seconds during Gameplay when <see cref="GameSettings.AutoSave"/>
 /// is enabled. Triggered via 1:1 <see cref="Message.Send"/> of
-/// <see cref="GameMessages.TriggerAutoSave"/>, not a SignalBus.
+/// the auto-save message, not a SignalBus.
 /// </summary>
 public static class Persist
 {
@@ -18,7 +18,7 @@ public static class Persist
     public static int SaveCount => s_saveCount;
     public static int RegistrationCount => s_entries.Count;
     public static bool SequenceGateActive { get; set; }
-    public static bool PindaInInteraction { get; set; }
+    public static bool ActorInInteraction { get; set; }
 
     static string? s_saveDirectoryOverride;
 
@@ -41,7 +41,7 @@ public static class Persist
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Blunder",
-                "DogWalk");
+                GameplayHost.DefaultSaveSubdir);
         }
         set => s_saveDirectoryOverride = string.IsNullOrEmpty(value) ? null : value;
     }
@@ -59,7 +59,7 @@ public static class Persist
         !BlockAutoSave &&
         GameStatus.Current == GameState.Gameplay &&
         !SequenceGateActive &&
-        !PindaInInteraction;
+        !ActorInInteraction;
 
     public static void Register(Func<string> save, Action<string> load)
     {
@@ -96,7 +96,7 @@ public static class Persist
         s_timer = AutoSaveInterval;
         s_saveCount = 0;
         SequenceGateActive = false;
-        PindaInInteraction = false;
+        ActorInInteraction = false;
     }
 
     public static void ResetTimer() => s_timer = AutoSaveInterval;
