@@ -122,8 +122,13 @@ void ContentBrowserSystem::shutdown() {
 }
 
 eastl::string ContentBrowserSystem::rootVirtualPath(ContentRoot root) {
-  return root == ContentRoot::Assets ? eastl::string("assets/")
-                                     : eastl::string("resources/");
+  if (root == ContentRoot::Assets) {
+    return eastl::string("assets/");
+  }
+  if (root == ContentRoot::Scripts) {
+    return eastl::string("scripts/");
+  }
+  return eastl::string("resources/");
 }
 
 ContentRoot ContentBrowserSystem::rootFromVirtualPath(
@@ -131,6 +136,10 @@ ContentRoot ContentBrowserSystem::rootFromVirtualPath(
   if (virtual_path.compare(0, 7, "assets/") == 0 ||
       virtual_path == "assets") {
     return ContentRoot::Assets;
+  }
+  if (virtual_path.compare(0, 8, "scripts/") == 0 ||
+      virtual_path == "scripts") {
+    return ContentRoot::Scripts;
   }
   return ContentRoot::Resources;
 }
@@ -183,6 +192,13 @@ std::filesystem::path ContentBrowserSystem::resolveVirtualAbsolute(
       relative.erase(0, 7);
     }
     return m_file_system->resolveAsset(
+        std::filesystem::path(relative.c_str()));
+  }
+  if (root == ContentRoot::Scripts) {
+    if (relative.compare(0, 8, "scripts/") == 0) {
+      relative.erase(0, 8);
+    }
+    return m_file_system->resolveScript(
         std::filesystem::path(relative.c_str()));
   }
   if (relative.compare(0, 10, "resources/") == 0) {
@@ -726,7 +742,12 @@ void ContentBrowserSystem::rebuildGrid() {
   eastl::vector<ContentBrowserGridItem> file_items;
 
   for (const ContentEntry& entry : m_entries) {
-    if (rootFromVirtualPath(entry.virtual_path) != m_active_root) {
+    const ContentRoot entry_root = rootFromVirtualPath(entry.virtual_path);
+    const bool visible_root =
+        entry_root == m_active_root ||
+        (m_active_root == ContentRoot::Assets &&
+         entry_root == ContentRoot::Scripts);
+    if (!visible_root) {
       continue;
     }
 
@@ -899,6 +920,9 @@ void ContentBrowserSystem::rebuildVisibleTree() {
   };
 
   walk(walk, root_path, 0);
+  if (m_active_root == ContentRoot::Assets && findEntry("scripts/") != nullptr) {
+    walk(walk, eastl::string("scripts/"), 0);
+  }
 }
 
 bool ContentBrowserSystem::canReparentEntry(

@@ -1,0 +1,107 @@
+{
+  "name": "blunder-vscode",
+  "displayName": "Blunder Engine",
+  "description": "C# scripting, workspace sync, debugging, templates, and hot reload for Blunder Engine projects.",
+  "version": "0.1.0",
+  "publisher": "blunder-engine",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Debuggers",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "workspaceContains:project.blunder",
+    "workspaceContains:project.yaml",
+    "workspaceContains:Scripts/*.csproj",
+    "onCommand:blunder.syncWorkspace",
+    "onCommand:blunder.selectEngine",
+    "onCommand:blunder.buildScripts",
+    "onCommand:blunder.testScripts",
+    "onCommand:blunder.buildAndReload",
+    "onCommand:blunder.newBehaviourScript",
+    "onCommand:blunder.launchPlayerAndGetPid",
+    "onCommand:blunder.pickEngineProcess"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "blunder.syncWorkspace",
+        "title": "Blunder: Sync Workspace"
+      },
+      {
+        "command": "blunder.selectEngine",
+        "title": "Blunder: Select Engine Build"
+      },
+      {
+        "command": "blunder.buildScripts",
+        "title": "Blunder: Build Scripts"
+      },
+      {
+        "command": "blunder.testScripts",
+        "title": "Blunder: Run Script Tests"
+      },
+      {
+        "command": "blunder.buildAndReload",
+        "title": "Blunder: Build & Reload Scripts"
+      },
+      {
+        "command": "blunder.newBehaviourScript",
+        "title": "Blunder: New C# Behaviour Script"
+      },
+      {
+        "command": "blunder.launchPlayerAndGetPid",
+        "title": "Blunder: Launch Player (Debug Attach)"
+      },
+      {
+        "command": "blunder.pickEngineProcess",
+        "title": "Blunder: Pick Running Editor/Player Process"
+      }
+    ],
+    "configuration": {
+      "title": "Blunder Engine",
+      "properties": {
+        "blunder.engineRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the Blunder Engine repository root (highest priority engine discovery override)."
+        },
+        "blunder.buildDir": {
+          "type": "string",
+          "default": "",
+          "description": "Relative build directory under engineRoot (e.g. build/ninja-debug) or absolute path to a bin/<Config> directory containing engine_editor and Blunder.Api.dll."
+        },
+        "blunder.autoReloadOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically build and hot-reload scripts when saving a C# file under Scripts/."
+        },
+        "blunder.playScene": {
+          "type": "string",
+          "default": "",
+          "description": "Scene asset path relative to the project root (e.g. Assets/Scenes/Main.scene.asset) for Launch Player & Attach. Auto-selects the first scene when empty."
+        },
+        "blunder.mcpPipePath": {
+          "type": "string",
+          "default": "",
+          "description": "Override path for the Blunder Editor MCP named pipe (Windows) or Unix domain socket (Linux/macOS)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test out/test/projectDetection.test.js out/test/engineDiscovery.test.js out/test/workspaceSync.test.js out/test/mcpClient.test.js out/test/reloadService.test.js out/test/scriptTemplate.test.js out/test/debugSupport.test.js",
+    "package": "npm run compile && npx vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.2",
+    "typescript": "^5.7.0"
+  }
+}

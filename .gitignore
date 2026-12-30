@@ -116,6 +116,11 @@ Play-*-Verify.bat
 engine/src/tests/fixtures/**/bin/
 engine/src/tests/fixtures/**/obj/
 
+# VS Code extension build & packaging artifacts
+tools/vscode-blunder/node_modules/
+tools/vscode-blunder/out/
+tools/vscode-blunder/*.vsix
+
 # Guardrail Layer 2: local scratch / crash / state artifacts
 # Ignore debug-*/play-* files anywhere and root scratch dirs, without ignoring nested openspec/**/play-*/ dirs
 [Dd]ebug-*

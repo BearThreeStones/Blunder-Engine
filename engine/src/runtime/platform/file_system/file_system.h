@@ -15,6 +15,7 @@ enum class ContentRoot : uint8_t {
   Assets = 0,
   Resources = 1,
   EngineShaders = 2,
+  Scripts = 3,
 };
 
 struct ContentRootInfo {
@@ -44,6 +45,9 @@ struct FileSystemInitInfo {
 
   // Subdirectory (relative to project_root) that contains built-in shader sources.
   std::filesystem::path shader_subdir{"engine/shaders"};
+
+  // Subdirectory (relative to project_root) that contains C# gameplay scripts.
+  std::filesystem::path scripts_subdir{"Scripts"};
 };
 
 /// FileSystem is the only place in the engine that touches std::filesystem
@@ -67,6 +71,7 @@ class BLUNDER_CORE_API FileSystem final {
   const std::filesystem::path& getAssetRoot() const { return m_asset_root; }
   const std::filesystem::path& getResourcesRoot() const { return m_resources_root; }
   const std::filesystem::path& getShaderRoot() const { return m_shader_root; }
+  const std::filesystem::path& getScriptsRoot() const { return m_scripts_root; }
   const std::filesystem::path& getExecutableDir() const {
     return m_executable_dir;
   }
@@ -91,8 +96,12 @@ class BLUNDER_CORE_API FileSystem final {
   std::filesystem::path resolveShader(
       const std::filesystem::path& relative) const;
 
+  /// Resolve relative to the Scripts root (i.e. `<project>/Scripts/<rel>`).
+  std::filesystem::path resolveScript(
+      const std::filesystem::path& relative) const;
+
   /// Resolve a virtual content path (`Assets/...`, `Resources/...`,
-  /// `shaders/...`, `engine/shaders/...`), project-relative path, or absolute
+  /// `Scripts/...`, `shaders/...`, `engine/shaders/...`), project-relative path, or absolute
   /// path into a normalized filesystem path. Returns empty for empty input.
   std::filesystem::path resolveContentPath(
       const std::filesystem::path& path) const;
@@ -168,6 +177,7 @@ class BLUNDER_CORE_API FileSystem final {
   std::filesystem::path m_asset_root;
   std::filesystem::path m_resources_root;
   std::filesystem::path m_shader_root;
+  std::filesystem::path m_scripts_root;
   bool m_is_initialized{false};
 };
 

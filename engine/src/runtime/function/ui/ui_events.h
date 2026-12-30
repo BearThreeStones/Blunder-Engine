@@ -32,6 +32,8 @@ enum class UiEventKind : uint8_t {
   browserPathSegmentClicked,
   browserMeshAssetSelected,
   openSceneAsset,
+  openScriptInExternalEditor,
+  openBehaviourInExternalEditor,
   openAnimationTreeAsset,
   openAnimationTreeCanvasFromGuid,
   openDirtySaveAndOpen,

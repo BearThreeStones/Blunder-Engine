@@ -125,6 +125,9 @@ class BLUNDER_CORE_API ContentBrowserSystem final {
 
   const ContentEntry* findEntry(const eastl::string& virtual_path) const;
 
+  std::filesystem::path resolveVirtualAbsolute(
+      const eastl::string& virtual_path) const;
+
  private:
   static eastl::string rootVirtualPath(ContentRoot root);
   static ContentRoot rootFromVirtualPath(const eastl::string& virtual_path);
@@ -134,8 +137,6 @@ class BLUNDER_CORE_API ContentBrowserSystem final {
   static eastl::string joinVirtualPath(const eastl::string& folder,
                                        const eastl::string& file_name);
 
-  std::filesystem::path resolveVirtualAbsolute(
-      const eastl::string& virtual_path) const;
   eastl::string makeUniqueDestinationName(const eastl::string& folder_virtual,
                                           const eastl::string& file_name) const;
   bool isAssetsRootPath(const eastl::string& virtual_path) const;

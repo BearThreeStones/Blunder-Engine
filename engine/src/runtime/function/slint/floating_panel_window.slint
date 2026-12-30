@@ -367,6 +367,7 @@ export component FloatingPanelWindow inherits Window {
     callback inspector-add-behaviour(string);
     callback inspector-remove-behaviour(int);
     callback inspector-reorder-behaviour(int, int);
+    callback inspector-open-behaviour-script(string);
     callback inspector-commit-behaviour-prop(int, string, string, float, bool, bool);
     callback inspector-add-skeleton-modifier(string);
     callback inspector-remove-skeleton-modifier(int);
@@ -414,6 +415,7 @@ export component FloatingPanelWindow inherits Window {
     callback browser-item-press(string, float, float);
     callback browser-item-move(string, float, float);
     callback browser-item-release(string, float, float);
+    callback browser-item-double-clicked(string);
     callback browser-search-changed(string);
     callback browser-path-segment-clicked(string);
     callback browser-sort-clicked(int);
@@ -674,6 +676,7 @@ export component FloatingPanelWindow inherits Window {
                 add-behaviour(type) => { root.inspector-add-behaviour(type); }
                 remove-behaviour(id) => { root.inspector-remove-behaviour(id); }
                 reorder-behaviour(from, to) => { root.inspector-reorder-behaviour(from, to); }
+                open-behaviour-script(type-name) => { root.inspector-open-behaviour-script(type-name); }
                 commit-behaviour-prop(id, key, text, number, flag, commit) => {
                     root.inspector-commit-behaviour-prop(id, key, text, number, flag, commit);
                 }
@@ -897,6 +900,7 @@ export component FloatingPanelWindow inherits Window {
                 item-press(path, x, y) => { root.browser-item-press(path, x, y); }
                 item-move(path, x, y) => { root.browser-item-move(path, x, y); }
                 item-release(path, x, y) => { root.browser-item-release(path, x, y); }
+                item-double-clicked(path) => { root.browser-item-double-clicked(path); }
                 search-changed(text) => { root.browser-search-changed(text); }
                 path-segment-clicked(path) => { root.browser-path-segment-clicked(path); }
                 sort-clicked(column) => { root.browser-sort-clicked(column); }

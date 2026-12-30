@@ -188,6 +188,7 @@ export component InspectorPanel inherits Rectangle {
     callback add-behaviour(string);
     callback remove-behaviour(int);
     callback reorder-behaviour(int, int);
+    callback open-behaviour-script(string);
     callback commit-behaviour-prop(int, string, string, float, bool, bool);
 
     in property <[SkeletonModifierRow]> skeleton-modifiers: [];
@@ -1751,6 +1752,10 @@ export component InspectorPanel inherits Rectangle {
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                                 overflow: elide;
+                            }
+                            if !behaviour.missing: EditorButton {
+                                text: "Open in VS Code";
+                                clicked => { root.open-behaviour-script(behaviour.type-name); }
                             }
                             if i > 0: up-touch := TouchArea {
                                 mouse-cursor: pointer;

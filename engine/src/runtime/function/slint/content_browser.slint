@@ -9,6 +9,7 @@ import {
     EditorIconTexture,
     EditorIconAnimation,
     EditorIconFile,
+    EditorIconScript,
     EditorIconViewLayout,
 } from "editor_icons.slint";
 
@@ -136,6 +137,7 @@ export component ContentBrowser {
     callback item-press(string, float, float);
     callback item-move(string, float, float);
     callback item-release(string, float, float);
+    callback item-double-clicked(string);
     callback layout-drag-active-changed(bool);
     callback search-changed(string);
     callback search-focus-changed(bool);
@@ -445,9 +447,11 @@ export component ContentBrowser {
                                     width: 100%;
                                     height: 100%;
                                     target-path: row.path;
-                                    show-new: true;
-                                    show-rename: row.path != "assets" && row.path != "assets/";
-                                    show-delete: row.path != "assets" && row.path != "assets/";
+                                    show-new: row.path != "scripts" && row.path != "scripts/";
+                                    show-rename: row.path != "assets" && row.path != "assets/"
+                                        && row.path != "scripts" && row.path != "scripts/";
+                                    show-delete: row.path != "assets" && row.path != "assets/"
+                                        && row.path != "scripts" && row.path != "scripts/";
                                     enabled: root.context-menus-enabled;
                                     new-folder(path) => { root.new-folder-requested(path); }
                                     new-scene(path) => { root.new-scene-requested(path); }
@@ -729,6 +733,10 @@ export component ContentBrowser {
                                                 icon-size: 16px;
                                                 icon-color: EditorTheme.icon;
                                             }
+                                            if tile.type-kind == 6: EditorIconScript {
+                                                icon-size: 16px;
+                                                icon-color: EditorTheme.icon;
+                                            }
                                         }
 
                                         Rectangle {
@@ -833,6 +841,9 @@ export component ContentBrowser {
                                                 root.item-release(tile.path,
                                                     self.mouse-x / 1px, self.mouse-y / 1px);
                                             }
+                                            double-clicked => {
+                                                root.item-double-clicked(tile.path);
+                                            }
                                             pointer-event(event) => {
                                                 if (event.button == PointerEventButton.left
                                                     && event.kind == PointerEventKind.down) {
@@ -872,10 +883,14 @@ export component ContentBrowser {
                                         show-new: tile.is-dir;
                                         show-scene-actions: tile.is-scene;
                                         show-rename: tile.path != "assets"
-                                            && tile.path != "assets/";
+                                            && tile.path != "assets/"
+                                            && tile.path != "scripts"
+                                            && tile.path != "scripts/";
                                         show-delete: !tile.is-dir
                                             || (tile.path != "assets"
-                                                && tile.path != "assets/");
+                                                && tile.path != "assets/"
+                                                && tile.path != "scripts"
+                                                && tile.path != "scripts/");
                                         visible: !renaming;
                                         enabled: root.context-menus-enabled && !renaming;
                                         new-folder(path) => { root.new-folder-requested(path); }

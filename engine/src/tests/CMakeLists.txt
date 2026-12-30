@@ -2682,6 +2682,29 @@ target_precompile_headers(content_browser_test
 add_test(NAME content_browser_test
          COMMAND content_browser_test)
 
+add_executable(external_editor_test
+    "external_editor_test.cpp"
+)
+
+target_link_libraries(external_editor_test
+    PRIVATE blunder_engine_core
+)
+
+target_include_directories(external_editor_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+if(MSVC)
+    target_compile_options(external_editor_test PRIVATE /Zc:preprocessor)
+endif()
+
+target_precompile_headers(external_editor_test
+    REUSE_FROM blunder_runtime_pch
+)
+
+add_test(NAME external_editor_test
+         COMMAND external_editor_test)
+
 add_executable(asset_yaml_test
     "asset_yaml_test.cpp"
 )

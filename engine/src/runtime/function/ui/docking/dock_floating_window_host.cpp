@@ -1265,6 +1265,12 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         m_callbacks.on_inspector_reorder_behaviour(from_index, to_index);
       }
     });
+    component->on_inspector_open_behaviour_script(
+        [this](const slint::SharedString& type_name) {
+          if (m_callbacks.on_inspector_open_behaviour_script) {
+            m_callbacks.on_inspector_open_behaviour_script(type_name);
+          }
+        });
     component->on_inspector_commit_behaviour_prop(
         [this](int behaviour_id, const slint::SharedString& key,
                const slint::SharedString& text, float number, bool flag, bool commit) {
@@ -1840,6 +1846,12 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
         [this](const slint::SharedString& path, float x, float y) {
           if (m_callbacks.on_browser_item_release) {
             m_callbacks.on_browser_item_release(path, x, y);
+          }
+        });
+    component->on_browser_item_double_clicked(
+        [this](const slint::SharedString& path) {
+          if (m_callbacks.on_browser_item_double_clicked) {
+            m_callbacks.on_browser_item_double_clicked(path);
           }
         });
     component->on_browser_search_changed([this](const slint::SharedString& text) {
