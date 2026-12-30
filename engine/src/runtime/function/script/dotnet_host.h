@@ -57,7 +57,7 @@ class BLUNDER_CORE_API DotNetHost {
   /// True after a successful `loadGameAssembly`.
   bool hasGameAssembly() const { return m_game_assembly_loaded; }
 
-  /// One DogWalk C# frame (camera, leash, walk). No-op when the host is down.
+  /// One project C# gameplay frame (camera, leash, walk). No-op when the host is down.
   bool tickGameplay(float delta_time, bool paused);
 
   void shutdown();

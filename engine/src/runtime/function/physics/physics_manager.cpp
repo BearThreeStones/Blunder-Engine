@@ -497,7 +497,7 @@ bool PhysicsManager::moveAndSlide(SceneInstance& scene, EntityId entity_id,
   }
   const Vec3 world_pos = floatVecFromPhysics(result.pose.position) - offset_world;
   // CCT Unique pose follows entity local +Z; write world translation back as local
-  // when the entity is unparented (DogWalk fixture). Parented: convert via parent world.
+  // when the entity is unparented. Parented: convert via parent world.
   Vec3 local = world_pos;
   const EntityId parent_id = entity->getParentId();
   if (isValid(parent_id)) {

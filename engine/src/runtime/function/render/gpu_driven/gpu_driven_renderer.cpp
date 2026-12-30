@@ -414,9 +414,7 @@ void fillInstance(GpuDrivenInstanceGpu& inst, const GpuDrivenDraw& draw,
         draw.material->getBaseColorTextureAsset();
     const eastl::string& tex_path =
         albedo ? albedo->getVirtualPath() : eastl::string{};
-    const bool watch = tex_path.find("chocomel") != eastl::string::npos ||
-                       tex_path.find("Chocomel") != eastl::string::npos ||
-                       tex_path.find("snow_gen_albedo") != eastl::string::npos;
+    const bool watch = tex_path.find("snow_gen_albedo") != eastl::string::npos;
     if (watch) {
       ++s_bindless_logs;
       LOG_INFO(

@@ -331,7 +331,7 @@ void writeMethodKeysAnimationGltfFixture(const fs::path& gltf_path) {
   ],
   "buffers": [{
     "byteLength": 74,
-    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPw=="
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAA="
   }]
 })";
   writeTextFile(gltf_path, gltf);
@@ -404,7 +404,7 @@ void writeSkinnedMeshWithGeometryGltfFixture(const fs::path& gltf_path) {
   ],
   "buffers": [{
     "byteLength": 74,
-    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPw=="
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAA="
   }]
 })";
   writeTextFile(gltf_path, gltf);
@@ -856,7 +856,7 @@ void importExternalFilesPairsCompanionsIntoMeshImport() {
   eastl::string mismatch_descriptor_yaml;
   expect_true(
       "bone-mismatched companion clip descriptor remains registered",
-      file_system.readText(project / "Assets" / "Animations" /
+      file_system.readText(project / "Assets" / "Meshes" /
                                "LOOP-walk.animation.yaml",
                            mismatch_descriptor_yaml));
   AnimationClipAssetDescriptor mismatch_descriptor{};
@@ -1079,10 +1079,10 @@ void importRealDogWalkChocomelSources() {
               fs::exists(batch_project / "Resources" / "Models" /
                          "Chocomel" / host_bin.filename()));
   expect_true("real Chocomel batch registers idle clip by companion stem",
-              fs::exists(batch_project / "Assets" / "Animations" /
+              fs::exists(batch_project / "Assets" / "Meshes" /
                          "LOOP-chocomel-idle.animation.yaml"));
   expect_true("real Chocomel batch registers walk clip by companion stem",
-              fs::exists(batch_project / "Assets" / "Animations" /
+              fs::exists(batch_project / "Assets" / "Meshes" /
                          "LOOP-chocomel-walk.animation.yaml"));
   const auto expect_registered_clip =
       [&](const fs::path& descriptor_path, const char* read_label,
@@ -1107,13 +1107,13 @@ void importRealDogWalkChocomelSources() {
         }
       };
   expect_registered_clip(
-      batch_project / "Assets" / "Animations" /
+      batch_project / "Assets" / "Meshes" /
           "LOOP-chocomel-idle.animation.yaml",
       "real Chocomel idle clip descriptor is readable",
       "real Chocomel idle clip descriptor parses",
       "real Chocomel idle clip is registered by GUID");
   expect_registered_clip(
-      batch_project / "Assets" / "Animations" /
+      batch_project / "Assets" / "Meshes" /
           "LOOP-chocomel-walk.animation.yaml",
       "real Chocomel walk clip descriptor is readable",
       "real Chocomel walk clip descriptor parses",
@@ -1171,9 +1171,9 @@ void importRealDogWalkChocomelSources() {
               !disconnected_results.empty() &&
                   disconnected_results[0].companion_animation_paths.empty());
   expect_true("real disconnected Chocomel host registers no LOOP clips",
-              !fs::exists(disconnected_project / "Assets" / "Animations" /
+              !fs::exists(disconnected_project / "Assets" / "Meshes" /
                           "LOOP-chocomel-idle.animation.yaml") &&
-                  !fs::exists(disconnected_project / "Assets" / "Animations" /
+                  !fs::exists(disconnected_project / "Assets" / "Meshes" /
                               "LOOP-chocomel-walk.animation.yaml"));
 
   eastl::string disconnected_mesh_yaml;
@@ -1241,9 +1241,9 @@ void importRealDogWalkChocomelSources() {
               !co_located_results.empty() &&
                   co_located_results[0].companion_animation_paths.size() == 2);
   expect_true("real co-located Chocomel registers both LOOP clips",
-              fs::exists(co_located_project / "Assets" / "Animations" /
+              fs::exists(co_located_project / "Assets" / "Meshes" /
                          "LOOP-chocomel-idle.animation.yaml") &&
-                  fs::exists(co_located_project / "Assets" / "Animations" /
+                  fs::exists(co_located_project / "Assets" / "Meshes" /
                              "LOOP-chocomel-walk.animation.yaml"));
   eastl::string co_located_mesh_yaml;
   expect_true(

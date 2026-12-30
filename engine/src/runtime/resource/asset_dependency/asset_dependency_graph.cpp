@@ -80,7 +80,7 @@ void AssetDependencyGraph::rebuildFromProject(FileSystem& file_system,
 
     if (endsWith(virtual_path, ".scene.asset")) {
       Scene scene;
-      if (SceneSerializer::deserialize(text, scene)) {
+      if (SceneSerializer::deserialize(text, scene, &registry)) {
         for (const SceneEntityDefinition& entity : scene.getEntities()) {
           if (isValidGuidFormat(entity.mesh_virtual_path)) {
             addDependent(entity.mesh_virtual_path, guid);

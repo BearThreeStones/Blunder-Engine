@@ -5,7 +5,7 @@
 namespace Blunder {
 
 /// One frame of walk, leash, and camera inputs from the game script.
-/// The engine applies this. It does not own the DogWalk numbers.
+/// The engine applies this. It does not own game-specific tuning numbers.
 struct WalkDrive final {
   bool active{false};
   float dog_cap{0.0f};
@@ -39,7 +39,7 @@ struct WalkDrive final {
   float stick_y{0.0f};
   int use_stick{0};
   /// When use_stamina is set, game vitals supply stamina and fallen state so
-  /// pull/drag uses the same stamina as DogWalkVitals.
+  /// pull/drag uses the same stamina as game vitals.
   float stamina{10.0f};
   int fallen{0};
   int use_stamina{0};

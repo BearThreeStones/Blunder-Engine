@@ -207,7 +207,8 @@ bool buildTrackFromChannel(const cgltf_animation_channel& channel,
   return !out_track.keys.empty();
 }
 
-bool buildClipData(const cgltf_animation& animation, AnimationClipData& out_data) {
+bool buildClipData(const cgltf_data* data, const cgltf_animation& animation,
+                   AnimationClipData& out_data) {
   out_data = {};
   out_data.name = animation.name != nullptr ? eastl::string(animation.name)
                                             : eastl::string();
@@ -223,9 +224,28 @@ bool buildClipData(const cgltf_animation& animation, AnimationClipData& out_data
     out_data.tracks.push_back(track);
   }
 
+  std::string extras_json;
   if (animation.extras.data != nullptr && animation.extras.data[0] != '\0') {
+    extras_json = animation.extras.data;
+  } else if (data != nullptr &&
+             animation.extras.end_offset > animation.extras.start_offset) {
+    cgltf_size json_size = 0;
+    if (cgltf_copy_extras_json(data, &animation.extras, nullptr, &json_size) ==
+            cgltf_result_success &&
+        json_size > 0) {
+      extras_json.resize(static_cast<size_t>(json_size) + 1u, '\0');
+      cgltf_size copied = json_size + 1u;
+      if (cgltf_copy_extras_json(data, &animation.extras, extras_json.data(),
+                                 &copied) == cgltf_result_success) {
+        extras_json.resize(static_cast<size_t>(json_size));
+      } else {
+        extras_json.clear();
+      }
+    }
+  }
+  if (!extras_json.empty()) {
     try {
-      const YAML::Node extras = YAML::Load(animation.extras.data);
+      const YAML::Node extras = YAML::Load(extras_json);
       const YAML::Node method_keys = extras["method_keys"];
       if (method_keys && method_keys.IsSequence()) {
         for (const auto& key_node : method_keys) {
@@ -513,7 +533,7 @@ eastl::vector<ImportResult> processAnimationClipsFromGltf(
        ++animation_index) {
     const cgltf_animation& animation = data->animations[animation_index];
     AnimationClipData clip_data;
-    if (!buildClipData(animation, clip_data)) {
+    if (!buildClipData(data, animation, clip_data)) {
       continue;
     }
 

@@ -297,7 +297,7 @@ void AssetCompilerService::setAssetImportService(
 }
 
 void AssetCompilerService::rebuildDependencyGraph() {
-  if (!m_is_initialized) {
+  if (m_file_system == nullptr || m_asset_registry == nullptr) {
     return;
   }
   m_dependency_graph.rebuildFromProject(*m_file_system, *m_asset_registry);
@@ -306,7 +306,7 @@ void AssetCompilerService::rebuildDependencyGraph() {
 
 eastl::vector<eastl::string> AssetCompilerService::dependentsOf(
     const eastl::string& guid) const {
-  if (!m_is_initialized || guid.empty()) {
+  if (guid.empty()) {
     return {};
   }
   return m_dependency_graph.dependentsOf(guid);

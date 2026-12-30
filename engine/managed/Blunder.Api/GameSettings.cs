@@ -348,7 +348,9 @@ public static class GameSettings
         }
 
         PushAudioVolumes();
+#pragma warning disable CS0618
         string marker = PendingSettingsReloadPath;
+#pragma warning restore CS0618
         if (File.Exists(marker))
         {
             try

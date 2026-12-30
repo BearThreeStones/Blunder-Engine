@@ -577,14 +577,20 @@ int main() {
   {
     const SlangCompiler::GraphicsProgramResult camera_gizmo =
         compiler.compileGraphicsProgram("engine/shaders/camera_gizmo.slang");
-    if (!layoutHasSequentialBindings(camera_gizmo.layout, 1)) {
+    uint32_t cg_bindings[] = {0, 1};
+    uint32_t cg_sets[] = {0, 0};
+    ShaderDescriptorKind cg_kinds[] = {ShaderDescriptorKind::UniformBuffer,
+                                       ShaderDescriptorKind::StorageBuffer};
+    if (!shaderResourceBindingsMatch(camera_gizmo.layout, cg_bindings, 2,
+                                     cg_sets, cg_kinds)) {
       dumpBindings("camera_gizmo.slang", camera_gizmo.layout);
     }
     expect_true("camera_gizmo.slang compiles graphics VS/FS",
                 camera_gizmo.vertex.spirv_code.size() > 0 &&
                     camera_gizmo.fragment.spirv_code.size() > 0);
     expect_true("camera_gizmo.slang binding 0",
-                layoutHasSequentialBindings(camera_gizmo.layout, 1));
+                shaderResourceBindingsMatch(camera_gizmo.layout, cg_bindings, 2,
+                                            cg_sets, cg_kinds));
   }
 
   // Deferred Render Path (ADR 0062): G-buffer geometry binds the Bindless
@@ -799,24 +805,25 @@ int main() {
   }
 
   {
-    uint32_t bindings[] = {0, 1, 2, 3, 4, 5, 6, 7};
-    uint32_t sets[] = {0, 0, 0, 0, 0, 0, 0, 0};
+    uint32_t bindings[] = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1};
+    uint32_t sets[] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1};
     ShaderDescriptorKind kinds[] = {
         ShaderDescriptorKind::UniformBuffer, ShaderDescriptorKind::StorageBuffer,
         ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer,
         ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer,
-        ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer};
+        ShaderDescriptorKind::StorageBuffer, ShaderDescriptorKind::StorageBuffer,
+        ShaderDescriptorKind::SampledImage,  ShaderDescriptorKind::Sampler};
     const SlangCompiler::MeshProgramResult shadow_mesh =
         compiler.compileMeshProgram("engine/shaders/shadow_mesh.slang");
-    if (!shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 8, sets,
+    if (!shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 10, sets,
                                      kinds)) {
       dumpBindings("shadow_mesh.slang", shadow_mesh.layout);
     }
     expect_true("shadow_mesh.slang layout",
-                shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 8, sets,
-                                            kinds));
-    expect_true("shadow_mesh.slang does not bind the Bindless set 1",
-                !layoutUsesSet(shadow_mesh.layout, 1));
+                shaderResourceBindingsMatch(shadow_mesh.layout, bindings, 10,
+                                            sets, kinds));
+    expect_true("shadow_mesh.slang binds the Bindless set 1",
+                layoutUsesSet(shadow_mesh.layout, 1));
   }
 
   {

@@ -9,7 +9,7 @@
 
 namespace Blunder {
 
-/// Runtime localization string table for the DogWalk Slint game shell and
+/// Runtime localization string table for the project Slint game shell and
 /// gameplay subtitles. Defaults to English (`en`) and falls back to `en` then
 /// the raw key so missing keys never render blank or crash.
 class BLUNDER_CORE_API Localization final {

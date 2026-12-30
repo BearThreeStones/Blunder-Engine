@@ -359,8 +359,8 @@ GltfSceneImporter::ImportResult importGltfDocument(
 
     if (node->skin != nullptr) {
       // Host the skin Skeleton on the attach root (character Object that owns
-      // AnimationTree / AnimationPlayer), not on every GEO mesh node. Chocomel
-      // ships skin on each GEO-*; populating per-node left mesh renderers
+      // AnimationTree / AnimationPlayer), not on every GEO mesh node. Multi-part
+      // rigs ship skin on each GEO-*; populating per-node left mesh renderers
       // bound to rest-pose child Skeletons while the root Tree wrote poses
       // nowhere the GPU palette read.
       const EntityId skeleton_host_id =
@@ -701,7 +701,7 @@ uint32_t streamPriorityForEntity(const eastl::string& name, const Vec3& position
   } else if (dist_sq < 10000.0f) {
     priority = 200000u;
   }
-  if (containsInsensitive(name, "chocomel")) {
+  if (containsInsensitive(name, "rig") || containsInsensitive(name, "armature")) {
     priority += 1000000u;
   } else if (containsInsensitive(name, "hub")) {
     priority += 500000u;
@@ -1174,7 +1174,7 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
   const auto attach_begin = std::chrono::steady_clock::now();
   const Vec3 stream_focus = resolveStreamFocus(instance);
 
-  // Walk live entities, not findEntityByName. Duplicate names (Chocomel Unique
+  // Walk live entities, not findEntityByName. Duplicate names (character root
   // vs SubRoot bone) last-win the name map and would bind the glTF under the
   // wrong host. Snapshot count: import push_back must not visit new children.
   const size_t authored_count = instance.getEntityCount();
