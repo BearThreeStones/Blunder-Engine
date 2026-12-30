@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 using System.Text;
+using System.Text.Json;
 
 namespace Blunder.ScriptHost;
 
@@ -11,18 +13,26 @@ namespace Blunder.ScriptHost;
 public static class HostExports
 {
     static Assembly? s_gameAssembly;
+    static GameAssemblyLoadContext? s_gameAlc;
 
     /// <summary>
-    /// Loads game assemblies while forcing Blunder.Api to ScriptHost's copy.
-    /// Default ALC probing can still materialize a second Api and break
-    /// Behaviour type identity even with a Resolving hook.
-    /// Shared Api also means <see cref="RegisterNativeAbi"/> registration is
-    /// visible to game assemblies (one Native static table).
+    /// Collectible ALC that loads game assemblies (and companion DLLs in
+    /// <c>_baseDir</c>) from memory streams so Windows never locks files on
+    /// disk during in-place rebuilds. Forces Blunder.Api and Blunder.ScriptHost
+    /// to resolve to ScriptHost's copies so Behaviour type identity and the
+    /// registered Native C-ABI table stay unified.
     /// </summary>
-    sealed class GameAssemblyLoadContext : System.Runtime.Loader.AssemblyLoadContext
+    sealed class GameAssemblyLoadContext : AssemblyLoadContext
     {
-        public GameAssemblyLoadContext() : base(isCollectible: false) { }
+        readonly string _baseDir;
 
+        public GameAssemblyLoadContext(string baseDir)
+            : base(name: "BlunderGameScripts", isCollectible: true)
+        {
+            _baseDir = baseDir;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             if (assemblyName.Name == "Blunder.Api")
@@ -30,11 +40,34 @@ public static class HostExports
                 return typeof(Behaviour).Assembly;
             }
 
+            if (assemblyName.Name == "Blunder.ScriptHost")
+            {
+                return typeof(HostExports).Assembly;
+            }
+
+            if (!string.IsNullOrEmpty(_baseDir) && !string.IsNullOrEmpty(assemblyName.Name))
+            {
+                string candidate = Path.Combine(_baseDir, assemblyName.Name + ".dll");
+                if (File.Exists(candidate))
+                {
+                    return LoadAssemblyFromDiskNoLock(this, candidate);
+                }
+            }
+
             return null;
         }
     }
 
-    static readonly GameAssemblyLoadContext s_gameAlc = new();
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static Assembly LoadAssemblyFromDiskNoLock(GameAssemblyLoadContext alc, string fullPath)
+    {
+        byte[] dllBytes = File.ReadAllBytes(fullPath);
+        string pdbPath = Path.ChangeExtension(fullPath, ".pdb");
+        byte[]? pdbBytes = File.Exists(pdbPath) ? File.ReadAllBytes(pdbPath) : null;
+        using MemoryStream dllStream = new(dllBytes);
+        using MemoryStream? pdbStream = pdbBytes != null ? new MemoryStream(pdbBytes) : null;
+        return alc.LoadFromStream(dllStream, pdbStream);
+    }
 
     /// <summary>
     /// Stores the native C-ABI function-pointer table into Blunder.Api.
@@ -60,6 +93,98 @@ public static class HostExports
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void LoadGameAssemblyCore(string fullPath)
+    {
+        string baseDir = Path.GetDirectoryName(fullPath) ?? "";
+        GameAssemblyLoadContext alc = new(baseDir);
+        try
+        {
+            Assembly loaded = LoadAssemblyFromDiskNoLock(alc, fullPath);
+            RuntimeHelpers.RunModuleConstructor(loaded.ManifestModule.ModuleHandle);
+            s_gameAlc = alc;
+            s_gameAssembly = loaded;
+        }
+        catch
+        {
+            s_gameAssembly = null;
+            s_gameAlc = null;
+            alc.Unload();
+            throw;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static WeakReference? UnloadGameAssemblyCore()
+    {
+        if (s_gameAlc == null && s_gameAssembly == null)
+        {
+            PeerTable.ClearAndDetachNativePeers();
+            ObjectHandle.ClearRegistry();
+            GameplayAutoloads.ResetForReload();
+            return null;
+        }
+
+        PeerTable.ClearAndDetachNativePeers();
+        ObjectHandle.ClearRegistry();
+        GameplayAutoloads.ResetForReload();
+
+        WeakReference? alcRef = s_gameAlc != null
+            ? new WeakReference(s_gameAlc, trackResurrection: true)
+            : null;
+        s_gameAssembly = null;
+        GameAssemblyLoadContext? alc = s_gameAlc;
+        s_gameAlc = null;
+        alc?.Unload();
+        return alcRef;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static bool UnloadAndCollectGameAssembly()
+    {
+        WeakReference? alcRef = UnloadGameAssemblyCore();
+        if (alcRef != null)
+        {
+            for (int i = 0; i < 10 && alcRef.IsAlive; ++i)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+            }
+
+            if (alcRef.IsAlive)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            }
+        }
+
+        return alcRef == null || !alcRef.IsAlive;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static unsafe int UnloadGameAssembly(int* outUnloaded)
+    {
+        try
+        {
+            bool unloaded = UnloadAndCollectGameAssembly();
+            if (outUnloaded != null)
+            {
+                *outUnloaded = unloaded ? 1 : 0;
+            }
+
+            return Native.Ok;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"UnloadGameAssembly exception: {ex}");
+            if (outUnloaded != null)
+            {
+                *outUnloaded = 0;
+            }
+
+            return Native.Error;
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int LoadGameAssembly(IntPtr utf8Path)
     {
@@ -71,10 +196,13 @@ public static class HostExports
                 return Native.Error;
             }
 
+            if (s_gameAlc != null || s_gameAssembly != null)
+            {
+                _ = UnloadAndCollectGameAssembly();
+            }
+
             string fullPath = Path.GetFullPath(path);
-            Assembly loaded = s_gameAlc.LoadFromAssemblyPath(fullPath);
-            RuntimeHelpers.RunModuleConstructor(loaded.ManifestModule.ModuleHandle);
-            s_gameAssembly = loaded;
+            LoadGameAssemblyCore(fullPath);
             return Native.Ok;
         }
         catch (Exception ex)
@@ -82,6 +210,94 @@ public static class HostExports
             Console.Error.WriteLine($"LoadGameAssembly exception: {ex}");
             return Native.Error;
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static unsafe int AttachBehaviourCore(
+        ulong objectId, string typeName, ulong preferredId, ulong* behaviourId)
+    {
+        Type? type = ResolveBehaviourType(typeName);
+        if (type == null)
+        {
+            Console.Error.WriteLine(
+                $"AttachBehaviour: type not found: {typeName}");
+            return Native.Error;
+        }
+
+        if (!typeof(Behaviour).IsAssignableFrom(type) || type.IsAbstract)
+        {
+            Console.Error.WriteLine(
+                $"AttachBehaviour: not a Behaviour: {type.FullName} " +
+                $"(base={type.BaseType?.AssemblyQualifiedName} " +
+                $"mvid={type.BaseType?.Assembly.ManifestModule.ModuleVersionId}; " +
+                $"expected={typeof(Behaviour).AssemblyQualifiedName} " +
+                $"mvid={typeof(Behaviour).Assembly.ManifestModule.ModuleVersionId})");
+            return Native.Error;
+        }
+
+        ulong id;
+        bool mountedExisting = false;
+        if (preferredId != 0)
+        {
+            // Scene restore already created the slot; bind a peer only.
+            IntPtr existingPeer =
+                Native.blunder_object_get_behaviour_peer(objectId, preferredId);
+            if (existingPeer != IntPtr.Zero)
+            {
+                *behaviourId = preferredId;
+                return Native.Ok;
+            }
+
+            id = preferredId;
+            mountedExisting = true;
+        }
+        else
+        {
+            id = Native.blunder_object_add_behaviour(objectId, typeName);
+            if (id == 0)
+            {
+                Console.Error.WriteLine(
+                    $"AttachBehaviour: add_behaviour failed for object {objectId}");
+                return Native.Error;
+            }
+        }
+
+        object? instance = Activator.CreateInstance(type);
+        if (instance is not Behaviour behaviour)
+        {
+            Console.Error.WriteLine(
+                $"AttachBehaviour: CreateInstance type mismatch: {instance?.GetType().FullName}");
+            if (!mountedExisting)
+            {
+                Native.blunder_object_remove_behaviour(objectId, id);
+            }
+
+            return Native.Error;
+        }
+
+        ObjectHandle host = ObjectHandle.GetOrCreate(objectId);
+        behaviour.Object = host;
+        behaviour.BehaviourId = id;
+        host.RegisterBehaviour(behaviour);
+
+        GCHandle handle = GCHandle.Alloc(behaviour, GCHandleType.Normal);
+        IntPtr peer = GCHandle.ToIntPtr(handle);
+        if (Native.blunder_object_set_behaviour_peer(objectId, id, peer) !=
+            Native.Ok)
+        {
+            Console.Error.WriteLine("AttachBehaviour: set_behaviour_peer failed");
+            handle.Free();
+            if (!mountedExisting)
+            {
+                Native.blunder_object_remove_behaviour(objectId, id);
+            }
+
+            return Native.Error;
+        }
+
+        PeerTable.Register(objectId, id, handle);
+        *behaviourId = id;
+        return Native.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -105,88 +321,7 @@ public static class HostExports
                 return Native.Error;
             }
 
-            Type? type = ResolveBehaviourType(typeName);
-            if (type == null)
-            {
-                Console.Error.WriteLine(
-                    $"AttachBehaviour: type not found: {typeName}");
-                return Native.Error;
-            }
-
-            if (!typeof(Behaviour).IsAssignableFrom(type) || type.IsAbstract)
-            {
-                Console.Error.WriteLine(
-                    $"AttachBehaviour: not a Behaviour: {type.FullName} " +
-                    $"(base={type.BaseType?.AssemblyQualifiedName} " +
-                    $"mvid={type.BaseType?.Assembly.ManifestModule.ModuleVersionId}; " +
-                    $"expected={typeof(Behaviour).AssemblyQualifiedName} " +
-                    $"mvid={typeof(Behaviour).Assembly.ManifestModule.ModuleVersionId})");
-                return Native.Error;
-            }
-
-            ulong id;
-            bool mountedExisting = false;
-            if (preferredId != 0)
-            {
-                // Scene restore already created the slot; bind a peer only.
-                IntPtr existingPeer =
-                    Native.blunder_object_get_behaviour_peer(objectId, preferredId);
-                if (existingPeer != IntPtr.Zero)
-                {
-                    *behaviourId = preferredId;
-                    return Native.Ok;
-                }
-
-                id = preferredId;
-                mountedExisting = true;
-            }
-            else
-            {
-                id = Native.blunder_object_add_behaviour(objectId, typeName);
-                if (id == 0)
-                {
-                    Console.Error.WriteLine(
-                        $"AttachBehaviour: add_behaviour failed for object {objectId}");
-                    return Native.Error;
-                }
-            }
-
-            object? instance = Activator.CreateInstance(type);
-            if (instance is not Behaviour behaviour)
-            {
-                Console.Error.WriteLine(
-                    $"AttachBehaviour: CreateInstance type mismatch: {instance?.GetType().FullName}");
-                if (!mountedExisting)
-                {
-                    Native.blunder_object_remove_behaviour(objectId, id);
-                }
-
-                return Native.Error;
-            }
-
-            ObjectHandle host = ObjectHandle.GetOrCreate(objectId);
-            behaviour.Object = host;
-            behaviour.BehaviourId = id;
-            host.RegisterBehaviour(behaviour);
-
-            GCHandle handle = GCHandle.Alloc(behaviour, GCHandleType.Normal);
-            IntPtr peer = GCHandle.ToIntPtr(handle);
-            if (Native.blunder_object_set_behaviour_peer(objectId, id, peer) !=
-                Native.Ok)
-            {
-                Console.Error.WriteLine("AttachBehaviour: set_behaviour_peer failed");
-                handle.Free();
-                if (!mountedExisting)
-                {
-                    Native.blunder_object_remove_behaviour(objectId, id);
-                }
-
-                return Native.Error;
-            }
-
-            PeerTable.Register(id, handle);
-            *behaviourId = id;
-            return Native.Ok;
+            return AttachBehaviourCore(objectId, typeName, preferredId, behaviourId);
         }
         catch (Exception ex)
         {
@@ -199,6 +334,21 @@ public static class HostExports
     /// Apply a JSON object of bool/number/string properties onto a mounted
     /// Behaviour. Unknown keys and type mismatches are skipped.
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int ApplyBehaviourPropertiesCore(ulong objectId, ulong behaviourId, string json)
+    {
+        if (!PeerTable.TryGet(objectId, behaviourId, out GCHandle handle) ||
+            handle.Target is not Behaviour behaviour)
+        {
+            Console.Error.WriteLine(
+                $"ApplyBehaviourProperties: no peer for object {objectId} behaviour {behaviourId}");
+            return Native.Error;
+        }
+
+        ApplyJsonProperties(behaviour, json);
+        return Native.Ok;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static unsafe int ApplyBehaviourProperties(
         ulong objectId, ulong behaviourId, IntPtr utf8Json)
@@ -216,20 +366,178 @@ public static class HostExports
                 return Native.Ok;
             }
 
-            if (!PeerTable.TryGet(behaviourId, out GCHandle handle) ||
-                handle.Target is not Behaviour behaviour)
-            {
-                Console.Error.WriteLine(
-                    $"ApplyBehaviourProperties: no peer for behaviour {behaviourId}");
-                return Native.Error;
-            }
-
-            ApplyJsonProperties(behaviour, json);
-            return Native.Ok;
+            return ApplyBehaviourPropertiesCore(objectId, behaviourId, json);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"ApplyBehaviourProperties exception: {ex}");
+            return Native.Error;
+        }
+    }
+
+    /// <summary>
+    /// Captures public instance fields and readable+writable non-indexer
+    /// properties of supported MVP types (bool, int, long, float, double,
+    /// string, and Nullable equivalents) as a UTF-8 JSON object.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static byte[]? CaptureBehaviourPropertiesCore(ulong objectId, ulong behaviourId)
+    {
+        if (!PeerTable.TryGet(objectId, behaviourId, out GCHandle handle) ||
+            handle.Target is not Behaviour behaviour)
+        {
+            return null;
+        }
+
+        return SerializeBehaviourProperties(behaviour);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static byte[] SerializeBehaviourProperties(Behaviour behaviour)
+    {
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream))
+        {
+            writer.WriteStartObject();
+            Type type = behaviour.GetType();
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+
+            foreach (FieldInfo field in type.GetFields(flags))
+            {
+                if (field.IsInitOnly || field.IsLiteral)
+                {
+                    continue;
+                }
+
+                if (!IsSupportedPropertyType(field.FieldType))
+                {
+                    continue;
+                }
+
+                WriteJsonMember(writer, field.Name, field.FieldType, field.GetValue(behaviour));
+            }
+
+            foreach (PropertyInfo property in type.GetProperties(flags))
+            {
+                if (!property.CanRead || !property.CanWrite ||
+                    property.GetIndexParameters().Length != 0 ||
+                    property.GetMethod?.IsPublic != true ||
+                    property.SetMethod?.IsPublic != true)
+                {
+                    continue;
+                }
+
+                if (!IsSupportedPropertyType(property.PropertyType))
+                {
+                    continue;
+                }
+
+                WriteJsonMember(
+                    writer, property.Name, property.PropertyType, property.GetValue(behaviour));
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return stream.ToArray();
+    }
+
+    static bool IsSupportedPropertyType(Type target)
+    {
+        Type underlying = Nullable.GetUnderlyingType(target) ?? target;
+        return underlying == typeof(bool) ||
+               underlying == typeof(int) ||
+               underlying == typeof(long) ||
+               underlying == typeof(float) ||
+               underlying == typeof(double) ||
+               underlying == typeof(string);
+    }
+
+    static void WriteJsonMember(
+        Utf8JsonWriter writer, string name, Type target, object? value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+
+        Type underlying = Nullable.GetUnderlyingType(target) ?? target;
+        if (underlying == typeof(bool) && value is bool b)
+        {
+            writer.WriteBoolean(name, b);
+        }
+        else if (underlying == typeof(int) && value is int i)
+        {
+            writer.WriteNumber(name, i);
+        }
+        else if (underlying == typeof(long) && value is long l)
+        {
+            writer.WriteNumber(name, l);
+        }
+        else if (underlying == typeof(float) && value is float f)
+        {
+            if (float.IsFinite(f))
+            {
+                writer.WriteNumber(name, f);
+            }
+        }
+        else if (underlying == typeof(double) && value is double d)
+        {
+            if (double.IsFinite(d))
+            {
+                writer.WriteNumber(name, d);
+            }
+        }
+        else if (underlying == typeof(string) && value is string s)
+        {
+            writer.WriteString(name, s);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static unsafe int CaptureBehaviourProperties(
+        ulong objectId, ulong behaviourId, byte* utf8Out, int capacity, int* outLength)
+    {
+        if (outLength != null)
+        {
+            *outLength = 0;
+        }
+
+        if (objectId == 0 || behaviourId == 0)
+        {
+            return Native.Error;
+        }
+
+        try
+        {
+            byte[]? utf8 = CaptureBehaviourPropertiesCore(objectId, behaviourId);
+            if (utf8 == null)
+            {
+                return Native.Error;
+            }
+
+            if (outLength != null)
+            {
+                *outLength = utf8.Length;
+            }
+
+            if (utf8Out == null)
+            {
+                return outLength != null ? Native.Ok : Native.Error;
+            }
+
+            if (capacity < utf8.Length + 1)
+            {
+                return Native.Error;
+            }
+
+            Marshal.Copy(utf8, 0, (IntPtr)utf8Out, utf8.Length);
+            utf8Out[utf8.Length] = 0;
+            return Native.Ok;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"CaptureBehaviourProperties exception: {ex}");
             return Native.Error;
         }
     }
@@ -284,6 +592,7 @@ public static class HostExports
     /// Test seam: 1 when Ready captured object-slot bag values that override
     /// scene declaration on mount (see scene_behaviour_mount_test).
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int GetProbeObjectBagWinsOk()
     {
@@ -321,6 +630,7 @@ public static class HostExports
     /// Test seam: 1 when Ready captured EnabledFlag/Speed/Label from the
     /// property bag (see ProbeBehaviour fixture).
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int GetProbePropertyOk()
     {
@@ -357,26 +667,21 @@ public static class HostExports
     /// <summary>
     /// Clears managed peer table and type-level lifecycle hooks (host shutdown).
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static void ShutdownCleanup()
     {
         PeerTable.Clear();
         Native.blunder_lifecycle_clear_hooks();
         Native.blunder_message_clear_hook();
-        GameplayAutoloads.ResetForTests();
-        GameplayHost.SetReadyHook(null);
-        GameplayHost.SetResetHook(null);
-        GameplayHost.SetTickHook(null);
-        GameplayHost.SetPostCameraTickHook(null);
-        GameplayHost.SetPlaytestStatusProvider(null);
-        GameplayHost.PrimaryActorGroup = "Player";
-        GameplayHost.SecondaryActorGroup = "Companion";
-        GameplayHost.DefaultSaveSubdir = "Default";
-        PlayShell.SetHook(null);
-        PlayShell.ResetManagedRequestsForTests();
-        ObjectHandle.ClearRegistry();
+        GameplayAutoloads.ResetForReload();
+        s_gameAssembly = null;
+        GameAssemblyLoadContext? alc = s_gameAlc;
+        s_gameAlc = null;
+        alc?.Unload();
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     static void ApplyJsonProperties(Behaviour behaviour, string json)
     {
         using System.Text.Json.JsonDocument doc =
@@ -463,6 +768,7 @@ public static class HostExports
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     static int ReadGameStaticInt(string typeName, string fieldName)
     {
         try
@@ -494,6 +800,7 @@ public static class HostExports
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     static int ReadGameStaticUInt(string typeName, string fieldName)
     {
         try
@@ -643,6 +950,7 @@ public static class HostExports
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     static Type? ResolveBehaviourType(string typeName)
     {
         if (s_gameAssembly != null)

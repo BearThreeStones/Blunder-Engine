@@ -262,8 +262,6 @@ int main() {
                 listed.find("\"name\":\"group\"") != std::string::npos);
     expect_true("mcp tools collider",
                 listed.find("\"name\":\"collider\"") != std::string::npos);
-    expect_true("mcp tools leash",
-                listed.find("\"name\":\"leash\"") != std::string::npos);
 
     SceneInstance scene;
     DocumentHistory history;
@@ -622,6 +620,118 @@ int main() {
     expect_true("live collider capture has png", !result.png.empty());
     expect_true("live collider capture not unreadable",
                 result.failure_code != k_request_capture_scene_unreadable);
+  }
+
+  {
+    EditorSessionLaunch session;
+    session.ok = true;
+    session.headless = true;
+    session.adapter = MachineAdapterKind::mcp;
+    MachineAdapterHost host;
+
+    const std::string list_resp = mcpHandleMessage(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}",
+        session, host);
+    expect_true("tools/list advertises scripts.reload",
+                list_resp.find("\"name\":\"scripts.reload\"") !=
+                    std::string::npos);
+    expect_true("tools/list scripts.reload has build prop",
+                list_resp.find("\"build\":{\"type\":\"boolean\"") !=
+                    std::string::npos);
+    expect_true("tools/list scripts.reload has project_root prop",
+                list_resp.find("\"project_root\":{\"type\":\"string\"") !=
+                    std::string::npos);
+    expect_true("tools/list scripts.reload has dll_path prop",
+                list_resp.find("\"dll_path\":{\"type\":\"string\"") !=
+                    std::string::npos);
+
+    // Missing project root fails cleanly.
+    EditorSessionLaunch no_root = cliLaunch("scripts.reload");
+    no_root.project_root.clear();
+    MachineResult res_no_root;
+    dispatchMachineAdapter(no_root, host, res_no_root);
+    expect_true("scripts.reload no root fails", !res_no_root.ok);
+    expect_true("scripts.reload no root code",
+                res_no_root.failure_code ==
+                    k_request_scripts_project_root_required);
+
+    // Missing DLL with --no-build fails cleanly.
+    EditorSessionLaunch missing_dll = cliLaunch("scripts.reload");
+    missing_dll.cli.scripts_build = false;
+    missing_dll.cli.scripts_dll_path =
+        (fs::temp_directory_path() / "blunder_nonexistent_scripts.dll")
+            .generic_string()
+            .c_str();
+    MachineResult res_missing;
+    dispatchMachineAdapter(missing_dll, host, res_missing);
+    expect_true("scripts.reload missing dll fails", !res_missing.ok);
+    expect_true("scripts.reload missing dll code",
+                res_missing.failure_code == k_request_scripts_missing_output);
+    expect_true("scripts.reload missing dll issue",
+                issueListHasCode(res_missing.issues,
+                                 k_issue_scripts_missing_output));
+
+    // Failed build_scripts_override returns scripts.build_failed + issue.
+    EditorSessionLaunch fail_build = cliLaunch("scripts.reload");
+    fail_build.project_root = fs::temp_directory_path();
+    host.project_root = fs::temp_directory_path();
+    host.build_scripts_override = [](const fs::path&) {
+      ScriptsBuildResult r;
+      r.ok = false;
+      r.error = "mock compiler error";
+      return r;
+    };
+    MachineResult res_fail_build;
+    dispatchMachineAdapter(fail_build, host, res_fail_build);
+    expect_true("scripts.reload build failed", !res_fail_build.ok);
+    expect_true("scripts.reload build failed code",
+                res_fail_build.failure_code == k_request_scripts_build_failed);
+    expect_true("scripts.reload build failed issue",
+                issueListHasCode(res_fail_build.issues,
+                                 k_issue_scripts_build_failed));
+
+    // Successful build_scripts_override returns catalog_only structured JSON.
+    const fs::path fake_dll =
+        fs::temp_directory_path() / "blunder_mock_scripts_reload.dll";
+    {
+      std::ofstream f(fake_dll, std::ios::binary | std::ios::trunc);
+      f << "MZ";
+    }
+    host.build_scripts_override = [fake_dll](const fs::path&) {
+      ScriptsBuildResult r;
+      r.ok = true;
+      r.output_dll = fake_dll;
+      return r;
+    };
+    MachineResult res_ok;
+    dispatchMachineAdapter(fail_build, host, res_ok);
+    expect_true("scripts.reload mock build ok", res_ok.ok);
+    expect_true("scripts.reload mock target catalog_only",
+                res_ok.scripts_reload.target == "catalog_only");
+    expect_true("scripts.reload mock built true", res_ok.scripts_reload.built);
+    const std::string json = machineResultJson(res_ok);
+    expect_true("scripts.reload json has object",
+                json.find("\"scripts_reload\":{\"built\":true") !=
+                    std::string::npos);
+    expect_true("scripts.reload json has target",
+                json.find("\"target\":\"catalog_only\"") != std::string::npos);
+    expect_true("scripts.reload json has old_alc_unloaded",
+                json.find("\"old_alc_unloaded\":true") != std::string::npos);
+
+    // MCP tools/call with build:false and explicit dll_path.
+    const std::string call_resp = mcpHandleMessage(
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{"
+        "\"name\":\"scripts.reload\",\"arguments\":{\"build\":false,"
+        "\"dll_path\":\"" +
+            fake_dll.generic_string() + "\"}}}",
+        session, host);
+    expect_true("mcp scripts.reload ok",
+                call_resp.find("\"isError\":false") != std::string::npos);
+    expect_true("mcp scripts.reload built false",
+                call_resp.find("\\\"built\\\":false") != std::string::npos);
+
+    std::error_code ec;
+    fs::remove(fake_dll, ec);
   }
 
   g_runtime_global_context.m_logger_system.reset();

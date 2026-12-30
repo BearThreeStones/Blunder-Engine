@@ -83,6 +83,36 @@ int main() {
     expect_true("cmd patch", patch.command == PlayIpcCommand::Patch);
     expect_true("cmd patch json", patch.patch_json == "{\"address\":\"Hero\"}");
   }
+  {
+    expect_true("cmd reload-scripts without path unknown",
+                parsePlayIpcCommandLine("reload-scripts") ==
+                    PlayIpcCommand::Unknown);
+    const PlayIpcHostCommand rs = parsePlayIpcHostCommandLine(
+        "reload-scripts E:/Games/Demo/.blunder/scripts_bin/DemoScripts.dll");
+    expect_true("cmd reload-scripts",
+                rs.command == PlayIpcCommand::ReloadScripts);
+    expect_true(
+        "cmd reload-scripts path",
+        rs.scripts_dll_path ==
+            "E:/Games/Demo/.blunder/scripts_bin/DemoScripts.dll");
+  }
+  {
+    PlayIpcScriptsReloadRecord sent;
+    sent.ok = true;
+    sent.unloaded = true;
+    sent.remounted = 3;
+    sent.skipped = 1;
+    sent.error = "none";
+    PlayIpcScriptsReloadRecord parsed;
+    expect_true("scripts_reload ndjson parse",
+                parsePlayIpcScriptsReloadLine(
+                    formatPlayIpcScriptsReloadLine(sent), parsed));
+    expect_true("scripts_reload ok", parsed.ok);
+    expect_true("scripts_reload unloaded", parsed.unloaded);
+    expect_true("scripts_reload remounted", parsed.remounted == 3);
+    expect_true("scripts_reload skipped", parsed.skipped == 1);
+    expect_true("scripts_reload error", parsed.error == "none");
+  }
 
   {
     PlayIpcLogRecord rec;
@@ -371,6 +401,46 @@ int main() {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     expect_true("ingested one reload ack", reloads.size() == 1 && reloads[0].ok);
+
+    // Loopback round-trip for reload-scripts command + scripts_reload ack.
+    std::vector<PlayIpcHostCommand> sr_received;
+    log_agent.setCommandHandler(
+        [&](PlayIpcHostCommand cmd) { sr_received.push_back(std::move(cmd)); });
+    const std::string sr_path =
+        "E:/Games/Demo/.blunder/scripts_bin/DemoScripts.dll";
+    expect_true("send reload-scripts command",
+                log_host.sendReloadScripts(sr_path));
+    const auto sr_cmd_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (sr_received.empty() &&
+           std::chrono::steady_clock::now() < sr_cmd_deadline) {
+      log_agent.poll();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    expect_true("received reload-scripts command",
+                sr_received.size() == 1 &&
+                    sr_received[0].command == PlayIpcCommand::ReloadScripts &&
+                    sr_received[0].scripts_dll_path == sr_path);
+
+    PlayIpcScriptsReloadRecord sent_sr;
+    sent_sr.ok = true;
+    sent_sr.unloaded = true;
+    sent_sr.remounted = 2;
+    sent_sr.skipped = 1;
+    sent_sr.error = "";
+    expect_true("send scripts_reload ack",
+                log_agent.sendScriptsReloadAck(sent_sr));
+    const auto sr_ack_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    std::vector<PlayIpcScriptsReloadRecord> sr_acks;
+    while (sr_acks.empty() &&
+           std::chrono::steady_clock::now() < sr_ack_deadline) {
+      sr_acks = log_host.pollScriptsReloads();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    expect_true("ingested one scripts_reload ack",
+                sr_acks.size() == 1 && sr_acks[0].ok && sr_acks[0].unloaded &&
+                    sr_acks[0].remounted == 2 && sr_acks[0].skipped == 1);
 
     PlayIpcPosesRecord sent_poses;
     PlayIpcPoseEntity pose;

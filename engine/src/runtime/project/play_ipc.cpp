@@ -663,6 +663,50 @@ bool parsePlayIpcReloadLine(const std::string& line, PlayIpcReloadRecord& out) {
   return true;
 }
 
+std::string formatPlayIpcScriptsReloadLine(
+    const PlayIpcScriptsReloadRecord& record) {
+  std::ostringstream oss;
+  oss << "{\"v\":1,\"kind\":\"scripts_reload\",\"ok\":"
+      << (record.ok ? "true" : "false")
+      << ",\"unloaded\":" << (record.unloaded ? "true" : "false")
+      << ",\"remounted\":" << record.remounted
+      << ",\"skipped\":" << record.skipped
+      << ",\"error\":\""
+      << jsonEscape(truncatePlayIpcField(record.error)) << "\"}";
+  return oss.str();
+}
+
+bool parsePlayIpcScriptsReloadLine(const std::string& line,
+                                   PlayIpcScriptsReloadRecord& out) {
+  const std::string trimmed = trimAscii(line);
+  if (trimmed.empty() || trimmed.front() != '{') {
+    return false;
+  }
+  std::string kind;
+  if (!extractJsonStringField(trimmed, "kind", kind) ||
+      kind != "scripts_reload") {
+    return false;
+  }
+  bool ok = false;
+  if (!extractJsonBoolField(trimmed, "ok", ok)) {
+    return false;
+  }
+  bool unloaded = false;
+  (void)extractJsonBoolField(trimmed, "unloaded", unloaded);
+  int64_t remounted = 0;
+  (void)extractJsonNumberField(trimmed, "remounted", remounted);
+  int64_t skipped = 0;
+  (void)extractJsonNumberField(trimmed, "skipped", skipped);
+  std::string error;
+  (void)extractJsonStringField(trimmed, "error", error);
+  out.ok = ok;
+  out.unloaded = unloaded;
+  out.remounted = remounted > 0 ? static_cast<uint32_t>(remounted) : 0u;
+  out.skipped = skipped > 0 ? static_cast<uint32_t>(skipped) : 0u;
+  out.error = std::move(error);
+  return true;
+}
+
 std::string formatPlayIpcPosesLine(const PlayIpcPosesRecord& record) {
   std::ostringstream oss;
   oss << "{\"v\":1,\"kind\":\"poses\",\"entities\":[";
@@ -825,6 +869,15 @@ PlayIpcHostCommand parsePlayIpcHostCommandLine(const std::string& line) {
     out.command = PlayIpcCommand::Reload;
     return out;
   }
+  if (cmd.size() >= 16 && cmd.compare(0, 15, "reload-scripts ") == 0) {
+    const std::string dll_path = trimAscii(cmd.substr(15));
+    if (dll_path.empty()) {
+      return out;
+    }
+    out.command = PlayIpcCommand::ReloadScripts;
+    out.scripts_dll_path = dll_path;
+    return out;
+  }
   if (cmd == "raise") {
     out.command = PlayIpcCommand::Raise;
     return out;
@@ -870,6 +923,8 @@ const char* playIpcCommandName(PlayIpcCommand command) {
       return "frame";
     case PlayIpcCommand::Reload:
       return "reload";
+    case PlayIpcCommand::ReloadScripts:
+      return "reload-scripts";
     case PlayIpcCommand::Patch:
       return "patch";
     case PlayIpcCommand::Raise:
@@ -1025,7 +1080,8 @@ bool PlayIpcServer::waitPeerReady(int timeout_ms) {
 
 bool PlayIpcServer::sendCommand(PlayIpcCommand command) {
   if (command == PlayIpcCommand::Unknown || command == PlayIpcCommand::Step ||
-      command == PlayIpcCommand::Patch) {
+      command == PlayIpcCommand::Patch ||
+      command == PlayIpcCommand::ReloadScripts) {
     return false;
   }
   return sendLine(playIpcCommandName(command));
@@ -1044,6 +1100,14 @@ bool PlayIpcServer::sendStep(uint32_t ticks) {
 bool PlayIpcServer::sendFrameRequest() { return sendCommand(PlayIpcCommand::Frame); }
 
 bool PlayIpcServer::sendReload() { return sendCommand(PlayIpcCommand::Reload); }
+
+bool PlayIpcServer::sendReloadScripts(const std::string& dll_path) {
+  const std::string trimmed = trimAscii(dll_path);
+  if (trimmed.empty()) {
+    return false;
+  }
+  return sendLine(std::string("reload-scripts ") + trimmed);
+}
 
 bool PlayIpcServer::sendPatch(const std::string& json) {
   const std::string trimmed = trimAscii(json);
@@ -1102,6 +1166,11 @@ void PlayIpcServer::drainInbound() {
       m_pending_reloads.push_back(reload);
       continue;
     }
+    PlayIpcScriptsReloadRecord scripts_reload;
+    if (parsePlayIpcScriptsReloadLine(line, scripts_reload)) {
+      m_pending_scripts_reloads.push_back(std::move(scripts_reload));
+      continue;
+    }
     PlayIpcPosesRecord poses;
     if (parsePlayIpcPosesLine(line, poses)) {
       m_pending_poses.push_back(std::move(poses));
@@ -1149,6 +1218,13 @@ std::vector<PlayIpcReloadRecord> PlayIpcServer::pollReloads() {
   return out;
 }
 
+std::vector<PlayIpcScriptsReloadRecord> PlayIpcServer::pollScriptsReloads() {
+  drainInbound();
+  std::vector<PlayIpcScriptsReloadRecord> out;
+  out.swap(m_pending_scripts_reloads);
+  return out;
+}
+
 std::vector<PlayIpcPosesRecord> PlayIpcServer::pollPoses() {
   drainInbound();
   std::vector<PlayIpcPosesRecord> out;
@@ -1169,6 +1245,7 @@ void PlayIpcServer::close() {
   m_pending_errors.clear();
   m_pending_issues.clear();
   m_pending_reloads.clear();
+  m_pending_scripts_reloads.clear();
   m_pending_poses.clear();
 }
 
@@ -1312,6 +1389,14 @@ bool PlayIpcClient::sendReloadAck(bool ok) {
     return false;
   }
   return sendLine(formatPlayIpcReloadLine(ok));
+}
+
+bool PlayIpcClient::sendScriptsReloadAck(
+    const PlayIpcScriptsReloadRecord& record) {
+  if (!m_ready_sent) {
+    return false;
+  }
+  return sendLine(formatPlayIpcScriptsReloadLine(record));
 }
 
 bool PlayIpcClient::sendPoses(const PlayIpcPosesRecord& record) {

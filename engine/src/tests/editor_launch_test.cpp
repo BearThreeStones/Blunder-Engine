@@ -280,6 +280,35 @@ int main() {
     expect_true("camera-follow is not a CLI verb",
                 !isMachineCliVerb("camera-follow"));
     expect_true("leash is not a CLI verb", !isMachineCliVerb("leash"));
+    expect_true("scripts.reload is a CLI verb",
+                isMachineCliVerb("scripts.reload"));
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_editor", "--project-root", "C:/Games/Demo", "scripts.reload",
+        "--no-build", "--dll", "C:/Games/Demo/.blunder/scripts_bin/Demo.dll"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), false, fs::path{});
+    expect_true("cli scripts.reload ok", opts.ok);
+    expect_true("cli scripts.reload headless", opts.headless);
+    expect_true("cli scripts.reload verb", opts.cli.verb == "scripts.reload");
+    expect_true("cli scripts.reload --no-build", !opts.cli.scripts_build);
+    expect_true("cli scripts.reload --dll",
+                opts.cli.scripts_dll_path ==
+                    "C:/Games/Demo/.blunder/scripts_bin/Demo.dll");
+  }
+
+  {
+    std::vector<std::string> args = {
+        "engine_editor", "--project-root", "C:/Games/Demo", "scripts.reload",
+        "--no-build", "--build"};
+    auto argv = makeArgv(args);
+    const EditorSessionLaunch opts = resolveEditorSessionLaunch(
+        static_cast<int>(argv.size()), argv.data(), false, fs::path{});
+    expect_true("cli scripts.reload --build overrides", opts.ok &&
+                                                            opts.cli.scripts_build);
   }
 
   if (g_failures != 0) {

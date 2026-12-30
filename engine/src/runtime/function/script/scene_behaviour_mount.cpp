@@ -194,4 +194,182 @@ void mountSceneBehaviours(SceneInstance& instance, DotNetHost& host,
   });
 }
 
+eastl::vector<SceneBehaviourPropertySnapshot> captureSceneBehaviourSnapshots(
+    SceneInstance& instance, DotNetHost& host) {
+  eastl::vector<SceneBehaviourPropertySnapshot> snapshots;
+  if (!host.isRunning() || !host.hasGameAssembly()) {
+    return snapshots;
+  }
+
+  instance.forEachEntity([&](EntityId entity_id, const Entity&) {
+    Object* object = ObjectDB::findByEntityId(entity_id);
+    if (object == nullptr || object->getBehaviourCount() == 0) {
+      return;
+    }
+    const eastl::string& entity_name = object->getName();
+    for (size_t i = 0; i < object->getBehaviourCount(); ++i) {
+      const BehaviourId id = object->getBehaviourIdAt(i);
+      if (!isValidBehaviourId(id)) {
+        continue;
+      }
+      if (object->getBehaviourScriptPeer(id) == nullptr) {
+        continue;
+      }
+      const char* type_name = object->getBehaviourTypeName(id);
+      SceneBehaviourPropertySnapshot snap;
+      snap.object_id = object->getId();
+      snap.behaviour_id = id;
+      snap.entity_name = entity_name;
+      snap.type_name = type_name != nullptr ? type_name : "";
+      eastl::string err;
+      if (!host.captureBehaviourProperties(object->getId(), id,
+                                           snap.captured_json, err)) {
+        LOG_WARN(
+            "[SceneMount] CaptureBehaviourProperties failed type='{}' id={} "
+            "on '{}': {}",
+            snap.type_name.c_str(), static_cast<unsigned long long>(id),
+            entity_name.c_str(), err.c_str());
+        snap.captured_json.clear();
+      }
+      snapshots.push_back(eastl::move(snap));
+    }
+  });
+
+  return snapshots;
+}
+
+SceneBehaviourRemountReport remountSceneBehaviours(
+    SceneInstance& instance, DotNetHost& host, const Scene* scene,
+    const eastl::vector<SceneBehaviourPropertySnapshot>& snapshots) {
+  SceneBehaviourRemountReport report;
+  if (!host.isRunning() || !host.hasGameAssembly()) {
+    return report;
+  }
+
+  auto findSnapshot = [&](ObjectId obj_id, BehaviourId bhv_id)
+      -> const SceneBehaviourPropertySnapshot* {
+    for (const SceneBehaviourPropertySnapshot& snap : snapshots) {
+      if (snap.object_id == obj_id && snap.behaviour_id == bhv_id) {
+        return &snap;
+      }
+    }
+    return nullptr;
+  };
+
+  instance.forEachEntity([&](EntityId entity_id, const Entity&) {
+    Object* object = ObjectDB::findByEntityId(entity_id);
+    if (object == nullptr || object->getBehaviourCount() == 0) {
+      return;
+    }
+    const eastl::string& entity_name = object->getName();
+    for (size_t i = 0; i < object->getBehaviourCount(); ++i) {
+      const BehaviourId id = object->getBehaviourIdAt(i);
+      if (!isValidBehaviourId(id)) {
+        continue;
+      }
+      const char* type_name = object->getBehaviourTypeName(id);
+      if (type_name == nullptr || type_name[0] == '\0') {
+        LOG_WARN("[SceneMount] reload skip Behaviour id={} with empty type on '{}'",
+                 static_cast<unsigned long long>(id), entity_name.c_str());
+        ++report.skipped_count;
+        continue;
+      }
+
+      BehaviourId mount_id = id;
+      eastl::string err;
+      if (!host.attachBehaviour(object->getId(), type_name, &mount_id, err)) {
+        LOG_WARN(
+            "[SceneMount] reload skipped missing/unmountable type='{}' id={} "
+            "on '{}': {}",
+            type_name, static_cast<unsigned long long>(id), entity_name.c_str(),
+            err.c_str());
+        ++report.skipped_count;
+        report.skipped_types.push_back(eastl::string(type_name));
+        continue;
+      }
+      ++report.remounted_count;
+
+      // Apply fallback inspector/object bag first, then overlay live snapshot.
+      const eastl::vector<SceneBehaviourProperty>* properties =
+          resolveMountProperties(*object, id, scene, entity_name);
+      if (properties != nullptr) {
+        const eastl::string bag_json = propertiesToJson(*properties);
+        if (bag_json != "{}") {
+          if (!host.applyBehaviourProperties(object->getId(), mount_id,
+                                             bag_json.c_str(), err)) {
+            LOG_WARN(
+                "[SceneMount] reload apply bag failed type='{}' id={} on '{}': "
+                "{}",
+                type_name, static_cast<unsigned long long>(id),
+                entity_name.c_str(), err.c_str());
+          }
+        }
+      }
+
+      if (const SceneBehaviourPropertySnapshot* snap =
+              findSnapshot(object->getId(), id);
+          snap != nullptr && !snap->captured_json.empty() &&
+          snap->captured_json != "{}") {
+        if (!host.applyBehaviourProperties(object->getId(), mount_id,
+                                           snap->captured_json.c_str(), err)) {
+          LOG_WARN(
+              "[SceneMount] reload apply snapshot failed type='{}' id={} on "
+              "'{}': {}",
+              type_name, static_cast<unsigned long long>(id),
+              entity_name.c_str(), err.c_str());
+        }
+      }
+    }
+  });
+
+  return report;
+}
+
+SceneScriptsReloadReport reloadRuntimeScriptsInProcess(
+    DotNetHost& host, SceneInstance* instance, const Scene* scene,
+    const std::filesystem::path& game_dll) {
+  SceneScriptsReloadReport report;
+  if (!host.isRunning()) {
+    report.old_alc_unloaded = false;
+    report.error = "DotNetHost is not running";
+    return report;
+  }
+
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(game_dll, ec) || ec) {
+    report.old_alc_unloaded = false;
+    report.error = "Game assembly not found";
+    return report;
+  }
+  const auto size = std::filesystem::file_size(game_dll, ec);
+  if (ec || size == 0) {
+    report.old_alc_unloaded = false;
+    report.error = "Game assembly is empty or unreadable";
+    return report;
+  }
+
+  eastl::vector<SceneBehaviourPropertySnapshot> snapshots;
+  if (instance != nullptr && host.hasGameAssembly()) {
+    snapshots = captureSceneBehaviourSnapshots(*instance, host);
+  }
+
+  const ScriptReloadResult reload = host.reloadGameAssembly(game_dll);
+  report.old_alc_unloaded = reload.old_alc_unloaded;
+  if (!reload.ok) {
+    report.error = reload.error;
+    return report;
+  }
+
+  if (instance != nullptr) {
+    SceneBehaviourRemountReport remount =
+        remountSceneBehaviours(*instance, host, scene, snapshots);
+    report.remounted_count = remount.remounted_count;
+    report.skipped_count = remount.skipped_count;
+    report.skipped_types = eastl::move(remount.skipped_types);
+  }
+
+  report.ok = true;
+  return report;
+}
+
 }  // namespace Blunder

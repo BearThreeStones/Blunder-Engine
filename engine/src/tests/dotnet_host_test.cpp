@@ -153,7 +153,8 @@ int main() {
     return 1;
   }
 
-  expect_true("abi version via shared dll", abi.abi_version() == 2);
+  expect_true("abi version via shared dll",
+              abi.abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
 
   BlunderNativeAbi native_abi{};
   const int fill_rc = abi.fill_from_module(&native_abi, abi.lib);

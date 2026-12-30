@@ -16,6 +16,8 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/scene_system.h"
+#include "runtime/function/script/dotnet_host.h"
+#include "runtime/function/script/scene_behaviour_mount.h"
 #include "runtime/platform/window/window_system.h"
 #include "runtime/project/authorship_issue.h"
 #include "runtime/project/input_replay_runtime.h"
@@ -35,6 +37,7 @@ std::unique_ptr<Blunder::InputReplayRuntime> g_replay;
 uint32_t g_pending_step_ticks = 0;
 bool g_pending_play_frame = false;
 bool g_pending_reload = false;
+std::string g_pending_scripts_reload_dll;
 std::string g_pending_patch_json;
 
 void raisePlayerWindow() {
@@ -72,6 +75,9 @@ void handlePlayIpcCommand(Blunder::PlayIpcHostCommand command) {
       break;
     case PlayIpcCommand::Reload:
       g_pending_reload = true;
+      break;
+    case PlayIpcCommand::ReloadScripts:
+      g_pending_scripts_reload_dll = command.scripts_dll_path;
       break;
     case PlayIpcCommand::Patch:
       g_pending_patch_json = command.patch_json;
@@ -251,6 +257,34 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
       }
       if (g_play_ipc) {
         g_play_ipc->sendReloadAck(ok);
+      }
+    }
+    if (!g_pending_scripts_reload_dll.empty()) {
+      const std::string dll_path = std::move(g_pending_scripts_reload_dll);
+      g_pending_scripts_reload_dll.clear();
+      Blunder::PlayIpcScriptsReloadRecord ack;
+      if (Blunder::DotNetHost* host =
+              Blunder::g_runtime_global_context.m_dotnet_host.get()) {
+        Blunder::SceneInstance* active =
+            Blunder::g_runtime_global_context.m_scene_system
+                ? Blunder::g_runtime_global_context.m_scene_system
+                      ->getActiveInstance()
+                : nullptr;
+        const Blunder::SceneScriptsReloadReport report =
+            Blunder::reloadRuntimeScriptsInProcess(
+                *host, active, nullptr,
+                std::filesystem::path(dll_path));
+        ack.ok = report.ok;
+        ack.unloaded = report.old_alc_unloaded;
+        ack.remounted = report.remounted_count;
+        ack.skipped = report.skipped_count;
+        ack.error = report.error.c_str();
+      } else {
+        ack.ok = false;
+        ack.error = "DotNetHost unavailable";
+      }
+      if (g_play_ipc) {
+        g_play_ipc->sendScriptsReloadAck(ack);
       }
     }
     if (!g_pending_patch_json.empty()) {

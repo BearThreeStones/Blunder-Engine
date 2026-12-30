@@ -344,6 +344,9 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   void pushInspectorMeshPreviewToSlint();
   void clearInspectorMeshPreviewImage();
   void syncInspectorBehavioursFromSelection();
+  /// Clears the cached behaviour-catalog refresh root and refreshes the
+  /// Inspector behaviour panel so newly rebuilt scripts appear immediately.
+  void invalidateBehaviourCatalog();
   void syncInspectorSkeletonModifiersFromSelection();
   void syncContentBrowser() override;
   void syncBrowserInlineRename() override;

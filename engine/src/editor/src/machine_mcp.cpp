@@ -315,6 +315,10 @@ void applyArgString(EditorSessionLaunch& launch, const std::string& key,
     launch.cli.asset = value.c_str();
   } else if (key == "scene") {
     launch.scene = value.c_str();
+  } else if (key == "dll_path") {
+    launch.cli.scripts_dll_path = value.c_str();
+  } else if (key == "project_root") {
+    launch.cli.scripts_project_root = value.c_str();
   }
 }
 
@@ -396,6 +400,7 @@ void applyArgNumber(EditorSessionLaunch& launch, const std::string& key,
 
 void scrapeArguments(const std::string& src, EditorSessionLaunch& launch) {
   const char* keys[] = {"subject", "out",     "name", "entity", "asset", "scene",
+                        "dll_path", "project_root",
                         "steps",   "tx",      "ty",   "tz",     "qx",    "qy",
                         "qz",      "qw",      "sx",   "sy",     "sz",    "dx",
                         "dy",      "dz",      "wheel", "eye_x", "eye_y", "eye_z",
@@ -448,6 +453,13 @@ void scrapeArguments(const std::string& src, EditorSessionLaunch& launch) {
   if (src.find("\"collide_with_areas\":true") != std::string::npos ||
       src.find("\"collide_with_areas\": true") != std::string::npos) {
     launch.cli.collide_with_areas = true;
+  }
+  if (src.find("\"build\":false") != std::string::npos ||
+      src.find("\"build\": false") != std::string::npos) {
+    launch.cli.scripts_build = false;
+  } else if (src.find("\"build\":true") != std::string::npos ||
+             src.find("\"build\": true") != std::string::npos) {
+    launch.cli.scripts_build = true;
   }
 }
 
@@ -550,7 +562,17 @@ const char* k_tools_list =
     "{\"name\":\"collider\",\"description\":\"Read Collider Unique shape/body for "
     "an entity name.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":"
-    "\"string\"}}}}"
+    "\"string\"}}}},"
+    "{\"name\":\"scripts.reload\",\"description\":\"Build (optional), refresh "
+    "behaviour catalog, and hot-reload C# game scripts in-process or via active "
+    "Play IPC without restarting the editor or player.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"build\":{\"type\":"
+    "\"boolean\",\"description\":\"Run dotnet build before reload (default true; "
+    "pass false for prebuilt DLLs)\"},\"project_root\":{\"type\":\"string\","
+    "\"description\":\"Optional project root override (defaults to active editor "
+    "project)\"},\"dll_path\":{\"type\":\"string\",\"description\":\"Optional "
+    "explicit game DLL path (implies custom assembly over "
+    ".blunder/scripts_bin)\"}}}}"
     "]}";
 
 }  // namespace
