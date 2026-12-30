@@ -260,6 +260,44 @@ int main() {
   expect_true("c-abi miss is error",
               blunder_physics_raycast(&miss, &miss_hit) == BLUNDER_ENGINE_ERROR);
 
+  // Regression: toggling Object.enabled via C ABI must sync SceneInstance active
+  // state and mark physics dirty so static colliders are removed and restored.
+  const EntityId gate_id = scene.createEntity(
+      "GateCollider", Vec3(20.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1));
+  ColliderComponent gate_col{};
+  gate_col.shape = ColliderShapeKind::Box;
+  gate_col.body_kind = ColliderBodyKind::Static;
+  gate_col.box_half_extents = Vec3(0.5f, 1.0f, 1.0f);
+  gate_col.layer = 1u;
+  gate_col.mask = 0xFFFFFFFFu;
+  scene.setCollider(gate_id, gate_col);
+  BlunderObjectId gate_abi = 0;
+  expect_true("find gate collider",
+              blunder_scene_find_object("GateCollider", &gate_abi) ==
+                  BLUNDER_ENGINE_OK);
+  BlunderPhysicsRay gate_ray{};
+  gate_ray.ox = 20.0f;
+  gate_ray.oz = 5.0f;
+  gate_ray.dz = -1.0f;
+  gate_ray.max_distance = 10.0f;
+  gate_ray.mask = 0xFFFFFFFFu;
+  BlunderPhysicsHit gate_hit{};
+  expect_true("gate ray hits while enabled",
+              blunder_physics_raycast(&gate_ray, &gate_hit) == BLUNDER_ENGINE_OK);
+  expect_true("disable gate collider via Object.enabled",
+              blunder_object_set_bool_property(gate_abi, "Object", "enabled",
+                                               0) == BLUNDER_ENGINE_OK);
+  expect_true("gate inactive in scene", !scene.isObjectActive(gate_id));
+  expect_true("gate ray misses while disabled",
+              blunder_physics_raycast(&gate_ray, &gate_hit) ==
+                  BLUNDER_ENGINE_ERROR);
+  expect_true("re-enable gate collider via Object.enabled",
+              blunder_object_set_bool_property(gate_abi, "Object", "enabled",
+                                               1) == BLUNDER_ENGINE_OK);
+  expect_true("gate active in scene", scene.isObjectActive(gate_id));
+  expect_true("gate ray hits after re-enable",
+              blunder_physics_raycast(&gate_ray, &gate_hit) == BLUNDER_ENGINE_OK);
+
   scenes->setActiveInstance(nullptr);
   BlunderObjectId no_scene = 1;
   expect_true("find without active scene",
