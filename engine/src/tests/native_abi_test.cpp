@@ -1,4 +1,5 @@
 #include "runtime/core/reflection/engine_c_abi.h"
+#include "runtime/function/audio/scene_audio_ambience.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include <cstdio>
@@ -377,6 +378,34 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.multimesh_configure != nullptr);
   expect_true((std::string(label) + ": multimesh_stamp").c_str(),
               abi.multimesh_stamp != nullptr);
+  expect_true((std::string(label) + ": shell_peek_requests").c_str(),
+              abi.shell_peek_requests != nullptr);
+  expect_true((std::string(label) + ": shell_ack_request").c_str(),
+              abi.shell_ack_request != nullptr);
+  expect_true((std::string(label) + ": shell_request_action").c_str(),
+              abi.shell_request_action != nullptr);
+  expect_true((std::string(label) + ": hud_is_dynamic").c_str(),
+              abi.hud_is_dynamic != nullptr);
+  expect_true((std::string(label) + ": hud_set_bool").c_str(),
+              abi.hud_set_bool != nullptr);
+  expect_true((std::string(label) + ": hud_get_bool").c_str(),
+              abi.hud_get_bool != nullptr);
+  expect_true((std::string(label) + ": hud_set_int").c_str(),
+              abi.hud_set_int != nullptr);
+  expect_true((std::string(label) + ": hud_get_int").c_str(),
+              abi.hud_get_int != nullptr);
+  expect_true((std::string(label) + ": hud_set_float").c_str(),
+              abi.hud_set_float != nullptr);
+  expect_true((std::string(label) + ": hud_get_float").c_str(),
+              abi.hud_get_float != nullptr);
+  expect_true((std::string(label) + ": hud_set_string").c_str(),
+              abi.hud_set_string != nullptr);
+  expect_true((std::string(label) + ": hud_get_string").c_str(),
+              abi.hud_get_string != nullptr);
+  expect_true((std::string(label) + ": hud_set_image").c_str(),
+              abi.hud_set_image != nullptr);
+  expect_true((std::string(label) + ": hud_poll_callback").c_str(),
+              abi.hud_poll_callback != nullptr);
 }
 
 std::filesystem::path sharedEngineCPath() {
@@ -422,12 +451,34 @@ int main() {
                   vam > 0.54f && vam < 0.56f && vsfx > 0.74f && vsfx < 0.76f &&
                   vui > 0.84f && vui < 0.86f);
   int placed = -1, layers = -1, zones = -1, active_zone = -1, playing = -1;
-  expect_true("cabi audio stats ok",
-              blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,
-                                              &active_zone, &playing) ==
-                  BLUNDER_ENGINE_OK);
-  expect_true("cabi audio music layers and zones",
-              layers == 14 && zones >= 8);
+  auto query_audio_stats = [&]() {
+    int rc = BLUNDER_ENGINE_ERROR;
+    rc =
+        blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,
+                                        &active_zone, &playing);
+    return rc;
+  };
+  Blunder::clearSceneAudioPreset();
+  Blunder::resetSceneAudioAmbience();
+  expect_true("cabi audio stats ok without preset",
+              query_audio_stats() == BLUNDER_ENGINE_OK);
+  expect_true("cabi audio stats zero layers and zones without preset",
+              layers == 0 && zones == 0);
+  Blunder::SceneAudioPreset test_audio{};
+  expect_true(
+      "cabi audio inline preset loads",
+      Blunder::loadSceneAudioPresetFromText(
+          "music_layers:\n  - \"music/L0.ogg\"\n  - \"music/L1.ogg\"\n"
+          "music_zones:\n  - name: \"Z0\"\n    layer: 1\n"
+          "    position: [0.0, 0.0, 0.0]\n    radius: 5.0\n",
+          test_audio));
+  Blunder::setSceneAudioPreset(test_audio);
+  expect_true("cabi audio stats ok with preset",
+              query_audio_stats() == BLUNDER_ENGINE_OK);
+  expect_true("cabi audio music layers and zones reflect loaded preset",
+              layers == 2 && zones == 1);
+  Blunder::clearSceneAudioPreset();
+  Blunder::resetSceneAudioAmbience();
   int snow_alive = -1, feet_active = -1, boxes = -1;
   expect_true("cabi particle stats ok",
               blunder_particles_get_stats(&snow_alive, &feet_active, &boxes) ==
@@ -443,6 +494,17 @@ int main() {
   expect_true("cabi game_shell_show_subtitle ok",
               blunder_game_shell_show_subtitle("sub.lets_walk", 2.0f) ==
                   BLUNDER_ENGINE_OK);
+  uint32_t shell_req_mask = 0u;
+  expect_true("cabi shell request action ok",
+              blunder_shell_request_action(1u << 1) == BLUNDER_ENGINE_OK);
+  expect_true("cabi shell peek requests ok",
+              blunder_shell_peek_requests(&shell_req_mask) == BLUNDER_ENGINE_OK &&
+                  (shell_req_mask & (1u << 1)) != 0u);
+  expect_true("cabi shell ack request ok",
+              blunder_shell_ack_request(1u << 1, 1) == BLUNDER_ENGINE_OK);
+  expect_true("cabi shell peek cleared after ack",
+              blunder_shell_peek_requests(&shell_req_mask) == BLUNDER_ENGINE_OK &&
+                  (shell_req_mask & (1u << 1)) == 0u);
 
   const std::filesystem::path dll_path = sharedEngineCPath();
   expect_true("shared dll path defined", !dll_path.empty());

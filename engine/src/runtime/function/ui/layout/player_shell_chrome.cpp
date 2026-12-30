@@ -240,10 +240,6 @@ std::vector<Frame> layoutSettings(float window_w, float window_h, int tab) {
 
 }  // namespace
 
-const char* shellDogWalkFontFileName() { return "chocotini-regular.otf"; }
-
-const char* shellDogWalkFontFamily() { return "Chocotini"; }
-
 std::string resolveProjectUiFontPath(const std::string& project_root,
                                      const std::string& configured_font_file) {
   if (configured_font_file.empty()) {
@@ -265,7 +261,10 @@ std::string resolveProjectUiFontPath(const std::string& project_root,
   return {};
 }
 
-std::string shellDogWalkFontPath() { return {}; }
+std::string resolveProjectUiFontFamily(
+    const std::string& configured_font_family) {
+  return configured_font_family;
+}
 
 float shellTextWidth(const char* utf8, float font_px) {
   float width = 0.0f;
@@ -377,12 +376,14 @@ std::vector<std::string> shellSettingsLabels(const ShellChromeState& state) {
 ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w,
                                    float window_h) {
   ShellChromeView view;
-  view.cover_seconds = kShellCoverSeconds;
+  const float cover_secs =
+      state.cover_seconds >= 0.0f ? state.cover_seconds : kShellCoverSeconds;
+  view.cover_seconds = cover_secs;
   view.credit_slide_seconds = kShellCreditSlideSeconds;
   view.paper = true;
   view.credits_video = false;
   view.cover_visible =
-      state.screen == ShellChromeScreen::cover && state.cover_age < kShellCoverSeconds;
+      state.screen == ShellChromeScreen::cover && state.cover_age < cover_secs;
   view.continue_mask = state.continue_mask;
   // The 3D wordmark is the title, so the flat word stays off that screen.
   view.wordmark_visible = state.wordmark_visible && !view.cover_visible &&

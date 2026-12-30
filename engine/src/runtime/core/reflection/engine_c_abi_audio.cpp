@@ -6,11 +6,11 @@
 #include "runtime/core/object/object.h"
 #include "runtime/core/object/object_db.h"
 #include "runtime/function/audio/audio_system.h"
-#include "runtime/function/audio/dogwalk_audio.h"
+#include "runtime/function/audio/scene_audio_ambience.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/scene/gpu_particle_component.h"
-#include "runtime/function/scene/january_world_look.h"
+#include "runtime/function/scene/scene_environment_particles.h"
 #include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
@@ -84,7 +84,7 @@ int blunder_audio_set_bus_volumes(float master, float music, float ambience,
   volumes.sfx = clampVolume(sfx);
   volumes.ui = clampVolume(ui);
 
-  // Sync GameShell settings too so tickDogWalkAudio does not overwrite C#
+  // Sync GameShell settings too so tickSceneAudioAmbience does not overwrite C#
   // GameSettings volumes on the following frame.
   GameShellSettings& shell = GameShell::instance().settings();
   shell.master_volume = volumes.master;
@@ -128,16 +128,16 @@ int blunder_audio_get_dogwalk_stats(int* out_placed_sources,
                                     int* out_active_zone,
                                     int* out_playing_count) {
   if (out_placed_sources != nullptr) {
-    *out_placed_sources = dogWalkPlacedSourceCount();
+    *out_placed_sources = sceneAudioPlacedSourceCount();
   }
   if (out_music_layers != nullptr) {
-    *out_music_layers = dogWalkMusicLayerCount();
+    *out_music_layers = sceneAudioMusicLayerCount();
   }
   if (out_music_zones != nullptr) {
-    *out_music_zones = dogWalkMusicZoneCount();
+    *out_music_zones = sceneAudioMusicZoneCount();
   }
   if (out_active_zone != nullptr) {
-    *out_active_zone = dogWalkActiveMusicZone();
+    *out_active_zone = sceneAudioActiveMusicZone();
   }
   if (out_playing_count != nullptr) {
     *out_playing_count =
@@ -154,7 +154,7 @@ int blunder_particles_get_stats(int* out_snow_alive, int* out_footprints_active,
   if (g_runtime_global_context.m_scene_system) {
     if (SceneInstance* scene =
             g_runtime_global_context.m_scene_system->getActiveInstance()) {
-      queryJanuaryParticleStats(*scene, snow, feet, boxes);
+      querySceneParticleStats(*scene, snow, feet, boxes);
     }
   }
   if (out_snow_alive != nullptr) {

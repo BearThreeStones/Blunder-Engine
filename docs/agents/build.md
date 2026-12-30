@@ -96,7 +96,7 @@ Play session automated coverage: `play_ipc_test`, `play_session_controller_test`
 
 ## CPU requirements (Windows)
 
-MSVC engine targets (e.g. `engine_runtime`) are built with `/arch:AVX2` so GLM can use AVX2 matrix/vector intrinsics. The editor requires an **x64 CPU with AVX2** (roughly Intel Haswell 2013+ or AMD Excavator 2015+). Pre-AVX2 hardware will not run Windows editor binaries from this configuration.
+MSVC engine targets (e.g. `blunder_engine_core`) are built with `/arch:AVX2` so GLM can use AVX2 matrix/vector intrinsics. The editor requires an **x64 CPU with AVX2** (roughly Intel Haswell 2013+ or AMD Excavator 2015+). Pre-AVX2 hardware will not run Windows editor binaries from this configuration.
 
 Linux GCC builds use `GLM_FORCE_INTRINSICS` without the MSVC `/arch:AVX2` flag; SIMD level follows the compiler's default x86_64 ISA.
 

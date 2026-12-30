@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -97,6 +98,63 @@ void writeFile(const eastl::string& path, const eastl::string& body) {
   out.write(body.c_str(), static_cast<std::streamsize>(body.size()));
 }
 
+eastl::string sanitizeSaveFolderName(const eastl::string& raw) {
+  eastl::string out;
+  out.reserve(raw.size());
+  for (char c : raw) {
+    const unsigned char uc = static_cast<unsigned char>(c);
+    if (uc < 0x20u || c == '/' || c == '\\' || c == ':' || c == '*' ||
+        c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
+      out.push_back('_');
+    } else {
+      out.push_back(c);
+    }
+  }
+  while (!out.empty() && (out.back() == ' ' || out.back() == '.')) {
+    out.pop_back();
+  }
+  size_t start = 0;
+  while (start < out.size() && out[start] == ' ') {
+    ++start;
+  }
+  if (start > 0) {
+    out = out.substr(start);
+  }
+  if (out.empty() || out == "." || out == "..") {
+    return {};
+  }
+  return out;
+}
+
+bool fileExistsAt(const eastl::string& path) {
+  std::error_code ec;
+  return std::filesystem::is_regular_file(path.c_str(), ec);
+}
+
+bool migrateLegacySaveFiles(const eastl::string& legacy_dir,
+                            const eastl::string& primary_dir) {
+  std::error_code ec;
+  std::filesystem::create_directories(primary_dir.c_str(), ec);
+  if (ec) {
+    return false;
+  }
+  const char* kFiles[] = {"savegame_0.save", "settings.cfg"};
+  for (const char* name : kFiles) {
+    const eastl::string src = joinPath(legacy_dir, name);
+    if (!fileExistsAt(src)) {
+      continue;
+    }
+    const eastl::string dst = joinPath(primary_dir, name);
+    std::filesystem::copy_file(
+        src.c_str(), dst.c_str(),
+        std::filesystem::copy_options::skip_existing, ec);
+    if (ec) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 GameShell& GameShell::instance() {
@@ -112,11 +170,57 @@ void GameShell::setSaveDirectoryOverride(const char* path) {
   g_save_directory_override = path ? path : "";
 }
 
+eastl::string GameShell::resolveSaveDirectory(const eastl::string& base_dir,
+                                              const eastl::string& save_subdir,
+                                              const eastl::string& project_name) {
+  const eastl::string safe_subdir = sanitizeSaveFolderName(save_subdir);
+  const eastl::string safe_project = sanitizeSaveFolderName(project_name);
+  if (!safe_subdir.empty()) {
+    const eastl::string primary = joinPath(base_dir, safe_subdir);
+    if (!safe_project.empty() && safe_project != safe_subdir) {
+      const eastl::string legacy = joinPath(base_dir, safe_project);
+      const bool primary_has =
+          fileExistsAt(joinPath(primary, "savegame_0.save")) ||
+          fileExistsAt(joinPath(primary, "settings.cfg"));
+      const bool legacy_has =
+          fileExistsAt(joinPath(legacy, "savegame_0.save")) ||
+          fileExistsAt(joinPath(legacy, "settings.cfg"));
+      if (!primary_has && legacy_has &&
+          !migrateLegacySaveFiles(legacy, primary)) {
+        return legacy;
+      }
+    }
+    return primary;
+  }
+  if (!safe_project.empty()) {
+    return joinPath(base_dir, safe_project);
+  }
+  return joinPath(base_dir, "Default");
+}
+
 eastl::string GameShell::saveDirectory() {
   if (!g_save_directory_override.empty()) {
     return g_save_directory_override;
   }
-  return joinPath(joinPath(localAppData(), "Blunder"), "DogWalk");
+  GameShell& shell = instance();
+  eastl::string subdir = shell.m_save_subdir;
+  eastl::string proj_name = shell.m_project_name;
+  if (subdir.empty() && proj_name.empty() &&
+      g_runtime_global_context.m_file_system) {
+    const std::filesystem::path root =
+        g_runtime_global_context.m_file_system->getProjectRoot();
+    if (!root.empty()) {
+      ProjectInfo info{};
+      if (readProjectFile(root, info)) {
+        subdir = info.save_subdir;
+        proj_name = info.name;
+      } else {
+        proj_name = root.filename().string().c_str();
+      }
+    }
+  }
+  return resolveSaveDirectory(joinPath(localAppData(), "Blunder"), subdir,
+                              proj_name);
 }
 
 eastl::string GameShell::savePath() {
@@ -127,21 +231,27 @@ eastl::string GameShell::settingsPath() {
   return joinPath(saveDirectory(), "settings.cfg");
 }
 
-eastl::string GameShell::pendingContinuePath() {
-  return joinPath(saveDirectory(), "pending_continue");
-}
-
-eastl::string GameShell::pendingManualSavePath() {
-  return joinPath(saveDirectory(), "pending_manual_save");
-}
-
-eastl::string GameShell::pendingSettingsReloadPath() {
-  return joinPath(saveDirectory(), "pending_settings_reload");
-}
-
 bool GameShell::saveExists() {
   std::ifstream in(savePath().c_str());
   return static_cast<bool>(in);
+}
+
+void GameShell::requestShellAction(uint32_t mask) {
+  m_pending_requests |= mask;
+}
+
+void GameShell::clearShellAction(uint32_t mask) {
+  m_pending_requests &= ~mask;
+}
+
+void GameShell::ackShellRequest(uint32_t mask, bool succeeded) {
+  m_pending_requests &= ~mask;
+  m_last_ack_mask = mask;
+  m_last_ack_succeeded = succeeded;
+  if ((mask & static_cast<uint32_t>(GameShellRequest::ManualSave)) != 0u &&
+      succeeded) {
+    m_continue_enabled = true;
+  }
 }
 
 void GameShell::onPlayerBoot() {
@@ -177,12 +287,13 @@ void GameShell::onPlayerBoot() {
   // Editor Play (--play-ipc) and a direct launch both hold the cover.
   // skipGameShell does not jump into the walk.
   (void)g_runtime_global_context.skipGameShell();
-  m_cover = true;
+  const bool show_cover = coverSeconds() > 0.0f;
+  m_cover = show_cover;
   m_cover_age = 0.0f;
   m_screen = GameShellScreen::start;
-  m_fade = 1.0f;
-  m_hold = true;
-  m_wordmark_visible = false;
+  m_fade = show_cover ? 1.0f : 0.0f;
+  m_hold = show_cover;
+  m_wordmark_visible = !show_cover;
   m_wordmark_rising = false;
   g_runtime_global_context.setPlayPaused(true);
   if (g_runtime_global_context.m_window_system) {
@@ -190,7 +301,14 @@ void GameShell::onPlayerBoot() {
   }
 }
 
+float GameShell::coverSeconds() const {
+  return m_ui_theme.cover_seconds >= 0.0f ? m_ui_theme.cover_seconds
+                                          : kShellCoverSeconds;
+}
+
 void GameShell::reloadProjectConfig() {
+  m_project_name.clear();
+  m_save_subdir.clear();
   m_ui_theme = ProjectUiTheme{};
   m_input_settings = ProjectInputSettings{};
   if (g_runtime_global_context.m_file_system) {
@@ -198,6 +316,8 @@ void GameShell::reloadProjectConfig() {
         g_runtime_global_context.m_file_system->getProjectRoot();
     ProjectInfo info{};
     if (!root.empty() && readProjectFile(root, info)) {
+      m_project_name = eastl::move(info.name);
+      m_save_subdir = eastl::move(info.save_subdir);
       m_ui_theme = eastl::move(info.ui_theme);
       m_input_settings = eastl::move(info.input_settings);
     }
@@ -284,7 +404,7 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
   }
   if (m_cover) {
     m_cover_age += delta_time;
-    if (m_cover_age >= kShellCoverSeconds) {
+    if (m_cover_age >= coverSeconds()) {
       m_cover = false;
       if (!flowOwned()) {
         m_fade = 0.0f;
@@ -338,9 +458,8 @@ void GameShell::tick(float delta_time, bool player_host, bool esc_pressed,
 }
 
 void GameShell::newGame() {
-  // Drop a stale Continue marker so managed Ready/Tick does not load a save.
-  const eastl::string marker = pendingContinuePath();
-  std::remove(marker.c_str());
+  // Drop a stale Continue request so managed Ready/Tick does not load a save.
+  clearShellAction(GameShellRequest::ContinueLoad);
   m_ending = false;
   m_ending_blend = 0.0f;
   m_hold = false;
@@ -350,14 +469,11 @@ void GameShell::newGame() {
   m_cover = false;
   m_focus_settings = false;
   m_menu_focus_slot = -1;
-  m_wordmark_visible = true;
-  m_wordmark_rising = true;
+  m_wordmark_visible = flowOwned();
+  m_wordmark_rising = flowOwned();
   m_wordmark_rise = 0.0f;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  if (!flowOwned()) {
-    showSubtitle(Localization::instance().tr("sub.lets_walk"), 2.5f);
-  }
 }
 
 void GameShell::continueGame() {
@@ -365,13 +481,10 @@ void GameShell::continueGame() {
     newGame();
     return;
   }
-  writePendingContinue();
+  requestShellAction(GameShellRequest::ContinueLoad);
   m_menu_focus_slot = -1;
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
-  if (!flowOwned()) {
-    showSubtitle(Localization::instance().tr("sub.welcome_back"), 2.0f);
-  }
 }
 
 void GameShell::openSettings() {
@@ -389,7 +502,7 @@ void GameShell::closeSettings() {
 void GameShell::commitSettings() {
   writeSettingsFile();
   ensureDir(saveDirectory());
-  writeFile(pendingSettingsReloadPath(), "1\n");
+  requestShellAction(GameShellRequest::SettingsReload);
   applyWindowSettings();
   applyCameraSettings();
   AudioBusVolumes volumes;
@@ -415,7 +528,7 @@ void GameShell::resetSettingsToDefaults() {
   m_settings = GameShellSettings{};
   writeSettingsFile();
   ensureDir(saveDirectory());
-  writeFile(pendingSettingsReloadPath(), "1\n");
+  requestShellAction(GameShellRequest::SettingsReload);
   applyWindowSettings();
   applyCameraSettings();
   AudioBusVolumes volumes;
@@ -435,9 +548,9 @@ void GameShell::resume() {
 
 void GameShell::saveGame() {
   // Do not overwrite with a thin gate-only file. Ask managed Persist (rich
-  // serializer) to write via pending_manual_save on the next Tick.
+  // serializer) to write via the C-ABI ManualSave request on the next Tick.
   ensureDir(saveDirectory());
-  writeFile(pendingManualSavePath(), "1\n");
+  requestShellAction(GameShellRequest::ManualSave);
   m_continue_enabled = true;
   showSubtitle(Localization::instance().tr("sub.game_saved"), 2.0f);
 }
@@ -447,7 +560,7 @@ void GameShell::loadGame() {
   if (!m_continue_enabled || !saveExists()) {
     return;
   }
-  writePendingContinue();
+  requestShellAction(GameShellRequest::ContinueLoad);
   m_screen = GameShellScreen::gameplay;
   g_runtime_global_context.setPlayPaused(false);
   showSubtitle(Localization::instance().tr("sub.game_loaded"), 2.0f);
@@ -543,7 +656,9 @@ void GameShell::setWordmarkRising(bool rising) {
 
 void GameShell::noteSupport() {
   m_support_noted = true;
-  m_support_url = kShellSupportUrl;
+  m_support_url = !m_ui_theme.support_url.empty()
+                      ? m_ui_theme.support_url
+                      : eastl::string(kShellSupportUrl);
   m_settings.window_mode = "WINDOWED";
   applyWindowSettings();
   writeSettingsFile();
@@ -908,11 +1023,6 @@ void GameShell::applyCameraSettings() const {
       cam->dof_enabled = m_settings.dof_enabled;
     }
   });
-}
-
-void GameShell::writePendingContinue() const {
-  ensureDir(saveDirectory());
-  writeFile(pendingContinuePath(), "1\n");
 }
 
 }  // namespace Blunder

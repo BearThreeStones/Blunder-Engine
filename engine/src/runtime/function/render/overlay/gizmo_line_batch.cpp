@@ -55,11 +55,15 @@ GizmoLineBatch::~GizmoLineBatch() {
 }
 
 void GizmoLineBatch::initialize(const OverlayResources& res,
-                                SlangCompiler* compiler) {
+                                SlangCompiler* compiler,
+                                VkRenderPass render_pass,
+                                bool enable_depth_test) {
   ASSERT(res.vk_context);
   ASSERT(res.vk_allocator);
   ASSERT(compiler);
-  ASSERT(res.screen_render_pass != VK_NULL_HANDLE);
+  const VkRenderPass target_pass =
+      render_pass != VK_NULL_HANDLE ? render_pass : res.screen_render_pass;
+  ASSERT(target_pass != VK_NULL_HANDLE);
 
   m_vk_context = res.vk_context;
   m_vk_allocator = res.vk_allocator;
@@ -70,7 +74,7 @@ void GizmoLineBatch::initialize(const OverlayResources& res,
   desc.topology = rhi::PrimitiveTopology::TriangleList;
   desc.cull_mode = rhi::CullMode::None;
   desc.enable_blend = true;
-  desc.enable_depth_test = false;
+  desc.enable_depth_test = enable_depth_test;
   desc.enable_depth_write = false;
   desc.expected_descriptor_binding_count = 2;
   desc.expected_descriptor_bindings[0] = 0;
@@ -80,7 +84,7 @@ void GizmoLineBatch::initialize(const OverlayResources& res,
 
   m_pipeline = eastl::make_unique<vulkan_backend::VulkanGraphicsPipeline>();
   m_pipeline->bind(m_vk_context, compiler);
-  m_pipeline->initializeWithRenderPass(res.screen_render_pass, desc);
+  m_pipeline->initializeWithRenderPass(target_pass, desc);
 
   const uint32_t frames = VulkanSync::k_max_frames_in_flight;
   m_uniform_buffers.resize(frames);

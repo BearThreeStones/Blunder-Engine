@@ -6,6 +6,7 @@
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/scene/game_shell.h"
+#include "runtime/function/slint/slint_dynamic_hud.h"
 #include "runtime/platform/file_system/file_system.h"
 
 extern "C" {
@@ -144,6 +145,149 @@ int blunder_shell_set_world_prompt(int slot, int visible,
                                    float size_px) {
   Blunder::GameShell::instance().setWorldPrompt(
       slot, visible != 0, texture_path, wx, wy, wz, size_px);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_peek_requests(uint32_t* out_mask) {
+  if (out_mask == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_mask = Blunder::GameShell::instance().pendingShellRequests();
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_ack_request(uint32_t mask, int succeeded) {
+  Blunder::GameShell::instance().ackShellRequest(mask, succeeded != 0);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_shell_request_action(uint32_t mask) {
+  Blunder::GameShell::instance().requestShellAction(mask);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_is_dynamic(int* out_dynamic) {
+  if (out_dynamic == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  const Blunder::SlintDynamicHud* hud =
+      Blunder::SlintDynamicHud::activeInstance();
+  *out_dynamic = (hud != nullptr && hud->isLoaded()) ? 1 : 0;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_set_bool(const char* name, int value) {
+  Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr || !hud->setBool(name, value != 0)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_get_bool(const char* name, int* out_value) {
+  const Blunder::SlintDynamicHud* hud =
+      Blunder::SlintDynamicHud::activeInstance();
+  bool val = false;
+  if (hud == nullptr || name == nullptr || out_value == nullptr ||
+      !hud->getBool(name, val)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_value = val ? 1 : 0;
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_set_int(const char* name, int value) {
+  Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr || !hud->setInt(name, value)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_get_int(const char* name, int* out_value) {
+  const Blunder::SlintDynamicHud* hud =
+      Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr || out_value == nullptr ||
+      !hud->getInt(name, *out_value)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_set_float(const char* name, float value) {
+  Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr || !hud->setFloat(name, value)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_get_float(const char* name, float* out_value) {
+  const Blunder::SlintDynamicHud* hud =
+      Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr || out_value == nullptr ||
+      !hud->getFloat(name, *out_value)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_set_string(const char* name, const char* value) {
+  Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr ||
+      !hud->setString(name, value != nullptr ? value : "")) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_get_string(const char* name, char* out_buf, int capacity) {
+  const Blunder::SlintDynamicHud* hud =
+      Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr || out_buf == nullptr || capacity < 1) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  std::string value;
+  if (!hud->getString(name, value)) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  std::snprintf(out_buf, static_cast<size_t>(capacity), "%s", value.c_str());
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_set_image(const char* name, const char* content_rel_path) {
+  Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || name == nullptr ||
+      !hud->setImageFromContentPath(
+          name, content_rel_path != nullptr ? content_rel_path : "")) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_hud_poll_callback(char* out_name, int name_cap, char* out_arg,
+                              int arg_cap, int* out_has_event) {
+  if (out_has_event == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  *out_has_event = 0;
+  Blunder::SlintDynamicHud* hud = Blunder::SlintDynamicHud::activeInstance();
+  if (hud == nullptr || !hud->isLoaded()) {
+    return BLUNDER_ENGINE_OK;
+  }
+  Blunder::SlintDynamicHud::CallbackEvent event;
+  if (!hud->pollCallback(event)) {
+    return BLUNDER_ENGINE_OK;
+  }
+  if (out_name != nullptr && name_cap > 0) {
+    std::snprintf(out_name, static_cast<size_t>(name_cap), "%s",
+                  event.name.c_str());
+  }
+  if (out_arg != nullptr && arg_cap > 0) {
+    std::snprintf(out_arg, static_cast<size_t>(arg_cap), "%s",
+                  event.arg.c_str());
+  }
+  *out_has_event = 1;
   return BLUNDER_ENGINE_OK;
 }
 

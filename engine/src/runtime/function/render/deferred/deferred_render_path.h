@@ -96,8 +96,8 @@ struct DeferredLightingUniformData {
   GpuSceneLight lights[k_max_deferred_light_list];
   ShadowSamplingUniform shadow_sampling{};
   glm::mat4 view_projection{1.0f};
-  glm::vec4 paper_chocomel{0.0f};
-  glm::vec4 paper_pinda{0.0f};
+  glm::vec4 paper_wear_focus_0{0.0f};
+  glm::vec4 paper_wear_focus_1{0.0f};
   glm::vec4 sky_top_energy{0.0f};
   glm::vec4 sky_horizon_curve{0.0f};
   glm::vec4 look_flags{0.0f};

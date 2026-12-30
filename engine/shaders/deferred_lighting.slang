@@ -46,8 +46,8 @@ struct DeferredLightingUniformData
     GpuSceneLight lights[kMaxDeferredLights];
     ShadowSamplingUniform shadowSampling;
     float4x4 viewProjection;
-    float4 paperChocomel;
-    float4 paperPinda;
+    float4 paperWearFocus0;
+    float4 paperWearFocus1;
     float4 skyTopEnergy;
     float4 skyHorizonCurve;
     float4 lookFlags; // x sky, y ssr, z sdfgi (0 off, 1 screen-space, 2 volume probes), w glow
@@ -617,12 +617,12 @@ float3 sampleSdfgiProbeIrradiance(float3 worldPos)
 
 float paperWearAt(float3 worldPos)
 {
-    if (ubo.paperChocomel.w < 0.5)
+    if (ubo.paperWearFocus0.w < 0.5)
     {
         return 0.0;
     }
-    float d0 = length(worldPos - ubo.paperChocomel.xyz);
-    float d1 = length(worldPos - ubo.paperPinda.xyz);
+    float d0 = length(worldPos - ubo.paperWearFocus0.xyz);
+    float d1 = length(worldPos - ubo.paperWearFocus1.xyz);
     return saturate(1.0 - min(d0, d1) / 2.0);
 }
 
@@ -753,7 +753,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     {
         normal = -normal;
     }
-    if (ubo.paperChocomel.w > 0.5)
+    if (ubo.paperWearFocus0.w > 0.5)
     {
         // Keep subtle paper fiber/proximity roughness micro-variation without
         // globally bleaching albedo on materials authored with wear_strength = 0.

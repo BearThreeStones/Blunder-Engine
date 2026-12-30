@@ -67,9 +67,6 @@ struct TransformGizmoMetrics {
   static constexpr float k_rotate_outer_ring_scale_basis = 1.2f;
   static constexpr float k_scale_outer_ring_scale_basis = 0.2f;
 
-  /// Deprecated alias — axis dials use k_rotate_axis_dial_scale_basis.
-  static constexpr float k_rotate_dial_scale_basis = k_rotate_axis_dial_scale_basis;
-
   /// Local mesh extents from transform_gizmo.slang (must match shader).
   static constexpr float k_mesh_arrow_length = 1.0f;
   static constexpr float k_mesh_stem_radius = 0.025f;

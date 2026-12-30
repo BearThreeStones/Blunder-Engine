@@ -73,7 +73,7 @@ Layer 1 is a Slint **Frame timing HUD** on the editor Viewport and windowed Play
 
 Named GPU timestamps cover live viewport Passes (`viewport.gbuffer` / `viewport.lighting`, or Forward `viewport.scene`; optional `ssao` / `volumetric_fog`; Sink `viewport.copy`) plus internals `shadow` / `cull` / `froxel` / `lighting.triangle`. No per-draw or per-Spot GPU zones. `TracyVkCollect` runs after graph `execute` (and Camera Preview record), before `vkQueueSubmit`, on PRIMARY, outside a render pass.
 
-Default configure does not define `TRACY_ENABLE`. Client links only into static `engine_runtime`. Windowed Player uses a HUD-only Slint root on the shared Vulkan device; Headless Player stays windowless.
+Default configure does not define `TRACY_ENABLE`. Client links only into `blunder_engine_core`. Windowed Player uses a HUD-only Slint root on the shared Vulkan device; Headless Player stays windowless.
 
 ## GPU-driven rendering (static opaque / alpha clip)
 
@@ -349,6 +349,15 @@ Sponza demo (Test project): set `BLUNDER_STARTUP_SCENE=assets/Scenes/sponza.scen
 - `EditorCamera` still receives input in window coordinates; for delta-based
   motion (drag/orbit) this is fine, but absolute-position interactions should
   later be remapped to the central viewport rect.
+
+## Current Backend & Platform Limitations
+
+- **D3D12 backend (`d3d12_backend/`, `render_system_d3d12.cpp`):** P0 skeleton providing device/queue/fence management and DXIL compilation via Slang. It no longer depends on Vulkan headers (`rhi::k_max_frames_in_flight` lives in `rhi/rhi_types.h`), and unknown shader stages return `SLANG_STAGE_NONE` with an error log rather than falling back to vertex. Full buffer/texture/PSO/viewport rendering remains follow-up work.
+- **Area light `shadowsOnly` (`scene/light_eval.cpp`):** No area shadow map exists yet, so area `shadowsOnly` lights are treated as a no-op. Directional, point, and spot `shadowsOnly` lights remain active.
+- **`VideoDecoder` (`media/video_decoder.cpp`):** Uses Windows MediaFoundation; non-Windows hosts stub all decoder methods to return `false`.
+- **Asset pipeline intentional boundaries:** `asset_manager_gltf.cpp` uses an async-ready texture attach stub (avoiding ~48 s synchronous decode on large scenes); `asset_compiler_service.cpp` keeps Intermediate Upgrade as a no-op per ADR 0019.
+- **GPU skinning (`scene/gpu_skinning.{h,cpp}`):** Default-on for cooked Final skins (`shouldUseGpuSkinning`), with `BLUNDER_FORCE_CPU_SKIN=1` or `BLUNDER_FORCE_GPU_SKIN=0` available as CPU fallback. Both `gbuffer_skinned.slang` and `pbr_skinned.slang` include `camera_near_dither.slang` for parity with static opaque shaders.
+- **Render overlays (`axes_overlay`, `origins_overlay`, `wireframe_overlay`):** Implemented on `GizmoLineBatch` (`AxesOverlay` & `WireframeOverlay` depth-tested in `draw_scene_overlays`; `OriginsOverlay` in `draw_screen_overlays`) and exposed via `OverlaySystem` visibility toggles (`axesOverlayVisible` / `setAxesOverlayVisible`, `originsOverlayVisible` / `setOriginsOverlayVisible`, `wireframeOverlayVisible` / `setWireframeOverlayVisible`). Default off pending editor UI wiring after PR #201.
 
 ## See also
 

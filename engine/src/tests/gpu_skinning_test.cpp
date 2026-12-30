@@ -83,15 +83,17 @@ void cooked_final_flag_routes_gpu_path() {
   skin_data.influences.push_back({});
 
   MeshAsset cooked(meta, {}, {}, {}, nullptr, skin_data, true);
+  const char* force_cpu = std::getenv("BLUNDER_FORCE_CPU_SKIN");
   const char* force_gpu = std::getenv("BLUNDER_FORCE_GPU_SKIN");
-  const bool gpu_opt_in =
-      force_gpu != nullptr && force_gpu[0] != '\0' && force_gpu[0] != '0';
-  if (gpu_opt_in) {
-    expect_true("FORCE_GPU_SKIN enables cooked gpu path",
-                shouldUseGpuSkinning(cooked));
-  } else {
-    expect_true("cooked final skin stays on cpu path by default",
+  const bool cpu_opt_in =
+      (force_cpu != nullptr && force_cpu[0] != '\0' && force_cpu[0] != '0') ||
+      (force_gpu != nullptr && force_gpu[0] == '0' && force_gpu[1] == '\0');
+  if (cpu_opt_in) {
+    expect_true("CPU fallback env routes cooked skin to cpu path",
                 !shouldUseGpuSkinning(cooked));
+  } else {
+    expect_true("cooked final skin routes to gpu path by default",
+                shouldUseGpuSkinning(cooked));
   }
 
   MeshAsset intermediate(meta, {}, {}, {}, nullptr, skin_data, false);

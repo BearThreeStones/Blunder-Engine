@@ -511,7 +511,8 @@ void testLightInjectInputsBuilder() {
   scene.setLight(sun_e, lc);
   scene.ensureWorldMatrices();
 
-  EnvironmentComponent env = dogWalkWorldEnvironment();
+  EnvironmentComponent env =
+      defaultWorldEnvironment("Resources/Textures/lut_world_01.png");
   const SdfgiLightInjectInputs from_scene =
       buildSdfgiLightInjectInputs(&scene, &env, true);
   expect_true("scene sun enabled", from_scene.sun_enabled);
@@ -761,7 +762,8 @@ void testGpuLightInjectionAndOcclusion(Blunder::SlangCompiler& compiler) {
   sky_only.sun_enabled = false;
   sky_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
   sky_only.sky_enabled = true;
-  const EnvironmentComponent env = dogWalkWorldEnvironment();
+  const EnvironmentComponent env =
+      defaultWorldEnvironment("Resources/Textures/lut_world_01.png");
   sky_only.sky_top = env.sky_top;
   sky_only.sky_horizon = env.sky_horizon;
   sky_only.sky_curve = env.sky_curve;
@@ -1412,7 +1414,8 @@ void testGpuProbesBounceAndTemporal(Blunder::SlangCompiler& compiler) {
   sky_only.sun_enabled = false;
   sky_only.sun_direction = glm::vec3(0.0f, 0.0f, 1.0f);
   sky_only.sky_enabled = true;
-  const EnvironmentComponent env = dogWalkWorldEnvironment();
+  const EnvironmentComponent env =
+      defaultWorldEnvironment("Resources/Textures/lut_world_01.png");
   sky_only.sky_top = env.sky_top;
   sky_only.sky_horizon = env.sky_horizon;
   sky_only.sky_curve = env.sky_curve;
@@ -2717,9 +2720,10 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
     state.shading.light_color = glm::vec3(0.0f);
     state.shading.ambient_color = glm::vec3(0.0f);
     state.world_look_enabled = true;
-    state.paper_look.chocomel_position = glm::vec3(1000.0f, 1000.0f, 0.0f);
-    state.paper_look.pinda_position = glm::vec3(1000.0f, 1000.0f, 0.0f);
-    state.world_environment = dogWalkWorldEnvironment();
+    state.paper_look.wear_foci[0] = glm::vec3(1000.0f, 1000.0f, 0.0f);
+    state.paper_look.wear_foci[1] = glm::vec3(1000.0f, 1000.0f, 0.0f);
+    state.world_environment =
+        defaultWorldEnvironment("Resources/Textures/lut_world_01.png");
     state.world_environment.sky_enabled = false;
     state.world_environment.ssr_enabled = false;
     state.world_environment.glow_enabled = false;

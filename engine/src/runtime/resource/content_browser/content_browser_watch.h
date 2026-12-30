@@ -62,9 +62,6 @@ class BLUNDER_CORE_API ContentBrowserWatch final
   /// marks Finals stale). Returns true when Auto Reimport ran.
   bool consumeDetectionRequest();
 
-  /// @deprecated Prefer consumeDetectionRequest (same entry point).
-  bool consumeReimportRequest() { return consumeDetectionRequest(); }
-
   /// Prompt-mode pending Detection GUID set (coalesced).
   bool hasPendingDetectionPrompt() const;
   eastl::vector<eastl::string> pendingDetectionGuids() const;

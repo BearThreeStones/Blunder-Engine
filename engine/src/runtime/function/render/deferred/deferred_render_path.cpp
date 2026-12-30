@@ -2228,8 +2228,8 @@ void DeferredRenderPath::uploadLightingUniforms(
     }
     const PaperLookGlobals& paper = frame_state.paper_look;
     ubo.light_count.y = static_cast<float>(std::clamp(env.tonemap_mode, 0, 3));
-    ubo.paper_chocomel = glm::vec4(paper.chocomel_position, 1.0f);
-    ubo.paper_pinda = glm::vec4(paper.pinda_position, 1.0f);
+    ubo.paper_wear_focus_0 = glm::vec4(paper.wear_foci[0], 1.0f);
+    ubo.paper_wear_focus_1 = glm::vec4(paper.wear_foci[1], 1.0f);
     ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
     ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
     const bool sdfgi_volumes_ready =

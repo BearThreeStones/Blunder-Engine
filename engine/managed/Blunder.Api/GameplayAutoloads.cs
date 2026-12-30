@@ -158,5 +158,6 @@ public static class GameplayAutoloads
         Audio.SetBusVolumeSinkForTests(null);
         InputController.BypassControls = false;
         InputController.ResetMovementInput();
+        PlayShell.ResetManagedRequestsForTests();
     }
 }

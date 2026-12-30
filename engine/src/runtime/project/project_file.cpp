@@ -66,6 +66,7 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
       return false;
     }
     out_info.name = name.c_str();
+    out_info.save_subdir.clear();
     out_info.root = normalized;
     out_info.ui_theme = ProjectUiTheme{};
     out_info.input_settings = ProjectInputSettings{};
@@ -120,9 +121,14 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
       }
     };
 
+    read_string(doc, "save_subdir", out_info.save_subdir);
+
     if (const YAML::Node theme = doc["ui_theme"]; theme && theme.IsMap()) {
       read_string(theme, "font_file", out_info.ui_theme.font_file);
       read_string(theme, "font_family", out_info.ui_theme.font_family);
+      read_float(theme, "cover_seconds", out_info.ui_theme.cover_seconds);
+      read_string(theme, "support_url", out_info.ui_theme.support_url);
+      read_string(theme, "hud_slint_path", out_info.ui_theme.hud_slint_path);
       read_float(theme, "reference_width", out_info.ui_theme.reference_width);
       read_float(theme, "reference_height", out_info.ui_theme.reference_height);
       read_float(theme, "ui_scale", out_info.ui_theme.ui_scale);
@@ -258,7 +264,16 @@ bool writeProjectInfo(const ProjectInfo& info) {
   YAML::Emitter emitter;
   emitter << YAML::BeginMap;
   emitter << YAML::Key << "name" << YAML::Value << info.name.c_str();
-  if (!info.ui_theme.font_file.empty() || !info.ui_theme.font_family.empty()) {
+  if (!info.save_subdir.empty()) {
+    emitter << YAML::Key << "save_subdir" << YAML::Value
+            << info.save_subdir.c_str();
+  }
+  const bool has_ui_theme = !info.ui_theme.font_file.empty() ||
+                            !info.ui_theme.font_family.empty() ||
+                            info.ui_theme.cover_seconds >= 0.0f ||
+                            !info.ui_theme.support_url.empty() ||
+                            !info.ui_theme.hud_slint_path.empty();
+  if (has_ui_theme) {
     emitter << YAML::Key << "ui_theme" << YAML::Value << YAML::BeginMap;
     if (!info.ui_theme.font_file.empty()) {
       emitter << YAML::Key << "font_file" << YAML::Value
@@ -267,6 +282,18 @@ bool writeProjectInfo(const ProjectInfo& info) {
     if (!info.ui_theme.font_family.empty()) {
       emitter << YAML::Key << "font_family" << YAML::Value
               << info.ui_theme.font_family.c_str();
+    }
+    if (info.ui_theme.cover_seconds >= 0.0f) {
+      emitter << YAML::Key << "cover_seconds" << YAML::Value
+              << info.ui_theme.cover_seconds;
+    }
+    if (!info.ui_theme.support_url.empty()) {
+      emitter << YAML::Key << "support_url" << YAML::Value
+              << info.ui_theme.support_url.c_str();
+    }
+    if (!info.ui_theme.hud_slint_path.empty()) {
+      emitter << YAML::Key << "hud_slint_path" << YAML::Value
+              << info.ui_theme.hud_slint_path.c_str();
     }
     emitter << YAML::Key << "reference_width" << YAML::Value
             << info.ui_theme.reference_width;

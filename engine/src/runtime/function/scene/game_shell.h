@@ -54,6 +54,14 @@ enum class GameShellCommand : int {
   LoadGame = 13,
 };
 
+/// Bitmask of host->script shell action requests delivered over C-ABI.
+enum class GameShellRequest : uint32_t {
+  None = 0u,
+  ContinueLoad = 1u << 0,
+  ManualSave = 1u << 1,
+  SettingsReload = 1u << 2,
+};
+
 using GameFlowHook = void (*)(float delta_time);
 
 class BLUNDER_CORE_API GameShell final {
@@ -127,6 +135,9 @@ class BLUNDER_CORE_API GameShell final {
   GameShellSettings& settings() { return m_settings; }
   const ProjectUiTheme& uiTheme() const { return m_ui_theme; }
   const ProjectInputSettings& inputSettings() const { return m_input_settings; }
+  float coverSeconds() const;
+  const eastl::string& hudSlintPath() const { return m_ui_theme.hud_slint_path; }
+  const eastl::string& saveSubdir() const { return m_save_subdir; }
   void reloadProjectConfig();
 
   const eastl::string& subtitle() const { return m_subtitle; }
@@ -179,15 +190,31 @@ class BLUNDER_CORE_API GameShell final {
   /// Re-apply DoF etc. after follow camera is created/replaced.
   void applyCameraSettings() const;
 
+  static eastl::string resolveSaveDirectory(const eastl::string& base_dir,
+                                            const eastl::string& save_subdir,
+                                            const eastl::string& project_name);
   static eastl::string saveDirectory();
   static eastl::string savePath();
   static eastl::string settingsPath();
-  static eastl::string pendingContinuePath();
-  static eastl::string pendingManualSavePath();
-  static eastl::string pendingSettingsReloadPath();
   static bool saveExists();
-  /// Tests only. Empty restores `%LOCALAPPDATA%/Blunder/DogWalk`.
+  /// Tests only. Empty restores the project save directory under `%LOCALAPPDATA%/Blunder`.
   static void setSaveDirectoryOverride(const char* path);
+
+  void requestShellAction(uint32_t mask);
+  void requestShellAction(GameShellRequest req) {
+    requestShellAction(static_cast<uint32_t>(req));
+  }
+  void clearShellAction(uint32_t mask);
+  void clearShellAction(GameShellRequest req) {
+    clearShellAction(static_cast<uint32_t>(req));
+  }
+  uint32_t pendingShellRequests() const { return m_pending_requests; }
+  bool hasPendingShellRequest(GameShellRequest req) const {
+    return (m_pending_requests & static_cast<uint32_t>(req)) != 0u;
+  }
+  void ackShellRequest(uint32_t mask, bool succeeded);
+  uint32_t lastAckMask() const { return m_last_ack_mask; }
+  bool lastAckSucceeded() const { return m_last_ack_succeeded; }
 
   void setFlowHook(GameFlowHook hook) { m_flow_hook = hook; }
   bool flowOwned() const { return m_flow_hook != nullptr; }
@@ -225,7 +252,6 @@ class BLUNDER_CORE_API GameShell final {
   void loadSettingsFile();
   void writeSettingsFile() const;
   void applyWindowSettings();
-  void writePendingContinue() const;
 
   GameShellScreen m_screen{GameShellScreen::start};
   GameShellScreen m_settings_return{GameShellScreen::start};
@@ -249,6 +275,9 @@ class BLUNDER_CORE_API GameShell final {
   eastl::string m_body;
   eastl::string m_quit_label{"Quit"};
   int m_command{0};
+  uint32_t m_pending_requests{0u};
+  uint32_t m_last_ack_mask{0u};
+  bool m_last_ack_succeeded{false};
   GameFlowHook m_flow_hook{nullptr};
   bool m_can_save{false};
   int m_bubble{0};
@@ -262,6 +291,8 @@ class BLUNDER_CORE_API GameShell final {
   int m_menu_focus_slot{-1};
   bool m_support_noted{false};
   eastl::string m_support_url;
+  eastl::string m_project_name;
+  eastl::string m_save_subdir;
   ProjectUiTheme m_ui_theme{};
   ProjectInputSettings m_input_settings{};
   bool m_video_active{false};

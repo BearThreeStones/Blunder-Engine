@@ -16,7 +16,6 @@ class FrameTimingService;
 class LogSystem;
 class JobSystem;
 class MeshLoader;
-class InputSystem;
 class SlintSystem;
 class UiHost;
 
@@ -50,8 +49,8 @@ class DotNetHost;
 class PlaySessionController;
 class AnimationPreviewController;
 class AnimationSyncCinePreviewController;
-// Snow GPUParticles, collision boxes, and MultiMesh footprints are owned by
-// january_world_look (GpuParticleComponent / MultiMeshComponent / ParticleDraw).
+// GPUParticles, collision boxes, and MultiMesh instances are owned by
+// scene_environment_particles (GpuParticleComponent / MultiMeshComponent / ParticleDraw).
 
 struct EngineInitParams;
 
@@ -141,7 +140,6 @@ class BLUNDER_CORE_API RuntimeGlobalContext {
   eastl::shared_ptr<LogSystem> m_logger_system;
   eastl::shared_ptr<JobSystem> m_job_system;
   eastl::unique_ptr<MeshLoader> m_mesh_loader;
-  eastl::shared_ptr<InputSystem> m_input_system;
   eastl::shared_ptr<FileSystem> m_file_system;
   eastl::shared_ptr<AssetRegistry> m_asset_registry;
   eastl::shared_ptr<AssetManager> m_asset_manager;
@@ -182,7 +180,7 @@ class BLUNDER_CORE_API RuntimeGlobalContext {
   eastl::unique_ptr<AnimationPreviewController> m_animation_preview;
   /// Edit Mode Sync Group + CINE preview (no DotNetHost / Behaviour Tick).
   eastl::unique_ptr<AnimationSyncCinePreviewController> m_animation_sync_cine_preview;
-  // Particles & footprints live on SceneInstance via january_world_look.
+  // Particles & multimesh instances live on SceneInstance via scene_environment_particles.
 
  private:
   EngineHostMode m_host_mode{EngineHostMode::Editor};

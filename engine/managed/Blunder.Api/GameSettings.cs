@@ -27,16 +27,32 @@ public static class GameSettings
     public static string SettingsPath =>
         Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "settings.cfg");
 
+    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
     public static string PendingSettingsReloadPath =>
         Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "pending_settings_reload");
 
     /// <summary>
-    /// Reloads <c>settings.cfg</c> if native <c>GameShell</c> wrote a
-    /// <c>pending_settings_reload</c> marker since the last sync.
+    /// Reloads <c>settings.cfg</c> when native <c>GameShell</c> raised
+    /// <see cref="PlayShell.ReqSettingsReload"/> (or, only in unregistered managed
+    /// tests, when the legacy <c>pending_settings_reload</c> marker exists).
     /// </summary>
     public static bool SyncPendingReload()
     {
+        if ((PlayShell.PeekRequests() & PlayShell.ReqSettingsReload) != 0u)
+        {
+            Load();
+            PlayShell.AckRequest(PlayShell.ReqSettingsReload, true);
+            return true;
+        }
+
+        if (Native.IsRegistered)
+        {
+            return false;
+        }
+
+#pragma warning disable CS0618
         string path = PendingSettingsReloadPath;
+#pragma warning restore CS0618
         if (!File.Exists(path))
         {
             return false;

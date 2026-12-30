@@ -2,7 +2,6 @@
 
 #include "runtime/core/base/core_export.h"
 
-#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -10,7 +9,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <SDL3/SDL_events.h>
 #include <glm/vec3.hpp>
 
 #include "runtime/platform/input/gameplay_input.h"

@@ -14,6 +14,12 @@ inline constexpr const char* k_project_file_name = "project.blunder";
 struct ProjectUiTheme {
   eastl::string font_file;
   eastl::string font_family;
+  /// Cover duration in seconds. Negative means unset (uses kShellCoverSeconds).
+  float cover_seconds{-1.0f};
+  /// Optional external support URL opened/noted from the shell. Empty means unset.
+  eastl::string support_url;
+  /// Optional project-relative `.slint` HUD entry path. Empty falls back to PlayerHudWindow.
+  eastl::string hud_slint_path;
   float reference_width{3840.0f};
   float reference_height{2160.0f};
   float ui_scale{0.5f};
@@ -78,6 +84,8 @@ struct ProjectInputSettings {
 
 struct ProjectInfo {
   eastl::string name;
+  /// Optional subdirectory under `%LOCALAPPDATA%/Blunder/`. Empty falls back to `name`.
+  eastl::string save_subdir;
   std::filesystem::path root;
   ProjectUiTheme ui_theme{};
   ProjectInputSettings input_settings{};

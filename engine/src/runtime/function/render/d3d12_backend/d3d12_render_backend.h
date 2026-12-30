@@ -12,7 +12,7 @@
 #include "runtime/function/render/d3d12_backend/d3d12_shader_compiler.h"
 #include "runtime/function/render/rhi/i_render_backend.h"
 #include "runtime/function/render/rhi/rhi_desc.h"
-#include "runtime/function/render/vulkan/vulkan_sync.h"
+#include "runtime/function/render/rhi/rhi_types.h"
 
 namespace Blunder {
 
@@ -55,7 +55,7 @@ class D3D12RenderBackend final : public rhi::IRenderBackend {
   Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
   UINT64 m_fence_value{0};
   HANDLE m_fence_event{nullptr};
-  static constexpr uint32_t k_max_frames = VulkanSync::k_max_frames_in_flight;
+  static constexpr uint32_t k_max_frames = rhi::k_max_frames_in_flight;
   eastl::array<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>, k_max_frames>
       m_command_allocators{};
   eastl::array<UINT64, k_max_frames> m_frame_fence_values{};

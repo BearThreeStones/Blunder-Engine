@@ -110,6 +110,42 @@ cmake --build --preset ninja-debug --target engine_player
 
 Expect log: `[DotNetHost] ScriptHost running` (and game assembly load when `.blunder/scripts_bin` has a project DLL). Closing the window exits the process.
 
+### Deterministic input replay (`engine_player`)
+
+`engine_player` supports deterministic `blunder.input_replay.v1` script playback via CLI flags or environment variables:
+
+| CLI flag | Env var | Notes |
+|----------|---------|-------|
+| `--replay-script <path>` | `BLUNDER_REPLAY_SCRIPT` | Path to the replay JSON script |
+| `--replay-out <dir>` | `BLUNDER_REPLAY_OUT` | Required when a replay script is specified |
+| `--replay-fixed-dt <seconds>` | — | Optional override in `(0, 1]` |
+| `--replay-capture-source auto\|offscreen\|window` | — | Default: `auto` |
+| `--resolution <W>x<H>` | `BLUNDER_PLAYER_RESOLUTION` | Optional viewport/window size override |
+| `--save-dir <dir>` | `BLUNDER_SAVE_DIR` | Optional save directory override |
+| `--headless` | — | Optional windowless replay run |
+
+```powershell
+.\build\ninja-debug\bin\Debug\engine_player.exe `
+  --project-root "E:/Blunder Projects/Test" `
+  --scene "assets/Scenes/pick_test.scene.asset" `
+  --replay-script "<path/to/replay.json>" `
+  --replay-out "<path/to/out>" `
+  --replay-fixed-dt 0.0166667 `
+  --replay-capture-source offscreen
+```
+
+Outputs written under `--replay-out`:
+- `frames/*.png` (`frames/<id>.png`) — RGBA PNG captures emitted for each scheduled `capture` event.
+- `telemetry.ndjson` — newline-delimited JSON emitted on `capture`, `checkpoint`, periodic `sample`, and `end` events (UI screen/cover/paused state, input snapshot, resolved camera, and entity positions/distances).
+- `manifest.json` — `blunder.input_replay.v1` run metadata (resolution, timing mode, `fixed_dt`, `capture_source`, and `captures[]` index including `ignore_rects`).
+
+Unit tests (current example `blunder.input_replay.v1` JSON scripts live in `engine/src/tests/input_replay_test.cpp`):
+
+```powershell
+cmake --build --preset ninja-debug --target input_replay_test player_launch_test
+ctest --test-dir build/ninja-debug/engine/src/tests -R "^(input_replay_test|player_launch_test)$" --output-on-failure
+```
+
 ## Manual checklist (Play Mode UI)
 
 Use a Project with `Scripts/` scaffold; leave `BLUNDER_DOTNET_SCRIPTS` **unset**. Build `engine_editor` + `engine_player`.

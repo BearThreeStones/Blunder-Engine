@@ -265,7 +265,21 @@ internal static unsafe class Native
         abi.gpu_particle_set_emitting != null &&
         abi.gpu_particle_set_collision_box != null &&
         abi.multimesh_configure != null &&
-        abi.multimesh_stamp != null;
+        abi.multimesh_stamp != null &&
+        abi.shell_peek_requests != null &&
+        abi.shell_ack_request != null &&
+        abi.shell_request_action != null &&
+        abi.hud_is_dynamic != null &&
+        abi.hud_set_bool != null &&
+        abi.hud_get_bool != null &&
+        abi.hud_set_int != null &&
+        abi.hud_get_int != null &&
+        abi.hud_set_float != null &&
+        abi.hud_get_float != null &&
+        abi.hud_set_string != null &&
+        abi.hud_get_string != null &&
+        abi.hud_set_image != null &&
+        abi.hud_poll_callback != null;
 
     static void EnsureRegistered()
     {
@@ -2691,6 +2705,183 @@ internal static unsafe class Native
         fixed (byte* ptr = utf8)
         {
             return s_abi.shell_set_world_prompt(slot, visible, ptr, wx, wy, wz, sizePx);
+        }
+    }
+
+    public static int blunder_shell_peek_requests(out uint mask)
+    {
+        EnsureRegistered();
+        mask = 0u;
+        uint value = 0u;
+        int rc = s_abi.shell_peek_requests(&value);
+        mask = value;
+        return rc;
+    }
+
+    public static int blunder_shell_ack_request(uint mask, int succeeded)
+    {
+        EnsureRegistered();
+        return s_abi.shell_ack_request(mask, succeeded);
+    }
+
+    public static int blunder_shell_request_action(uint mask)
+    {
+        EnsureRegistered();
+        return s_abi.shell_request_action(mask);
+    }
+
+    public static int blunder_hud_is_dynamic(out int dynamic)
+    {
+        EnsureRegistered();
+        dynamic = 0;
+        int value = 0;
+        int rc = s_abi.hud_is_dynamic(&value);
+        dynamic = value;
+        return rc;
+    }
+
+    public static int blunder_hud_set_bool(string name, int value)
+    {
+        EnsureRegistered();
+        byte[] nameUtf8 = ToUtf8(name);
+        fixed (byte* nPtr = nameUtf8)
+        {
+            return s_abi.hud_set_bool(nPtr, value);
+        }
+    }
+
+    public static int blunder_hud_get_bool(string name, out int value)
+    {
+        EnsureRegistered();
+        value = 0;
+        int raw = 0;
+        byte[] nameUtf8 = ToUtf8(name);
+        fixed (byte* nPtr = nameUtf8)
+        {
+            int rc = s_abi.hud_get_bool(nPtr, &raw);
+            value = raw;
+            return rc;
+        }
+    }
+
+    public static int blunder_hud_set_int(string name, int value)
+    {
+        EnsureRegistered();
+        byte[] nameUtf8 = ToUtf8(name);
+        fixed (byte* nPtr = nameUtf8)
+        {
+            return s_abi.hud_set_int(nPtr, value);
+        }
+    }
+
+    public static int blunder_hud_get_int(string name, out int value)
+    {
+        EnsureRegistered();
+        value = 0;
+        int raw = 0;
+        byte[] nameUtf8 = ToUtf8(name);
+        fixed (byte* nPtr = nameUtf8)
+        {
+            int rc = s_abi.hud_get_int(nPtr, &raw);
+            value = raw;
+            return rc;
+        }
+    }
+
+    public static int blunder_hud_set_float(string name, float value)
+    {
+        EnsureRegistered();
+        byte[] nameUtf8 = ToUtf8(name);
+        fixed (byte* nPtr = nameUtf8)
+        {
+            return s_abi.hud_set_float(nPtr, value);
+        }
+    }
+
+    public static int blunder_hud_get_float(string name, out float value)
+    {
+        EnsureRegistered();
+        value = 0f;
+        float raw = 0f;
+        byte[] nameUtf8 = ToUtf8(name);
+        fixed (byte* nPtr = nameUtf8)
+        {
+            int rc = s_abi.hud_get_float(nPtr, &raw);
+            value = raw;
+            return rc;
+        }
+    }
+
+    public static int blunder_hud_set_string(string name, string value)
+    {
+        EnsureRegistered();
+        byte[] nameUtf8 = ToUtf8(name);
+        byte[] valUtf8 = ToUtf8(value);
+        fixed (byte* nPtr = nameUtf8)
+        fixed (byte* vPtr = valUtf8)
+        {
+            return s_abi.hud_set_string(nPtr, vPtr);
+        }
+    }
+
+    public static int blunder_hud_get_string(string name, out string value)
+    {
+        EnsureRegistered();
+        value = "";
+        byte[] nameUtf8 = ToUtf8(name);
+        byte[] buf = new byte[1024];
+        fixed (byte* nPtr = nameUtf8)
+        fixed (byte* bPtr = buf)
+        {
+            int rc = s_abi.hud_get_string(nPtr, bPtr, buf.Length);
+            if (rc != Ok)
+            {
+                return rc;
+            }
+
+            value = DecodeCString(buf);
+            return rc;
+        }
+    }
+
+    public static int blunder_hud_set_image(string name, string contentRelativePath)
+    {
+        EnsureRegistered();
+        byte[] nameUtf8 = ToUtf8(name);
+        byte[] pathUtf8 = ToUtf8(contentRelativePath);
+        fixed (byte* nPtr = nameUtf8)
+        fixed (byte* pPtr = pathUtf8)
+        {
+            return s_abi.hud_set_image(nPtr, pPtr);
+        }
+    }
+
+    public static int blunder_hud_poll_callback(out string name, out string arg, out int hasEvent)
+    {
+        EnsureRegistered();
+        name = "";
+        arg = "";
+        hasEvent = 0;
+        byte[] nameBuf = new byte[128];
+        byte[] argBuf = new byte[512];
+        int has = 0;
+        fixed (byte* nPtr = nameBuf)
+        fixed (byte* aPtr = argBuf)
+        {
+            int rc = s_abi.hud_poll_callback(nPtr, nameBuf.Length, aPtr, argBuf.Length, &has);
+            if (rc != Ok)
+            {
+                return rc;
+            }
+
+            hasEvent = has;
+            if (has != 0)
+            {
+                name = DecodeCString(nameBuf);
+                arg = DecodeCString(argBuf);
+            }
+
+            return rc;
         }
     }
 

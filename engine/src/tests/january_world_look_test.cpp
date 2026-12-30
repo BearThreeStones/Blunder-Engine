@@ -6,12 +6,13 @@
 #include "runtime/function/scene/entity_id.h"
 #include "runtime/function/scene/game_shell.h"
 #include "runtime/function/ui/layout/player_shell_chrome.h"
-#include "runtime/function/scene/january_world_look.h"
+#include "runtime/function/scene/scene_environment_particles.h"
 #include "runtime/function/scene/light_area_component.h"
 #include "runtime/function/scene/localization.h"
 #include "runtime/function/scene/paper_look.h"
 #include "runtime/function/scene/particle_draw.h"
 #include "runtime/function/scene/scene_instance.h"
+#include "runtime/platform/file_system/file_system.h"
 #include "runtime/project/project_file.h"
 
 #include "EASTL/shared_ptr.h"
@@ -84,14 +85,30 @@ void expect_original_screens() {
   expect_true("title has no support row or version label",
               std::find(title_names.begin(), title_names.end(), "Support") == title_names.end() &&
                   std::find(title_names.begin(), title_names.end(), "v1.0.2") == title_names.end());
-  expect_true("dog walk font file",
-              std::string(shellDogWalkFontFileName()) == "chocotini-regular.otf");
-  expect_true("dog walk font family",
-              std::string(shellDogWalkFontFamily()) == "Chocotini");
-  const std::string font_path = shellDogWalkFontPath();
-  if (!font_path.empty()) {
-    expect_true("dog walk font path is the original file",
-                font_path.find("chocotini-regular.otf") != std::string::npos);
+  expect_true("empty font family stays empty",
+              resolveProjectUiFontFamily("").empty());
+  expect_true("configured font family round-trips",
+              resolveProjectUiFontFamily("CustomFamily") == "CustomFamily");
+  expect_true("missing font path returns empty",
+              resolveProjectUiFontPath("", "Resources/Fonts/missing.otf").empty());
+  {
+    const auto font_tmp =
+        std::filesystem::temp_directory_path() / "blunder_project_font_test";
+    std::filesystem::remove_all(font_tmp);
+    const auto font_file = font_tmp / "Resources" / "Fonts" / "custom.otf";
+    std::filesystem::create_directories(font_file.parent_path());
+    {
+      std::ofstream f(font_file, std::ios::binary);
+      f << "OTF";
+    }
+    const std::string resolved =
+        resolveProjectUiFontPath(font_tmp.string(), "Resources/Fonts/custom.otf");
+    expect_true("existing relative font resolves",
+                !resolved.empty() &&
+                    resolved.find("Resources/Fonts/custom.otf") != std::string::npos);
+    expect_true("missing relative font returns empty",
+                resolveProjectUiFontPath(font_tmp.string(), "Resources/Fonts/none.otf").empty());
+    std::filesystem::remove_all(font_tmp);
   }
 
   ShellChromeState state;
@@ -100,6 +117,18 @@ void expect_original_screens() {
   state.wordmark_visible = true;
   state.cover_age = kShellCoverSeconds;
   ShellChromeView title = presentShellChrome(state, 960.0f, 640.0f);
+  {
+    ShellChromeState custom_cover;
+    custom_cover.screen = ShellChromeScreen::cover;
+    custom_cover.cover_seconds = 3.0f;
+    custom_cover.cover_age = 2.9f;
+    const ShellChromeView shown = presentShellChrome(custom_cover, 960.0f, 640.0f);
+    expect_true("custom cover_seconds holds before elapsed", shown.cover_visible);
+    expect_near("custom cover_seconds exported", shown.cover_seconds, 3.0f, 0.01f);
+    custom_cover.cover_age = 3.1f;
+    const ShellChromeView hidden = presentShellChrome(custom_cover, 960.0f, 640.0f);
+    expect_true("custom cover_seconds hides after elapsed", !hidden.cover_visible);
+  }
   expect_true("title order", title.controls.size() == title_names.size());
   for (std::size_t i = 0; i < title_names.size() && i < title.controls.size(); ++i) {
     expect_true("title name order", title.controls[i].name == title_names[i]);
@@ -252,7 +281,7 @@ void expect_original_screens() {
   expect_true("credit text fits 960x640", fits_window(credits));
 
   PaperLookGlobals paper;
-  paper.chocomel_position = Vec3(0.0f, 0.0f, 0.0f);
+  paper.wear_foci[0] = Vec3(0.0f, 0.0f, 0.0f);
   expect_near("paper wear is the existing proximity",
               paperProximityWear(Vec3(0.0f, 0.0f, 0.0f), paper), 1.0f, 0.01f);
   expect_near("paper wear falls off away from the cast",
@@ -321,8 +350,11 @@ void expect_original_screens() {
   expect_true("unhooked pause starts without a save", !GameShell::saveExists());
   GameShell::instance().pauseQuitAction();
   expect_true("unhooked pause still requests the save",
-              std::filesystem::exists(GameShell::pendingManualSavePath().c_str()) &&
+              GameShell::instance().hasPendingShellRequest(
+                  GameShellRequest::ManualSave) &&
                   GameShell::instance().continueEnabled());
+  GameShell::instance().ackShellRequest(
+      static_cast<uint32_t>(GameShellRequest::ManualSave), true);
   GameShell::instance().setFlowHook(idle_flow);
   GameShell::instance().setScreen(GameShellScreen::pause);
   GameShell::instance().setScreen(GameShellScreen::settings);
@@ -371,9 +403,9 @@ int main() {
 
   {
     PaperLookGlobals globals;
-    globals.chocomel_position = Vec3(0.0f, 0.0f, 0.0f);
-    globals.pinda_position = Vec3(10.0f, 0.0f, 0.0f);
-    expect_near("wear at chocomel",
+    globals.wear_foci[0] = Vec3(0.0f, 0.0f, 0.0f);
+    globals.wear_foci[1] = Vec3(10.0f, 0.0f, 0.0f);
+    expect_near("wear at primary focus",
                 paperProximityWear(Vec3(0.0f, 0.0f, 1.0f), globals), 1.0f);
     expect_near("wear two metres out",
                 paperProximityWear(Vec3(2.0f, 0.0f, 1.0f), globals), 0.0f);
@@ -415,31 +447,146 @@ int main() {
   }
 
   {
-    resetJanuaryWorldLook();
+    resetSceneEnvironmentAndParticles();
+    const std::filesystem::path preset_tmp =
+        std::filesystem::temp_directory_path() / "blunder-world-look-preset-test";
+    std::filesystem::remove_all(preset_tmp);
+    std::filesystem::create_directories(preset_tmp);
+    const std::filesystem::path preset_path = preset_tmp / "preset.yaml";
+    {
+      std::ofstream preset_out(preset_path, std::ios::binary);
+      preset_out << R"(environment:
+  enabled: true
+  sky_enabled: true
+  ssao_enabled: true
+  color_lut_path: "Resources/Textures/test_lut.png"
+fog:
+  enabled: true
+  volumetric_enabled: true
+  density: 0.015
+  height_falloff: 0.25
+  view_distance: 24.5
+  albedo: [0.9, 0.7, 0.6]
+  scattering_g: 0.2
+light_areas:
+  - name: "LightAreaEntrance"
+    invert: false
+    fade_time: 1.0
+    dimming_target_factor: 0.0
+  - name: "LightAreaGlobal"
+    invert: true
+    fade_time: 2.0
+    dimming_target_factor: 0.5
+area_volumes:
+  - area_name: "LightAreaEntrance"
+    center: [-56.07, -56.33, 1.84]
+    radius: 3.0
+    half_height: 2.5
+  - area_name: "LightAreaGlobal"
+    center: [0.0, 0.0, 1.0]
+    radius: 2.0
+    half_height: 2.0
+directionals:
+  - name: "MainSun"
+    parent_area: "LightAreaGlobal"
+    position: [0.0, 0.0, 5.0]
+    emit: [0.5, 0.5, -0.7071]
+    color: [1.0, 0.95, 0.8]
+    energy: 1.2
+    shadows: true
+    illuminate_and_shadows: true
+  - name: "FillDir"
+    parent_area: "LightAreaGlobal"
+    position: [1.0, 0.0, 4.0]
+    emit: [-0.3, 0.5, -0.8]
+    color: [0.5, 0.7, 1.0]
+    energy: 0.4
+    shadows: false
+    illuminate_and_shadows: false
+spots:
+  - name: "EntranceSpot"
+    parent_area: "LightAreaEntrance"
+    position: [-54.88, -58.26, 4.08]
+    emit: [0.0, -0.326, -0.945]
+    color: [0.85, 0.6, 0.25]
+    energy: 9.0
+    range: 8.0
+    outer_cone_degrees: 37.0
+    negative: false
+  - name: "DarkenSpot"
+    parent_area: "LightAreaGlobal"
+    position: [-55.8, -56.6, 5.8]
+    emit: [0.0, 0.0, -1.0]
+    color: [1.0, 1.0, 1.0]
+    energy: 3.0
+    range: 10.0
+    outer_cone_degrees: 30.0
+    negative: true
+)";
+    }
+
+    WorldLookPreset missing_preset{};
+    expect_true("missing preset file fails cleanly",
+                !loadWorldLookPresetFile(
+                    (preset_tmp / "does_not_exist.yaml").string().c_str(),
+                    missing_preset));
+    WorldLookPreset bad_preset{};
+    expect_true("invalid yaml text fails cleanly",
+                !loadWorldLookPresetFromText("environment: [unclosed", bad_preset));
+
+    WorldLookPreset preset{};
+    expect_true("valid preset yaml loads",
+                loadWorldLookPresetFile(preset_path.string().c_str(), preset));
+    expect_true("preset parsed environment and fog",
+                preset.has_environment && preset.has_fog &&
+                    preset.environment.color_lut_path ==
+                        "Resources/Textures/test_lut.png");
+    expect_near("preset fog view_distance", preset.fog.view_distance, 24.5f,
+                1e-3f);
+    expect_true("preset counts match",
+                preset.directionals.size() == 2 && preset.spots.size() == 2 &&
+                    preset.light_areas.size() == 2 &&
+                    preset.area_volumes.size() == 2);
+
     SceneInstance scene;
-    const EntityId choc = scene.createEntity(
-        "Chocomel", Vec3(-53.0f, -36.0f, 1.0f), glm::identity<Quat>(), Vec3(1));
-    scene.addGroup(choc, "Chocomel");
-    // Decoy dog skeleton empty named "Pinda" must never be picked over PindaKid.
-    (void)scene.createEntity("Pinda", Vec3(999.0f, 999.0f, 0.0f),
-                             glm::identity<Quat>(), Vec3(1));
-    const EntityId pinda_kid = scene.createEntity(
-        "PindaKid", Vec3(-51.0f, -36.0f, 1.0f), glm::identity<Quat>(), Vec3(1));
-    scene.addGroup(pinda_kid, "Pinda");
+    const EntityId old_dir = scene.createEntity(
+        "OldDir", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    LightComponent old_light{};
+    old_light.type = LightType::directional;
+    old_light.enabled = true;
+    scene.setLight(old_dir, old_light);
+
+    const EntityId actor_primary = scene.createEntity(
+        "ActorPrimary", Vec3(-53.0f, -36.0f, 1.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    scene.setCharacterController(actor_primary, CharacterControllerComponent{});
+    // Entity without CharacterControllerComponent must be ignored as a focus.
+    (void)scene.createEntity("DecoyActor", Vec3(999.0f, 999.0f, 0.0f),
+                             glm::identity<Quat>(), Vec3(1.0f));
+    const EntityId actor_secondary = scene.createEntity(
+        "ActorSecondary", Vec3(-51.0f, -36.0f, 1.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    scene.setCharacterController(actor_secondary, CharacterControllerComponent{});
     scene.tick(0.0f);
-    ensureJanuaryWorldLook(scene);
-    expect_true("marker", isValid(scene.findEntityByName("JanuaryWorldLook")));
-    expect_true("environment Unique",
+
+    applyWorldLookPreset(scene, preset);
+    const LightComponent* old_dir_after = scene.getLight(old_dir);
+    expect_true("existing directional disabled by preset",
+                old_dir_after != nullptr && !old_dir_after->enabled);
+    expect_true("preset marker created",
+                isValid(scene.findEntityByName("WorldLookPreset")));
+    expect_true("environment picked",
                 pickEnvironment(scene) != nullptr &&
                     pickEnvironment(scene)->ssao_enabled &&
                     pickEnvironment(scene)->sky_enabled);
+    expect_true("fog attached to preset marker",
+                scene.getFog(scene.findEntityByName("WorldLookPreset")) !=
+                    nullptr);
+
     int directionals = 0;
     int spots = 0;
     int negatives = 0;
     scene.forEachLight([&](EntityId, const LightComponent& light) {
-      if (!light.enabled && light.type == LightType::directional) {
-        return;
-      }
       if (light.type == LightType::directional && light.enabled) {
         ++directionals;
       }
@@ -450,29 +597,13 @@ int main() {
         }
       }
     });
-    expect_true("four directionals", directionals == 4);
-    expect_true("138 spots", spots == 138);
-    expect_true("negative spots present", negatives > 0);
+    expect_true("two active directionals from preset", directionals == 2);
+    expect_true("two spots from preset", spots == 2);
+    expect_true("negative spot preserved", negatives == 1);
     int areas = 0;
     scene.forEachLightArea([&](EntityId, const LightAreaComponent&) { ++areas; });
-    expect_true("ten light areas", areas == 10);
-    expect_true("sun entity", isValid(scene.findEntityByName("Sun")));
-    expect_true("fog Unique",
-                scene.getFog(scene.findEntityByName("JanuaryWorldLook")) !=
-                    nullptr);
-    expect_true("snow Unique",
-                scene.getGpuParticle(scene.findEntityByName("JanuarySnow")) !=
-                    nullptr);
-    expect_true("pinda snow Unique",
-                scene.getGpuParticle(
-                    scene.findEntityByName("JanuarySnowPinda")) != nullptr);
-    expect_true(
-        "collision box",
-        scene.getGpuParticleCollisionBox(
-            scene.findEntityByName("JanuarySnowCollision")) != nullptr);
-    expect_true("footprints Unique",
-                scene.getMultiMesh(scene.findEntityByName("JanuaryFootprints")) !=
-                    nullptr);
+    expect_true("two light areas from preset", areas == 2);
+    expect_true("sun entity created", isValid(scene.findEntityByName("MainSun")));
 
     GpuParticleCollisionBoxComponent box{};
     box.half_extents = Vec3(1.0f, 1.0f, 1.0f);
@@ -485,161 +616,169 @@ int main() {
     expect_true("collision lifts particle", particle.position.z >= 0.99f);
     expect_true("collision bounces z", particle.velocity.z >= 0.0f);
 
-    // Prime trackers, then walk both Chocomel and PindaKid forward across >0.35m.
-    tickJanuaryWorldLook(scene, 0.016f, false);
-    expect_near("paper pinda_position tracks PindaKid not skeleton empty",
-                januaryPaperGlobals().pinda_position.x, -51.0f, 0.01f);
-    scene.setTransform(choc, Vec3(-52.4f, -36.0f, 1.0f), glm::identity<Quat>(),
-                       Vec3(1));
-    scene.setTransform(pinda_kid, Vec3(-50.4f, -36.0f, 1.0f),
-                       glm::identity<Quat>(), Vec3(1));
-    scene.ensureWorldMatrices();
-    tickJanuaryWorldLook(scene, 0.05f, false);
-    int snow_alive = 0;
-    int feet_active = 0;
+    // Tick drives wear foci from active CharacterControllerComponent entities,
+    // ignoring DecoyActor without a controller.
+    tickSceneEnvironmentAndParticles(scene, 0.016f, false);
+    const PaperLookGlobals globals = scenePaperLookGlobals();
+    const bool matches_pair =
+        (std::fabs(globals.wear_foci[0].x - (-53.0f)) < 0.01f &&
+         std::fabs(globals.wear_foci[1].x - (-51.0f)) < 0.01f) ||
+        (std::fabs(globals.wear_foci[0].x - (-51.0f)) < 0.01f &&
+         std::fabs(globals.wear_foci[1].x - (-53.0f)) < 0.01f);
+    expect_true("paper wear foci track active character controllers only",
+                matches_pair);
+
+    // Explicit wear focus override persists across ticks until reset.
+    setScenePaperWearFocus(1, Vec3(12.0f, 3.0f, 0.0f));
+    tickSceneEnvironmentAndParticles(scene, 0.016f, false);
+    expect_near("manual wear focus override preserved",
+                scenePaperLookGlobals().wear_foci[1].x, 12.0f, 0.01f);
+    resetScenePaperLookGlobals();
+    expect_near("reset clears wear focus",
+                scenePaperLookGlobals().wear_foci[1].x, 0.0f, 0.01f);
+
+    // Generic GPU particle emitter + collision box + MultiMesh stats/overlay.
+    const EntityId box_id = scene.createEntity(
+        "SimBox", Vec3(0.0f, 0.0f, -0.9f), glm::identity<Quat>(), Vec3(1.0f));
+    GpuParticleCollisionBoxComponent sim_box{};
+    sim_box.half_extents = Vec3(50.0f, 50.0f, 1.0f);
+    scene.setGpuParticleCollisionBox(box_id, sim_box);
+
+    const EntityId mesh_id = scene.createEntity(
+        "SimMultiMesh", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    MultiMeshComponent mesh{};
+    mesh.capacity = 32;
+    mesh.life_duration = 12.0f;
+    mesh.y_offset = 0.05f;
+    stampMultiMesh(mesh, Vec3(-52.4f, -36.0f, 1.0f), 0.35f);
+    stampMultiMesh(mesh, Vec3(-50.4f, -36.0f, 1.0f), 0.28f);
+    scene.setMultiMesh(mesh_id, eastl::move(mesh));
+
+    const EntityId extra = scene.createEntity(
+        "CustomEmitter", Vec3(5.0f, 6.0f, 1.0f), glm::identity<Quat>(),
+        Vec3(1.0f));
+    GpuParticleComponent extra_sys{};
+    extra_sys.amount = 8;
+    extra_sys.lifetime = 1.0f;
+    extra_sys.collision_base_size = 0.4f;
+    extra_sys.emitting = true;
+    extra_sys.amount_ratio = 1.0f;
+    ensureGpuParticleCapacity(extra_sys);
+    scene.setGpuParticle(extra, eastl::move(extra_sys));
+
+    tickSceneEnvironmentAndParticles(scene, 0.05f, false);
+    int alive = 0;
+    int mm_active = 0;
     int collision_boxes = 0;
-    queryJanuaryParticleStats(scene, snow_alive, feet_active, collision_boxes);
-    expect_true("snow particles emitted while walking", snow_alive > 0);
-    expect_true("footprints stamped for Chocomel and PindaKid",
-                feet_active >= 2);
-    expect_true("collision box present", collision_boxes >= 1);
+    querySceneParticleStats(scene, alive, mm_active, collision_boxes);
+    expect_true("generic particles emitted", alive > 0);
+    expect_true("generic multimesh active", mm_active == 2);
+    expect_true("collision box present", collision_boxes == 1);
     expect_true("particle stamps emitted to overlay", ParticleDraw::count() > 0);
 
-    // Generic emitter ticks when JanuaryWorldLook marker is present, without
-    // double-ticking the built-in snow emitters.
-    {
-      const EntityId extra = scene.createEntity(
-          "CustomEmitter", Vec3(5.0f, 6.0f, 1.0f), glm::identity<Quat>(),
-          Vec3(1.0f));
-      GpuParticleComponent extra_sys{};
-      extra_sys.amount = 8;
-      extra_sys.lifetime = 1.0f;
-      extra_sys.collision_base_size = 0.4f;
-      extra_sys.emitting = true;
-      extra_sys.amount_ratio = 1.0f;
-      ensureGpuParticleCapacity(extra_sys);
-      scene.setGpuParticle(extra, eastl::move(extra_sys));
-
-      // Both actors remain stationary on the next tick, so built-in snow ages
-      // by exactly one dt and does not spawn; CustomEmitter spawns and stamps.
-      tickJanuaryWorldLook(scene, 0.05f, false);
-      const GpuParticleComponent* choc_snow_after =
-          scene.getGpuParticle(scene.findEntityByName("JanuarySnow"));
-      float snow_age = -1.0f;
-      bool snow_size_ok = false;
-      if (choc_snow_after != nullptr) {
-        for (const GpuParticle& p : choc_snow_after->particles) {
-          if (p.alive) {
-            if (snow_age < 0.0f) {
-              snow_age = p.age;
-            }
-            if (std::fabs(p.size - 0.2f) < 1e-4f) {
-              snow_size_ok = true;
-            }
+    const GpuParticleComponent* extra_after = scene.getGpuParticle(extra);
+    bool extra_size_ok = false;
+    float first_age_1 = -1.0f;
+    if (extra_after != nullptr) {
+      for (const GpuParticle& p : extra_after->particles) {
+        if (p.alive) {
+          if (first_age_1 < 0.0f) {
+            first_age_1 = p.age;
+          }
+          if (std::fabs(p.size - 0.8f) < 1e-4f) {
+            extra_size_ok = true;
           }
         }
       }
-      expect_near("built-in snow emitter is not double-ticked", snow_age, 0.05f,
-                  1e-4f);
-      expect_true("built-in snow preserves 0.2 particle size", snow_size_ok);
+    }
+    expect_true("generic emitter uses configured base size", extra_size_ok);
 
-      const GpuParticleComponent* extra_after = scene.getGpuParticle(extra);
-      int extra_alive = 0;
-      bool extra_size_ok = false;
-      float first_age_1 = -1.0f;
-      if (extra_after != nullptr) {
-        for (const GpuParticle& p : extra_after->particles) {
-          if (p.alive) {
-            ++extra_alive;
-            if (first_age_1 < 0.0f) {
-              first_age_1 = p.age;
-            }
-            if (std::fabs(p.size - 0.8f) < 1e-4f) {
-              extra_size_ok = true;
-            }
-          }
-        }
+    bool overlay_has_custom_size = false;
+    for (const ParticleStamp& stamp : ParticleDraw::stamps()) {
+      if (stamp.kind == 0 && std::fabs(stamp.size - 0.8f) < 1e-4f) {
+        overlay_has_custom_size = true;
+        break;
       }
-      expect_true("generic emitter ticks under JanuaryWorldLook",
-                  extra_alive > 0);
-      expect_true(
-          "generic emitter uses configured base size under JanuaryWorldLook",
-          extra_size_ok);
+    }
+    expect_true("generic emitter stamps appear in overlay with configured size",
+                overlay_has_custom_size);
 
-      bool overlay_has_custom_size = false;
-      for (const ParticleStamp& stamp : ParticleDraw::stamps()) {
-        if (stamp.kind == 0 && std::fabs(stamp.size - 0.8f) < 1e-4f) {
-          overlay_has_custom_size = true;
+    // Next tick advances existing particles by single dt (not doubled).
+    tickSceneEnvironmentAndParticles(scene, 0.05f, false);
+    const GpuParticleComponent* extra_after_2 = scene.getGpuParticle(extra);
+    float first_age_2 = -1.0f;
+    if (extra_after_2 != nullptr) {
+      for (const GpuParticle& p : extra_after_2->particles) {
+        if (p.alive) {
+          first_age_2 = p.age;
           break;
         }
       }
-      expect_true("generic emitter stamps appear in overlay with configured size",
-                  overlay_has_custom_size);
+    }
+    expect_near("generic emitter advances by single dt",
+                first_age_2 - first_age_1, 0.05f, 1e-4f);
 
-      // Next tick advances existing generic particles by dt once (not doubled).
-      tickJanuaryWorldLook(scene, 0.05f, false);
-      const GpuParticleComponent* extra_after_2 = scene.getGpuParticle(extra);
-      float first_age_2 = -1.0f;
-      if (extra_after_2 != nullptr) {
-        for (const GpuParticle& p : extra_after_2->particles) {
-          if (p.alive) {
-            first_age_2 = p.age;
-            break;
-          }
+    // Paused tick does not advance particle age.
+    tickSceneEnvironmentAndParticles(scene, 0.1f, true);
+    const GpuParticleComponent* extra_paused = scene.getGpuParticle(extra);
+    float age_paused = -1.0f;
+    if (extra_paused != nullptr) {
+      for (const GpuParticle& p : extra_paused->particles) {
+        if (p.alive) {
+          age_paused = p.age;
+          break;
         }
       }
-      expect_near("generic emitter advances by single dt",
-                  first_age_2 - first_age_1, 0.05f, 1e-4f);
-      scene.destroyEntity(extra);
     }
+    expect_near("paused tick freezes particle age", age_paused, first_age_2,
+                1e-4f);
 
-    // Runtime light_area zoning apply path: entering LightAreaClearingEntrance
-    // must turn on and brighten its child spots, and leaving must dim them off.
-    const EntityId clearing_spot = scene.findEntityByName("LightClearingEntrance");
-    expect_true("clearing entrance spot exists", isValid(clearing_spot));
-    if (isValid(clearing_spot)) {
-      // Move both actors far outside LightAreaClearingEntrance and drain fade.
-      scene.setTransform(choc, Vec3(0.0f, 0.0f, 1.0f), glm::identity<Quat>(),
-                         Vec3(1));
-      scene.setTransform(pinda_kid, Vec3(1.0f, 0.0f, 1.0f),
-                         glm::identity<Quat>(), Vec3(1));
+    // Runtime light_area zoning: outside dims spot off; inside brightens it
+    // and keeps it in the clustered spot list for a 12m follow camera.
+    const EntityId entrance_spot = scene.findEntityByName("EntranceSpot");
+    expect_true("entrance spot exists", isValid(entrance_spot));
+    if (isValid(entrance_spot)) {
+      scene.setTransform(actor_primary, Vec3(0.0f, 0.0f, 1.0f),
+                         glm::identity<Quat>(), Vec3(1.0f));
+      scene.setTransform(actor_secondary, Vec3(1.0f, 0.0f, 1.0f),
+                         glm::identity<Quat>(), Vec3(1.0f));
       scene.ensureWorldMatrices();
       for (int i = 0; i < 40; ++i) {
-        tickJanuaryWorldLook(scene, 0.05f, false);
+        tickSceneEnvironmentAndParticles(scene, 0.05f, false);
       }
-      const LightComponent* outside_light = scene.getLight(clearing_spot);
+      const LightComponent* outside_light = scene.getLight(entrance_spot);
       expect_true("spot dimmed off outside its light_area",
                   outside_light != nullptr && !outside_light->enabled &&
                       outside_light->intensity < 1e-3f);
 
-      // Move Chocomel into LightAreaClearingEntrance volume (-56.07, -56.33, 1.84).
-      scene.setTransform(choc, Vec3(-56.07f, -56.33f, 1.84f),
-                         glm::identity<Quat>(), Vec3(1));
+      scene.setTransform(actor_primary, Vec3(-56.07f, -56.33f, 1.84f),
+                         glm::identity<Quat>(), Vec3(1.0f));
       scene.ensureWorldMatrices();
       for (int i = 0; i < 30; ++i) {
-        tickJanuaryWorldLook(scene, 0.05f, false);
+        tickSceneEnvironmentAndParticles(scene, 0.05f, false);
       }
-      const LightComponent* inside_light = scene.getLight(clearing_spot);
+      const LightComponent* inside_light = scene.getLight(entrance_spot);
       expect_true("spot enabled and brightened inside its light_area",
                   inside_light != nullptr && inside_light->enabled &&
                       inside_light->intensity > 1.0f);
 
-      // Verify a follow camera 12m away keeps active nearby spots in clustered list.
       const Vec3 follow_cam(-56.07f, -68.33f, 8.0f);
       EvaluatedLight clustered[k_max_clustered_lights];
       const size_t clustered_n = buildClusteredPointSpotList(
           scene, clustered, k_max_clustered_lights, &follow_cam);
-      bool found_clearing = false;
+      bool found_entrance = false;
       for (size_t i = 0; i < clustered_n; ++i) {
-        if (clustered[i].entity_id == clearing_spot) {
-          found_clearing = true;
+        if (clustered[i].entity_id == entrance_spot) {
+          found_entrance = true;
           break;
         }
       }
-      expect_true("follow camera 12m back keeps active clearing spot",
-                  found_clearing);
+      expect_true("follow camera 12m back keeps active entrance spot",
+                  found_entrance);
     }
-    resetJanuaryWorldLook();
+
+    resetSceneEnvironmentAndParticles();
+    std::filesystem::remove_all(preset_tmp);
   }
 
   {
@@ -665,7 +804,7 @@ int main() {
 
   {
     const auto tmp =
-        std::filesystem::temp_directory_path() / "blunder-january-shell-test";
+        std::filesystem::temp_directory_path() / "blunder-world-shell-test";
     std::filesystem::remove_all(tmp);
     std::filesystem::create_directories(tmp);
     GameShell::setSaveDirectoryOverride(tmp.string().c_str());
@@ -680,10 +819,17 @@ int main() {
     GameShell::instance().settings().resolution_x = 1600;
     GameShell::instance().settings().resolution_y = 900;
     GameShell::instance().applySettings();
-    expect_true("apply writes pending_settings_reload marker",
-                std::filesystem::exists(
-                    GameShell::pendingSettingsReloadPath().c_str()));
-    std::filesystem::remove(GameShell::pendingSettingsReloadPath().c_str());
+    expect_true("apply requests settings reload over C-ABI",
+                GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::SettingsReload));
+    expect_true("apply writes no pending_settings_reload marker file",
+                !std::filesystem::exists(
+                    (tmp / "pending_settings_reload").c_str()));
+    GameShell::instance().ackShellRequest(
+        static_cast<uint32_t>(GameShellRequest::SettingsReload), true);
+    expect_true("ack clears settings reload request",
+                !GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::SettingsReload));
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
     expect_near("persist volume",
@@ -696,9 +842,11 @@ int main() {
                 GameShell::instance().settings().resolution_x == 1600 &&
                     GameShell::instance().settings().resolution_y == 900);
     GameShell::instance().resetSettingsToDefaults();
-    expect_true("reset defaults writes pending_settings_reload marker",
-                std::filesystem::exists(
-                    GameShell::pendingSettingsReloadPath().c_str()));
+    expect_true("reset defaults requests settings reload over C-ABI",
+                GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::SettingsReload));
+    GameShell::instance().ackShellRequest(
+        static_cast<uint32_t>(GameShellRequest::SettingsReload), true);
     expect_true("reset defaults restores dof and auto_save",
                 GameShell::instance().settings().auto_save &&
                     GameShell::instance().settings().dof_enabled);
@@ -741,9 +889,16 @@ int main() {
     GameShell::instance().newGame();
     expect_true("standalone new game unpauses", !GameShell::instance().gameplayPaused());
     GameShell::instance().saveGame();
-    expect_true("save writes pending_manual_save marker",
-                std::filesystem::exists(
-                    GameShell::pendingManualSavePath().c_str()));
+    expect_true("save requests manual save over C-ABI",
+                GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::ManualSave));
+    expect_true("save writes no pending_manual_save marker file",
+                !std::filesystem::exists((tmp / "pending_manual_save").c_str()));
+    GameShell::instance().ackShellRequest(
+        static_cast<uint32_t>(GameShellRequest::ManualSave), true);
+    expect_true("ack clears manual save request",
+                !GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::ManualSave));
     expect_true("save subtitle visible",
                 GameShell::instance().subtitleVisible());
     // Simulate managed Persist writing savegame_0.save so saveExists/loadGame work.
@@ -756,9 +911,16 @@ int main() {
     expect_true("continue enabled after save",
                 GameShell::instance().continueEnabled());
     GameShell::instance().loadGame();
-    expect_true("load writes pending_continue marker",
-                std::filesystem::exists(
-                    GameShell::pendingContinuePath().c_str()));
+    expect_true("load requests continue load over C-ABI",
+                GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::ContinueLoad));
+    expect_true("load writes no pending_continue marker file",
+                !std::filesystem::exists((tmp / "pending_continue").c_str()));
+    GameShell::instance().ackShellRequest(
+        static_cast<uint32_t>(GameShellRequest::ContinueLoad), true);
+    expect_true("ack clears continue load request",
+                !GameShell::instance().hasPendingShellRequest(
+                    GameShellRequest::ContinueLoad));
     GameShell::setSaveDirectoryOverride(nullptr);
     std::filesystem::remove_all(tmp);
   }
@@ -819,9 +981,13 @@ int main() {
       std::filesystem::create_directories(tmp);
       ProjectInfo out;
       out.name = "ThemeTest";
+      out.save_subdir = "ThemeTestSaves";
       out.root = tmp;
       out.ui_theme.font_file = "Resources/Fonts/test.otf";
       out.ui_theme.font_family = "TestFont";
+      out.ui_theme.cover_seconds = 2.5f;
+      out.ui_theme.support_url = "https://example.org/support";
+      out.ui_theme.hud_slint_path = "Assets/UI/custom_hud.slint";
       out.ui_theme.reference_width = 3840.0f;
       out.ui_theme.reference_height = 2160.0f;
       out.ui_theme.default_font_size = 120.0f;
@@ -850,10 +1016,17 @@ int main() {
       expect_true("writeProjectInfo succeeds", writeProjectInfo(out));
       ProjectInfo in;
       expect_true("readProjectFile succeeds", readProjectFile(tmp, in));
+      expect_true("save_subdir round-trips", in.save_subdir == "ThemeTestSaves");
       expect_true("ui_theme font_file round-trips",
                   in.ui_theme.font_file == "Resources/Fonts/test.otf");
       expect_true("ui_theme font_family round-trips",
                   in.ui_theme.font_family == "TestFont");
+      expect_near("ui_theme cover_seconds round-trips",
+                  in.ui_theme.cover_seconds, 2.5f, 0.01f);
+      expect_true("ui_theme support_url round-trips",
+                  in.ui_theme.support_url == "https://example.org/support");
+      expect_true("ui_theme hud_slint_path round-trips",
+                  in.ui_theme.hud_slint_path == "Assets/UI/custom_hud.slint");
       expect_near("ui_theme default_font_size", in.ui_theme.default_font_size, 120.0f);
       expect_near("ui_theme version_font_size", in.ui_theme.version_font_size, 92.0f);
       expect_near("ui_theme credits_title_font_size",
@@ -886,6 +1059,95 @@ int main() {
                   in.input_settings.mouse_sensitivity, 1.35f);
       expect_near("input_settings pan smoothing persisted in follow_mouse",
                   in.input_settings.pan_smoothing, 6.5f);
+
+      // Omitted optional fields stay at backward-compatible defaults.
+      const std::filesystem::path min_tmp =
+          std::filesystem::temp_directory_path() / "blunder_project_min_rt_test";
+      std::filesystem::remove_all(min_tmp);
+      std::filesystem::create_directories(min_tmp);
+      expect_true("write minimal project.blunder",
+                  writeProjectFile(min_tmp, "LegacyGame"));
+      ProjectInfo min_in;
+      expect_true("read minimal project.blunder",
+                  readProjectFile(min_tmp, min_in));
+      expect_true("omitted save_subdir defaults empty", min_in.save_subdir.empty());
+      expect_true("omitted cover_seconds defaults negative",
+                  min_in.ui_theme.cover_seconds < 0.0f);
+      expect_true("omitted support_url defaults empty",
+                  min_in.ui_theme.support_url.empty());
+      expect_true("omitted hud_slint_path defaults empty",
+                  min_in.ui_theme.hud_slint_path.empty());
+      std::filesystem::remove_all(min_tmp);
+
+      // GameShell::resolveSaveDirectory fallback + non-destructive migration.
+      const std::filesystem::path save_base =
+          std::filesystem::temp_directory_path() / "blunder_save_resolve_test";
+      std::filesystem::remove_all(save_base);
+      std::filesystem::create_directories(save_base);
+      const eastl::string base_str(save_base.generic_string().c_str());
+      expect_true("resolveSaveDirectory uses project_name when save_subdir empty",
+                  GameShell::resolveSaveDirectory(base_str, "", "MyProj") ==
+                      (base_str + "/MyProj"));
+      expect_true("resolveSaveDirectory uses save_subdir when set",
+                  GameShell::resolveSaveDirectory(base_str, "CustomDir", "MyProj") ==
+                      (base_str + "/CustomDir"));
+      expect_true("resolveSaveDirectory falls back to Default when both empty",
+                  GameShell::resolveSaveDirectory(base_str, "..", "") ==
+                      (base_str + "/Default"));
+      const auto legacy_dir = save_base / "OldProj";
+      std::filesystem::create_directories(legacy_dir);
+      {
+        std::ofstream legacy_save(legacy_dir / "savegame_0.save", std::ios::binary);
+        legacy_save << "legacy";
+      }
+      const eastl::string migrated =
+          GameShell::resolveSaveDirectory(base_str, "NewSubdir", "OldProj");
+      expect_true("resolveSaveDirectory migrates into new subdir",
+                  migrated == (base_str + "/NewSubdir"));
+      expect_true("migrated save exists in new subdir",
+                  std::filesystem::is_regular_file(save_base / "NewSubdir" / "savegame_0.save"));
+      expect_true("legacy save remains intact (non-destructive)",
+                  std::filesystem::is_regular_file(legacy_dir / "savegame_0.save"));
+      std::filesystem::remove_all(save_base);
+
+      // GameShell honors cover_seconds and support_url from project.blunder.
+      const auto prev_fs = g_runtime_global_context.m_file_system;
+      auto tmp_fs = eastl::make_shared<FileSystem>();
+      FileSystemInitInfo fs_init;
+      fs_init.project_root = tmp;
+      tmp_fs->initialize(fs_init);
+      g_runtime_global_context.m_file_system = tmp_fs;
+      const std::filesystem::path shell_save =
+          std::filesystem::temp_directory_path() / "blunder_shell_cfg_save";
+      std::filesystem::remove_all(shell_save);
+      std::filesystem::create_directories(shell_save);
+      GameShell::setSaveDirectoryOverride(shell_save.string().c_str());
+      GameShell::instance().reset();
+      GameShell::instance().onPlayerBoot();
+      expect_near("GameShell coverSeconds reads project.blunder",
+                  GameShell::instance().coverSeconds(), 2.5f, 0.01f);
+      expect_true("GameShell hudSlintPath reads project.blunder",
+                  GameShell::instance().hudSlintPath() == "Assets/UI/custom_hud.slint");
+      expect_true("GameShell saveSubdir reads project.blunder",
+                  GameShell::instance().saveSubdir() == "ThemeTestSaves");
+      GameShell::instance().tick(2.6f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
+      expect_true("GameShell ends cover after configured cover_seconds",
+                  !GameShell::instance().coverVisible());
+      GameShell::instance().noteSupport();
+      expect_true("GameShell noteSupport uses configured support_url",
+                  GameShell::instance().supportUrl() == "https://example.org/support");
+      // cover_seconds: 0 skips cover immediately on boot.
+      out.ui_theme.cover_seconds = 0.0f;
+      expect_true("writeProjectInfo cover_seconds=0", writeProjectInfo(out));
+      GameShell::instance().reset();
+      GameShell::instance().onPlayerBoot();
+      expect_true("GameShell cover_seconds=0 skips cover",
+                  !GameShell::instance().coverVisible() &&
+                      GameShell::instance().startVisible());
+      GameShell::instance().reset();
+      GameShell::setSaveDirectoryOverride(nullptr);
+      g_runtime_global_context.m_file_system = prev_fs;
+      std::filesystem::remove_all(shell_save);
       std::filesystem::remove_all(tmp);
     }
 
@@ -906,7 +1168,8 @@ int main() {
                                             sets, kinds));
     const std::filesystem::path shaders_dir = shader_path.parent_path();
     const char* fade_vs_fs[] = {"gbuffer.slang", "gbuffer_gpu_driven.slang",
-                                "pbr.slang", "pbr_gpu_driven.slang"};
+                                "gbuffer_skinned.slang", "pbr.slang",
+                                "pbr_gpu_driven.slang", "pbr_skinned.slang"};
     for (const char* name : fade_vs_fs) {
       const auto compiled = compiler.compileGraphicsProgram(
           (shaders_dir / name).generic_string().c_str());
@@ -926,7 +1189,7 @@ int main() {
 
   {
     using namespace Blunder;
-    resetJanuaryWorldLook();
+    resetSceneEnvironmentAndParticles();
     SceneInstance scene;
     const EntityId env_id = scene.createEntity(
         "WorldEnvironment", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
@@ -961,18 +1224,18 @@ int main() {
     stampMultiMesh(feet, Vec3(1.0f, 2.0f, 0.0f), 0.35f);
     scene.setMultiMesh(feet_id, eastl::move(feet));
 
-    tickJanuaryWorldLook(scene, 0.05f, false);
-    expect_true("authored environment prevents JanuaryWorldLook injection",
-                !isValid(scene.findEntityByName("JanuaryWorldLook")));
+    tickSceneEnvironmentAndParticles(scene, 0.05f, false);
+    expect_true("authored environment stays intact without preset marker",
+                !isValid(scene.findEntityByName("WorldLookPreset")));
     int snow_alive = 0;
     int feet_active = 0;
     int collision_boxes = 0;
-    queryJanuaryParticleStats(scene, snow_alive, feet_active, collision_boxes);
-    expect_true("generic scene particles emitted without JanuaryWorldLook",
+    querySceneParticleStats(scene, snow_alive, feet_active, collision_boxes);
+    expect_true("generic scene particles emitted without preset marker",
                 snow_alive > 0);
-    expect_true("generic scene multimesh footprints active", feet_active == 1);
+    expect_true("generic scene multimesh active", feet_active == 1);
     expect_true("generic scene collision box counted", collision_boxes == 1);
-    resetJanuaryWorldLook();
+    resetSceneEnvironmentAndParticles();
   }
 
   {

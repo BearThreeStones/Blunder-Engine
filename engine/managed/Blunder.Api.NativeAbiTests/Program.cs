@@ -105,6 +105,15 @@ static unsafe class Program
     static float s_audioSfx = 1f;
     static float s_audioUi = 1f;
     static int s_shellScreen;
+    static uint s_shellRequests;
+    static uint s_lastShellAckMask;
+    static int s_lastShellAckOk;
+    static int s_hudBool;
+    static int s_hudInt;
+    static float s_hudFloat;
+    static string s_hudString = "";
+    static string s_hudImage = "";
+    static bool s_hudHasCallback;
     static int s_line3dSetCalls;
     static ulong s_leashEntityId;
     static string s_leashPrimaryGroup = "";
@@ -132,8 +141,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 208 * sizeof(nint),
-            "BlunderNativeAbi layout size is 208 pointers");
+            sizeof(BlunderNativeAbi) == 222 * sizeof(nint),
+            "BlunderNativeAbi layout size is 222 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -381,6 +390,20 @@ static unsafe class Program
         abi.gpu_particle_set_collision_box = &StubGpuParticleSetCollisionBox;
         abi.multimesh_configure = &StubMultiMeshConfigure;
         abi.multimesh_stamp = &StubMultiMeshStamp;
+        abi.shell_peek_requests = &StubShellPeekRequests;
+        abi.shell_ack_request = &StubShellAckRequest;
+        abi.shell_request_action = &StubShellRequestAction;
+        abi.hud_is_dynamic = &StubHudIsDynamic;
+        abi.hud_set_bool = &StubHudSetBool;
+        abi.hud_get_bool = &StubHudGetBool;
+        abi.hud_set_int = &StubHudSetInt;
+        abi.hud_get_int = &StubHudGetInt;
+        abi.hud_set_float = &StubHudSetFloat;
+        abi.hud_get_float = &StubHudGetFloat;
+        abi.hud_set_string = &StubHudSetString;
+        abi.hud_get_string = &StubHudGetString;
+        abi.hud_set_image = &StubHudSetImage;
+        abi.hud_poll_callback = &StubHudPollCallback;
 
         Native.Register(in abi);
 
@@ -939,20 +962,21 @@ static unsafe class Program
             GameSettings.Save();
 
             // Simulate native GameShell::applySettings() disabling Auto-Save in the same session.
+            s_shellRequests = 0u;
             File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
-            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            PlayShell.RequestAction(PlayShell.ReqSettingsReload);
 
             // RequestAutoSave must reload before checking GameSettings.AutoSave.
             Persist.RequestAutoSave();
             Expect(!GameSettings.AutoSave, "RequestAutoSave syncs native auto_save=0");
             Expect(!GameSettings.Dof, "RequestAutoSave syncs native dof=0");
-            Expect(!File.Exists(Persist.PendingSettingsReloadPath), "RequestAutoSave consumes reload marker");
+            Expect(PlayShell.PeekRequests() == 0u, "RequestAutoSave acks ReqSettingsReload");
             Expect(Persist.SaveCount == 0 && !Persist.SaveExists(), "RequestAutoSave skips save when auto_save=0");
 
             // Persist.Tick must also reload before deciding whether to auto-save.
             GameSettings.AutoSave = true;
             File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
-            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            PlayShell.RequestAction(PlayShell.ReqSettingsReload);
             Persist.Tick(Persist.AutoSaveInterval + 1f);
             Expect(!GameSettings.AutoSave, "Persist.Tick syncs native auto_save=0");
             Expect(Persist.SaveCount == 0 && !Persist.SaveExists(), "Persist.Tick skips save when auto_save=0");
@@ -960,9 +984,13 @@ static unsafe class Program
             // A later managed GameSettings.Store must not restore the stale auto_save=1 value.
             GameSettings.AutoSave = true;
             File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
-            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            s_shellRequests = 0u;
+            PlayShell.RequestAction(PlayShell.ReqSettingsReload);
             GameSettings.Store("mouse_sensitivity", 1.5f);
             Expect(!GameSettings.AutoSave, "GameSettings.Store keeps native auto_save=0");
+            Expect(PlayShell.PeekRequests() == 0u && s_lastShellAckMask == PlayShell.ReqSettingsReload &&
+                s_lastShellAckOk == 1,
+                "GameSettings.Store acks ReqSettingsReload over C-ABI");
             string storedBody = File.ReadAllText(GameSettings.SettingsPath);
             Expect(storedBody.Contains("auto_save=0", StringComparison.Ordinal),
                 "settings.cfg preserves auto_save=0 after managed Store");
@@ -971,22 +999,63 @@ static unsafe class Program
 
             // Simulate native GameShell::resetSettingsToDefaults() re-enabling Auto-Save.
             File.WriteAllText(GameSettings.SettingsPath, "auto_save=1\ndof=1\n");
-            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            PlayShell.RequestAction(PlayShell.ReqSettingsReload);
             Persist.ProcessShellMarkers();
             Expect(GameSettings.AutoSave, "ProcessShellMarkers reloads auto_save=1");
             Expect(GameSettings.Dof, "ProcessShellMarkers reloads dof=1");
-            Expect(!File.Exists(Persist.PendingSettingsReloadPath), "ProcessShellMarkers consumes reload marker");
+            Expect(PlayShell.PeekRequests() == 0u, "ProcessShellMarkers acks ReqSettingsReload");
             Persist.RequestAutoSave();
             Expect(Persist.SaveCount == 1 && Persist.SaveExists(),
                 "RequestAutoSave writes save once auto_save is re-enabled");
 
-            // GameplayAutoloads.Tick syncs pending_settings_reload before auto-save logic.
+            // ManualSave request writes save and acks over C-ABI without creating disk marker files.
+            PlayShell.RequestAction(PlayShell.ReqManualSave);
+            Persist.ProcessShellMarkers();
+            Expect(Persist.SaveCount == 2 && PlayShell.PeekRequests() == 0u &&
+                s_lastShellAckMask == PlayShell.ReqManualSave && s_lastShellAckOk == 1,
+                "ProcessShellMarkers handles and acks ReqManualSave");
+
+            // ContinueLoad request loads save and acks over C-ABI without creating disk marker files.
+            PlayShell.RequestAction(PlayShell.ReqContinueLoad);
+            Persist.ProcessShellMarkers();
+            Expect(PlayShell.PeekRequests() == 0u &&
+                s_lastShellAckMask == PlayShell.ReqContinueLoad && s_lastShellAckOk == 1,
+                "ProcessShellMarkers handles and acks ReqContinueLoad");
+
+            // GameplayAutoloads.Tick syncs ReqSettingsReload before auto-save logic.
             File.WriteAllText(GameSettings.SettingsPath, "auto_save=0\ndof=0\n");
-            File.WriteAllText(Persist.PendingSettingsReloadPath, "1\n");
+            PlayShell.RequestAction(PlayShell.ReqSettingsReload);
             GameplayAutoloads.Tick(0.016f);
             Expect(!GameSettings.AutoSave, "GameplayAutoloads.Tick syncs auto_save=0");
-            Expect(!File.Exists(Persist.PendingSettingsReloadPath),
-                "GameplayAutoloads.Tick consumes reload marker");
+            Expect(PlayShell.PeekRequests() == 0u,
+                "GameplayAutoloads.Tick acks ReqSettingsReload");
+            Expect(!File.Exists(Path.Combine(tmp, "pending_settings_reload")) &&
+                !File.Exists(Path.Combine(tmp, "pending_manual_save")) &&
+                !File.Exists(Path.Combine(tmp, "pending_continue")),
+                "C-ABI shell request flow creates zero pending_* marker files");
+
+            Expect(PlayHud.IsDynamic, "PlayHud.IsDynamic via stub");
+            Expect(PlayHud.SetBool("subtitle-visible", true) &&
+                PlayHud.TryGetBool("subtitle-visible", out bool hb) && hb,
+                "PlayHud bool round-trip");
+            Expect(PlayHud.SetInt("prompt-count", 4) &&
+                PlayHud.TryGetInt("prompt-count", out int hi) && hi == 4,
+                "PlayHud int round-trip");
+            Expect(PlayHud.SetFloat("prompt-x", 12.5f) &&
+                PlayHud.TryGetFloat("prompt-x", out float hf) && Math.Abs(hf - 12.5f) < 1e-3f,
+                "PlayHud float round-trip");
+            Expect(PlayHud.SetString("subtitle-text", "Dynamic") &&
+                PlayHud.TryGetString("subtitle-text", out string hs) && hs == "Dynamic",
+                "PlayHud string round-trip");
+            Expect(PlayHud.SetImage("prompt-icon", "Assets/UI/icon.png") &&
+                s_hudImage == "Assets/UI/icon.png",
+                "PlayHud SetImage forwarded");
+            s_hudHasCallback = true;
+            Expect(PlayHud.TryPollCallback(out string cbName, out string cbArg) &&
+                cbName == "start-clicked" && cbArg == "ok",
+                "PlayHud TryPollCallback returns queued event");
+            Expect(!PlayHud.TryPollCallback(out _, out _),
+                "PlayHud TryPollCallback returns false when queue empty");
         }
         finally
         {
@@ -3680,4 +3749,132 @@ static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubMultiMeshStamp(
         ulong id, float x, float y, float z, float size, float minSpacing) => Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellPeekRequests(uint* outMask)
+    {
+        if (outMask == null) return Native.Error;
+        *outMask = s_shellRequests;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellAckRequest(uint mask, int succeeded)
+    {
+        s_shellRequests &= ~mask;
+        s_lastShellAckMask = mask;
+        s_lastShellAckOk = succeeded;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubShellRequestAction(uint mask)
+    {
+        s_shellRequests |= mask;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudIsDynamic(int* outDynamic)
+    {
+        if (outDynamic == null) return Native.Error;
+        *outDynamic = 1;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudSetBool(byte* name, int value)
+    {
+        s_hudBool = value;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudGetBool(byte* name, int* outValue)
+    {
+        if (outValue == null) return Native.Error;
+        *outValue = s_hudBool;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudSetInt(byte* name, int value)
+    {
+        s_hudInt = value;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudGetInt(byte* name, int* outValue)
+    {
+        if (outValue == null) return Native.Error;
+        *outValue = s_hudInt;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudSetFloat(byte* name, float value)
+    {
+        s_hudFloat = value;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudGetFloat(byte* name, float* outValue)
+    {
+        if (outValue == null) return Native.Error;
+        *outValue = s_hudFloat;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudSetString(byte* name, byte* value)
+    {
+        s_hudString = value == null ? "" : (Marshal.PtrToStringUTF8((nint)value) ?? "");
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudGetString(byte* name, byte* outBuf, int capacity)
+    {
+        if (outBuf == null || capacity < 1) return Native.Error;
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(s_hudString);
+        int copy = Math.Min(bytes.Length, capacity - 1);
+        for (int i = 0; i < copy; ++i) outBuf[i] = bytes[i];
+        outBuf[copy] = 0;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudSetImage(byte* name, byte* contentRelPath)
+    {
+        s_hudImage = contentRelPath == null ? "" : (Marshal.PtrToStringUTF8((nint)contentRelPath) ?? "");
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubHudPollCallback(byte* outName, int nameCap, byte* outArg, int argCap, int* outHasEvent)
+    {
+        if (outHasEvent == null) return Native.Error;
+        if (!s_hudHasCallback)
+        {
+            *outHasEvent = 0;
+            return Native.Ok;
+        }
+
+        s_hudHasCallback = false;
+        *outHasEvent = 1;
+        WriteUtf8(outName, nameCap, "start-clicked");
+        WriteUtf8(outArg, argCap, "ok");
+        return Native.Ok;
+    }
+
+    static void WriteUtf8(byte* dst, int cap, string text)
+    {
+        if (dst == null || cap < 1) return;
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        int copy = Math.Min(bytes.Length, cap - 1);
+        for (int i = 0; i < copy; ++i) dst[i] = bytes[i];
+        dst[copy] = 0;
+    }
 }

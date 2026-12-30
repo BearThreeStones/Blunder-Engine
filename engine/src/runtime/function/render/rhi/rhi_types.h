@@ -4,6 +4,8 @@
 
 namespace Blunder::rhi {
 
+inline constexpr uint32_t k_max_frames_in_flight = 2;
+
 enum class RenderBackendType : uint8_t {
   Vulkan = 0,
   D3D12 = 1,
