@@ -369,9 +369,29 @@ jobs:
       - name: ClassDB Test runs
         run: |
           set -euo pipefail
+          slint_sdk_lib_dir="${GITHUB_WORKSPACE}/.cmake_deps/slint-sdk-1.19.1/install/lib"
           slang_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" -name 'libslang.so' -printf '%h:' 2>/dev/null || true)"
-          slint_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
-          export LD_LIBRARY_PATH="${slang_lib_dirs}${slint_lib_dirs}${GITHUB_WORKSPACE}/.cmake_deps/slint-sdk-1.19.1/install/lib:${LD_LIBRARY_PATH:-}"
+          slint_lib_dirs="$(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -path "${slint_sdk_lib_dir}" -prune -o -name 'libslint_cpp.so' -printf '%h:' 2>/dev/null || true)"
+          export LD_LIBRARY_PATH="${slint_sdk_lib_dir}:${slang_lib_dirs}${slint_lib_dirs}${LD_LIBRARY_PATH:-}"
+          {
+            echo "=== Slint CI Diagnostics ==="
+            echo "kernel: $(uname -r || true)"
+            echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}"
+            echo "--- libslint_cpp.so files ---"
+            while IFS= read -r -d '' f; do
+              ls -la --full-time "$f" || true
+              if nm -D --defined-only "$f" 2>/dev/null | grep -F 'TooltipAreaVTable' >/dev/null; then
+                echo "  TooltipAreaVTable: PRESENT ($f)"
+              else
+                echo "  TooltipAreaVTable: MISSING ($f)"
+              fi
+            done < <(find "${GITHUB_WORKSPACE}/.cmake_deps" "${GITHUB_WORKSPACE}/build" -name 'libslint_cpp.so' -print0 2>/dev/null || true)
+            echo "--- readelf blunder_engine_core ---"
+            readelf -d build/bin/Debug/libblunder_engine_core.so 2>/dev/null | grep -E 'NEEDED|RPATH|RUNPATH' || true
+            echo "--- LD_DEBUG=libs classdb_test (slint) ---"
+            LD_DEBUG=libs build/bin/Debug/classdb_test 2>&1 | grep -i slint || true
+            echo "=== End Slint CI Diagnostics ==="
+          } || true
           start_ns="$(date +%s%N)"
           rc=0
           ctest --test-dir build --output-on-failure --no-tests=error \

@@ -654,6 +654,29 @@ if(WIN32)
     target_link_libraries(blunder_engine_core PRIVATE d3d12 dxgi ws2_32)
 elseif(UNIX AND NOT APPLE)
     target_link_libraries(blunder_engine_core PRIVATE ${CMAKE_DL_LIBS})
+    # Official Slint Linux SDK libslint_cpp.so has no SONAME, so CMake rewrites
+    # even a direct file path in target_link_libraries() to -lslint_cpp (via
+    # CMAKE_PLATFORM_USES_PATH_WHEN_NO_SONAME / CheckSharedLibNoSOName), making
+    # DT_NEEDED the bare name resolved via LD_LIBRARY_PATH/RUNPATH. Pass the
+    # absolute SDK library path directly to ld with --no-as-needed so DT_NEEDED
+    # pins that exact file (and precedes Slint::Slint's -lslint_cpp).
+    if(DEFINED _slint_install_dir)
+        set(_blunder_slint_sdk_so "${_slint_install_dir}/lib/libslint_cpp.so")
+        if(TARGET slint_cpp-shared)
+            set(_blunder_slint_so "$<TARGET_FILE:slint_cpp-shared>")
+        elseif(EXISTS "${_blunder_slint_sdk_so}")
+            set(_blunder_slint_so "${_blunder_slint_sdk_so}")
+        endif()
+        if(DEFINED _blunder_slint_so)
+            target_link_options(blunder_engine_core PRIVATE
+                "-Wl,--push-state,--no-as-needed"
+                "${_blunder_slint_so}"
+                "-Wl,--pop-state"
+            )
+            unset(_blunder_slint_so)
+        endif()
+        unset(_blunder_slint_sdk_so)
+    endif()
 endif()
 
 if(TRACY_ENABLE)
