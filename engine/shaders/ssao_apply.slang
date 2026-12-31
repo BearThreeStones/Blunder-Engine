@@ -58,7 +58,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     float ao = aoTexture.Sample(aoSampler, uv).r;
     float strength = saturate(ubo.effectParams.y);
     // Decode display sRGB to linear before applying AO, and keep contact
-    // occlusion readable on bright snow without harsh outlines.
+    // occlusion readable on bright surfaces without harsh outlines.
     float3 linearScene = srgbToLinear(scene.rgb);
     float luma = dot(linearScene, float3(0.2126, 0.7152, 0.0722));
     float directPreserve = saturate(luma * 0.45);

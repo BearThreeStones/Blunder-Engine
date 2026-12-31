@@ -177,7 +177,7 @@ float sampleVsmPagesImpl(float3 worldPos, float4x4 lightView, float4 originLevel
     float sinAng = sin(angleOffset);
 
     // Tangent-plane receiver bias from the G-buffer normal keeps wide deferred
-    // taps on sloped ground from self-shadowing open sunlit snow.
+    // taps on sloped ground from self-shadowing open sunlit terrain.
     float2 slopeXY = float2(0.0, 0.0);
     float worldPerTexel = 0.0;
     if (deferredSun)

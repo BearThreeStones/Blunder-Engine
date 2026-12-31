@@ -131,7 +131,7 @@ float sdfgiRadicalInverse(uint bits)
 // Cosine-weighted hemisphere estimate of E_sky(n) / PI from the shared
 // procedural sky (sun disc excluded: the sun arrives as direct light).
 // Divide out sky_energy (world.tscn ProceduralSkyMaterial.energy_multiplier 5):
-// that multiplier scales the sky background, not 5x diffuse irradiance on snow.
+// that multiplier scales the sky background, not 5x diffuse irradiance on bright ground.
 float3 sdfgiSkyIrradianceOverPi(float3 n, float3 sunDir)
 {
     float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
