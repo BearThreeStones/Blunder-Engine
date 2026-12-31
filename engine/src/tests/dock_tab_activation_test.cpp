@@ -145,8 +145,42 @@ int main() {
     const DockTileView* hierarchy_tile = tileForPanel(model, DockPanelKind::hierarchy);
     expect_true("wide split keeps the ratio",
                 viewport_tile && hierarchy_tile &&
-                    std::fabs(viewport_tile->content_rect.width - 1301.52f) < 1.0f &&
-                    std::fabs(hierarchy_tile->content_rect.width - 612.48f) < 1.0f);
+                    std::fabs(viewport_tile->content_rect.width - 1304.92f) < 1.0f &&
+                    std::fabs(hierarchy_tile->content_rect.width - 614.08f) < 1.0f);
+
+    // Hairline splitter geometry and resize behavior (horizontal & vertical).
+    expect_true("default splitter thickness is 1px",
+                std::fabs(wide.metrics().splitter_thickness - 1.0f) < 0.001f);
+    expect_true("wide split has 1px vertical splitter spanning host width",
+                model.splitters.size() == 1 &&
+                    std::fabs(model.splitters[0].rect.width - 1.0f) < 0.001f &&
+                    viewport_tile && hierarchy_tile &&
+                    std::fabs(viewport_tile->content_rect.width +
+                              model.splitters[0].rect.width +
+                              hierarchy_tile->content_rect.width - 1920.0f) < 0.5f);
+    wide.resizeSplitter(model.splitters[0].node_id, glm::vec2{960.0f, 400.0f});
+    const DockLayoutModel resized_h = wide.buildLayoutModel();
+    const DockTileView* vp_after = tileForPanel(resized_h, DockPanelKind::viewport);
+    expect_true("horizontal resizeSplitter works with 1px thickness",
+                vp_after && std::fabs(vp_after->content_rect.width - 960.0f) < 2.0f);
+
+    DockManager vsplit;
+    vsplit.setHostRect(makeDockRect(0.0f, 0.0f, 1280.0f, 800.0f));
+    auto vtop = vsplit.createWidget("Viewport", DockPanelKind::viewport);
+    vsplit.dockToRoot(vtop, DockSlot::center);
+    auto vbot = vsplit.createWidget("Console", DockPanelKind::console);
+    vsplit.dockToRoot(vbot, DockSlot::bottom);
+    const DockLayoutModel vmodel = vsplit.buildLayoutModel();
+    const DockTileView* vtop_tile = tileForPanel(vmodel, DockPanelKind::viewport);
+    const DockTileView* vbot_tile = tileForPanel(vmodel, DockPanelKind::console);
+    expect_true("vertical split has 1px horizontal splitter spanning host height",
+                vmodel.splitters.size() == 1 &&
+                    std::fabs(vmodel.splitters[0].rect.height - 1.0f) < 0.001f &&
+                    vtop_tile && vbot_tile &&
+                    std::fabs((vtop_tile->tab_bar_rect.height + vtop_tile->content_rect.height) +
+                              vmodel.splitters[0].rect.height +
+                              (vbot_tile->tab_bar_rect.height + vbot_tile->content_rect.height) -
+                              800.0f) < 0.5f);
 
     DockManager narrow;
     narrow.setHostRect(makeDockRect(0.0f, 0.0f, 240.0f, 180.0f));
@@ -202,6 +236,26 @@ int main() {
                   contains(float_host, "widget->panelKind() != entry.panel_kind") ||
                   contains(float_host, "entry.panel_kind != widget->panelKind()") ||
                   contains(float_host, "entry->panel_kind != widget->panelKind()"));
+
+  // Hairline splitter chrome invariants.
+  const std::string docking_slint = read_file(slint_dir / "docking_panel.slint");
+  const std::string browser_slint = read_file(slint_dir / "content_browser.slint");
+  expect_true("docking_panel.slint readable", !docking_slint.empty());
+  expect_true("content_browser.slint readable", !browser_slint.empty());
+  expect_true("DockSplittersLayer uses wider transparent hit area with 1px line",
+              contains(docking_slint, "hit-thickness: 7px;") &&
+                  contains(docking_slint, "width: handle.vertical ? 1px : parent.width;") &&
+                  contains(docking_slint, "height: handle.vertical ? parent.height : 1px;"));
+  expect_true("DockAutoHideOverlaysLayer draws 1px line inside resize handle",
+              contains(docking_slint, "width: (overlay.edge == 0 || overlay.edge == 1) ? 1px : parent.width;") &&
+                  contains(docking_slint, "height: (overlay.edge == 2 || overlay.edge == 3) ? 1px : parent.height;"));
+  expect_true("content_browser tree/grid divider is 1px",
+              !contains(browser_slint, "width: 3px;\n                    background: EditorTheme.hairline;") &&
+                  !contains(browser_slint, "width: 3px;\r\n                    background: EditorTheme.hairline;") &&
+                  contains(browser_slint, "// Vertical divider (tree ↔ grid)"));
+  expect_true("editor_window docked tiles remove 4-sided 1px border",
+              contains(editor, "border-width: 0px;\n                    // Viewport chrome is square") ||
+                  contains(editor, "border-width: 0px;\r\n                    // Viewport chrome is square"));
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

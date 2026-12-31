@@ -762,6 +762,7 @@ export component EditorCompactField inherits Rectangle {
     out property <bool> has-focus: input.has-focus;
     callback accepted();
     callback edited();
+    callback focus-changed(bool);
 
     height: EditorTheme.line;
     border-radius: 3px;
@@ -782,6 +783,7 @@ export component EditorCompactField inherits Rectangle {
         single-line: true;
         accepted => { root.accepted(); }
         edited => { root.edited(); }
+        changed has-focus => { root.focus-changed(self.has-focus); }
     }
 
     if root.text == "" && root.placeholder-text != "" && !input.has-focus: Text {
