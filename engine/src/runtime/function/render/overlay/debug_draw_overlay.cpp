@@ -471,7 +471,7 @@ DebugDrawBatchStats DebugDrawOverlay::draw(VkCommandBuffer cmd,
     r_ubo.camera_pos =
         glm::vec4(state.camera_position, static_cast<float>(ribbon_count));
     r_ubo.display_flags = glm::vec4(
-        state.world_look_enabled ? 1.0f : 0.0f,
+        state.environment_enabled ? 1.0f : 0.0f,
         static_cast<float>(state.world_tonemap_mode),
         has_lut ? state.world_lut_strength : 0.0f, 0.0f);
     m_uniform_ribbon[frame_slot]->upload(&r_ubo, sizeof(r_ubo));

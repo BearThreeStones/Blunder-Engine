@@ -504,7 +504,7 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
   }
   if (active_scene != nullptr) {
     if (const EnvironmentComponent* env = pickEnvironment(*active_scene)) {
-      frame_state.world_look_enabled = env->enabled;
+      frame_state.environment_enabled = env->enabled;
       frame_state.world_environment = *env;
       frame_state.paper_look = scenePaperLookGlobals();
       frame_state.shading.ssao_enabled = env->enabled && env->ssao_enabled;
