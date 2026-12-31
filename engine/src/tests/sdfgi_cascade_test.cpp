@@ -195,10 +195,10 @@ void testCascadeGeometry() {
   expect_true("point at 500m outside all cascades",
               sdfgiSelectCascadeForPoint(set, cam + glm::vec3(500.0f, 0.0f, 0.0f)) == -1);
 
-  // DogWalk EnvironmentComponent::sdfgi_min_cell_size progression check.
-  const SdfgiCascadeSet dogwalk = computeSdfgiCascades(glm::vec3(0.0f), 0.14648438f);
-  expect_near("dogwalk cascade 0 extent ~9.375m", dogwalk.levels[0].extent, 9.375f, 1e-2f);
-  expect_near("dogwalk cascade 3 extent ~75.0m", dogwalk.levels[3].extent, 75.0f, 1e-2f);
+  // EnvironmentComponent::sdfgi_min_cell_size progression check (env scale).
+  const SdfgiCascadeSet env_scale = computeSdfgiCascades(glm::vec3(0.0f), 0.14648438f);
+  expect_near("env_scale cascade 0 extent ~9.375m", env_scale.levels[0].extent, 9.375f, 1e-2f);
+  expect_near("env_scale cascade 3 extent ~75.0m", env_scale.levels[3].extent, 75.0f, 1e-2f);
 
   // Voxel center <-> UVW round-trip.
   const glm::vec3 vc = sdfgiVoxelWorldCenter(set.levels[0], 10, 20, 30);

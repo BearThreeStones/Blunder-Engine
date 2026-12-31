@@ -258,7 +258,7 @@ int main() {
   }
 
   {
-    // Chocomel / dog-scale sphere (~1 m radius). Old floor of 10 m never zoomed in.
+    // Character-scale sphere (~1 m radius). Old floor of 10 m never zoomed in.
     EditorCamera dog_cam(nullptr);
     dog_cam.setViewportRect(0, 0, 1280.0f, 720.0f, 1280.0f, 720.0f);
     dog_cam.snapLookAt(Vec3(40.0f, -30.0f, 20.0f), Vec3(0.0f, 0.0f, 0.0f));

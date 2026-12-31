@@ -524,7 +524,7 @@ void serializeAndParseColliderCctAndGroups() {
   walker.character_controller.step_height = 0.3f;
   walker.character_controller.snap_length = 0.2f;
   walker.character_controller.skin = 0.04f;
-  walker.behaviours.push_back({"DogWalk.WalkProbe", static_cast<BehaviourId>(1), {}});
+  walker.behaviours.push_back({"Tests.WalkProbe", static_cast<BehaviourId>(1), {}});
 
   scene.getEntities().push_back(eastl::move(floor));
   scene.getEntities().push_back(eastl::move(ice));
@@ -541,7 +541,7 @@ void serializeAndParseColliderCctAndGroups() {
   expect_true("json contains TerrainIce",
               json.find("TerrainIce") != eastl::string::npos);
   expect_true("json contains WalkProbe",
-              json.find("DogWalk.WalkProbe") != eastl::string::npos);
+              json.find("Tests.WalkProbe") != eastl::string::npos);
 
   Scene loaded;
   expect_true("deserialize collider/cct/groups",
@@ -564,7 +564,7 @@ void serializeAndParseColliderCctAndGroups() {
                   float_near(out_walker.character_controller.height, 1.8f));
   expect_true("walker behaviour",
               out_walker.behaviours.size() == 1 &&
-                  out_walker.behaviours[0].type == "DogWalk.WalkProbe");
+                  out_walker.behaviours[0].type == "Tests.WalkProbe");
 }
 
 void instantiateColliderAndGroups() {

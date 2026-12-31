@@ -24,7 +24,7 @@ int main() {
 
   SceneInstance scene;
   const EntityId dog = scene.createEntity(
-      "Chocomel", Vec3(12.0f, -4.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
+      "Character", Vec3(12.0f, -4.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
   CharacterControllerComponent cct{};
   cct.radius = 0.75f;
   cct.height = 1.5f;
@@ -32,12 +32,12 @@ int main() {
   scene.ensureWorldMatrices();
 
   AABB dog_bounds{};
-  expect_true("Chocomel CCT produces focus bounds",
+  expect_true("Character CCT produces focus bounds",
               computeEntityFocusBounds(scene, dog, dog_bounds));
   const Vec3 dog_size = dog_bounds.size();
-  expect_true("Chocomel focus AABB is dog-scale not world-scale",
+  expect_true("Character focus AABB is character-scale not world-scale",
               dog_size.x < 3.0f && dog_size.y < 3.0f && dog_size.z < 3.0f);
-  expect_true("Chocomel focus AABB center near entity",
+  expect_true("Character focus AABB center near entity",
               glm::length(dog_bounds.center() - Vec3(12.0f, -4.0f, 0.75f)) <
                   1.5f);
 
@@ -80,7 +80,7 @@ int main() {
   AABB again{};
   expect_true("Selection ignores scene world bounds",
               computeSelectionFocusBounds(scene, selected, again));
-  expect_true("Selection stays dog-scale with huge world bounds set",
+  expect_true("Selection stays character-scale with huge world bounds set",
               again.size().x < 3.0f && again.size().y < 3.0f);
 
   if (g_failures != 0) {

@@ -282,7 +282,7 @@ void sphere_cast_hits_thin_trimesh_plate() {
 
   Blunder::PhysicsTransform pose{};
   pose.position = FixedVec3(Fixed::zero(), Fixed::zero(), Fixed::from_int(2));
-  const Fixed radius = Fixed::from_int(7) / Fixed::from_int(10);  // 0.7 Chocomel
+  const Fixed radius = Fixed::from_int(7) / Fixed::from_int(10);  // 0.7 character radius
   PhysicsQueryHit hit{};
   const bool ok = world->shapecast(
       PhysicsSweepShape::Sphere, pose, FixedVec3{}, radius, Fixed::zero(), Fixed::zero(),

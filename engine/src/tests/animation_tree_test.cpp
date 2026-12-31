@@ -126,11 +126,11 @@ void test_tree_resolves_clip_guid_via_player_map() {
   tree.bindAnimationPlayer(&player);
 
   const eastl::string walk_guid = "33333333-3333-3333-3333-333333333333";
-  player.setClipGuid("LOOP-chocomel-walk", walk_guid);
+  player.setClipGuid("LOOP-walk", walk_guid);
 
   eastl::string resolved_guid;
   expect_true("resolve known clip name",
-              tree.resolveClipGuid("LOOP-chocomel-walk", resolved_guid));
+              tree.resolveClipGuid("LOOP-walk", resolved_guid));
   expect_true("guid matches player map", resolved_guid == walk_guid);
   expect_true("unknown name fails",
               !tree.resolveClipGuid("missing-clip", resolved_guid));
@@ -144,11 +144,11 @@ void test_tree_resolves_clip_data_via_player_map() {
   tree.bindAnimationPlayer(&player);
 
   const eastl::string walk_guid = "33333333-3333-3333-3333-333333333333";
-  player.setClipGuid("LOOP-chocomel-walk", walk_guid);
-  player.injectClipData(walk_guid, make_test_clip("LOOP-chocomel-walk", 1.25f));
+  player.setClipGuid("LOOP-walk", walk_guid);
+  player.injectClipData(walk_guid, make_test_clip("LOOP-walk", 1.25f));
 
   const AnimationClipData* clip =
-      tree.resolveClipForName("LOOP-chocomel-walk");
+      tree.resolveClipForName("LOOP-walk");
   expect_true("resolve clip for name", clip != nullptr);
   expect_true("clip duration", clip != nullptr && clip->duration == 1.25f);
   expect_true("missing clip fails",
@@ -172,16 +172,16 @@ void test_object_tree_resolves_through_hosted_player() {
   expect_true("tree bound to object player", tree != nullptr);
 
   const eastl::string walk_guid = "44444444-4444-4444-4444-444444444444";
-  player->setClipGuid("LOOP-chocomel-walk", walk_guid);
-  player->injectClipData(walk_guid, make_test_clip("LOOP-chocomel-walk", 2.0f));
+  player->setClipGuid("LOOP-walk", walk_guid);
+  player->injectClipData(walk_guid, make_test_clip("LOOP-walk", 2.0f));
 
   eastl::string resolved_guid;
   expect_true("object tree resolves guid",
-              tree->resolveClipGuid("LOOP-chocomel-walk", resolved_guid));
+              tree->resolveClipGuid("LOOP-walk", resolved_guid));
   expect_true("guid from hosted player", resolved_guid == walk_guid);
 
   const AnimationClipData* clip =
-      tree->resolveClipForName("LOOP-chocomel-walk");
+      tree->resolveClipForName("LOOP-walk");
   expect_true("object tree resolves clip", clip != nullptr);
   expect_true("clip duration from hosted player",
               clip != nullptr && clip->duration == 2.0f);

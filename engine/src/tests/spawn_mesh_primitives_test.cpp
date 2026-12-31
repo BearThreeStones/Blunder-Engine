@@ -170,18 +170,18 @@ void spawnMeshAssetAttachesEveryGltfPrimitive() {
   fs::remove_all(project);
 }
 
-void spawnChocomelRebuildsPoseBuffers() {
+void spawnCharacterRebuildsPoseBuffers() {
   using namespace Blunder;
   const char* env = std::getenv("BLUNDER_TEST_PROJECT_ROOT");
   if (env == nullptr || env[0] == '\0') {
     std::fprintf(stdout,
-                 "SKIP Chocomel pose-cache (set BLUNDER_TEST_PROJECT_ROOT)\n");
+                 "SKIP character pose-cache (set BLUNDER_TEST_PROJECT_ROOT)\n");
     return;
   }
   const fs::path project(env);
   const fs::path descriptor = project / "Assets" / "Meshes" / "Chocomel.mesh.yaml";
   if (!fs::exists(descriptor)) {
-    std::fprintf(stderr, "SKIP Chocomel pose-cache: missing %s\n",
+    std::fprintf(stderr, "SKIP character pose-cache: missing %s\n",
                  descriptor.string().c_str());
     return;
   }
@@ -209,7 +209,7 @@ void spawnChocomelRebuildsPoseBuffers() {
 
   const SpawnAssetResult result = editor.spawnAssetAtWindowPosition(
       eastl::string("assets/Meshes/Chocomel.mesh.yaml"), 0.0f, 0.0f);
-  expect_true("Chocomel spawn succeeds", result.success);
+  expect_true("Character spawn succeeds", result.success);
 
   instance->tick(0.0f);
 
@@ -227,7 +227,7 @@ void spawnChocomelRebuildsPoseBuffers() {
         }
       });
 
-  expect_true("Chocomel spawn leaves pose buffers valid",
+  expect_true("Character spawn leaves pose buffers valid",
               pose_valid_count == skinned_count && skinned_count > 0u);
 
   scene_system.shutdown();
@@ -240,7 +240,7 @@ void spawnChocomelRebuildsPoseBuffers() {
 
 int main() {
   spawnMeshAssetAttachesEveryGltfPrimitive();
-  spawnChocomelRebuildsPoseBuffers();
+  spawnCharacterRebuildsPoseBuffers();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

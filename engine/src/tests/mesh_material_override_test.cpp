@@ -102,7 +102,7 @@ void applyBlinnPhongIgnoresEditorBag() {
 void gltfSpecDefaultMetalWithoutMrMapShadesAsDielectric() {
   using namespace Blunder;
   Asset::Meta meta;
-  meta.virtual_path = "assets/Meshes/chocomel.mesh.yaml#mat";
+  meta.virtual_path = "assets/Meshes/character.mesh.yaml#mat";
   MaterialAsset omitted_factors(
       eastl::move(meta), glm::vec4(1.0f), AssetHandle{}, nullptr, nullptr, nullptr,
       nullptr, glm::vec3(0.15f), glm::vec3(1.0f), glm::vec3(0.4f), 32.0f, 1.0f,
