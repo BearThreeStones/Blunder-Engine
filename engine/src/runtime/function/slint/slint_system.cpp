@@ -431,6 +431,12 @@ SlintSystem::SlintWindowAdapter::SlintWindowAdapter(
       m_vk_device(vk_device),
       m_vk_queue_family(vk_queue_family) {}
 
+SlintSystem::SlintWindowAdapter::~SlintWindowAdapter() {
+  if (g_slint_platform_instance != nullptr) {
+    g_slint_platform_instance->clearWindowAdapterIf(this);
+  }
+}
+
 SDL_Window* SlintSystem::SlintWindowAdapter::boundWindow() const {
   if (m_child_window) {
     return m_child_window;
@@ -2319,7 +2325,6 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     if (init_info.player_hud_mode) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
-      auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
       GameShell::instance().reloadProjectConfig();
       std::string project_root_str;
       if (g_runtime_global_context.m_file_system) {
@@ -2327,6 +2332,39 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
             g_runtime_global_context.m_file_system->getProjectRoot().generic_string();
       }
       const ProjectUiTheme& ui_theme = GameShell::instance().uiTheme();
+      const std::string hud_rel_path(ui_theme.hud_slint_path.c_str());
+      if (!hud_rel_path.empty() && !project_root_str.empty()) {
+        std::string dyn_err;
+        auto dyn = std::make_unique<SlintDynamicHud>();
+        if (dyn->loadFromProject(
+                std::filesystem::path(project_root_str), hud_rel_path,
+                std::string(ui_theme.font_file.c_str()),
+                /*show_window=*/true, &dyn_err)) {
+          m_dynamic_hud = std::move(dyn);
+          SlintDynamicHud::setActiveInstance(m_dynamic_hud.get());
+          m_player_hud_component.reset();
+          m_player_hud_vm = {};
+          m_player_hud_binding.reset();
+          m_window_adapter = g_slint_platform_instance->getWindowAdapter();
+          ASSERT(m_window_adapter);
+          m_window_adapter->setOwner(this);
+          m_window_system->setNativeEventCallback(
+              [this](const SDL_Event& event) { return processEvent(event); });
+          syncWindowChromeSize();
+          m_force_window_commit = true;
+          m_window_adapter->pollDrawableSize();
+          m_window_adapter->commitWindowSize(true);
+          LOG_INFO("[SlintSystem] dynamic player HUD initialized: {}",
+                   hud_rel_path);
+          return;
+        }
+        LOG_WARN(
+            "[SlintSystem] Dynamic HUD '{}' failed ({}); falling back to "
+            "built-in PlayerHudWindow",
+            hud_rel_path, dyn_err);
+        dyn.reset();
+      }
+      auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
       const std::string configured_font = resolveProjectUiFontPath(
           project_root_str, std::string(ui_theme.font_file.c_str()));
       if (!configured_font.empty()) {
@@ -2514,6 +2552,13 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     LOG_INFO("[SlintSystem] editor initialized");
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::initialize] {}", e.what());
+    if (m_dynamic_hud) {
+      if (SlintDynamicHud::activeInstance() == m_dynamic_hud.get()) {
+        SlintDynamicHud::setActiveInstance(nullptr);
+      }
+      m_dynamic_hud->unload();
+      m_dynamic_hud.reset();
+    }
     m_window_component.reset();
     m_player_hud_component.reset();
     m_project_manager_component.reset();
@@ -2525,6 +2570,13 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     }
   } catch (...) {
     LOG_ERROR("[SlintSystem::initialize] unknown exception");
+    if (m_dynamic_hud) {
+      if (SlintDynamicHud::activeInstance() == m_dynamic_hud.get()) {
+        SlintDynamicHud::setActiveInstance(nullptr);
+      }
+      m_dynamic_hud->unload();
+      m_dynamic_hud.reset();
+    }
     m_window_component.reset();
     m_player_hud_component.reset();
     m_project_manager_component.reset();
@@ -2621,6 +2673,14 @@ void SlintSystem::shutdown() {
     m_project_manager_binding.reset();
   }
 
+  if (m_dynamic_hud) {
+    if (SlintDynamicHud::activeInstance() == m_dynamic_hud.get()) {
+      SlintDynamicHud::setActiveInstance(nullptr);
+    }
+    m_dynamic_hud->unload();
+    m_dynamic_hud.reset();
+  }
+
   if (m_player_hud_component) {
     m_player_hud_component->operator->()->hide();
     m_player_hud_component.reset();
@@ -2659,6 +2719,8 @@ void SlintSystem::clearViewportExternalTexture() {
     ui.set_viewport_image(slint::Image{});
     m_player_hud_vm.viewport_image_ready = false;
     m_player_hud_binding.push(m_player_hud_vm, ui);
+  } else if (hasDynamicHud()) {
+    m_dynamic_hud->setViewportImage(slint::Image{}, false);
   }
   markFullSkiaRefresh();
 }
@@ -2721,7 +2783,7 @@ void SlintSystem::logViewportPresentPathOnce(const bool zero_copy_present) const
 
 void SlintSystem::applyPendingViewportInvalidate() {
   if (!m_pending_viewport_invalidate ||
-      (!m_window_component && !m_player_hud_component)) {
+      (!m_window_component && !m_player_hud_component && !hasDynamicHud())) {
     return;
   }
   m_pending_viewport_invalidate = false;
@@ -2983,8 +3045,8 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
                                              uint32_t height,
                                              bool request_composite) {
   m_last_viewport_external_bind_ok = false;
-  if ((!m_window_component && !m_player_hud_component) || image == 0 ||
-      width == 0 || height == 0) {
+  if ((!m_window_component && !m_player_hud_component && !hasDynamicHud()) ||
+      image == 0 || width == 0 || height == 0) {
     return;
   }
   if (m_slint_dispatch_depth > 0) {
@@ -3021,6 +3083,8 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
         ui.set_viewport_image(viewport_image);
         m_player_hud_vm.viewport_image_ready = true;
         m_player_hud_binding.push(m_player_hud_vm, ui);
+      } else if (hasDynamicHud()) {
+        m_dynamic_hud->setViewportImage(viewport_image, true);
       }
       m_borrowed_viewport_image_bound = true;
       m_borrowed_viewport_vk_image = image;
@@ -3161,8 +3225,8 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
                                            uint32_t width, uint32_t height,
                                            bool allow_during_dispatch,
                                            bool request_composite) {
-  if ((!m_window_component && !m_player_hud_component) || !pixels_rgba ||
-      width == 0 || height == 0) {
+  if ((!m_window_component && !m_player_hud_component && !hasDynamicHud()) ||
+      !pixels_rgba || width == 0 || height == 0) {
     return;
   }
   if (!allow_during_dispatch && m_slint_dispatch_depth > 0) {
@@ -3191,6 +3255,8 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
     } else if (m_player_hud_component) {
       m_player_hud_vm.viewport_image_ready = image_ready;
       m_player_hud_binding.push(m_player_hud_vm, *m_player_hud_component->operator->());
+    } else if (hasDynamicHud()) {
+      m_dynamic_hud->setViewportImage(image, image_ready);
     }
     m_viewport_image_dirty = size_changed;
     m_viewport_image_stale = !image_ready;
@@ -3544,6 +3610,8 @@ void SlintSystem::syncGameShell() {
       chrome.screen = ShellChromeScreen::gameplay;
     }
     chrome.cover_age = shell.coverAge();
+    chrome.cover_seconds = shell.coverSeconds();
+    chrome.credit_slide_seconds = shell.creditSlideSeconds();
     chrome.continue_enabled = shell.continueEnabled();
     chrome.can_save = shell.canSave();
     chrome.walked = shell.walked();
@@ -10575,8 +10643,8 @@ void SlintSystem::syncWindowChromeSize(int override_logical_w,
                                        int override_logical_h) {
   // Player HUD has no editor MainEditorWindow; still must size the Slint root
   // to the HWND or the viewport Image stays at preferred 1280x720 in a corner.
-  if ((!m_window_component && !m_player_hud_component) || !m_window_system ||
-      !m_window_adapter) {
+  if ((!m_window_component && !m_player_hud_component && !hasDynamicHud()) ||
+      !m_window_system || !m_window_adapter) {
     return;
   }
 
@@ -13460,7 +13528,7 @@ bool SlintSystem::processEvent(const SDL_Event& event) {
 
   if (!m_window_adapter ||
       (!m_window_component && !m_project_manager_component &&
-       !m_player_hud_component)) {
+       !m_player_hud_component && !hasDynamicHud())) {
     return false;
   }
   bool consumed = false;

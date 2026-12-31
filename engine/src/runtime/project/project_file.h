@@ -17,6 +17,8 @@ struct ProjectUiTheme {
   eastl::string font_family;
   /// Cover duration in seconds. Negative means unset (uses kShellCoverSeconds).
   float cover_seconds{-1.0f};
+  /// Credit slide duration in seconds. Negative means unset (uses kShellCreditSlideSeconds).
+  float credit_slide_seconds{-1.0f};
   /// Optional external support URL opened/noted from the shell. Empty means unset.
   eastl::string support_url;
   /// Optional project-relative `.slint` HUD entry path. Empty falls back to PlayerHudWindow.

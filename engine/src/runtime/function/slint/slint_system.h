@@ -37,6 +37,7 @@
 #include "runtime/function/scene/scene.h"
 #include "runtime/function/slint/generated/player_hud_window_viewmodel.gen.h"
 #include "runtime/function/slint/generated/project_manager_viewmodel.gen.h"
+#include "runtime/function/slint/slint_dynamic_hud.h"
 #include "runtime/function/slint/slint_hot_refresh.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/function/ui/docking/dock_floating_window_host.h"
@@ -257,6 +258,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   void syncFroxelViewportStats(uint32_t dropped_this_frame, uint64_t dropped_total);
 
   bool isPlayerHudMode() const { return m_player_hud_mode; }
+  bool hasDynamicHud() const { return m_dynamic_hud && m_dynamic_hud->isLoaded(); }
   bool frameTimingHudVisible() const;
   void toggleFrameTimingHud();
   void toggleProfilerDock();
@@ -532,7 +534,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
     SlintWindowAdapter(WindowSystem* window_system, uint64_t vk_instance = 0,
                        uint64_t vk_physical_device = 0, uint64_t vk_device = 0,
                        uint32_t vk_queue_family = 0, SDL_Window* child_window = nullptr);
-    ~SlintWindowAdapter() override = default;
+    ~SlintWindowAdapter() override;
 
     slint::platform::AbstractRenderer& renderer() override;
     slint::PhysicalSize size() override;
@@ -626,6 +628,11 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
     SlintWindowAdapter* adapterForWindowId(SDL_WindowID window_id) const;
 
     SlintWindowAdapter* getWindowAdapter() const { return m_window_adapter; }
+    void clearWindowAdapterIf(const SlintWindowAdapter* adapter) {
+      if (m_window_adapter == adapter) {
+        m_window_adapter = nullptr;
+      }
+    }
 
    private:
     WindowSystem* m_window_system{nullptr};
@@ -783,6 +790,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   slint::Image m_external_panel_image;
   bool m_external_panel_has_image{false};
   std::string m_external_panel_error;
+  std::unique_ptr<SlintDynamicHud> m_dynamic_hud;
   std::optional<slint::ComponentHandle<::BlunderPlayerHud::PlayerHudWindow>>
       m_player_hud_component;
   mutable UiGenerated::PlayerHudWindowViewModel m_player_hud_vm{};

@@ -8,7 +8,7 @@
 #include <string_view>
 
 namespace slint {
-class Image;
+struct Image;
 }
 
 namespace Blunder {

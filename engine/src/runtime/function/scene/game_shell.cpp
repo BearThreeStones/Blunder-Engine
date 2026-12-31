@@ -72,11 +72,8 @@ eastl::string localAppData() {
 }
 
 void ensureDir(const eastl::string& path) {
-#ifdef _WIN32
-  CreateDirectoryA(path.c_str(), nullptr);
-#else
-  (void)path;
-#endif
+  std::error_code ec;
+  std::filesystem::create_directories(path.c_str(), ec);
 }
 
 eastl::string readFile(const eastl::string& path) {
@@ -307,6 +304,12 @@ void GameShell::onPlayerBoot() {
 float GameShell::coverSeconds() const {
   return m_ui_theme.cover_seconds >= 0.0f ? m_ui_theme.cover_seconds
                                           : kShellCoverSeconds;
+}
+
+float GameShell::creditSlideSeconds() const {
+  return m_ui_theme.credit_slide_seconds >= 0.0f
+             ? m_ui_theme.credit_slide_seconds
+             : kShellCreditSlideSeconds;
 }
 
 void GameShell::reloadProjectConfig() {

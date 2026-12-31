@@ -599,7 +599,7 @@ export component PlayerHudWindow inherits Window {
     in property <bool> shell-bubble-visible: false;
     in property <string> shell-bubble-text: "";
     in property <int> shell-focus: -1;
-    in property <string> tr-title: "Dog Walk";
+    in property <string> tr-title: "Blunder";
     in property <string> tr-new-game: "New Game";
     in property <string> tr-continue: "Continue";
     in property <string> tr-settings: "Settings";
@@ -732,7 +732,7 @@ export component PlayerHudWindow inherits Window {
             y: 36px - 72px * root.shell-wordmark-rise;
             width: 100%;
             height: 56px;
-            text: "DOG WALK";
+            text: root.tr-title;
             color: #f4e6c3;
             font-size: 48px - 32px * root.shell-wordmark-rise;
             horizontal-alignment: center;
@@ -746,7 +746,7 @@ export component PlayerHudWindow inherits Window {
             background: #141414;
             z: 12;
             Text {
-                text: "DOG WALK";
+                text: root.tr-title;
                 color: #f4e6c3;
                 font-size: 42px;
                 horizontal-alignment: center;

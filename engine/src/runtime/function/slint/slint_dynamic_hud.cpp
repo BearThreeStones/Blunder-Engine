@@ -4,24 +4,107 @@
 #include <slint.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <deque>
 #include <fstream>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
 #include "runtime/core/base/macro.h"
-#include "runtime/function/slint/slint_hot_refresh.h"
 
 namespace Blunder {
 namespace {
 
 constexpr std::size_t k_max_callback_queue = 64u;
+constexpr std::size_t k_max_hud_files = 64u;
 SlintDynamicHud* g_active_dynamic_hud = nullptr;
+
+std::string toLowerAscii(std::string_view input) {
+  std::string out(input);
+  for (char& ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+std::string stripSlintComments(std::string_view source) {
+  std::string text;
+  text.reserve(source.size());
+  bool block = false;
+  bool in_string = false;
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    const char ch = source[i];
+    if (in_string) {
+      text.push_back(ch);
+      if (ch == '\\' && i + 1 < source.size()) {
+        text.push_back(source[++i]);
+      } else if (ch == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (!block && ch == '"') {
+      in_string = true;
+      text.push_back(ch);
+      continue;
+    }
+    if (!block && ch == '/' && i + 1 < source.size() && source[i + 1] == '*') {
+      block = true;
+      ++i;
+      continue;
+    }
+    if (block) {
+      if (ch == '*' && i + 1 < source.size() && source[i + 1] == '/') {
+        block = false;
+        ++i;
+        text.push_back(' ');
+      }
+      continue;
+    }
+    if (ch == '/' && i + 1 < source.size() && source[i + 1] == '/') {
+      while (i < source.size() && source[i] != '\n') {
+        ++i;
+      }
+      if (i < source.size()) {
+        text.push_back('\n');
+      }
+      continue;
+    }
+    text.push_back(ch);
+  }
+  return text;
+}
+
+bool sourceExportsWindow(std::string_view stripped_source) {
+  static const std::regex window_re(
+      R"re(\bexport\s+component\s+[A-Za-z_][A-Za-z0-9_]*\s+inherits\s+Window\b)re");
+  return std::regex_search(stripped_source.begin(), stripped_source.end(),
+                           window_re);
+}
+
+bool isAllowedBuiltinModule(std::string_view spec) {
+  return spec == "std-widgets.slint";
+}
+
+bool isAllowedImportExtension(const std::filesystem::path& path) {
+  const std::string ext = toLowerAscii(path.extension().string());
+  return ext == ".slint" || ext == ".ttf" || ext == ".otf";
+}
+
+bool isSafeRelativeAssetSpec(std::string_view spec) {
+  if (spec.empty() || spec[0] == '@' || spec[0] == '/' || spec[0] == '\\' ||
+      spec.find(':') != std::string_view::npos) {
+    return false;
+  }
+  const std::filesystem::path rel(spec);
+  return !rel.is_absolute() && !rel.has_root_path() && !rel.has_root_name();
+}
 
 std::string normalizePropName(std::string_view name) {
   std::string out(name);
@@ -77,6 +160,105 @@ bool resolveSafeProjectFile(const std::filesystem::path& project_root,
   }
   out_abs = canonicalNormalized(combined);
   return true;
+}
+
+bool validateDynamicHudSourceRecursive(
+    const std::filesystem::path& project_root,
+    const std::filesystem::path& hud_dir,
+    const std::filesystem::path& current_file,
+    const std::string& raw_source,
+    bool is_root,
+    std::unordered_set<std::string>& visited,
+    std::string& out_error) {
+  const std::string key = canonicalNormalized(current_file).generic_string();
+  if (!visited.insert(key).second) {
+    return true;
+  }
+  if (visited.size() > k_max_hud_files) {
+    out_error = "Dynamic HUD exceeds maximum transitive file limit (64).";
+    return false;
+  }
+
+  const std::string stripped = stripSlintComments(raw_source);
+  if (is_root && !sourceExportsWindow(stripped)) {
+    out_error =
+        "Dynamic HUD entry file must export a component inheriting Window.";
+    return false;
+  }
+
+  // Validate both `import ... from "..."` and bare `import "..."`.
+  static const std::regex import_re(
+      R"re(\bimport\s+(?:[^;"]*?\bfrom\s+)?"([^"]*)")re");
+  for (std::sregex_iterator it(stripped.begin(), stripped.end(), import_re),
+       end;
+       it != end; ++it) {
+    const std::string spec = (*it)[1].str();
+    if (isAllowedBuiltinModule(spec)) {
+      continue;
+    }
+    if (!isSafeRelativeAssetSpec(spec)) {
+      out_error = "Dynamic HUD import is not allowed: " + spec;
+      return false;
+    }
+    const std::filesystem::path candidate =
+        canonicalNormalized(current_file.parent_path() / std::filesystem::path(spec));
+    if (!pathInsideRoot(hud_dir, candidate)) {
+      out_error = "Dynamic HUD import escapes HUD directory: " + spec;
+      return false;
+    }
+    if (!isAllowedImportExtension(candidate)) {
+      out_error = "Dynamic HUD import uses disallowed file extension: " + spec;
+      return false;
+    }
+    if (toLowerAscii(candidate.extension().string()) == ".slint") {
+      std::error_code ec;
+      if (!std::filesystem::is_regular_file(candidate, ec) || ec) {
+        out_error = "Dynamic HUD imported file does not exist: " + spec;
+        return false;
+      }
+      const std::string child_source = readTextFile(candidate);
+      if (child_source.empty()) {
+        out_error = "Dynamic HUD imported file is empty or unreadable: " + spec;
+        return false;
+      }
+      if (!validateDynamicHudSourceRecursive(project_root, hud_dir, candidate,
+                                             child_source, false, visited,
+                                             out_error)) {
+        return false;
+      }
+    }
+  }
+
+  // Validate every `@image-url("...")` resolves inside project_root.
+  static const std::regex image_url_re(
+      R"re(@image-url\s*\(\s*"([^"]*)"\s*\))re");
+  for (std::sregex_iterator it(stripped.begin(), stripped.end(), image_url_re),
+       end;
+       it != end; ++it) {
+    const std::string spec = (*it)[1].str();
+    if (!isSafeRelativeAssetSpec(spec)) {
+      out_error = "Dynamic HUD @image-url path is not allowed: " + spec;
+      return false;
+    }
+    const std::filesystem::path candidate =
+        canonicalNormalized(current_file.parent_path() / std::filesystem::path(spec));
+    if (!pathInsideRoot(project_root, candidate)) {
+      out_error = "Dynamic HUD @image-url escapes project root: " + spec;
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool validateDynamicHudSource(const std::filesystem::path& project_root,
+                              const std::filesystem::path& hud_dir,
+                              const std::filesystem::path& hud_file,
+                              const std::string& source,
+                              std::string& out_error) {
+  std::unordered_set<std::string> visited;
+  return validateDynamicHudSourceRecursive(project_root, hud_dir, hud_file,
+                                           source, true, visited, out_error);
 }
 
 std::string formatDiagnostics(
@@ -203,9 +385,10 @@ bool SlintDynamicHud::loadFromProject(const std::filesystem::path& project_root,
   }
 
   const std::filesystem::path hud_dir = hud_file.parent_path();
-  if (slintHotImportLeavesDirectory(hud_dir, hud_file, source)) {
-    return fail("Dynamic HUD import escapes HUD directory: " +
-                hud_dir.generic_string());
+  std::string validation_error;
+  if (!validateDynamicHudSource(project_root, hud_dir, hud_file, source,
+                                validation_error)) {
+    return fail(std::move(validation_error));
   }
 
   slint::interpreter::ComponentCompiler compiler;
