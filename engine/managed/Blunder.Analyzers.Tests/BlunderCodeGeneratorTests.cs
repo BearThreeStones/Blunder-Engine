@@ -42,7 +42,7 @@ public sealed class BlunderCodeGeneratorTests
         const string registryYaml = """
             assets:
               a68a551e-5c0a-45c1-a595-d82ea51a0bd7: assets/Scenes/root.scene.asset
-              FF302DD3-7CCE-424E-B08E-A829FC7FCF16: 'assets/Meshes/Pinda.mesh.yaml'
+              FF302DD3-7CCE-424E-B08E-A829FC7FCF16: 'assets/Meshes/Companion.mesh.yaml'
               11111111-2222-3333-4444-555555555555: "assets/Audio/sfx/bark.ogg"
               22222222-3333-4444-5555-666666666666: resources/audio/music/theme.wav
             other_section:
@@ -60,7 +60,7 @@ public sealed class BlunderCodeGeneratorTests
             public static class Check
             {
                 public const string ScenePath = BlunderGenerated.Assets.assets_Scenes_root_scene_asset;
-                public const string MeshGuid = BlunderGenerated.Assets.Guids.assets_Meshes_Pinda_mesh_yaml;
+                public const string MeshGuid = BlunderGenerated.Assets.Guids.assets_Meshes_Companion_mesh_yaml;
                 public const string Bark = BlunderGenerated.Audio.sfx_bark_ogg;
                 public const string Theme = BlunderGenerated.Audio.music_theme_wav;
             }
@@ -92,13 +92,13 @@ public sealed class BlunderCodeGeneratorTests
               "guid": "aaa",
               "entities": [
                 {
-                  "name": "Chocomel",
+                  "name": "Hero",
                   "groups": ["Dog", "Actor"],
                   "animationPlayer": { "clips": { "Walk": "g1", "Bark": "g2" } },
                   "animationTree": { "states": { "Locomotion": {} } }
                 },
                 {
-                  "name": "Pinda",
+                  "name": "Companion",
                   "groups": ["Dog"]
                 }
               ]
@@ -132,7 +132,7 @@ public sealed class BlunderCodeGeneratorTests
             """
             public static class Check
             {
-                public const string E = BlunderGenerated.Entities.Chocomel;
+                public const string E = BlunderGenerated.Entities.Hero;
                 public const string G = BlunderGenerated.Groups.Dog;
                 public const string C = BlunderGenerated.Clips.Bark;
                 public const string S = BlunderGenerated.States.Locomotion;
@@ -151,8 +151,8 @@ public sealed class BlunderCodeGeneratorTests
         Assert.Contains("public const string Door = \"Door\";", groupsCode);
 
         string entitiesCode = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("BlunderGenerated.Entities.g.cs")).ToString();
-        Assert.Contains("Chocomel", entitiesCode);
-        Assert.Contains("Pinda", entitiesCode);
+        Assert.Contains("Hero", entitiesCode);
+        Assert.Contains("Companion", entitiesCode);
         Assert.Contains("Gate", entitiesCode);
 
         string audioCode = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("BlunderGenerated.Audio.g.cs")).ToString();
