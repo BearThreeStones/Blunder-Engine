@@ -917,6 +917,12 @@ int DotNetHost::getMessageProbeCount() const { return -1; }
 
 int DotNetHost::getMessageProbeLastId() const { return -1; }
 
+int DotNetHost::getDestroyProbeCount() const { return -1; }
+
+int DotNetHost::getDestroyProbeLastObjectId() const { return -1; }
+
+int DotNetHost::getDestroyProbeObjectReadable() const { return -1; }
+
 int DotNetHost::getProbeObjectBagWinsOk() const { return -1; }
 
 bool DotNetHost::tickGameplay(float, bool) { return false; }
