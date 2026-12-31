@@ -135,6 +135,26 @@ int main() {
                    count_after_other);
     }
     expect_true("OnMessage not fired on other object", count_after_other == 1);
+
+    // TypedMessage<int, float> roundtrip across native MessageDispatch -> CoreCLR.
+    BlunderMessageId typed_id = 0;
+    expect_true("register TypedPing",
+                blunder_message_register("TypedPing", &typed_id) ==
+                        BLUNDER_ENGINE_OK &&
+                    typed_id != 0);
+    BlunderMessageArg typed_args[2]{};
+    typed_args[0].kind = 2;  // MessageArgKind::Int
+    typed_args[0].i = 42;
+    typed_args[1].kind = 3;  // MessageArgKind::Float
+    typed_args[1].f = 2.5f;
+    expect_true("send TypedPing",
+                blunder_message_send(static_cast<BlunderObjectId>(target),
+                                     typed_id, typed_args, 2) ==
+                    BLUNDER_ENGINE_OK);
+    expect_true("TypedPing decoded and matched",
+                host.getMessageProbeCount() == 2 &&
+                    static_cast<uint32_t>(host.getMessageProbeLastId()) ==
+                        typed_id);
   }
 
   ObjectDB::destroy(other);

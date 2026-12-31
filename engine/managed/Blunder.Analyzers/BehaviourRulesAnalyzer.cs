@@ -23,7 +23,8 @@ namespace Blunder.Analyzers
             DiagnosticIds.InvalidClipNameTargetRule,
             DiagnosticIds.MessageSendTooManyArgsRule,
             DiagnosticIds.ConstructorHostAccessRule,
-            DiagnosticIds.PotentialAlcPinRule);
+            DiagnosticIds.PotentialAlcPinRule,
+            DiagnosticIds.StaticMutableCollectionLeakRule);
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => s_supportedDiagnostics;
 
@@ -94,12 +95,18 @@ namespace Blunder.Analyzers
                     ctx => OnOperationBlockStart(ctx, behaviourType, objectProperty, behaviourIdProperty));
             }
 
-            // BLND0007 (global static event +=)
+            // BLND0007 (global static event +=) & BLND0008 (static mutable collections)
             if (!skipHotReloadChecks)
             {
                 context.RegisterSyntaxNodeAction(
                     AnalyzeAddAssignment,
                     SyntaxKind.AddAssignmentExpression);
+                context.RegisterSymbolAction(
+                    ctx => AnalyzeStaticMutableCollectionField(ctx, behaviourType),
+                    SymbolKind.Field);
+                context.RegisterSymbolAction(
+                    ctx => AnalyzeStaticMutableCollectionProperty(ctx, behaviourType),
+                    SymbolKind.Property);
             }
         }
 
@@ -204,7 +211,7 @@ namespace Blunder.Analyzers
             }
 
             string name = method.Name;
-            if (name != "Ready" && name != "Tick" && name != "OnMessage")
+            if (name != "Ready" && name != "Tick" && name != "OnMessage" && name != "OnDestroy")
             {
                 return;
             }
@@ -544,6 +551,84 @@ namespace Blunder.Analyzers
                     assignment.GetLocation(),
                     displayName));
             }
+        }
+
+        private static void AnalyzeStaticMutableCollectionField(
+            SymbolAnalysisContext context,
+            INamedTypeSymbol behaviourType)
+        {
+            IFieldSymbol field = (IFieldSymbol)context.Symbol;
+            if (!field.IsStatic || field.IsConst || field.IsImplicitlyDeclared)
+            {
+                return;
+            }
+
+            ReportIfMutableStaticCollection(context, field.Type, field.ContainingType, field.Name, field.Locations, behaviourType);
+        }
+
+        private static void AnalyzeStaticMutableCollectionProperty(
+            SymbolAnalysisContext context,
+            INamedTypeSymbol behaviourType)
+        {
+            IPropertySymbol property = (IPropertySymbol)context.Symbol;
+            if (!property.IsStatic || property.IsIndexer || property.ContainingType == null)
+            {
+                return;
+            }
+
+            // Only flag auto-properties (properties backed by a compiler-generated field).
+            bool hasBackingField = false;
+            foreach (ISymbol member in property.ContainingType.GetMembers())
+            {
+                if (member is IFieldSymbol field &&
+                    field.IsImplicitlyDeclared &&
+                    SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))
+                {
+                    hasBackingField = true;
+                    break;
+                }
+            }
+
+            if (!hasBackingField)
+            {
+                return;
+            }
+
+            ReportIfMutableStaticCollection(context, property.Type, property.ContainingType, property.Name, property.Locations, behaviourType);
+        }
+
+        private static void ReportIfMutableStaticCollection(
+            SymbolAnalysisContext context,
+            ITypeSymbol type,
+            INamedTypeSymbol? containingType,
+            string memberName,
+            ImmutableArray<Location> locations,
+            INamedTypeSymbol behaviourType)
+        {
+            if (containingType == null || !BehaviourTypeHelper.IsMutableCollectionType(type))
+            {
+                return;
+            }
+
+            bool isConcreteBehaviour =
+                containingType.TypeKind == TypeKind.Class &&
+                !containingType.IsAbstract &&
+                BehaviourTypeHelper.DerivesFromBehaviour(containingType, behaviourType);
+
+            bool referencesBehaviour =
+                BehaviourTypeHelper.TypeReferencesBehaviour(type, behaviourType);
+
+            if (!isConcreteBehaviour && !referencesBehaviour)
+            {
+                return;
+            }
+
+            Location location = locations.Length > 0 ? locations[0] : Location.None;
+            context.ReportDiagnostic(Diagnostic.Create(
+                DiagnosticIds.StaticMutableCollectionLeakRule,
+                location,
+                memberName,
+                containingType.Name));
         }
     }
 }

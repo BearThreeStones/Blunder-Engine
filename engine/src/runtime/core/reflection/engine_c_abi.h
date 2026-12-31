@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 23
+#define BLUNDER_ENGINE_C_ABI_VERSION 24
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;
@@ -79,17 +79,21 @@ BLUNDER_ENGINE_C_API int blunder_object_get_quat_property(
 
 typedef void (*BlunderTickHook)(void* script_peer, float delta_time);
 typedef void (*BlunderReadyHook)(void* script_peer);
+typedef void (*BlunderDestroyHook)(void* script_peer);
 BLUNDER_ENGINE_C_API int blunder_lifecycle_set_tick_hook(
     const char* class_name, BlunderTickHook hook);
 BLUNDER_ENGINE_C_API int blunder_lifecycle_set_ready_hook(
     const char* class_name, BlunderReadyHook hook);
+BLUNDER_ENGINE_C_API int blunder_lifecycle_set_destroy_hook(
+    const char* class_name, BlunderDestroyHook hook);
 BLUNDER_ENGINE_C_API int blunder_lifecycle_clear_hooks(void);
-// Invoke Ready/Tick against the ObjectDB that owns this C-ABI image
+// Invoke Ready/Tick/Destroy against the ObjectDB that owns this C-ABI image
 // (process-linked static, or SHARED for Approach A / single-image hosts).
 // In-process CoreCLR uses registered BlunderNativeAbi pointers — not DllImport.
 BLUNDER_ENGINE_C_API int blunder_lifecycle_invoke_ready(BlunderObjectId id);
 BLUNDER_ENGINE_C_API int blunder_lifecycle_invoke_tick(BlunderObjectId id,
                                                        float delta_time);
+BLUNDER_ENGINE_C_API int blunder_lifecycle_invoke_destroy(BlunderObjectId id);
 
 BLUNDER_ENGINE_C_API int blunder_gameplay_input_get_move(float* out_x,
                                                          float* out_y);
@@ -1074,6 +1078,8 @@ typedef struct BlunderNativeAbi {
   int (*hud_set_image)(const char* name, const char* content_rel_path);
   int (*hud_poll_callback)(char* out_name, int name_cap, char* out_arg,
                            int arg_cap, int* out_has_event);
+  int (*lifecycle_set_destroy_hook)(const char* class_name,
+                                    BlunderDestroyHook hook);
 } BlunderNativeAbi;
 
 // Fill from process-loaded blunder_engine_c symbols.

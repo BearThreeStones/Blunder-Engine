@@ -11,6 +11,7 @@ namespace Blunder.Analyzers
         public const string MessageSendTooManyArgs = "BLND0005";
         public const string ConstructorHostAccess = "BLND0006";
         public const string PotentialAlcPin = "BLND0007";
+        public const string StaticMutableCollectionLeak = "BLND0008";
 
         public const string CanFixPublicProperty = "CanFixPublic";
         public const string CanFixOverrideProperty = "CanFixOverride";
@@ -45,7 +46,7 @@ namespace Blunder.Analyzers
             CategoryLifecycle,
             DiagnosticSeverity.Warning,
             isEnabledByDefault: true,
-            description: "ScriptHost dispatches Ready(), Tick(float), and OnMessage(MessageId, ReadOnlySpan<MessageArg>) virtually via Blunder.Behaviour.");
+            description: "ScriptHost dispatches Ready(), Tick(float), OnMessage(MessageId, ReadOnlySpan<MessageArg>), and OnDestroy() virtually via Blunder.Behaviour.");
 
         public static readonly DiagnosticDescriptor InvalidClipNameTargetRule = new DiagnosticDescriptor(
             InvalidClipNameTarget,
@@ -82,5 +83,14 @@ namespace Blunder.Analyzers
             DiagnosticSeverity.Warning,
             isEnabledByDefault: true,
             description: "Subscribing to process-global CLR static events without unsubscribing or calling GCHandle.Alloc can prevent GameAssemblyLoadContext.Unload() from reclaiming the previous game assembly.");
+
+        public static readonly DiagnosticDescriptor StaticMutableCollectionLeakRule = new DiagnosticDescriptor(
+            StaticMutableCollectionLeak,
+            "Static mutable collection field may leak across hot reload or scene unload",
+            "Static mutable collection '{0}' on '{1}' can retain stale state or Behaviour references across hot reload or scene unload",
+            CategoryHotReload,
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: true,
+            description: "Avoid static or static readonly mutable collections on concrete Behaviour subclasses or holding Behaviour references. Prefer instance fields, Immutable/Frozen collections, or clear explicitly in OnDestroy()/Reset.");
     }
 }

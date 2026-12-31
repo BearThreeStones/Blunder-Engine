@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
 namespace Blunder.Analyzers
@@ -100,6 +101,10 @@ namespace Blunder.Analyzers
                     expectedSignature = "public override void Ready()";
                     return method.ReturnsVoid && method.Parameters.Length == 0;
 
+                case "OnDestroy":
+                    expectedSignature = "public override void OnDestroy()";
+                    return method.ReturnsVoid && method.Parameters.Length == 0;
+
                 case "Tick":
                     expectedSignature = "public override void Tick(float deltaTime)";
                     return method.ReturnsVoid &&
@@ -182,6 +187,139 @@ namespace Blunder.Analyzers
             }
 
             return false;
+        }
+
+        private static readonly HashSet<string> s_mutableCollectionMetadataNames =
+            new HashSet<string>(StringComparer.Ordinal)
+            {
+                // System.Collections.Generic
+                "System.Collections.Generic.List`1",
+                "System.Collections.Generic.Dictionary`2",
+                "System.Collections.Generic.HashSet`1",
+                "System.Collections.Generic.SortedSet`1",
+                "System.Collections.Generic.SortedDictionary`2",
+                "System.Collections.Generic.SortedList`2",
+                "System.Collections.Generic.Queue`1",
+                "System.Collections.Generic.Stack`1",
+                "System.Collections.Generic.LinkedList`1",
+                "System.Collections.Generic.PriorityQueue`2",
+                "System.Collections.Generic.OrderedDictionary`2",
+                "System.Collections.Generic.ICollection`1",
+                "System.Collections.Generic.IList`1",
+                "System.Collections.Generic.IDictionary`2",
+                "System.Collections.Generic.ISet`1",
+                // System.Collections.Concurrent
+                "System.Collections.Concurrent.ConcurrentDictionary`2",
+                "System.Collections.Concurrent.ConcurrentBag`1",
+                "System.Collections.Concurrent.ConcurrentQueue`1",
+                "System.Collections.Concurrent.ConcurrentStack`1",
+                "System.Collections.Concurrent.BlockingCollection`1",
+                // System.Collections.ObjectModel
+                "System.Collections.ObjectModel.ObservableCollection`1",
+                "System.Collections.ObjectModel.Collection`1",
+                "System.Collections.ObjectModel.KeyedCollection`2",
+                // System.Collections
+                "System.Collections.ArrayList",
+                "System.Collections.Hashtable",
+                "System.Collections.Queue",
+                "System.Collections.Stack",
+                "System.Collections.SortedList",
+                // System.Collections.Specialized
+                "System.Collections.Specialized.OrderedDictionary",
+                "System.Collections.Specialized.ListDictionary",
+                "System.Collections.Specialized.HybridDictionary",
+                "System.Collections.Specialized.StringCollection",
+                "System.Collections.Specialized.StringDictionary",
+                "System.Collections.Specialized.NameValueCollection",
+            };
+
+        public static bool IsMutableCollectionType(ITypeSymbol? type)
+        {
+            if (type is not INamedTypeSymbol named)
+            {
+                return false;
+            }
+
+            INamedTypeSymbol? current = named;
+            while (current != null && current.SpecialType != SpecialType.System_Object)
+            {
+                string fullName = GetFullMetadataName(current.OriginalDefinition);
+                if (s_mutableCollectionMetadataNames.Contains(fullName))
+                {
+                    return true;
+                }
+
+                current = current.BaseType;
+            }
+
+            return false;
+        }
+
+        public static bool TypeReferencesBehaviour(ITypeSymbol? type, INamedTypeSymbol behaviourType)
+        {
+            return TypeReferencesBehaviourCore(type, behaviourType, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), 0);
+        }
+
+        private static bool TypeReferencesBehaviourCore(
+            ITypeSymbol? type,
+            INamedTypeSymbol behaviourType,
+            HashSet<ITypeSymbol> visited,
+            int depth)
+        {
+            if (type == null || depth > 8 || !visited.Add(type))
+            {
+                return false;
+            }
+
+            if (SymbolEqualityComparer.Default.Equals(type, behaviourType) ||
+                DerivesFromBehaviour(type, behaviourType))
+            {
+                return true;
+            }
+
+            if (type is IArrayTypeSymbol arrayType)
+            {
+                return TypeReferencesBehaviourCore(arrayType.ElementType, behaviourType, visited, depth + 1);
+            }
+
+            if (type is INamedTypeSymbol named)
+            {
+                if (named.IsTupleType)
+                {
+                    foreach (IFieldSymbol element in named.TupleElements)
+                    {
+                        if (TypeReferencesBehaviourCore(element.Type, behaviourType, visited, depth + 1))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                foreach (ITypeSymbol typeArg in named.TypeArguments)
+                {
+                    if (TypeReferencesBehaviourCore(typeArg, behaviourType, visited, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string GetFullMetadataName(INamedTypeSymbol type)
+        {
+            if (type.ContainingType != null)
+            {
+                return GetFullMetadataName(type.ContainingType) + "+" + type.MetadataName;
+            }
+
+            if (type.ContainingNamespace == null || type.ContainingNamespace.IsGlobalNamespace)
+            {
+                return type.MetadataName;
+            }
+
+            return type.ContainingNamespace.ToDisplayString() + "." + type.MetadataName;
         }
     }
 }

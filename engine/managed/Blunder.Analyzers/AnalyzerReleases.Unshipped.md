@@ -12,3 +12,4 @@ BLND0004 | Blunder.Serialization | Warning | Invalid target for [BehaviourClipNa
 BLND0005 | Blunder.Api | Error | Message.Send supports at most 4 arguments
 BLND0006 | Blunder.Lifecycle | Warning | Do not access Object or BehaviourId in a Behaviour constructor
 BLND0007 | Blunder.HotReload | Warning | Potential collectible AssemblyLoadContext pin on hot reload
+BLND0008 | Blunder.HotReload | Warning | Static mutable collection field may leak across hot reload or scene unload

@@ -582,10 +582,12 @@ SceneInstance::SceneInstance() : m_instance_uid(nextSceneInstanceUid()) {}
 void SceneInstance::clear() {
   // Destroy Objects bound for Behaviour slots so findByEntityId cannot return
   // stale process-global entries after re-instantiate (EntityId is local).
-  for (ObjectId object_id : m_bound_objects.components()) {
+  eastl::vector<ObjectId> bound_ids(m_bound_objects.components().begin(),
+                                    m_bound_objects.components().end());
+  m_bound_objects.clear();
+  for (ObjectId object_id : bound_ids) {
     ObjectDB::destroy(object_id);
   }
-  m_bound_objects.clear();
   m_default_animation_clip_names.clear();
 
   m_scene_document.reset();

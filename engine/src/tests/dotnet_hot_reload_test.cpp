@@ -260,6 +260,12 @@ public sealed class HotReloadProbeBehaviour : Behaviour
         WriteState();
     }
 
+    public override void OnDestroy()
+    {
+        File.AppendAllText(@")" +
+         init_log.generic_string() + R"(", $"DESTROY_V1:{Label}\n");
+    }
+
     void WriteState()
     {
         if (string.IsNullOrEmpty(StateFile))
@@ -278,6 +284,20 @@ public sealed class HotReloadProbeBehaviour : Behaviour
 public sealed class RemovedInV2Behaviour : Behaviour
 {
     public override void Tick(float deltaTime) { }
+
+    public override void OnDestroy()
+    {
+        File.AppendAllText(@")" +
+         init_log.generic_string() + R"(", "DESTROY_REMOVED\n");
+    }
+}
+
+public sealed class ThrowingDestroyV1Behaviour : Behaviour
+{
+    public override void OnDestroy()
+    {
+        throw new InvalidOperationException("throwing destroy v1");
+    }
 }
 )";
 }
@@ -461,6 +481,11 @@ int main() {
         "          \"type\": \"HotReloadFixture.RemovedInV2Behaviour\",\n"
         "          \"id\": 2,\n"
         "          \"properties\": {}\n"
+        "        },\n"
+        "        {\n"
+        "          \"type\": \"HotReloadFixture.ThrowingDestroyV1Behaviour\",\n"
+        "          \"id\": 3,\n"
+        "          \"properties\": {}\n"
         "        }\n"
         "      ]\n"
         "    }\n"
@@ -522,15 +547,19 @@ int main() {
     expect_true("old ALC unloaded (WeakReference.IsAlive == false)",
                 reload.old_alc_unloaded);
     expect_true("remounted_count == 1", reload.remounted_count == 1);
-    expect_true("skipped_count == 1", reload.skipped_count == 1);
+    expect_true("skipped_count == 2", reload.skipped_count == 2);
     expect_true("skipped_types contains RemovedInV2Behaviour",
-                reload.skipped_types.size() == 1 &&
+                reload.skipped_types.size() == 2 &&
                     reload.skipped_types[0] ==
                         "HotReloadFixture.RemovedInV2Behaviour");
 
     const std::string init_after_v2 = readTextFile(init_log);
     expect_true("v2 ModuleInitializer ran",
                 init_after_v2.find("MODULE_INIT_V2") != std::string::npos);
+    expect_true("v1 probe OnDestroy ran before ALC unload",
+                init_after_v2.find("DESTROY_V1:persisted") != std::string::npos);
+    expect_true("v1 removed OnDestroy ran before ALC unload",
+                init_after_v2.find("DESTROY_REMOVED") != std::string::npos);
 
     if (actor != nullptr) {
       expect_true(

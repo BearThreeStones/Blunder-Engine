@@ -395,6 +395,12 @@ int blunder_lifecycle_set_ready_hook(const char* class_name,
   return BLUNDER_ENGINE_OK;
 }
 
+int blunder_lifecycle_set_destroy_hook(const char* class_name,
+                                       BlunderDestroyHook hook) {
+  LifecycleDispatch::setDestroyHook(class_name, hook);
+  return BLUNDER_ENGINE_OK;
+}
+
 int blunder_lifecycle_clear_hooks(void) {
   LifecycleDispatch::clear();
   return BLUNDER_ENGINE_OK;
@@ -415,6 +421,15 @@ int blunder_lifecycle_invoke_tick(BlunderObjectId id, float delta_time) {
     return BLUNDER_ENGINE_ERROR;
   }
   LifecycleDispatch::invokeTick(object, delta_time);
+  return BLUNDER_ENGINE_OK;
+}
+
+int blunder_lifecycle_invoke_destroy(BlunderObjectId id) {
+  Object* object = ObjectDB::get(static_cast<ObjectId>(id));
+  if (object == nullptr) {
+    return BLUNDER_ENGINE_ERROR;
+  }
+  LifecycleDispatch::invokeDestroy(object);
   return BLUNDER_ENGINE_OK;
 }
 
@@ -2139,6 +2154,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->hud_get_string = &blunder_hud_get_string;
   out->hud_set_image = &blunder_hud_set_image;
   out->hud_poll_callback = &blunder_hud_poll_callback;
+  out->lifecycle_set_destroy_hook = &blunder_lifecycle_set_destroy_hook;
 }
 
 int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
@@ -2512,6 +2528,8 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(hud_get_string, "blunder_hud_get_string");
   BLUNDER_NATIVE_ABI_LOAD(hud_set_image, "blunder_hud_set_image");
   BLUNDER_NATIVE_ABI_LOAD(hud_poll_callback, "blunder_hud_poll_callback");
+  BLUNDER_NATIVE_ABI_LOAD(lifecycle_set_destroy_hook,
+                          "blunder_lifecycle_set_destroy_hook");
 
 #undef BLUNDER_NATIVE_ABI_LOAD
   return BLUNDER_ENGINE_OK;

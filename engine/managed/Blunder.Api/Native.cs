@@ -12,7 +12,7 @@ internal static unsafe class Native
 {
     public const int Ok = 0;
     public const int Error = 1;
-    public const int AbiVersion = 23;
+    public const int AbiVersion = 24;
 
     static BlunderNativeAbi s_abi;
     static bool s_registered;
@@ -48,6 +48,7 @@ internal static unsafe class Native
 
         s_abi = abi;
         s_registered = true;
+        Message.InvalidateCache();
     }
 
     /// <summary>Test seam: drop registration so "call before register" can be asserted.</summary>
@@ -55,6 +56,7 @@ internal static unsafe class Native
     {
         s_abi = default;
         s_registered = false;
+        Message.InvalidateCache();
     }
 
     static bool IsComplete(in BlunderNativeAbi abi) =>
@@ -279,7 +281,8 @@ internal static unsafe class Native
         abi.hud_set_string != null &&
         abi.hud_get_string != null &&
         abi.hud_set_image != null &&
-        abi.hud_poll_callback != null;
+        abi.hud_poll_callback != null &&
+        abi.lifecycle_set_destroy_hook != null;
 
     static void EnsureRegistered()
     {
@@ -498,6 +501,16 @@ internal static unsafe class Native
         fixed (byte* classPtr = classUtf8)
         {
             return s_abi.lifecycle_set_ready_hook(classPtr, hook.ToPointer());
+        }
+    }
+
+    public static int blunder_lifecycle_set_destroy_hook(string className, IntPtr hook)
+    {
+        EnsureRegistered();
+        byte[] classUtf8 = ToUtf8(className);
+        fixed (byte* classPtr = classUtf8)
+        {
+            return s_abi.lifecycle_set_destroy_hook(classPtr, hook.ToPointer());
         }
     }
 

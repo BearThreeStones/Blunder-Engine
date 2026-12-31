@@ -549,10 +549,12 @@ public static class HostExports
         {
             delegate* unmanaged[Cdecl]<IntPtr, float, void> tick = &OnTick;
             delegate* unmanaged[Cdecl]<IntPtr, void> ready = &OnReady;
+            delegate* unmanaged[Cdecl]<IntPtr, void> destroy = &OnDestroy;
             delegate* unmanaged[Cdecl]<void*, uint, BlunderMessageArg*, int, void> message =
                 &OnMessage;
             Native.blunder_lifecycle_set_tick_hook("Object", (IntPtr)tick);
             Native.blunder_lifecycle_set_ready_hook("Object", (IntPtr)ready);
+            Native.blunder_lifecycle_set_destroy_hook("Object", (IntPtr)destroy);
             Native.blunder_message_set_hook(message);
         }
     }
@@ -587,6 +589,18 @@ public static class HostExports
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int GetMessageProbeLastId() =>
         ReadGameStaticUInt("DotnetHostGame.MessageProbeBehaviour", "LastId");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int GetDestroyProbeCount() =>
+        ReadGameStaticInt("DotnetHostGame.DestroyProbeBehaviour", "DestroyCount");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int GetDestroyProbeLastObjectId() =>
+        ReadGameStaticULongAsInt("DotnetHostGame.DestroyProbeBehaviour", "LastObjectId");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int GetDestroyProbeObjectReadable() =>
+        ReadGameStaticInt("DotnetHostGame.DestroyProbeBehaviour", "ObjectReadable");
 
     /// <summary>
     /// Test seam: 1 when Ready captured object-slot bag values that override
@@ -671,7 +685,7 @@ public static class HostExports
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static void ShutdownCleanup()
     {
-        PeerTable.Clear();
+        PeerTable.ClearAndDetachNativePeers();
         Native.blunder_lifecycle_clear_hooks();
         Native.blunder_message_clear_hook();
         GameplayAutoloads.ResetForReload();
@@ -832,6 +846,38 @@ public static class HostExports
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int ReadGameStaticULongAsInt(string typeName, string fieldName)
+    {
+        try
+        {
+            if (s_gameAssembly == null)
+            {
+                return -1;
+            }
+
+            Type? type = s_gameAssembly.GetType(typeName, throwOnError: false);
+            if (type == null)
+            {
+                return -1;
+            }
+
+            FieldInfo? field = type.GetField(
+                fieldName, BindingFlags.Public | BindingFlags.Static);
+            if (field == null || field.FieldType != typeof(ulong))
+            {
+                return -1;
+            }
+
+            object? value = field.GetValue(null);
+            return value is ulong id ? unchecked((int)id) : -1;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
     static bool ReadStaticBool(Type type, string fieldName)
     {
         FieldInfo? field = type.GetField(
@@ -911,6 +957,38 @@ public static class HostExports
         catch (Exception ex)
         {
             Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static void OnDestroy(IntPtr peer)
+    {
+        if (peer == IntPtr.Zero)
+        {
+            return;
+        }
+
+        GCHandle handle = GCHandle.FromIntPtr(peer);
+        try
+        {
+            if (handle.IsAllocated && handle.Target is Behaviour behaviour)
+            {
+                ulong objId = behaviour.Object?.Id ?? 0;
+                PeerTable.TryDetachHandle(objId, behaviour.BehaviourId, out _);
+                behaviour.Object?.UnregisterBehaviour(behaviour);
+                behaviour.InvokeDestroyOnce();
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+        finally
+        {
+            if (handle.IsAllocated)
+            {
+                handle.Free();
+            }
         }
     }
 

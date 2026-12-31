@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BlunderProject, EngineInstallation } from '../src/types';
 import {
+  BLUNDER_ADDITIONAL_FILES_LABEL,
   LAUNCH_NAMES,
   mergeDirectoryBuildProps,
   mergeExtensionsJson,
@@ -48,16 +49,41 @@ test('mergeDirectoryBuildProps preserves user properties and updates Blunder blo
   <ItemGroup Label="BlunderVSCodeSyncAnalyzers">
     <Analyzer Include="/old/analyzer.dll" />
   </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="user_custom.json" />
+  </ItemGroup>
 </Project>
 `;
   const updated = mergeDirectoryBuildProps(existing, 'E:\\engine\\bin\\Debug');
   assert.match(updated, /<LangVersion>latest<\/LangVersion>/);
   assert.match(updated, /<PackageReference Include="SomeUserPkg" Version="1\.0\.0" \/>/);
+  assert.match(updated, /<AdditionalFiles Include="user_custom\.json" \/>/);
   assert.match(updated, /E:\/engine\/bin\/Debug\//);
   assert.match(updated, /\$\(BlunderEngineDir\)Blunder\.Analyzers\.dll/);
   assert.match(updated, /Exists\('\$\(BlunderAnalyzerDll\)'\)/);
+  assert.match(updated, new RegExp(`Label="${BLUNDER_ADDITIONAL_FILES_LABEL}"`));
+  assert.match(updated, /\$\(MSBuildThisFileDirectory\)\.blunder\/asset_registry\.yaml/);
+  assert.match(updated, /Condition="Exists\('\$\(MSBuildThisFileDirectory\)\.blunder\/asset_registry\.yaml'\)"/);
+  assert.match(updated, /\$\(MSBuildThisFileDirectory\)Assets\/Scenes\/\*\*\/\*\.scene\.asset/);
+  assert.match(updated, /Condition="Exists\('\$\(MSBuildThisFileDirectory\)Assets\/Scenes'\)"/);
+  assert.match(updated, /\$\(MSBuildThisFileDirectory\)Assets\/Audio\/world_audio\.yaml/);
+  assert.match(updated, /Condition="Exists\('\$\(MSBuildThisFileDirectory\)Assets\/Audio\/world_audio\.yaml'\)"/);
   assert.doesNotMatch(updated, /\/old\/path\//);
   assert.doesNotMatch(updated, /\/old\/analyzer\.dll/);
+
+  // Idempotency: merging twice produces identical output with one AdditionalFiles group.
+  const updatedTwice = mergeDirectoryBuildProps(updated, 'E:\\engine\\bin\\Debug');
+  assert.equal(updatedTwice, updated);
+  assert.equal(
+    updatedTwice.match(new RegExp(`Label="${BLUNDER_ADDITIONAL_FILES_LABEL}"`, 'g'))?.length,
+    1
+  );
+
+  // Fresh file creation emits both analyzers and AdditionalFiles.
+  const fresh = mergeDirectoryBuildProps(undefined, 'E:\\engine\\bin\\Debug');
+  assert.match(fresh, /Label="BlunderVSCodeSyncAnalyzers"/);
+  assert.match(fresh, new RegExp(`Label="${BLUNDER_ADDITIONAL_FILES_LABEL}"`));
+  assert.match(fresh, /\$\(MSBuildThisFileDirectory\)\.blunder\/asset_registry\.yaml/);
 
   // Fallback analyzer path outside binDir
   const fallback = mergeDirectoryBuildProps(existing, 'E:\\engine\\bin\\Debug', {
@@ -65,12 +91,14 @@ test('mergeDirectoryBuildProps preserves user properties and updates Blunder blo
   });
   assert.match(fallback, /E:\/engine\/engine\/managed\/Blunder\.Analyzers\/bin\/Release\/netstandard2\.0\/Blunder\.Analyzers\.dll/);
 
-  // Disabling analyzers cleanly removes the managed ItemGroup while keeping user entries
+  // Disabling analyzers cleanly removes both managed ItemGroups while keeping user entries
   const disabled = mergeDirectoryBuildProps(updated, 'E:\\engine\\bin\\Debug', {
     analyzersEnabled: false,
   });
   assert.doesNotMatch(disabled, /BlunderVSCodeSyncAnalyzers/);
+  assert.doesNotMatch(disabled, new RegExp(BLUNDER_ADDITIONAL_FILES_LABEL));
   assert.doesNotMatch(disabled, /<Analyzer /);
+  assert.match(disabled, /<AdditionalFiles Include="user_custom\.json" \/>/);
   assert.match(disabled, /<PackageReference Include="SomeUserPkg" Version="1\.0\.0" \/>/);
   assert.match(disabled, /<LangVersion>latest<\/LangVersion>/);
 });

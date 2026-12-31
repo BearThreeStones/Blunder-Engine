@@ -25,6 +25,9 @@ internal static class PeerTable
     public static bool TryGet(ulong objectId, ulong behaviourId, out GCHandle handle) =>
         Handles.TryGetValue((objectId, behaviourId), out handle);
 
+    public static bool TryDetachHandle(ulong objectId, ulong behaviourId, out GCHandle handle) =>
+        Handles.Remove((objectId, behaviourId), out handle);
+
     public static void Remove(ulong objectId, ulong behaviourId)
     {
         if (Handles.Remove((objectId, behaviourId), out GCHandle handle))
@@ -70,9 +73,20 @@ internal static class PeerTable
                     entry.Key.ObjectId, entry.Key.BehaviourId, IntPtr.Zero);
             }
 
-            if (entry.Handle.IsAllocated)
+            try
             {
-                entry.Handle.Free();
+                if (entry.Handle.IsAllocated && entry.Handle.Target is Behaviour behaviour)
+                {
+                    behaviour.Object?.UnregisterBehaviour(behaviour);
+                    behaviour.InvokeDestroyOnce();
+                }
+            }
+            finally
+            {
+                if (entry.Handle.IsAllocated)
+                {
+                    entry.Handle.Free();
+                }
             }
         }
     }
