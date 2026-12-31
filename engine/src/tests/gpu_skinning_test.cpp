@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -230,14 +231,27 @@ void clipStyleNodeLocal(const cgltf_node* node, Blunder::BoneTransform& out) {
 void chocomel_rest_identity() {
   using namespace Blunder;
 
-  const char* path =
-      "E:/Blunder Projects/DogWalk/Resources/Models/Chocomel/Chocomel.gltf";
+  const char* env_root = std::getenv("BLUNDER_DOGWALK_PROJECT_ROOT");
+  if (env_root == nullptr || env_root[0] == '\0') {
+    env_root = std::getenv("BLUNDER_PRODUCT_ROOT");
+  }
+  if (env_root == nullptr || env_root[0] == '\0') {
+    std::fprintf(stdout,
+                 "SKIP chocomel rest identity (set BLUNDER_DOGWALK_PROJECT_ROOT "
+                 "or BLUNDER_PRODUCT_ROOT)\n");
+    return;
+  }
+  const std::filesystem::path project_root(env_root);
+  const std::string model_path =
+      (project_root / "Resources" / "Models" / "Chocomel" / "Chocomel.gltf")
+          .generic_string();
+  const char* path = model_path.c_str();
   cgltf_options options{};
   cgltf_data* data = nullptr;
   const cgltf_result parse_result = cgltf_parse_file(&options, path, &data);
   if (parse_result != cgltf_result_success || data == nullptr) {
-    std::fprintf(stderr, "skip chocomel rest identity (parse %d)\n",
-                 static_cast<int>(parse_result));
+    std::fprintf(stdout, "SKIP chocomel rest identity (missing or parse %d: %s)\n",
+                 static_cast<int>(parse_result), path);
     return;
   }
   const cgltf_result buffer_result = cgltf_load_buffers(&options, data, path);
@@ -490,24 +504,29 @@ void chocomel_rest_identity() {
         return AssetYaml::parseAnimationClipData(yaml, clip);
       };
 
+      const std::filesystem::path anim_dir =
+          project_root / "Resources" / "Animations" / "Chocomel";
       AnimationClipData idle;
-      if (load_clip("E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/"
-                    "LOOP-chocomel-idle.anim.yaml",
+      if (load_clip((anim_dir / "LOOP-chocomel-idle.anim.yaml")
+                        .generic_string()
+                        .c_str(),
                     idle)) {
         convert_clip(idle);
         sampleClipOntoSkeleton(skeleton, idle, 0.0f);
         report_pose("idle t=0 converted", skeleton);
       }
       AnimationClipData walk;
-      if (load_clip("E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/"
-                    "LOOP-chocomel-walk.anim.yaml",
+      if (load_clip((anim_dir / "LOOP-chocomel-walk.anim.yaml")
+                        .generic_string()
+                        .c_str(),
                     walk)) {
         convert_clip(walk);
         sampleClipOntoSkeleton(skeleton, walk, 0.2f);
         report_pose("walk t=0.2 converted", skeleton);
         AnimationClipData walk_raw;
-        if (load_clip("E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/"
-                      "LOOP-chocomel-walk.anim.yaml",
+        if (load_clip((anim_dir / "LOOP-chocomel-walk.anim.yaml")
+                          .generic_string()
+                          .c_str(),
                       walk_raw)) {
           sampleClipOntoSkeleton(skeleton, walk_raw, 0.2f);
           report_pose("walk t=0.2 UNCONVERTED", skeleton);

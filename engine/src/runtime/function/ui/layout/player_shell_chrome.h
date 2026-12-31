@@ -24,12 +24,7 @@ enum class ShellChromeScreen {
   gameplay,
 };
 
-enum class ShellBubble {
-  none = 0,
-  branch = 1,
-  snowman = 2,
-  treat = 3,
-};
+inline constexpr int kShellBubbleNone = 0;
 
 /// Indices shared with the settings column. A hidden tab's slots stay empty.
 struct HudSettingsSlots {
@@ -62,7 +57,7 @@ struct HudSettingsSlots {
   static constexpr int resolution_button = 45;
   static constexpr int move_label = 46;
   static constexpr int pause_label = 47;
-  static constexpr int bark_label = 48;
+  static constexpr int action_label = 48;
   static constexpr int count = 49;
 };
 
@@ -89,7 +84,9 @@ struct ShellChromeState {
   bool mono{false};
   int resolution_x{1920};
   int resolution_y{1080};
-  ShellBubble bubble{ShellBubble::none};
+  int bubble_slot{kShellBubbleNone};
+  const std::vector<std::string>* bubble_labels{nullptr};
+  const char* action_label{nullptr};
 };
 
 struct ShellControl {
@@ -108,7 +105,7 @@ struct ShellChromeView {
   float cover_seconds{kShellCoverSeconds};
   bool wordmark_visible{false};
   bool wordmark_rising{false};
-  ShellBubble bubble{ShellBubble::none};
+  int bubble_slot{kShellBubbleNone};
   std::string bubble_name;
   bool subtitle_visible{false};
   bool cursor_visible{false};
@@ -125,7 +122,8 @@ struct ShellChromeView {
 BLUNDER_CORE_API std::vector<std::string> shellTitleLabels();
 BLUNDER_CORE_API std::vector<std::string> shellPauseLabels(bool can_save);
 BLUNDER_CORE_API std::vector<std::string> shellSettingsLabels(const ShellChromeState& state);
-BLUNDER_CORE_API const char* shellBubbleName(ShellBubble bubble);
+BLUNDER_CORE_API std::string shellBubbleLabel(
+    int slot, const std::vector<std::string>* configured_labels);
 /// Resolve a project-relative UI font file (or project-local fallback).
 /// Never probes hardcoded external machine paths.
 BLUNDER_CORE_API std::string resolveProjectUiFontPath(const std::string& project_root,

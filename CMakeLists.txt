@@ -22,8 +22,9 @@ set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.cmake_deps" CACHE PATH "Director
 
 # Debug engine_editor opens this Project when launched without --project-root (ADR 0010).
 # Engine checkout is not a Project — do not point this at CMAKE_SOURCE_DIR.
-set(BLUNDER_DEFAULT_PROJECT_ROOT "E:/Blunder Projects/Test" CACHE PATH
-    "Debug BLUNDER_PROJECT_ROOT for engine_editor (no --project-root)")
+set(_blunder_env_project_root "$ENV{BLUNDER_DEFAULT_PROJECT_ROOT}")
+set(BLUNDER_DEFAULT_PROJECT_ROOT "${_blunder_env_project_root}" CACHE PATH
+    "Optional debug BLUNDER_PROJECT_ROOT for engine_editor (no --project-root)")
 
 file(GLOB _blunder_fetchcontent_caches
     "${FETCHCONTENT_BASE_DIR}/*-subbuild/CMakeCache.txt"

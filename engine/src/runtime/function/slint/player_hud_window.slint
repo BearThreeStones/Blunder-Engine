@@ -627,6 +627,7 @@ export component PlayerHudWindow inherits Window {
     in property <string> tr-window-windowed: "Windowed";
     in property <string> tr-window-borderless: "Borderless";
     in property <string> tr-window-fullscreen: "Fullscreen";
+    in property <string> tr-controls-action: "Interact — Left Click";
     in-out property <string> settings-window-mode: "WINDOWED";
     in-out property <int> settings-resolution-x: 1920;
     in-out property <int> settings-resolution-y: 1080;
@@ -1590,7 +1591,7 @@ export component PlayerHudWindow inherits Window {
                     height: max(28px, root.settings-label-font-px * 1.3);
                     horizontal-stretch: 0;
                     vertical-stretch: 0;
-                    text: "Bark / Interact — Left Click";
+                    text: root.tr-controls-action;
                     color: root.ui-hover-color;
                     font-family: root.ui-font-family;
                     font-size: root.settings-label-font-px;
