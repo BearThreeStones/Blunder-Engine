@@ -156,7 +156,7 @@ void getInv45TapSpec1D(int r, out int o0, out float w0, out int o1, out float w1
     //   out[3] = 0.125*s3 + 0.875*s4
     // Given deferred_lighting.slang's output-grid cell map [t0, t1, t2, t2, t3]
     // across each 5-pixel block, M satisfies A * M = I_4 identically with max
-    // L1 gain 1.60 and row sum 1.000 (exact identity on uniform open snow).
+    // L1 gain 1.60 and row sum 1.000 (exact identity on uniform open ground).
     if (r == 0)
     {
         o0 = 0; w0 = 1.1428571;
@@ -217,7 +217,7 @@ float3 sampleInv45DisplayTap(float2 uv, float2 texel, int dx, int dy,
     }
     // Direct Sun/SunSoft emit ~0 blue, so linear (R - B) contrast cleanly
     // isolates shadow stipple blocks while leaving deep-shadow terrain, open
-    // snow, and non-shadowed meshes at full 1.25x SSAA.
+    // ground, and non-shadowed meshes at full 1.25x SSAA.
     float rbDelta = abs((cTap.r - cTap.b) - (cCenter.r - cCenter.b)) * m;
     maxShadowDelta = max(maxShadowDelta, rbDelta);
     float3 dispTap = finalizeWorldDisplay(
@@ -251,7 +251,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     // UI/menu/cursor). Gated by distance-invariant relative linear-depth
     // Laplacian (all silhouettes) OR linear Blue-channel contrast (all
     // material/albedo/crease edges). Direct Sun/SunSoft emit ~0 blue, so
-    // screen-space IGN shadow stipple on continuous snow has near-zero linear
+    // screen-space IGN shadow stipple on continuous ground has near-zero linear
     // Blue contrast and reaches AgX 100% unblurred with zero Jensen warming.
     float4 sceneCenter = sceneColorTexture.Sample(sceneColorSampler, uv);
     float3 cN = sceneColorTexture.Sample(sceneColorSampler, uv + float2( 0.0,     -texel.y)).rgb;
@@ -331,7 +331,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
         // the exact symmetric separable right-inverse M (A * M = I_4) in
         // display sRGB strictly on continuous-surface shadow pixels so every
         // output pixel receives exact 1:1 stipple while geometry silhouettes,
-        // material edges, text, and open snow keep full 1.25x SSAA untouched.
+        // material edges, text, and open ground keep full 1.25x SSAA untouched.
         if (kEnableInv45)
         {
             float2 presentScale = float2(ubo.dirLightDirs[0].w, ubo.dirLightDirs[1].w);

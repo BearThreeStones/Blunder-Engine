@@ -1,4 +1,4 @@
-// glTF COLOR_0 as albedo tint. SE-world snow/foliage packs a coverage
+// glTF COLOR_0 as albedo tint. Packed-mask glTF ground/foliage packs a coverage
 // mask in one channel (R=B=0, G varies). RGB multiply of that is lime/black.
 // Broadcast the mask to grayscale on untextured draws; ignore it on textured
 // meshes (paper-shader data). True RGB vertex color still multiplies.
@@ -15,8 +15,8 @@ bool packedSingleChannelMask(float3 vc)
 
 bool vertexRgbIsCoverageOnly(float3 vc)
 {
-    // Paths: RGB is 0. Snow G-mask low bin is ~0.005 — leave that alone so
-    // packed-mask snow rims do not become opaque A=1 albedo.
+    // Paths: RGB is 0. Authored coverage-mask G-channel low bin is ~0.005 — leave that alone so
+    // packed-mask surface rims do not become opaque A=1 albedo.
     return max(vc.r, max(vc.g, vc.b)) < 0.001;
 }
 
