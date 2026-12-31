@@ -2,8 +2,10 @@
 """Guardrail 1: block new game-specific hardcoding under engine/.
 
 Checks tracked files under engine/ (and optionally untracked files via
---include-untracked) for case-insensitive occurrences of DogWalk, Pinda, and
-Chocomel in both file paths and text contents.
+--include-untracked) for case-insensitive occurrences of DogWalkAudioStats,
+DogWalk, Pinda, Chocomel, InteractableId, snow_patch, path_snowman,
+Bark / Interact, snowGroundBounce, world_look_enabled, and januaryMs in both
+file paths and text contents.
 
 Pre-existing origin/main debt lives in a frozen, ratchet-only baseline JSON.
 Any NEW occurrence must be covered by a separate, time-boxed allowlist YAML
@@ -25,8 +27,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-TERMS = ("dogwalk", "pinda", "chocomel")
-TERM_RE = re.compile(r"(dogwalk|pinda|chocomel)", re.IGNORECASE)
+TERMS = (
+    "dogwalkaudiostats",
+    "dogwalk",
+    "pinda",
+    "chocomel",
+    "interactableid",
+    "snow_patch",
+    "path_snowman",
+    "bark / interact",
+    "snowgroundbounce",
+    "world_look_enabled",
+    "januaryms",
+)
+# Order longer/more-specific terms before prefixes (e.g. DogWalkAudioStats before dogwalk).
+TERM_RE = re.compile(
+    "(" + "|".join(re.escape(term) for term in TERMS) + ")",
+    re.IGNORECASE,
+)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 VALID_KINDS = ("content", "path", "both")
 ALLOWED_KEYS = frozenset({"path", "kind", "pattern", "approved-by", "until", "reason"})
