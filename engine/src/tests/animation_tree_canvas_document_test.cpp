@@ -102,9 +102,9 @@ void test_canvas_authors_asset_topology_round_trip() {
               doc.addState("IdleState", "blendSpace1D", "Locomotion"));
   expect_true("oneshot", doc.setOneShotClip("trip"));
   expect_true("add2", doc.setAdd2Clip("turn"));
-  expect_true("blend2d", doc.addBlendSpace2D("Pinda"));
+  expect_true("blend2d", doc.addBlendSpace2D("Hero"));
   expect_true("blend2d point",
-              doc.addBlendSpace2DPoint("Pinda", "walk", 0.0f, 0.0f));
+              doc.addBlendSpace2DPoint("Hero", "walk", 0.0f, 0.0f));
   expect_true("layout", doc.setNodePosition("Locomotion", 120.0f, 40.0f));
   expect_true("dirty", doc.isDirty());
   expect_true("save", doc.save(project.file_system));
