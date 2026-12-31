@@ -71,49 +71,6 @@
     "engine/src/runtime/core/reflection/engine_c_abi_audio.cpp": {
       "int blunder_audio_get_dogwalk_stats(int* out_placed_sources,": 1
     },
-    "engine/src/runtime/function/render/deferred/deferred_render_path.cpp": {
-      "const bool world_look = frame_state.world_look_enabled;": 2,
-      "if (!frame_state.world_look_enabled || m_vk_context == nullptr) {": 1,
-      "if (frame_state.world_look_enabled) {": 1,
-      "ubo.ambient_color = frame_state.world_look_enabled": 1
-    },
-    "engine/src/runtime/function/render/forward/forward_frame_state.h": {
-      "bool world_look_enabled{false};": 1
-    },
-    "engine/src/runtime/function/render/gpu_driven/gpu_driven_renderer.cpp": {
-      "if (frame_state.live_scene_lighting && !frame_state.world_look_enabled) {": 1
-    },
-    "engine/src/runtime/function/render/overlay/debug_draw_overlay.cpp": {
-      "state.world_look_enabled ? 1.0f : 0.0f,": 1
-    },
-    "engine/src/runtime/function/render/overlay/overlay_state.h": {
-      "bool world_look_enabled{false};": 1
-    },
-    "engine/src/runtime/function/render/overlay/overlay_system.cpp": {
-      "m_state.world_look_enabled = look_enabled;": 1
-    },
-    "engine/src/runtime/function/render/post/volumetric_fog_pass.cpp": {
-      "(frame_state.world_look_enabled &&": 1
-    },
-    "engine/src/runtime/function/render/render_system_viewport_graph.cpp": {
-      "(frame_state.world_look_enabled &&": 1,
-      "(lighting_frame_state.world_look_enabled &&": 2,
-      "const bool look = frame_state.world_look_enabled;": 1,
-      "display.look_enabled = lighting_frame_state.world_look_enabled;": 2,
-      "frame_state.world_look_enabled &&": 1,
-      "frame_state.world_look_enabled, &frame_state.shading.light_direction,": 1,
-      "lighting_frame_state.world_look_enabled": 2
-    },
-    "engine/src/runtime/function/render/render_system_vulkan_tick.cpp": {
-      "frame_state.world_look_enabled = env->enabled;": 1
-    },
-    "engine/src/runtime/function/render/sdfgi/sdfgi_cascade_math.cpp": {
-      "bool world_look_enabled, const glm::vec3* fallback_sun_dir,": 1,
-      "if (world_look_enabled && world_env != nullptr && world_env->sky_enabled) {": 1
-    },
-    "engine/src/runtime/function/render/sdfgi/sdfgi_cascade_math.h": {
-      "bool world_look_enabled, const glm::vec3* fallback_sun_dir = nullptr,": 1
-    },
     "engine/src/tests/CMakeLists.txt": {
       "\"dogwalk_december_gameplay_test.cpp\"": 1,
       "\"dogwalk_import_test_rig.cpp\"": 1,
@@ -261,20 +218,6 @@
       "target_precompile_headers(dogwalk_phase7_engineering_gates_test": 1,
       "target_precompile_headers(dogwalk_phase7_lean_play_acceptance_test": 1,
       "target_precompile_headers(dogwalk_test_rig_play_acceptance_test": 1
-    },
-    "engine/src/tests/animation_tree_canvas_document_test.cpp": {
-      "doc.addBlendSpace2DPoint(\"Pinda\", \"walk\", 0.0f, 0.0f));": 1,
-      "expect_true(\"blend2d\", doc.addBlendSpace2D(\"Pinda\"));": 1
-    },
-    "engine/src/tests/animation_tree_test.cpp": {
-      "player->injectClipData(walk_guid, make_test_clip(\"LOOP-chocomel-walk\", 2.0f));": 1,
-      "player->setClipGuid(\"LOOP-chocomel-walk\", walk_guid);": 1,
-      "player.injectClipData(walk_guid, make_test_clip(\"LOOP-chocomel-walk\", 1.25f));": 1,
-      "player.setClipGuid(\"LOOP-chocomel-walk\", walk_guid);": 2,
-      "tree->resolveClipForName(\"LOOP-chocomel-walk\");": 1,
-      "tree->resolveClipGuid(\"LOOP-chocomel-walk\", resolved_guid));": 1,
-      "tree.resolveClipForName(\"LOOP-chocomel-walk\");": 1,
-      "tree.resolveClipGuid(\"LOOP-chocomel-walk\", resolved_guid));": 1
     },
     "engine/src/tests/asset_import_test.cpp": {
       "\"(set BLUNDER_DOGWALK_GAME_ROOT or BLUNDER_GODOT_DOGWALK_REPO)\\n\");": 1,
@@ -495,9 +438,6 @@
     "engine/src/tests/dogwalk_test_rig_play_acceptance_test.cpp": {
       "std::printf(\"dogwalk_test_rig_play_acceptance_test OK\\n\");": 1
     },
-    "engine/src/tests/editor_camera_fly_test.cpp": {
-      "// Chocomel / dog-scale sphere (~1 m radius). Old floor of 10 m never zoomed in.": 1
-    },
     "engine/src/tests/gpu_skinning_test.cpp": {
       "\"SKIP chocomel rest identity (set BLUNDER_DOGWALK_PROJECT_ROOT \"": 1,
       "\"chocomel %s palette_off=%.5f head_delta=%.5f extent=%.5f \"": 1,
@@ -522,31 +462,10 @@
       "std::strcmp(data->meshes[i].name, \"GEO-chocomel-head\") == 0) {": 1,
       "void chocomel_rest_identity() {": 1
     },
-    "engine/src/tests/mesh_material_override_test.cpp": {
-      "meta.virtual_path = \"assets/Meshes/chocomel.mesh.yaml#mat\";": 1
-    },
     "engine/src/tests/native_abi_test.cpp": {
       "abi.audio_get_dogwalk_stats != nullptr);": 1,
       "blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,": 1,
       "expect_true((std::string(label) + \": audio_get_dogwalk_stats\").c_str(),": 1
-    },
-    "engine/src/tests/physics_query_test.cpp": {
-      "const Fixed radius = Fixed::from_int(7) / Fixed::from_int(10); // 0.7 Chocomel": 1
-    },
-    "engine/src/tests/scene_serializer_test.cpp": {
-      "\"dogGroup\": \"Chocomel\",": 1,
-      "\"handlerGroup\": \"Pinda\",": 1,
-      "json.find(\"DogWalk.WalkProbe\") != eastl::string::npos);": 1,
-      "legacy.getEntities()[0].leash.primary_group == \"Chocomel\");": 1,
-      "out_walker.behaviours[0].type == \"DogWalk.WalkProbe\");": 1,
-      "walker.behaviours.push_back({\"DogWalk.WalkProbe\", static_cast<BehaviourId>(1), {}});": 1
-    },
-    "engine/src/tests/sdfgi_cascade_test.cpp": {
-      "// DogWalk EnvironmentComponent::sdfgi_min_cell_size progression check.": 1,
-      "const SdfgiCascadeSet dogwalk = computeSdfgiCascades(glm::vec3(0.0f), 0.14648438f);": 1,
-      "expect_near(\"dogwalk cascade 0 extent ~9.375m\", dogwalk.levels[0].extent, 9.375f, 1e-2f);": 1,
-      "expect_near(\"dogwalk cascade 3 extent ~75.0m\", dogwalk.levels[3].extent, 75.0f, 1e-2f);": 1,
-      "state.world_look_enabled = true;": 1
     },
     "engine/src/tests/se_world_flatten_test.cpp": {
       "\"BLUNDER_DOGWALK_PROJECT_ROOT)\\n\");": 1,
@@ -564,21 +483,9 @@
       "testDogWalkSeWorldOpenTiming();": 1,
       "void testDogWalkSeWorldOpenTiming() {": 1
     },
-    "engine/src/tests/selection_focus_bounds_test.cpp": {
-      "\"Chocomel\", Vec3(12.0f, -4.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));": 1,
-      "expect_true(\"Chocomel CCT produces focus bounds\",": 1,
-      "expect_true(\"Chocomel focus AABB center near entity\",": 1,
-      "expect_true(\"Chocomel focus AABB is dog-scale not world-scale\",": 1
-    },
     "engine/src/tests/spawn_mesh_primitives_test.cpp": {
-      "\"SKIP Chocomel pose-cache (set BLUNDER_TEST_PROJECT_ROOT)\\n\");": 1,
       "const fs::path descriptor = project / \"Assets\" / \"Meshes\" / \"Chocomel.mesh.yaml\";": 1,
-      "eastl::string(\"assets/Meshes/Chocomel.mesh.yaml\"), 0.0f, 0.0f);": 1,
-      "expect_true(\"Chocomel spawn leaves pose buffers valid\",": 1,
-      "expect_true(\"Chocomel spawn succeeds\", result.success);": 1,
-      "spawnChocomelRebuildsPoseBuffers();": 1,
-      "std::fprintf(stderr, \"SKIP Chocomel pose-cache: missing %s\\n\",": 1,
-      "void spawnChocomelRebuildsPoseBuffers() {": 1
+      "eastl::string(\"assets/Meshes/Chocomel.mesh.yaml\"), 0.0f, 0.0f);": 1
     }
   }
 }
