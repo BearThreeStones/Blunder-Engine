@@ -2158,10 +2158,10 @@ internal static unsafe class Native
         }
     }
 
-    public static int blunder_walk_submit(in WalkDriveValues values)
+    public static int blunder_walk_submit(in BlunderWalkDrive values)
     {
         EnsureRegistered();
-        WalkDriveValues copy = values;
+        BlunderWalkDrive copy = values;
         return s_abi.walk_submit(&copy);
     }
 

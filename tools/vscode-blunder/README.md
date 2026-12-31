@@ -37,8 +37,8 @@ Supported `Blunder.Api` call sites inside C# files (`{ language: 'csharp', schem
 
 | Kind | APIs | Diagnostic |
 | --- | --- | --- |
-| Entity | `ObjectHandle.Find`, `WorldContent.ShowLabel(string, ...)` | `BLND-PATH002` |
-| Group | `ObjectHandle.FindObjectsInGroup`, `Physics.FindObjectsInGroup`, `WalkMotion.FirstInGroup`, `LeashSim.SetDefaultGroups`, `IsInGroup`/`AddGroup`/`RemoveGroup` | `BLND-PATH003` (info) |
+| Entity | `ObjectHandle.Find`, `WorldContent.ShowLabel(string, ...)`, `Label3D.Show(string, ...)` | `BLND-PATH002` |
+| Group | `ObjectHandle.FindObjectsInGroup`, `ObjectHandle.FindFirstInGroup`, `Physics.FindObjectsInGroup`, `IsInGroup`/`AddGroup`/`RemoveGroup` | `BLND-PATH003` (info) |
 | Video Asset | `PlayShell.PlayVideo` | `BLND-PATH001` |
 | Image Asset | `PlayShell.SetWorldPrompt`, `PlayHud.SetImage` | `BLND-PATH001` (skips `""`) |
 | Audio Clip | `PlayShell.PlayClip` | `BLND-PATH004` |

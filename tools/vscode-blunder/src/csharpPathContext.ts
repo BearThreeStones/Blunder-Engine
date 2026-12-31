@@ -314,6 +314,16 @@ function classifyMethodArg(receiver: string, method: string, argIndex: number): 
       diagnosticCode: 'BLND-PATH002',
     };
   }
+  if (receiver === 'Label3D' && method === 'Show' && argIndex === 0) {
+    return {
+      kind: 'entity',
+      receiver,
+      method,
+      argIndex,
+      confidence: 'high',
+      diagnosticCode: 'BLND-PATH002',
+    };
+  }
   if (
     (receiver === 'ObjectHandle' || receiver === 'Physics') &&
     method === 'FindObjectsInGroup' &&
@@ -328,17 +338,7 @@ function classifyMethodArg(receiver: string, method: string, argIndex: number): 
       diagnosticCode: 'BLND-PATH003',
     };
   }
-  if (receiver === 'WalkMotion' && method === 'FirstInGroup' && argIndex === 0) {
-    return {
-      kind: 'group',
-      receiver,
-      method,
-      argIndex,
-      confidence: 'high',
-      diagnosticCode: 'BLND-PATH003',
-    };
-  }
-  if (receiver === 'LeashSim' && method === 'SetDefaultGroups' && (argIndex === 0 || argIndex === 1)) {
+  if (receiver === 'ObjectHandle' && method === 'FindFirstInGroup' && argIndex === 0) {
     return {
       kind: 'group',
       receiver,

@@ -314,6 +314,7 @@ void GameShell::reloadProjectConfig() {
   m_save_subdir.clear();
   m_ui_theme = ProjectUiTheme{};
   m_input_settings = ProjectInputSettings{};
+  Localization::instance().reset();
   if (g_runtime_global_context.m_file_system) {
     const std::filesystem::path root =
         g_runtime_global_context.m_file_system->getProjectRoot();
@@ -323,6 +324,18 @@ void GameShell::reloadProjectConfig() {
       m_save_subdir = eastl::move(info.save_subdir);
       m_ui_theme = eastl::move(info.ui_theme);
       m_input_settings = eastl::move(info.input_settings);
+      if (!m_project_name.empty()) {
+        Localization::instance().setEntry("en", "ui.title",
+                                          m_project_name.c_str());
+      }
+    }
+    if (!root.empty()) {
+      const std::filesystem::path loc_path =
+          root / "Resources" / "Localization" / "en.txt";
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(loc_path, ec)) {
+        Localization::instance().loadTableFile("en", loc_path.string().c_str());
+      }
     }
   }
 }

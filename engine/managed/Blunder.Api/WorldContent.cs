@@ -1,8 +1,8 @@
 namespace Blunder;
 
 /// <summary>
-/// Managed bridge to native world content (collectibles, snowman,
-/// fence gate, Label3D expressions) and Slint GameShell subtitles.
+/// Generic managed bridge to native world-content ABI slots (Label3D, subtitles,
+/// and C-ABI v24 item/gate state stubs).
 /// </summary>
 public static class WorldContent
 {
@@ -17,56 +17,40 @@ public static class WorldContent
         s_labelSink = labelSink;
     }
 
-    public static ItemState GetItemState(InteractableId id)
+    public static bool TryGetNativeItemState(int itemId, out int state)
     {
-        ItemState stored = GameStatus.GetItem(id);
-        if (stored != ItemState.None || !Native.IsRegistered)
+        if (!Native.IsRegistered)
         {
-            return stored;
+            state = -1;
+            return false;
         }
 
-        if (Native.blunder_world_content_get_item_state((int)id, out int raw) == Native.Ok)
-        {
-            return raw switch
-            {
-                (int)ItemState.Held => ItemState.Held,
-                (int)ItemState.Placed => ItemState.Placed,
-                _ => ItemState.None,
-            };
-        }
-
-        return GameStatus.GetItem(id);
+        return Native.blunder_world_content_get_item_state(itemId, out state) == Native.Ok;
     }
 
-    public static bool SetItemState(InteractableId id, ItemState state)
+    public static bool SetNativeItemState(int itemId, int state)
     {
-        GameStatus.SetItemState(id, state);
         if (!Native.IsRegistered)
         {
             return true;
         }
 
-        return Native.blunder_world_content_set_item_state((int)id, (int)state) == Native.Ok;
+        return Native.blunder_world_content_set_item_state(itemId, state) == Native.Ok;
     }
 
-    public static bool GetGateOpened()
+    public static bool TryGetNativeGateOpened(out bool opened)
     {
-        if (GameStatus.GateOpened || !Native.IsRegistered)
+        if (!Native.IsRegistered)
         {
-            return GameStatus.GateOpened;
+            opened = false;
+            return false;
         }
 
-        if (Native.blunder_world_content_get_gate_opened(out bool opened) == Native.Ok)
-        {
-            return opened;
-        }
-
-        return GameStatus.GateOpened;
+        return Native.blunder_world_content_get_gate_opened(out opened) == Native.Ok;
     }
 
-    public static bool SetGateOpened(bool opened)
+    public static bool SetNativeGateOpened(bool opened)
     {
-        GameStatus.GateOpened = opened;
         if (!Native.IsRegistered)
         {
             return true;
@@ -119,56 +103,5 @@ public static class WorldContent
         }
 
         return Native.blunder_game_shell_show_subtitle(textOrKey, durationSeconds) == Native.Ok;
-    }
-
-    /// <summary>
-    /// Pulls native world-content transitions (item pickup/placement, gate open)
-    /// into <see cref="GameStatus"/> and returns true if any state changed.
-    /// </summary>
-    public static bool SyncFromNativeToGameStatus()
-    {
-        if (!Native.IsRegistered)
-        {
-            return false;
-        }
-
-        bool changed = false;
-        foreach (InteractableId id in GameStatus.SnowmanItemIds)
-        {
-            ItemState nativeState = GetItemState(id);
-            if (nativeState != ItemState.None && GameStatus.GetItem(id) != nativeState)
-            {
-                GameStatus.SetItemState(id, nativeState);
-                changed = true;
-            }
-        }
-
-        bool nativeGate = GetGateOpened();
-        if (nativeGate && !GameStatus.GateOpened)
-        {
-            GameStatus.GateOpened = true;
-            changed = true;
-        }
-
-        return changed;
-    }
-
-    /// <summary>
-    /// Pushes <see cref="GameStatus"/> (e.g. after <see cref="Persist.LoadGame"/>)
-    /// into native world content so restored items and gate stay consistent.
-    /// </summary>
-    public static void PushGameStatusToNative()
-    {
-        if (!Native.IsRegistered)
-        {
-            return;
-        }
-
-        foreach (InteractableId id in GameStatus.SnowmanItemIds)
-        {
-            Native.blunder_world_content_set_item_state((int)id, (int)GameStatus.GetItem(id));
-        }
-
-        Native.blunder_world_content_set_gate_opened(GameStatus.GateOpened);
     }
 }

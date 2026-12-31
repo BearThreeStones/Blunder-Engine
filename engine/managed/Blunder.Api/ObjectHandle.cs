@@ -641,6 +641,12 @@ public sealed class ObjectHandle
     public static ObjectHandle[] FindObjectsInGroup(string name) =>
         Physics.FindObjectsInGroup(name);
 
+    public static ObjectHandle? FindFirstInGroup(string name)
+    {
+        ObjectHandle[] found = FindObjectsInGroup(name);
+        return found.Length == 0 ? null : found[0];
+    }
+
     public int SkeletonModifierCount
     {
         get

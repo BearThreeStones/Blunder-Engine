@@ -124,22 +124,6 @@ static unsafe class Program
 
     static int Main()
     {
-        if (Environment.GetEnvironmentVariable("BLUNDER_PLAYTEST_SELFTEST") == "1")
-        {
-            RunPlaytestReadingsSelfTests();
-            if (s_failures == 0)
-            {
-                Console.WriteLine("Blunder.Api.NativeAbiTests (playtest selftest): OK");
-                return 0;
-            }
-
-            Console.Error.WriteLine($"Blunder.Api.NativeAbiTests (playtest selftest): {s_failures} failure(s)");
-            return 1;
-        }
-
-        RunPlaytestReadingsSelfTests();
-        Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
-        Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
             sizeof(BlunderNativeAbi) == 223 * sizeof(nint),
             "BlunderNativeAbi layout size is 223 pointers");
@@ -514,7 +498,7 @@ static unsafe class Program
         RunSceneQuerySmokeTests();
         RunDecemberGameplaySmokeTests();
         RunShellAutoSaveSyncTests();
-        RunLeashWrapAndResetTests();
+        RunGenericStep1HookTests();
         RunResetForReloadTests();
         RunDebugDrawSmokeTests();
         RunTypedMessageTests(in abi);
@@ -538,8 +522,9 @@ static unsafe class Program
         bool subtitleCalled = false;
         bool labelCalled = false;
         bool saveCalled = false;
-        bool toppleCalled = false;
-        bool wiggleCalled = false;
+        bool inputPredCalled = false;
+        bool canSavePredCalled = false;
+        bool afterLoadCalled = false;
         bool audioCalled = false;
         bool tickHookCalled = false;
         bool resetHookCalled = false;
@@ -550,10 +535,12 @@ static unsafe class Program
         Func<string> save = () => { saveCalled = true; return "{}"; };
         Action<string> load = _ => { };
         Persist.Register(save, load);
-        Action<float> topple = _ => toppleCalled = true;
-        Action<float> wiggle = _ => wiggleCalled = true;
-        Topple.Register(topple);
-        Wiggle.Register(wiggle);
+        Persist.CanSavePredicate = () => { canSavePredCalled = true; return true; };
+        Persist.CanForceSavePredicate = () => false;
+        Persist.AfterLoad += _ => afterLoadCalled = true;
+        Persist.PersistGroup = "CustomPersist";
+        InputController.GameplayInputPredicate = () => { inputPredCalled = true; return true; };
+        Localization.SetEntry("en", "custom.test_key", "Custom Value");
         Audio.SetBusVolumeSinkForTests(_ => audioCalled = true);
         GameplayHost.SetTickHook((_, _) => tickHookCalled = true);
         GameplayHost.SetResetHook(() => resetHookCalled = true);
@@ -568,8 +555,11 @@ static unsafe class Program
         Expect(Native.IsRegistered, "ResetForReload preserves Native.IsRegistered");
         Expect(GameplayHost.GetPlaytestStatus() == null, "ResetForReload clears playtest provider");
         Expect(GameplayHost.PrimaryActorGroup == "Player", "ResetForReload restores PrimaryActorGroup");
-        Expect(!Topple.IsRegistered(topple), "ResetForReload clears Topple registrations");
-        Expect(!Wiggle.IsRegistered(wiggle), "ResetForReload clears Wiggle registrations");
+        Expect(InputController.GameplayInputPredicate == null, "ResetForReload clears GameplayInputPredicate");
+        Expect(Persist.CanSavePredicate == null, "ResetForReload clears Persist.CanSavePredicate");
+        Expect(Persist.CanForceSavePredicate == null, "ResetForReload clears Persist.CanForceSavePredicate");
+        Expect(Persist.PersistGroup == "Persist", "ResetForReload restores Persist.PersistGroup");
+        Expect(!Localization.HasKey("custom.test_key"), "ResetForReload resets Localization table");
 
         WorldContent.ShowSubtitle("hello");
         WorldContent.ShowLabel("Actor", "hi");
@@ -579,9 +569,10 @@ static unsafe class Program
         Audio.SetBusVolumes(0.5f, 0.5f, 0.5f, 0.5f, 0.5f);
         Expect(!audioCalled, "ResetForReload clears Audio test sink");
 
-        Topple.Tick(0.016f);
-        Wiggle.Tick(0.016f);
-        Expect(!toppleCalled && !wiggleCalled, "ResetForReload cleared Topple/Wiggle delegates");
+        _ = Persist.CanSave;
+        InputController.SampleFrame();
+        Expect(!canSavePredCalled && !inputPredCalled && !afterLoadCalled,
+            "ResetForReload leaves no stale predicate/event delegates");
 
         Persist.Unregister(save, load);
         Expect(!saveCalled, "ResetForReload leaves no stale Persist save delegate");
@@ -591,54 +582,103 @@ static unsafe class Program
         Expect(!tickHookCalled, "ResetForReload cleared previous GameplayHost tick hook");
     }
 
-    static void RunPlaytestReadingsSelfTests()
+    static void RunGenericStep1HookTests()
     {
-        string fixedSample = PlaytestReadings.Format(
-            WalkTerrain.Ice, 5.4f, 0.0f, 5.8f, 6f, 3.2f, 1.0f, true, 2,
-            CameraFollowMode.Pan, true, false);
-        Expect(
-            fixedSample == "Ice d5.4 k0.0 L5.8/6 s3.2 drag p2 | pan dof1 mag0",
-            $"playtest format fixed sample (got '{fixedSample}')");
+        GameplayAutoloads.ResetForTests();
 
-        string snowPull = PlaytestReadings.Format(
-            WalkTerrain.Snow, 1.2f, 0.5f, 5.5f, 6f, 8.0f, 1.0f, false, 1,
-            CameraFollowMode.Follow, false, true);
-        Expect(
-            snowPull == "Snow d1.2 k0.5 L5.5/6 s8.0 pull p1 | follow dof0 mag1",
-            $"playtest format snow pull (got '{snowPull}')");
+        // ObjectHandle.FindFirstInGroup
+        const string grp = "Step1FirstGroup";
+        s_groupObjects[grp] = [8801UL, 8802UL];
+        try
+        {
+            ObjectHandle? first = ObjectHandle.FindFirstInGroup(grp);
+            Expect(first != null && first.Id == 8801UL, "ObjectHandle.FindFirstInGroup returns first handle");
+            Expect(ObjectHandle.FindFirstInGroup("MissingGroup") == null,
+                "ObjectHandle.FindFirstInGroup returns null for empty group");
+        }
+        finally
+        {
+            s_groupObjects.Remove(grp);
+        }
 
-        string gndSlack = PlaytestReadings.Format(
-            WalkTerrain.None, 0.0f, 2.3f, 2.1f, 6f, 10.0f, 0.5f, false, 0,
-            CameraFollowMode.Action, true, false);
-        Expect(
-            gndSlack == "Gnd d0.0 k2.3 L2.1/6 s10.0 slack p0 | action dof1 mag0",
-            $"playtest format gnd slack (got '{gndSlack}')");
+        // InputController.GameplayInputPredicate
+        InputController.GameplayInputPredicate = () => false;
+        InputController.SampleFrame();
+        Expect(InputController.MovementVector.X == 0f && InputController.MovementVector.Y == 0f,
+            "InputController.GameplayInputPredicate blocks locomotion when false");
+        InputController.GameplayInputPredicate = null;
 
-        Expect(
-            PlaytestReadings.CycleCameraMode(CameraFollowMode.Follow) == CameraFollowMode.Action,
-            "F6 cycle Follow -> Action");
-        Expect(
-            PlaytestReadings.CycleCameraMode(CameraFollowMode.Action) == CameraFollowMode.Pan,
-            "F6 cycle Action -> Pan");
-        Expect(
-            PlaytestReadings.CycleCameraMode(CameraFollowMode.Pan) == CameraFollowMode.Follow,
-            "F6 cycle Pan -> Follow");
+        // WorldContent generic C-ABI v24 passthrough wrappers
+        Expect(WorldContent.TryGetNativeItemState(11, out int itemState) && itemState >= -1,
+            "WorldContent.TryGetNativeItemState callable");
+        Expect(WorldContent.SetNativeItemState(11, 1),
+            "WorldContent.SetNativeItemState callable");
+        Expect(WorldContent.TryGetNativeGateOpened(out _),
+            "WorldContent.TryGetNativeGateOpened callable");
+        Expect(WorldContent.SetNativeGateOpened(false),
+            "WorldContent.SetNativeGateOpened callable");
 
-        PlaytestReadings.SpeedSample sample = default;
-        Expect(
-            PlaytestReadings.MeasureHorizontalSpeed(ref sample, 1UL, new Vec3(0f, 0f, 0f), 0.1f) == 0f,
-            "speed first frame is 0");
-        float measured = PlaytestReadings.MeasureHorizontalSpeed(
-            ref sample, 1UL, new Vec3(0.3f, 0.4f, 9f), 0.1f);
-        Expect(MathF.Abs(measured - 5.0f) < 1e-3f, $"speed horizontal delta/dt (got {measured})");
-        float capped = PlaytestReadings.MeasureHorizontalSpeed(
-            ref sample, 1UL, new Vec3(100f, 0.4f, 0f), 0.1f);
-        Expect(MathF.Abs(capped - 20.0f) < 1e-3f, $"speed capped at 20 (got {capped})");
-        Expect(
-            PlaytestReadings.MeasureHorizontalSpeed(ref sample, 2UL, new Vec3(0f, 0f, 0f), 0.1f) == 0f,
-            "speed resets to 0 on entity id change");
+        // BlunderWalkDrive layout + GameplayHost.SubmitWalkDrive
+        BlunderWalkDrive drive = new() { dog_cap = 5.5f, leash_max = 6.0f };
+        Expect(GameplayHost.SubmitWalkDrive(in drive),
+            "GameplayHost.SubmitWalkDrive succeeds via C-ABI v24 walk_submit");
 
-        Expect(LeashSim.Stamina >= 0f, "LeashSim.Stamina readable");
+        // Persist predicates + AfterLoad + custom saver line round-trip
+        string origSaveDir = Persist.SaveDirectory;
+        string tmp = Path.Combine(Path.GetTempPath(), "blunder-step1-persist-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tmp);
+            Persist.SaveDirectory = tmp;
+            GameSettings.AutoSave = true;
+            string savedValue = "alpha";
+            string loadedValue = "";
+            string afterLoadKey = "";
+
+            Func<string> saveLine = () => "CustomGame state=" + savedValue;
+            Action<string> loadLine = line =>
+            {
+                if (line.StartsWith("CustomGame state=", StringComparison.Ordinal))
+                {
+                    loadedValue = line["CustomGame state=".Length..];
+                }
+            };
+
+            Persist.Register(saveLine, loadLine);
+            Persist.CanSavePredicate = () => false;
+            Expect(!Persist.CanSave, "Persist.CanSavePredicate blocks CanSave");
+            Persist.CanSavePredicate = () => true;
+            Expect(Persist.CanSave, "Persist.CanSavePredicate allows CanSave");
+
+            Persist.CanForceSavePredicate = () => false;
+            Persist.SaveGameForced("step1");
+            Expect(!Persist.SaveExists("step1"), "Persist.CanForceSavePredicate blocks SaveGameForced");
+            Persist.CanForceSavePredicate = null;
+
+            Persist.SaveGame("step1");
+            Expect(Persist.SaveExists("step1"), "Persist.SaveGame writes custom saver line");
+
+            Persist.AfterLoad += k => afterLoadKey = k;
+            PlayShell.RequestAction(PlayShell.ReqContinueLoad);
+            Persist.ProcessShellMarkers("step1");
+            Expect(loadedValue == "alpha" && afterLoadKey == "step1",
+                $"Persist.ProcessShellMarkers loads saver and fires AfterLoad (loaded='{loadedValue}', key='{afterLoadKey}')");
+        }
+        finally
+        {
+            GameplayAutoloads.ResetForTests();
+            Persist.SaveDirectory = origSaveDir;
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+
+        // Generic Localization default table omits game-specific subtitle keys
+        Localization.Reset();
+        Expect(Localization.Tr("ui.title") == "Blunder", "Localization default ui.title is Blunder");
+        Expect(!Localization.HasKey("sub.item_shovel") && !Localization.HasKey("sub.lets_walk"),
+            "Localization default table omits game-specific subtitle keys");
     }
 
     static void RunObjectHandleRotationSmokeTests()
@@ -953,8 +993,6 @@ static unsafe class Program
     static void RunDecemberGameplaySmokeTests()
     {
         GameplayAutoloads.ResetForTests();
-        GameStatus.SetState(GameState.Gameplay);
-        Expect(GameStatus.AllowsGameplayInput, "GameStatus gameplay input");
         GameSettings.Apply("auto_save", false);
         Expect(!GameSettings.AutoSave, "GameSettings auto_save");
         GameSettings.Apply("auto_save", true);
@@ -980,12 +1018,6 @@ static unsafe class Program
                fxStats.FootprintsActive > 0 &&
                fxStats.CollisionBoxes >= 1,
             "Audio.TryGetParticleStats returns snow / footprints / boxes");
-        int toppleTicks = 0;
-        Topple.Register(_ => toppleTicks++);
-        Wiggle.Register(_ => { });
-        Topple.Tick(0.016f);
-        Expect(toppleTicks == 1, "Topple ticks");
-        Expect(Wiggle.Count == 1, "Wiggle registered");
         int hostReady = 0;
         int hostReset = 0;
         int hostPostCamera = 0;
@@ -995,7 +1027,6 @@ static unsafe class Program
         string origSecondary = GameplayHost.SecondaryActorGroup;
         string origSubdir = GameplayHost.DefaultSaveSubdir;
         bool origInInteraction = Persist.ActorInInteraction;
-        GameState origState = GameStatus.Current;
         bool origBlockAutoSave = Persist.BlockAutoSave;
         bool origSequenceGate = Persist.SequenceGateActive;
         try
@@ -1029,7 +1060,6 @@ static unsafe class Program
             GameplayHost.InvokeReset();
             Expect(hostReady == 1 && hostReset == 1, "GameplayHost ready/reset hooks");
 
-            GameStatus.SetState(GameState.Gameplay);
             Persist.BlockAutoSave = false;
             Persist.SequenceGateActive = false;
             Persist.ActorInInteraction = true;
@@ -1060,7 +1090,6 @@ static unsafe class Program
             Persist.ActorInInteraction = origInInteraction;
             Persist.BlockAutoSave = origBlockAutoSave;
             Persist.SequenceGateActive = origSequenceGate;
-            GameStatus.SetState(origState);
             GameplayHost.SetReadyHook(null);
             GameplayHost.SetResetHook(null);
             GameplayHost.SetPostCameraTickHook(null);
@@ -1082,7 +1111,6 @@ static unsafe class Program
             GameplayAutoloads.ResetForTests();
             Persist.SaveDirectory = tmp;
             GameSettings.SettingsDirectory = null;
-            GameStatus.SetState(GameState.Gameplay);
             GameSettings.AutoSave = true;
             GameSettings.Save();
 
@@ -1191,205 +1219,6 @@ static unsafe class Program
             {
                 Directory.Delete(tmp, recursive: true);
             }
-        }
-    }
-
-    static void RunLeashWrapAndResetTests()
-    {
-        List<(ulong Id, Vec3 Position)> singlePivot = [(101UL, new Vec3(0f, 0f, 0f))];
-
-        // 1. Wrap around pivot on the Side.Right -> Side.Left crossing, verify it stays wrapped,
-        //    then verify it unwraps cleanly when the dog returns to the original side.
-        LeashSim.ResetTopology();
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 0, "leash starts unwrapped");
-
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "leash wraps when crossing pivot");
-        float wrappedLen = LeashSim.PathLength;
-        float expectedWrapped =
-            MathF.Sqrt(4.25f) + MathF.Sqrt(8f);
-        Expect(MathF.Abs(wrappedLen - expectedWrapped) < 0.01f,
-            $"wrapped path bends through pivot (got {wrappedLen:F3}, expected {expectedWrapped:F3})");
-
-        // Still bent around the same side -> must remain wrapped.
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(1f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "legitimate obstacle wrap is preserved");
-
-        // Swing back to the original side -> pivot must release and path becomes straight.
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 0, "leash unwraps when swinging back across pivot");
-        Expect(MathF.Abs(LeashSim.PathLength - 4f) < 0.01f,
-            $"unwrapped path returns to direct distance (got {LeashSim.PathLength:F3})");
-
-        // 2. Mirror orientation (Side.Left -> Side.Right crossing) also wraps and unwraps.
-        LeashSim.ResetTopology();
-        LeashSim.Wrap(new Vec3(-2f, 0.5f, 0f), new Vec3(2f, 0.5f, 0f), singlePivot);
-        LeashSim.Wrap(new Vec3(-2f, 0.5f, 0f), new Vec3(2f, -2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "mirror wrap snaps pivot");
-        LeashSim.Wrap(new Vec3(-2f, 0.5f, 0f), new Vec3(2f, 0.5f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 0, "mirror wrap unwraps pivot");
-
-        // 3. StuckDot hairpin release (matches intro-to-gameplay telemetry: both actors
-        //    end up on the same side of the snowman pivot at (0,0), ~0.26m apart).
-        LeashSim.ResetTopology();
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(3.5f, 2.7f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "pivot wraps before handler approaches dog");
-
-        LeashSim.Wrap(new Vec3(3.3f, 2.5f, 0f), new Vec3(3.5f, 2.7f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 0, "hairpin wrap releases via StuckDot");
-        Expect(LeashSim.PathLength < 0.5f,
-            $"hairpin release restores direct path length (got {LeashSim.PathLength:F3})");
-
-        // 4. Degenerate length release: handler moving onto the snapped pivot releases it.
-        LeashSim.ResetTopology();
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "pivot wraps before handler reaches it");
-        LeashSim.Wrap(new Vec3(0f, 0f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 0, "zero-length segment releases snapped pivot");
-
-        // 5. Multiple pivots wrap and unwind cleanly in reverse order.
-        List<(ulong Id, Vec3 Position)> twoPivots =
-        [
-            (201UL, new Vec3(-1f, 0f, 0f)),
-            (202UL, new Vec3(1f, 0f, 0f)),
-        ];
-        LeashSim.ResetTopology();
-        LeashSim.Wrap(new Vec3(-3f, -0.5f, 0f), new Vec3(3f, -0.5f, 0f), twoPivots);
-        LeashSim.Wrap(new Vec3(-3f, -0.5f, 0f), new Vec3(3f, 2.5f, 0f), twoPivots);
-        Expect(LeashSim.SnappedPivots >= 1, "multi-pivot crossing wraps");
-        LeashSim.Wrap(new Vec3(-3f, -0.5f, 0f), new Vec3(3f, -0.5f, 0f), twoPivots);
-        Expect(LeashSim.SnappedPivots == 0, "multi-pivot unwind releases all pivots");
-        Expect(MathF.Abs(LeashSim.PathLength - 6f) < 0.01f,
-            $"multi-pivot unwind restores straight length (got {LeashSim.PathLength:F3})");
-
-        // 6. Anchor state changes reset stale topology; tiny jitter while secured preserves it.
-        LeashSim.ClearFixedAnchor();
-        LeashSim.ResetTopology();
-        LeashSim.SetFixedAnchor(true, new Vec3(-2f, -0.5f, 0f));
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "secured anchor wraps pivot");
-        LeashSim.SetFixedAnchor(true, new Vec3(-2.05f, -0.5f, 0f));
-        Expect(LeashSim.SnappedPivots == 1, "small anchor jitter preserves wrap");
-        LeashSim.ClearFixedAnchor();
-        Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
-            "clearing fixed anchor resets stale leash topology");
-
-        // 7. Moving fixed anchor to a distant anchor resets stale topology.
-        LeashSim.SetFixedAnchor(true, new Vec3(-2f, -0.5f, 0f));
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "first fixed anchor wraps pivot");
-        LeashSim.SetFixedAnchor(true, new Vec3(10f, 10f, 0f));
-        Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
-            "switching fixed anchor resets stale leash topology");
-
-        // 8. GameplayAutoloads preserves wrap across pause (screen 2) and resets on return to title (screen 0).
-        GameplayAutoloads.ResetForTests();
-        s_shellScreen = 1;
-        GameplayAutoloads.Tick(0.016f, paused: false);
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, -0.5f, 0f), singlePivot);
-        LeashSim.Wrap(new Vec3(-2f, -0.5f, 0f), new Vec3(2f, 2f, 0f), singlePivot);
-        Expect(LeashSim.SnappedPivots == 1, "active session has wrapped pivot");
-
-        s_shellScreen = 2;
-        GameplayAutoloads.Tick(0.016f, paused: true);
-        Expect(LeashSim.SnappedPivots == 1, "pause screen preserves wrapped pivot");
-
-        s_shellScreen = 1;
-        GameplayAutoloads.Tick(0.016f, paused: false);
-        Expect(LeashSim.SnappedPivots == 1, "resuming from pause preserves wrapped pivot");
-
-        s_shellScreen = 0;
-        GameplayAutoloads.Tick(0.016f, paused: true);
-        Expect(LeashSim.SnappedPivots == 0 && LeashSim.PathLength == 0f,
-            "returning to title screen resets stale leash topology");
-
-        // 9. Title-screen visual-only ribbon updates may wrap on the backdrop without
-        //    leaking stale wrap topology into gameplay — both on initial title and when
-        //    returning to title — while preserving live ribbon rendering and normal
-        //    gameplay wrapping.
-        const ulong leashId = 9000UL;
-        const ulong dogId = 9001UL;
-        const ulong handlerId = 9002UL;
-        const ulong pivotId = 9003UL;
-        const string primaryGroup = "TestPrimary";
-        const string handlerGroup = "TestHandler";
-        const string pivotGroup = "TestPivots";
-        float expectedDirectLen = MathF.Sqrt(16f + 6.25f);
-        try
-        {
-            s_leashEntityId = leashId;
-            s_leashPrimaryGroup = primaryGroup;
-            s_leashHandlerGroup = handlerGroup;
-            s_leashPivotGroup = pivotGroup;
-            s_groupObjects[primaryGroup] = [dogId];
-            s_groupObjects[handlerGroup] = [handlerId];
-            s_groupObjects[pivotGroup] = [pivotId];
-            s_objectPositions[pivotId] = new Vec3(0f, 0f, 0f);
-
-            // 9a. Initial title screen creates a visual wrap, which is cleared on entering gameplay.
-            GameplayAutoloads.ResetForTests();
-            s_shellScreen = 0;
-            s_line3dSetCalls = 0;
-            s_objectPositions[handlerId] = new Vec3(-2f, -0.5f, 0f);
-            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
-            GameplayAutoloads.Tick(0.016f, paused: true);
-            Expect(s_line3dSetCalls == 1 && LeashSim.SnappedPivots == 0,
-                "initial title screen renders live leash ribbon");
-
-            s_objectPositions[dogId] = new Vec3(2f, 2f, 0f);
-            GameplayAutoloads.Tick(0.016f, paused: true);
-            Expect(s_line3dSetCalls == 2 && LeashSim.SnappedPivots == 1,
-                "initial title backdrop renders live visual wrap across pivot");
-
-            s_shellScreen = 1;
-            GameplayAutoloads.Tick(0.016f, paused: false);
-            Expect(LeashSim.SnappedPivots == 0 &&
-                   MathF.Abs(LeashSim.PathLength - expectedDirectLen) < 0.01f,
-                $"entering gameplay from initial title clears menu wrap (snapped={LeashSim.SnappedPivots}, len={LeashSim.PathLength:F3})");
-
-            // 9b. Normal gameplay wrapping still works across active ticks.
-            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
-            GameplayAutoloads.Tick(0.016f, paused: false);
-            Expect(LeashSim.SnappedPivots == 1, "active gameplay wraps pivot normally");
-            GameplayAutoloads.Tick(0.016f, paused: false);
-            Expect(LeashSim.SnappedPivots == 1, "active gameplay preserves wrap across ticks");
-
-            // 9c. Returning to title screen clears gameplay wrap, keeps title ribbon live,
-            //     and clears any new title-created wrap before resuming gameplay.
-            s_shellScreen = 0;
-            s_line3dSetCalls = 0;
-            s_objectPositions[dogId] = new Vec3(2f, -0.5f, 0f);
-            GameplayAutoloads.Tick(0.016f, paused: true);
-            Expect(s_line3dSetCalls == 1 && LeashSim.SnappedPivots == 0,
-                "returning to title clears gameplay wrap while rendering live ribbon");
-
-            s_objectPositions[dogId] = new Vec3(2f, 2f, 0f);
-            GameplayAutoloads.Tick(0.016f, paused: true);
-            Expect(s_line3dSetCalls == 2 && LeashSim.SnappedPivots == 1,
-                "returned title backdrop keeps live visual ribbon across pivot");
-
-            s_shellScreen = 1;
-            GameplayAutoloads.Tick(0.016f, paused: false);
-            Expect(LeashSim.SnappedPivots == 0 &&
-                   MathF.Abs(LeashSim.PathLength - expectedDirectLen) < 0.01f,
-                $"resuming gameplay from returned title clears menu wrap (snapped={LeashSim.SnappedPivots}, len={LeashSim.PathLength:F3})");
-        }
-        finally
-        {
-            s_leashEntityId = 0;
-            s_leashPrimaryGroup = "";
-            s_leashHandlerGroup = "";
-            s_leashPivotGroup = "";
-            s_groupObjects.Clear();
-            s_objectPositions.Clear();
-            s_line3dSetCalls = 0;
-            GameplayAutoloads.ResetForTests();
-            s_shellScreen = 0;
         }
     }
 
@@ -2856,7 +2685,7 @@ static unsafe class Program
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubWalkSubmit(WalkDriveValues* drive) =>
+    static int StubWalkSubmit(BlunderWalkDrive* drive) =>
         drive == null ? Native.Error : Native.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -3805,8 +3634,8 @@ static unsafe class Program
             return Native.Error;
         }
 
-        floats7[0] = LeashSim.MaxLength;
-        floats7[1] = LeashSim.LockingThreshold;
+        floats7[0] = 6f;
+        floats7[1] = 0.5f;
         floats7[2] = 0.03f;
         floats7[3] = 0f;
         floats7[4] = 1f;

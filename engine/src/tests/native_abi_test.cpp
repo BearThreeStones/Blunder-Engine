@@ -498,7 +498,7 @@ int main() {
   expect_true("cabi localization_tr resolves en",
               std::string(loc_buf) == "New Game");
   expect_true("cabi game_shell_show_subtitle ok",
-              blunder_game_shell_show_subtitle("sub.lets_walk", 2.0f) ==
+              blunder_game_shell_show_subtitle("sub.game_saved", 2.0f) ==
                   BLUNDER_ENGINE_OK);
   uint32_t shell_req_mask = 0u;
   expect_true("cabi shell request action ok",
