@@ -184,6 +184,7 @@ public static class GameplayAutoloads
         PlayShell.SetHook(null);
         PlayShell.ResetManagedRequestsForTests();
         ObjectHandle.ClearRegistry();
+        Message.InvalidateCache();
     }
 
     public static void ResetForTests()
@@ -210,5 +211,6 @@ public static class GameplayAutoloads
         InputController.BypassControls = false;
         InputController.ResetMovementInput();
         PlayShell.ResetManagedRequestsForTests();
+        Message.InvalidateCache();
     }
 }

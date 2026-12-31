@@ -6,6 +6,7 @@
 #include "EASTL/vector.h"
 
 #include "runtime/core/object/entity_store.h"
+#include "runtime/core/reflection/lifecycle.h"
 
 namespace Blunder {
 namespace {
@@ -14,6 +15,7 @@ struct Slot {
   eastl::unique_ptr<Object> object;
   uint32_t generation{1};
   bool occupied{false};
+  bool destroying{false};
 };
 
 eastl::vector<Slot>& slots() {
@@ -41,6 +43,21 @@ eastl::vector<ObjectId> snapshotOccupiedIds() {
 }  // namespace
 
 void ObjectDB::clear() {
+  const eastl::vector<ObjectId> ids = snapshotOccupiedIds();
+  for (ObjectId id : ids) {
+    const uint32_t index = objectIdIndex(id);
+    eastl::vector<Slot>& s = slots();
+    if (index >= s.size()) {
+      continue;
+    }
+    Slot& slot = s[index];
+    if (!slot.occupied || slot.generation != objectIdGeneration(id) ||
+        slot.object == nullptr || slot.destroying) {
+      continue;
+    }
+    slot.destroying = true;
+    LifecycleDispatch::invokeDestroy(slot.object.get());
+  }
   slots().clear();
   entityStore() = nullptr;
 }
@@ -100,7 +117,25 @@ Object* ObjectDB::findByEntityId(EntityId entity_id) {
 }
 
 void ObjectDB::destroy(ObjectId id) {
-  Object* object = get(id);
+  if (!isValid(id)) {
+    return;
+  }
+  const uint32_t index = objectIdIndex(id);
+  eastl::vector<Slot>& s = slots();
+  if (index >= s.size()) {
+    return;
+  }
+  {
+    Slot& slot = s[index];
+    if (!slot.occupied || slot.generation != objectIdGeneration(id) ||
+        slot.object == nullptr || slot.destroying) {
+      return;
+    }
+    slot.destroying = true;
+    LifecycleDispatch::invokeDestroy(slot.object.get());
+  }
+
+  Object* object = slots()[index].object.get();
   if (object == nullptr) {
     return;
   }
@@ -125,12 +160,15 @@ void ObjectDB::destroy(ObjectId id) {
     destroy(child_id);
   }
 
-  object->m_entity_id = k_invalid_entity_id;
+  object = slots()[index].object.get();
+  if (object != nullptr) {
+    object->m_entity_id = k_invalid_entity_id;
+  }
 
-  const uint32_t index = objectIdIndex(id);
   Slot& slot = slots()[index];
   slot.object.reset();
   slot.occupied = false;
+  slot.destroying = false;
   ++slot.generation;
   if (slot.generation == 0) {
     slot.generation = 1;

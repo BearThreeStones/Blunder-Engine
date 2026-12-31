@@ -151,13 +151,40 @@ public sealed class ObjectHandle
         _behaviours.Add(behaviour);
     }
 
+    internal void UnregisterBehaviour(Behaviour behaviour)
+    {
+        _behaviours.Remove(behaviour);
+    }
+
+    internal static ulong[] SnapshotRegisteredIds()
+    {
+        lock (s_byId)
+        {
+            if (s_byId.Count == 0)
+            {
+                return [];
+            }
+
+            ulong[] ids = new ulong[s_byId.Count];
+            s_byId.Keys.CopyTo(ids, 0);
+            return ids;
+        }
+    }
+
     /// <summary>Drops all canonical handles (host shutdown / test teardown).</summary>
     internal static void ClearRegistry()
     {
+        List<Behaviour>? remaining = null;
         lock (s_byId)
         {
             foreach (ObjectHandle handle in s_byId.Values)
             {
+                if (handle._behaviours.Count > 0)
+                {
+                    remaining ??= new List<Behaviour>();
+                    remaining.AddRange(handle._behaviours);
+                }
+
                 handle._animationPlayer?.DetachNativeListeners();
                 handle._animationPlayer = null;
                 handle._animationTree = null;
@@ -166,6 +193,14 @@ public sealed class ObjectHandle
             }
 
             s_byId.Clear();
+        }
+
+        if (remaining != null)
+        {
+            foreach (Behaviour behaviour in remaining)
+            {
+                behaviour.InvokeDestroyOnce();
+            }
         }
     }
 
@@ -244,10 +279,24 @@ public sealed class ObjectHandle
         _animationPlayer = null;
         _animationTree = null;
         int rc = Native.blunder_object_destroy(Id);
+        Behaviour[]? remaining = null;
         lock (s_byId)
         {
+            if (_behaviours.Count > 0)
+            {
+                remaining = _behaviours.ToArray();
+            }
+
             s_byId.Remove(Id);
             _behaviours.Clear();
+        }
+
+        if (remaining != null)
+        {
+            foreach (Behaviour behaviour in remaining)
+            {
+                behaviour.InvokeDestroyOnce();
+            }
         }
 
         return rc == Native.Ok;

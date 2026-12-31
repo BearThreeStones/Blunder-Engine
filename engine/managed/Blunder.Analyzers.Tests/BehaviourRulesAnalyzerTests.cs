@@ -532,4 +532,189 @@ public sealed class BehaviourRulesAnalyzerTests
         var hostDiags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer, assemblyName: "Blunder.ScriptHost");
         Assert.DoesNotContain(hostDiags, d => d.Id == DiagnosticIds.PotentialAlcPin);
     }
+
+    // -----------------------------------------------------------------------
+    // BLND0003: OnDestroy consistency & code fix
+    // -----------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("void OnDestroy() { }")]
+    [InlineData("public void OnDestroy() { }")]
+    [InlineData("public new void OnDestroy() { }")]
+    [InlineData("public void OnDestroy(int x) { }")]
+    public async Task BLND0003_OnDestroy_InvalidDeclaration_ReportsWarning(string methodCode)
+    {
+        string code = $$"""
+            using Blunder;
+            public class CleanupBehaviour : Behaviour
+            {
+                {{methodCode}}
+            }
+            """;
+
+        var diags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer);
+        var diag = Assert.Single(diags, d => d.Id == DiagnosticIds.InvalidLifecycleMethod);
+        Assert.Equal(DiagnosticSeverity.Warning, diag.Severity);
+    }
+
+    [Fact]
+    public async Task BLND0003_OnDestroy_ValidOverride_NoDiagnostic()
+    {
+        const string code = """
+            using Blunder;
+            public class CleanupBehaviour : Behaviour
+            {
+                public override void OnDestroy() { }
+            }
+            """;
+
+        var diags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer);
+        Assert.DoesNotContain(diags, d => d.Id == DiagnosticIds.InvalidLifecycleMethod);
+    }
+
+    [Fact]
+    public async Task BLND0003_OnDestroy_CodeFix_ConvertsToPublicOverride()
+    {
+        const string code = """
+            using Blunder;
+            public class CleanupBehaviour : Behaviour
+            {
+                void OnDestroy() { }
+            }
+            """;
+
+        string updated = await AnalyzerTestHelper.ApplyCodeFixAsync(
+            code,
+            s_analyzer,
+            new FixLifecycleOverrideCodeFixProvider(),
+            DiagnosticIds.InvalidLifecycleMethod);
+
+        Assert.Contains("public override void OnDestroy()", updated);
+    }
+
+    // -----------------------------------------------------------------------
+    // BLND0008: Static mutable collection leak diagnostic
+    // -----------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("static Dictionary<int, string> s_map = new();")]
+    [InlineData("static readonly Dictionary<int, string> s_map = new();")]
+    [InlineData("static List<int> s_list = new();")]
+    [InlineData("static readonly HashSet<ulong> s_ids = new();")]
+    [InlineData("static Queue<int> s_q = new();")]
+    [InlineData("static Stack<int> s_s = new();")]
+    [InlineData("static LinkedList<int> s_ll = new();")]
+    [InlineData("static ConcurrentDictionary<int, int> s_cd = new();")]
+    [InlineData("static ConcurrentBag<int> s_cb = new();")]
+    [InlineData("static ConcurrentQueue<int> s_cq = new();")]
+    [InlineData("static ConcurrentStack<int> s_cs = new();")]
+    [InlineData("static ObservableCollection<int> s_oc = new();")]
+    [InlineData("static IDictionary<int, int> s_id = new Dictionary<int, int>();")]
+    public async Task BLND0008_MutableCollectionOnConcreteBehaviour_ReportsWarning(string fieldDecl)
+    {
+        string code = $$"""
+            using System.Collections.Concurrent;
+            using System.Collections.Generic;
+            using System.Collections.ObjectModel;
+            using Blunder;
+            public class LeakyBehaviour : Behaviour
+            {
+                {{fieldDecl}}
+            }
+            """;
+
+        var diags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer);
+        var diag = Assert.Single(diags, d => d.Id == DiagnosticIds.StaticMutableCollectionLeak);
+        Assert.Equal(DiagnosticSeverity.Warning, diag.Severity);
+    }
+
+    [Fact]
+    public async Task BLND0008_StaticAutoPropertyOnConcreteBehaviour_ReportsWarning()
+    {
+        const string code = """
+            using System.Collections.Generic;
+            using Blunder;
+            public class LeakyBehaviour : Behaviour
+            {
+                public static List<int> Items { get; } = new();
+            }
+            """;
+
+        var diags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer);
+        var diag = Assert.Single(diags, d => d.Id == DiagnosticIds.StaticMutableCollectionLeak);
+        Assert.Equal(DiagnosticSeverity.Warning, diag.Severity);
+    }
+
+    [Fact]
+    public async Task BLND0008_NonBehaviourClassHoldingBehaviourCollection_ReportsWarning()
+    {
+        const string code = """
+            using System.Collections.Generic;
+            using Blunder;
+            public class EnemyBehaviour : Behaviour { }
+            public static class EnemyRegistry
+            {
+                public static readonly List<EnemyBehaviour> Active = new();
+                public static readonly Dictionary<ulong, Behaviour> ById = new();
+            }
+            """;
+
+        var diags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer);
+        var matches = diags.Where(d => d.Id == DiagnosticIds.StaticMutableCollectionLeak).ToArray();
+        Assert.Equal(2, matches.Length);
+    }
+
+    [Fact]
+    public async Task BLND0008_ImmutableFrozenReadOnlyArraysAndInstanceFields_NoDiagnostic()
+    {
+        const string code = """
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.Collections.ObjectModel;
+            using Blunder;
+            public class SafeBehaviour : Behaviour
+            {
+                static readonly ImmutableDictionary<string, int> s_immDict = ImmutableDictionary<string, int>.Empty;
+                static readonly ImmutableList<int> s_immList = ImmutableList<int>.Empty;
+                static readonly ImmutableHashSet<int> s_immSet = ImmutableHashSet<int>.Empty;
+                static readonly FrozenDictionary<string, int> s_frozenDict = FrozenDictionary<string, int>.Empty;
+                static readonly FrozenSet<int> s_frozenSet = FrozenSet<int>.Empty;
+                static readonly IReadOnlyList<string> s_roList = new[] { "a", "b" };
+                static readonly IReadOnlyDictionary<string, int> s_roDict = s_immDict;
+                static readonly ReadOnlyCollection<int> s_roCol = new(new List<int>());
+                static readonly string[] s_clips = new[] { "idle", "walk" };
+
+                readonly List<int> _instanceList = new();
+                readonly Dictionary<int, int> _instanceDict = new();
+            }
+
+            public static class SafeUtility
+            {
+                public static readonly Dictionary<int, float> Lookup = new();
+            }
+            """;
+
+        var diags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer);
+        Assert.DoesNotContain(diags, d => d.Id == DiagnosticIds.StaticMutableCollectionLeak);
+    }
+
+    [Fact]
+    public async Task BLND0008_SkippedInBlunderApiAndScriptHostAssemblies()
+    {
+        const string code = """
+            using System.Collections.Generic;
+            using Blunder;
+            public class InternalBehaviour : Behaviour
+            {
+                static readonly List<InternalBehaviour> s_all = new();
+            }
+            """;
+
+        var apiDiags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer, assemblyName: "Blunder.Api");
+        Assert.DoesNotContain(apiDiags, d => d.Id == DiagnosticIds.StaticMutableCollectionLeak);
+
+        var hostDiags = await AnalyzerTestHelper.GetDiagnosticsAsync(code, s_analyzer, assemblyName: "Blunder.ScriptHost");
+        Assert.DoesNotContain(hostDiags, d => d.Id == DiagnosticIds.StaticMutableCollectionLeak);
+    }
 }

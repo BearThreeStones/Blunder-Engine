@@ -5,6 +5,7 @@ import type { BlunderProject, EngineInstallation } from './types';
 
 export const BLUNDER_PROPS_LABEL = 'BlunderVSCodeSync';
 export const BLUNDER_ANALYZERS_LABEL = 'BlunderVSCodeSyncAnalyzers';
+export const BLUNDER_ADDITIONAL_FILES_LABEL = 'BlunderVSCodeSyncAdditionalFiles';
 export const RECOMMENDED_CSHARP_EXTENSIONS = [
   'ms-dotnettools.csharp',
   'ms-dotnettools.csdevkit',
@@ -121,8 +122,18 @@ export function mergeDirectoryBuildProps(
     `  </ItemGroup>`,
   ].join('\n');
 
+  const additionalFilesItemBlock = [
+    `  <ItemGroup Label="${BLUNDER_ADDITIONAL_FILES_LABEL}">`,
+    `    <AdditionalFiles Include="$(MSBuildThisFileDirectory).blunder/asset_registry.yaml" Condition="Exists('$(MSBuildThisFileDirectory).blunder/asset_registry.yaml')" />`,
+    `    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Assets/Scenes/**/*.scene.asset" Condition="Exists('$(MSBuildThisFileDirectory)Assets/Scenes')" />`,
+    `    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Assets/Audio/world_audio.yaml" Condition="Exists('$(MSBuildThisFileDirectory)Assets/Audio/world_audio.yaml')" />`,
+    `  </ItemGroup>`,
+  ].join('\n');
+
   if (!existingContent || existingContent.trim().length === 0) {
-    const parts = analyzersEnabled ? [propsBlock, analyzerItemBlock] : [propsBlock];
+    const parts = analyzersEnabled
+      ? [propsBlock, analyzerItemBlock, additionalFilesItemBlock]
+      : [propsBlock];
     return `<Project>\n${parts.join('\n')}\n</Project>\n`;
   }
 
@@ -132,6 +143,10 @@ export function mergeDirectoryBuildProps(
   );
   const analyzersRegex = new RegExp(
     `\\r?\\n?[ \\t]*<ItemGroup\\s+Label=["']${BLUNDER_ANALYZERS_LABEL}["'][^>]*>[\\s\\S]*?<\\/ItemGroup>`,
+    'i'
+  );
+  const additionalFilesRegex = new RegExp(
+    `\\r?\\n?[ \\t]*<ItemGroup\\s+Label=["']${BLUNDER_ADDITIONAL_FILES_LABEL}["'][^>]*>[\\s\\S]*?<\\/ItemGroup>`,
     'i'
   );
 
@@ -149,17 +164,18 @@ export function mergeDirectoryBuildProps(
     }
   }
 
-  // Always strip the previous managed analyzer ItemGroup cleanly before re-inserting.
+  // Always strip the previous managed ItemGroups cleanly before re-inserting.
   result = result.replace(analyzersRegex, '');
+  result = result.replace(additionalFilesRegex, '');
 
   if (analyzersEnabled) {
     const closingIdx = result.lastIndexOf('</Project>');
     if (closingIdx >= 0) {
       const before = result.slice(0, closingIdx).replace(/\s*$/, '');
       const after = result.slice(closingIdx);
-      result = `${before}\n${analyzerItemBlock}\n${after}`;
+      result = `${before}\n${analyzerItemBlock}\n${additionalFilesItemBlock}\n${after}`;
     } else {
-      result = `${result.trimEnd()}\n${analyzerItemBlock}\n`;
+      result = `${result.trimEnd()}\n${analyzerItemBlock}\n${additionalFilesItemBlock}\n`;
     }
   }
 

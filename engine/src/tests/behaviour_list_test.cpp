@@ -24,6 +24,23 @@ void on_foreach(Blunder::Object* object) {
   (void)object;
   ++g_foreach_count;
 }
+
+int g_destroy_count = 0;
+Blunder::ObjectId g_reentrant_destroy_id = Blunder::k_invalid_object_id;
+int g_destroyed_parent_tag = 0;
+int g_destroyed_child_tag = 0;
+void on_destroy(void* peer) {
+  int* counter = static_cast<int*>(peer);
+  if (counter != nullptr) {
+    *counter += 1;
+  }
+  ++g_destroy_count;
+  if (Blunder::isValid(g_reentrant_destroy_id)) {
+    Blunder::ObjectId target = g_reentrant_destroy_id;
+    g_reentrant_destroy_id = Blunder::k_invalid_object_id;
+    Blunder::ObjectDB::destroy(target);
+  }
+}
 }  // namespace
 
 int main() {
@@ -103,7 +120,53 @@ int main() {
   expect_true("forEach after destroy", g_foreach_count == 1);
   ObjectDB::destroy(o2);
 
+  // Destroy hook: removeBehaviour fires once and clears peer so destroy won't re-fire.
+  LifecycleDispatch::clear();
+  LifecycleDispatch::setDestroyHook("Object", on_destroy);
+  g_destroy_count = 0;
+  ObjectId d1 = ObjectDB::create();
+  Object* d1_obj = ObjectDB::get(d1);
+  expect_true("d1 created", d1_obj != nullptr);
+  BehaviourId db1 = d1_obj->addBehaviour("First");
+  BehaviourId db2 = d1_obj->addBehaviour("Second");
+  int dpeer1 = 0;
+  int dpeer2 = 0;
+  d1_obj->setBehaviourScriptPeer(db1, &dpeer1);
+  d1_obj->setBehaviourScriptPeer(db2, &dpeer2);
+  expect_true("remove db1", d1_obj->removeBehaviour(db1));
+  expect_true("db1 destroy fired once", dpeer1 == 1 && dpeer2 == 0);
+  ObjectDB::destroy(d1);
+  expect_true("d1 destroy fires db2 only once", dpeer1 == 1 && dpeer2 == 1);
+
+  // Destroy hook: parent + child + re-entrant destroy guard.
+  g_destroy_count = 0;
+  g_destroyed_parent_tag = 0;
+  g_destroyed_child_tag = 0;
+  ObjectId parent_id = ObjectDB::create();
+  ObjectId child_id = ObjectDB::create();
+  Object* parent = ObjectDB::get(parent_id);
+  Object* child = ObjectDB::get(child_id);
+  child->setParent(parent);
+  BehaviourId pb = parent->addBehaviour("ParentB");
+  BehaviourId cb = child->addBehaviour("ChildB");
+  parent->setBehaviourScriptPeer(pb, &g_destroyed_parent_tag);
+  child->setBehaviourScriptPeer(cb, &g_destroyed_child_tag);
+  g_reentrant_destroy_id = parent_id;
+  ObjectDB::destroy(parent_id);
+  expect_true("parent and child destroyed once each",
+              g_destroyed_parent_tag == 1 && g_destroyed_child_tag == 1 &&
+                  g_destroy_count == 2);
+
+  // Destroy hook: ObjectDB::clear invokes destroy on remaining live objects.
+  g_destroy_count = 0;
+  ObjectId live_id = ObjectDB::create();
+  Object* live_obj = ObjectDB::get(live_id);
+  BehaviourId lb = live_obj->addBehaviour("LiveB");
+  int lpeer = 0;
+  live_obj->setBehaviourScriptPeer(lb, &lpeer);
   ObjectDB::clear();
+  expect_true("ObjectDB::clear invokes destroy hook", lpeer == 1 && g_destroy_count == 1);
+
   LifecycleDispatch::clear();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

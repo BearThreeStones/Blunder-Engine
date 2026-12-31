@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v22 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v24 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -328,6 +328,8 @@ public unsafe struct BlunderNativeAbi
         hud_set_image;
     public delegate* unmanaged[Cdecl]<byte*, int, byte*, int, int*, int>
         hud_poll_callback;
+    public delegate* unmanaged[Cdecl]<byte*, void*, int>
+        lifecycle_set_destroy_hook;
 }
 
 /// <summary>

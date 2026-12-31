@@ -5,6 +5,7 @@
 
 #include "runtime/core/object/entity_store.h"
 #include "runtime/core/object/object_db.h"
+#include "runtime/core/reflection/lifecycle.h"
 #include "runtime/core/object/animation_player.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/skeleton.h"
@@ -104,13 +105,17 @@ bool Object::restoreBehaviour(BehaviourId id, eastl::string type_name) {
 }
 
 bool Object::removeBehaviour(BehaviourId id) {
+  if (findBehaviourSlot(id) == nullptr) {
+    return false;
+  }
+  LifecycleDispatch::invokeDestroyBehaviour(this, id);
   for (size_t i = 0; i < m_behaviours.size(); ++i) {
     if (m_behaviours[i].id == id) {
       m_behaviours.erase(m_behaviours.begin() + static_cast<ptrdiff_t>(i));
       return true;
     }
   }
-  return false;
+  return true;
 }
 
 BehaviourId Object::getBehaviourIdAt(size_t index) const {
@@ -142,6 +147,17 @@ void* Object::getBehaviourScriptPeer(BehaviourId id) const {
     return nullptr;
   }
   return slot->script_peer;
+}
+
+void* Object::takeBehaviourScriptPeer(BehaviourId id) {
+  BehaviourSlot* slot = findBehaviourSlot(id);
+  if (slot == nullptr) {
+    return nullptr;
+  }
+  void* peer = slot->script_peer;
+  slot->script_peer = nullptr;
+  slot->ready_invoked = false;
+  return peer;
 }
 
 bool Object::isBehaviourReadyInvoked(BehaviourId id) const {

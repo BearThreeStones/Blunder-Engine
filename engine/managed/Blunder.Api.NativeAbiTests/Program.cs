@@ -141,8 +141,8 @@ static unsafe class Program
         Expect(LeashSim.StaminaBridgeHolds(), "empty stamina drags and does not pull");
         Expect(LeashSim.FrameStepHoldsStraightRun(), "straight run is not braked inside the leash");
         Expect(
-            sizeof(BlunderNativeAbi) == 222 * sizeof(nint),
-            "BlunderNativeAbi layout size is 222 pointers");
+            sizeof(BlunderNativeAbi) == 223 * sizeof(nint),
+            "BlunderNativeAbi layout size is 223 pointers");
 
         Native.ClearRegistrationForTests();
 
@@ -185,6 +185,7 @@ static unsafe class Program
         abi.lifecycle_set_tick_hook = &StubSetTickHook;
         abi.lifecycle_set_ready_hook = &StubSetReadyHook;
         abi.lifecycle_clear_hooks = &StubClearHooks;
+        abi.lifecycle_set_destroy_hook = &StubSetDestroyHook;
         abi.gameplay_input_get_move = &StubGetMove;
         abi.gameplay_input_was_jump_pressed = &StubWasJump;
         abi.message_register = &StubMessageRegister;
@@ -461,7 +462,7 @@ static unsafe class Program
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
 
-        Expect(Native.AbiVersion == 23, "Native.AbiVersion is 23");
+        Expect(Native.AbiVersion == 24, "Native.AbiVersion is 24");
 
         BlunderNativeAbi missingVersion = default;
         bool rejectedMissingVersion = false;
@@ -476,7 +477,7 @@ static unsafe class Program
         Expect(rejectedMissingVersion, "Register must reject null engine_abi_version");
 
         BlunderNativeAbi oldVersion = default;
-        oldVersion.engine_abi_version = &StubAbiVersion22;
+        oldVersion.engine_abi_version = &StubAbiVersion23;
         bool rejectedOldVersion = false;
         try
         {
@@ -485,10 +486,10 @@ static unsafe class Program
         catch (ArgumentException ex)
         {
             rejectedOldVersion =
-                ex.Message.Contains("version 22 is older than 23", StringComparison.Ordinal);
+                ex.Message.Contains("version 23 is older than 24", StringComparison.Ordinal);
         }
         Expect(rejectedOldVersion,
-            "Register must reject v22 ABI before completeness check reads appended slots");
+            "Register must reject v23 ABI before completeness check reads appended slots");
 
         BlunderNativeAbi incomplete = default;
         incomplete.engine_abi_version = &StubAbiVersion;
@@ -516,6 +517,7 @@ static unsafe class Program
         RunLeashWrapAndResetTests();
         RunResetForReloadTests();
         RunDebugDrawSmokeTests();
+        RunTypedMessageTests(in abi);
 
         if (s_failures == 0)
         {
@@ -1618,7 +1620,7 @@ static unsafe class Program
     static int StubAbiVersion() => 42;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubAbiVersion22() => 22;
+    static int StubAbiVersion23() => 23;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static ulong StubObjectCreate() => 7;
@@ -1747,6 +1749,10 @@ static unsafe class Program
         className == null ? Native.Error : Native.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int StubSetDestroyHook(byte* className, void* hook) =>
+        className == null ? Native.Error : Native.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubClearHooks() => Native.Ok;
 
     static float s_locoX;
@@ -1809,6 +1815,10 @@ static unsafe class Program
         return Native.Ok;
     }
 
+    static int s_msgRegCalls;
+    static uint s_nextMsgId = 100;
+    static readonly List<(ulong Target, uint Id, MessageArg[] Args)> s_sentMessages = new();
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubMessageRegister(byte* name, uint* outId)
     {
@@ -1817,13 +1827,28 @@ static unsafe class Program
             return Native.Error;
         }
 
-        *outId = 42;
+        ++s_msgRegCalls;
+        *outId = s_nextMsgId++;
         return Native.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubMessageSend(ulong target, uint id, BlunderMessageArg* args, int argc) =>
-        target == 0 || id == 0 ? Native.Error : Native.Ok;
+    static int StubMessageSend(ulong target, uint id, BlunderMessageArg* args, int argc)
+    {
+        if (target == 0 || id == 0)
+        {
+            return Native.Error;
+        }
+
+        MessageArg[] copy = argc > 0 && args != null ? new MessageArg[argc] : [];
+        for (int i = 0; i < copy.Length; ++i)
+        {
+            copy[i] = MessageArg.FromNative(in args[i]);
+        }
+
+        s_sentMessages.Add((target, id, copy));
+        return Native.Ok;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubMessageSetHook(
@@ -3999,5 +4024,137 @@ static unsafe class Program
         int copy = Math.Min(bytes.Length, cap - 1);
         for (int i = 0; i < copy; ++i) dst[i] = bytes[i];
         dst[copy] = 0;
+    }
+
+    static void RunTypedMessageTests(in BlunderNativeAbi abi)
+    {
+        // 1. Lazy registration: constructing before Native.Register must not throw.
+        Native.ClearRegistrationForTests();
+        var lazyMsg = new TypedMessage("LazyPing");
+        Native.Register(in abi);
+
+        s_msgRegCalls = 0;
+        s_nextMsgId = 500;
+        s_sentMessages.Clear();
+
+        MessageId firstId = lazyMsg.Id;
+        Expect(firstId.IsValid && firstId.Value == 500, "TypedMessage lazy register returns stub id");
+        Expect(s_msgRegCalls == 1, "TypedMessage registers once on first Id access");
+        Expect(lazyMsg.Id == firstId && s_msgRegCalls == 1, "TypedMessage caches Id across calls");
+
+        lazyMsg.Send(11);
+        Expect(s_msgRegCalls == 1 && s_sentMessages.Count == 1 && s_sentMessages[0].Target == 11,
+            "TypedMessage.Send uses cached Id without re-registering");
+
+        // 2. Cache invalidation triggers re-registration.
+        Message.InvalidateCache();
+        MessageId afterInvalidate = lazyMsg.Id;
+        Expect(afterInvalidate.Value == 501 && s_msgRegCalls == 2,
+            "Message.InvalidateCache invalidates TypedMessage cache");
+
+        GameplayAutoloads.ResetForReload();
+        MessageId afterReload = lazyMsg.Id;
+        Expect(afterReload.Value == 502 && s_msgRegCalls == 3,
+            "GameplayAutoloads.ResetForReload invalidates TypedMessage cache");
+
+        Native.Register(in abi);
+        MessageId afterReRegister = lazyMsg.Id;
+        Expect(afterReRegister.Value == 503 && s_msgRegCalls == 4,
+            "Native.Register invalidates TypedMessage cache");
+
+        // 3. Unsupported payload type fails fast in constructor.
+        bool badThrew = false;
+        try
+        {
+            _ = new TypedMessage<string>("Bad");
+        }
+        catch (NotSupportedException)
+        {
+            badThrew = true;
+        }
+        Expect(badThrew, "TypedMessage<string> throws NotSupportedException");
+
+        // 4. All arities and payload types round-trip through native MessageArg encoding.
+        var m0 = new TypedMessage("M0");
+        var m1 = new TypedMessage<bool>("M1");
+        var m2 = new TypedMessage<int, float>("M2");
+        var m3 = new TypedMessage<long, ulong, ObjectHandle?>("M3");
+        var m4 = new TypedMessage<int, bool, float, MessageArg>("M4");
+
+        ObjectHandle.ClearRegistry();
+        ObjectHandle targetA = ObjectHandle.GetOrCreate(101);
+        ObjectHandle targetB = ObjectHandle.GetOrCreate(202);
+
+        s_sentMessages.Clear();
+        m0.Send(targetA);
+        Expect(m0.TryMatch(m0.Id, s_sentMessages[^1].Args), "M0 TryMatch");
+
+        m1.Send(101, true);
+        Expect(m1.TryMatch(m1.Id, s_sentMessages[^1].Args, out bool b1) && b1, "M1 TryMatch bool");
+
+        m2.Send(101, 42, 3.5f);
+        Expect(
+            m2.TryMatch(m2.Id, s_sentMessages[^1].Args, out int i2, out float f2) &&
+            i2 == 42 && Math.Abs(f2 - 3.5f) < 0.001f,
+            "M2 TryMatch int+float");
+
+        m3.Send(101, 9_000_000_000L, 999UL, targetB);
+        Expect(
+            m3.TryMatch(m3.Id, s_sentMessages[^1].Args, out long l3, out ulong u3, out ObjectHandle? h3) &&
+            l3 == 9_000_000_000L && u3 == 999UL && h3 != null && h3.Id == 202,
+            "M3 TryMatch long+ulong+ObjectHandle");
+
+        m3.Send(101, -5L, 0UL, null);
+        Expect(
+            m3.TryMatch(m3.Id, s_sentMessages[^1].Args, out long l3n, out ulong u3n, out ObjectHandle? h3n) &&
+            l3n == -5L && u3n == 0UL && h3n == null,
+            "M3 TryMatch null ObjectHandle encodes as Nil");
+
+        MessageArg rawArg = MessageArg.FromInt(77);
+        m4.Send(101, 7, false, -1.25f, rawArg);
+        Expect(
+            m4.TryMatch(m4.Id, s_sentMessages[^1].Args, out int i4, out bool b4, out float f4, out MessageArg r4) &&
+            i4 == 7 && !b4 && Math.Abs(f4 + 1.25f) < 0.001f &&
+            r4.Kind == MessageArgKind.Int && r4.IntValue == 77,
+            "M4 TryMatch 4 args incl MessageArg passthrough");
+
+        // 5. Negative matching cases.
+        Expect(!m0.Matches(default), "Matches rejects default(MessageId)");
+        Expect(!m0.Matches(m1.Id), "Matches rejects different MessageId");
+        Expect(!m2.TryMatch(m2.Id, new[] { MessageArg.FromInt(1) }, out _, out _),
+            "TryMatch rejects wrong arg count");
+        Expect(!m2.TryMatch(m2.Id, new[] { MessageArg.FromFloat(1f), MessageArg.FromFloat(2f) }, out _, out _),
+            "TryMatch rejects wrong MessageArgKind");
+        Expect(!m2.TryMatch(m2.Id, new[] { MessageArg.FromInt(long.MaxValue), MessageArg.FromFloat(2f) }, out _, out _),
+            "TryMatch rejects int decode overflow");
+
+        // 6. SendToGroup, SendToMany, Broadcast.
+        s_groupObjects["Dogs"] = [101UL, 202UL];
+        s_sentMessages.Clear();
+        int groupCount = m2.SendToGroup("Dogs", 1, 2f);
+        Expect(groupCount == 2 && s_sentMessages.Count == 2, "SendToGroup delivers to group");
+
+        s_sentMessages.Clear();
+        int manyIdCount = m0.SendToMany([10UL, 20UL, 30UL]);
+        Expect(manyIdCount == 3 && s_sentMessages.Count == 3, "SendToMany(ulong) delivers");
+
+        s_sentMessages.Clear();
+        int manyHandleCount = m0.SendToMany([targetA, targetB]);
+        Expect(manyHandleCount == 2 && s_sentMessages.Count == 2, "SendToMany(ObjectHandle) delivers");
+
+        s_sentMessages.Clear();
+        int broadcastCount = m1.Broadcast(false);
+        Expect(broadcastCount == 2 && s_sentMessages.Count == 2, "Broadcast delivers to registered handles");
+
+        // 7. Existing Message.Register + Message.Send compatibility.
+        MessageId rawId = Message.Register("RawCompat");
+        s_sentMessages.Clear();
+        Message.Send(101, rawId, MessageArg.FromInt(12));
+        Expect(s_sentMessages.Count == 1 && s_sentMessages[0].Id == rawId.Value &&
+               s_sentMessages[0].Args.Length == 1 && s_sentMessages[0].Args[0].IntValue == 12,
+            "Legacy Message.Register + Message.Send unchanged");
+
+        s_groupObjects.Remove("Dogs");
+        ObjectHandle.ClearRegistry();
     }
 }

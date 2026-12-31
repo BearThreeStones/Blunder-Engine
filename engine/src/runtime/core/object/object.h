@@ -63,6 +63,8 @@ class BLUNDER_CORE_API Object {
   const char* getBehaviourTypeName(BehaviourId id) const;
   void setBehaviourScriptPeer(BehaviourId id, void* peer);
   void* getBehaviourScriptPeer(BehaviourId id) const;
+  /// Atomically returns the current script_peer and clears it (+ ready_invoked).
+  void* takeBehaviourScriptPeer(BehaviourId id);
   bool isBehaviourReadyInvoked(BehaviourId id) const;
   void markBehaviourReadyInvoked(BehaviourId id);
 

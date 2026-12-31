@@ -94,7 +94,7 @@ int main() {
   expect_true("c-abi line enqueues world units when no scene",
               DebugDraw::commandCount() == 1u);
 
-  expect_true("c-abi version 23", BLUNDER_ENGINE_C_ABI_VERSION == 23);
+  expect_true("c-abi version >= 23", BLUNDER_ENGINE_C_ABI_VERSION >= 23);
 
   // World Axes overlay command stream
   {

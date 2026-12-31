@@ -73,6 +73,9 @@ class BLUNDER_CORE_API DotNetHost {
   int getProbePropertyOk() const;
   int getMessageProbeCount() const;
   int getMessageProbeLastId() const;
+  int getDestroyProbeCount() const;
+  int getDestroyProbeLastObjectId() const;
+  int getDestroyProbeObjectReadable() const;
   /// 1 when object-slot bag overrode scene declaration on mount.
   int getProbeObjectBagWinsOk() const;
 
@@ -132,6 +135,9 @@ class BLUNDER_CORE_API DotNetHost {
   GetProbeTickCountFn m_get_probe_property_ok{nullptr};
   GetProbeTickCountFn m_get_message_probe_count{nullptr};
   GetProbeTickCountFn m_get_message_probe_last_id{nullptr};
+  GetProbeTickCountFn m_get_destroy_probe_count{nullptr};
+  GetProbeTickCountFn m_get_destroy_probe_last_object_id{nullptr};
+  GetProbeTickCountFn m_get_destroy_probe_object_readable{nullptr};
   GetProbeTickCountFn m_get_probe_object_bag_wins_ok{nullptr};
   bool m_game_assembly_loaded{false};
   std::filesystem::path m_loaded_game_dll;

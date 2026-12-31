@@ -1338,6 +1338,61 @@ endif()
 add_test(NAME lifecycle_exception_dotnet_test
          COMMAND lifecycle_exception_dotnet_test)
 
+add_executable(behaviour_ondestroy_dotnet_test
+    "behaviour_ondestroy_dotnet_test.cpp"
+)
+
+target_link_libraries(behaviour_ondestroy_dotnet_test
+    PRIVATE blunder_engine_core blunder_engine_c
+)
+
+target_include_directories(behaviour_ondestroy_dotnet_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
+target_compile_definitions(behaviour_ondestroy_dotnet_test
+    PRIVATE
+        "BLUNDER_SCRIPT_HOST_DIR=R\"(${CMAKE_BINARY_DIR}/bin/$<CONFIG>)\""
+        "BLUNDER_DOTNET_HOST_GAME_DLL=R\"(${BLUNDER_DOTNET_HOST_GAME_STAGE}/DotnetHostGame.dll)\""
+)
+
+if(MSVC)
+    target_compile_options(behaviour_ondestroy_dotnet_test PRIVATE /Zc:preprocessor)
+endif()
+
+if(BLUNDER_DOTNET_EXE)
+    add_custom_command(TARGET behaviour_ondestroy_dotnet_test PRE_BUILD
+        COMMAND "${BLUNDER_DOTNET_EXE}" build "${BLUNDER_DOTNET_HOST_GAME_CSPROJ}"
+                -c $<CONFIG> --nologo
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${BLUNDER_DOTNET_HOST_GAME_STAGE}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_DOTNET_HOST_GAME_OUT}/DotnetHostGame.dll"
+                "${BLUNDER_DOTNET_HOST_GAME_STAGE}/DotnetHostGame.dll"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Building DotnetHostGame fixture for behaviour_ondestroy_dotnet_test"
+        VERBATIM
+    )
+endif()
+
+if(BLUNDER_HAS_NETHOST AND WIN32)
+    add_custom_command(TARGET behaviour_ondestroy_dotnet_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_NETHOST_DIR}/nethost.dll"
+                "$<TARGET_FILE_DIR:behaviour_ondestroy_dotnet_test>/nethost.dll"
+        VERBATIM
+    )
+endif()
+
+if(TARGET blunder_script_host)
+    add_dependencies(behaviour_ondestroy_dotnet_test blunder_script_host)
+endif()
+if(TARGET blunder_api)
+    add_dependencies(behaviour_ondestroy_dotnet_test blunder_api)
+endif()
+
+add_test(NAME behaviour_ondestroy_dotnet_test
+         COMMAND behaviour_ondestroy_dotnet_test)
+
 add_executable(editor_history_test
     "editor_history_test.cpp"
 )

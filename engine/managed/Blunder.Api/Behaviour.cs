@@ -6,6 +6,8 @@ namespace Blunder;
 /// </summary>
 public abstract class Behaviour
 {
+    bool _destroyed;
+
     public ObjectHandle Object { get; internal set; } = null!;
 
     /// <summary>Stable native BehaviourId (not a list index).</summary>
@@ -16,4 +18,24 @@ public abstract class Behaviour
     public virtual void Tick(float deltaTime) { }
 
     public virtual void OnMessage(MessageId id, ReadOnlySpan<MessageArg> args) { }
+
+    public virtual void OnDestroy() { }
+
+    internal void InvokeDestroyOnce()
+    {
+        if (_destroyed)
+        {
+            return;
+        }
+
+        _destroyed = true;
+        try
+        {
+            OnDestroy();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+        }
+    }
 }

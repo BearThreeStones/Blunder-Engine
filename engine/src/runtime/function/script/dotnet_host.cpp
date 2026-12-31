@@ -549,6 +549,9 @@ bool DotNetHost::resolveProbeTickCount(const std::filesystem::path& script_host_
   m_get_probe_property_ok = nullptr;
   m_get_message_probe_count = nullptr;
   m_get_message_probe_last_id = nullptr;
+  m_get_destroy_probe_count = nullptr;
+  m_get_destroy_probe_last_object_id = nullptr;
+  m_get_destroy_probe_object_readable = nullptr;
   m_get_probe_object_bag_wins_ok = nullptr;
   if (!m_running || m_load_assembly_and_get_fn == nullptr) {
     out_error = "DotNetHost is not running";
@@ -572,6 +575,9 @@ bool DotNetHost::resolveProbeTickCount(const std::filesystem::path& script_host_
   const char_t* property_ok_name = L"GetProbePropertyOk";
   const char_t* message_count_name = L"GetMessageProbeCount";
   const char_t* message_last_id_name = L"GetMessageProbeLastId";
+  const char_t* destroy_count_name = L"GetDestroyProbeCount";
+  const char_t* destroy_last_obj_name = L"GetDestroyProbeLastObjectId";
+  const char_t* destroy_readable_name = L"GetDestroyProbeObjectReadable";
   const char_t* object_bag_wins_name = L"GetProbeObjectBagWinsOk";
 #else
   const char_t* type_name = "Blunder.ScriptHost.HostExports, Blunder.ScriptHost";
@@ -580,6 +586,9 @@ bool DotNetHost::resolveProbeTickCount(const std::filesystem::path& script_host_
   const char_t* property_ok_name = "GetProbePropertyOk";
   const char_t* message_count_name = "GetMessageProbeCount";
   const char_t* message_last_id_name = "GetMessageProbeLastId";
+  const char_t* destroy_count_name = "GetDestroyProbeCount";
+  const char_t* destroy_last_obj_name = "GetDestroyProbeLastObjectId";
+  const char_t* destroy_readable_name = "GetDestroyProbeObjectReadable";
   const char_t* object_bag_wins_name = "GetProbeObjectBagWinsOk";
 #endif
 
@@ -634,6 +643,27 @@ bool DotNetHost::resolveProbeTickCount(const std::filesystem::path& script_host_
   m_get_message_probe_last_id = reinterpret_cast<GetProbeTickCountFn>(fn);
 
   fn = nullptr;
+  rc = load_and_get(dll_path.c_str(), type_name, destroy_count_name,
+                    UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
+  if (rc == 0 && fn != nullptr) {
+    m_get_destroy_probe_count = reinterpret_cast<GetProbeTickCountFn>(fn);
+  }
+  fn = nullptr;
+  rc = load_and_get(dll_path.c_str(), type_name, destroy_last_obj_name,
+                    UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
+  if (rc == 0 && fn != nullptr) {
+    m_get_destroy_probe_last_object_id =
+        reinterpret_cast<GetProbeTickCountFn>(fn);
+  }
+  fn = nullptr;
+  rc = load_and_get(dll_path.c_str(), type_name, destroy_readable_name,
+                    UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
+  if (rc == 0 && fn != nullptr) {
+    m_get_destroy_probe_object_readable =
+        reinterpret_cast<GetProbeTickCountFn>(fn);
+  }
+
+  fn = nullptr;
   rc = load_and_get(dll_path.c_str(), type_name, object_bag_wins_name,
                     UNMANAGEDCALLERSONLY_METHOD, nullptr, &fn);
   if (rc != 0 || fn == nullptr) {
@@ -680,6 +710,27 @@ int DotNetHost::getMessageProbeLastId() const {
   return m_get_message_probe_last_id();
 }
 
+int DotNetHost::getDestroyProbeCount() const {
+  if (m_get_destroy_probe_count == nullptr) {
+    return -1;
+  }
+  return m_get_destroy_probe_count();
+}
+
+int DotNetHost::getDestroyProbeLastObjectId() const {
+  if (m_get_destroy_probe_last_object_id == nullptr) {
+    return -1;
+  }
+  return m_get_destroy_probe_last_object_id();
+}
+
+int DotNetHost::getDestroyProbeObjectReadable() const {
+  if (m_get_destroy_probe_object_readable == nullptr) {
+    return -1;
+  }
+  return m_get_destroy_probe_object_readable();
+}
+
 int DotNetHost::getProbeObjectBagWinsOk() const {
   if (m_get_probe_object_bag_wins_ok == nullptr) {
     return -1;
@@ -718,6 +769,9 @@ void DotNetHost::shutdown() {
   m_get_probe_property_ok = nullptr;
   m_get_message_probe_count = nullptr;
   m_get_message_probe_last_id = nullptr;
+  m_get_destroy_probe_count = nullptr;
+  m_get_destroy_probe_last_object_id = nullptr;
+  m_get_destroy_probe_object_readable = nullptr;
   m_get_probe_object_bag_wins_ok = nullptr;
   m_load_assembly_and_get_fn = nullptr;
   m_game_assembly_loaded = false;
@@ -757,6 +811,9 @@ void DotNetHost::closeHandles() {
   m_get_probe_property_ok = nullptr;
   m_get_message_probe_count = nullptr;
   m_get_message_probe_last_id = nullptr;
+  m_get_destroy_probe_count = nullptr;
+  m_get_destroy_probe_last_object_id = nullptr;
+  m_get_destroy_probe_object_readable = nullptr;
   m_get_probe_object_bag_wins_ok = nullptr;
   m_game_assembly_loaded = false;
   m_loaded_game_dll.clear();
@@ -860,6 +917,12 @@ int DotNetHost::getMessageProbeCount() const { return -1; }
 
 int DotNetHost::getMessageProbeLastId() const { return -1; }
 
+int DotNetHost::getDestroyProbeCount() const { return -1; }
+
+int DotNetHost::getDestroyProbeLastObjectId() const { return -1; }
+
+int DotNetHost::getDestroyProbeObjectReadable() const { return -1; }
+
 int DotNetHost::getProbeObjectBagWinsOk() const { return -1; }
 
 bool DotNetHost::tickGameplay(float, bool) { return false; }
@@ -884,6 +947,9 @@ void DotNetHost::closeHandles() {
   m_get_probe_property_ok = nullptr;
   m_get_message_probe_count = nullptr;
   m_get_message_probe_last_id = nullptr;
+  m_get_destroy_probe_count = nullptr;
+  m_get_destroy_probe_last_object_id = nullptr;
+  m_get_destroy_probe_object_readable = nullptr;
   m_get_probe_object_bag_wins_ok = nullptr;
   m_game_assembly_loaded = false;
   m_loaded_game_dll.clear();

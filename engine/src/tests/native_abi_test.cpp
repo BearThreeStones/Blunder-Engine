@@ -63,6 +63,8 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.lifecycle_set_tick_hook != nullptr);
   expect_true((std::string(label) + ": lifecycle_set_ready_hook").c_str(),
               abi.lifecycle_set_ready_hook != nullptr);
+  expect_true((std::string(label) + ": lifecycle_set_destroy_hook").c_str(),
+              abi.lifecycle_set_destroy_hook != nullptr);
   expect_true((std::string(label) + ": lifecycle_clear_hooks").c_str(),
               abi.lifecycle_clear_hooks != nullptr);
   expect_true((std::string(label) + ": gameplay_input_get_move").c_str(),
@@ -425,7 +427,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 23", BLUNDER_ENGINE_C_ABI_VERSION >= 23);
+  expect_true("abi version >= 24", BLUNDER_ENGINE_C_ABI_VERSION >= 24);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;

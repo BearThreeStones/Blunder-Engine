@@ -2,8 +2,10 @@
 
 #include "EASTL/string.h"
 #include "EASTL/unordered_map.h"
+#include "EASTL/vector.h"
 
 #include "runtime/core/debug/physics_frame_trace.h"
+#include "runtime/core/object/object_db.h"
 
 namespace Blunder {
 namespace {
@@ -11,6 +13,7 @@ namespace {
 struct Hooks {
   LifecycleTickFn tick{nullptr};
   LifecycleReadyFn ready{nullptr};
+  LifecycleDestroyFn destroy{nullptr};
 };
 
 eastl::unordered_map<eastl::string, Hooks>& hooks() {
@@ -36,6 +39,14 @@ void LifecycleDispatch::setReadyHook(const char* class_name,
     return;
   }
   hooks()[class_name].ready = fn;
+}
+
+void LifecycleDispatch::setDestroyHook(const char* class_name,
+                                       LifecycleDestroyFn fn) {
+  if (class_name == nullptr) {
+    return;
+  }
+  hooks()[class_name].destroy = fn;
 }
 
 void LifecycleDispatch::invokeTick(Object* object, float delta_time) {
@@ -84,6 +95,44 @@ void LifecycleDispatch::invokeReady(Object* object) {
     }
     it->second.ready(peer);
     object->markBehaviourReadyInvoked(id);
+  }
+}
+
+void LifecycleDispatch::invokeDestroyBehaviour(Object* object, BehaviourId id) {
+  if (object == nullptr || !isValidBehaviourId(id)) {
+    return;
+  }
+  void* peer = object->takeBehaviourScriptPeer(id);
+  if (peer == nullptr) {
+    return;
+  }
+  const auto it = hooks().find("Object");
+  if (it == hooks().end() || it->second.destroy == nullptr) {
+    return;
+  }
+  it->second.destroy(peer);
+}
+
+void LifecycleDispatch::invokeDestroy(Object* object) {
+  if (object == nullptr) {
+    return;
+  }
+  const ObjectId object_id = object->getId();
+  const size_t n = object->getBehaviourCount();
+  if (n == 0) {
+    return;
+  }
+  eastl::vector<BehaviourId> ids;
+  ids.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    ids.push_back(object->getBehaviourIdAt(i));
+  }
+  for (BehaviourId id : ids) {
+    Object* live = isValid(object_id) ? ObjectDB::get(object_id) : object;
+    if (live == nullptr) {
+      break;
+    }
+    invokeDestroyBehaviour(live, id);
   }
 }
 
