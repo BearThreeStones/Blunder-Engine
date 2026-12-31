@@ -82,7 +82,7 @@ struct FakePlayerHudUi {
   bool shell_bubble_visible{false};
   std::string shell_bubble_text;
   int shell_focus{-1};
-  std::string tr_title{"Dog Walk"};
+  std::string tr_title{"Blunder"};
   std::string tr_new_game{"New Game"};
   std::string tr_continue{"Continue"};
   std::string tr_settings{"Settings"};

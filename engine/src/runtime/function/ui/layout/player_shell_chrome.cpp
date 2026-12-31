@@ -377,7 +377,9 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
   const float cover_secs =
       state.cover_seconds >= 0.0f ? state.cover_seconds : kShellCoverSeconds;
   view.cover_seconds = cover_secs;
-  view.credit_slide_seconds = kShellCreditSlideSeconds;
+  view.credit_slide_seconds = state.credit_slide_seconds >= 0.0f
+                                  ? state.credit_slide_seconds
+                                  : kShellCreditSlideSeconds;
   view.paper = true;
   view.credits_video = false;
   view.cover_visible =

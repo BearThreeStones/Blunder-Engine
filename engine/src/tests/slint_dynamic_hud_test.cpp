@@ -85,6 +85,27 @@ int main() {
   write_text(hud_dir / "bad_import.slint",
              "import { Escaped } from \"../escape.slint\";\n"
              "export component BadHud inherits Window { Escaped {} }\n");
+  write_text(hud_dir / "bad_bare_import.slint",
+             "import \"../escape.slint\";\n"
+             "export component BadBareHud inherits Window {}\n");
+  write_text(hud_dir / "bad_module.slint",
+             "import { Foo } from \"evil-stdlib.slint\";\n"
+             "export component BadModuleHud inherits Window {}\n");
+  write_text(hud_dir / "good_stdlib.slint",
+             "import { Button } from \"std-widgets.slint\";\n"
+             "export component GoodStdlibHud inherits Window {\n"
+             "    Button { text: \"OK\"; }\n"
+             "}\n");
+  write_text(hud_dir / "bad_image_url.slint",
+             "export component BadImageHud inherits Window {\n"
+             "    Image { source: @image-url(\"../../../escape.png\"); }\n"
+             "}\n");
+  write_text(hud_dir / "good_image_url.slint",
+             "export component GoodImageHud inherits Window {\n"
+             "    Image { source: @image-url(\"icon.png\"); }\n"
+             "}\n");
+  write_text(hud_dir / "not_a_window.slint",
+             "export component NotAWindow inherits Rectangle {}\n");
   write_text(hud_dir / "broken.slint",
              "export component BrokenHud inherits Window { property <int> x = ; }\n");
   write_1x1_png(project_root / "Assets" / "UI" / "icon.png");
@@ -127,6 +148,41 @@ int main() {
 
   expect_true("escaping import rejected",
               !hud.loadFromProject(project_root, "Assets/UI/bad_import.slint",
+                                   {}, false, &err) &&
+                  !err.empty() && !hud.isLoaded());
+
+  expect_true("bare escaping import rejected",
+              !hud.loadFromProject(project_root,
+                                   "Assets/UI/bad_bare_import.slint", {}, false,
+                                   &err) &&
+                  !err.empty() && !hud.isLoaded());
+
+  expect_true("disallowed bare module rejected",
+              !hud.loadFromProject(project_root, "Assets/UI/bad_module.slint",
+                                   {}, false, &err) &&
+                  !err.empty() && !hud.isLoaded());
+
+  expect_true("allowed std-widgets.slint import succeeds",
+              hud.loadFromProject(project_root, "Assets/UI/good_stdlib.slint",
+                                  {}, false, &err) &&
+                  hud.isLoaded() && err.empty());
+  hud.unload();
+
+  expect_true("escaping @image-url rejected",
+              !hud.loadFromProject(project_root,
+                                   "Assets/UI/bad_image_url.slint", {}, false,
+                                   &err) &&
+                  !err.empty() && !hud.isLoaded());
+
+  expect_true("project-relative @image-url accepted",
+              hud.loadFromProject(project_root,
+                                  "Assets/UI/good_image_url.slint", {}, false,
+                                  &err) &&
+                  hud.isLoaded() && err.empty());
+  hud.unload();
+
+  expect_true("non-Window root component rejected",
+              !hud.loadFromProject(project_root, "Assets/UI/not_a_window.slint",
                                    {}, false, &err) &&
                   !err.empty() && !hud.isLoaded());
 

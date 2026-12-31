@@ -127,6 +127,8 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
       read_string(theme, "font_file", out_info.ui_theme.font_file);
       read_string(theme, "font_family", out_info.ui_theme.font_family);
       read_float(theme, "cover_seconds", out_info.ui_theme.cover_seconds);
+      read_float(theme, "credit_slide_seconds",
+                 out_info.ui_theme.credit_slide_seconds);
       read_string(theme, "support_url", out_info.ui_theme.support_url);
       read_string(theme, "hud_slint_path", out_info.ui_theme.hud_slint_path);
       read_float(theme, "reference_width", out_info.ui_theme.reference_width);
@@ -287,6 +289,7 @@ bool writeProjectInfo(const ProjectInfo& info) {
   const bool has_ui_theme = !info.ui_theme.font_file.empty() ||
                             !info.ui_theme.font_family.empty() ||
                             info.ui_theme.cover_seconds >= 0.0f ||
+                            info.ui_theme.credit_slide_seconds >= 0.0f ||
                             !info.ui_theme.support_url.empty() ||
                             !info.ui_theme.hud_slint_path.empty() ||
                             !info.ui_theme.controls_action_label.empty() ||
@@ -305,6 +308,10 @@ bool writeProjectInfo(const ProjectInfo& info) {
     if (info.ui_theme.cover_seconds >= 0.0f) {
       emitter << YAML::Key << "cover_seconds" << YAML::Value
               << info.ui_theme.cover_seconds;
+    }
+    if (info.ui_theme.credit_slide_seconds >= 0.0f) {
+      emitter << YAML::Key << "credit_slide_seconds" << YAML::Value
+              << info.ui_theme.credit_slide_seconds;
     }
     if (!info.ui_theme.support_url.empty()) {
       emitter << YAML::Key << "support_url" << YAML::Value

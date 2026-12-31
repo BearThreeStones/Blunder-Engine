@@ -1168,6 +1168,18 @@ static unsafe class Program
                 s_lastShellAckMask == PlayShell.ReqManualSave && s_lastShellAckOk == 1,
                 "ProcessShellMarkers handles and acks ReqManualSave");
 
+            // ManualSave rejected by CanForceSavePredicate must ack succeeded=0 and write no save.
+            int rejectedSaveCount = Persist.SaveCount;
+            s_lastShellAckMask = 0u;
+            s_lastShellAckOk = -1;
+            Persist.CanForceSavePredicate = () => false;
+            PlayShell.RequestAction(PlayShell.ReqManualSave);
+            Persist.ProcessShellMarkers();
+            Persist.CanForceSavePredicate = null;
+            Expect(Persist.SaveCount == rejectedSaveCount && PlayShell.PeekRequests() == 0u &&
+                s_lastShellAckMask == PlayShell.ReqManualSave && s_lastShellAckOk == 0,
+                "ProcessShellMarkers acks ReqManualSave with succeeded=0 when rejected");
+
             // ContinueLoad request loads save and acks over C-ABI without creating disk marker files.
             PlayShell.RequestAction(PlayShell.ReqContinueLoad);
             Persist.ProcessShellMarkers();

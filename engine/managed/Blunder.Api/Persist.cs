@@ -148,33 +148,20 @@ public static class Persist
     public static string SavePath(string key = DefaultKey) =>
         Path.Combine(SaveDirectory, "savegame_" + key + ".save");
 
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingContinuePath =>
-        Path.Combine(SaveDirectory, "pending_continue");
-
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingManualSavePath =>
-        Path.Combine(SaveDirectory, "pending_manual_save");
-
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingSettingsReloadPath =>
-        Path.Combine(SaveDirectory, "pending_settings_reload");
-
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
 
     /// <summary>
-    /// Consumes HUD Continue / Save / Settings requests raised by native <c>GameShell</c>
-    /// over C-ABI. Retains legacy disk marker fallback only when <c>!Native.IsRegistered</c>
-    /// for standalone managed tests.
+    /// Consumes HUD Continue / Save / Settings requests raised by <c>GameShell</c>
+    /// (native C-ABI v24) or <see cref="PlayShell.RequestAction"/> (in-memory offline tests).
     /// </summary>
     public static void ProcessShellMarkers(string key = DefaultKey)
     {
-        bool reloaded = GameSettings.SyncPendingReload();
+        _ = GameSettings.SyncPendingReload();
         uint reqs = PlayShell.PeekRequests();
         if ((reqs & PlayShell.ReqManualSave) != 0u)
         {
-            SaveGameForced(key);
-            PlayShell.AckRequest(PlayShell.ReqManualSave, true);
+            bool saved = TrySaveGameForced(key);
+            PlayShell.AckRequest(PlayShell.ReqManualSave, saved);
         }
 
         if ((reqs & PlayShell.ReqContinueLoad) != 0u)
@@ -187,52 +174,18 @@ public static class Persist
 
             PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
         }
-
-        if (Native.IsRegistered)
-        {
-            return;
-        }
-
-#pragma warning disable CS0618
-        if (!reloaded && TryDeleteMarker(PendingSettingsReloadPath))
-        {
-            GameSettings.Load();
-        }
-
-        if (TryDeleteMarker(PendingManualSavePath))
-        {
-            SaveGameForced(key);
-        }
-
-        if (File.Exists(PendingContinuePath) && ConsumePendingContinue(key))
-        {
-            AfterLoad?.Invoke(key);
-        }
-#pragma warning restore CS0618
     }
 
     public static bool ConsumePendingContinue(string key = DefaultKey)
     {
-        if ((PlayShell.PeekRequests() & PlayShell.ReqContinueLoad) != 0u)
-        {
-            bool loaded = LoadGame(key);
-            PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
-            return loaded;
-        }
-
-        if (Native.IsRegistered)
+        if ((PlayShell.PeekRequests() & PlayShell.ReqContinueLoad) == 0u)
         {
             return false;
         }
 
-#pragma warning disable CS0618
-        if (!TryDeleteMarker(PendingContinuePath))
-        {
-            return false;
-        }
-#pragma warning restore CS0618
-
-        return LoadGame(key);
+        bool loaded = LoadGame(key);
+        PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
+        return loaded;
     }
 
     public static void SaveGame(string key = DefaultKey)
@@ -248,12 +201,18 @@ public static class Persist
     /// <summary>HUD Save path: write rich save even when AutoSave is off / pause gates hold.</summary>
     public static void SaveGameForced(string key = DefaultKey)
     {
+        _ = TrySaveGameForced(key);
+    }
+
+    static bool TrySaveGameForced(string key)
+    {
         if (CanForceSavePredicate != null && !CanForceSavePredicate())
         {
-            return;
+            return false;
         }
 
         WriteSaveFile(key);
+        return true;
     }
 
     static void WriteSaveFile(string key)
@@ -298,24 +257,6 @@ public static class Persist
 
         File.WriteAllText(SavePath(key), body.ToString());
         ++s_saveCount;
-    }
-
-    static bool TryDeleteMarker(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return false;
-        }
-
-        try
-        {
-            File.Delete(path);
-            return true;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
     }
 
     public static bool LoadGame(string key = DefaultKey)

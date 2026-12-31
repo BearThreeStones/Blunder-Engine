@@ -286,7 +286,7 @@ public sealed class PlayerHudWindowFace
     private bool _shellBubbleVisible = false;
     private string _shellBubbleText = "";
     private int _shellFocus = -1;
-    private string _trTitle = "Dog Walk";
+    private string _trTitle = "Blunder";
     private string _trNewGame = "New Game";
     private string _trContinue = "Continue";
     private string _trSettings = "Settings";

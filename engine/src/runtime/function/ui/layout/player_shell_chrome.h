@@ -11,9 +11,9 @@ namespace Blunder {
 /// names, which buttons are enabled, and where that column sits, so a 960x640
 /// window still keeps every label inside the frame. Button enabled bits come
 /// from game C#. This is not a new component type.
-inline constexpr float kShellCoverSeconds = 8.0f;
-inline constexpr float kShellCreditSlideSeconds = 4.3f;
-inline constexpr const char* kShellSupportUrl = "https://studio.blender.org/";
+inline constexpr float kShellCoverSeconds = 0.0f;
+inline constexpr float kShellCreditSlideSeconds = 4.0f;
+inline constexpr const char* kShellSupportUrl = "";
 
 enum class ShellChromeScreen {
   cover,
@@ -75,6 +75,8 @@ struct ShellChromeState {
   float cover_age{0.0f};
   /// Negative means unset (uses kShellCoverSeconds).
   float cover_seconds{-1.0f};
+  /// Negative means unset (uses kShellCreditSlideSeconds).
+  float credit_slide_seconds{-1.0f};
   bool auto_save{true};
   const char* window_mode{"WINDOWED"};
   const char* shadow{"DEFAULT"};
