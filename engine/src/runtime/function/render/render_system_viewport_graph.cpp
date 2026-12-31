@@ -163,7 +163,7 @@ RenderSystem::recordAndSubmitViewportGraph(
   const bool run_sdfgi_cascade =
       m_sdfgi_cascade_pass &&
       (m_sdfgi_slice_debug.enabled ||
-       (frame_state.world_look_enabled &&
+       (frame_state.environment_enabled &&
         frame_state.world_environment.sdfgi_enabled) ||
        sdfgiCascadeForcedOn());
   const bool zero_copy_viewport = usesZeroCopyViewport();
@@ -416,7 +416,7 @@ RenderSystem::recordAndSubmitViewportGraph(
     VkCommandBuffer cmd = active_cmd(rec);
     const bool on_async = active_async(rec);
     const float sdfgi_cell_size =
-        frame_state.world_look_enabled &&
+        frame_state.environment_enabled &&
                 frame_state.world_environment.sdfgi_min_cell_size > 0.0f
             ? frame_state.world_environment.sdfgi_min_cell_size
             : k_sdfgi_default_min_cell_size;
@@ -427,7 +427,7 @@ RenderSystem::recordAndSubmitViewportGraph(
         frame_state.live_scene_lighting ? frame_state.lighting_scene : nullptr;
     const SdfgiLightInjectInputs inject_inputs = buildSdfgiLightInjectInputs(
         light_scene, &frame_state.world_environment,
-        frame_state.world_look_enabled, &frame_state.shading.light_direction,
+        frame_state.environment_enabled, &frame_state.shading.light_direction,
         &frame_state.shading.light_color);
     m_sdfgi_cascade_pass->recordLightInjection(cmd, inject_inputs, false,
                                                on_async);
@@ -538,15 +538,15 @@ RenderSystem::recordAndSubmitViewportGraph(
           display.hdr_scene_view = transient_view(h.hdr_scene);
           display.world_lut_view = m_deferred_path->worldLutView();
           display.world_lut_sampler = m_deferred_path->worldLutSampler();
-          display.look_enabled = lighting_frame_state.world_look_enabled;
+          display.look_enabled = lighting_frame_state.environment_enabled;
           display.tonemap_mode =
-              lighting_frame_state.world_look_enabled
+              lighting_frame_state.environment_enabled
                   ? std::clamp(
                         lighting_frame_state.world_environment.tonemap_mode, 0,
                         3)
                   : 0;
           display.lut_strength =
-              (lighting_frame_state.world_look_enabled &&
+              (lighting_frame_state.environment_enabled &&
                lighting_frame_state.world_environment.lut_enabled)
                   ? 1.0f
                   : 0.0f;
@@ -572,14 +572,14 @@ RenderSystem::recordAndSubmitViewportGraph(
       display.hdr_scene_view = scene_view;
       display.world_lut_view = m_deferred_path->worldLutView();
       display.world_lut_sampler = m_deferred_path->worldLutSampler();
-      display.look_enabled = lighting_frame_state.world_look_enabled;
+      display.look_enabled = lighting_frame_state.environment_enabled;
       display.tonemap_mode =
-          lighting_frame_state.world_look_enabled
+          lighting_frame_state.environment_enabled
               ? std::clamp(lighting_frame_state.world_environment.tonemap_mode,
                            0, 3)
               : 0;
       display.lut_strength =
-          (lighting_frame_state.world_look_enabled &&
+          (lighting_frame_state.environment_enabled &&
            lighting_frame_state.world_environment.lut_enabled)
               ? 1.0f
               : 0.0f;
@@ -691,14 +691,17 @@ RenderSystem::recordAndSubmitViewportGraph(
   cbs.on_debug_draw = [&](IFrameGraphRecorder& rec,
                           const MainRenderGraphHandles&) {
     if (m_deferred_path) {
-      const bool look = frame_state.world_look_enabled;
+      const bool environment_enabled = frame_state.environment_enabled;
       const int tm =
-          look ? std::clamp(frame_state.world_environment.tonemap_mode, 0, 3)
-               : 0;
+          environment_enabled
+              ? std::clamp(frame_state.world_environment.tonemap_mode, 0, 3)
+              : 0;
       const float lut_strength =
-          (look && frame_state.world_environment.lut_enabled) ? 1.0f : 0.0f;
+          (environment_enabled && frame_state.world_environment.lut_enabled)
+              ? 1.0f
+              : 0.0f;
       m_overlay_system->setWorldDisplayGrade(
-          look, tm, lut_strength,
+          environment_enabled, tm, lut_strength,
           reinterpret_cast<uint64_t>(m_deferred_path->worldLutView()),
           reinterpret_cast<uint64_t>(m_deferred_path->worldLutSampler()));
     }

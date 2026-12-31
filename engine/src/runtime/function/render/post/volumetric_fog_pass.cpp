@@ -1193,7 +1193,7 @@ void VolumetricFogPass::uploadFogUniforms(
           : 0.0f;
 
   const glm::vec3 sky_ambient_rgb =
-      (frame_state.world_look_enabled &&
+      (frame_state.environment_enabled &&
        frame_state.world_environment.sky_enabled)
           ? computeProceduralSkyFogAmbientRadiance(frame_state.world_environment)
           : glm::vec3(0.25f, 0.25f, 0.25f);

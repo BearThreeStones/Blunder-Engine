@@ -300,7 +300,7 @@ SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv() {
 
 SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     const SceneInstance* scene, const EnvironmentComponent* world_env,
-    bool world_look_enabled, const glm::vec3* fallback_sun_dir,
+    bool environment_enabled, const glm::vec3* fallback_sun_dir,
     const glm::vec3* fallback_sun_color) {
   SdfgiLightInjectInputs out{};
   out.sun_direction = glm::normalize(glm::vec3(-0.502215f, -0.479927f, 0.71934f));
@@ -330,7 +330,7 @@ SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     out.sun_enabled = true;
   }
 
-  if (world_look_enabled && world_env != nullptr && world_env->sky_enabled) {
+  if (environment_enabled && world_env != nullptr && world_env->sky_enabled) {
     out.sky_enabled = true;
     out.sky_top = glm::max(world_env->sky_top, glm::vec3(0.0f));
     out.sky_horizon = glm::max(world_env->sky_horizon, glm::vec3(0.0f));

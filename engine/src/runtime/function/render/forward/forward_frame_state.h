@@ -60,7 +60,7 @@ struct ForwardFrameState {
   /// Editor camera-only records: scene identity, lights, and mesh list are
   /// unchanged, so skip CPU gather / caster rebuild / descriptor rewrites.
   bool scene_static{false};
-  bool world_look_enabled{false};
+  bool environment_enabled{false};
   bool defer_display_to_fog{false};
   PaperLookGlobals paper_look{};
   EnvironmentComponent world_environment{};

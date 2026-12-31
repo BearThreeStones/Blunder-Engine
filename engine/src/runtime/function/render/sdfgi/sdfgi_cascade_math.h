@@ -677,7 +677,7 @@ BLUNDER_CORE_API SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv();
 /// back to editor directional light when `scene == nullptr`).
 BLUNDER_CORE_API SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     const SceneInstance* scene, const EnvironmentComponent* world_env,
-    bool world_look_enabled, const glm::vec3* fallback_sun_dir = nullptr,
+    bool environment_enabled, const glm::vec3* fallback_sun_dir = nullptr,
     const glm::vec3* fallback_sun_color = nullptr);
 
 /// Path/name heuristic using existing engine conventions (se-world foliage

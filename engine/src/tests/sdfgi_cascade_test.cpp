@@ -2720,7 +2720,7 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
     // Zero direct + ambient light so any rendered luminance comes strictly from SDFGI!
     state.shading.light_color = glm::vec3(0.0f);
     state.shading.ambient_color = glm::vec3(0.0f);
-    state.world_look_enabled = true;
+    state.environment_enabled = true;
     state.paper_look.wear_foci[0] = glm::vec3(1000.0f, 1000.0f, 0.0f);
     state.paper_look.wear_foci[1] = glm::vec3(1000.0f, 1000.0f, 0.0f);
     state.world_environment =
