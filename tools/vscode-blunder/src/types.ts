@@ -24,6 +24,7 @@ export interface EngineBuildCandidate {
   editorExecutable?: string;
   playerExecutable?: string;
   apiDll?: string;
+  analyzerDll?: string;
   hasEditor: boolean;
   hasPlayer: boolean;
   hasApiDll: boolean;
@@ -35,6 +36,7 @@ export interface EngineInstallation {
   editorExecutable?: string;
   playerExecutable?: string;
   apiDll?: string;
+  analyzerDll?: string;
   source: EngineDiscoverySource;
   detail: string;
 }

@@ -4,6 +4,7 @@ import { normalizeTrailingSlash } from './engineDiscovery';
 import type { BlunderProject, EngineInstallation } from './types';
 
 export const BLUNDER_PROPS_LABEL = 'BlunderVSCodeSync';
+export const BLUNDER_ANALYZERS_LABEL = 'BlunderVSCodeSyncAnalyzers';
 export const RECOMMENDED_CSHARP_EXTENSIONS = [
   'ms-dotnettools.csharp',
   'ms-dotnettools.csdevkit',
@@ -79,37 +80,90 @@ function escapeXml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+export interface DirectoryBuildPropsOptions {
+  analyzerDll?: string;
+  analyzersEnabled?: boolean;
+}
+
 export function mergeDirectoryBuildProps(
   existingContent: string | undefined,
-  binDir: string
+  binDir: string,
+  options: DirectoryBuildPropsOptions = {}
 ): string {
-  const dirValue = escapeXml(normalizeTrailingSlash(binDir));
-  const block = [
+  const normalizedBinDir = normalizeTrailingSlash(binDir);
+  const dirValue = escapeXml(normalizedBinDir);
+
+  let analyzerPropValue = '$(BlunderEngineDir)Blunder.Analyzers.dll';
+  if (options.analyzerDll) {
+    const normalizedAnalyzer = options.analyzerDll.replace(/\\/g, '/');
+    const stagedPath = `${normalizedBinDir}Blunder.Analyzers.dll`;
+    if (normalizedAnalyzer.toLowerCase() !== stagedPath.toLowerCase()) {
+      analyzerPropValue = escapeXml(normalizedAnalyzer);
+    }
+  }
+
+  const analyzersEnabled = options.analyzersEnabled !== false;
+  const propsLines = [
     `  <PropertyGroup Label="${BLUNDER_PROPS_LABEL}">`,
     `    <BlunderEngineDir Condition="'$(BlunderEngineDir)' == ''">${dirValue}</BlunderEngineDir>`,
-    `  </PropertyGroup>`,
+  ];
+  if (analyzersEnabled) {
+    propsLines.push(
+      `    <BlunderAnalyzerDll Condition="'$(BlunderAnalyzerDll)' == ''">${analyzerPropValue}</BlunderAnalyzerDll>`
+    );
+  }
+  propsLines.push(`  </PropertyGroup>`);
+  const propsBlock = propsLines.join('\n');
+
+  const analyzerItemBlock = [
+    `  <ItemGroup Label="${BLUNDER_ANALYZERS_LABEL}">`,
+    `    <Analyzer Include="$(BlunderAnalyzerDll)" Condition="'$(BlunderAnalyzerDll)' != '' and Exists('$(BlunderAnalyzerDll)')" />`,
+    `  </ItemGroup>`,
   ].join('\n');
 
   if (!existingContent || existingContent.trim().length === 0) {
-    return `<Project>\n${block}\n</Project>\n`;
+    const parts = analyzersEnabled ? [propsBlock, analyzerItemBlock] : [propsBlock];
+    return `<Project>\n${parts.join('\n')}\n</Project>\n`;
   }
 
-  const labelRegex = new RegExp(
+  const propsRegex = new RegExp(
     `[ \\t]*<PropertyGroup\\s+Label=["']${BLUNDER_PROPS_LABEL}["'][^>]*>[\\s\\S]*?<\\/PropertyGroup>`,
     'i'
   );
-  if (labelRegex.test(existingContent)) {
-    return existingContent.replace(labelRegex, block);
+  const analyzersRegex = new RegExp(
+    `\\r?\\n?[ \\t]*<ItemGroup\\s+Label=["']${BLUNDER_ANALYZERS_LABEL}["'][^>]*>[\\s\\S]*?<\\/ItemGroup>`,
+    'i'
+  );
+
+  let result = existingContent;
+  if (propsRegex.test(result)) {
+    result = result.replace(propsRegex, propsBlock);
+  } else {
+    const closingIdx = result.lastIndexOf('</Project>');
+    if (closingIdx >= 0) {
+      const before = result.slice(0, closingIdx).replace(/\s*$/, '');
+      const after = result.slice(closingIdx);
+      result = `${before}\n${propsBlock}\n${after}`;
+    } else {
+      result = `${result.trimEnd()}\n<Project>\n${propsBlock}\n</Project>\n`;
+    }
   }
 
-  const closingIdx = existingContent.lastIndexOf('</Project>');
-  if (closingIdx >= 0) {
-    const before = existingContent.slice(0, closingIdx).replace(/\s*$/, '');
-    const after = existingContent.slice(closingIdx);
-    return `${before}\n${block}\n${after}`;
+  // Always strip the previous managed analyzer ItemGroup cleanly before re-inserting.
+  result = result.replace(analyzersRegex, '');
+
+  if (analyzersEnabled) {
+    const closingIdx = result.lastIndexOf('</Project>');
+    if (closingIdx >= 0) {
+      const before = result.slice(0, closingIdx).replace(/\s*$/, '');
+      const after = result.slice(closingIdx);
+      result = `${before}\n${analyzerItemBlock}\n${after}`;
+    } else {
+      result = `${result.trimEnd()}\n${analyzerItemBlock}\n`;
+    }
   }
 
-  return `${existingContent.trimEnd()}\n<Project>\n${block}\n</Project>\n`;
+  return result;
 }
 
 interface TasksJson {
@@ -288,13 +342,18 @@ function readOptional(filePath: string): string | undefined {
   return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : undefined;
 }
 
+export interface SyncWorkspaceOptions {
+  analyzersEnabled?: boolean;
+}
+
 export interface SyncWorkspaceResult {
   updatedFiles: string[];
 }
 
 export function syncWorkspaceFiles(
   project: BlunderProject,
-  engine: EngineInstallation
+  engine: EngineInstallation,
+  options: SyncWorkspaceOptions = {}
 ): SyncWorkspaceResult {
   const updatedFiles: string[] = [];
   const vscodeDir = path.join(project.root, '.vscode');
@@ -309,7 +368,13 @@ export function syncWorkspaceFiles(
   };
 
   const propsPath = path.join(project.root, 'Directory.Build.props');
-  writeIfChanged(propsPath, mergeDirectoryBuildProps(readOptional(propsPath), engine.binDir));
+  writeIfChanged(
+    propsPath,
+    mergeDirectoryBuildProps(readOptional(propsPath), engine.binDir, {
+      analyzerDll: engine.analyzerDll,
+      analyzersEnabled: options.analyzersEnabled,
+    })
+  );
 
   const tasksPath = path.join(vscodeDir, 'tasks.json');
   writeIfChanged(

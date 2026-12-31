@@ -39,15 +39,40 @@ test('mergeDirectoryBuildProps preserves user properties and updates Blunder blo
   <PropertyGroup Label="UserProps">
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SomeUserPkg" Version="1.0.0" />
+  </ItemGroup>
   <PropertyGroup Label="BlunderVSCodeSync">
     <BlunderEngineDir Condition="'$(BlunderEngineDir)' == ''">/old/path/</BlunderEngineDir>
   </PropertyGroup>
+  <ItemGroup Label="BlunderVSCodeSyncAnalyzers">
+    <Analyzer Include="/old/analyzer.dll" />
+  </ItemGroup>
 </Project>
 `;
   const updated = mergeDirectoryBuildProps(existing, 'E:\\engine\\bin\\Debug');
   assert.match(updated, /<LangVersion>latest<\/LangVersion>/);
+  assert.match(updated, /<PackageReference Include="SomeUserPkg" Version="1\.0\.0" \/>/);
   assert.match(updated, /E:\/engine\/bin\/Debug\//);
+  assert.match(updated, /\$\(BlunderEngineDir\)Blunder\.Analyzers\.dll/);
+  assert.match(updated, /Exists\('\$\(BlunderAnalyzerDll\)'\)/);
   assert.doesNotMatch(updated, /\/old\/path\//);
+  assert.doesNotMatch(updated, /\/old\/analyzer\.dll/);
+
+  // Fallback analyzer path outside binDir
+  const fallback = mergeDirectoryBuildProps(existing, 'E:\\engine\\bin\\Debug', {
+    analyzerDll: 'E:\\engine\\engine\\managed\\Blunder.Analyzers\\bin\\Release\\netstandard2.0\\Blunder.Analyzers.dll',
+  });
+  assert.match(fallback, /E:\/engine\/engine\/managed\/Blunder\.Analyzers\/bin\/Release\/netstandard2\.0\/Blunder\.Analyzers\.dll/);
+
+  // Disabling analyzers cleanly removes the managed ItemGroup while keeping user entries
+  const disabled = mergeDirectoryBuildProps(updated, 'E:\\engine\\bin\\Debug', {
+    analyzersEnabled: false,
+  });
+  assert.doesNotMatch(disabled, /BlunderVSCodeSyncAnalyzers/);
+  assert.doesNotMatch(disabled, /<Analyzer /);
+  assert.match(disabled, /<PackageReference Include="SomeUserPkg" Version="1\.0\.0" \/>/);
+  assert.match(disabled, /<LangVersion>latest<\/LangVersion>/);
 });
 
 test('mergeTasksJson parses JSONC and preserves unrelated user tasks', () => {

@@ -1,8 +1,8 @@
 {
   "name": "blunder-vscode",
   "displayName": "Blunder Engine",
-  "description": "C# scripting, workspace sync, debugging, templates, and hot reload for Blunder Engine projects.",
-  "version": "0.1.0",
+  "description": "C# scripting, Roslyn analyzers, asset/scene IntelliSense, workspace sync, debugging, templates, and hot reload for Blunder Engine projects.",
+  "version": "0.2.0",
   "publisher": "blunder-engine",
   "license": "MIT",
   "engines": {
@@ -24,7 +24,8 @@
     "onCommand:blunder.buildAndReload",
     "onCommand:blunder.newBehaviourScript",
     "onCommand:blunder.launchPlayerAndGetPid",
-    "onCommand:blunder.pickEngineProcess"
+    "onCommand:blunder.pickEngineProcess",
+    "onCommand:blunder.reindexProject"
   ],
   "main": "./out/src/extension.js",
   "contributes": {
@@ -60,6 +61,10 @@
       {
         "command": "blunder.pickEngineProcess",
         "title": "Blunder: Pick Running Editor/Player Process"
+      },
+      {
+        "command": "blunder.reindexProject",
+        "title": "Blunder: Reindex Assets & Scenes"
       }
     ],
     "configuration": {
@@ -89,13 +94,32 @@
           "type": "string",
           "default": "",
           "description": "Override path for the Blunder Editor MCP named pipe (Windows) or Unix domain socket (Linux/macOS)."
+        },
+        "blunder.analyzers.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Wire Blunder.Analyzers.dll into Directory.Build.props during workspace sync for real-time Behaviour diagnostics and code fixes."
+        },
+        "blunder.pathDiagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Validate Blunder asset paths, audio keys, and scene entity/group names in C# string literals."
+        },
+        "blunder.pathDiagnostics.severity": {
+          "type": "string",
+          "enum": [
+            "warning",
+            "information"
+          ],
+          "default": "warning",
+          "description": "Severity level for unresolved Blunder path diagnostics."
         }
       }
     }
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test out/test/projectDetection.test.js out/test/engineDiscovery.test.js out/test/workspaceSync.test.js out/test/mcpClient.test.js out/test/reloadService.test.js out/test/scriptTemplate.test.js out/test/debugSupport.test.js",
+    "test": "npm run compile && node --test out/test/projectDetection.test.js out/test/engineDiscovery.test.js out/test/workspaceSync.test.js out/test/mcpClient.test.js out/test/reloadService.test.js out/test/scriptTemplate.test.js out/test/debugSupport.test.js out/test/sceneParser.test.js out/test/projectIndex.test.js out/test/csharpPathContext.test.js out/test/languageProviderLogic.test.js",
     "package": "npm run compile && npx vsce package --no-dependencies"
   },
   "devDependencies": {

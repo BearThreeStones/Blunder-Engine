@@ -654,6 +654,29 @@ if(WIN32)
     target_link_libraries(blunder_engine_core PRIVATE d3d12 dxgi ws2_32)
 elseif(UNIX AND NOT APPLE)
     target_link_libraries(blunder_engine_core PRIVATE ${CMAKE_DL_LIBS})
+    # Official Slint Linux SDK libslint_cpp.so has no SONAME, so CMake rewrites
+    # even a direct file path in target_link_libraries() to -lslint_cpp (via
+    # CMAKE_PLATFORM_USES_PATH_WHEN_NO_SONAME / CheckSharedLibNoSOName), making
+    # DT_NEEDED the bare name resolved via LD_LIBRARY_PATH/RUNPATH. Pass the
+    # absolute SDK library path directly to ld with --no-as-needed so DT_NEEDED
+    # pins that exact file (and precedes Slint::Slint's -lslint_cpp).
+    if(DEFINED _slint_install_dir)
+        set(_blunder_slint_sdk_so "${_slint_install_dir}/lib/libslint_cpp.so")
+        if(TARGET slint_cpp-shared)
+            set(_blunder_slint_so "$<TARGET_FILE:slint_cpp-shared>")
+        elseif(EXISTS "${_blunder_slint_sdk_so}")
+            set(_blunder_slint_so "${_blunder_slint_sdk_so}")
+        endif()
+        if(DEFINED _blunder_slint_so)
+            target_link_options(blunder_engine_core PRIVATE
+                "-Wl,--push-state,--no-as-needed"
+                "${_blunder_slint_so}"
+                "-Wl,--pop-state"
+            )
+            unset(_blunder_slint_so)
+        endif()
+        unset(_blunder_slint_sdk_so)
+    endif()
 endif()
 
 if(TRACY_ENABLE)
@@ -975,4 +998,34 @@ if(BLUNDER_DOTNET_EXE)
 else()
     message(WARNING
         "dotnet SDK not found on PATH; skipping Blunder.ScriptsCatalog build.")
+endif()
+
+# ---------------------------------------------------------------------------
+# Blunder.Analyzers — Roslyn analyzer & code fixes for C# Behaviour scripts.
+# Stages beside bin/<Config>/ for VS Code workspace sync and MSBuild.
+# ---------------------------------------------------------------------------
+set(BLUNDER_ANALYZERS_CSPROJ
+    "${CMAKE_SOURCE_DIR}/engine/managed/Blunder.Analyzers/Blunder.Analyzers.csproj")
+set(BLUNDER_ANALYZERS_DLL_SRC
+    "${CMAKE_SOURCE_DIR}/engine/managed/Blunder.Analyzers/bin/$<CONFIG>/netstandard2.0/Blunder.Analyzers.dll")
+set(BLUNDER_ANALYZERS_DLL_DST
+    "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/Blunder.Analyzers.dll")
+
+if(BLUNDER_DOTNET_EXE)
+    add_custom_target(blunder_analyzers ALL
+        COMMAND "${BLUNDER_DOTNET_EXE}" build "${BLUNDER_ANALYZERS_CSPROJ}"
+                -c $<CONFIG> --nologo
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_ANALYZERS_DLL_SRC}"
+                "${BLUNDER_ANALYZERS_DLL_DST}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Building Blunder.Analyzers and staging beside bin/<Config>/"
+        VERBATIM
+        SOURCES "${BLUNDER_ANALYZERS_CSPROJ}"
+    )
+else()
+    message(WARNING
+        "dotnet SDK not found on PATH; skipping Blunder.Analyzers build.")
 endif()
