@@ -90,12 +90,42 @@ test('enumerateEngineBuilds finds multiple build configurations and prefers ninj
   try {
     makeFakeEngine(tmp, 'build/ninja-release/bin/Release');
     const debugBin = makeFakeEngine(tmp, 'build/ninja-debug/bin/Debug');
+    const stagedAnalyzer = path.join(debugBin, 'Blunder.Analyzers.dll');
+    fs.writeFileSync(stagedAnalyzer, '', 'utf8');
+
     const builds = enumerateEngineBuilds(tmp);
     assert.equal(builds.length, 2);
     assert.equal(path.resolve(builds[0].binDir), path.resolve(debugBin));
     assert.equal(builds[0].hasEditor, true);
     assert.equal(builds[0].hasPlayer, true);
     assert.equal(builds[0].hasApiDll, true);
+    assert.equal(path.resolve(builds[0].analyzerDll!), path.resolve(stagedAnalyzer));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('inspectBinDir falls back to engine-tree Blunder.Analyzers.dll when not staged beside binDir', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blunder-analyzer-fb-'));
+  try {
+    const debugBin = makeFakeEngine(tmp, 'build/ninja-debug/bin/Debug');
+    const fallbackDll = path.join(
+      tmp,
+      'engine',
+      'managed',
+      'Blunder.Analyzers',
+      'bin',
+      'Release',
+      'netstandard2.0',
+      'Blunder.Analyzers.dll'
+    );
+    fs.mkdirSync(path.dirname(fallbackDll), { recursive: true });
+    fs.writeFileSync(fallbackDll, '', 'utf8');
+
+    const builds = enumerateEngineBuilds(tmp);
+    assert.equal(builds.length, 1);
+    assert.equal(path.resolve(builds[0].binDir), path.resolve(debugBin));
+    assert.equal(path.resolve(builds[0].analyzerDll!), path.resolve(fallbackDll));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

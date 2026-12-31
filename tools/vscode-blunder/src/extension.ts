@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
@@ -10,12 +11,14 @@ import {
   enumerateEngineBuilds,
   inspectBinDir,
 } from './engineDiscovery';
+import { PathDiagnosticsController, registerLanguageProviders } from './languageProviders';
 import { pingMcp } from './mcpClient';
 import { detectBlunderProject, findBlunderProjectInFolders } from './projectDetection';
 import { reloadScripts } from './reloadService';
 import { createBehaviourScriptFile, validateCSharpIdentifier } from './scriptTemplate';
 import { BlunderStatusBar } from './statusBar';
 import type { BlunderProject, EngineInstallation, SourceLocation } from './types';
+import { WorkspaceIndexController } from './workspaceIndexController';
 import { syncWorkspaceFiles, TASK_LABELS } from './workspaceSync';
 
 const CSHARP_EXTENSION_IDS = ['ms-dotnettools.csharp', 'ms-dotnettools.csdevkit'];
@@ -100,8 +103,59 @@ export function activate(context: vscode.ExtensionContext): void {
   let activeProject: BlunderProject | undefined;
   let activeEngine: EngineInstallation | undefined;
   let manualEngineOverride: EngineInstallation | undefined;
+  let indexController: WorkspaceIndexController | undefined;
+  let indexUpdateSub: vscode.Disposable | undefined;
   let mcpConnected = false;
   let reloadInFlight = false;
+
+  const pathDiagnostics = new PathDiagnosticsController(() => indexController);
+  context.subscriptions.push(pathDiagnostics);
+  registerLanguageProviders(context, () => indexController);
+
+  const ensureIndexController = (project: BlunderProject | undefined): WorkspaceIndexController | undefined => {
+    if (!project) {
+      indexUpdateSub?.dispose();
+      indexUpdateSub = undefined;
+      indexController?.dispose();
+      indexController = undefined;
+      pathDiagnostics.diagnoseAllOpen();
+      return undefined;
+    }
+    if (
+      indexController &&
+      path.resolve(indexController.projectRoot) === path.resolve(project.root)
+    ) {
+      return indexController;
+    }
+    indexUpdateSub?.dispose();
+    indexController?.dispose();
+    indexController = new WorkspaceIndexController(project.root, output);
+    indexUpdateSub = indexController.onDidUpdate(() => {
+      pathDiagnostics.diagnoseAllOpen();
+    });
+    void indexController.ensureIndexed();
+    return indexController;
+  };
+
+  const syncWithAnalyzerHint = (project: BlunderProject, engine: EngineInstallation) => {
+    const analyzersEnabled = getConfig().get<boolean>('analyzers.enabled', true);
+    const res = syncWorkspaceFiles(project, engine, { analyzersEnabled });
+    if (analyzersEnabled && !engine.analyzerDll) {
+      const analyzerCsproj = path.join(
+        engine.engineRoot,
+        'engine',
+        'managed',
+        'Blunder.Analyzers',
+        'Blunder.Analyzers.csproj'
+      );
+      if (fs.existsSync(analyzerCsproj)) {
+        output.appendLine(
+          `[analyzer] Blunder.Analyzers.dll not found beside ${engine.binDir}. Build it with: dotnet build "${analyzerCsproj}" -c Release`
+        );
+      }
+    }
+    return res;
+  };
 
   const resolveProject = (): BlunderProject | undefined => {
     const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
@@ -188,6 +242,7 @@ export function activate(context: vscode.ExtensionContext): void {
   resolveProject();
   if (activeProject) {
     resolveEngine();
+    ensureIndexController(activeProject);
     output.appendLine(
       `[detect] Found Blunder project "${activeProject.name}" (${activeProject.detectionReasons.join(', ')})`
     );
@@ -201,6 +256,25 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Commands
   context.subscriptions.push(
+    {
+      dispose: () => {
+        indexUpdateSub?.dispose();
+        indexController?.dispose();
+      },
+    },
+    vscode.commands.registerCommand('blunder.reindexProject', async () => {
+      const project = resolveProject();
+      const ctrl = ensureIndexController(project);
+      if (!ctrl) {
+        vscode.window.showErrorMessage('No Blunder project detected in the current workspace.');
+        return;
+      }
+      await ctrl.reindex();
+      vscode.window.setStatusBarMessage(
+        `Blunder index updated (${ctrl.index.scenes.size} scenes, ${ctrl.index.assets.size} assets).`,
+        4000
+      );
+    }),
     vscode.commands.registerCommand('blunder.syncWorkspace', async () => {
       const project = resolveProject();
       if (!project) {
@@ -212,7 +286,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showErrorMessage('Unable to locate a Blunder Engine build directory.');
         return;
       }
-      const res = syncWorkspaceFiles(project, engine);
+      const res = syncWithAnalyzerHint(project, engine);
       const count = res.updatedFiles.length;
       const summary =
         count > 0
@@ -339,7 +413,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.ConfigurationTarget.Workspace
       );
       if (project) {
-        syncWorkspaceFiles(project, selected);
+        syncWithAnalyzerHint(project, selected);
       }
       await refreshConnectionStatus();
       vscode.window.showInformationMessage(`Active Blunder build set to: ${selected.binDir}`);
@@ -349,7 +423,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const project = resolveProject();
       const engine = await ensureEngineSelected();
       if (project && engine) {
-        syncWorkspaceFiles(project, engine);
+        syncWithAnalyzerHint(project, engine);
       }
       await runNamedTask(TASK_LABELS.build);
     }),
@@ -362,7 +436,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       const engine = await ensureEngineSelected();
       if (engine) {
-        syncWorkspaceFiles(project, engine);
+        syncWithAnalyzerHint(project, engine);
       }
       await runNamedTask(TASK_LABELS.test);
     }),
@@ -494,6 +568,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       const detected = resolveProject();
+      ensureIndexController(detected);
       if (detected) {
         resolveEngine();
         void refreshConnectionStatus();

@@ -976,3 +976,33 @@ else()
     message(WARNING
         "dotnet SDK not found on PATH; skipping Blunder.ScriptsCatalog build.")
 endif()
+
+# ---------------------------------------------------------------------------
+# Blunder.Analyzers — Roslyn analyzer & code fixes for C# Behaviour scripts.
+# Stages beside bin/<Config>/ for VS Code workspace sync and MSBuild.
+# ---------------------------------------------------------------------------
+set(BLUNDER_ANALYZERS_CSPROJ
+    "${CMAKE_SOURCE_DIR}/engine/managed/Blunder.Analyzers/Blunder.Analyzers.csproj")
+set(BLUNDER_ANALYZERS_DLL_SRC
+    "${CMAKE_SOURCE_DIR}/engine/managed/Blunder.Analyzers/bin/$<CONFIG>/netstandard2.0/Blunder.Analyzers.dll")
+set(BLUNDER_ANALYZERS_DLL_DST
+    "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/Blunder.Analyzers.dll")
+
+if(BLUNDER_DOTNET_EXE)
+    add_custom_target(blunder_analyzers ALL
+        COMMAND "${BLUNDER_DOTNET_EXE}" build "${BLUNDER_ANALYZERS_CSPROJ}"
+                -c $<CONFIG> --nologo
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BLUNDER_ANALYZERS_DLL_SRC}"
+                "${BLUNDER_ANALYZERS_DLL_DST}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Building Blunder.Analyzers and staging beside bin/<Config>/"
+        VERBATIM
+        SOURCES "${BLUNDER_ANALYZERS_CSPROJ}"
+    )
+else()
+    message(WARNING
+        "dotnet SDK not found on PATH; skipping Blunder.Analyzers build.")
+endif()

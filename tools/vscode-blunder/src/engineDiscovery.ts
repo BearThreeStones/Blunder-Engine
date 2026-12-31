@@ -64,6 +64,38 @@ export function inferEngineRootFromBinDir(binDir: string): string {
   return path.resolve(binDir);
 }
 
+export function resolveAnalyzerDll(binDir: string, engineRoot: string): string | undefined {
+  const candidates = [
+    path.join(binDir, 'Blunder.Analyzers.dll'),
+    path.join(
+      engineRoot,
+      'engine',
+      'managed',
+      'Blunder.Analyzers',
+      'bin',
+      'Debug',
+      'netstandard2.0',
+      'Blunder.Analyzers.dll'
+    ),
+    path.join(
+      engineRoot,
+      'engine',
+      'managed',
+      'Blunder.Analyzers',
+      'bin',
+      'Release',
+      'netstandard2.0',
+      'Blunder.Analyzers.dll'
+    ),
+  ];
+  for (const candidate of candidates) {
+    if (isFile(candidate)) {
+      return path.resolve(candidate);
+    }
+  }
+  return undefined;
+}
+
 export function inspectBinDir(
   binDir: string,
   engineRoot?: string,
@@ -86,6 +118,7 @@ export function inspectBinDir(
   }
 
   const root = engineRoot ? path.resolve(engineRoot) : inferEngineRootFromBinDir(resolvedBin);
+  const analyzerDll = resolveAnalyzerDll(resolvedBin, root);
   const relLabel = path.relative(root, resolvedBin).replace(/\\/g, '/');
   const label =
     labelOverride ||
@@ -98,6 +131,7 @@ export function inspectBinDir(
     editorExecutable: hasEditor ? editorCandidate : undefined,
     playerExecutable: hasPlayer ? playerCandidate : undefined,
     apiDll: hasApiDll ? apiCandidate : undefined,
+    analyzerDll,
     hasEditor,
     hasPlayer,
     hasApiDll,
@@ -284,6 +318,7 @@ function candidateToInstallation(
     editorExecutable: candidate.editorExecutable,
     playerExecutable: candidate.playerExecutable,
     apiDll: candidate.apiDll,
+    analyzerDll: candidate.analyzerDll,
     source,
     detail,
   };

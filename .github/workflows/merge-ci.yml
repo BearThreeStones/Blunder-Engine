@@ -242,6 +242,26 @@ jobs:
           Invoke-TimedStep "ctest" { ctest --test-dir build/vs2026-debug/engine/src/tests -C Debug --output-on-failure --no-tests=error -R $env:MERGE_CI_CTEST_REGEX }
           Write-TimingSummary
 
+      - name: Managed Analyzer & VS Code Extension Tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet test engine/managed/Blunder.Analyzers.Tests/Blunder.Analyzers.Tests.csproj -c Debug --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Get-Command npm -ErrorAction SilentlyContinue) {
+            Push-Location tools/vscode-blunder
+            try {
+              npm ci
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              npm test
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              Pop-Location
+            }
+          } else {
+            Write-Host "npm not found on Windows runner; skipping VS Code extension tests here (covered by Linux job)."
+          }
+
   linux:
     name: Linux
     runs-on: ubuntu-latest
@@ -361,3 +381,25 @@ jobs:
           echo "[timing] step=ctest exit=${rc} elapsed_s=${elapsed}"
           echo "| ctest | ${rc} | ${elapsed} |" >> "${GITHUB_STEP_SUMMARY}"
           exit "${rc}"
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Managed Analyzer Tests
+        run: |
+          set -euo pipefail
+          dotnet test engine/managed/Blunder.Analyzers.Tests/Blunder.Analyzers.Tests.csproj -c Debug --nologo
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: VS Code Extension Tests
+        working-directory: tools/vscode-blunder
+        run: |
+          set -euo pipefail
+          npm ci
+          npm test
