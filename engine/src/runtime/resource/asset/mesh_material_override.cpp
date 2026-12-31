@@ -94,6 +94,12 @@ eastl::shared_ptr<MaterialAsset> cloneMaterialAsset(const MaterialAsset& source)
       source.getAlphaMode(), source.getAlphaCutoff(), source.isDoubleSided(),
       source.isUnlit());
   copy->setCameraFadeEnabled(source.isCameraFadeEnabled());
+  if (source.hasPaperColor()) {
+    copy->setPaperColor(source.getPaperColor());
+  } else {
+    copy->setPaperCard(source.isPaperCard());
+  }
+  copy->setWaterFilm(source.isWaterFilm());
   return copy;
 }
 
@@ -133,6 +139,9 @@ void applyMeshMaterialOverride(
   }
   if (overlay.camera_fade.present) {
     material.setCameraFadeEnabled(overlay.camera_fade.value);
+  }
+  if (overlay.paper_card.present) {
+    material.setPaperCard(overlay.paper_card.value);
   }
   if (overlay.base_color.present) {
     material.setBaseColorFactor(overlay.base_color.value);

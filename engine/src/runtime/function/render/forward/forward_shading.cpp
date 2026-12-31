@@ -222,23 +222,11 @@ void finalizeImportedPbrSampling(ForwardMeshUniformData& mesh_ubo,
           material->getNormalTextureAsset()) {
     normal_uri = normal->getVirtualPath().c_str();
   }
-  const char* albedo_uri = nullptr;
-  if (const eastl::shared_ptr<Texture2DAsset>& albedo =
-          material->getBaseColorTextureAsset()) {
-    albedo_uri = albedo->getVirtualPath().c_str();
-  }
   const bool roughness_only = metallicRoughnessUriIsRoughnessOnly(mr_uri);
   const bool paper_grain = textureUriIsPaperGrain(normal_uri);
-  const bool path_paper = textureUriIsPathPaperAlbedo(albedo_uri);
-  const bool snow_paper = textureUriIsSnowPatchAlbedo(albedo_uri);
-  const bool plateau_snow = textureUriIsPlateauSnowAlbedo(albedo_uri);
-  const bool wall_snow = textureUriIsWallSnowAlbedo(albedo_uri);
-  const bool creek_paper = textureUriIsCreekPaperAlbedo(albedo_uri);
-  const bool water_film = textureUriIsWaterSurfaceFilm(albedo_uri);
   const bool dielectric_card =
-      !water_film &&
-      (roughness_only || paper_grain || path_paper || snow_paper ||
-       plateau_snow || wall_snow || creek_paper || material->isPaperCard());
+      !material->isWaterFilm() &&
+      (roughness_only || paper_grain || material->isPaperCard());
   if (dielectric_card) {
     mesh_ubo.metallic_roughness_factors.x = resolveImportedMetallicFactor(
         mesh_ubo.metallic_roughness_factors.x, GltfMaterialExtras{}, mr_uri);
@@ -301,10 +289,9 @@ void fillPbrMaterialFields(ForwardMeshUniformData& mesh_ubo,
       mr_uri = mr->getVirtualPath().c_str();
     }
     mesh_ubo.material_flags.x = material->isUnlit() ? 1.0f : 0.0f;
-    // y = has albedo map. Slot 0 is the smoke checker; untextured GEO
-    // (snow patches) must use baseColorFactor, not bindless 0. Dummy paths,
-    // dummy snow patches, plateau snow, and wall snow paper bind Godot albedo so
-    // this flag is 1 and COLOR_0 RGB is skipped.
+    // y = has albedo map. Slot 0 is the smoke checker; untextured geometry
+    // uses baseColorFactor, not bindless 0. Paper-card materials with a bound
+    // albedo map set this flag to 1 and skip COLOR_0 RGB tinting.
     mesh_ubo.material_flags.y =
         material->hasBaseColorTexture() ? 1.0f : 0.0f;
     mesh_ubo.material_flags.z = 0.0f;
@@ -322,7 +309,8 @@ void fillPbrMaterialFields(ForwardMeshUniformData& mesh_ubo,
       roughness > 0.999f) {
     metallic = 0.0f;
   }
-  if (has_metallic_roughness_texture) {
+  if (has_metallic_roughness_texture &&
+      !(material != nullptr && material->isWaterFilm())) {
     metallic = resolveImportedMetallicFactor(metallic, GltfMaterialExtras{},
                                              mr_uri);
   }

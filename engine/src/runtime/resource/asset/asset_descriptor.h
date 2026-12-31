@@ -82,6 +82,7 @@ struct MeshMaterialOverride {
   OptionalOverrideBool unlit;
   OptionalOverrideBool double_sided;
   OptionalOverrideBool camera_fade;
+  OptionalOverrideBool paper_card;
   OptionalOverrideVec4 base_color;
   OptionalOverrideFloat metallic;
   OptionalOverrideFloat roughness;
@@ -96,7 +97,7 @@ struct MeshMaterialOverride {
 
   bool empty() const {
     return !unlit.present && !double_sided.present && !camera_fade.present &&
-           !base_color.present &&
+           !paper_card.present && !base_color.present &&
            !metallic.present && !roughness.present && !ambient.present &&
            !diffuse.present && !specular.present && !shininess.present &&
            !base_color_texture.present &&
@@ -107,6 +108,7 @@ struct MeshMaterialOverride {
   bool operator==(const MeshMaterialOverride& other) const {
     return unlit == other.unlit && double_sided == other.double_sided &&
            camera_fade == other.camera_fade &&
+           paper_card == other.paper_card &&
            base_color == other.base_color && metallic == other.metallic &&
            roughness == other.roughness && ambient == other.ambient &&
            diffuse == other.diffuse && specular == other.specular &&
@@ -163,6 +165,9 @@ struct MeshCookedMaterialSidecar {
   bool double_sided{false};
   bool unlit{false};
   bool camera_fade{false};
+  bool paper_card{false};
+  bool water_film{false};
+  bool promote_water_to_opaque{false};
   eastl::string base_color_texture;
   eastl::string metallic_roughness_texture;
   eastl::string normal_texture;

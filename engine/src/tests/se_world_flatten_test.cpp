@@ -343,6 +343,7 @@ void testStonePlateauLibraryExpandsDeckGeo() {
   options.layout_gltf = root / "SE-world.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
+  options.rules.multi_geo_library_tokens.push_back("stone_plateaus/");
   Scene scene;
   const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
   expect_true("plateau bake ok", stats.success);
@@ -439,6 +440,7 @@ void testStoneWallLibraryExpandsSnowGeo() {
   options.layout_gltf = root / "SE-world.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
+  options.rules.multi_geo_library_tokens.push_back("stone_walls/");
   Scene scene;
   const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
   expect_true("wall bake ok", stats.success);
@@ -536,6 +538,7 @@ void testBakerBakesColColliders() {
   options.layout_gltf = root / "SE-world.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
+  options.rules.set_path_tokens.push_back("assets/sets/hub/");
   Scene scene;
   const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
   expect_true("2.1 bake ok", stats.success);
@@ -672,6 +675,9 @@ void testBakerBakesPrimitiveCollisionInfo() {
   options.layout_gltf = root / "SE-world.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
+  options.rules.area_only_collider_tokens.push_back("shrubs_and_grass/");
+  options.rules.gameplay_group_rules.push_back(
+      {"shrubs_and_grass/grass/", {"ToppleFoliage", "CollisionGrass"}});
   Scene scene;
   const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
   expect_true("prim bake ok", stats.success);
@@ -1173,26 +1179,26 @@ void testPromotePondIceFilmToOpaque() {
       glm::vec3(0.9f), 8.0f, 0.9f, 1.0f, cgltf_alpha_mode_blend, 0.5f, true,
       false);
   expect_true("ice film starts transparent", ice->usesForwardTransparentPass());
-  ice->promoteWaterSurfaceFilmToOpaque();
+  ice->applyWaterSurfaceFilmRules(true);
   expect_true("ice film becomes opaque", !ice->usesForwardTransparentPass());
   expect_true("ice film alpha 1", ice->getBaseColorFactor().a >= 0.999f);
   expect_true("ice film dielectric", ice->getMetallicFactor() < 0.01f);
 
   Asset::Meta bubble_tex_meta;
   bubble_tex_meta.virtual_path =
-      "resources/se-world/assets/textures/pond_underwater_bubbles.png";
+      "resources/Models/underwater_bubbles.png";
   auto bubble_tex = eastl::make_shared<Texture2DAsset>(
       eastl::move(bubble_tex_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{0, 0, 0, 0});
   Asset::Meta bubble_meta;
-  bubble_meta.virtual_path = "pond_underwater_bubbles";
+  bubble_meta.virtual_path = "underwater_bubbles";
   auto bubbles = eastl::make_shared<MaterialAsset>(
       eastl::move(bubble_meta), glm::vec4(0.68f, 0.77f, 1.0f, 0.2f),
       AssetHandle{}, bubble_tex, nullptr, nullptr, nullptr, glm::vec3(0.15f),
       glm::vec3(1.0f), glm::vec3(0.4f), 32.0f, 0.0f, 0.9f,
       cgltf_alpha_mode_blend, 0.5f, true, false);
-  bubbles->promoteWaterSurfaceFilmToOpaque();
-  expect_true("bubbles stay transparent",
+  bubbles->applyWaterSurfaceFilmRules(false);
+  expect_true("non-promoted film stays transparent",
               bubbles->usesForwardTransparentPass());
 }
 
@@ -1233,6 +1239,13 @@ void testMissingIdAliasAndGameplayGroups() {
   options.layout_gltf = root / "SE-world.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
+  options.rules.area_only_collider_tokens.push_back("shrubs_and_grass/");
+  options.rules.missing_asset_id_aliases.push_back(
+      {"9c53197a476fa552", "fae26a3047162dca"});
+  options.rules.gameplay_group_rules.push_back(
+      {"assets/lib/bushes/", {"WiggleBush"}});
+  options.rules.gameplay_group_rules.push_back(
+      {"shrubs_and_grass/", {"ToppleFoliage", "TrippingHazard"}});
   Scene scene;
   const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
   expect_true("alias bake ok", stats.success);

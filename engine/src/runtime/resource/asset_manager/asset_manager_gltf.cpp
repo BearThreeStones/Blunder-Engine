@@ -475,10 +475,6 @@ eastl::shared_ptr<MaterialAsset> AssetManager::loadGltfMaterial(
         gltfTextureImageUri(pbr.metallic_roughness_texture.texture);
   }
 
-  bool dummy_path = materialNameIsDummyPath(material.name);
-  bool dummy_snow = materialNameIsDummySnowPatch(material.name);
-  bool plateau_snow = materialNameIsSnowEdgePlateau(material.name);
-  bool wall_snow = materialNameIsWallSnow(material.name);
   const char* bound_albedo_uri = nullptr;
   if (base_color_texture_asset) {
     bound_albedo_uri = base_color_texture_asset->getVirtualPath().c_str();
@@ -486,60 +482,37 @@ eastl::shared_ptr<MaterialAsset> AssetManager::loadGltfMaterial(
     bound_albedo_uri = gltfTextureImageUri(
         material.pbr_metallic_roughness.base_color_texture.texture);
   }
-  bool creek_paper = textureUriIsCreekPaperAlbedo(bound_albedo_uri);
-  if (!wall_snow) {
-    wall_snow = textureUriIsWallSnowAlbedo(bound_albedo_uri);
-  }
-  if (plateau_snow || wall_snow || creek_paper) {
-    double_sided = true;
-  }
-  if (!base_color_texture_asset && dummy_path) {
-    if (const char* file = dummyPathAlbedoFileName(material.name)) {
-      eastl::string virtual_path("resources/se-world/assets/lib/textures/");
-      virtual_path.append(file);
-      base_color_texture_asset = bindTexture2D(virtual_path);
-      if (base_color_texture_asset) {
-        LOG_INFO("[AssetManager] dummy path {} albedo {}", material.name,
-                 virtual_path.c_str());
+  MaterialImportRuleEval rule_eval = m_material_import_rules.evaluate(
+      material.name, bound_albedo_uri, metallic_roughness_uri);
+  if (!base_color_texture_asset && !rule_eval.fallback_albedo_texture.empty()) {
+    base_color_texture_asset = bindTexture2D(rule_eval.fallback_albedo_texture);
+    if (base_color_texture_asset) {
+      LOG_INFO("[AssetManager] import rule {} albedo {}",
+               material.name != nullptr ? material.name : "(unnamed)",
+               rule_eval.fallback_albedo_texture.c_str());
+      if (rule_eval.has_texture_albedo_rgb) {
+        base_color_factor = glm::vec4(rule_eval.texture_albedo_rgb, 1.0f);
+      } else {
         base_color_factor = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
-        alpha_mode = cgltf_alpha_mode_mask;
-        if (alpha_cutoff < 0.04f) {
-          alpha_cutoff = 0.5f;
-        }
       }
-    }
-    if (!base_color_texture_asset) {
-      float rgb[3] = {0.55f, 0.38f, 0.28f};
-      dummyPathFallbackAlbedoRgb(rgb);
-      base_color_factor = glm::vec4(rgb[0], rgb[1], rgb[2], 1.0f);
-      LOG_WARN("[AssetManager] dummy path {} missing albedo, dirt factor",
-               material.name != nullptr ? material.name : "DUMMY-path");
+      if (rule_eval.has_alpha_mode) {
+        alpha_mode = rule_eval.alpha_mode;
+      }
+      if (rule_eval.has_alpha_cutoff && alpha_cutoff < 0.04f) {
+        alpha_cutoff = rule_eval.alpha_cutoff;
+      }
+      bound_albedo_uri = base_color_texture_asset->getVirtualPath().c_str();
+      rule_eval = m_material_import_rules.evaluate(
+          material.name, bound_albedo_uri, metallic_roughness_uri);
     }
   }
-  if (!base_color_texture_asset && dummy_snow) {
-    if (const char* file = dummySnowPatchAlbedoFileName(material.name)) {
-      eastl::string virtual_path("resources/se-world/assets/textures/");
-      virtual_path.append(file);
-      base_color_texture_asset = bindTexture2D(virtual_path);
-      if (base_color_texture_asset) {
-        LOG_INFO("[AssetManager] dummy snow {} albedo {}", material.name,
-                 virtual_path.c_str());
-        float rgb[3] = {0.92f, 0.971f, 1.0f};
-        dummySnowPatchFallbackAlbedoRgb(rgb);
-        base_color_factor = glm::vec4(rgb[0], rgb[1], rgb[2], 1.0f);
-        alpha_mode = cgltf_alpha_mode_mask;
-        if (alpha_cutoff < 0.04f) {
-          alpha_cutoff = 0.5f;
-        }
-      }
-    }
-    if (!base_color_texture_asset) {
-      float rgb[3] = {0.92f, 0.971f, 1.0f};
-      dummySnowPatchFallbackAlbedoRgb(rgb);
-      base_color_factor = glm::vec4(rgb[0], rgb[1], rgb[2], 1.0f);
-      LOG_WARN("[AssetManager] dummy snow {} missing albedo, snow factor",
-               material.name != nullptr ? material.name : "DUMMY-snow_patch");
-    }
+  if (!base_color_texture_asset && rule_eval.has_fallback_albedo_rgb) {
+    base_color_factor = glm::vec4(rule_eval.fallback_albedo_rgb, 1.0f);
+    LOG_WARN("[AssetManager] import rule {} missing albedo, applying fallback RGB",
+             material.name != nullptr ? material.name : "(unnamed)");
+  }
+  if (rule_eval.has_double_sided && rule_eval.double_sided) {
+    double_sided = true;
   }
 
   GltfMaterialExtras extras{};
@@ -561,8 +534,14 @@ eastl::shared_ptr<MaterialAsset> AssetManager::loadGltfMaterial(
                                   srgbChannelToLinear(extras.albedo_color[2]),
                                   std::clamp(extras.albedo_color[3], 0.0f, 1.0f));
   }
-  metallic_factor = resolveImportedMetallicFactor(
-      metallic_factor, extras, metallic_roughness_uri);
+  const bool roughness_only =
+      !rule_eval.roughness_only_exempt &&
+      metallicRoughnessUriIsRoughnessOnly(metallic_roughness_uri);
+  if (extras.has_metallic) {
+    metallic_factor = extras.metallic;
+  } else if (metallic_factor > 0.999f && roughness_only) {
+    metallic_factor = 0.0f;
+  }
   roughness_factor = resolveImportedRoughnessFactor(roughness_factor, extras);
   const char* normal_uri =
       gltfTextureImageUri(material.normal_texture.texture);
@@ -597,30 +576,16 @@ eastl::shared_ptr<MaterialAsset> AssetManager::loadGltfMaterial(
       specular_color, shininess, metallic_factor, roughness_factor, alpha_mode,
       alpha_cutoff, double_sided, unlit);
   material_asset->promoteOpaqueTexturedBlendToMask();
-  const bool water_film = textureUriIsWaterSurfaceFilm(
-      base_color_texture_asset ? base_color_texture_asset->getVirtualPath().c_str()
-                               : bound_albedo_uri);
-  if (extras.has_paper_color && !water_film) {
+  if (rule_eval.water_film) {
+    material_asset->applyWaterSurfaceFilmRules(
+        rule_eval.promote_water_to_opaque);
+  } else if (extras.has_paper_color) {
     material_asset->setPaperColor(glm::vec3(extras.paper_color[0],
                                            extras.paper_color[1],
                                            extras.paper_color[2]));
-  } else if (!water_film &&
-             (dummy_path || dummy_snow || plateau_snow || wall_snow ||
-              creek_paper || paper_grain_normal ||
-              metallicRoughnessUriIsRoughnessOnly(metallic_roughness_uri) ||
-              textureUriIsCreekPaperAlbedo(
-                  base_color_texture_asset
-                      ? base_color_texture_asset->getVirtualPath().c_str()
-                      : bound_albedo_uri) ||
-              textureUriIsWallSnowAlbedo(
-                  base_color_texture_asset
-                      ? base_color_texture_asset->getVirtualPath().c_str()
-                      : bound_albedo_uri))) {
+  } else if (rule_eval.paper_card || paper_grain_normal || roughness_only) {
     material_asset->markPaperCard();
   }
-  // After extras: ice becomes opaque; creek water stays BLEND dielectric
-  // (near-black albedo must not cover creek-bed paper).
-  material_asset->promoteWaterSurfaceFilmToOpaque();
   m_material_cache[material_key] = material_asset;
   return material_asset;
 }

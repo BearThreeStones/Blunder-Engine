@@ -268,9 +268,9 @@ void buildMixedTestScene(Blunder::SceneInstance& scene,
 
   // 3. Paper color card (setPaperColor) -> MUST BE EXCLUDED.
   {
-    auto mat = makeMaterial("assets/Materials/snow_edge.mat", glm::vec4(1.0f));
+    auto mat = makeMaterial("assets/Materials/paper_trim.mat", glm::vec4(1.0f));
     mat->setPaperColor(glm::vec3(0.9f, 0.92f, 0.95f));
-    auto mesh = makeUnitBoxMesh("assets/Meshes/SL-hub-snow_patches.mesh.yaml", 1.0f, mat);
+    auto mesh = makeUnitBoxMesh("assets/Meshes/paper_sheet.mesh.yaml", 1.0f, mat);
     EntityId e = scene.createEntity("PaperColorCard", glm::vec3(0.0f, 4.0f, 0.0f), id_rot, one);
     MeshRendererComponent mr{};
     mr.mesh = mesh;
@@ -338,13 +338,14 @@ void buildMixedTestScene(Blunder::SceneInstance& scene,
   // 8. Water surface film -> MUST BE EXCLUDED.
   {
     Asset::Meta tmeta{};
-    tmeta.virtual_path = "assets/Textures/creek_water_surface.png";
+    tmeta.virtual_path = "assets/Textures/water_film.png";
     eastl::vector<uint8_t> px = {64, 128, 200, 255};
     auto tex = eastl::make_shared<Texture2DAsset>(eastl::move(tmeta), 1, 1, 4,
                                                   eastl::move(px));
-    auto mat = makeMaterial("assets/Materials/creek.mat", glm::vec4(1.0f),
+    auto mat = makeMaterial("assets/Materials/water.mat", glm::vec4(1.0f),
                             cgltf_alpha_mode_opaque, tex);
-    auto mesh = makeUnitBoxMesh("assets/Meshes/creek_film.mesh.yaml", 1.0f, mat);
+    mat->setWaterFilm(true);
+    auto mesh = makeUnitBoxMesh("assets/Meshes/water_film.mesh.yaml", 1.0f, mat);
     EntityId e = scene.createEntity("WaterFilm", glm::vec3(0.0f, 0.0f, -4.0f), id_rot, one);
     MeshRendererComponent mr{};
     mr.mesh = mesh;

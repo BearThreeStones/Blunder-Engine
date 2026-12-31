@@ -216,6 +216,7 @@ void parseMaterialOverride(const YAML::Node& node, MeshMaterialOverride& out) {
     readOptionalBool(node, "twoSided", out.double_sided);
   }
   readOptionalBool(node, "camera_fade", out.camera_fade);
+  readOptionalBool(node, "paper_card", out.paper_card);
   readOptionalVec4(node, "base_color", out.base_color);
   readOptionalFloat(node, "metallic", out.metallic);
   readOptionalFloat(node, "roughness", out.roughness);
@@ -274,6 +275,7 @@ void serializeMaterialOverride(YAML::Emitter& emitter,
   emitOptionalBool(emitter, "unlit", overlay.unlit);
   emitOptionalBool(emitter, "double_sided", overlay.double_sided);
   emitOptionalBool(emitter, "camera_fade", overlay.camera_fade);
+  emitOptionalBool(emitter, "paper_card", overlay.paper_card);
   if (overlay.base_color.present) {
     emitter << YAML::Key << "base_color" << YAML::Value;
     emitVec4(emitter, overlay.base_color.value);
@@ -605,6 +607,16 @@ bool AssetYaml::parseMeshCookedMaterialSidecar(
     bool camera_fade = false;
     readBoolField(root, "camera_fade", false, camera_fade);
     out_sidecar.camera_fade = camera_fade;
+    bool paper_card = false;
+    readBoolField(root, "paper_card", false, paper_card);
+    out_sidecar.paper_card = paper_card;
+    bool water_film = false;
+    readBoolField(root, "water_film", false, water_film);
+    out_sidecar.water_film = water_film;
+    bool promote_water_to_opaque = false;
+    readBoolField(root, "promote_water_to_opaque", false,
+                  promote_water_to_opaque);
+    out_sidecar.promote_water_to_opaque = promote_water_to_opaque;
     readOptionalStringField(root, "base_color_texture",
                             out_sidecar.base_color_texture);
     readOptionalStringField(root, "metallic_roughness_texture",
@@ -640,6 +652,16 @@ eastl::string AssetYaml::serializeMeshCookedMaterialSidecar(
   emitter << YAML::Key << "unlit" << YAML::Value << sidecar.unlit;
   if (sidecar.camera_fade) {
     emitter << YAML::Key << "camera_fade" << YAML::Value << sidecar.camera_fade;
+  }
+  if (sidecar.paper_card) {
+    emitter << YAML::Key << "paper_card" << YAML::Value << sidecar.paper_card;
+  }
+  if (sidecar.water_film) {
+    emitter << YAML::Key << "water_film" << YAML::Value << sidecar.water_film;
+  }
+  if (sidecar.promote_water_to_opaque) {
+    emitter << YAML::Key << "promote_water_to_opaque" << YAML::Value
+            << sidecar.promote_water_to_opaque;
   }
   emitSidecarPath(emitter, "base_color_texture", sidecar.base_color_texture);
   emitSidecarPath(emitter, "metallic_roughness_texture",
