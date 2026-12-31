@@ -1,10 +1,18 @@
 {
   "schema_version": 1,
-  "generated_from_commit": "352b0b662dd131b70765799c1052ae433fa744b0",
+  "generated_from_commit": "25d5bfc93969d61c1f9b8f8fb8ed518c89f47903",
   "terms": [
+    "dogwalkaudiostats",
     "dogwalk",
     "pinda",
-    "chocomel"
+    "chocomel",
+    "interactableid",
+    "snow_patch",
+    "path_snowman",
+    "bark / interact",
+    "snowgroundbounce",
+    "world_look_enabled",
+    "januaryms"
   ],
   "path_matches": [
     "engine/Resources/Fixtures/dogwalk_test_rig/dogwalk_test_rig.gltf",
@@ -62,6 +70,49 @@
     },
     "engine/src/runtime/core/reflection/engine_c_abi_audio.cpp": {
       "int blunder_audio_get_dogwalk_stats(int* out_placed_sources,": 1
+    },
+    "engine/src/runtime/function/render/deferred/deferred_render_path.cpp": {
+      "const bool world_look = frame_state.world_look_enabled;": 2,
+      "if (!frame_state.world_look_enabled || m_vk_context == nullptr) {": 1,
+      "if (frame_state.world_look_enabled) {": 1,
+      "ubo.ambient_color = frame_state.world_look_enabled": 1
+    },
+    "engine/src/runtime/function/render/forward/forward_frame_state.h": {
+      "bool world_look_enabled{false};": 1
+    },
+    "engine/src/runtime/function/render/gpu_driven/gpu_driven_renderer.cpp": {
+      "if (frame_state.live_scene_lighting && !frame_state.world_look_enabled) {": 1
+    },
+    "engine/src/runtime/function/render/overlay/debug_draw_overlay.cpp": {
+      "state.world_look_enabled ? 1.0f : 0.0f,": 1
+    },
+    "engine/src/runtime/function/render/overlay/overlay_state.h": {
+      "bool world_look_enabled{false};": 1
+    },
+    "engine/src/runtime/function/render/overlay/overlay_system.cpp": {
+      "m_state.world_look_enabled = look_enabled;": 1
+    },
+    "engine/src/runtime/function/render/post/volumetric_fog_pass.cpp": {
+      "(frame_state.world_look_enabled &&": 1
+    },
+    "engine/src/runtime/function/render/render_system_viewport_graph.cpp": {
+      "(frame_state.world_look_enabled &&": 1,
+      "(lighting_frame_state.world_look_enabled &&": 2,
+      "const bool look = frame_state.world_look_enabled;": 1,
+      "display.look_enabled = lighting_frame_state.world_look_enabled;": 2,
+      "frame_state.world_look_enabled &&": 1,
+      "frame_state.world_look_enabled, &frame_state.shading.light_direction,": 1,
+      "lighting_frame_state.world_look_enabled": 2
+    },
+    "engine/src/runtime/function/render/render_system_vulkan_tick.cpp": {
+      "frame_state.world_look_enabled = env->enabled;": 1
+    },
+    "engine/src/runtime/function/render/sdfgi/sdfgi_cascade_math.cpp": {
+      "bool world_look_enabled, const glm::vec3* fallback_sun_dir,": 1,
+      "if (world_look_enabled && world_env != nullptr && world_env->sky_enabled) {": 1
+    },
+    "engine/src/runtime/function/render/sdfgi/sdfgi_cascade_math.h": {
+      "bool world_look_enabled, const glm::vec3* fallback_sun_dir = nullptr,": 1
     },
     "engine/src/tests/CMakeLists.txt": {
       "\"dogwalk_december_gameplay_test.cpp\"": 1,
@@ -226,6 +277,7 @@
       "tree.resolveClipGuid(\"LOOP-chocomel-walk\", resolved_guid));": 1
     },
     "engine/src/tests/asset_import_test.cpp": {
+      "\"(set BLUNDER_DOGWALK_GAME_ROOT or BLUNDER_GODOT_DOGWALK_REPO)\\n\");": 1,
       "\"(set BLUNDER_DOGWALK_GAME_ROOT)\\n\",": 1,
       "\"Chocomel\" / host_bin.filename()));": 1,
       "\"Chocomel.mesh.yaml\",": 2,
@@ -238,6 +290,7 @@
       "\"LOOP-chocomel-walk.animation.yaml\"));": 4,
       "\"LOOP-chocomel-walk.animation.yaml\",": 1,
       "\"LOOP-chocomel-walk.mesh.yaml\"));": 2,
+      "\"SKIP real Chocomel Import \"": 1,
       "\"SKIP real Chocomel Import: missing %s \"": 1,
       "\"real Chocomel batch Mesh descriptor is readable\",": 1,
       "\"real Chocomel idle clip descriptor is readable\",": 1,
@@ -254,7 +307,6 @@
       "// A: the disconnected DogWalk files attach only through multi-select.": 1,
       "// Tasks 5.1/5.2 Import gate: exercise the real DogWalk Chocomel source pack": 1,
       "// skins>=1, meshes>=1, animations=0 - Chocomel-shaped mesh host (no embedded anims).": 1,
-      ": fs::path(\"E:/Godot Projects/dogwalk-repo/pro/game\");": 1,
       "batch_project / \"Resources\" / \"Models\" / \"Chocomel\" / \"companions\";": 1,
       "co_located_project / \"Assets\" / \"Meshes\" / \"Chocomel.mesh.yaml\",": 1,
       "co_located_root / \"chocomel\" / host.filename();": 1,
@@ -288,6 +340,7 @@
       "external_root / \"assets\" / \"char\" / \"chocomel\" / \"Chocomel.gltf\";": 1,
       "external_root / \"assets\" / \"char\" / \"chocomel\" / \"not_a_companion.gltf\";": 1,
       "game_root / \"assets\" / \"char\" / \"chocomel\" / \"Chocomel.gltf\";": 1,
+      "game_root_override = std::getenv(\"BLUNDER_GODOT_DOGWALK_REPO\");": 1,
       "host.parent_path() / \"textures\" / \"chocomel-albedo.png\";": 1,
       "host.parent_path() / \"textures\" / \"chocomel_normal.png\";": 1,
       "idle.parent_path() / \"LOOP-chocomel-idle.bin\";": 1,
@@ -379,6 +432,7 @@
       "tree->setStateClip(\"Wake Up\", \"ACTN-chocomel-wake_up\"));": 1
     },
     "engine/src/tests/dogwalk_import_test_rig.cpp": {
+      "\"Usage: dogwalk_import_test_rig <project_root> (or set \"": 1,
       "\"engine/Resources/Fixtures/dogwalk_test_rig/dogwalk_test_rig.gltf\";": 1,
       "(\"blunder_dogwalk_import_self_\" + std::to_string(std::time(nullptr)));": 1,
       "bool writeDogwalkTestRigScene(const fs::path& project_root,": 1,
@@ -445,24 +499,26 @@
       "// Chocomel / dog-scale sphere (~1 m radius). Old floor of 10 m never zoomed in.": 1
     },
     "engine/src/tests/gpu_skinning_test.cpp": {
-      "\"E:/Blunder Projects/DogWalk/Resources/Models/Chocomel/Chocomel.gltf\";": 1,
-      "\"LOOP-chocomel-idle.anim.yaml\",": 1,
-      "\"LOOP-chocomel-walk.anim.yaml\",": 2,
+      "\"SKIP chocomel rest identity (set BLUNDER_DOGWALK_PROJECT_ROOT \"": 1,
       "\"chocomel %s palette_off=%.5f head_delta=%.5f extent=%.5f \"": 1,
       "\"chocomel %s rest T=(%.5f,%.5f,%.5f) Qxyzw=(%.5f,%.5f,%.5f,%.5f) \"": 1,
       "\"chocomel head CPU rest vs bind max_delta=%.5f v=%zu bind=(%.3f,\"": 1,
       "\"chocomel rest max_off_identity=%.6f worst=%s idx=%zu\\n\",": 1,
+      "(project_root / \"Resources\" / \"Models\" / \"Chocomel\" / \"Chocomel.gltf\")": 1,
       "chocomel_rest_identity();": 1,
+      "const char* env_root = std::getenv(\"BLUNDER_DOGWALK_PROJECT_ROOT\");": 1,
       "expect_true(\"chocomel head rest skin stays near bind\", max_delta < 0.05f);": 1,
       "expect_true(\"chocomel rest palette near identity\", max_off < 0.05f);": 1,
       "expect_true(\"gpu skin joint cap covers Chocomel 318\",": 1,
       "expect_true(\"read GEO-chocomel-head\",": 1,
-      "if (load_clip(\"E:/Blunder Projects/DogWalk/Resources/Animations/Chocomel/\"": 3,
+      "if (load_clip((anim_dir / \"LOOP-chocomel-idle.anim.yaml\")": 1,
+      "if (load_clip((anim_dir / \"LOOP-chocomel-walk.anim.yaml\")": 2,
+      "project_root / \"Resources\" / \"Animations\" / \"Chocomel\";": 1,
       "std::fprintf(stderr, \"FAIL chocomel load_buffers/skins\\n\");": 1,
       "std::fprintf(stderr, \"chocomel %s missing\\n\", label);": 1,
       "std::fprintf(stderr, \"chocomel clip-style vs decompose max_off=%.6f worst=%s\\n\",": 1,
       "std::fprintf(stderr, \"chocomel rest-derived IBM max_off_identity=%.6f\\n\",": 1,
-      "std::fprintf(stderr, \"skip chocomel rest identity (parse %d)\\n\",": 1,
+      "std::fprintf(stdout, \"SKIP chocomel rest identity (missing or parse %d: %s)\\n\",": 1,
       "std::strcmp(data->meshes[i].name, \"GEO-chocomel-head\") == 0) {": 1,
       "void chocomel_rest_identity() {": 1
     },
@@ -489,17 +545,19 @@
       "// DogWalk EnvironmentComponent::sdfgi_min_cell_size progression check.": 1,
       "const SdfgiCascadeSet dogwalk = computeSdfgiCascades(glm::vec3(0.0f), 0.14648438f);": 1,
       "expect_near(\"dogwalk cascade 0 extent ~9.375m\", dogwalk.levels[0].extent, 9.375f, 1e-2f);": 1,
-      "expect_near(\"dogwalk cascade 3 extent ~75.0m\", dogwalk.levels[3].extent, 75.0f, 1e-2f);": 1
+      "expect_near(\"dogwalk cascade 3 extent ~75.0m\", dogwalk.levels[3].extent, 75.0f, 1e-2f);": 1,
+      "state.world_look_enabled = true;": 1
     },
     "engine/src/tests/se_world_flatten_test.cpp": {
+      "\"BLUNDER_DOGWALK_PROJECT_ROOT)\\n\");": 1,
       "\"DogWalk se-world colliders: total=%zu (box=%zu sphere=%zu capsule=%zu \"": 1,
       "\"DogWalk se-world deferred materials leftover=%zu hydrated=%zu\\n\",": 1,
       "\"DogWalk se-world open: %.1f ms entities=%zu renderers=%zu \"": 1,
       "\"DogWalk se-world physics: rebuild=%.1fms tick=%.2fms 60x_shapecast=%.2fms \"": 1,
       "const EntityId chocomel = instance->findEntityByName(\"Chocomel\");": 1,
       "dog_pos = Vec3(instance->getWorldMatrix(chocomel)[3]);": 1,
+      "env = std::getenv(\"BLUNDER_DOGWALK_PROJECT_ROOT\");": 1,
       "expect_true(\"se-world ground raycast hits under Chocomel\", hit_ground);": 1,
-      "fs::path product(\"E:/Blunder Projects/DogWalk\");": 1,
       "if (isValid(chocomel)) {": 1,
       "std::fprintf(stdout, \"DogWalk se-world textured renderers: %zu / %zu\\n\",": 1,
       "std::fprintf(stdout, \"skip DogWalk se-world timing (missing %s)\\n\",": 1,
@@ -513,6 +571,7 @@
       "expect_true(\"Chocomel focus AABB is dog-scale not world-scale\",": 1
     },
     "engine/src/tests/spawn_mesh_primitives_test.cpp": {
+      "\"SKIP Chocomel pose-cache (set BLUNDER_TEST_PROJECT_ROOT)\\n\");": 1,
       "const fs::path descriptor = project / \"Assets\" / \"Meshes\" / \"Chocomel.mesh.yaml\";": 1,
       "eastl::string(\"assets/Meshes/Chocomel.mesh.yaml\"), 0.0f, 0.0f);": 1,
       "expect_true(\"Chocomel spawn leaves pose buffers valid\",": 1,

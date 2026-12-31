@@ -6,8 +6,10 @@ Guardrail 1: block new game-specific hardcoding under engine/.
 Windows PowerShell 5.1+ equivalent of check_engine_hardcoding.py.
 
 Checks tracked files under engine/ (and optionally untracked non-ignored files
-via -IncludeUntracked) for case-insensitive occurrences of DogWalk, Pinda, and
-Chocomel in both file paths and text contents.
+via -IncludeUntracked) for case-insensitive occurrences of DogWalkAudioStats,
+DogWalk, Pinda, Chocomel, InteractableId, snow_patch, path_snowman,
+Bark / Interact, snowGroundBounce, world_look_enabled, and januaryMs in both
+file paths and text contents.
 
 Pre-existing origin/main debt lives in a frozen, ratchet-only baseline JSON.
 Any NEW occurrence must be covered by a separate, time-boxed allowlist YAML
@@ -28,7 +30,22 @@ $ErrorActionPreference = "Stop"
 
 Add-Type -AssemblyName System.Web.Extensions
 
-$TermRegex = New-Object System.Text.RegularExpressions.Regex('(dogwalk|pinda|chocomel)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+$Terms = @(
+    "dogwalkaudiostats",
+    "dogwalk",
+    "pinda",
+    "chocomel",
+    "interactableid",
+    "snow_patch",
+    "path_snowman",
+    "bark / interact",
+    "snowgroundbounce",
+    "world_look_enabled",
+    "januaryms"
+)
+# Order longer/more-specific terms before prefixes (e.g. DogWalkAudioStats before dogwalk).
+$TermPattern = "(" + (($Terms | ForEach-Object { [System.Text.RegularExpressions.Regex]::Escape($_) }) -join "|") + ")"
+$TermRegex = New-Object System.Text.RegularExpressions.Regex($TermPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 $DateRegex = New-Object System.Text.RegularExpressions.Regex('^\d{4}-\d{2}-\d{2}$')
 $WhitespaceRegex = New-Object System.Text.RegularExpressions.Regex('\s+')
 $ValidKinds = @("content", "path", "both")
