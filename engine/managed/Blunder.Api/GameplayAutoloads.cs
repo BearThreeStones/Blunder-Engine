@@ -19,7 +19,6 @@ public static class GameplayAutoloads
             return;
         }
 
-        Launch.ShowLogos();
         GameSettings.Load();
         GameplayHost.InvokeReady();
         Assignment.MarkSceneSnowVisuals();
@@ -66,6 +65,7 @@ public static class GameplayAutoloads
     {
         Ready();
         GameSettings.SyncPendingReload();
+        GameplayHost.InvokeTickStage(GameplayTickStage.PreInput, deltaTime, paused);
         if (Native.IsRegistered)
         {
             PlaytestReadings.PollHotkeys();
@@ -73,6 +73,7 @@ public static class GameplayAutoloads
         InputController.SyncSettingsFromNative();
         InputController.SampleFrame();
         InputController.TickPan(deltaTime);
+        GameplayHost.InvokeTickStage(GameplayTickStage.PreSimulation, deltaTime, paused);
         LeashSim.SyncFromSceneComponent();
         if (!paused)
         {
@@ -101,7 +102,9 @@ public static class GameplayAutoloads
             // without running gameplay tether forces.
             LeashSim.UpdateRibbonVisualOnly();
         }
+        GameplayHost.InvokeTickStage(GameplayTickStage.Simulation, deltaTime, paused);
         CameraRig.Tick(deltaTime, paused);
+        GameplayHost.InvokeTickStage(GameplayTickStage.Camera, deltaTime, paused);
         bool worldDirty = false;
         try
         {
@@ -109,8 +112,12 @@ public static class GameplayAutoloads
         }
         catch (Exception ex)
         {
-            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+            if (Native.IsRegistered)
+            {
+                Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
+            }
         }
+        GameplayHost.InvokeTickStage(GameplayTickStage.PostCamera, deltaTime, paused);
         Topple.Tick(deltaTime);
         Wiggle.Tick(deltaTime);
         if (worldDirty || WorldContent.SyncFromNativeToGameStatus())
@@ -119,6 +126,7 @@ public static class GameplayAutoloads
         }
         Persist.ProcessShellMarkers();
         Persist.Tick(deltaTime);
+        GameplayHost.InvokeTickStage(GameplayTickStage.Late, deltaTime, paused);
         PublishPlaytestNote(deltaTime);
     }
 
@@ -158,21 +166,9 @@ public static class GameplayAutoloads
         LeashSim.ClearFixedAnchor();
         LeashSim.ResetTopology();
         PlaytestReadings.Reset();
-        Launch.Reset();
-        try
-        {
-            GameplayHost.InvokeReset();
-        }
-        catch (Exception ex)
-        {
-            Debug.LogErrorCaptured(ex.ToString(), ex.StackTrace);
-        }
+        GameplayHost.InvokeReset();
 
-        GameplayHost.SetReadyHook(null);
-        GameplayHost.SetResetHook(null);
-        GameplayHost.SetTickHook(null);
-        GameplayHost.SetPostCameraTickHook(null);
-        GameplayHost.SetPlaytestStatusProvider(null);
+        GameplayHost.ClearAllHooks();
         GameplayHost.PrimaryActorGroup = "Player";
         GameplayHost.SecondaryActorGroup = "Companion";
         GameplayHost.DefaultSaveSubdir = "Default";
@@ -197,7 +193,6 @@ public static class GameplayAutoloads
         LeashSim.ClearFixedAnchor();
         LeashSim.ResetTopology();
         PlaytestReadings.Reset();
-        Launch.Reset();
         GameplayHost.InvokeReset();
         Topple.Clear();
         Wiggle.Clear();

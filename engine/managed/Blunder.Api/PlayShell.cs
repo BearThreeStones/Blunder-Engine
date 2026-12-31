@@ -94,6 +94,11 @@ public static class PlayShell
     public static void SetSubtitle(string text, float seconds) =>
         Native.blunder_shell_set_subtitle(text, seconds);
 
+    public static bool ShowSubtitle(string textOrKey, float durationSeconds = 2.5f) =>
+        !string.IsNullOrEmpty(textOrKey) &&
+        Native.IsRegistered &&
+        Native.blunder_game_shell_show_subtitle(textOrKey, durationSeconds) == Native.Ok;
+
     public static bool SendGameShellCommand(int command, float value = 0f) =>
         Native.IsRegistered && Native.blunder_game_shell_command(command, value) == Native.Ok;
 

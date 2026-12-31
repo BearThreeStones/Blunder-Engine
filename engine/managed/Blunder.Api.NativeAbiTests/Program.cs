@@ -518,6 +518,8 @@ static unsafe class Program
         RunResetForReloadTests();
         RunDebugDrawSmokeTests();
         RunTypedMessageTests(in abi);
+        RunGenericPublicApiTests(in abi);
+        RunGameplayHostStageHookTests(in abi);
 
         if (s_failures == 0)
         {
@@ -984,8 +986,6 @@ static unsafe class Program
         Topple.Tick(0.016f);
         Expect(toppleTicks == 1, "Topple ticks");
         Expect(Wiggle.Count == 1, "Wiggle registered");
-        Launch.ShowLogos();
-        Expect(Launch.Shown, "Launch shown");
         int hostReady = 0;
         int hostReset = 0;
         int hostPostCamera = 0;
@@ -4156,5 +4156,541 @@ static unsafe class Program
 
         s_groupObjects.Remove("Dogs");
         ObjectHandle.ClearRegistry();
+    }
+
+    static Vec3 s_testScale = new(1f, 2f, 3f);
+    static Vec3 s_lastMoveDisp;
+    static int s_lastLine3DCount;
+    static int s_lastLine3DVisible;
+    static float s_lastLine3DWidth;
+    static float s_lastLine3DR;
+    static float s_lastLine3DG;
+    static float s_lastLine3DB;
+    static float s_lastLine3DA;
+    static Vec3 s_lastLine3DPt1;
+    static int s_line3DCallsLocal;
+    static CameraView s_testCamView = new(45f, 0.1f, 100f, false, 5.25f, 2f, 0.55f);
+    static int s_testDebugCamActive;
+    static string s_testDebugCamName = "DebugCamA";
+    static float s_testDebugCamFov = 62f;
+    static string s_lastLabel3DText = "";
+    static ulong s_lastLabel3DId;
+    static string s_lastWorldLabelEntity = "";
+    static string s_lastWorldLabelText = "";
+    static string s_lastSubtitleText = "";
+    static float s_lastSubtitleDuration;
+    static ulong s_testFrameId = 42;
+    static bool s_testReturnError;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestGetVec3Scale(
+        ulong id, byte* className, byte* propertyName, float* x, float* y, float* z)
+    {
+        if (s_testReturnError || id == 0 || x == null || y == null || z == null)
+            return Native.Error;
+        *x = s_testScale.X;
+        *y = s_testScale.Y;
+        *z = s_testScale.Z;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestSetVec3Scale(
+        ulong id, byte* className, byte* propertyName, float x, float y, float z)
+    {
+        if (s_testReturnError || id == 0) return Native.Error;
+        s_testScale = new Vec3(x, y, z);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestIsValidId(ulong id) => id == 555 ? 1 : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestGetTetherConfig(
+        ulong id, float* floats7, int* flags2,
+        byte* primary, int primaryCap, byte* handler, int handlerCap,
+        byte* pivot, int pivotCap, byte* anchor, int anchorCap)
+    {
+        if (s_testReturnError || id == 0 || floats7 == null || flags2 == null)
+            return Native.Error;
+        floats7[0] = 6.5f;
+        floats7[1] = 0.8f;
+        floats7[2] = 0.04f;
+        floats7[3] = 0.35f;
+        floats7[4] = 0.1f;
+        floats7[5] = 0.5f;
+        floats7[6] = 0.9f;
+        flags2[0] = 1;
+        flags2[1] = 1;
+        WriteUtf8(primary, primaryCap, "Dog");
+        WriteUtf8(handler, handlerCap, "Walker");
+        WriteUtf8(pivot, pivotCap, "Post");
+        WriteUtf8(anchor, anchorCap, "AnchorA");
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestMoveDisplacement(ulong id, float x, float y, float z)
+    {
+        if (s_testReturnError || id == 0) return Native.Error;
+        s_lastMoveDisp = new Vec3(x, y, z);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestLine3DSet(
+        ulong id, int slot, int visible, float width, float r, float g, float b, float a,
+        int pointCount, float* xyz)
+    {
+        if (id == 0 || slot < 0) return Native.Error;
+        s_line3DCallsLocal++;
+        s_lastLine3DVisible = visible;
+        s_lastLine3DWidth = width;
+        s_lastLine3DR = r;
+        s_lastLine3DG = g;
+        s_lastLine3DB = b;
+        s_lastLine3DA = a;
+        s_lastLine3DCount = pointCount;
+        if (pointCount >= 2 && xyz != null)
+        {
+            s_lastLine3DPt1 = new Vec3(xyz[3], xyz[4], xyz[5]);
+        }
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestCameraGetView(
+        ulong id, float* fov, float* nearClip, float* farClip,
+        int* dofEnabled, float* dofNear, float* dofTransition, float* dofAmount)
+    {
+        if (s_testReturnError || id == 0) return Native.Error;
+        *fov = s_testCamView.FovDegrees;
+        *nearClip = s_testCamView.NearClip;
+        *farClip = s_testCamView.FarClip;
+        *dofEnabled = s_testCamView.DofEnabled ? 1 : 0;
+        *dofNear = s_testCamView.DofNearDistance;
+        *dofTransition = s_testCamView.DofTransition;
+        *dofAmount = s_testCamView.DofAmount;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestCameraSetView(
+        ulong id, float fov, float nearClip, float farClip,
+        int dofEnabled, float dofNear, float dofTransition, float dofAmount)
+    {
+        if (s_testReturnError || id == 0) return Native.Error;
+        s_testCamView = new CameraView(
+            fov, nearClip, farClip, dofEnabled != 0, dofNear, dofTransition, dofAmount);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestCameraGetFollow(
+        ulong id, float* floats16, int* flags2,
+        byte* mode, int modeCap, byte* primary, int primaryCap, byte* secondary, int secondaryCap)
+    {
+        if (s_testReturnError || id == 0 || floats16 == null || flags2 == null)
+            return Native.Error;
+        for (int i = 0; i < 16; ++i) floats16[i] = i + 1f;
+        flags2[0] = 1;
+        flags2[1] = 1;
+        WriteUtf8(mode, modeCap, "action");
+        WriteUtf8(primary, primaryCap, "Hero");
+        WriteUtf8(secondary, secondaryCap, "Partner");
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestCameraGetDebugOverride(
+        int* active, byte* name, int nameCap, float* fovDegrees)
+    {
+        if (s_testReturnError || active == null) return Native.Error;
+        *active = s_testDebugCamActive;
+        if (name != null && nameCap > 0) WriteUtf8(name, nameCap, s_testDebugCamName);
+        if (fovDegrees != null) *fovDegrees = s_testDebugCamFov;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestCameraCycleDebugOverride(byte* name, int nameCap, float* fovDegrees)
+    {
+        if (s_testReturnError) return Native.Error;
+        s_testDebugCamActive = 1;
+        s_testDebugCamName = "DebugCamB";
+        s_testDebugCamFov = 70f;
+        if (name != null && nameCap > 0) WriteUtf8(name, nameCap, s_testDebugCamName);
+        if (fovDegrees != null) *fovDegrees = s_testDebugCamFov;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestLabel3DShow(ulong id, byte* text, float height, float duration)
+    {
+        if (s_testReturnError || id == 0) return Native.Error;
+        s_lastLabel3DId = id;
+        s_lastLabel3DText = Utf8ToString(text);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestWorldContentShowLabel(byte* entityName, byte* text, float duration)
+    {
+        if (s_testReturnError || entityName == null) return Native.Error;
+        s_lastWorldLabelEntity = Utf8ToString(entityName);
+        s_lastWorldLabelText = Utf8ToString(text);
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestGameShellShowSubtitle(byte* textOrKey, float duration)
+    {
+        if (s_testReturnError || textOrKey == null) return Native.Error;
+        s_lastSubtitleText = Utf8ToString(textOrKey);
+        s_lastSubtitleDuration = duration;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestGetFrameId(ulong* outFrameId)
+    {
+        if (s_testReturnError || outFrameId == null) return Native.Error;
+        *outFrameId = s_testFrameId;
+        return Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int TestGetInputSettings(float* floats4, byte* cursorMode, int modeCap)
+    {
+        if (s_testReturnError || floats4 == null) return Native.Error;
+        floats4[0] = 0.15f;
+        floats4[1] = 0.85f;
+        floats4[2] = 1.75f;
+        floats4[3] = 6.25f;
+        WriteUtf8(cursorMode, modeCap, "confined");
+        return Native.Ok;
+    }
+
+    static void RunGenericPublicApiTests(in BlunderNativeAbi originalAbi)
+    {
+        BlunderNativeAbi local = originalAbi;
+        local.object_get_vec3_property = &TestGetVec3Scale;
+        local.object_set_vec3_property = &TestSetVec3Scale;
+        local.object_is_valid = &TestIsValidId;
+        local.leash_get_config = &TestGetTetherConfig;
+        local.character_controller_move_displacement = &TestMoveDisplacement;
+        local.line3d_set = &TestLine3DSet;
+        local.camera_get_view = &TestCameraGetView;
+        local.camera_set_view = &TestCameraSetView;
+        local.camera_get_follow = &TestCameraGetFollow;
+        local.camera_get_debug_override = &TestCameraGetDebugOverride;
+        local.camera_cycle_debug_override = &TestCameraCycleDebugOverride;
+        local.label3d_show = &TestLabel3DShow;
+        local.world_content_show_label = &TestWorldContentShowLabel;
+        local.game_shell_show_subtitle = &TestGameShellShowSubtitle;
+        local.gameplay_input_get_frame_id = &TestGetFrameId;
+        local.gameplay_input_get_settings = &TestGetInputSettings;
+        s_testReturnError = false;
+        s_testScale = new Vec3(1f, 2f, 3f);
+        s_testDebugCamActive = 0;
+        s_testDebugCamName = "DebugCamA";
+        s_testDebugCamFov = 62f;
+        s_line3DCallsLocal = 0;
+        s_testFrameId = 42;
+        s_lastMoveDisp = default;
+        s_lastLabel3DId = 0;
+        s_lastLabel3DText = "";
+        s_lastWorldLabelEntity = "";
+        s_lastWorldLabelText = "";
+        s_lastSubtitleText = "";
+        s_lastSubtitleDuration = 0f;
+
+        Native.Register(in local);
+        ObjectHandle.ClearRegistry();
+        try
+        {
+            // ObjectHandle.Scale, TryGetScale, TrySetScale
+            ObjectHandle h = ObjectHandle.GetOrCreate(555);
+            Expect(h.Scale.X == 1f && h.Scale.Y == 2f && h.Scale.Z == 3f,
+                "ObjectHandle.Scale getter round-trip");
+            h.Scale = new Vec3(5f, 6f, 7f);
+            Expect(s_testScale.X == 5f && s_testScale.Y == 6f && s_testScale.Z == 7f,
+                "ObjectHandle.Scale setter round-trip");
+            Expect(h.TrySetScale(new Vec3(2f, 3f, 4f)), "ObjectHandle.TrySetScale ok");
+            Expect(h.TryGetScale(out Vec3 gotScale) &&
+                   gotScale.X == 2f && gotScale.Y == 3f && gotScale.Z == 4f,
+                "ObjectHandle.TryGetScale ok");
+
+            // ObjectHandle.IsValidId & TryGetValid without polluting registry
+            Expect(!ObjectHandle.IsValidId(0) && !ObjectHandle.IsValidId(999),
+                "ObjectHandle.IsValidId rejects zero and invalid");
+            Expect(!ObjectHandle.TryGetValid(999, out ObjectHandle? missing) && missing == null,
+                "ObjectHandle.TryGetValid returns false for invalid id");
+            Expect(!ObjectHandle.SnapshotRegisteredIds().Contains(999UL),
+                "ObjectHandle.TryGetValid does not insert invalid id");
+            Expect(ObjectHandle.TryGetValid(555, out ObjectHandle? valid) && ReferenceEquals(valid, h),
+                "ObjectHandle.TryGetValid returns canonical handle");
+
+            // ObjectHandle.TryGetTetherConfig
+            Expect(h.TryGetTetherConfig(out TetherConfig tether) &&
+                   tether.Enabled && tether.StartSecured &&
+                   tether.MaxLength == 6.5f && tether.LockingThreshold == 0.8f &&
+                   tether.RibbonWidth == 0.04f && tether.FixedHeight == 0.35f &&
+                   tether.Color.X == 0.1f && tether.Color.Y == 0.5f && tether.Color.Z == 0.9f &&
+                   tether.PrimaryGroup == "Dog" && tether.HandlerGroup == "Walker" &&
+                   tether.PivotGroup == "Post" && tether.AnchorEntity == "AnchorA",
+                "ObjectHandle.TryGetTetherConfig populates all 11 fields");
+
+            // CharacterController.MoveDisplacement
+            CharacterController? cc = h.CharacterController;
+            Expect(cc != null && cc.MoveDisplacement(new Vec3(1.5f, -0.5f, 2.25f)) &&
+                   s_lastMoveDisp.X == 1.5f && s_lastMoveDisp.Y == -0.5f && s_lastMoveDisp.Z == 2.25f,
+                "CharacterController.MoveDisplacement forwards vector");
+
+            // Line3D.Update single-call span push
+            Line3D line = Line3D.Attach(h, slot: 2);
+            int callsBefore = s_line3DCallsLocal;
+            Vec3[] pts = [new Vec3(0f, 0f, 0f), new Vec3(3f, 4f, 5f)];
+            line.Update(true, 0.04f, 0.2f, 0.4f, 0.6f, 0.8f, pts);
+            Expect(s_line3DCallsLocal == callsBefore + 1 &&
+                   line.Visible && line.Width == 0.04f &&
+                   s_lastLine3DVisible == 1 && s_lastLine3DWidth == 0.04f &&
+                   s_lastLine3DR == 0.2f && s_lastLine3DG == 0.4f &&
+                   s_lastLine3DB == 0.6f && s_lastLine3DA == 0.8f &&
+                   s_lastLine3DCount == 2 &&
+                   s_lastLine3DPt1.X == 3f && s_lastLine3DPt1.Y == 4f && s_lastLine3DPt1.Z == 5f,
+                "Line3D.Update pushes properties and points in one call");
+
+            // CameraView & CameraFollowConfig
+            var newView = new CameraView(58f, 0.2f, 250f, true, 7.5f, 1.25f, 0.7f);
+            Expect(h.SetCameraView(in newView) && h.TryGetCameraView(out CameraView gotView) &&
+                   gotView == newView,
+                "ObjectHandle.SetCameraView / TryGetCameraView round-trip");
+            Expect(h.TryGetCameraFollowConfig(out CameraFollowConfig follow) &&
+                   follow.Enabled && follow.DofEnabled &&
+                   follow.HybridBlend == 1f && follow.Smoothing == 2f &&
+                   follow.NearArm == 3f && follow.FarArm == 4f &&
+                   follow.NearPitch == 5f && follow.FarPitch == 6f &&
+                   follow.NearFov == 7f && follow.FarFov == 8f &&
+                   follow.LookHeight == 9f && follow.ZoomOutThreshold == 10f &&
+                   follow.MaxDistance == 11f && follow.CloseShare == 12f &&
+                   follow.FarShare == 13f && follow.PanLimit == 14f &&
+                   follow.DofTransition == 15f && follow.DofAmount == 16f &&
+                   follow.Mode == "action" &&
+                   follow.PrimaryGroup == "Hero" && follow.SecondaryGroup == "Partner",
+                "ObjectHandle.TryGetCameraFollowConfig populates all 21 fields");
+
+            // SceneCamera debug override
+            Expect(!SceneCamera.IsDebugOverrideActive &&
+                   !SceneCamera.TryGetDebugOverride(out _, out _),
+                "SceneCamera inactive debug override");
+            Expect(SceneCamera.TryCycleDebugOverride(out string cycName, out float cycFov) &&
+                   cycName == "DebugCamB" && cycFov == 70f,
+                "SceneCamera.TryCycleDebugOverride activates override");
+            Expect(SceneCamera.IsDebugOverrideActive &&
+                   SceneCamera.TryGetDebugOverride(out string curName, out float curFov) &&
+                   curName == "DebugCamB" && curFov == 70f,
+                "SceneCamera.TryGetDebugOverride reads active override");
+
+            // Label3D & ObjectHandle.ShowLabel3D
+            Expect(h.ShowLabel3D("Hello3D", 1.8f, 3.0f) &&
+                   s_lastLabel3DId == 555 && s_lastLabel3DText == "Hello3D",
+                "ObjectHandle.ShowLabel3D forwards");
+            Expect(Label3D.Show("TargetObj", "Named3D", 2.2f) &&
+                   s_lastWorldLabelEntity == "TargetObj" && s_lastWorldLabelText == "Named3D",
+                "Label3D.Show(name) forwards");
+            Expect(!Label3D.Show("", "Empty"), "Label3D.Show rejects empty entity name");
+
+            // PlayShell.ShowSubtitle
+            Expect(PlayShell.ShowSubtitle("sub.test", 4.0f) &&
+                   s_lastSubtitleText == "sub.test" && s_lastSubtitleDuration == 4.0f,
+                "PlayShell.ShowSubtitle forwards");
+            Expect(!PlayShell.ShowSubtitle(""), "PlayShell.ShowSubtitle rejects empty text");
+
+            // Input.TryGetFrameId & TryGetSettings
+            Expect(Input.TryGetFrameId(out ulong fid) && fid == 42,
+                "Input.TryGetFrameId returns frame id");
+            Expect(Input.TryGetSettings(out InputSettings inp) &&
+                   inp.InnerDeadzone == 0.15f && inp.OuterDeadzone == 0.85f &&
+                   inp.MouseSensitivity == 1.75f && inp.PanSmoothing == 6.25f &&
+                   inp.CursorMode == "confined",
+                "Input.TryGetSettings populates all 5 fields");
+
+            // Debug.LogRaw (no stack trace)
+            s_lastLogText = "";
+            s_lastLogStack = "sentinel";
+            s_lastLogSeverity = -1;
+            Debug.LogRaw("raw-msg", Debug.SeverityWarning);
+            Expect(s_lastLogSeverity == Debug.SeverityWarning &&
+                   s_lastLogText == "raw-msg" &&
+                   s_lastLogStack == "",
+                "Debug.LogRaw sends message with null stack");
+
+            // Native error returns false cleanly
+            s_testReturnError = true;
+            Expect(!h.TryGetScale(out Vec3 errScale) && errScale.X == 1f && errScale.Y == 1f && errScale.Z == 1f,
+                "TryGetScale error returns default (1,1,1)");
+            Expect(!h.TrySetScale(new Vec3(9f, 9f, 9f)), "TrySetScale error returns false");
+            Expect(!h.TryGetTetherConfig(out _), "TryGetTetherConfig error returns false");
+            Expect(!cc!.MoveDisplacement(new Vec3(1f, 0f, 0f)), "MoveDisplacement error returns false");
+            Expect(!Input.TryGetFrameId(out _), "Input.TryGetFrameId error returns false");
+            Expect(!Input.TryGetSettings(out _), "Input.TryGetSettings error returns false");
+
+            // Unregistered state returns false cleanly without throwing
+            s_testReturnError = false;
+            Native.ClearRegistrationForTests();
+            Expect(!h.TryGetScale(out Vec3 unregScale) &&
+                   unregScale.X == 1f && unregScale.Y == 1f && unregScale.Z == 1f,
+                "TryGetScale unregistered returns false");
+            Expect(!h.TrySetScale(new Vec3(2f, 2f, 2f)), "TrySetScale unregistered returns false");
+            Expect(!ObjectHandle.IsValidId(555) && !ObjectHandle.TryGetValid(555, out _),
+                "IsValidId/TryGetValid unregistered return false");
+            Expect(!h.TryGetTetherConfig(out _), "TryGetTetherConfig unregistered returns false");
+            Expect(!h.TryGetCameraView(out _) && !h.SetCameraView(in newView),
+                "CameraView unregistered returns false");
+            Expect(!h.TryGetCameraFollowConfig(out _), "CameraFollowConfig unregistered returns false");
+            Expect(!SceneCamera.IsDebugOverrideActive &&
+                   !SceneCamera.TryGetDebugOverride(out _, out _) &&
+                   !SceneCamera.TryCycleDebugOverride(out _, out _),
+                "SceneCamera unregistered returns false");
+            Expect(!Label3D.Show(h, "x") && !Label3D.Show("obj", "x"),
+                "Label3D unregistered returns false");
+            Expect(!PlayShell.ShowSubtitle("x"), "PlayShell.ShowSubtitle unregistered returns false");
+            Expect(!cc.MoveDisplacement(new Vec3(1f, 0f, 0f)),
+                "MoveDisplacement unregistered returns false");
+            Expect(!Input.TryGetFrameId(out _) && !Input.TryGetSettings(out _),
+                "Input helpers unregistered return false");
+            s_lastLogText = "unchanged";
+            Debug.LogRaw("should-skip");
+            Expect(s_lastLogText == "unchanged", "Debug.LogRaw unregistered is no-op");
+        }
+        finally
+        {
+            s_testReturnError = false;
+            Native.Register(in originalAbi);
+            ObjectHandle.ClearRegistry();
+        }
+    }
+
+    static void RunGameplayHostStageHookTests(in BlunderNativeAbi abi)
+    {
+        GameplayAutoloads.ResetForReload();
+        Native.Register(in abi);
+        List<string> log = new();
+        List<IDisposable> regs = new();
+        try
+        {
+            // 1. Ordered ready & reset hooks (priority ascending + FIFO tie-break)
+            regs.Add(GameplayHost.RegisterReadyHook(() => log.Add("r:10"), order: 10));
+            regs.Add(GameplayHost.RegisterReadyHook(() => log.Add("r:-5"), order: -5));
+            regs.Add(GameplayHost.RegisterReadyHook(() => log.Add("r:0a"), order: 0));
+            regs.Add(GameplayHost.RegisterReadyHook(() => log.Add("r:0b"), order: 0));
+            GameplayHost.SetReadyHook(() => log.Add("r:legacy"));
+            GameplayHost.InvokeReady();
+            Expect(string.Join(",", log) == "r:legacy,r:-5,r:0a,r:0b,r:10",
+                "GameplayHost ready hooks preserve legacy + ascending order + FIFO");
+
+            // Clearing legacy hook leaves registered hooks intact
+            GameplayHost.SetReadyHook(null);
+            log.Clear();
+            GameplayHost.InvokeReady();
+            Expect(string.Join(",", log) == "r:-5,r:0a,r:0b,r:10",
+                "GameplayHost.SetReadyHook(null) preserves registered ready hooks");
+
+            // 2. Ordered reset hooks
+            log.Clear();
+            regs.Add(GameplayHost.RegisterResetHook(() => log.Add("x:10"), order: 10));
+            regs.Add(GameplayHost.RegisterResetHook(() => log.Add("x:-5"), order: -5));
+            regs.Add(GameplayHost.RegisterResetHook(() => log.Add("x:0a"), order: 0));
+            regs.Add(GameplayHost.RegisterResetHook(() => log.Add("x:0b"), order: 0));
+            GameplayHost.SetResetHook(() => log.Add("x:legacy"));
+            GameplayHost.InvokeReset();
+            Expect(string.Join(",", log) == "x:legacy,x:-5,x:0a,x:0b,x:10",
+                "GameplayHost reset hooks preserve legacy + ascending order + FIFO");
+
+            // 3. Stage order across GameplayAutoloads.Tick + paused propagation + legacy post-camera
+            log.Clear();
+            GameplayHost.SetPostCameraTickHook((dt, paused) =>
+            {
+                log.Add($"legacyPost:{paused}");
+                return false;
+            });
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.Late, (_, p) => log.Add($"Late:{p}"), order: 0));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.PreInput, (_, p) => log.Add($"PreInput:{p}"), order: 0));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.Simulation, (_, p) => log.Add($"Sim10:{p}"), order: 10));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.Simulation, (_, p) => log.Add($"Sim-1:{p}"), order: -1));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.PreSimulation, (_, p) => log.Add($"PreSim:{p}"), order: 0));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.Camera, (_, p) => log.Add($"Camera:{p}"), order: 0));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.PostCamera, (_, p) => log.Add($"PostCam:{p}"), order: 0));
+
+            GameplayAutoloads.Tick(0.016f, paused: false);
+            string expectedUnpaused =
+                "r:-5,r:0a,r:0b,r:10,PreInput:False,PreSim:False,Sim-1:False,Sim10:False,Camera:False,legacyPost:False,PostCam:False,Late:False";
+            Expect(string.Join(",", log) == expectedUnpaused,
+                $"GameplayAutoloads.Tick stage order unpaused (got {string.Join(",", log)})");
+
+            log.Clear();
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            string expectedPaused =
+                "PreInput:True,PreSim:True,Sim-1:True,Sim10:True,Camera:True,legacyPost:True,PostCam:True,Late:True";
+            Expect(string.Join(",", log) == expectedPaused,
+                $"GameplayAutoloads.Tick stage order paused (got {string.Join(",", log)})");
+
+            // 4. Idempotent Dispose & self-unregistration during tick
+            int selfRuns = 0;
+            IDisposable? selfHandle = null;
+            selfHandle = GameplayHost.RegisterTickHook(GameplayTickStage.Simulation, (_, _) =>
+            {
+                selfRuns++;
+                selfHandle?.Dispose();
+                selfHandle?.Dispose();
+            }, order: 50);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            GameplayAutoloads.Tick(0.016f, paused: true);
+            Expect(selfRuns == 1, "Self-disposing hook runs once with idempotent Dispose");
+
+            // 5. Exception isolation (both registered and unregistered)
+            int afterThrow = 0;
+            s_lastLogText = "";
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.Late, (_, _) =>
+                throw new InvalidOperationException("hook-boom"), order: -10));
+            regs.Add(GameplayHost.RegisterTickHook(GameplayTickStage.Late, (_, _) =>
+                afterThrow++, order: 10));
+            GameplayHost.InvokeTickStage(GameplayTickStage.Late, 0.016f, paused: false);
+            Expect(afterThrow == 1 && s_lastLogText.Contains("hook-boom"),
+                "Exception isolation logs and continues (registered)");
+
+            Native.ClearRegistrationForTests();
+            afterThrow = 0;
+            GameplayHost.InvokeTickStage(GameplayTickStage.Late, 0.016f, paused: false);
+            Expect(afterThrow == 1, "Exception isolation swallows safely (unregistered)");
+            Native.Register(in abi);
+
+            // 6. ResetForTests invokes reset hooks AND preserves registered hooks
+            log.Clear();
+            int preTestResetCount = GameplayHost.RegisteredResetHookCount;
+            GameplayAutoloads.ResetForTests();
+            Expect(log.Contains("x:legacy") && log.Contains("x:-5") &&
+                   GameplayHost.RegisteredResetHookCount == preTestResetCount &&
+                   GameplayHost.RegisteredReadyHookCount > 0 &&
+                   GameplayHost.RegisteredTickHookCount > 0,
+                "ResetForTests invokes reset hooks and preserves registrations");
+
+            // 7. ResetForReload invokes reset hooks AND clears all legacy + registered hooks
+            log.Clear();
+            GameplayAutoloads.ResetForReload();
+            Expect(log.Contains("x:legacy") && log.Contains("x:10") &&
+                   GameplayHost.RegisteredReadyHookCount == 0 &&
+                   GameplayHost.RegisteredResetHookCount == 0 &&
+                   GameplayHost.RegisteredTickHookCount == 0,
+                "ResetForReload invokes reset hooks and clears all hooks");
+        }
+        finally
+        {
+            foreach (IDisposable d in regs) d.Dispose();
+            GameplayAutoloads.ResetForReload();
+            Native.Register(in abi);
+        }
     }
 }

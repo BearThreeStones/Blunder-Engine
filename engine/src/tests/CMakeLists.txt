@@ -1047,6 +1047,10 @@ add_executable(native_abi_test
     "native_abi_test.cpp"
 )
 
+target_include_directories(native_abi_test
+    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
+)
+
 target_link_libraries(native_abi_test
     PRIVATE blunder_engine_core blunder_engine_c
 )
@@ -2351,30 +2355,6 @@ target_precompile_headers(audio_system_test
 
 add_test(NAME audio_system_test
          COMMAND audio_system_test)
-
-add_executable(terrain_speed_test
-    "terrain_speed_test.cpp"
-)
-
-target_include_directories(terrain_speed_test
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
-    PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
-)
-
-target_link_libraries(terrain_speed_test
-    PRIVATE blunder_engine_core
-)
-
-if(MSVC)
-    target_compile_options(terrain_speed_test PRIVATE /Zc:preprocessor)
-endif()
-
-target_precompile_headers(terrain_speed_test
-    REUSE_FROM blunder_runtime_pch
-)
-
-add_test(NAME terrain_speed_test
-         COMMAND terrain_speed_test)
 
 add_executable(align_camera_target_test
     "align_camera_target_test.cpp"

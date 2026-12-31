@@ -1,5 +1,9 @@
+#include "runtime/core/log/log_system.h"
 #include "runtime/core/reflection/engine_c_abi.h"
 #include "runtime/function/audio/scene_audio_ambience.h"
+#include "runtime/function/global/global_context.h"
+#include "runtime/function/scene/scene_instance.h"
+#include "runtime/function/scene/scene_system.h"
 #include "runtime/platform/input/gameplay_input.h"
 
 #include <cstdio>
@@ -507,6 +511,32 @@ int main() {
   expect_true("cabi shell peek cleared after ack",
               blunder_shell_peek_requests(&shell_req_mask) == BLUNDER_ENGINE_OK &&
                   (shell_req_mask & (1u << 1)) == 0u);
+
+  {
+    auto prev_logger = Blunder::g_runtime_global_context.m_logger_system;
+    if (!Blunder::g_runtime_global_context.m_logger_system) {
+      Blunder::g_runtime_global_context.m_logger_system =
+          eastl::make_shared<Blunder::LogSystem>();
+    }
+    auto prev_scenes = Blunder::g_runtime_global_context.m_scene_system;
+    auto scenes = eastl::make_shared<Blunder::SceneSystem>();
+    Blunder::SceneInstance scene;
+    scene.createEntity("Actor", Blunder::Vec3(0.0f),
+                       glm::identity<Blunder::Quat>(), Blunder::Vec3(1.0f));
+    scenes->setActiveInstance(&scene);
+    Blunder::g_runtime_global_context.m_scene_system = scenes;
+
+    expect_true("cabi world_content_show_label rejects Kid suffix fallback",
+                blunder_world_content_show_label("ActorKid", "hi", 1.5f) ==
+                    BLUNDER_ENGINE_ERROR);
+    expect_true("cabi world_content_show_label accepts exact name",
+                blunder_world_content_show_label("Actor", "hi", 1.5f) ==
+                    BLUNDER_ENGINE_OK);
+
+    scenes->setActiveInstance(nullptr);
+    Blunder::g_runtime_global_context.m_scene_system = prev_scenes;
+    Blunder::g_runtime_global_context.m_logger_system = prev_logger;
+  }
 
   const std::filesystem::path dll_path = sharedEngineCPath();
   expect_true("shared dll path defined", !dll_path.empty());

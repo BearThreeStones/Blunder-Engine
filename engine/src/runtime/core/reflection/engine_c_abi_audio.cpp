@@ -303,13 +303,6 @@ int blunder_world_content_show_label(const char* entity_name, const char* text,
     return BLUNDER_ENGINE_OK;
   }
   EntityId target = scene->findEntityByName(entity_name);
-  const size_t name_len = std::strlen(entity_name);
-  if (!isValid(target) && name_len > 3 &&
-      std::strcmp(entity_name + name_len - 3, "Kid") == 0) {
-    const eastl::string base_name(
-        entity_name, static_cast<eastl::string::size_type>(name_len - 3));
-    target = scene->findEntityByName(base_name.c_str());
-  }
   if (!isValid(target)) {
     return BLUNDER_ENGINE_ERROR;
   }
