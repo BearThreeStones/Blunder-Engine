@@ -146,7 +146,7 @@ public sealed class MainEditorWindowFace
         public const int InspectorFollowFarFov = 116;
         public const int InspectorFollowLookHeight = 117;
         public const int InspectorFollowZoomThreshold = 118;
-        public const int InspectorFollowMaxLeash = 119;
+        public const int InspectorFollowMaxTether = 119;
         public const int InspectorFollowCloseShare = 120;
         public const int InspectorFollowFarShare = 121;
         public const int InspectorFollowPanLimit = 122;
@@ -156,21 +156,21 @@ public sealed class MainEditorWindowFace
         public const int InspectorFollowPrimaryGroup = 126;
         public const int InspectorFollowSecondaryGroup = 127;
         public const int InspectorCameraFollowExpanded = 128;
-        public const int InspectorHasLeash = 129;
-        public const int InspectorLeashEnabled = 130;
-        public const int InspectorLeashPrimaryGroup = 131;
-        public const int InspectorLeashHandlerGroup = 132;
-        public const int InspectorLeashPivotGroup = 133;
-        public const int InspectorLeashSecuredAnchor = 134;
-        public const int InspectorLeashMaxLength = 135;
-        public const int InspectorLeashLockingThreshold = 136;
-        public const int InspectorLeashRibbonWidth = 137;
-        public const int InspectorLeashColorR = 138;
-        public const int InspectorLeashColorG = 139;
-        public const int InspectorLeashColorB = 140;
-        public const int InspectorLeashFixedHeight = 141;
-        public const int InspectorLeashStartSecured = 142;
-        public const int InspectorLeashExpanded = 143;
+        public const int InspectorHasTether = 129;
+        public const int InspectorTetherEnabled = 130;
+        public const int InspectorTetherPrimaryGroup = 131;
+        public const int InspectorTetherHandlerGroup = 132;
+        public const int InspectorTetherPivotGroup = 133;
+        public const int InspectorTetherSecuredAnchor = 134;
+        public const int InspectorTetherMaxLength = 135;
+        public const int InspectorTetherLockingThreshold = 136;
+        public const int InspectorTetherRibbonWidth = 137;
+        public const int InspectorTetherColorR = 138;
+        public const int InspectorTetherColorG = 139;
+        public const int InspectorTetherColorB = 140;
+        public const int InspectorTetherFixedHeight = 141;
+        public const int InspectorTetherStartSecured = 142;
+        public const int InspectorTetherExpanded = 143;
         public const int InspectorHasLight = 144;
         public const int InspectorLightType = 145;
         public const int InspectorLightColorR = 146;
@@ -470,133 +470,138 @@ public sealed class MainEditorWindowFace
         public const int RgCanUndo = 440;
         public const int RgCanRedo = 441;
         public const int RgZoomPercentText = 442;
-        public const int RgHotReloadState = 443;
-        public const int RgHotReloadBadge = 444;
-        public const int RgHotReloadError = 445;
-        public const int RgPaletteSearch = 446;
-        public const int RgPaletteCategory = 447;
-        public const int RgWireActive = 448;
-        public const int RgWireX = 449;
-        public const int RgWireY = 450;
-        public const int RgWireW = 451;
-        public const int RgWireH = 452;
-        public const int RgWireCommands = 453;
-        public const int RgSelectedEdgeIndex = 454;
-        public const int RgRightTab = 455;
-        public const int RgLiveSubTab = 456;
-        public const int RgAssetSummaryText = 457;
-        public const int RgHasSelectedNode = 458;
-        public const int RgSelectedNodeId = 459;
-        public const int RgSelectedNodeType = 460;
-        public const int RgSelectedNodeLabel = 461;
-        public const int RgSelectedNodeEnabled = 462;
-        public const int RgSelectedNodeSink = 463;
-        public const int RgSelectedNodeQueue = 464;
-        public const int RgSelectedNodeParallel = 465;
-        public const int RgSelectedNodeIsCustom = 466;
-        public const int RgSelectedNodeAllowsCustomPorts = 467;
-        public const int RgPushConstBytes = 468;
-        public const int RgPushConstOverflow = 469;
-        public const int RgLivePaused = 470;
-        public const int RgLiveHasSnapshot = 471;
-        public const int RgLiveParallelBadge = 472;
-        public const int RgLiveAsyncBadge = 473;
-        public const int RgLiveSummaryLine1 = 474;
-        public const int RgLiveSummaryLine2 = 475;
-        public const int RgLiveSummaryLine3 = 476;
-        public const int RgLiveSummaryLine4 = 477;
-        public const int RgDiagExpanded = 478;
-        public const int RgDiagErrorCount = 479;
-        public const int RgDiagWarningCount = 480;
-        public const int SlintPreviewSelectedIndex = 481;
-        public const int SlintPreviewHasImage = 482;
-        public const int SlintPreviewError = 483;
-        public const int SlintPreviewStatus = 484;
-        public const int SlintPreviewNode = 485;
-        public const int SlintPreviewNodeLabel = 486;
-        public const int SlintPreviewDirty = 487;
-        public const int SlintPreviewSwitchAsk = 488;
-        public const int DesignerNodeLabel = 489;
-        public const int DesignerHasSelection = 490;
-        public const int DesignerHasProperty = 491;
-        public const int DesignerPropertyCount = 492;
-        public const int DesignerPropertyName = 493;
-        public const int DesignerPropertyType = 494;
-        public const int DesignerStatusText = 495;
-        public const int DesignerControlName = 496;
-        public const int DesignerControlType = 497;
-        public const int DesignerPropertyIndex = 498;
-        public const int DesignerPropInOut = 499;
-        public const int DesignerPropDefault = 500;
-        public const int DesignerLayoutWidth = 501;
-        public const int DesignerLayoutHeight = 502;
-        public const int DesignerLayoutX = 503;
-        public const int DesignerLayoutY = 504;
-        public const int DesignerControlText = 505;
-        public const int DesignerNewPropName = 506;
-        public const int DesignerNewPropType = 507;
-        public const int DesignerNewPropInOut = 508;
-        public const int DesignerNewPropDefault = 509;
-        public const int FroxelDroppedLights = 510;
-        public const int ViewportImageReady = 511;
-        public const int TransformGizmoMode = 512;
-        public const int TransformGizmoSpaceGlobal = 513;
-        public const int SceneGizmosVisible = 514;
-        public const int CollisionGizmosVisible = 515;
-        public const int CameraPreviewVisible = 516;
-        public const int CameraPreviewCollapsed = 517;
-        public const int CameraPreviewTitle = 518;
-        public const int CameraPreviewPanelX = 519;
-        public const int CameraPreviewPanelY = 520;
-        public const int CameraPreviewContentW = 521;
-        public const int CameraPreviewContentH = 522;
-        public const int CameraPreviewPositionInitialized = 523;
-        public const int OpenProgressVisible = 524;
-        public const int OpenProgressPercent = 525;
-        public const int OpenProgressCaption = 526;
-        public const int OpenProgressElapsedSeconds = 527;
-        public const int ImportMeshDialogVisible = 528;
-        public const int ImportMeshMaterials = 529;
-        public const int ImportMeshAnimations = 530;
-        public const int ImportMeshExpandHierarchy = 531;
-        public const int ImportMeshScale = 532;
-        public const int ProjectSettingsDialogVisible = 533;
-        public const int PsFontFile = 534;
-        public const int PsFontFamily = 535;
-        public const int PsReferenceWidth = 536;
-        public const int PsReferenceHeight = 537;
-        public const int PsDefaultFontSize = 538;
-        public const int PsVersionFontSize = 539;
-        public const int PsCreditsTitleFontSize = 540;
-        public const int PsPauseTitleFontSize = 541;
-        public const int PsSettingsTitleFontSize = 542;
-        public const int PsSettingsLabelFontSize = 543;
-        public const int PsGroupCreditsTitleFontSize = 544;
-        public const int PsGroupCreditsTitleScale = 545;
-        public const int PsPopupMenuScaleDivisor = 546;
-        public const int PsMenuLeftFraction = 547;
-        public const int PsMenuTopFraction = 548;
-        public const int PsMenuItemSeparation = 549;
-        public const int PsCursorMode = 550;
-        public const int PsMenuCursorTexture = 551;
-        public const int PsGameplayCursorTexture = 552;
-        public const int PsStickInnerDeadzone = 553;
-        public const int PsStickOuterDeadzone = 554;
-        public const int PsMouseSensitivity = 555;
-        public const int PsPanSmoothing = 556;
-        public const int PiercingMenuVisible = 557;
-        public const int PiercingMenuAnchorX = 558;
-        public const int PiercingMenuAnchorY = 559;
-        public const int ViewMenuVisible = 560;
-        public const int ViewMenuAnchorX = 561;
-        public const int ViewMenuAnchorY = 562;
-        public const int DockingVisible = 563;
-        public const int DockingCrossGuidesVisible = 564;
-        public const int DockingDragActive = 565;
+        public const int RgZoomScale = 443;
+        public const int RgPaletteWidth = 444;
+        public const int RgInspectorWidth = 445;
+        public const int RgHotReloadState = 446;
+        public const int RgHotReloadBadge = 447;
+        public const int RgHotReloadError = 448;
+        public const int RgPaletteSearch = 449;
+        public const int RgPaletteCategory = 450;
+        public const int RgWireActive = 451;
+        public const int RgWireX = 452;
+        public const int RgWireY = 453;
+        public const int RgWireW = 454;
+        public const int RgWireH = 455;
+        public const int RgWireCommands = 456;
+        public const int RgSelectedEdgeIndex = 457;
+        public const int RgRightTab = 458;
+        public const int RgLiveSubTab = 459;
+        public const int RgAssetSummaryText = 460;
+        public const int RgHasSelectedNode = 461;
+        public const int RgSelectedNodeId = 462;
+        public const int RgSelectedNodeType = 463;
+        public const int RgSelectedNodeLabel = 464;
+        public const int RgSelectedNodeEnabled = 465;
+        public const int RgSelectedNodeSink = 466;
+        public const int RgSelectedNodeQueue = 467;
+        public const int RgSelectedNodeParallel = 468;
+        public const int RgSelectedNodeIsCustom = 469;
+        public const int RgSelectedNodeAllowsCustomPorts = 470;
+        public const int RgPushConstBytes = 471;
+        public const int RgPushConstOverflow = 472;
+        public const int RgLivePaused = 473;
+        public const int RgLiveHasSnapshot = 474;
+        public const int RgLiveParallelBadge = 475;
+        public const int RgLiveAsyncBadge = 476;
+        public const int RgLiveSummaryLine1 = 477;
+        public const int RgLiveSummaryLine2 = 478;
+        public const int RgLiveSummaryLine3 = 479;
+        public const int RgLiveSummaryLine4 = 480;
+        public const int RgDiagExpanded = 481;
+        public const int RgDiagErrorCount = 482;
+        public const int RgDiagWarningCount = 483;
+        public const int SlintPreviewSelectedIndex = 484;
+        public const int SlintPreviewHasImage = 485;
+        public const int SlintPreviewError = 486;
+        public const int SlintPreviewStatus = 487;
+        public const int SlintPreviewNode = 488;
+        public const int SlintPreviewNodeLabel = 489;
+        public const int SlintPreviewDirty = 490;
+        public const int SlintPreviewSwitchAsk = 491;
+        public const int DesignerNodeLabel = 492;
+        public const int DesignerHasSelection = 493;
+        public const int DesignerHasProperty = 494;
+        public const int DesignerPropertyCount = 495;
+        public const int DesignerPropertyName = 496;
+        public const int DesignerPropertyType = 497;
+        public const int DesignerStatusText = 498;
+        public const int DesignerControlName = 499;
+        public const int DesignerControlType = 500;
+        public const int DesignerPropertyIndex = 501;
+        public const int DesignerPropInOut = 502;
+        public const int DesignerPropDefault = 503;
+        public const int DesignerLayoutWidth = 504;
+        public const int DesignerLayoutHeight = 505;
+        public const int DesignerLayoutX = 506;
+        public const int DesignerLayoutY = 507;
+        public const int DesignerControlText = 508;
+        public const int DesignerNewPropName = 509;
+        public const int DesignerNewPropType = 510;
+        public const int DesignerNewPropInOut = 511;
+        public const int DesignerNewPropDefault = 512;
+        public const int FroxelDroppedLights = 513;
+        public const int ViewportImageReady = 514;
+        public const int TransformGizmoMode = 515;
+        public const int TransformGizmoSpaceGlobal = 516;
+        public const int SceneGizmosVisible = 517;
+        public const int CollisionGizmosVisible = 518;
+        public const int CameraPreviewVisible = 519;
+        public const int CameraPreviewCollapsed = 520;
+        public const int CameraPreviewTitle = 521;
+        public const int CameraPreviewPanelX = 522;
+        public const int CameraPreviewPanelY = 523;
+        public const int CameraPreviewContentW = 524;
+        public const int CameraPreviewContentH = 525;
+        public const int CameraPreviewPositionInitialized = 526;
+        public const int OpenProgressVisible = 527;
+        public const int OpenProgressPercent = 528;
+        public const int OpenProgressCaption = 529;
+        public const int OpenProgressElapsedSeconds = 530;
+        public const int ImportMeshDialogVisible = 531;
+        public const int ImportMeshMaterials = 532;
+        public const int ImportMeshAnimations = 533;
+        public const int ImportMeshExpandHierarchy = 534;
+        public const int ImportMeshScale = 535;
+        public const int ProjectSettingsDialogVisible = 536;
+        public const int PsFontFile = 537;
+        public const int PsFontFamily = 538;
+        public const int PsReferenceWidth = 539;
+        public const int PsReferenceHeight = 540;
+        public const int PsDefaultFontSize = 541;
+        public const int PsVersionFontSize = 542;
+        public const int PsCreditsTitleFontSize = 543;
+        public const int PsPauseTitleFontSize = 544;
+        public const int PsSettingsTitleFontSize = 545;
+        public const int PsSettingsLabelFontSize = 546;
+        public const int PsGroupCreditsTitleFontSize = 547;
+        public const int PsGroupCreditsTitleScale = 548;
+        public const int PsPopupMenuScaleDivisor = 549;
+        public const int PsMenuLeftFraction = 550;
+        public const int PsMenuTopFraction = 551;
+        public const int PsMenuItemSeparation = 552;
+        public const int PsCursorMode = 553;
+        public const int PsMenuCursorTexture = 554;
+        public const int PsGameplayCursorTexture = 555;
+        public const int PsStickInnerDeadzone = 556;
+        public const int PsStickOuterDeadzone = 557;
+        public const int PsMouseSensitivity = 558;
+        public const int PsPanSmoothing = 559;
+        public const int PsExternalEditorExe = 560;
+        public const int PsExternalEditorArgs = 561;
+        public const int PiercingMenuVisible = 562;
+        public const int PiercingMenuAnchorX = 563;
+        public const int PiercingMenuAnchorY = 564;
+        public const int ViewMenuVisible = 565;
+        public const int ViewMenuAnchorX = 566;
+        public const int ViewMenuAnchorY = 567;
+        public const int DockingVisible = 568;
+        public const int DockingCrossGuidesVisible = 569;
+        public const int DockingDragActive = 570;
     }
 
-    public const int FieldCount = 566;
-    public const int TwoWayFieldCount = 305;
+    public const int FieldCount = 571;
+    public const int TwoWayFieldCount = 309;
 
     public static bool IsTwoWay(int fieldIndex) => fieldIndex switch
     {
@@ -685,7 +690,7 @@ public sealed class MainEditorWindowFace
         Fields.InspectorFollowFarFov => true,
         Fields.InspectorFollowLookHeight => true,
         Fields.InspectorFollowZoomThreshold => true,
-        Fields.InspectorFollowMaxLeash => true,
+        Fields.InspectorFollowMaxTether => true,
         Fields.InspectorFollowCloseShare => true,
         Fields.InspectorFollowFarShare => true,
         Fields.InspectorFollowPanLimit => true,
@@ -695,20 +700,20 @@ public sealed class MainEditorWindowFace
         Fields.InspectorFollowPrimaryGroup => true,
         Fields.InspectorFollowSecondaryGroup => true,
         Fields.InspectorCameraFollowExpanded => true,
-        Fields.InspectorLeashEnabled => true,
-        Fields.InspectorLeashPrimaryGroup => true,
-        Fields.InspectorLeashHandlerGroup => true,
-        Fields.InspectorLeashPivotGroup => true,
-        Fields.InspectorLeashSecuredAnchor => true,
-        Fields.InspectorLeashMaxLength => true,
-        Fields.InspectorLeashLockingThreshold => true,
-        Fields.InspectorLeashRibbonWidth => true,
-        Fields.InspectorLeashColorR => true,
-        Fields.InspectorLeashColorG => true,
-        Fields.InspectorLeashColorB => true,
-        Fields.InspectorLeashFixedHeight => true,
-        Fields.InspectorLeashStartSecured => true,
-        Fields.InspectorLeashExpanded => true,
+        Fields.InspectorTetherEnabled => true,
+        Fields.InspectorTetherPrimaryGroup => true,
+        Fields.InspectorTetherHandlerGroup => true,
+        Fields.InspectorTetherPivotGroup => true,
+        Fields.InspectorTetherSecuredAnchor => true,
+        Fields.InspectorTetherMaxLength => true,
+        Fields.InspectorTetherLockingThreshold => true,
+        Fields.InspectorTetherRibbonWidth => true,
+        Fields.InspectorTetherColorR => true,
+        Fields.InspectorTetherColorG => true,
+        Fields.InspectorTetherColorB => true,
+        Fields.InspectorTetherFixedHeight => true,
+        Fields.InspectorTetherStartSecured => true,
+        Fields.InspectorTetherExpanded => true,
         Fields.InspectorLightType => true,
         Fields.InspectorLightColorR => true,
         Fields.InspectorLightColorG => true,
@@ -840,6 +845,8 @@ public sealed class MainEditorWindowFace
         Fields.FrameTimingHudVisible => true,
         Fields.ProfilerDockOpen => true,
         Fields.RenderGraphDockOpen => true,
+        Fields.RgPaletteWidth => true,
+        Fields.RgInspectorWidth => true,
         Fields.RgPaletteSearch => true,
         Fields.RgPaletteCategory => true,
         Fields.RgRightTab => true,
@@ -899,6 +906,8 @@ public sealed class MainEditorWindowFace
         Fields.PsStickOuterDeadzone => true,
         Fields.PsMouseSensitivity => true,
         Fields.PsPanSmoothing => true,
+        Fields.PsExternalEditorExe => true,
+        Fields.PsExternalEditorArgs => true,
         Fields.PiercingMenuVisible => true,
         Fields.PiercingMenuAnchorX => true,
         Fields.PiercingMenuAnchorY => true,
@@ -1030,7 +1039,7 @@ public sealed class MainEditorWindowFace
     private float _inspectorFollowFarFov = 38.0f;
     private float _inspectorFollowLookHeight = 0.55f;
     private float _inspectorFollowZoomThreshold = 2.0f;
-    private float _inspectorFollowMaxLeash = 6.0f;
+    private float _inspectorFollowMaxTether = 6.0f;
     private float _inspectorFollowCloseShare = 0.4f;
     private float _inspectorFollowFarShare = 1.2f;
     private float _inspectorFollowPanLimit = 2.0f;
@@ -1040,21 +1049,21 @@ public sealed class MainEditorWindowFace
     private string _inspectorFollowPrimaryGroup = "";
     private string _inspectorFollowSecondaryGroup = "";
     private bool _inspectorCameraFollowExpanded = true;
-    private bool _inspectorHasLeash = false;
-    private bool _inspectorLeashEnabled = true;
-    private string _inspectorLeashPrimaryGroup = "";
-    private string _inspectorLeashHandlerGroup = "";
-    private string _inspectorLeashPivotGroup = "";
-    private string _inspectorLeashSecuredAnchor = "";
-    private float _inspectorLeashMaxLength = 6.0f;
-    private float _inspectorLeashLockingThreshold = 4.5f;
-    private float _inspectorLeashRibbonWidth = 0.03f;
-    private float _inspectorLeashColorR = 1.0f;
-    private float _inspectorLeashColorG = 0.341333f;
-    private float _inspectorLeashColorB = 0.24f;
-    private float _inspectorLeashFixedHeight = 0.35f;
-    private bool _inspectorLeashStartSecured = false;
-    private bool _inspectorLeashExpanded = true;
+    private bool _inspectorHasTether = false;
+    private bool _inspectorTetherEnabled = true;
+    private string _inspectorTetherPrimaryGroup = "";
+    private string _inspectorTetherHandlerGroup = "";
+    private string _inspectorTetherPivotGroup = "";
+    private string _inspectorTetherSecuredAnchor = "";
+    private float _inspectorTetherMaxLength = 6.0f;
+    private float _inspectorTetherLockingThreshold = 4.5f;
+    private float _inspectorTetherRibbonWidth = 0.03f;
+    private float _inspectorTetherColorR = 1.0f;
+    private float _inspectorTetherColorG = 0.341333f;
+    private float _inspectorTetherColorB = 0.24f;
+    private float _inspectorTetherFixedHeight = 0.35f;
+    private bool _inspectorTetherStartSecured = false;
+    private bool _inspectorTetherExpanded = true;
     private bool _inspectorHasLight = false;
     private int _inspectorLightType = 0;
     private float _inspectorLightColorR = 1.0f;
@@ -1354,6 +1363,9 @@ public sealed class MainEditorWindowFace
     private bool _rgCanUndo = false;
     private bool _rgCanRedo = false;
     private string _rgZoomPercentText = "100%";
+    private float _rgZoomScale = 1.0f;
+    private float _rgPaletteWidth = 196.0f;
+    private float _rgInspectorWidth = 310.0f;
     private int _rgHotReloadState = 0;
     private string _rgHotReloadBadge = "Default Pipeline";
     private string _rgHotReloadError = "";
@@ -1468,6 +1480,8 @@ public sealed class MainEditorWindowFace
     private string _psStickOuterDeadzone = "0.75";
     private string _psMouseSensitivity = "1.0";
     private string _psPanSmoothing = "5.0";
+    private string _psExternalEditorExe = "code";
+    private string _psExternalEditorArgs = "-g {file}:{line}";
     private bool _piercingMenuVisible = false;
     private float _piercingMenuAnchorX = 0.0f;
     private float _piercingMenuAnchorY = 0.0f;
@@ -2927,13 +2941,13 @@ public sealed class MainEditorWindowFace
         }
     }
 
-    public float InspectorFollowMaxLeash
+    public float InspectorFollowMaxTether
     {
-        get => _inspectorFollowMaxLeash;
+        get => _inspectorFollowMaxTether;
         set
         {
-            if (_inspectorFollowMaxLeash == value || (float.IsNaN(_inspectorFollowMaxLeash) && float.IsNaN(value))) return;
-            _inspectorFollowMaxLeash = value;
+            if (_inspectorFollowMaxTether == value || (float.IsNaN(_inspectorFollowMaxTether) && float.IsNaN(value))) return;
+            _inspectorFollowMaxTether = value;
             _blunderDirtyFlags[119] = true;
             _blunderAnyDirty = true;
         }
@@ -3049,185 +3063,185 @@ public sealed class MainEditorWindowFace
         }
     }
 
-    public bool InspectorHasLeash
+    public bool InspectorHasTether
     {
-        get => _inspectorHasLeash;
+        get => _inspectorHasTether;
         set
         {
-            if (_inspectorHasLeash == value) return;
-            _inspectorHasLeash = value;
+            if (_inspectorHasTether == value) return;
+            _inspectorHasTether = value;
             _blunderDirtyFlags[129] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public bool InspectorLeashEnabled
+    public bool InspectorTetherEnabled
     {
-        get => _inspectorLeashEnabled;
+        get => _inspectorTetherEnabled;
         set
         {
-            if (_inspectorLeashEnabled == value) return;
-            _inspectorLeashEnabled = value;
+            if (_inspectorTetherEnabled == value) return;
+            _inspectorTetherEnabled = value;
             _blunderDirtyFlags[130] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string InspectorLeashPrimaryGroup
+    public string InspectorTetherPrimaryGroup
     {
-        get => _inspectorLeashPrimaryGroup;
+        get => _inspectorTetherPrimaryGroup;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_inspectorLeashPrimaryGroup, value, System.StringComparison.Ordinal)) return;
-            _inspectorLeashPrimaryGroup = value;
+            if (string.Equals(_inspectorTetherPrimaryGroup, value, System.StringComparison.Ordinal)) return;
+            _inspectorTetherPrimaryGroup = value;
             _blunderDirtyFlags[131] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string InspectorLeashHandlerGroup
+    public string InspectorTetherHandlerGroup
     {
-        get => _inspectorLeashHandlerGroup;
+        get => _inspectorTetherHandlerGroup;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_inspectorLeashHandlerGroup, value, System.StringComparison.Ordinal)) return;
-            _inspectorLeashHandlerGroup = value;
+            if (string.Equals(_inspectorTetherHandlerGroup, value, System.StringComparison.Ordinal)) return;
+            _inspectorTetherHandlerGroup = value;
             _blunderDirtyFlags[132] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string InspectorLeashPivotGroup
+    public string InspectorTetherPivotGroup
     {
-        get => _inspectorLeashPivotGroup;
+        get => _inspectorTetherPivotGroup;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_inspectorLeashPivotGroup, value, System.StringComparison.Ordinal)) return;
-            _inspectorLeashPivotGroup = value;
+            if (string.Equals(_inspectorTetherPivotGroup, value, System.StringComparison.Ordinal)) return;
+            _inspectorTetherPivotGroup = value;
             _blunderDirtyFlags[133] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string InspectorLeashSecuredAnchor
+    public string InspectorTetherSecuredAnchor
     {
-        get => _inspectorLeashSecuredAnchor;
+        get => _inspectorTetherSecuredAnchor;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_inspectorLeashSecuredAnchor, value, System.StringComparison.Ordinal)) return;
-            _inspectorLeashSecuredAnchor = value;
+            if (string.Equals(_inspectorTetherSecuredAnchor, value, System.StringComparison.Ordinal)) return;
+            _inspectorTetherSecuredAnchor = value;
             _blunderDirtyFlags[134] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashMaxLength
+    public float InspectorTetherMaxLength
     {
-        get => _inspectorLeashMaxLength;
+        get => _inspectorTetherMaxLength;
         set
         {
-            if (_inspectorLeashMaxLength == value || (float.IsNaN(_inspectorLeashMaxLength) && float.IsNaN(value))) return;
-            _inspectorLeashMaxLength = value;
+            if (_inspectorTetherMaxLength == value || (float.IsNaN(_inspectorTetherMaxLength) && float.IsNaN(value))) return;
+            _inspectorTetherMaxLength = value;
             _blunderDirtyFlags[135] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashLockingThreshold
+    public float InspectorTetherLockingThreshold
     {
-        get => _inspectorLeashLockingThreshold;
+        get => _inspectorTetherLockingThreshold;
         set
         {
-            if (_inspectorLeashLockingThreshold == value || (float.IsNaN(_inspectorLeashLockingThreshold) && float.IsNaN(value))) return;
-            _inspectorLeashLockingThreshold = value;
+            if (_inspectorTetherLockingThreshold == value || (float.IsNaN(_inspectorTetherLockingThreshold) && float.IsNaN(value))) return;
+            _inspectorTetherLockingThreshold = value;
             _blunderDirtyFlags[136] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashRibbonWidth
+    public float InspectorTetherRibbonWidth
     {
-        get => _inspectorLeashRibbonWidth;
+        get => _inspectorTetherRibbonWidth;
         set
         {
-            if (_inspectorLeashRibbonWidth == value || (float.IsNaN(_inspectorLeashRibbonWidth) && float.IsNaN(value))) return;
-            _inspectorLeashRibbonWidth = value;
+            if (_inspectorTetherRibbonWidth == value || (float.IsNaN(_inspectorTetherRibbonWidth) && float.IsNaN(value))) return;
+            _inspectorTetherRibbonWidth = value;
             _blunderDirtyFlags[137] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashColorR
+    public float InspectorTetherColorR
     {
-        get => _inspectorLeashColorR;
+        get => _inspectorTetherColorR;
         set
         {
-            if (_inspectorLeashColorR == value || (float.IsNaN(_inspectorLeashColorR) && float.IsNaN(value))) return;
-            _inspectorLeashColorR = value;
+            if (_inspectorTetherColorR == value || (float.IsNaN(_inspectorTetherColorR) && float.IsNaN(value))) return;
+            _inspectorTetherColorR = value;
             _blunderDirtyFlags[138] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashColorG
+    public float InspectorTetherColorG
     {
-        get => _inspectorLeashColorG;
+        get => _inspectorTetherColorG;
         set
         {
-            if (_inspectorLeashColorG == value || (float.IsNaN(_inspectorLeashColorG) && float.IsNaN(value))) return;
-            _inspectorLeashColorG = value;
+            if (_inspectorTetherColorG == value || (float.IsNaN(_inspectorTetherColorG) && float.IsNaN(value))) return;
+            _inspectorTetherColorG = value;
             _blunderDirtyFlags[139] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashColorB
+    public float InspectorTetherColorB
     {
-        get => _inspectorLeashColorB;
+        get => _inspectorTetherColorB;
         set
         {
-            if (_inspectorLeashColorB == value || (float.IsNaN(_inspectorLeashColorB) && float.IsNaN(value))) return;
-            _inspectorLeashColorB = value;
+            if (_inspectorTetherColorB == value || (float.IsNaN(_inspectorTetherColorB) && float.IsNaN(value))) return;
+            _inspectorTetherColorB = value;
             _blunderDirtyFlags[140] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float InspectorLeashFixedHeight
+    public float InspectorTetherFixedHeight
     {
-        get => _inspectorLeashFixedHeight;
+        get => _inspectorTetherFixedHeight;
         set
         {
-            if (_inspectorLeashFixedHeight == value || (float.IsNaN(_inspectorLeashFixedHeight) && float.IsNaN(value))) return;
-            _inspectorLeashFixedHeight = value;
+            if (_inspectorTetherFixedHeight == value || (float.IsNaN(_inspectorTetherFixedHeight) && float.IsNaN(value))) return;
+            _inspectorTetherFixedHeight = value;
             _blunderDirtyFlags[141] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public bool InspectorLeashStartSecured
+    public bool InspectorTetherStartSecured
     {
-        get => _inspectorLeashStartSecured;
+        get => _inspectorTetherStartSecured;
         set
         {
-            if (_inspectorLeashStartSecured == value) return;
-            _inspectorLeashStartSecured = value;
+            if (_inspectorTetherStartSecured == value) return;
+            _inspectorTetherStartSecured = value;
             _blunderDirtyFlags[142] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public bool InspectorLeashExpanded
+    public bool InspectorTetherExpanded
     {
-        get => _inspectorLeashExpanded;
+        get => _inspectorTetherExpanded;
         set
         {
-            if (_inspectorLeashExpanded == value) return;
-            _inspectorLeashExpanded = value;
+            if (_inspectorTetherExpanded == value) return;
+            _inspectorTetherExpanded = value;
             _blunderDirtyFlags[143] = true;
             _blunderAnyDirty = true;
         }
@@ -6898,6 +6912,42 @@ public sealed class MainEditorWindowFace
         }
     }
 
+    public float RgZoomScale
+    {
+        get => _rgZoomScale;
+        set
+        {
+            if (_rgZoomScale == value || (float.IsNaN(_rgZoomScale) && float.IsNaN(value))) return;
+            _rgZoomScale = value;
+            _blunderDirtyFlags[443] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float RgPaletteWidth
+    {
+        get => _rgPaletteWidth;
+        set
+        {
+            if (_rgPaletteWidth == value || (float.IsNaN(_rgPaletteWidth) && float.IsNaN(value))) return;
+            _rgPaletteWidth = value;
+            _blunderDirtyFlags[444] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public float RgInspectorWidth
+    {
+        get => _rgInspectorWidth;
+        set
+        {
+            if (_rgInspectorWidth == value || (float.IsNaN(_rgInspectorWidth) && float.IsNaN(value))) return;
+            _rgInspectorWidth = value;
+            _blunderDirtyFlags[445] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
     public int RgHotReloadState
     {
         get => _rgHotReloadState;
@@ -6905,7 +6955,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgHotReloadState == value) return;
             _rgHotReloadState = value;
-            _blunderDirtyFlags[443] = true;
+            _blunderDirtyFlags[446] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6918,7 +6968,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgHotReloadBadge, value, System.StringComparison.Ordinal)) return;
             _rgHotReloadBadge = value;
-            _blunderDirtyFlags[444] = true;
+            _blunderDirtyFlags[447] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6931,7 +6981,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgHotReloadError, value, System.StringComparison.Ordinal)) return;
             _rgHotReloadError = value;
-            _blunderDirtyFlags[445] = true;
+            _blunderDirtyFlags[448] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6944,7 +6994,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgPaletteSearch, value, System.StringComparison.Ordinal)) return;
             _rgPaletteSearch = value;
-            _blunderDirtyFlags[446] = true;
+            _blunderDirtyFlags[449] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6957,7 +7007,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgPaletteCategory, value, System.StringComparison.Ordinal)) return;
             _rgPaletteCategory = value;
-            _blunderDirtyFlags[447] = true;
+            _blunderDirtyFlags[450] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6969,7 +7019,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgWireActive == value) return;
             _rgWireActive = value;
-            _blunderDirtyFlags[448] = true;
+            _blunderDirtyFlags[451] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6981,7 +7031,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgWireX == value || (float.IsNaN(_rgWireX) && float.IsNaN(value))) return;
             _rgWireX = value;
-            _blunderDirtyFlags[449] = true;
+            _blunderDirtyFlags[452] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -6993,7 +7043,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgWireY == value || (float.IsNaN(_rgWireY) && float.IsNaN(value))) return;
             _rgWireY = value;
-            _blunderDirtyFlags[450] = true;
+            _blunderDirtyFlags[453] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7005,7 +7055,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgWireW == value || (float.IsNaN(_rgWireW) && float.IsNaN(value))) return;
             _rgWireW = value;
-            _blunderDirtyFlags[451] = true;
+            _blunderDirtyFlags[454] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7017,7 +7067,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgWireH == value || (float.IsNaN(_rgWireH) && float.IsNaN(value))) return;
             _rgWireH = value;
-            _blunderDirtyFlags[452] = true;
+            _blunderDirtyFlags[455] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7030,7 +7080,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgWireCommands, value, System.StringComparison.Ordinal)) return;
             _rgWireCommands = value;
-            _blunderDirtyFlags[453] = true;
+            _blunderDirtyFlags[456] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7042,7 +7092,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedEdgeIndex == value) return;
             _rgSelectedEdgeIndex = value;
-            _blunderDirtyFlags[454] = true;
+            _blunderDirtyFlags[457] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7054,7 +7104,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgRightTab == value) return;
             _rgRightTab = value;
-            _blunderDirtyFlags[455] = true;
+            _blunderDirtyFlags[458] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7066,7 +7116,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgLiveSubTab == value) return;
             _rgLiveSubTab = value;
-            _blunderDirtyFlags[456] = true;
+            _blunderDirtyFlags[459] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7079,7 +7129,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgAssetSummaryText, value, System.StringComparison.Ordinal)) return;
             _rgAssetSummaryText = value;
-            _blunderDirtyFlags[457] = true;
+            _blunderDirtyFlags[460] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7091,7 +7141,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgHasSelectedNode == value) return;
             _rgHasSelectedNode = value;
-            _blunderDirtyFlags[458] = true;
+            _blunderDirtyFlags[461] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7104,7 +7154,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgSelectedNodeId, value, System.StringComparison.Ordinal)) return;
             _rgSelectedNodeId = value;
-            _blunderDirtyFlags[459] = true;
+            _blunderDirtyFlags[462] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7117,7 +7167,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgSelectedNodeType, value, System.StringComparison.Ordinal)) return;
             _rgSelectedNodeType = value;
-            _blunderDirtyFlags[460] = true;
+            _blunderDirtyFlags[463] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7130,7 +7180,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgSelectedNodeLabel, value, System.StringComparison.Ordinal)) return;
             _rgSelectedNodeLabel = value;
-            _blunderDirtyFlags[461] = true;
+            _blunderDirtyFlags[464] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7142,7 +7192,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedNodeEnabled == value) return;
             _rgSelectedNodeEnabled = value;
-            _blunderDirtyFlags[462] = true;
+            _blunderDirtyFlags[465] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7154,7 +7204,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedNodeSink == value) return;
             _rgSelectedNodeSink = value;
-            _blunderDirtyFlags[463] = true;
+            _blunderDirtyFlags[466] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7166,7 +7216,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedNodeQueue == value) return;
             _rgSelectedNodeQueue = value;
-            _blunderDirtyFlags[464] = true;
+            _blunderDirtyFlags[467] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7178,7 +7228,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedNodeParallel == value) return;
             _rgSelectedNodeParallel = value;
-            _blunderDirtyFlags[465] = true;
+            _blunderDirtyFlags[468] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7190,7 +7240,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedNodeIsCustom == value) return;
             _rgSelectedNodeIsCustom = value;
-            _blunderDirtyFlags[466] = true;
+            _blunderDirtyFlags[469] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7202,7 +7252,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgSelectedNodeAllowsCustomPorts == value) return;
             _rgSelectedNodeAllowsCustomPorts = value;
-            _blunderDirtyFlags[467] = true;
+            _blunderDirtyFlags[470] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7214,7 +7264,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgPushConstBytes == value) return;
             _rgPushConstBytes = value;
-            _blunderDirtyFlags[468] = true;
+            _blunderDirtyFlags[471] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7226,7 +7276,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgPushConstOverflow == value) return;
             _rgPushConstOverflow = value;
-            _blunderDirtyFlags[469] = true;
+            _blunderDirtyFlags[472] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7238,7 +7288,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgLivePaused == value) return;
             _rgLivePaused = value;
-            _blunderDirtyFlags[470] = true;
+            _blunderDirtyFlags[473] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7250,7 +7300,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgLiveHasSnapshot == value) return;
             _rgLiveHasSnapshot = value;
-            _blunderDirtyFlags[471] = true;
+            _blunderDirtyFlags[474] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7263,7 +7313,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgLiveParallelBadge, value, System.StringComparison.Ordinal)) return;
             _rgLiveParallelBadge = value;
-            _blunderDirtyFlags[472] = true;
+            _blunderDirtyFlags[475] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7276,7 +7326,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgLiveAsyncBadge, value, System.StringComparison.Ordinal)) return;
             _rgLiveAsyncBadge = value;
-            _blunderDirtyFlags[473] = true;
+            _blunderDirtyFlags[476] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7289,7 +7339,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgLiveSummaryLine1, value, System.StringComparison.Ordinal)) return;
             _rgLiveSummaryLine1 = value;
-            _blunderDirtyFlags[474] = true;
+            _blunderDirtyFlags[477] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7302,7 +7352,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgLiveSummaryLine2, value, System.StringComparison.Ordinal)) return;
             _rgLiveSummaryLine2 = value;
-            _blunderDirtyFlags[475] = true;
+            _blunderDirtyFlags[478] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7315,7 +7365,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgLiveSummaryLine3, value, System.StringComparison.Ordinal)) return;
             _rgLiveSummaryLine3 = value;
-            _blunderDirtyFlags[476] = true;
+            _blunderDirtyFlags[479] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7328,7 +7378,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_rgLiveSummaryLine4, value, System.StringComparison.Ordinal)) return;
             _rgLiveSummaryLine4 = value;
-            _blunderDirtyFlags[477] = true;
+            _blunderDirtyFlags[480] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7340,7 +7390,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgDiagExpanded == value) return;
             _rgDiagExpanded = value;
-            _blunderDirtyFlags[478] = true;
+            _blunderDirtyFlags[481] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7352,7 +7402,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgDiagErrorCount == value) return;
             _rgDiagErrorCount = value;
-            _blunderDirtyFlags[479] = true;
+            _blunderDirtyFlags[482] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7364,7 +7414,7 @@ public sealed class MainEditorWindowFace
         {
             if (_rgDiagWarningCount == value) return;
             _rgDiagWarningCount = value;
-            _blunderDirtyFlags[480] = true;
+            _blunderDirtyFlags[483] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7376,7 +7426,7 @@ public sealed class MainEditorWindowFace
         {
             if (_slintPreviewSelectedIndex == value) return;
             _slintPreviewSelectedIndex = value;
-            _blunderDirtyFlags[481] = true;
+            _blunderDirtyFlags[484] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7388,7 +7438,7 @@ public sealed class MainEditorWindowFace
         {
             if (_slintPreviewHasImage == value) return;
             _slintPreviewHasImage = value;
-            _blunderDirtyFlags[482] = true;
+            _blunderDirtyFlags[485] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7401,7 +7451,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_slintPreviewError, value, System.StringComparison.Ordinal)) return;
             _slintPreviewError = value;
-            _blunderDirtyFlags[483] = true;
+            _blunderDirtyFlags[486] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7414,7 +7464,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_slintPreviewStatus, value, System.StringComparison.Ordinal)) return;
             _slintPreviewStatus = value;
-            _blunderDirtyFlags[484] = true;
+            _blunderDirtyFlags[487] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7426,7 +7476,7 @@ public sealed class MainEditorWindowFace
         {
             if (_slintPreviewNode == value) return;
             _slintPreviewNode = value;
-            _blunderDirtyFlags[485] = true;
+            _blunderDirtyFlags[488] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7439,7 +7489,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_slintPreviewNodeLabel, value, System.StringComparison.Ordinal)) return;
             _slintPreviewNodeLabel = value;
-            _blunderDirtyFlags[486] = true;
+            _blunderDirtyFlags[489] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7451,7 +7501,7 @@ public sealed class MainEditorWindowFace
         {
             if (_slintPreviewDirty == value) return;
             _slintPreviewDirty = value;
-            _blunderDirtyFlags[487] = true;
+            _blunderDirtyFlags[490] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7463,7 +7513,7 @@ public sealed class MainEditorWindowFace
         {
             if (_slintPreviewSwitchAsk == value) return;
             _slintPreviewSwitchAsk = value;
-            _blunderDirtyFlags[488] = true;
+            _blunderDirtyFlags[491] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7476,7 +7526,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerNodeLabel, value, System.StringComparison.Ordinal)) return;
             _designerNodeLabel = value;
-            _blunderDirtyFlags[489] = true;
+            _blunderDirtyFlags[492] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7488,7 +7538,7 @@ public sealed class MainEditorWindowFace
         {
             if (_designerHasSelection == value) return;
             _designerHasSelection = value;
-            _blunderDirtyFlags[490] = true;
+            _blunderDirtyFlags[493] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7500,7 +7550,7 @@ public sealed class MainEditorWindowFace
         {
             if (_designerHasProperty == value) return;
             _designerHasProperty = value;
-            _blunderDirtyFlags[491] = true;
+            _blunderDirtyFlags[494] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7512,7 +7562,7 @@ public sealed class MainEditorWindowFace
         {
             if (_designerPropertyCount == value) return;
             _designerPropertyCount = value;
-            _blunderDirtyFlags[492] = true;
+            _blunderDirtyFlags[495] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7525,7 +7575,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerPropertyName, value, System.StringComparison.Ordinal)) return;
             _designerPropertyName = value;
-            _blunderDirtyFlags[493] = true;
+            _blunderDirtyFlags[496] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7538,7 +7588,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerPropertyType, value, System.StringComparison.Ordinal)) return;
             _designerPropertyType = value;
-            _blunderDirtyFlags[494] = true;
+            _blunderDirtyFlags[497] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7551,7 +7601,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerStatusText, value, System.StringComparison.Ordinal)) return;
             _designerStatusText = value;
-            _blunderDirtyFlags[495] = true;
+            _blunderDirtyFlags[498] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7564,7 +7614,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerControlName, value, System.StringComparison.Ordinal)) return;
             _designerControlName = value;
-            _blunderDirtyFlags[496] = true;
+            _blunderDirtyFlags[499] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7577,7 +7627,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerControlType, value, System.StringComparison.Ordinal)) return;
             _designerControlType = value;
-            _blunderDirtyFlags[497] = true;
+            _blunderDirtyFlags[500] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7589,7 +7639,7 @@ public sealed class MainEditorWindowFace
         {
             if (_designerPropertyIndex == value) return;
             _designerPropertyIndex = value;
-            _blunderDirtyFlags[498] = true;
+            _blunderDirtyFlags[501] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7601,7 +7651,7 @@ public sealed class MainEditorWindowFace
         {
             if (_designerPropInOut == value) return;
             _designerPropInOut = value;
-            _blunderDirtyFlags[499] = true;
+            _blunderDirtyFlags[502] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7614,7 +7664,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerPropDefault, value, System.StringComparison.Ordinal)) return;
             _designerPropDefault = value;
-            _blunderDirtyFlags[500] = true;
+            _blunderDirtyFlags[503] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7627,7 +7677,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutWidth, value, System.StringComparison.Ordinal)) return;
             _designerLayoutWidth = value;
-            _blunderDirtyFlags[501] = true;
+            _blunderDirtyFlags[504] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7640,7 +7690,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutHeight, value, System.StringComparison.Ordinal)) return;
             _designerLayoutHeight = value;
-            _blunderDirtyFlags[502] = true;
+            _blunderDirtyFlags[505] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7653,7 +7703,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutX, value, System.StringComparison.Ordinal)) return;
             _designerLayoutX = value;
-            _blunderDirtyFlags[503] = true;
+            _blunderDirtyFlags[506] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7666,7 +7716,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerLayoutY, value, System.StringComparison.Ordinal)) return;
             _designerLayoutY = value;
-            _blunderDirtyFlags[504] = true;
+            _blunderDirtyFlags[507] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7679,7 +7729,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerControlText, value, System.StringComparison.Ordinal)) return;
             _designerControlText = value;
-            _blunderDirtyFlags[505] = true;
+            _blunderDirtyFlags[508] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7692,7 +7742,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerNewPropName, value, System.StringComparison.Ordinal)) return;
             _designerNewPropName = value;
-            _blunderDirtyFlags[506] = true;
+            _blunderDirtyFlags[509] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7705,7 +7755,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerNewPropType, value, System.StringComparison.Ordinal)) return;
             _designerNewPropType = value;
-            _blunderDirtyFlags[507] = true;
+            _blunderDirtyFlags[510] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7717,7 +7767,7 @@ public sealed class MainEditorWindowFace
         {
             if (_designerNewPropInOut == value) return;
             _designerNewPropInOut = value;
-            _blunderDirtyFlags[508] = true;
+            _blunderDirtyFlags[511] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7730,7 +7780,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_designerNewPropDefault, value, System.StringComparison.Ordinal)) return;
             _designerNewPropDefault = value;
-            _blunderDirtyFlags[509] = true;
+            _blunderDirtyFlags[512] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7742,7 +7792,7 @@ public sealed class MainEditorWindowFace
         {
             if (_froxelDroppedLights == value) return;
             _froxelDroppedLights = value;
-            _blunderDirtyFlags[510] = true;
+            _blunderDirtyFlags[513] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7754,7 +7804,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewportImageReady == value) return;
             _viewportImageReady = value;
-            _blunderDirtyFlags[511] = true;
+            _blunderDirtyFlags[514] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7766,7 +7816,7 @@ public sealed class MainEditorWindowFace
         {
             if (_transformGizmoMode == value) return;
             _transformGizmoMode = value;
-            _blunderDirtyFlags[512] = true;
+            _blunderDirtyFlags[515] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7778,7 +7828,7 @@ public sealed class MainEditorWindowFace
         {
             if (_transformGizmoSpaceGlobal == value) return;
             _transformGizmoSpaceGlobal = value;
-            _blunderDirtyFlags[513] = true;
+            _blunderDirtyFlags[516] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7790,7 +7840,7 @@ public sealed class MainEditorWindowFace
         {
             if (_sceneGizmosVisible == value) return;
             _sceneGizmosVisible = value;
-            _blunderDirtyFlags[514] = true;
+            _blunderDirtyFlags[517] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7802,7 +7852,7 @@ public sealed class MainEditorWindowFace
         {
             if (_collisionGizmosVisible == value) return;
             _collisionGizmosVisible = value;
-            _blunderDirtyFlags[515] = true;
+            _blunderDirtyFlags[518] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7814,7 +7864,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewVisible == value) return;
             _cameraPreviewVisible = value;
-            _blunderDirtyFlags[516] = true;
+            _blunderDirtyFlags[519] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7826,7 +7876,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewCollapsed == value) return;
             _cameraPreviewCollapsed = value;
-            _blunderDirtyFlags[517] = true;
+            _blunderDirtyFlags[520] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7839,7 +7889,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_cameraPreviewTitle, value, System.StringComparison.Ordinal)) return;
             _cameraPreviewTitle = value;
-            _blunderDirtyFlags[518] = true;
+            _blunderDirtyFlags[521] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7851,7 +7901,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewPanelX == value || (float.IsNaN(_cameraPreviewPanelX) && float.IsNaN(value))) return;
             _cameraPreviewPanelX = value;
-            _blunderDirtyFlags[519] = true;
+            _blunderDirtyFlags[522] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7863,7 +7913,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewPanelY == value || (float.IsNaN(_cameraPreviewPanelY) && float.IsNaN(value))) return;
             _cameraPreviewPanelY = value;
-            _blunderDirtyFlags[520] = true;
+            _blunderDirtyFlags[523] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7875,7 +7925,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewContentW == value || (float.IsNaN(_cameraPreviewContentW) && float.IsNaN(value))) return;
             _cameraPreviewContentW = value;
-            _blunderDirtyFlags[521] = true;
+            _blunderDirtyFlags[524] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7887,7 +7937,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewContentH == value || (float.IsNaN(_cameraPreviewContentH) && float.IsNaN(value))) return;
             _cameraPreviewContentH = value;
-            _blunderDirtyFlags[522] = true;
+            _blunderDirtyFlags[525] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7899,7 +7949,7 @@ public sealed class MainEditorWindowFace
         {
             if (_cameraPreviewPositionInitialized == value) return;
             _cameraPreviewPositionInitialized = value;
-            _blunderDirtyFlags[523] = true;
+            _blunderDirtyFlags[526] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7911,7 +7961,7 @@ public sealed class MainEditorWindowFace
         {
             if (_openProgressVisible == value) return;
             _openProgressVisible = value;
-            _blunderDirtyFlags[524] = true;
+            _blunderDirtyFlags[527] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7923,7 +7973,7 @@ public sealed class MainEditorWindowFace
         {
             if (_openProgressPercent == value) return;
             _openProgressPercent = value;
-            _blunderDirtyFlags[525] = true;
+            _blunderDirtyFlags[528] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7936,7 +7986,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_openProgressCaption, value, System.StringComparison.Ordinal)) return;
             _openProgressCaption = value;
-            _blunderDirtyFlags[526] = true;
+            _blunderDirtyFlags[529] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7948,7 +7998,7 @@ public sealed class MainEditorWindowFace
         {
             if (_openProgressElapsedSeconds == value) return;
             _openProgressElapsedSeconds = value;
-            _blunderDirtyFlags[527] = true;
+            _blunderDirtyFlags[530] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7960,7 +8010,7 @@ public sealed class MainEditorWindowFace
         {
             if (_importMeshDialogVisible == value) return;
             _importMeshDialogVisible = value;
-            _blunderDirtyFlags[528] = true;
+            _blunderDirtyFlags[531] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7972,7 +8022,7 @@ public sealed class MainEditorWindowFace
         {
             if (_importMeshMaterials == value) return;
             _importMeshMaterials = value;
-            _blunderDirtyFlags[529] = true;
+            _blunderDirtyFlags[532] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7984,7 +8034,7 @@ public sealed class MainEditorWindowFace
         {
             if (_importMeshAnimations == value) return;
             _importMeshAnimations = value;
-            _blunderDirtyFlags[530] = true;
+            _blunderDirtyFlags[533] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -7996,7 +8046,7 @@ public sealed class MainEditorWindowFace
         {
             if (_importMeshExpandHierarchy == value) return;
             _importMeshExpandHierarchy = value;
-            _blunderDirtyFlags[531] = true;
+            _blunderDirtyFlags[534] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8008,7 +8058,7 @@ public sealed class MainEditorWindowFace
         {
             if (_importMeshScale == value || (float.IsNaN(_importMeshScale) && float.IsNaN(value))) return;
             _importMeshScale = value;
-            _blunderDirtyFlags[532] = true;
+            _blunderDirtyFlags[535] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8020,7 +8070,7 @@ public sealed class MainEditorWindowFace
         {
             if (_projectSettingsDialogVisible == value) return;
             _projectSettingsDialogVisible = value;
-            _blunderDirtyFlags[533] = true;
+            _blunderDirtyFlags[536] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8033,7 +8083,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psFontFile, value, System.StringComparison.Ordinal)) return;
             _psFontFile = value;
-            _blunderDirtyFlags[534] = true;
+            _blunderDirtyFlags[537] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8046,7 +8096,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psFontFamily, value, System.StringComparison.Ordinal)) return;
             _psFontFamily = value;
-            _blunderDirtyFlags[535] = true;
+            _blunderDirtyFlags[538] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8059,7 +8109,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psReferenceWidth, value, System.StringComparison.Ordinal)) return;
             _psReferenceWidth = value;
-            _blunderDirtyFlags[536] = true;
+            _blunderDirtyFlags[539] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8072,7 +8122,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psReferenceHeight, value, System.StringComparison.Ordinal)) return;
             _psReferenceHeight = value;
-            _blunderDirtyFlags[537] = true;
+            _blunderDirtyFlags[540] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8085,7 +8135,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psDefaultFontSize, value, System.StringComparison.Ordinal)) return;
             _psDefaultFontSize = value;
-            _blunderDirtyFlags[538] = true;
+            _blunderDirtyFlags[541] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8098,7 +8148,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psVersionFontSize, value, System.StringComparison.Ordinal)) return;
             _psVersionFontSize = value;
-            _blunderDirtyFlags[539] = true;
+            _blunderDirtyFlags[542] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8111,7 +8161,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psCreditsTitleFontSize, value, System.StringComparison.Ordinal)) return;
             _psCreditsTitleFontSize = value;
-            _blunderDirtyFlags[540] = true;
+            _blunderDirtyFlags[543] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8124,7 +8174,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psPauseTitleFontSize, value, System.StringComparison.Ordinal)) return;
             _psPauseTitleFontSize = value;
-            _blunderDirtyFlags[541] = true;
+            _blunderDirtyFlags[544] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8137,7 +8187,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psSettingsTitleFontSize, value, System.StringComparison.Ordinal)) return;
             _psSettingsTitleFontSize = value;
-            _blunderDirtyFlags[542] = true;
+            _blunderDirtyFlags[545] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8150,7 +8200,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psSettingsLabelFontSize, value, System.StringComparison.Ordinal)) return;
             _psSettingsLabelFontSize = value;
-            _blunderDirtyFlags[543] = true;
+            _blunderDirtyFlags[546] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8163,7 +8213,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psGroupCreditsTitleFontSize, value, System.StringComparison.Ordinal)) return;
             _psGroupCreditsTitleFontSize = value;
-            _blunderDirtyFlags[544] = true;
+            _blunderDirtyFlags[547] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8176,7 +8226,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psGroupCreditsTitleScale, value, System.StringComparison.Ordinal)) return;
             _psGroupCreditsTitleScale = value;
-            _blunderDirtyFlags[545] = true;
+            _blunderDirtyFlags[548] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8189,7 +8239,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psPopupMenuScaleDivisor, value, System.StringComparison.Ordinal)) return;
             _psPopupMenuScaleDivisor = value;
-            _blunderDirtyFlags[546] = true;
+            _blunderDirtyFlags[549] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8202,7 +8252,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psMenuLeftFraction, value, System.StringComparison.Ordinal)) return;
             _psMenuLeftFraction = value;
-            _blunderDirtyFlags[547] = true;
+            _blunderDirtyFlags[550] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8215,7 +8265,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psMenuTopFraction, value, System.StringComparison.Ordinal)) return;
             _psMenuTopFraction = value;
-            _blunderDirtyFlags[548] = true;
+            _blunderDirtyFlags[551] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8228,7 +8278,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psMenuItemSeparation, value, System.StringComparison.Ordinal)) return;
             _psMenuItemSeparation = value;
-            _blunderDirtyFlags[549] = true;
+            _blunderDirtyFlags[552] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8241,7 +8291,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psCursorMode, value, System.StringComparison.Ordinal)) return;
             _psCursorMode = value;
-            _blunderDirtyFlags[550] = true;
+            _blunderDirtyFlags[553] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8254,7 +8304,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psMenuCursorTexture, value, System.StringComparison.Ordinal)) return;
             _psMenuCursorTexture = value;
-            _blunderDirtyFlags[551] = true;
+            _blunderDirtyFlags[554] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8267,7 +8317,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psGameplayCursorTexture, value, System.StringComparison.Ordinal)) return;
             _psGameplayCursorTexture = value;
-            _blunderDirtyFlags[552] = true;
+            _blunderDirtyFlags[555] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8280,7 +8330,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psStickInnerDeadzone, value, System.StringComparison.Ordinal)) return;
             _psStickInnerDeadzone = value;
-            _blunderDirtyFlags[553] = true;
+            _blunderDirtyFlags[556] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8293,7 +8343,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psStickOuterDeadzone, value, System.StringComparison.Ordinal)) return;
             _psStickOuterDeadzone = value;
-            _blunderDirtyFlags[554] = true;
+            _blunderDirtyFlags[557] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8306,7 +8356,7 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psMouseSensitivity, value, System.StringComparison.Ordinal)) return;
             _psMouseSensitivity = value;
-            _blunderDirtyFlags[555] = true;
+            _blunderDirtyFlags[558] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8319,7 +8369,33 @@ public sealed class MainEditorWindowFace
             value ??= string.Empty;
             if (string.Equals(_psPanSmoothing, value, System.StringComparison.Ordinal)) return;
             _psPanSmoothing = value;
-            _blunderDirtyFlags[556] = true;
+            _blunderDirtyFlags[559] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsExternalEditorExe
+    {
+        get => _psExternalEditorExe;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psExternalEditorExe, value, System.StringComparison.Ordinal)) return;
+            _psExternalEditorExe = value;
+            _blunderDirtyFlags[560] = true;
+            _blunderAnyDirty = true;
+        }
+    }
+
+    public string PsExternalEditorArgs
+    {
+        get => _psExternalEditorArgs;
+        set
+        {
+            value ??= string.Empty;
+            if (string.Equals(_psExternalEditorArgs, value, System.StringComparison.Ordinal)) return;
+            _psExternalEditorArgs = value;
+            _blunderDirtyFlags[561] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8331,7 +8407,7 @@ public sealed class MainEditorWindowFace
         {
             if (_piercingMenuVisible == value) return;
             _piercingMenuVisible = value;
-            _blunderDirtyFlags[557] = true;
+            _blunderDirtyFlags[562] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8343,7 +8419,7 @@ public sealed class MainEditorWindowFace
         {
             if (_piercingMenuAnchorX == value || (float.IsNaN(_piercingMenuAnchorX) && float.IsNaN(value))) return;
             _piercingMenuAnchorX = value;
-            _blunderDirtyFlags[558] = true;
+            _blunderDirtyFlags[563] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8355,7 +8431,7 @@ public sealed class MainEditorWindowFace
         {
             if (_piercingMenuAnchorY == value || (float.IsNaN(_piercingMenuAnchorY) && float.IsNaN(value))) return;
             _piercingMenuAnchorY = value;
-            _blunderDirtyFlags[559] = true;
+            _blunderDirtyFlags[564] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8367,7 +8443,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewMenuVisible == value) return;
             _viewMenuVisible = value;
-            _blunderDirtyFlags[560] = true;
+            _blunderDirtyFlags[565] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8379,7 +8455,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewMenuAnchorX == value || (float.IsNaN(_viewMenuAnchorX) && float.IsNaN(value))) return;
             _viewMenuAnchorX = value;
-            _blunderDirtyFlags[561] = true;
+            _blunderDirtyFlags[566] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8391,7 +8467,7 @@ public sealed class MainEditorWindowFace
         {
             if (_viewMenuAnchorY == value || (float.IsNaN(_viewMenuAnchorY) && float.IsNaN(value))) return;
             _viewMenuAnchorY = value;
-            _blunderDirtyFlags[562] = true;
+            _blunderDirtyFlags[567] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8403,7 +8479,7 @@ public sealed class MainEditorWindowFace
         {
             if (_dockingVisible == value) return;
             _dockingVisible = value;
-            _blunderDirtyFlags[563] = true;
+            _blunderDirtyFlags[568] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8415,7 +8491,7 @@ public sealed class MainEditorWindowFace
         {
             if (_dockingCrossGuidesVisible == value) return;
             _dockingCrossGuidesVisible = value;
-            _blunderDirtyFlags[564] = true;
+            _blunderDirtyFlags[569] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -8427,7 +8503,7 @@ public sealed class MainEditorWindowFace
         {
             if (_dockingDragActive == value) return;
             _dockingDragActive = value;
-            _blunderDirtyFlags[565] = true;
+            _blunderDirtyFlags[570] = true;
             _blunderAnyDirty = true;
         }
     }
@@ -9173,7 +9249,7 @@ public sealed class MainEditorWindowFace
         }
         if (_blunderDirtyFlags[119])
         {
-            transport.SetFloat(119, _inspectorFollowMaxLeash);
+            transport.SetFloat(119, _inspectorFollowMaxTether);
             _blunderDirtyFlags[119] = false;
             pushed = true;
         }
@@ -9233,91 +9309,91 @@ public sealed class MainEditorWindowFace
         }
         if (_blunderDirtyFlags[129])
         {
-            transport.SetBool(129, _inspectorHasLeash);
+            transport.SetBool(129, _inspectorHasTether);
             _blunderDirtyFlags[129] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[130])
         {
-            transport.SetBool(130, _inspectorLeashEnabled);
+            transport.SetBool(130, _inspectorTetherEnabled);
             _blunderDirtyFlags[130] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[131])
         {
-            transport.SetString(131, _inspectorLeashPrimaryGroup);
+            transport.SetString(131, _inspectorTetherPrimaryGroup);
             _blunderDirtyFlags[131] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[132])
         {
-            transport.SetString(132, _inspectorLeashHandlerGroup);
+            transport.SetString(132, _inspectorTetherHandlerGroup);
             _blunderDirtyFlags[132] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[133])
         {
-            transport.SetString(133, _inspectorLeashPivotGroup);
+            transport.SetString(133, _inspectorTetherPivotGroup);
             _blunderDirtyFlags[133] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[134])
         {
-            transport.SetString(134, _inspectorLeashSecuredAnchor);
+            transport.SetString(134, _inspectorTetherSecuredAnchor);
             _blunderDirtyFlags[134] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[135])
         {
-            transport.SetFloat(135, _inspectorLeashMaxLength);
+            transport.SetFloat(135, _inspectorTetherMaxLength);
             _blunderDirtyFlags[135] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[136])
         {
-            transport.SetFloat(136, _inspectorLeashLockingThreshold);
+            transport.SetFloat(136, _inspectorTetherLockingThreshold);
             _blunderDirtyFlags[136] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[137])
         {
-            transport.SetFloat(137, _inspectorLeashRibbonWidth);
+            transport.SetFloat(137, _inspectorTetherRibbonWidth);
             _blunderDirtyFlags[137] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[138])
         {
-            transport.SetFloat(138, _inspectorLeashColorR);
+            transport.SetFloat(138, _inspectorTetherColorR);
             _blunderDirtyFlags[138] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[139])
         {
-            transport.SetFloat(139, _inspectorLeashColorG);
+            transport.SetFloat(139, _inspectorTetherColorG);
             _blunderDirtyFlags[139] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[140])
         {
-            transport.SetFloat(140, _inspectorLeashColorB);
+            transport.SetFloat(140, _inspectorTetherColorB);
             _blunderDirtyFlags[140] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[141])
         {
-            transport.SetFloat(141, _inspectorLeashFixedHeight);
+            transport.SetFloat(141, _inspectorTetherFixedHeight);
             _blunderDirtyFlags[141] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[142])
         {
-            transport.SetBool(142, _inspectorLeashStartSecured);
+            transport.SetBool(142, _inspectorTetherStartSecured);
             _blunderDirtyFlags[142] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[143])
         {
-            transport.SetBool(143, _inspectorLeashExpanded);
+            transport.SetBool(143, _inspectorTetherExpanded);
             _blunderDirtyFlags[143] = false;
             pushed = true;
         }
@@ -11117,740 +11193,770 @@ public sealed class MainEditorWindowFace
         }
         if (_blunderDirtyFlags[443])
         {
-            transport.SetInt(443, _rgHotReloadState);
+            transport.SetFloat(443, _rgZoomScale);
             _blunderDirtyFlags[443] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[444])
         {
-            transport.SetString(444, _rgHotReloadBadge);
+            transport.SetFloat(444, _rgPaletteWidth);
             _blunderDirtyFlags[444] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[445])
         {
-            transport.SetString(445, _rgHotReloadError);
+            transport.SetFloat(445, _rgInspectorWidth);
             _blunderDirtyFlags[445] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[446])
         {
-            transport.SetString(446, _rgPaletteSearch);
+            transport.SetInt(446, _rgHotReloadState);
             _blunderDirtyFlags[446] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[447])
         {
-            transport.SetString(447, _rgPaletteCategory);
+            transport.SetString(447, _rgHotReloadBadge);
             _blunderDirtyFlags[447] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[448])
         {
-            transport.SetBool(448, _rgWireActive);
+            transport.SetString(448, _rgHotReloadError);
             _blunderDirtyFlags[448] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[449])
         {
-            transport.SetFloat(449, _rgWireX);
+            transport.SetString(449, _rgPaletteSearch);
             _blunderDirtyFlags[449] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[450])
         {
-            transport.SetFloat(450, _rgWireY);
+            transport.SetString(450, _rgPaletteCategory);
             _blunderDirtyFlags[450] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[451])
         {
-            transport.SetFloat(451, _rgWireW);
+            transport.SetBool(451, _rgWireActive);
             _blunderDirtyFlags[451] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[452])
         {
-            transport.SetFloat(452, _rgWireH);
+            transport.SetFloat(452, _rgWireX);
             _blunderDirtyFlags[452] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[453])
         {
-            transport.SetString(453, _rgWireCommands);
+            transport.SetFloat(453, _rgWireY);
             _blunderDirtyFlags[453] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[454])
         {
-            transport.SetInt(454, _rgSelectedEdgeIndex);
+            transport.SetFloat(454, _rgWireW);
             _blunderDirtyFlags[454] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[455])
         {
-            transport.SetInt(455, _rgRightTab);
+            transport.SetFloat(455, _rgWireH);
             _blunderDirtyFlags[455] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[456])
         {
-            transport.SetInt(456, _rgLiveSubTab);
+            transport.SetString(456, _rgWireCommands);
             _blunderDirtyFlags[456] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[457])
         {
-            transport.SetString(457, _rgAssetSummaryText);
+            transport.SetInt(457, _rgSelectedEdgeIndex);
             _blunderDirtyFlags[457] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[458])
         {
-            transport.SetBool(458, _rgHasSelectedNode);
+            transport.SetInt(458, _rgRightTab);
             _blunderDirtyFlags[458] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[459])
         {
-            transport.SetString(459, _rgSelectedNodeId);
+            transport.SetInt(459, _rgLiveSubTab);
             _blunderDirtyFlags[459] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[460])
         {
-            transport.SetString(460, _rgSelectedNodeType);
+            transport.SetString(460, _rgAssetSummaryText);
             _blunderDirtyFlags[460] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[461])
         {
-            transport.SetString(461, _rgSelectedNodeLabel);
+            transport.SetBool(461, _rgHasSelectedNode);
             _blunderDirtyFlags[461] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[462])
         {
-            transport.SetBool(462, _rgSelectedNodeEnabled);
+            transport.SetString(462, _rgSelectedNodeId);
             _blunderDirtyFlags[462] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[463])
         {
-            transport.SetBool(463, _rgSelectedNodeSink);
+            transport.SetString(463, _rgSelectedNodeType);
             _blunderDirtyFlags[463] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[464])
         {
-            transport.SetInt(464, _rgSelectedNodeQueue);
+            transport.SetString(464, _rgSelectedNodeLabel);
             _blunderDirtyFlags[464] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[465])
         {
-            transport.SetBool(465, _rgSelectedNodeParallel);
+            transport.SetBool(465, _rgSelectedNodeEnabled);
             _blunderDirtyFlags[465] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[466])
         {
-            transport.SetBool(466, _rgSelectedNodeIsCustom);
+            transport.SetBool(466, _rgSelectedNodeSink);
             _blunderDirtyFlags[466] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[467])
         {
-            transport.SetBool(467, _rgSelectedNodeAllowsCustomPorts);
+            transport.SetInt(467, _rgSelectedNodeQueue);
             _blunderDirtyFlags[467] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[468])
         {
-            transport.SetInt(468, _rgPushConstBytes);
+            transport.SetBool(468, _rgSelectedNodeParallel);
             _blunderDirtyFlags[468] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[469])
         {
-            transport.SetBool(469, _rgPushConstOverflow);
+            transport.SetBool(469, _rgSelectedNodeIsCustom);
             _blunderDirtyFlags[469] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[470])
         {
-            transport.SetBool(470, _rgLivePaused);
+            transport.SetBool(470, _rgSelectedNodeAllowsCustomPorts);
             _blunderDirtyFlags[470] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[471])
         {
-            transport.SetBool(471, _rgLiveHasSnapshot);
+            transport.SetInt(471, _rgPushConstBytes);
             _blunderDirtyFlags[471] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[472])
         {
-            transport.SetString(472, _rgLiveParallelBadge);
+            transport.SetBool(472, _rgPushConstOverflow);
             _blunderDirtyFlags[472] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[473])
         {
-            transport.SetString(473, _rgLiveAsyncBadge);
+            transport.SetBool(473, _rgLivePaused);
             _blunderDirtyFlags[473] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[474])
         {
-            transport.SetString(474, _rgLiveSummaryLine1);
+            transport.SetBool(474, _rgLiveHasSnapshot);
             _blunderDirtyFlags[474] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[475])
         {
-            transport.SetString(475, _rgLiveSummaryLine2);
+            transport.SetString(475, _rgLiveParallelBadge);
             _blunderDirtyFlags[475] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[476])
         {
-            transport.SetString(476, _rgLiveSummaryLine3);
+            transport.SetString(476, _rgLiveAsyncBadge);
             _blunderDirtyFlags[476] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[477])
         {
-            transport.SetString(477, _rgLiveSummaryLine4);
+            transport.SetString(477, _rgLiveSummaryLine1);
             _blunderDirtyFlags[477] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[478])
         {
-            transport.SetBool(478, _rgDiagExpanded);
+            transport.SetString(478, _rgLiveSummaryLine2);
             _blunderDirtyFlags[478] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[479])
         {
-            transport.SetInt(479, _rgDiagErrorCount);
+            transport.SetString(479, _rgLiveSummaryLine3);
             _blunderDirtyFlags[479] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[480])
         {
-            transport.SetInt(480, _rgDiagWarningCount);
+            transport.SetString(480, _rgLiveSummaryLine4);
             _blunderDirtyFlags[480] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[481])
         {
-            transport.SetInt(481, _slintPreviewSelectedIndex);
+            transport.SetBool(481, _rgDiagExpanded);
             _blunderDirtyFlags[481] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[482])
         {
-            transport.SetBool(482, _slintPreviewHasImage);
+            transport.SetInt(482, _rgDiagErrorCount);
             _blunderDirtyFlags[482] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[483])
         {
-            transport.SetString(483, _slintPreviewError);
+            transport.SetInt(483, _rgDiagWarningCount);
             _blunderDirtyFlags[483] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[484])
         {
-            transport.SetString(484, _slintPreviewStatus);
+            transport.SetInt(484, _slintPreviewSelectedIndex);
             _blunderDirtyFlags[484] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[485])
         {
-            transport.SetInt(485, _slintPreviewNode);
+            transport.SetBool(485, _slintPreviewHasImage);
             _blunderDirtyFlags[485] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[486])
         {
-            transport.SetString(486, _slintPreviewNodeLabel);
+            transport.SetString(486, _slintPreviewError);
             _blunderDirtyFlags[486] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[487])
         {
-            transport.SetBool(487, _slintPreviewDirty);
+            transport.SetString(487, _slintPreviewStatus);
             _blunderDirtyFlags[487] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[488])
         {
-            transport.SetBool(488, _slintPreviewSwitchAsk);
+            transport.SetInt(488, _slintPreviewNode);
             _blunderDirtyFlags[488] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[489])
         {
-            transport.SetString(489, _designerNodeLabel);
+            transport.SetString(489, _slintPreviewNodeLabel);
             _blunderDirtyFlags[489] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[490])
         {
-            transport.SetBool(490, _designerHasSelection);
+            transport.SetBool(490, _slintPreviewDirty);
             _blunderDirtyFlags[490] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[491])
         {
-            transport.SetBool(491, _designerHasProperty);
+            transport.SetBool(491, _slintPreviewSwitchAsk);
             _blunderDirtyFlags[491] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[492])
         {
-            transport.SetInt(492, _designerPropertyCount);
+            transport.SetString(492, _designerNodeLabel);
             _blunderDirtyFlags[492] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[493])
         {
-            transport.SetString(493, _designerPropertyName);
+            transport.SetBool(493, _designerHasSelection);
             _blunderDirtyFlags[493] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[494])
         {
-            transport.SetString(494, _designerPropertyType);
+            transport.SetBool(494, _designerHasProperty);
             _blunderDirtyFlags[494] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[495])
         {
-            transport.SetString(495, _designerStatusText);
+            transport.SetInt(495, _designerPropertyCount);
             _blunderDirtyFlags[495] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[496])
         {
-            transport.SetString(496, _designerControlName);
+            transport.SetString(496, _designerPropertyName);
             _blunderDirtyFlags[496] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[497])
         {
-            transport.SetString(497, _designerControlType);
+            transport.SetString(497, _designerPropertyType);
             _blunderDirtyFlags[497] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[498])
         {
-            transport.SetInt(498, _designerPropertyIndex);
+            transport.SetString(498, _designerStatusText);
             _blunderDirtyFlags[498] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[499])
         {
-            transport.SetBool(499, _designerPropInOut);
+            transport.SetString(499, _designerControlName);
             _blunderDirtyFlags[499] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[500])
         {
-            transport.SetString(500, _designerPropDefault);
+            transport.SetString(500, _designerControlType);
             _blunderDirtyFlags[500] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[501])
         {
-            transport.SetString(501, _designerLayoutWidth);
+            transport.SetInt(501, _designerPropertyIndex);
             _blunderDirtyFlags[501] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[502])
         {
-            transport.SetString(502, _designerLayoutHeight);
+            transport.SetBool(502, _designerPropInOut);
             _blunderDirtyFlags[502] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[503])
         {
-            transport.SetString(503, _designerLayoutX);
+            transport.SetString(503, _designerPropDefault);
             _blunderDirtyFlags[503] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[504])
         {
-            transport.SetString(504, _designerLayoutY);
+            transport.SetString(504, _designerLayoutWidth);
             _blunderDirtyFlags[504] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[505])
         {
-            transport.SetString(505, _designerControlText);
+            transport.SetString(505, _designerLayoutHeight);
             _blunderDirtyFlags[505] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[506])
         {
-            transport.SetString(506, _designerNewPropName);
+            transport.SetString(506, _designerLayoutX);
             _blunderDirtyFlags[506] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[507])
         {
-            transport.SetString(507, _designerNewPropType);
+            transport.SetString(507, _designerLayoutY);
             _blunderDirtyFlags[507] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[508])
         {
-            transport.SetBool(508, _designerNewPropInOut);
+            transport.SetString(508, _designerControlText);
             _blunderDirtyFlags[508] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[509])
         {
-            transport.SetString(509, _designerNewPropDefault);
+            transport.SetString(509, _designerNewPropName);
             _blunderDirtyFlags[509] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[510])
         {
-            transport.SetInt(510, _froxelDroppedLights);
+            transport.SetString(510, _designerNewPropType);
             _blunderDirtyFlags[510] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[511])
         {
-            transport.SetBool(511, _viewportImageReady);
+            transport.SetBool(511, _designerNewPropInOut);
             _blunderDirtyFlags[511] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[512])
         {
-            transport.SetInt(512, _transformGizmoMode);
+            transport.SetString(512, _designerNewPropDefault);
             _blunderDirtyFlags[512] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[513])
         {
-            transport.SetBool(513, _transformGizmoSpaceGlobal);
+            transport.SetInt(513, _froxelDroppedLights);
             _blunderDirtyFlags[513] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[514])
         {
-            transport.SetBool(514, _sceneGizmosVisible);
+            transport.SetBool(514, _viewportImageReady);
             _blunderDirtyFlags[514] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[515])
         {
-            transport.SetBool(515, _collisionGizmosVisible);
+            transport.SetInt(515, _transformGizmoMode);
             _blunderDirtyFlags[515] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[516])
         {
-            transport.SetBool(516, _cameraPreviewVisible);
+            transport.SetBool(516, _transformGizmoSpaceGlobal);
             _blunderDirtyFlags[516] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[517])
         {
-            transport.SetBool(517, _cameraPreviewCollapsed);
+            transport.SetBool(517, _sceneGizmosVisible);
             _blunderDirtyFlags[517] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[518])
         {
-            transport.SetString(518, _cameraPreviewTitle);
+            transport.SetBool(518, _collisionGizmosVisible);
             _blunderDirtyFlags[518] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[519])
         {
-            transport.SetFloat(519, _cameraPreviewPanelX);
+            transport.SetBool(519, _cameraPreviewVisible);
             _blunderDirtyFlags[519] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[520])
         {
-            transport.SetFloat(520, _cameraPreviewPanelY);
+            transport.SetBool(520, _cameraPreviewCollapsed);
             _blunderDirtyFlags[520] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[521])
         {
-            transport.SetFloat(521, _cameraPreviewContentW);
+            transport.SetString(521, _cameraPreviewTitle);
             _blunderDirtyFlags[521] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[522])
         {
-            transport.SetFloat(522, _cameraPreviewContentH);
+            transport.SetFloat(522, _cameraPreviewPanelX);
             _blunderDirtyFlags[522] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[523])
         {
-            transport.SetBool(523, _cameraPreviewPositionInitialized);
+            transport.SetFloat(523, _cameraPreviewPanelY);
             _blunderDirtyFlags[523] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[524])
         {
-            transport.SetBool(524, _openProgressVisible);
+            transport.SetFloat(524, _cameraPreviewContentW);
             _blunderDirtyFlags[524] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[525])
         {
-            transport.SetInt(525, _openProgressPercent);
+            transport.SetFloat(525, _cameraPreviewContentH);
             _blunderDirtyFlags[525] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[526])
         {
-            transport.SetString(526, _openProgressCaption);
+            transport.SetBool(526, _cameraPreviewPositionInitialized);
             _blunderDirtyFlags[526] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[527])
         {
-            transport.SetInt(527, _openProgressElapsedSeconds);
+            transport.SetBool(527, _openProgressVisible);
             _blunderDirtyFlags[527] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[528])
         {
-            transport.SetBool(528, _importMeshDialogVisible);
+            transport.SetInt(528, _openProgressPercent);
             _blunderDirtyFlags[528] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[529])
         {
-            transport.SetBool(529, _importMeshMaterials);
+            transport.SetString(529, _openProgressCaption);
             _blunderDirtyFlags[529] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[530])
         {
-            transport.SetBool(530, _importMeshAnimations);
+            transport.SetInt(530, _openProgressElapsedSeconds);
             _blunderDirtyFlags[530] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[531])
         {
-            transport.SetBool(531, _importMeshExpandHierarchy);
+            transport.SetBool(531, _importMeshDialogVisible);
             _blunderDirtyFlags[531] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[532])
         {
-            transport.SetFloat(532, _importMeshScale);
+            transport.SetBool(532, _importMeshMaterials);
             _blunderDirtyFlags[532] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[533])
         {
-            transport.SetBool(533, _projectSettingsDialogVisible);
+            transport.SetBool(533, _importMeshAnimations);
             _blunderDirtyFlags[533] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[534])
         {
-            transport.SetString(534, _psFontFile);
+            transport.SetBool(534, _importMeshExpandHierarchy);
             _blunderDirtyFlags[534] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[535])
         {
-            transport.SetString(535, _psFontFamily);
+            transport.SetFloat(535, _importMeshScale);
             _blunderDirtyFlags[535] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[536])
         {
-            transport.SetString(536, _psReferenceWidth);
+            transport.SetBool(536, _projectSettingsDialogVisible);
             _blunderDirtyFlags[536] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[537])
         {
-            transport.SetString(537, _psReferenceHeight);
+            transport.SetString(537, _psFontFile);
             _blunderDirtyFlags[537] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[538])
         {
-            transport.SetString(538, _psDefaultFontSize);
+            transport.SetString(538, _psFontFamily);
             _blunderDirtyFlags[538] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[539])
         {
-            transport.SetString(539, _psVersionFontSize);
+            transport.SetString(539, _psReferenceWidth);
             _blunderDirtyFlags[539] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[540])
         {
-            transport.SetString(540, _psCreditsTitleFontSize);
+            transport.SetString(540, _psReferenceHeight);
             _blunderDirtyFlags[540] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[541])
         {
-            transport.SetString(541, _psPauseTitleFontSize);
+            transport.SetString(541, _psDefaultFontSize);
             _blunderDirtyFlags[541] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[542])
         {
-            transport.SetString(542, _psSettingsTitleFontSize);
+            transport.SetString(542, _psVersionFontSize);
             _blunderDirtyFlags[542] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[543])
         {
-            transport.SetString(543, _psSettingsLabelFontSize);
+            transport.SetString(543, _psCreditsTitleFontSize);
             _blunderDirtyFlags[543] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[544])
         {
-            transport.SetString(544, _psGroupCreditsTitleFontSize);
+            transport.SetString(544, _psPauseTitleFontSize);
             _blunderDirtyFlags[544] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[545])
         {
-            transport.SetString(545, _psGroupCreditsTitleScale);
+            transport.SetString(545, _psSettingsTitleFontSize);
             _blunderDirtyFlags[545] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[546])
         {
-            transport.SetString(546, _psPopupMenuScaleDivisor);
+            transport.SetString(546, _psSettingsLabelFontSize);
             _blunderDirtyFlags[546] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[547])
         {
-            transport.SetString(547, _psMenuLeftFraction);
+            transport.SetString(547, _psGroupCreditsTitleFontSize);
             _blunderDirtyFlags[547] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[548])
         {
-            transport.SetString(548, _psMenuTopFraction);
+            transport.SetString(548, _psGroupCreditsTitleScale);
             _blunderDirtyFlags[548] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[549])
         {
-            transport.SetString(549, _psMenuItemSeparation);
+            transport.SetString(549, _psPopupMenuScaleDivisor);
             _blunderDirtyFlags[549] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[550])
         {
-            transport.SetString(550, _psCursorMode);
+            transport.SetString(550, _psMenuLeftFraction);
             _blunderDirtyFlags[550] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[551])
         {
-            transport.SetString(551, _psMenuCursorTexture);
+            transport.SetString(551, _psMenuTopFraction);
             _blunderDirtyFlags[551] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[552])
         {
-            transport.SetString(552, _psGameplayCursorTexture);
+            transport.SetString(552, _psMenuItemSeparation);
             _blunderDirtyFlags[552] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[553])
         {
-            transport.SetString(553, _psStickInnerDeadzone);
+            transport.SetString(553, _psCursorMode);
             _blunderDirtyFlags[553] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[554])
         {
-            transport.SetString(554, _psStickOuterDeadzone);
+            transport.SetString(554, _psMenuCursorTexture);
             _blunderDirtyFlags[554] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[555])
         {
-            transport.SetString(555, _psMouseSensitivity);
+            transport.SetString(555, _psGameplayCursorTexture);
             _blunderDirtyFlags[555] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[556])
         {
-            transport.SetString(556, _psPanSmoothing);
+            transport.SetString(556, _psStickInnerDeadzone);
             _blunderDirtyFlags[556] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[557])
         {
-            transport.SetBool(557, _piercingMenuVisible);
+            transport.SetString(557, _psStickOuterDeadzone);
             _blunderDirtyFlags[557] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[558])
         {
-            transport.SetFloat(558, _piercingMenuAnchorX);
+            transport.SetString(558, _psMouseSensitivity);
             _blunderDirtyFlags[558] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[559])
         {
-            transport.SetFloat(559, _piercingMenuAnchorY);
+            transport.SetString(559, _psPanSmoothing);
             _blunderDirtyFlags[559] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[560])
         {
-            transport.SetBool(560, _viewMenuVisible);
+            transport.SetString(560, _psExternalEditorExe);
             _blunderDirtyFlags[560] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[561])
         {
-            transport.SetFloat(561, _viewMenuAnchorX);
+            transport.SetString(561, _psExternalEditorArgs);
             _blunderDirtyFlags[561] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[562])
         {
-            transport.SetFloat(562, _viewMenuAnchorY);
+            transport.SetBool(562, _piercingMenuVisible);
             _blunderDirtyFlags[562] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[563])
         {
-            transport.SetBool(563, _dockingVisible);
+            transport.SetFloat(563, _piercingMenuAnchorX);
             _blunderDirtyFlags[563] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[564])
         {
-            transport.SetBool(564, _dockingCrossGuidesVisible);
+            transport.SetFloat(564, _piercingMenuAnchorY);
             _blunderDirtyFlags[564] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[565])
         {
-            transport.SetBool(565, _dockingDragActive);
+            transport.SetBool(565, _viewMenuVisible);
             _blunderDirtyFlags[565] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[566])
+        {
+            transport.SetFloat(566, _viewMenuAnchorX);
+            _blunderDirtyFlags[566] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[567])
+        {
+            transport.SetFloat(567, _viewMenuAnchorY);
+            _blunderDirtyFlags[567] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[568])
+        {
+            transport.SetBool(568, _dockingVisible);
+            _blunderDirtyFlags[568] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[569])
+        {
+            transport.SetBool(569, _dockingCrossGuidesVisible);
+            _blunderDirtyFlags[569] = false;
+            pushed = true;
+        }
+        if (_blunderDirtyFlags[570])
+        {
+            transport.SetBool(570, _dockingDragActive);
+            _blunderDirtyFlags[570] = false;
             pushed = true;
         }
         _blunderAnyDirty = false;
@@ -12285,9 +12391,9 @@ public sealed class MainEditorWindowFace
             _inspectorFollowZoomThreshold = v118;
             changed = true;
         }
-        if (source.TryGetFloat(119, out float v119) && !(_inspectorFollowMaxLeash == v119 || (float.IsNaN(_inspectorFollowMaxLeash) && float.IsNaN(v119))))
+        if (source.TryGetFloat(119, out float v119) && !(_inspectorFollowMaxTether == v119 || (float.IsNaN(_inspectorFollowMaxTether) && float.IsNaN(v119))))
         {
-            _inspectorFollowMaxLeash = v119;
+            _inspectorFollowMaxTether = v119;
             changed = true;
         }
         if (source.TryGetFloat(120, out float v120) && !(_inspectorFollowCloseShare == v120 || (float.IsNaN(_inspectorFollowCloseShare) && float.IsNaN(v120))))
@@ -12335,74 +12441,74 @@ public sealed class MainEditorWindowFace
             _inspectorCameraFollowExpanded = v128;
             changed = true;
         }
-        if (source.TryGetBool(130, out bool v130) && _inspectorLeashEnabled != v130)
+        if (source.TryGetBool(130, out bool v130) && _inspectorTetherEnabled != v130)
         {
-            _inspectorLeashEnabled = v130;
+            _inspectorTetherEnabled = v130;
             changed = true;
         }
-        if (source.TryGetString(131, out string v131) && !string.Equals(_inspectorLeashPrimaryGroup, v131 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(131, out string v131) && !string.Equals(_inspectorTetherPrimaryGroup, v131 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _inspectorLeashPrimaryGroup = v131 ?? string.Empty;
+            _inspectorTetherPrimaryGroup = v131 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(132, out string v132) && !string.Equals(_inspectorLeashHandlerGroup, v132 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(132, out string v132) && !string.Equals(_inspectorTetherHandlerGroup, v132 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _inspectorLeashHandlerGroup = v132 ?? string.Empty;
+            _inspectorTetherHandlerGroup = v132 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(133, out string v133) && !string.Equals(_inspectorLeashPivotGroup, v133 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(133, out string v133) && !string.Equals(_inspectorTetherPivotGroup, v133 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _inspectorLeashPivotGroup = v133 ?? string.Empty;
+            _inspectorTetherPivotGroup = v133 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(134, out string v134) && !string.Equals(_inspectorLeashSecuredAnchor, v134 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(134, out string v134) && !string.Equals(_inspectorTetherSecuredAnchor, v134 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _inspectorLeashSecuredAnchor = v134 ?? string.Empty;
+            _inspectorTetherSecuredAnchor = v134 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(135, out float v135) && !(_inspectorLeashMaxLength == v135 || (float.IsNaN(_inspectorLeashMaxLength) && float.IsNaN(v135))))
+        if (source.TryGetFloat(135, out float v135) && !(_inspectorTetherMaxLength == v135 || (float.IsNaN(_inspectorTetherMaxLength) && float.IsNaN(v135))))
         {
-            _inspectorLeashMaxLength = v135;
+            _inspectorTetherMaxLength = v135;
             changed = true;
         }
-        if (source.TryGetFloat(136, out float v136) && !(_inspectorLeashLockingThreshold == v136 || (float.IsNaN(_inspectorLeashLockingThreshold) && float.IsNaN(v136))))
+        if (source.TryGetFloat(136, out float v136) && !(_inspectorTetherLockingThreshold == v136 || (float.IsNaN(_inspectorTetherLockingThreshold) && float.IsNaN(v136))))
         {
-            _inspectorLeashLockingThreshold = v136;
+            _inspectorTetherLockingThreshold = v136;
             changed = true;
         }
-        if (source.TryGetFloat(137, out float v137) && !(_inspectorLeashRibbonWidth == v137 || (float.IsNaN(_inspectorLeashRibbonWidth) && float.IsNaN(v137))))
+        if (source.TryGetFloat(137, out float v137) && !(_inspectorTetherRibbonWidth == v137 || (float.IsNaN(_inspectorTetherRibbonWidth) && float.IsNaN(v137))))
         {
-            _inspectorLeashRibbonWidth = v137;
+            _inspectorTetherRibbonWidth = v137;
             changed = true;
         }
-        if (source.TryGetFloat(138, out float v138) && !(_inspectorLeashColorR == v138 || (float.IsNaN(_inspectorLeashColorR) && float.IsNaN(v138))))
+        if (source.TryGetFloat(138, out float v138) && !(_inspectorTetherColorR == v138 || (float.IsNaN(_inspectorTetherColorR) && float.IsNaN(v138))))
         {
-            _inspectorLeashColorR = v138;
+            _inspectorTetherColorR = v138;
             changed = true;
         }
-        if (source.TryGetFloat(139, out float v139) && !(_inspectorLeashColorG == v139 || (float.IsNaN(_inspectorLeashColorG) && float.IsNaN(v139))))
+        if (source.TryGetFloat(139, out float v139) && !(_inspectorTetherColorG == v139 || (float.IsNaN(_inspectorTetherColorG) && float.IsNaN(v139))))
         {
-            _inspectorLeashColorG = v139;
+            _inspectorTetherColorG = v139;
             changed = true;
         }
-        if (source.TryGetFloat(140, out float v140) && !(_inspectorLeashColorB == v140 || (float.IsNaN(_inspectorLeashColorB) && float.IsNaN(v140))))
+        if (source.TryGetFloat(140, out float v140) && !(_inspectorTetherColorB == v140 || (float.IsNaN(_inspectorTetherColorB) && float.IsNaN(v140))))
         {
-            _inspectorLeashColorB = v140;
+            _inspectorTetherColorB = v140;
             changed = true;
         }
-        if (source.TryGetFloat(141, out float v141) && !(_inspectorLeashFixedHeight == v141 || (float.IsNaN(_inspectorLeashFixedHeight) && float.IsNaN(v141))))
+        if (source.TryGetFloat(141, out float v141) && !(_inspectorTetherFixedHeight == v141 || (float.IsNaN(_inspectorTetherFixedHeight) && float.IsNaN(v141))))
         {
-            _inspectorLeashFixedHeight = v141;
+            _inspectorTetherFixedHeight = v141;
             changed = true;
         }
-        if (source.TryGetBool(142, out bool v142) && _inspectorLeashStartSecured != v142)
+        if (source.TryGetBool(142, out bool v142) && _inspectorTetherStartSecured != v142)
         {
-            _inspectorLeashStartSecured = v142;
+            _inspectorTetherStartSecured = v142;
             changed = true;
         }
-        if (source.TryGetBool(143, out bool v143) && _inspectorLeashExpanded != v143)
+        if (source.TryGetBool(143, out bool v143) && _inspectorTetherExpanded != v143)
         {
-            _inspectorLeashExpanded = v143;
+            _inspectorTetherExpanded = v143;
             changed = true;
         }
         if (source.TryGetInt(145, out int v145) && _inspectorLightType != v145)
@@ -13060,329 +13166,349 @@ public sealed class MainEditorWindowFace
             _renderGraphDockOpen = v437;
             changed = true;
         }
-        if (source.TryGetString(446, out string v446) && !string.Equals(_rgPaletteSearch, v446 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetFloat(444, out float v444) && !(_rgPaletteWidth == v444 || (float.IsNaN(_rgPaletteWidth) && float.IsNaN(v444))))
         {
-            _rgPaletteSearch = v446 ?? string.Empty;
+            _rgPaletteWidth = v444;
             changed = true;
         }
-        if (source.TryGetString(447, out string v447) && !string.Equals(_rgPaletteCategory, v447 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetFloat(445, out float v445) && !(_rgInspectorWidth == v445 || (float.IsNaN(_rgInspectorWidth) && float.IsNaN(v445))))
         {
-            _rgPaletteCategory = v447 ?? string.Empty;
+            _rgInspectorWidth = v445;
             changed = true;
         }
-        if (source.TryGetInt(455, out int v455) && _rgRightTab != v455)
+        if (source.TryGetString(449, out string v449) && !string.Equals(_rgPaletteSearch, v449 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _rgRightTab = v455;
+            _rgPaletteSearch = v449 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetInt(456, out int v456) && _rgLiveSubTab != v456)
+        if (source.TryGetString(450, out string v450) && !string.Equals(_rgPaletteCategory, v450 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _rgLiveSubTab = v456;
+            _rgPaletteCategory = v450 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(478, out bool v478) && _rgDiagExpanded != v478)
+        if (source.TryGetInt(458, out int v458) && _rgRightTab != v458)
         {
-            _rgDiagExpanded = v478;
+            _rgRightTab = v458;
             changed = true;
         }
-        if (source.TryGetString(496, out string v496) && !string.Equals(_designerControlName, v496 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetInt(459, out int v459) && _rgLiveSubTab != v459)
         {
-            _designerControlName = v496 ?? string.Empty;
+            _rgLiveSubTab = v459;
             changed = true;
         }
-        if (source.TryGetString(497, out string v497) && !string.Equals(_designerControlType, v497 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetBool(481, out bool v481) && _rgDiagExpanded != v481)
         {
-            _designerControlType = v497 ?? string.Empty;
+            _rgDiagExpanded = v481;
             changed = true;
         }
-        if (source.TryGetInt(498, out int v498) && _designerPropertyIndex != v498)
+        if (source.TryGetString(499, out string v499) && !string.Equals(_designerControlName, v499 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerPropertyIndex = v498;
+            _designerControlName = v499 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(499, out bool v499) && _designerPropInOut != v499)
+        if (source.TryGetString(500, out string v500) && !string.Equals(_designerControlType, v500 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerPropInOut = v499;
+            _designerControlType = v500 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(500, out string v500) && !string.Equals(_designerPropDefault, v500 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetInt(501, out int v501) && _designerPropertyIndex != v501)
         {
-            _designerPropDefault = v500 ?? string.Empty;
+            _designerPropertyIndex = v501;
             changed = true;
         }
-        if (source.TryGetString(501, out string v501) && !string.Equals(_designerLayoutWidth, v501 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetBool(502, out bool v502) && _designerPropInOut != v502)
         {
-            _designerLayoutWidth = v501 ?? string.Empty;
+            _designerPropInOut = v502;
             changed = true;
         }
-        if (source.TryGetString(502, out string v502) && !string.Equals(_designerLayoutHeight, v502 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(503, out string v503) && !string.Equals(_designerPropDefault, v503 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerLayoutHeight = v502 ?? string.Empty;
+            _designerPropDefault = v503 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(503, out string v503) && !string.Equals(_designerLayoutX, v503 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(504, out string v504) && !string.Equals(_designerLayoutWidth, v504 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerLayoutX = v503 ?? string.Empty;
+            _designerLayoutWidth = v504 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(504, out string v504) && !string.Equals(_designerLayoutY, v504 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(505, out string v505) && !string.Equals(_designerLayoutHeight, v505 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerLayoutY = v504 ?? string.Empty;
+            _designerLayoutHeight = v505 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(505, out string v505) && !string.Equals(_designerControlText, v505 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(506, out string v506) && !string.Equals(_designerLayoutX, v506 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerControlText = v505 ?? string.Empty;
+            _designerLayoutX = v506 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(506, out string v506) && !string.Equals(_designerNewPropName, v506 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(507, out string v507) && !string.Equals(_designerLayoutY, v507 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerNewPropName = v506 ?? string.Empty;
+            _designerLayoutY = v507 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(507, out string v507) && !string.Equals(_designerNewPropType, v507 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(508, out string v508) && !string.Equals(_designerControlText, v508 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerNewPropType = v507 ?? string.Empty;
+            _designerControlText = v508 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(508, out bool v508) && _designerNewPropInOut != v508)
+        if (source.TryGetString(509, out string v509) && !string.Equals(_designerNewPropName, v509 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerNewPropInOut = v508;
+            _designerNewPropName = v509 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(509, out string v509) && !string.Equals(_designerNewPropDefault, v509 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(510, out string v510) && !string.Equals(_designerNewPropType, v510 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _designerNewPropDefault = v509 ?? string.Empty;
+            _designerNewPropType = v510 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetInt(512, out int v512) && _transformGizmoMode != v512)
+        if (source.TryGetBool(511, out bool v511) && _designerNewPropInOut != v511)
         {
-            _transformGizmoMode = v512;
+            _designerNewPropInOut = v511;
             changed = true;
         }
-        if (source.TryGetBool(513, out bool v513) && _transformGizmoSpaceGlobal != v513)
+        if (source.TryGetString(512, out string v512) && !string.Equals(_designerNewPropDefault, v512 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _transformGizmoSpaceGlobal = v513;
+            _designerNewPropDefault = v512 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(514, out bool v514) && _sceneGizmosVisible != v514)
+        if (source.TryGetInt(515, out int v515) && _transformGizmoMode != v515)
         {
-            _sceneGizmosVisible = v514;
+            _transformGizmoMode = v515;
             changed = true;
         }
-        if (source.TryGetBool(515, out bool v515) && _collisionGizmosVisible != v515)
+        if (source.TryGetBool(516, out bool v516) && _transformGizmoSpaceGlobal != v516)
         {
-            _collisionGizmosVisible = v515;
+            _transformGizmoSpaceGlobal = v516;
             changed = true;
         }
-        if (source.TryGetBool(517, out bool v517) && _cameraPreviewCollapsed != v517)
+        if (source.TryGetBool(517, out bool v517) && _sceneGizmosVisible != v517)
         {
-            _cameraPreviewCollapsed = v517;
+            _sceneGizmosVisible = v517;
             changed = true;
         }
-        if (source.TryGetFloat(519, out float v519) && !(_cameraPreviewPanelX == v519 || (float.IsNaN(_cameraPreviewPanelX) && float.IsNaN(v519))))
+        if (source.TryGetBool(518, out bool v518) && _collisionGizmosVisible != v518)
         {
-            _cameraPreviewPanelX = v519;
+            _collisionGizmosVisible = v518;
             changed = true;
         }
-        if (source.TryGetFloat(520, out float v520) && !(_cameraPreviewPanelY == v520 || (float.IsNaN(_cameraPreviewPanelY) && float.IsNaN(v520))))
+        if (source.TryGetBool(520, out bool v520) && _cameraPreviewCollapsed != v520)
         {
-            _cameraPreviewPanelY = v520;
+            _cameraPreviewCollapsed = v520;
             changed = true;
         }
-        if (source.TryGetFloat(521, out float v521) && !(_cameraPreviewContentW == v521 || (float.IsNaN(_cameraPreviewContentW) && float.IsNaN(v521))))
+        if (source.TryGetFloat(522, out float v522) && !(_cameraPreviewPanelX == v522 || (float.IsNaN(_cameraPreviewPanelX) && float.IsNaN(v522))))
         {
-            _cameraPreviewContentW = v521;
+            _cameraPreviewPanelX = v522;
             changed = true;
         }
-        if (source.TryGetFloat(522, out float v522) && !(_cameraPreviewContentH == v522 || (float.IsNaN(_cameraPreviewContentH) && float.IsNaN(v522))))
+        if (source.TryGetFloat(523, out float v523) && !(_cameraPreviewPanelY == v523 || (float.IsNaN(_cameraPreviewPanelY) && float.IsNaN(v523))))
         {
-            _cameraPreviewContentH = v522;
+            _cameraPreviewPanelY = v523;
             changed = true;
         }
-        if (source.TryGetBool(523, out bool v523) && _cameraPreviewPositionInitialized != v523)
+        if (source.TryGetFloat(524, out float v524) && !(_cameraPreviewContentW == v524 || (float.IsNaN(_cameraPreviewContentW) && float.IsNaN(v524))))
         {
-            _cameraPreviewPositionInitialized = v523;
+            _cameraPreviewContentW = v524;
             changed = true;
         }
-        if (source.TryGetBool(524, out bool v524) && _openProgressVisible != v524)
+        if (source.TryGetFloat(525, out float v525) && !(_cameraPreviewContentH == v525 || (float.IsNaN(_cameraPreviewContentH) && float.IsNaN(v525))))
         {
-            _openProgressVisible = v524;
+            _cameraPreviewContentH = v525;
             changed = true;
         }
-        if (source.TryGetBool(528, out bool v528) && _importMeshDialogVisible != v528)
+        if (source.TryGetBool(526, out bool v526) && _cameraPreviewPositionInitialized != v526)
         {
-            _importMeshDialogVisible = v528;
+            _cameraPreviewPositionInitialized = v526;
             changed = true;
         }
-        if (source.TryGetBool(529, out bool v529) && _importMeshMaterials != v529)
+        if (source.TryGetBool(527, out bool v527) && _openProgressVisible != v527)
         {
-            _importMeshMaterials = v529;
+            _openProgressVisible = v527;
             changed = true;
         }
-        if (source.TryGetBool(530, out bool v530) && _importMeshAnimations != v530)
+        if (source.TryGetBool(531, out bool v531) && _importMeshDialogVisible != v531)
         {
-            _importMeshAnimations = v530;
+            _importMeshDialogVisible = v531;
             changed = true;
         }
-        if (source.TryGetBool(531, out bool v531) && _importMeshExpandHierarchy != v531)
+        if (source.TryGetBool(532, out bool v532) && _importMeshMaterials != v532)
         {
-            _importMeshExpandHierarchy = v531;
+            _importMeshMaterials = v532;
             changed = true;
         }
-        if (source.TryGetFloat(532, out float v532) && !(_importMeshScale == v532 || (float.IsNaN(_importMeshScale) && float.IsNaN(v532))))
+        if (source.TryGetBool(533, out bool v533) && _importMeshAnimations != v533)
         {
-            _importMeshScale = v532;
+            _importMeshAnimations = v533;
             changed = true;
         }
-        if (source.TryGetBool(533, out bool v533) && _projectSettingsDialogVisible != v533)
+        if (source.TryGetBool(534, out bool v534) && _importMeshExpandHierarchy != v534)
         {
-            _projectSettingsDialogVisible = v533;
+            _importMeshExpandHierarchy = v534;
             changed = true;
         }
-        if (source.TryGetString(534, out string v534) && !string.Equals(_psFontFile, v534 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetFloat(535, out float v535) && !(_importMeshScale == v535 || (float.IsNaN(_importMeshScale) && float.IsNaN(v535))))
         {
-            _psFontFile = v534 ?? string.Empty;
+            _importMeshScale = v535;
             changed = true;
         }
-        if (source.TryGetString(535, out string v535) && !string.Equals(_psFontFamily, v535 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetBool(536, out bool v536) && _projectSettingsDialogVisible != v536)
         {
-            _psFontFamily = v535 ?? string.Empty;
+            _projectSettingsDialogVisible = v536;
             changed = true;
         }
-        if (source.TryGetString(536, out string v536) && !string.Equals(_psReferenceWidth, v536 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(537, out string v537) && !string.Equals(_psFontFile, v537 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psReferenceWidth = v536 ?? string.Empty;
+            _psFontFile = v537 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(537, out string v537) && !string.Equals(_psReferenceHeight, v537 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(538, out string v538) && !string.Equals(_psFontFamily, v538 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psReferenceHeight = v537 ?? string.Empty;
+            _psFontFamily = v538 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(538, out string v538) && !string.Equals(_psDefaultFontSize, v538 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(539, out string v539) && !string.Equals(_psReferenceWidth, v539 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psDefaultFontSize = v538 ?? string.Empty;
+            _psReferenceWidth = v539 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(539, out string v539) && !string.Equals(_psVersionFontSize, v539 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(540, out string v540) && !string.Equals(_psReferenceHeight, v540 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psVersionFontSize = v539 ?? string.Empty;
+            _psReferenceHeight = v540 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(540, out string v540) && !string.Equals(_psCreditsTitleFontSize, v540 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(541, out string v541) && !string.Equals(_psDefaultFontSize, v541 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psCreditsTitleFontSize = v540 ?? string.Empty;
+            _psDefaultFontSize = v541 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(541, out string v541) && !string.Equals(_psPauseTitleFontSize, v541 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(542, out string v542) && !string.Equals(_psVersionFontSize, v542 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psPauseTitleFontSize = v541 ?? string.Empty;
+            _psVersionFontSize = v542 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(542, out string v542) && !string.Equals(_psSettingsTitleFontSize, v542 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(543, out string v543) && !string.Equals(_psCreditsTitleFontSize, v543 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psSettingsTitleFontSize = v542 ?? string.Empty;
+            _psCreditsTitleFontSize = v543 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(543, out string v543) && !string.Equals(_psSettingsLabelFontSize, v543 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(544, out string v544) && !string.Equals(_psPauseTitleFontSize, v544 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psSettingsLabelFontSize = v543 ?? string.Empty;
+            _psPauseTitleFontSize = v544 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(544, out string v544) && !string.Equals(_psGroupCreditsTitleFontSize, v544 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(545, out string v545) && !string.Equals(_psSettingsTitleFontSize, v545 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psGroupCreditsTitleFontSize = v544 ?? string.Empty;
+            _psSettingsTitleFontSize = v545 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(545, out string v545) && !string.Equals(_psGroupCreditsTitleScale, v545 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(546, out string v546) && !string.Equals(_psSettingsLabelFontSize, v546 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psGroupCreditsTitleScale = v545 ?? string.Empty;
+            _psSettingsLabelFontSize = v546 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(546, out string v546) && !string.Equals(_psPopupMenuScaleDivisor, v546 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(547, out string v547) && !string.Equals(_psGroupCreditsTitleFontSize, v547 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psPopupMenuScaleDivisor = v546 ?? string.Empty;
+            _psGroupCreditsTitleFontSize = v547 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(547, out string v547) && !string.Equals(_psMenuLeftFraction, v547 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(548, out string v548) && !string.Equals(_psGroupCreditsTitleScale, v548 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psMenuLeftFraction = v547 ?? string.Empty;
+            _psGroupCreditsTitleScale = v548 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(548, out string v548) && !string.Equals(_psMenuTopFraction, v548 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(549, out string v549) && !string.Equals(_psPopupMenuScaleDivisor, v549 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psMenuTopFraction = v548 ?? string.Empty;
+            _psPopupMenuScaleDivisor = v549 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(549, out string v549) && !string.Equals(_psMenuItemSeparation, v549 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(550, out string v550) && !string.Equals(_psMenuLeftFraction, v550 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psMenuItemSeparation = v549 ?? string.Empty;
+            _psMenuLeftFraction = v550 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(550, out string v550) && !string.Equals(_psCursorMode, v550 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(551, out string v551) && !string.Equals(_psMenuTopFraction, v551 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psCursorMode = v550 ?? string.Empty;
+            _psMenuTopFraction = v551 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(551, out string v551) && !string.Equals(_psMenuCursorTexture, v551 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(552, out string v552) && !string.Equals(_psMenuItemSeparation, v552 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psMenuCursorTexture = v551 ?? string.Empty;
+            _psMenuItemSeparation = v552 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(552, out string v552) && !string.Equals(_psGameplayCursorTexture, v552 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(553, out string v553) && !string.Equals(_psCursorMode, v553 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psGameplayCursorTexture = v552 ?? string.Empty;
+            _psCursorMode = v553 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(553, out string v553) && !string.Equals(_psStickInnerDeadzone, v553 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(554, out string v554) && !string.Equals(_psMenuCursorTexture, v554 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psStickInnerDeadzone = v553 ?? string.Empty;
+            _psMenuCursorTexture = v554 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(554, out string v554) && !string.Equals(_psStickOuterDeadzone, v554 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(555, out string v555) && !string.Equals(_psGameplayCursorTexture, v555 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psStickOuterDeadzone = v554 ?? string.Empty;
+            _psGameplayCursorTexture = v555 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(555, out string v555) && !string.Equals(_psMouseSensitivity, v555 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(556, out string v556) && !string.Equals(_psStickInnerDeadzone, v556 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psMouseSensitivity = v555 ?? string.Empty;
+            _psStickInnerDeadzone = v556 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(556, out string v556) && !string.Equals(_psPanSmoothing, v556 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(557, out string v557) && !string.Equals(_psStickOuterDeadzone, v557 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _psPanSmoothing = v556 ?? string.Empty;
+            _psStickOuterDeadzone = v557 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(557, out bool v557) && _piercingMenuVisible != v557)
+        if (source.TryGetString(558, out string v558) && !string.Equals(_psMouseSensitivity, v558 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _piercingMenuVisible = v557;
+            _psMouseSensitivity = v558 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(558, out float v558) && !(_piercingMenuAnchorX == v558 || (float.IsNaN(_piercingMenuAnchorX) && float.IsNaN(v558))))
+        if (source.TryGetString(559, out string v559) && !string.Equals(_psPanSmoothing, v559 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _piercingMenuAnchorX = v558;
+            _psPanSmoothing = v559 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(559, out float v559) && !(_piercingMenuAnchorY == v559 || (float.IsNaN(_piercingMenuAnchorY) && float.IsNaN(v559))))
+        if (source.TryGetString(560, out string v560) && !string.Equals(_psExternalEditorExe, v560 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _piercingMenuAnchorY = v559;
+            _psExternalEditorExe = v560 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetBool(560, out bool v560) && _viewMenuVisible != v560)
+        if (source.TryGetString(561, out string v561) && !string.Equals(_psExternalEditorArgs, v561 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _viewMenuVisible = v560;
+            _psExternalEditorArgs = v561 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(561, out float v561) && !(_viewMenuAnchorX == v561 || (float.IsNaN(_viewMenuAnchorX) && float.IsNaN(v561))))
+        if (source.TryGetBool(562, out bool v562) && _piercingMenuVisible != v562)
         {
-            _viewMenuAnchorX = v561;
+            _piercingMenuVisible = v562;
             changed = true;
         }
-        if (source.TryGetFloat(562, out float v562) && !(_viewMenuAnchorY == v562 || (float.IsNaN(_viewMenuAnchorY) && float.IsNaN(v562))))
+        if (source.TryGetFloat(563, out float v563) && !(_piercingMenuAnchorX == v563 || (float.IsNaN(_piercingMenuAnchorX) && float.IsNaN(v563))))
         {
-            _viewMenuAnchorY = v562;
+            _piercingMenuAnchorX = v563;
+            changed = true;
+        }
+        if (source.TryGetFloat(564, out float v564) && !(_piercingMenuAnchorY == v564 || (float.IsNaN(_piercingMenuAnchorY) && float.IsNaN(v564))))
+        {
+            _piercingMenuAnchorY = v564;
+            changed = true;
+        }
+        if (source.TryGetBool(565, out bool v565) && _viewMenuVisible != v565)
+        {
+            _viewMenuVisible = v565;
+            changed = true;
+        }
+        if (source.TryGetFloat(566, out float v566) && !(_viewMenuAnchorX == v566 || (float.IsNaN(_viewMenuAnchorX) && float.IsNaN(v566))))
+        {
+            _viewMenuAnchorX = v566;
+            changed = true;
+        }
+        if (source.TryGetFloat(567, out float v567) && !(_viewMenuAnchorY == v567 || (float.IsNaN(_viewMenuAnchorY) && float.IsNaN(v567))))
+        {
+            _viewMenuAnchorY = v567;
             changed = true;
         }
         return changed;

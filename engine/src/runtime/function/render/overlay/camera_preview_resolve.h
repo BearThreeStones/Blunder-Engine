@@ -95,10 +95,10 @@ inline bool resolveCameraFollowPreviewPose(const SceneInstance& scene,
   Vec3 look = primary_pos;
   if (isValid(secondary_id)) {
     const Vec3 secondary_pos = Vec3(scene.getWorldMatrix(secondary_id)[3]);
-    const float leash = glm::length(primary_pos - secondary_pos);
-    const float span = follow.max_leash_length - follow.zoom_out_threshold;
+    const float separation = glm::length(primary_pos - secondary_pos);
+    const float span = follow.max_tether_length - follow.zoom_out_threshold;
     if (span > 1e-6f) {
-      zoom = std::clamp((leash - follow.zoom_out_threshold) / span, 0.0f, 1.0f);
+      zoom = std::clamp((separation - follow.zoom_out_threshold) / span, 0.0f, 1.0f);
     }
     const float share =
         follow.close_share + (follow.far_share - follow.close_share) * zoom;

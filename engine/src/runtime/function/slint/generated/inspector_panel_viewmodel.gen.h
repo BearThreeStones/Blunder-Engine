@@ -114,7 +114,7 @@ struct InspectorPanelViewModel {
   float follow_far_fov{38.0f};
   float follow_look_height{0.55f};
   float follow_zoom_threshold{2.0f};
-  float follow_max_leash{6.0f};
+  float follow_max_tether{6.0f};
   float follow_close_share{0.4f};
   float follow_far_share{1.2f};
   float follow_pan_limit{2.0f};
@@ -124,21 +124,21 @@ struct InspectorPanelViewModel {
   std::string follow_primary_group{""};
   std::string follow_secondary_group{""};
   bool camera_follow_expanded{true};
-  bool has_leash{false};
-  bool leash_enabled{true};
-  std::string leash_primary_group{""};
-  std::string leash_handler_group{""};
-  std::string leash_pivot_group{""};
-  std::string leash_secured_anchor{""};
-  float leash_max_length{6.0f};
-  float leash_locking_threshold{4.5f};
-  float leash_ribbon_width{0.03f};
-  float leash_color_r{1.0f};
-  float leash_color_g{0.341333f};
-  float leash_color_b{0.24f};
-  float leash_fixed_height{0.35f};
-  bool leash_start_secured{false};
-  bool leash_expanded{true};
+  bool has_tether{false};
+  bool tether_enabled{true};
+  std::string tether_primary_group{""};
+  std::string tether_handler_group{""};
+  std::string tether_pivot_group{""};
+  std::string tether_secured_anchor{""};
+  float tether_max_length{6.0f};
+  float tether_locking_threshold{4.5f};
+  float tether_ribbon_width{0.03f};
+  float tether_color_r{1.0f};
+  float tether_color_g{0.341333f};
+  float tether_color_b{0.24f};
+  float tether_fixed_height{0.35f};
+  bool tether_start_secured{false};
+  bool tether_expanded{true};
   bool has_light{false};
   int light_type{0};
   float light_comp_color_r{1.0f};
@@ -798,10 +798,10 @@ struct InspectorPanelBinding {
       }
     }
     {
-      const float cur = ui.get_follow_max_leash();
-      if (!UiBinding::sameScalar(cur, last.follow_max_leash)) {
-        vm.follow_max_leash = cur;
-        last.follow_max_leash = cur;
+      const float cur = ui.get_follow_max_tether();
+      if (!UiBinding::sameScalar(cur, last.follow_max_tether)) {
+        vm.follow_max_tether = cur;
+        last.follow_max_tether = cur;
         changed = true;
       }
     }
@@ -878,114 +878,114 @@ struct InspectorPanelBinding {
       }
     }
     {
-      const bool cur = ui.get_leash_enabled();
-      if (!UiBinding::sameScalar(cur, last.leash_enabled)) {
-        vm.leash_enabled = cur;
-        last.leash_enabled = cur;
+      const bool cur = ui.get_tether_enabled();
+      if (!UiBinding::sameScalar(cur, last.tether_enabled)) {
+        vm.tether_enabled = cur;
+        last.tether_enabled = cur;
         changed = true;
       }
     }
     {
-      const std::string cur = UiBinding::fromUiString(ui.get_leash_primary_group());
-      if (!UiBinding::sameScalar(cur, last.leash_primary_group)) {
-        vm.leash_primary_group = cur;
-        last.leash_primary_group = cur;
+      const std::string cur = UiBinding::fromUiString(ui.get_tether_primary_group());
+      if (!UiBinding::sameScalar(cur, last.tether_primary_group)) {
+        vm.tether_primary_group = cur;
+        last.tether_primary_group = cur;
         changed = true;
       }
     }
     {
-      const std::string cur = UiBinding::fromUiString(ui.get_leash_handler_group());
-      if (!UiBinding::sameScalar(cur, last.leash_handler_group)) {
-        vm.leash_handler_group = cur;
-        last.leash_handler_group = cur;
+      const std::string cur = UiBinding::fromUiString(ui.get_tether_handler_group());
+      if (!UiBinding::sameScalar(cur, last.tether_handler_group)) {
+        vm.tether_handler_group = cur;
+        last.tether_handler_group = cur;
         changed = true;
       }
     }
     {
-      const std::string cur = UiBinding::fromUiString(ui.get_leash_pivot_group());
-      if (!UiBinding::sameScalar(cur, last.leash_pivot_group)) {
-        vm.leash_pivot_group = cur;
-        last.leash_pivot_group = cur;
+      const std::string cur = UiBinding::fromUiString(ui.get_tether_pivot_group());
+      if (!UiBinding::sameScalar(cur, last.tether_pivot_group)) {
+        vm.tether_pivot_group = cur;
+        last.tether_pivot_group = cur;
         changed = true;
       }
     }
     {
-      const std::string cur = UiBinding::fromUiString(ui.get_leash_secured_anchor());
-      if (!UiBinding::sameScalar(cur, last.leash_secured_anchor)) {
-        vm.leash_secured_anchor = cur;
-        last.leash_secured_anchor = cur;
+      const std::string cur = UiBinding::fromUiString(ui.get_tether_secured_anchor());
+      if (!UiBinding::sameScalar(cur, last.tether_secured_anchor)) {
+        vm.tether_secured_anchor = cur;
+        last.tether_secured_anchor = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_max_length();
-      if (!UiBinding::sameScalar(cur, last.leash_max_length)) {
-        vm.leash_max_length = cur;
-        last.leash_max_length = cur;
+      const float cur = ui.get_tether_max_length();
+      if (!UiBinding::sameScalar(cur, last.tether_max_length)) {
+        vm.tether_max_length = cur;
+        last.tether_max_length = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_locking_threshold();
-      if (!UiBinding::sameScalar(cur, last.leash_locking_threshold)) {
-        vm.leash_locking_threshold = cur;
-        last.leash_locking_threshold = cur;
+      const float cur = ui.get_tether_locking_threshold();
+      if (!UiBinding::sameScalar(cur, last.tether_locking_threshold)) {
+        vm.tether_locking_threshold = cur;
+        last.tether_locking_threshold = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_ribbon_width();
-      if (!UiBinding::sameScalar(cur, last.leash_ribbon_width)) {
-        vm.leash_ribbon_width = cur;
-        last.leash_ribbon_width = cur;
+      const float cur = ui.get_tether_ribbon_width();
+      if (!UiBinding::sameScalar(cur, last.tether_ribbon_width)) {
+        vm.tether_ribbon_width = cur;
+        last.tether_ribbon_width = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_color_r();
-      if (!UiBinding::sameScalar(cur, last.leash_color_r)) {
-        vm.leash_color_r = cur;
-        last.leash_color_r = cur;
+      const float cur = ui.get_tether_color_r();
+      if (!UiBinding::sameScalar(cur, last.tether_color_r)) {
+        vm.tether_color_r = cur;
+        last.tether_color_r = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_color_g();
-      if (!UiBinding::sameScalar(cur, last.leash_color_g)) {
-        vm.leash_color_g = cur;
-        last.leash_color_g = cur;
+      const float cur = ui.get_tether_color_g();
+      if (!UiBinding::sameScalar(cur, last.tether_color_g)) {
+        vm.tether_color_g = cur;
+        last.tether_color_g = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_color_b();
-      if (!UiBinding::sameScalar(cur, last.leash_color_b)) {
-        vm.leash_color_b = cur;
-        last.leash_color_b = cur;
+      const float cur = ui.get_tether_color_b();
+      if (!UiBinding::sameScalar(cur, last.tether_color_b)) {
+        vm.tether_color_b = cur;
+        last.tether_color_b = cur;
         changed = true;
       }
     }
     {
-      const float cur = ui.get_leash_fixed_height();
-      if (!UiBinding::sameScalar(cur, last.leash_fixed_height)) {
-        vm.leash_fixed_height = cur;
-        last.leash_fixed_height = cur;
+      const float cur = ui.get_tether_fixed_height();
+      if (!UiBinding::sameScalar(cur, last.tether_fixed_height)) {
+        vm.tether_fixed_height = cur;
+        last.tether_fixed_height = cur;
         changed = true;
       }
     }
     {
-      const bool cur = ui.get_leash_start_secured();
-      if (!UiBinding::sameScalar(cur, last.leash_start_secured)) {
-        vm.leash_start_secured = cur;
-        last.leash_start_secured = cur;
+      const bool cur = ui.get_tether_start_secured();
+      if (!UiBinding::sameScalar(cur, last.tether_start_secured)) {
+        vm.tether_start_secured = cur;
+        last.tether_start_secured = cur;
         changed = true;
       }
     }
     {
-      const bool cur = ui.get_leash_expanded();
-      if (!UiBinding::sameScalar(cur, last.leash_expanded)) {
-        vm.leash_expanded = cur;
-        last.leash_expanded = cur;
+      const bool cur = ui.get_tether_expanded();
+      if (!UiBinding::sameScalar(cur, last.tether_expanded)) {
+        vm.tether_expanded = cur;
+        last.tether_expanded = cur;
         changed = true;
       }
     }
@@ -2164,9 +2164,9 @@ struct InspectorPanelBinding {
       last.follow_zoom_threshold = vm.follow_zoom_threshold;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.follow_max_leash, last.follow_max_leash)) {
-      ui.set_follow_max_leash(vm.follow_max_leash);
-      last.follow_max_leash = vm.follow_max_leash;
+    if (!initialized || !UiBinding::sameScalar(vm.follow_max_tether, last.follow_max_tether)) {
+      ui.set_follow_max_tether(vm.follow_max_tether);
+      last.follow_max_tether = vm.follow_max_tether;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.follow_close_share, last.follow_close_share)) {
@@ -2214,79 +2214,79 @@ struct InspectorPanelBinding {
       last.camera_follow_expanded = vm.camera_follow_expanded;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.has_leash, last.has_leash)) {
-      ui.set_has_leash(vm.has_leash);
-      last.has_leash = vm.has_leash;
+    if (!initialized || !UiBinding::sameScalar(vm.has_tether, last.has_tether)) {
+      ui.set_has_tether(vm.has_tether);
+      last.has_tether = vm.has_tether;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_enabled, last.leash_enabled)) {
-      ui.set_leash_enabled(vm.leash_enabled);
-      last.leash_enabled = vm.leash_enabled;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_enabled, last.tether_enabled)) {
+      ui.set_tether_enabled(vm.tether_enabled);
+      last.tether_enabled = vm.tether_enabled;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_primary_group, last.leash_primary_group)) {
-      ui.set_leash_primary_group(UiBinding::toUiString(vm.leash_primary_group));
-      last.leash_primary_group = vm.leash_primary_group;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_primary_group, last.tether_primary_group)) {
+      ui.set_tether_primary_group(UiBinding::toUiString(vm.tether_primary_group));
+      last.tether_primary_group = vm.tether_primary_group;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_handler_group, last.leash_handler_group)) {
-      ui.set_leash_handler_group(UiBinding::toUiString(vm.leash_handler_group));
-      last.leash_handler_group = vm.leash_handler_group;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_handler_group, last.tether_handler_group)) {
+      ui.set_tether_handler_group(UiBinding::toUiString(vm.tether_handler_group));
+      last.tether_handler_group = vm.tether_handler_group;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_pivot_group, last.leash_pivot_group)) {
-      ui.set_leash_pivot_group(UiBinding::toUiString(vm.leash_pivot_group));
-      last.leash_pivot_group = vm.leash_pivot_group;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_pivot_group, last.tether_pivot_group)) {
+      ui.set_tether_pivot_group(UiBinding::toUiString(vm.tether_pivot_group));
+      last.tether_pivot_group = vm.tether_pivot_group;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_secured_anchor, last.leash_secured_anchor)) {
-      ui.set_leash_secured_anchor(UiBinding::toUiString(vm.leash_secured_anchor));
-      last.leash_secured_anchor = vm.leash_secured_anchor;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_secured_anchor, last.tether_secured_anchor)) {
+      ui.set_tether_secured_anchor(UiBinding::toUiString(vm.tether_secured_anchor));
+      last.tether_secured_anchor = vm.tether_secured_anchor;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_max_length, last.leash_max_length)) {
-      ui.set_leash_max_length(vm.leash_max_length);
-      last.leash_max_length = vm.leash_max_length;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_max_length, last.tether_max_length)) {
+      ui.set_tether_max_length(vm.tether_max_length);
+      last.tether_max_length = vm.tether_max_length;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_locking_threshold, last.leash_locking_threshold)) {
-      ui.set_leash_locking_threshold(vm.leash_locking_threshold);
-      last.leash_locking_threshold = vm.leash_locking_threshold;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_locking_threshold, last.tether_locking_threshold)) {
+      ui.set_tether_locking_threshold(vm.tether_locking_threshold);
+      last.tether_locking_threshold = vm.tether_locking_threshold;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_ribbon_width, last.leash_ribbon_width)) {
-      ui.set_leash_ribbon_width(vm.leash_ribbon_width);
-      last.leash_ribbon_width = vm.leash_ribbon_width;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_ribbon_width, last.tether_ribbon_width)) {
+      ui.set_tether_ribbon_width(vm.tether_ribbon_width);
+      last.tether_ribbon_width = vm.tether_ribbon_width;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_color_r, last.leash_color_r)) {
-      ui.set_leash_color_r(vm.leash_color_r);
-      last.leash_color_r = vm.leash_color_r;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_color_r, last.tether_color_r)) {
+      ui.set_tether_color_r(vm.tether_color_r);
+      last.tether_color_r = vm.tether_color_r;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_color_g, last.leash_color_g)) {
-      ui.set_leash_color_g(vm.leash_color_g);
-      last.leash_color_g = vm.leash_color_g;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_color_g, last.tether_color_g)) {
+      ui.set_tether_color_g(vm.tether_color_g);
+      last.tether_color_g = vm.tether_color_g;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_color_b, last.leash_color_b)) {
-      ui.set_leash_color_b(vm.leash_color_b);
-      last.leash_color_b = vm.leash_color_b;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_color_b, last.tether_color_b)) {
+      ui.set_tether_color_b(vm.tether_color_b);
+      last.tether_color_b = vm.tether_color_b;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_fixed_height, last.leash_fixed_height)) {
-      ui.set_leash_fixed_height(vm.leash_fixed_height);
-      last.leash_fixed_height = vm.leash_fixed_height;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_fixed_height, last.tether_fixed_height)) {
+      ui.set_tether_fixed_height(vm.tether_fixed_height);
+      last.tether_fixed_height = vm.tether_fixed_height;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_start_secured, last.leash_start_secured)) {
-      ui.set_leash_start_secured(vm.leash_start_secured);
-      last.leash_start_secured = vm.leash_start_secured;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_start_secured, last.tether_start_secured)) {
+      ui.set_tether_start_secured(vm.tether_start_secured);
+      last.tether_start_secured = vm.tether_start_secured;
       changed = true;
     }
-    if (!initialized || !UiBinding::sameScalar(vm.leash_expanded, last.leash_expanded)) {
-      ui.set_leash_expanded(vm.leash_expanded);
-      last.leash_expanded = vm.leash_expanded;
+    if (!initialized || !UiBinding::sameScalar(vm.tether_expanded, last.tether_expanded)) {
+      ui.set_tether_expanded(vm.tether_expanded);
+      last.tether_expanded = vm.tether_expanded;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.has_light, last.has_light)) {

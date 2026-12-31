@@ -19,7 +19,7 @@ struct CameraFollowComponent final {
   float far_fov{38.0f};
   float look_height{0.55f};
   float zoom_out_threshold{2.0f};
-  float max_leash_length{6.0f};
+  float max_tether_length{6.0f};
   float close_share{0.4f};
   float far_share{1.2f};
   float pan_limit{2.0f};
@@ -41,8 +41,8 @@ inline void sanitizeCameraFollowComponent(CameraFollowComponent& follow) {
   follow.near_fov = std::clamp(follow.near_fov, 5.0f, 150.0f);
   follow.far_fov = std::clamp(follow.far_fov, 5.0f, 150.0f);
   follow.zoom_out_threshold = std::max(follow.zoom_out_threshold, 0.0f);
-  follow.max_leash_length =
-      std::max(follow.max_leash_length, follow.zoom_out_threshold + 0.01f);
+  follow.max_tether_length =
+      std::max(follow.max_tether_length, follow.zoom_out_threshold + 0.01f);
   follow.pan_limit = std::max(follow.pan_limit, 0.0f);
   follow.dof_transition = std::max(follow.dof_transition, 0.01f);
   follow.dof_amount = std::clamp(follow.dof_amount, 0.0f, 1.0f);
@@ -62,7 +62,7 @@ inline bool cameraFollowComponentsEqual(const CameraFollowComponent& a,
          a.near_fov == b.near_fov && a.far_fov == b.far_fov &&
          a.look_height == b.look_height &&
          a.zoom_out_threshold == b.zoom_out_threshold &&
-         a.max_leash_length == b.max_leash_length &&
+         a.max_tether_length == b.max_tether_length &&
          a.close_share == b.close_share && a.far_share == b.far_share &&
          a.pan_limit == b.pan_limit && a.dof_enabled == b.dof_enabled &&
          a.dof_transition == b.dof_transition &&

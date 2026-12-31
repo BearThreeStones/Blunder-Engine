@@ -23,7 +23,12 @@ public static class CameraRig
     public static float FarFov { get; set; } = 38f;
     public static float LookHeight { get; set; } = 0.55f;
     public static float ZoomOutThreshold { get; set; } = 2f;
-    public static float MaxLeashLength { get; set; } = 6f;
+    public static float MaxTetherLength { get; set; } = 6f;
+    public static float MaxLeashLength
+    {
+        get => MaxTetherLength;
+        set => MaxTetherLength = value;
+    }
     public static float CloseShare { get; set; } = 0.4f;
     public static float FarShare { get; set; } = 1.2f;
     public static float PanLimit { get; set; } = 0.5f;
@@ -36,8 +41,18 @@ public static class CameraRig
     public static ulong CameraId { get; private set; }
     public static ulong PrimaryId { get; set; }
     public static ulong SecondaryId { get; set; }
-    public static bool LeashOverride { get; set; }
-    public static float LeashLength { get; set; }
+    public static bool TetherOverride { get; set; }
+    public static float TetherLength { get; set; }
+    public static bool LeashOverride
+    {
+        get => TetherOverride;
+        set => TetherOverride = value;
+    }
+    public static float LeashLength
+    {
+        get => TetherLength;
+        set => TetherLength = value;
+    }
     public static float PanX { get; set; }
     public static float PanY { get; set; }
     public static bool Magnet { get; set; }
@@ -114,7 +129,7 @@ public static class CameraRig
         FarFov = f[7];
         LookHeight = f[8];
         ZoomOutThreshold = f[9];
-        MaxLeashLength = f[10];
+        MaxTetherLength = f[10];
         CloseShare = f[11];
         FarShare = f[12];
         PanLimit = f[13];
@@ -251,8 +266,8 @@ public static class CameraRig
             : Resolve(SecondaryId, SecondaryGroup);
         Vec3 primaryPos = primary.WorldPosition;
         Vec3 secondaryPos = secondary?.WorldPosition ?? default;
-        float leash = secondary == null ? 0f : SimMath.Len3(SimMath.Sub(primaryPos, secondaryPos));
-        float zoom = SimMath.Remap(leash, ZoomOutThreshold, MaxLeashLength, 0f, 1f);
+        float separation = secondary == null ? 0f : SimMath.Len3(SimMath.Sub(primaryPos, secondaryPos));
+        float zoom = SimMath.Remap(separation, ZoomOutThreshold, MaxTetherLength, 0f, 1f);
         Vec3 look = secondary == null
             ? primaryPos
             : SimMath.Lerp(secondaryPos, primaryPos, CloseShare + ((FarShare - CloseShare) * zoom));
@@ -304,12 +319,12 @@ public static class CameraRig
             : Resolve(SecondaryId, SecondaryGroup);
         Vec3 primaryPos = primary.WorldPosition;
         Vec3 secondaryPos = secondary?.WorldPosition ?? default;
-        float leash = LeashOverride
-            ? LeashLength
+        float separation = TetherOverride
+            ? TetherLength
             : secondary == null
                 ? 0f
                 : SimMath.Len3(SimMath.Sub(primaryPos, secondaryPos));
-        float zoom = SimMath.Remap(leash, ZoomOutThreshold, MaxLeashLength, 0f, 1f);
+        float zoom = SimMath.Remap(separation, ZoomOutThreshold, MaxTetherLength, 0f, 1f);
         Vec3 look = secondary == null
             ? primaryPos
             : SimMath.Lerp(secondaryPos, primaryPos, CloseShare + ((FarShare - CloseShare) * zoom));

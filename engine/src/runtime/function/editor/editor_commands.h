@@ -17,7 +17,7 @@
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
 #include "runtime/function/scene/environment_component.h"
-#include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/tether_component.h"
 #include "runtime/function/scene/fog_component.h"
 #include "runtime/function/scene/light_component.h"
 #include "runtime/function/scene/entity_id.h"
@@ -62,9 +62,9 @@ BLUNDER_CORE_API eastl::unique_ptr<IEditorCommand> makeSetCameraFollowComponentC
     const CameraFollowComponent& after_follow,
     SelectionSnapshot selection_before, SelectionSnapshot selection_after);
 
-BLUNDER_CORE_API eastl::unique_ptr<IEditorCommand> makeSetLeashComponentCommand(
+BLUNDER_CORE_API eastl::unique_ptr<IEditorCommand> makeSetTetherComponentCommand(
     SceneInstance* scene, EntityId entity_id,
-    const LeashComponent& before_leash, const LeashComponent& after_leash,
+    const TetherComponent& before_tether, const TetherComponent& after_tether,
     SelectionSnapshot selection_before, SelectionSnapshot selection_after);
 
 BLUNDER_CORE_API eastl::unique_ptr<IEditorCommand> makeSetColliderComponentCommand(
