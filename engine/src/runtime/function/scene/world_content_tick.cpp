@@ -25,19 +25,6 @@ void tickLabel(Label3DComponent& label, float dt) {
   }
 }
 
-Vec3 labelColor(const eastl::string& text) {
-  if (text.find("HEART") != eastl::string::npos) {
-    return Vec3(1.0f, 0.35f, 0.45f);
-  }
-  if (text.find("MISSING") != eastl::string::npos) {
-    return Vec3(0.95f, 0.75f, 0.2f);
-  }
-  if (text.find("FIRE") != eastl::string::npos) {
-    return Vec3(1.0f, 0.85f, 0.2f);
-  }
-  return Vec3(0.95f, 0.95f, 0.9f);
-}
-
 }  // namespace
 
 void tickWorldContent(SceneInstance& scene, float delta_time, bool paused) {
@@ -77,7 +64,7 @@ void tickWorldContent(SceneInstance& scene, float delta_time, bool paused) {
     }
     const Vec3 pos =
         Vec3(scene.getWorldMatrix(id)[3]) + Vec3(0.0f, 0.0f, label.height);
-    const Vec3 rgb = labelColor(label.text);
+    const Vec3 rgb = label.color;
     DebugDraw::wireBox(pos, Vec3(0.35f, 0.12f, 0.28f), Vec4(rgb, 1.0f));
     DebugDraw::cross(pos, 0.18f, Vec4(rgb, 1.0f));
   });

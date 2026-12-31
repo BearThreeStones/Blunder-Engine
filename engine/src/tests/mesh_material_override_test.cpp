@@ -138,7 +138,7 @@ void gltfSpecDefaultMetalWithoutMrMapShadesAsDielectric() {
 void untexturedMaterialDoesNotSampleAlbedoBindless() {
   using namespace Blunder;
   Asset::Meta factor_meta;
-  factor_meta.virtual_path = "assets/Meshes/snow_patch.mesh.yaml#mat";
+  factor_meta.virtual_path = "assets/Meshes/decal_factor.mesh.yaml#mat";
   MaterialAsset factor_only(
       eastl::move(factor_meta), glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), AssetHandle{},
       nullptr, nullptr, nullptr, nullptr, glm::vec3(0.15f), glm::vec3(1.0f),
@@ -150,11 +150,11 @@ void untexturedMaterialDoesNotSampleAlbedoBindless() {
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(factor_ubo, &factor_only, {}, frame,
                          cgltf_alpha_mode_opaque, 0.5f, true);
-  expect_true("snow patch factor-only albedo flag off",
+  expect_true("factor-only albedo flag off",
               factor_ubo.material_flags.y == 0.0f);
 
   Asset::Meta tex_meta;
-  tex_meta.virtual_path = "resources/se-world/snow.png";
+  tex_meta.virtual_path = "resources/Models/albedo.png";
   auto albedo = eastl::make_shared<Texture2DAsset>(
       eastl::move(tex_meta), 1u, 1u, 4u, eastl::vector<uint8_t>{255, 255, 255, 255});
   Asset::Meta mat_meta;
@@ -306,11 +306,10 @@ void paperGrainNormalIsNotSampledAndPaperColorTints() {
               ubo.material_flags.y < 0.5f);
 }
 
-void dummyPathAlbedoUriIsUnlitPaperMask() {
+void paperCardFlagPacksAsDielectricMask() {
   using namespace Blunder;
   Asset::Meta albedo_meta;
-  albedo_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/path_7_albedo.png";
+  albedo_meta.virtual_path = "resources/Models/decal_albedo.png";
   auto albedo = eastl::make_shared<Texture2DAsset>(
       eastl::move(albedo_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{140, 95, 70, 255});
@@ -318,102 +317,32 @@ void dummyPathAlbedoUriIsUnlitPaperMask() {
   albedo_handle.type = Asset::Type::Texture2D;
   albedo_handle.key = albedo->getVirtualPath();
   Asset::Meta mat_meta;
-  mat_meta.virtual_path = "assets/Meshes/se-world/SL-fence-paths-m1p0.mesh.yaml#mat";
-  MaterialAsset path(eastl::move(mat_meta), glm::vec4(1.0f), albedo_handle,
+  mat_meta.virtual_path = "assets/Meshes/decal_card.mesh.yaml#mat";
+  MaterialAsset card(eastl::move(mat_meta), glm::vec4(1.0f), albedo_handle,
                      albedo, nullptr, nullptr, nullptr, glm::vec3(0.15f),
-                     glm::vec3(1.0f), glm::vec3(0.04f), 32.0f, 0.0f, 0.4f,
+                     glm::vec3(1.0f), glm::vec3(0.04f), 32.0f, 1.0f, 0.4f,
                      cgltf_alpha_mode_opaque, 0.5f, true, false);
+  card.markPaperCard();
 
   ForwardMeshUniformData ubo{};
   ForwardFrameState frame{};
   frame.live_scene_lighting = true;
-  applyPbrToMeshUniforms(ubo, &path, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
+  applyPbrToMeshUniforms(ubo, &card, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
                          true);
-  expect_true("dummy path URI stays lit", ubo.material_flags.x < 0.5f);
-  expect_true("dummy path skips COLOR_0 RGB tint",
+  expect_true("paper card stays lit", ubo.material_flags.x < 0.5f);
+  expect_true("paper card skips COLOR_0 RGB tint",
               ubo.material_flags.z > 0.5f);
-  expect_true("dummy path MASK cutout",
+  expect_true("paper card MASK cutout",
               std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);
-  expect_true("dummy path samples albedo", ubo.material_flags.y > 0.5f);
-  expect_true("dummy path stays dielectric",
+  expect_true("paper card samples albedo", ubo.material_flags.y > 0.5f);
+  expect_true("paper card forced dielectric",
               ubo.metallic_roughness_factors.x < 0.01f);
 }
 
-void dummySnowPatchAlbedoUriIsUnlitPaperMask() {
+void waterFilmFlagIsDielectricBlendNotPaperMask() {
   using namespace Blunder;
   Asset::Meta albedo_meta;
-  albedo_meta.virtual_path =
-      "resources/se-world/assets/textures/snow_gen_albedo-01.png";
-  auto albedo = eastl::make_shared<Texture2DAsset>(
-      eastl::move(albedo_meta), 1u, 1u, 4u,
-      eastl::vector<uint8_t>{235, 248, 255, 255});
-  AssetHandle albedo_handle;
-  albedo_handle.type = Asset::Type::Texture2D;
-  albedo_handle.key = albedo->getVirtualPath();
-  Asset::Meta mat_meta;
-  mat_meta.virtual_path =
-      "assets/Meshes/se-world/SL-hub-snow_patches-m26p0.mesh.yaml#mat";
-  MaterialAsset snow(eastl::move(mat_meta), glm::vec4(0.92f, 0.971f, 1.0f, 1.0f),
-                     albedo_handle, albedo, nullptr, nullptr, nullptr,
-                     glm::vec3(0.15f), glm::vec3(1.0f), glm::vec3(0.04f), 32.0f,
-                     0.0f, 0.4f, cgltf_alpha_mode_opaque, 0.5f, true, false);
-
-  ForwardMeshUniformData ubo{};
-  ForwardFrameState frame{};
-  frame.live_scene_lighting = true;
-  applyPbrToMeshUniforms(ubo, &snow, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
-                         true);
-  expect_true("dummy snow URI stays lit", ubo.material_flags.x < 0.5f);
-  expect_true("dummy snow skips COLOR_0 RGB tint",
-              ubo.material_flags.z > 0.5f);
-  expect_true("dummy snow MASK cutout",
-              std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);
-  expect_true("dummy snow samples albedo", ubo.material_flags.y > 0.5f);
-  expect_true("dummy snow stays dielectric",
-              ubo.metallic_roughness_factors.x < 0.01f);
-  expect_true("dummy snow keeps albedo_color r",
-              std::fabs(ubo.base_color_factor.x - 0.92f) < 1e-4f);
-}
-
-void creekAlbedoUriIsUnlitPaperMask() {
-  using namespace Blunder;
-  Asset::Meta albedo_meta;
-  albedo_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/creek-bed.png";
-  auto albedo = eastl::make_shared<Texture2DAsset>(
-      eastl::move(albedo_meta), 1u, 1u, 4u,
-      eastl::vector<uint8_t>{90, 70, 50, 255});
-  AssetHandle albedo_handle;
-  albedo_handle.type = Asset::Type::Texture2D;
-  albedo_handle.key = albedo->getVirtualPath();
-  Asset::Meta mat_meta;
-  mat_meta.virtual_path =
-      "assets/Meshes/se-world/SL-world-creek-m3p0.mesh.yaml#mat";
-  MaterialAsset bed(eastl::move(mat_meta), glm::vec4(1.0f), albedo_handle,
-                    albedo, nullptr, nullptr, nullptr, glm::vec3(0.15f),
-                    glm::vec3(1.0f), glm::vec3(0.04f), 32.0f, 0.0f, 0.97f,
-                    cgltf_alpha_mode_opaque, 0.5f, true, false);
-
-  ForwardMeshUniformData ubo{};
-  ForwardFrameState frame{};
-  frame.live_scene_lighting = true;
-  applyPbrToMeshUniforms(ubo, &bed, {}, frame, cgltf_alpha_mode_opaque, 0.5f,
-                         true);
-  expect_true("creek bed URI stays lit", ubo.material_flags.x < 0.5f);
-  expect_true("creek bed skips COLOR_0 RGB tint",
-              ubo.material_flags.z > 0.5f);
-  expect_true("creek bed MASK cutout",
-              std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);
-  expect_true("creek bed samples albedo", ubo.material_flags.y > 0.5f);
-  expect_true("creek bed stays dielectric",
-              ubo.metallic_roughness_factors.x < 0.01f);
-}
-
-void creekWaterFilmIsDielectricBlendNotPaperMask() {
-  using namespace Blunder;
-  Asset::Meta albedo_meta;
-  albedo_meta.virtual_path =
-      "resources/se-world/assets/textures/creek_water_surface-albedo.png";
+  albedo_meta.virtual_path = "resources/Models/water_film-albedo.png";
   auto albedo = eastl::make_shared<Texture2DAsset>(
       eastl::move(albedo_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{40, 90, 140, 255});
@@ -421,107 +350,70 @@ void creekWaterFilmIsDielectricBlendNotPaperMask() {
   albedo_handle.type = Asset::Type::Texture2D;
   albedo_handle.key = albedo->getVirtualPath();
   Asset::Meta mr_meta;
-  mr_meta.virtual_path =
-      "resources/se-world/assets/textures/creek_water_surface-roughness.png";
+  mr_meta.virtual_path = "resources/Models/water_film-roughness.png";
   auto mr = eastl::make_shared<Texture2DAsset>(
       eastl::move(mr_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{0, 128, 255, 255});
   Asset::Meta mat_meta;
-  mat_meta.virtual_path =
-      "assets/Meshes/se-world/SL-world-creek-m6p0.mesh.yaml#mat";
+  mat_meta.virtual_path = "assets/Meshes/water_film.mesh.yaml#mat";
   MaterialAsset water(eastl::move(mat_meta), glm::vec4(1.0f, 1.0f, 1.0f, 0.4f),
                       albedo_handle, albedo, mr, nullptr, nullptr,
                       glm::vec3(0.15f), glm::vec3(1.0f), glm::vec3(1.0f), 8.0f,
                       1.0f, 1.0f, cgltf_alpha_mode_blend, 0.5f, true, false);
-  // Blender extras still ship paper_color on this StandardMaterial3D.
   water.setPaperColor(glm::vec3(1.0f, 1.0f, 1.0f));
-  water.promoteWaterSurfaceFilmToOpaque();
+  water.applyWaterSurfaceFilmRules(false);
 
   ForwardMeshUniformData ubo{};
   ForwardFrameState frame{};
   frame.live_scene_lighting = true;
   applyPbrToMeshUniforms(ubo, &water, {}, frame, water.getAlphaMode(), 0.5f,
                          true);
-  expect_true("creek water stays BLEND over bed paper",
+  expect_true("water film stays BLEND",
               water.getAlphaMode() == cgltf_alpha_mode_blend);
-  expect_true("creek water stays transparent pass",
+  expect_true("water film stays transparent pass",
               water.usesForwardTransparentPass());
-  expect_true("creek extras paper_color does not stick", !water.isPaperCard());
-  expect_true("creek water is not unlit paper", ubo.material_flags.x < 0.5f);
-  expect_true("creek water is not MASK cutout",
-              ubo.metallic_roughness_factors.w < 0.5f ||
-                  ubo.metallic_roughness_factors.w > 1.5f);
-  expect_true("creek water gpu alpha is BLEND",
+  expect_true("water film clears paper_card", !water.isPaperCard());
+  expect_true("water film isWaterFilm true", water.isWaterFilm());
+  expect_true("water film is not unlit paper", ubo.material_flags.x < 0.5f);
+  expect_true("water film gpu alpha is BLEND",
               std::fabs(ubo.metallic_roughness_factors.w - 2.0f) < 0.1f);
-  expect_true("creek water stays dielectric",
+  expect_true("water film stays dielectric",
               ubo.metallic_roughness_factors.x < 0.01f);
 }
 
-void plateauSnowAlbedoUriIsUnlitPaperMask() {
+void paperCardOverrideAndClonePreserveFlags() {
   using namespace Blunder;
-  Asset::Meta albedo_meta;
-  albedo_meta.virtual_path =
-      "resources/se-world/assets/lib/stone_plateau_albedo.png";
-  auto albedo = eastl::make_shared<Texture2DAsset>(
-      eastl::move(albedo_meta), 1u, 1u, 4u,
-      eastl::vector<uint8_t>{240, 248, 255, 255});
-  AssetHandle albedo_handle;
-  albedo_handle.type = Asset::Type::Texture2D;
-  albedo_handle.key = albedo->getVirtualPath();
-  Asset::Meta mat_meta;
-  mat_meta.virtual_path =
-      "assets/Meshes/se-world/LI-stone_plateau_001-m1p0.mesh.yaml#mat";
-  MaterialAsset snow(eastl::move(mat_meta), glm::vec4(1.0f), albedo_handle,
-                     albedo, nullptr, nullptr, nullptr, glm::vec3(0.15f),
-                     glm::vec3(1.0f), glm::vec3(0.04f), 32.0f, 1.0f, 1.0f,
-                     cgltf_alpha_mode_blend, 0.5f, false, false);
+  MeshAssetDescriptor desc{};
+  desc.guid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee55";
+  desc.source = "Resources/Models/card.gltf";
+  desc.material_override.paper_card.present = true;
+  desc.material_override.paper_card.value = true;
 
-  ForwardMeshUniformData ubo{};
-  ForwardFrameState frame{};
-  frame.live_scene_lighting = true;
-  applyPbrToMeshUniforms(ubo, &snow, {}, frame, cgltf_alpha_mode_blend, 0.5f,
-                         false);
-  expect_true("plateau snow URI stays lit", ubo.material_flags.x < 0.5f);
-  expect_true("plateau snow skips COLOR_0 RGB tint",
-              ubo.material_flags.z > 0.5f);
-  expect_true("plateau snow MASK cutout",
-              std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);
-  expect_true("plateau snow samples albedo", ubo.material_flags.y > 0.5f);
-  expect_true("plateau snow stays dielectric",
-              ubo.metallic_roughness_factors.x < 0.01f);
-}
+  const eastl::string yaml = AssetYaml::serializeMeshDescriptor(desc);
+  expect_true("override yaml emits paper_card: true",
+              yaml.find("paper_card: true") != eastl::string::npos);
 
-void wallSnowAlbedoUriIsUnlitPaperMask() {
-  using namespace Blunder;
-  Asset::Meta albedo_meta;
-  albedo_meta.virtual_path =
-      "resources/se-world/assets/textures/snow_edge_plateaus-albedo.png";
-  auto albedo = eastl::make_shared<Texture2DAsset>(
-      eastl::move(albedo_meta), 1u, 1u, 4u,
-      eastl::vector<uint8_t>{245, 250, 255, 255});
-  AssetHandle albedo_handle;
-  albedo_handle.type = Asset::Type::Texture2D;
-  albedo_handle.key = albedo->getVirtualPath();
-  Asset::Meta mat_meta;
-  mat_meta.virtual_path =
-      "assets/Meshes/se-world/LI-stone_wall_004-m1p1.mesh.yaml#mat";
-  MaterialAsset snow(eastl::move(mat_meta), glm::vec4(1.0f), albedo_handle,
-                     albedo, nullptr, nullptr, nullptr, glm::vec3(0.15f),
-                     glm::vec3(1.0f), glm::vec3(0.04f), 32.0f, 1.0f, 1.0f,
-                     cgltf_alpha_mode_blend, 0.5f, false, false);
+  MeshAssetDescriptor parsed{};
+  expect_true("parseMeshDescriptor paper_card ok",
+              AssetYaml::parseMeshDescriptor(yaml, parsed));
+  expect_true("paper_card override round-tripped",
+              parsed.material_override.paper_card.present &&
+                  parsed.material_override.paper_card.value);
 
-  ForwardMeshUniformData ubo{};
-  ForwardFrameState frame{};
-  frame.live_scene_lighting = true;
-  applyPbrToMeshUniforms(ubo, &snow, {}, frame, cgltf_alpha_mode_blend, 0.5f,
-                         false);
-  expect_true("wall snow URI stays lit", ubo.material_flags.x < 0.5f);
-  expect_true("wall snow skips COLOR_0 RGB tint", ubo.material_flags.z > 0.5f);
-  expect_true("wall snow MASK cutout",
-              std::fabs(ubo.metallic_roughness_factors.w - 1.0f) < 1e-4f);
-  expect_true("wall snow samples albedo", ubo.material_flags.y > 0.5f);
-  expect_true("wall snow stays dielectric",
-              ubo.metallic_roughness_factors.x < 0.01f);
+  Asset::Meta meta;
+  meta.virtual_path = "assets/Meshes/card.mesh.yaml#mat";
+  MaterialAsset mat(eastl::move(meta));
+  applyMeshMaterialOverride(mat, parsed.material_override, {});
+  expect_true("override sets paper_card", mat.isPaperCard());
+
+  auto cloned = cloneMaterialAsset(mat);
+  expect_true("clone preserves paper_card", cloned && cloned->isPaperCard());
+
+  mat.applyWaterSurfaceFilmRules(false);
+  auto cloned_water = cloneMaterialAsset(mat);
+  expect_true("clone preserves water_film",
+              cloned_water && cloned_water->isWaterFilm() &&
+                  !cloned_water->isPaperCard());
 }
 
 void packedOrmMapKeepsMetalChannel() {
@@ -701,12 +593,9 @@ int main() {
   foliageMrMapWithZeroMetallicStaysDielectric();
   foliageSpecDefaultMetalWithRoughnessAtlasBecomesDielectricAtPack();
   paperGrainNormalIsNotSampledAndPaperColorTints();
-  dummyPathAlbedoUriIsUnlitPaperMask();
-  dummySnowPatchAlbedoUriIsUnlitPaperMask();
-  creekAlbedoUriIsUnlitPaperMask();
-  creekWaterFilmIsDielectricBlendNotPaperMask();
-  plateauSnowAlbedoUriIsUnlitPaperMask();
-  wallSnowAlbedoUriIsUnlitPaperMask();
+  paperCardFlagPacksAsDielectricMask();
+  waterFilmFlagIsDielectricBlendNotPaperMask();
+  paperCardOverrideAndClonePreserveFlags();
   packedOrmMapKeepsMetalChannel();
   assetInspectorRoutesGlobalHistory();
   undoFieldAndResetRestoreBag();

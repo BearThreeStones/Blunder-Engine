@@ -1064,10 +1064,10 @@ void BlunderEngine::tickWorldFollowLookAndAudio(
   phases.mark("followMs");
   tickSceneEnvironmentAndParticles(*follow_scene, delta_time,
                                    g_runtime_global_context.isPlayPaused());
-  phases.mark("januaryMs");
+  phases.mark("environmentMs");
   tickWorldContent(*follow_scene, delta_time,
                    g_runtime_global_context.isPlayPaused());
-  phases.mark("februaryMs");
+  phases.mark("worldContentMs");
   tickSceneAudioAmbience(follow_scene, delta_time,
                          g_runtime_global_context.isPlayPaused(), player_host);
   phases.mark("audioMs");

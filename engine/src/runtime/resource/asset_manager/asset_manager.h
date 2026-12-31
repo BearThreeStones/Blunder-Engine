@@ -16,6 +16,7 @@
 #include "runtime/resource/asset/asset.h"
 #include "runtime/resource/asset/asset_descriptor.h"
 #include "runtime/resource/asset/material_asset.h"
+#include "runtime/resource/asset/material_import_rules.h"
 #include "runtime/resource/asset/mesh_asset.h"
 #include "runtime/resource/asset/scene_asset.h"
 #include "runtime/resource/asset/shader_asset.h"
@@ -182,6 +183,13 @@ class BLUNDER_CORE_API AssetManager final {
 
   FileSystem* fileSystem() const { return m_file_system; }
 
+  const ProjectMaterialImportRules& materialImportRules() const {
+    return m_material_import_rules;
+  }
+  void setMaterialImportRules(ProjectMaterialImportRules rules) {
+    m_material_import_rules = eastl::move(rules);
+  }
+
   eastl::shared_ptr<Texture2DAsset> bindTexture2D(
       const eastl::string& virtual_path);
 
@@ -219,6 +227,7 @@ class BLUNDER_CORE_API AssetManager final {
   bool m_inside_cook_request{false};
   size_t m_gltf_document_open_count{0};
   eastl::vector<eastl::weak_ptr<MeshAsset>> m_pending_gltf_materials;
+  ProjectMaterialImportRules m_material_import_rules;
 };
 
 }  // namespace Blunder

@@ -283,6 +283,8 @@ add_library(blunder_engine_core SHARED
     "resource/asset/material_asset.h"
     "resource/asset/gltf_material_extras.h"
     "resource/asset/gltf_material_extras.cpp"
+    "resource/asset/material_import_rules.h"
+    "resource/asset/material_import_rules.cpp"
     "resource/asset/shader_asset.h"
     "resource/asset/mesh_asset.h"
     "resource/asset/texture2d_asset.h"

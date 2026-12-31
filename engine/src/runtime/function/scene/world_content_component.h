@@ -27,6 +27,7 @@ struct Label3DComponent final {
   float height{1.45f};
   float age{0.0f};
   float duration{2.5f};
+  Vec3 color{0.95f, 0.95f, 0.9f};
 };
 
 }  // namespace Blunder
