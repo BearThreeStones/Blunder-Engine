@@ -494,6 +494,9 @@ public sealed class BehaviourRulesAnalyzerTests
                 {
                     AppDomain.CurrentDomain.ProcessExit -= OnExit;
                     GameplayHost.SetReadyHook(() => { });
+                    _ = GameplayHost.RegisterReadyHook(() => { });
+                    _ = GameplayHost.RegisterResetHook(() => { });
+                    _ = GameplayHost.RegisterTickHook(GameplayTickStage.Simulation, (_, _) => { });
                     PlayShell.SetHook(_ => { });
                     Persist.Register(() => "", _ => { });
                     s_cached = Object;

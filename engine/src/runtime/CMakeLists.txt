@@ -332,8 +332,6 @@ add_library(blunder_engine_core SHARED
     "function/scene/fog_component.h"
     "function/scene/collider_component.h"
     "function/scene/character_controller_component.h"
-    "function/scene/terrain_query.h"
-    "function/scene/terrain_query.cpp"
     "function/scene/playtest_status.h"
     "function/scene/playtest_status.cpp"
     "function/scene/environment_component.h"

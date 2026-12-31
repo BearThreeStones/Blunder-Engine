@@ -68,6 +68,49 @@ public sealed class Line3D
         Push(writePoints: true);
     }
 
+    public unsafe void Update(
+        bool visible,
+        float width,
+        float r,
+        float g,
+        float b,
+        float a,
+        ReadOnlySpan<Vec3> points)
+    {
+        _visible = visible;
+        _width = width;
+        _r = r;
+        _g = g;
+        _b = b;
+        _a = a;
+
+        int floatCount = points.Length * 3;
+        Span<float> xyz = floatCount <= 192
+            ? stackalloc float[floatCount]
+            : new float[floatCount];
+        for (int i = 0; i < points.Length; ++i)
+        {
+            xyz[i * 3] = points[i].X;
+            xyz[i * 3 + 1] = points[i].Y;
+            xyz[i * 3 + 2] = points[i].Z;
+        }
+
+        fixed (float* ptr = xyz)
+        {
+            Native.blunder_line3d_set(
+                _owner.Id,
+                _slot,
+                _visible ? 1 : 0,
+                _width,
+                _r,
+                _g,
+                _b,
+                _a,
+                points.Length,
+                points.Length == 0 ? null : ptr);
+        }
+    }
+
     /// <summary>Length of the current polyline, in meters.</summary>
     public float PathLength
     {

@@ -20,6 +20,16 @@ public static class Debug
     public static void LogError(string message) =>
         Write(SeverityError, message);
 
+    public static void LogRaw(string message, int severity = SeverityLog)
+    {
+        if (!Native.IsRegistered)
+        {
+            return;
+        }
+
+        _ = Native.blunder_log(severity, message ?? "", null);
+    }
+
     internal static void LogErrorCaptured(string message, string? stack)
     {
         _ = Native.blunder_log(SeverityError, message ?? "", stack);

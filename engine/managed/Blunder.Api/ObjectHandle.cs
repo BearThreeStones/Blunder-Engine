@@ -104,6 +104,25 @@ public sealed class ObjectHandle
                 Id, ObjectClass, ScaleProperty, value.X, value.Y, value.Z);
     }
 
+    public bool TryGetScale(out Vec3 scale)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_object_get_vec3_property(
+                Id, ObjectClass, ScaleProperty, out float x, out float y, out float z) != Native.Ok)
+        {
+            scale = new Vec3(1f, 1f, 1f);
+            return false;
+        }
+
+        scale = new Vec3(x, y, z);
+        return true;
+    }
+
+    public bool TrySetScale(Vec3 scale) =>
+        Native.IsRegistered &&
+        Native.blunder_object_set_vec3_property(
+            Id, ObjectClass, ScaleProperty, scale.X, scale.Y, scale.Z) == Native.Ok;
+
     public bool Enabled
     {
         get
@@ -303,6 +322,125 @@ public sealed class ObjectHandle
     }
 
     public bool IsValid => Native.blunder_object_is_valid(Id) != 0;
+
+    public static bool IsValidId(ulong id) =>
+        id != 0 && Native.IsRegistered && Native.blunder_object_is_valid(id) != 0;
+
+    public static bool TryGetValid(ulong id, out ObjectHandle? handle)
+    {
+        if (!IsValidId(id))
+        {
+            handle = null;
+            return false;
+        }
+
+        handle = GetOrCreate(id);
+        return true;
+    }
+
+    public bool TryGetTetherConfig(out TetherConfig config)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_leash_get_config(
+                Id,
+                out float maxLength,
+                out float lockingThreshold,
+                out float ribbonWidth,
+                out float fixedHeight,
+                out float colorR,
+                out float colorG,
+                out float colorB,
+                out bool enabled,
+                out bool startSecured,
+                out string primaryGroup,
+                out string handlerGroup,
+                out string pivotGroup,
+                out string anchorEntity) != Native.Ok)
+        {
+            config = default;
+            return false;
+        }
+
+        config = new TetherConfig(
+            enabled,
+            startSecured,
+            maxLength,
+            lockingThreshold,
+            ribbonWidth,
+            fixedHeight,
+            new Vec3(colorR, colorG, colorB),
+            primaryGroup,
+            handlerGroup,
+            pivotGroup,
+            anchorEntity);
+        return true;
+    }
+
+    public bool TryGetCameraView(out CameraView view)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_camera_get_view(
+                Id,
+                out float fov,
+                out float nearClip,
+                out float farClip,
+                out int dofEnabled,
+                out float dofNear,
+                out float dofTransition,
+                out float dofAmount) != Native.Ok)
+        {
+            view = default;
+            return false;
+        }
+
+        view = new CameraView(
+            fov, nearClip, farClip, dofEnabled != 0, dofNear, dofTransition, dofAmount);
+        return true;
+    }
+
+    public bool SetCameraView(in CameraView view) =>
+        Native.IsRegistered &&
+        Native.blunder_camera_set_view(
+            Id,
+            view.FovDegrees,
+            view.NearClip,
+            view.FarClip,
+            view.DofEnabled ? 1 : 0,
+            view.DofNearDistance,
+            view.DofTransition,
+            view.DofAmount) == Native.Ok;
+
+    public bool TryGetCameraFollowConfig(out CameraFollowConfig config)
+    {
+        if (!Native.IsRegistered)
+        {
+            config = default;
+            return false;
+        }
+
+        Span<float> f = stackalloc float[16];
+        Span<int> flags = stackalloc int[2];
+        if (Native.blunder_camera_get_follow(
+                Id, f, flags, out string mode, out string primaryGroup, out string secondaryGroup) !=
+            Native.Ok)
+        {
+            config = default;
+            return false;
+        }
+
+        config = new CameraFollowConfig(
+            flags[0] != 0,
+            f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7],
+            f[8], f[9], f[10], f[11], f[12], f[13],
+            flags[1] != 0,
+            f[14], f[15],
+            mode, primaryGroup, secondaryGroup);
+        return true;
+    }
+
+    public bool ShowLabel3D(
+        string text, float heightOffset = 1.45f, float durationSeconds = 2.0f) =>
+        Label3D.Show(this, text, heightOffset, durationSeconds);
 
     /// <summary>Entity name in the active scene.</summary>
     public string Name

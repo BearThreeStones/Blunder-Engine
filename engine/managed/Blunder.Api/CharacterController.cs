@@ -70,4 +70,9 @@ public sealed class CharacterController
 
     public bool MoveAndSlide() =>
         Native.blunder_character_controller_move_and_slide(_owner.Id) == Native.Ok;
+
+    public bool MoveDisplacement(Vec3 displacement) =>
+        Native.IsRegistered &&
+        Native.blunder_character_controller_move_displacement(
+            _owner.Id, displacement.X, displacement.Y, displacement.Z) == Native.Ok;
 }

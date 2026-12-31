@@ -1,5 +1,13 @@
 namespace Blunder;
 
+/// <summary>Generic project input settings read from native gameplay input.</summary>
+public readonly record struct InputSettings(
+    float InnerDeadzone,
+    float OuterDeadzone,
+    float MouseSensitivity,
+    float PanSmoothing,
+    string CursorMode);
+
 /// <summary>
 /// Polls Gameplay Actions for the current simulation frame.
 /// Authoritative only in Player Play Mode; otherwise idle.
@@ -87,5 +95,36 @@ public static unsafe class Input
         }
         down = rawDown != 0;
         return virtualActive != 0;
+    }
+
+    public static bool TryGetFrameId(out ulong frameId)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_gameplay_input_get_frame_id(out frameId) != Native.Ok)
+        {
+            frameId = 0;
+            return false;
+        }
+
+        return true;
+    }
+
+    public static bool TryGetSettings(out InputSettings settings)
+    {
+        if (!Native.IsRegistered ||
+            Native.blunder_gameplay_input_get_settings(
+                out float innerDeadzone,
+                out float outerDeadzone,
+                out float mouseSensitivity,
+                out float panSmoothing,
+                out string cursorMode) != Native.Ok)
+        {
+            settings = default;
+            return false;
+        }
+
+        settings = new InputSettings(
+            innerDeadzone, outerDeadzone, mouseSensitivity, panSmoothing, cursorMode);
+        return true;
     }
 }

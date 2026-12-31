@@ -1,5 +1,21 @@
 namespace Blunder;
 
+/// <summary>Interactable identifiers preserved for source and binary compatibility.</summary>
+public enum InteractableId
+{
+    PrimaryActor = 0,
+    SecondaryActor = 1,
+    Snowman = 2,
+    Gate = 3,
+    Willow = 4,
+    ItemGeneric = 10,
+    Branch = 11,
+    TennisBall = 12,
+    Shovel = 13,
+    TrafficCone = 14,
+    EarMuffs = 15,
+}
+
 public enum GameState
 {
     MainMenu = 0,
