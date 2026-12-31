@@ -21,6 +21,7 @@ public static class InputController
     public static InputMode CurrentMode { get; set; } = InputMode.Mouse;
     public static bool BypassControls { get; set; }
     public static float MouseSensitivity { get; set; } = 1f;
+    public static Func<bool>? GameplayInputPredicate { get; set; }
 
     /// <summary>
     /// Relative mouse motion scaled by <see cref="MouseSensitivity"/>.
@@ -85,7 +86,7 @@ public static class InputController
 
     public static void SampleFrame()
     {
-        bool gameplay = GameStatus.AllowsGameplayInput;
+        bool gameplay = GameplayInputPredicate == null || GameplayInputPredicate();
         bool allow = !BypassControls && gameplay;
         bool actionEdge = Input.WasJumpPressed();
         ActionPressed = allow && actionEdge;

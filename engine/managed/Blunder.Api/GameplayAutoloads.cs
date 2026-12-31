@@ -1,8 +1,9 @@
 namespace Blunder;
 
 /// <summary>
-/// Ticks the 11 Godot autoload responsibilities from C#. Signal work stays
-/// <see cref="Message.Send"/> 1:1.
+/// Generic engine gameplay autoload coordinator. Runs settings reload, input
+/// sampling, camera rig update, persistence markers/autosave, and ordered
+/// <see cref="GameplayTickStage"/> hooks registered by the loaded game assembly.
 /// </summary>
 public static class GameplayAutoloads
 {
@@ -10,7 +11,6 @@ public static class GameplayAutoloads
     static bool s_haveFrameId;
     static ulong s_lastFrameId;
     static bool s_inTick;
-    static bool s_wasActiveSession;
 
     public static void Ready()
     {
@@ -21,7 +21,6 @@ public static class GameplayAutoloads
 
         GameSettings.Load();
         GameplayHost.InvokeReady();
-        Assignment.MarkSceneSnowVisuals();
         s_ready = true;
         // Do not ConsumePendingContinue here: Continue writes the marker after Ready.
         // Persist.ProcessShellMarkers() runs from Tick when the HUD Continue/Save fires.
@@ -66,42 +65,10 @@ public static class GameplayAutoloads
         Ready();
         GameSettings.SyncPendingReload();
         GameplayHost.InvokeTickStage(GameplayTickStage.PreInput, deltaTime, paused);
-        if (Native.IsRegistered)
-        {
-            PlaytestReadings.PollHotkeys();
-        }
         InputController.SyncSettingsFromNative();
         InputController.SampleFrame();
         InputController.TickPan(deltaTime);
         GameplayHost.InvokeTickStage(GameplayTickStage.PreSimulation, deltaTime, paused);
-        LeashSim.SyncFromSceneComponent();
-        if (!paused)
-        {
-            if (!s_wasActiveSession)
-            {
-                s_wasActiveSession = true;
-                // Clear any visual-only wrap created on the title backdrop
-                // before the first active tick computes tether forces.
-                LeashSim.ResetTopology();
-            }
-
-            WalkMotion.Tick(deltaTime);
-            LeashSim.Tick(deltaTime);
-        }
-        else if (Native.IsRegistered &&
-                 Native.blunder_shell_get_screen(out int screen) == Native.Ok &&
-                 screen == 0)
-        {
-            if (s_wasActiveSession)
-            {
-                s_wasActiveSession = false;
-                LeashSim.ResetTopology();
-            }
-
-            // Keep the visual leash ribbon live on the 3D title backdrop
-            // without running gameplay tether forces.
-            LeashSim.UpdateRibbonVisualOnly();
-        }
         GameplayHost.InvokeTickStage(GameplayTickStage.Simulation, deltaTime, paused);
         CameraRig.Tick(deltaTime, paused);
         GameplayHost.InvokeTickStage(GameplayTickStage.Camera, deltaTime, paused);
@@ -118,37 +85,13 @@ public static class GameplayAutoloads
             }
         }
         GameplayHost.InvokeTickStage(GameplayTickStage.PostCamera, deltaTime, paused);
-        Topple.Tick(deltaTime);
-        Wiggle.Tick(deltaTime);
-        if (worldDirty || WorldContent.SyncFromNativeToGameStatus())
+        if (worldDirty)
         {
             Persist.RequestAutoSave();
         }
         Persist.ProcessShellMarkers();
         Persist.Tick(deltaTime);
         GameplayHost.InvokeTickStage(GameplayTickStage.Late, deltaTime, paused);
-        PublishPlaytestNote(deltaTime);
-    }
-
-    static void PublishPlaytestNote(float deltaTime)
-    {
-        if (!Native.IsRegistered)
-        {
-            return;
-        }
-
-        string readings = PlaytestReadings.Sample(deltaTime);
-        Native.blunder_log(Debug.SeverityLog, "PN " + readings, null);
-
-        string status = GameplayHost.GetPlaytestStatus() ?? "fsm idle loco 0 msg none";
-        string note =
-            status +
-            " L" + LeashSim.PathLength.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) +
-            " game " + GameStatus.Current +
-            " save " + (GameSettings.AutoSave ? "1" : "0") +
-            " next " + Persist.SecondsUntilAutoSave.ToString(
-                "0.0", System.Globalization.CultureInfo.InvariantCulture);
-        Native.blunder_log(Debug.SeverityLog, "PT " + note, null);
     }
 
     /// <summary>
@@ -162,19 +105,15 @@ public static class GameplayAutoloads
         s_haveFrameId = false;
         s_lastFrameId = 0;
         s_inTick = false;
-        s_wasActiveSession = false;
-        LeashSim.ClearFixedAnchor();
-        LeashSim.ResetTopology();
-        PlaytestReadings.Reset();
         GameplayHost.InvokeReset();
 
         GameplayHost.ClearAllHooks();
         GameplayHost.PrimaryActorGroup = "Player";
         GameplayHost.SecondaryActorGroup = "Companion";
         GameplayHost.DefaultSaveSubdir = "Default";
-        Topple.Clear();
-        Wiggle.Clear();
+        InputController.GameplayInputPredicate = null;
         Persist.ClearRegistrations();
+        Localization.Reset();
         Audio.SetBusVolumeSinkForTests(null);
         WorldContent.SetTestSinks(null, null);
         PlayShell.SetHook(null);
@@ -189,21 +128,15 @@ public static class GameplayAutoloads
         s_haveFrameId = false;
         s_lastFrameId = 0;
         s_inTick = false;
-        s_wasActiveSession = false;
-        LeashSim.ClearFixedAnchor();
-        LeashSim.ResetTopology();
-        PlaytestReadings.Reset();
         GameplayHost.InvokeReset();
-        Topple.Clear();
-        Wiggle.Clear();
         Persist.ClearRegistrations();
-        GameStatus.ResetItems();
-        GameStatus.SetState(GameState.Gameplay);
         GameSettings.SettingsDirectory = null;
         GameSettings.Reset();
+        Localization.Reset();
         Audio.SetBusVolumeSinkForTests(null);
         WorldContent.SetTestSinks(null, null);
         InputController.BypassControls = false;
+        InputController.GameplayInputPredicate = null;
         InputController.ResetMovementInput();
         PlayShell.ResetManagedRequestsForTests();
         Message.InvalidateCache();

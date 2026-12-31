@@ -785,10 +785,12 @@ spots:
     Localization& loc = Localization::instance();
     loc.reset();
     expect_true("en table populated", loc.entryCount("en") >= 25);
+    expect_true("en ui.title defaults to Blunder",
+                std::string(loc.tr("ui.title")) == "Blunder");
     expect_true("en ui.new_game lookup",
                 std::string(loc.tr("ui.new_game")) == "New Game");
-    expect_true("en sub.lets_walk lookup",
-                std::string(loc.tr("sub.lets_walk")) == "Let's walk.");
+    expect_true("en omits game-specific sub.item_shovel",
+                !loc.hasKey("sub.item_shovel") && !loc.hasKey("sub.lets_walk"));
     expect_true("load custom table",
                 loc.loadTableFromText("test_loc",
                                       "# comment\nui.new_game = Start Walk\n"));

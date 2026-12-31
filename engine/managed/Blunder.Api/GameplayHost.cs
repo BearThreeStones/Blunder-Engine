@@ -53,6 +53,9 @@ public static class GameplayHost
     public static string SecondaryActorGroup { get; set; } = "Companion";
     public static string DefaultSaveSubdir { get; set; } = "Default";
 
+    public static bool SubmitWalkDrive(in BlunderWalkDrive values) =>
+        Native.IsRegistered && Native.blunder_walk_submit(in values) == Native.Ok;
+
     public static void SetReadyHook(Action? hook) =>
         s_readyHook = hook;
 

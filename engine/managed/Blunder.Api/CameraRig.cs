@@ -462,6 +462,6 @@ public static class CameraRig
             return ObjectHandle.GetOrCreate(id);
         }
 
-        return WalkMotion.FirstInGroup(group);
+        return ObjectHandle.FindFirstInGroup(group);
     }
 }

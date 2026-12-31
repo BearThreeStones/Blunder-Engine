@@ -152,7 +152,7 @@ size_t Localization::entryCount(const char* locale) const {
 void Localization::registerDefaultEnglishTable() {
   auto& en = m_tables[eastl::string("en")];
   // Start menu
-  en["ui.title"] = "Dog Walk";
+  en["ui.title"] = "Blunder";
   en["ui.new_game"] = "New Game";
   en["ui.continue"] = "Continue";
   en["ui.settings"] = "Settings";
@@ -185,19 +185,10 @@ void Localization::registerDefaultEnglishTable() {
   en["ui.window_borderless"] = "Borderless";
   en["ui.window_fullscreen"] = "Fullscreen";
 
-  // Gameplay & shell subtitles
-  en["sub.lets_walk"] = "Let's walk.";
-  en["sub.welcome_back"] = "Welcome back.";
+  // Shell subtitles
   en["sub.game_saved"] = "Game saved.";
   en["sub.game_loaded"] = "Save loaded.";
   en["sub.settings_saved"] = "Settings saved.";
-  en["sub.item_branch"] = "Found a sturdy branch!";
-  en["sub.item_tennis_ball"] = "Found a tennis ball!";
-  en["sub.item_shovel"] = "Found a snow shovel!";
-  en["sub.item_traffic_cone"] = "Found a traffic cone!";
-  en["sub.snowman_piece"] = "Added a piece to the snowman.";
-  en["sub.gate_opened"] = "The fence gate swung open.";
-  en["sub.the_end"] = "The snowman is complete. The end.";
 }
 
 }  // namespace Blunder

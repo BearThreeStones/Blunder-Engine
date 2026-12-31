@@ -90,7 +90,7 @@ public static class Localization
         {
             ["en"] = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["ui.title"] = "Dog Walk",
+                ["ui.title"] = "Blunder",
                 ["ui.new_game"] = "New Game",
                 ["ui.continue"] = "Continue",
                 ["ui.settings"] = "Settings",
@@ -118,18 +118,9 @@ public static class Localization
                 ["ui.window_windowed"] = "Windowed",
                 ["ui.window_borderless"] = "Borderless",
                 ["ui.window_fullscreen"] = "Fullscreen",
-                ["sub.lets_walk"] = "Let's walk.",
-                ["sub.welcome_back"] = "Welcome back.",
                 ["sub.game_saved"] = "Game saved.",
                 ["sub.game_loaded"] = "Save loaded.",
                 ["sub.settings_saved"] = "Settings saved.",
-                ["sub.item_branch"] = "Found a sturdy branch!",
-                ["sub.item_tennis_ball"] = "Found a tennis ball!",
-                ["sub.item_shovel"] = "Found a snow shovel!",
-                ["sub.item_traffic_cone"] = "Found a traffic cone!",
-                ["sub.snowman_piece"] = "Added a piece to the snowman.",
-                ["sub.gate_opened"] = "The fence gate swung open.",
-                ["sub.the_end"] = "The snowman is complete. The end.",
             },
         };
 }

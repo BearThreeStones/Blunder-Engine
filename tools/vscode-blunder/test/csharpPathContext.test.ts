@@ -20,10 +20,10 @@ public class SampleBehaviour : Behaviour
         var a = ObjectHandle.Find("Hero");
         WorldContent.ShowLabel("Hero", "Hello");
         WorldContent.ShowLabel(42UL, "Ignored");
+        Label3D.Show("Guide", "Hi");
         var g1 = ObjectHandle.FindObjectsInGroup("Player");
         var g2 = Physics.FindObjectsInGroup("Enemy");
-        var g3 = WalkMotion.FirstInGroup("Companion");
-        LeashSim.SetDefaultGroups("Player", "Handler");
+        var g3 = ObjectHandle.FindFirstInGroup("Companion");
         PlayShell.PlayVideo("Assets/Videos/intro.mp4", false);
         PlayShell.SetWorldPrompt(0, true, "Assets/Textures/prompt.png", default);
         PlayHud.SetImage("icon", "Assets/Textures/icon.png");
@@ -49,11 +49,10 @@ public class SampleBehaviour : Behaviour
     'clip:idle:heuristic',
     'entity:Hero:high',
     'entity:Hero:high',
+    'entity:Guide:high',
     'group:Player:high',
     'group:Enemy:high',
     'group:Companion:high',
-    'group:Player:high',
-    'group:Handler:high',
     'asset:video:Assets/Videos/intro.mp4:high',
     'asset:image:Assets/Textures/prompt.png:high',
     'asset:image:Assets/Textures/icon.png:high',
