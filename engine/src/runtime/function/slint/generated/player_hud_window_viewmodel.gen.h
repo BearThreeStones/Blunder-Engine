@@ -11,7 +11,7 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 136;
+  static constexpr std::size_t k_property_count = 137;
   static constexpr std::size_t k_two_way_count = 19;
   std::string ui_font_family{""};
   float ui_ref_width{3840.0f};
@@ -131,6 +131,7 @@ struct PlayerHudWindowViewModel {
   std::string tr_window_windowed{"Windowed"};
   std::string tr_window_borderless{"Borderless"};
   std::string tr_window_fullscreen{"Fullscreen"};
+  std::string tr_controls_action{"Interact — Left Click"};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
@@ -914,6 +915,11 @@ struct PlayerHudWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.tr_window_fullscreen, last.tr_window_fullscreen)) {
       ui.set_tr_window_fullscreen(UiBinding::toUiString(vm.tr_window_fullscreen));
       last.tr_window_fullscreen = vm.tr_window_fullscreen;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_controls_action, last.tr_controls_action)) {
+      ui.set_tr_controls_action(UiBinding::toUiString(vm.tr_controls_action));
+      last.tr_controls_action = vm.tr_controls_action;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.settings_window_mode, last.settings_window_mode)) {

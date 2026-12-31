@@ -996,10 +996,16 @@ void importRealDogWalkChocomelSources() {
   using namespace Blunder;
 
   const char* game_root_override = std::getenv("BLUNDER_DOGWALK_GAME_ROOT");
-  const fs::path game_root =
-      game_root_override != nullptr && game_root_override[0] != '\0'
-          ? fs::path(game_root_override)
-          : fs::path("E:/Godot Projects/dogwalk-repo/pro/game");
+  if (game_root_override == nullptr || game_root_override[0] == '\0') {
+    game_root_override = std::getenv("BLUNDER_GODOT_DOGWALK_REPO");
+  }
+  if (game_root_override == nullptr || game_root_override[0] == '\0') {
+    std::fprintf(stdout,
+                 "SKIP real Chocomel Import "
+                 "(set BLUNDER_DOGWALK_GAME_ROOT or BLUNDER_GODOT_DOGWALK_REPO)\n");
+    return;
+  }
+  const fs::path game_root(game_root_override);
   const fs::path host =
       game_root / "assets" / "char" / "chocomel" / "Chocomel.gltf";
   const fs::path host_bin = host.parent_path() / "Chocomel.bin";

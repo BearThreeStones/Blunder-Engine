@@ -11,6 +11,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -271,8 +272,13 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  const char* project_arg =
-      (argc >= 2) ? argv[1] : "E:/Blunder Projects/Test";
+  const char* project_arg = (argc >= 2) ? argv[1] : std::getenv("BLUNDER_TEST_PROJECT_ROOT");
+  if (project_arg == nullptr || project_arg[0] == '\0') {
+    std::fprintf(stderr,
+                 "Usage: dogwalk_import_test_rig <project_root> (or set "
+                 "BLUNDER_TEST_PROJECT_ROOT)\n");
+    return 2;
+  }
   const fs::path project_root = fs::path(project_arg);
 
   eastl::string mesh_guid;

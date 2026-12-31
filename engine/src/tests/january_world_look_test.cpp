@@ -143,7 +143,7 @@ void expect_original_screens() {
                   title.controls[0].y > 640.0f * 0.4f);
   expect_true("no title control is named support", !has_name(title, "Support"));
   expect_true("no opening subtitle on the title", !title.subtitle_visible);
-  expect_true("no bubble on the title", title.bubble == ShellBubble::none);
+  expect_true("no bubble on the title", title.bubble_slot == kShellBubbleNone);
   expect_true("menu cursor is visible", title.cursor_visible && !title.cursor_walk && !title.system_cursor_hidden);
   expect_true("paper look stays the existing material path", title.paper && !title.credits_video);
 
@@ -216,6 +216,13 @@ void expect_original_screens() {
   expect_true("controls page has the move hint",
               has_name(presentShellChrome(state, 960.0f, 640.0f),
                        shellSettingsLabels(state)[HudSettingsSlots::move_label]));
+  expect_true("controls page default action label is Interact",
+              shellSettingsLabels(state)[HudSettingsSlots::action_label] ==
+                  "Interact");
+  state.action_label = "Use / Speak";
+  expect_true("controls page uses configured action label",
+              shellSettingsLabels(state)[HudSettingsSlots::action_label] ==
+                  "Use / Speak");
   expect_true("auto save applies now", shellSettingAppliesNow("auto_save"));
   expect_true("window mode applies now", shellSettingAppliesNow("window_mode"));
   expect_true("mouse applies now", shellSettingAppliesNow("mouse_sensitivity"));
@@ -237,33 +244,42 @@ void expect_original_screens() {
   cover = presentShellChrome(state, 960.0f, 640.0f);
   expect_true("cover ends at 8 seconds", !cover.cover_visible);
 
+  const std::vector<std::string> test_bubble_labels = {"Alpha", "Beta", "Gamma"};
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::gameplay;
-  state.bubble = ShellBubble::branch;
+  state.bubble_slot = 1;
+  state.bubble_labels = &test_bubble_labels;
   state.subtitle = true;
   state.wordmark_visible = true;
   state.wordmark_rising = true;
   state.walked = false;
   ShellChromeView intro = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("branch bubble shows while picking it up",
-              intro.bubble == ShellBubble::branch && intro.bubble_name == "Branch");
+  expect_true("slot 1 bubble uses configured label",
+              intro.bubble_slot == 1 && intro.bubble_name == "Alpha");
   expect_true("opening subtitle shows", intro.subtitle_visible);
   expect_true("wordmark rises on a new game", intro.wordmark_visible && intro.wordmark_rising);
   state.walked = true;
   state.wordmark_visible = false;
   state.wordmark_rising = false;
-  state.bubble = ShellBubble::snowman;
+  state.bubble_slot = 2;
   state.subtitle = false;
   ShellChromeView walk = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("snowman bubble shows for a missing piece",
-              walk.bubble == ShellBubble::snowman && walk.bubble_name == "Snowman");
+  expect_true("slot 2 bubble uses configured label",
+              walk.bubble_slot == 2 && walk.bubble_name == "Beta");
   expect_true("walk cursor hides the system arrow",
               walk.cursor_visible && walk.cursor_walk && walk.system_cursor_hidden);
   expect_true("wordmark is gone after the leash comes off", !walk.wordmark_visible);
-  state.bubble = ShellBubble::treat;
-  expect_true("treat bubble shows at the ending",
-              presentShellChrome(state, 960.0f, 640.0f).bubble == ShellBubble::treat &&
-                  presentShellChrome(state, 960.0f, 640.0f).bubble_name == "Treat");
+  state.bubble_slot = 3;
+  expect_true("slot 3 bubble uses configured label",
+              presentShellChrome(state, 960.0f, 640.0f).bubble_slot == 3 &&
+                  presentShellChrome(state, 960.0f, 640.0f).bubble_name == "Gamma");
+  state.bubble_slot = 99;
+  expect_true("out-of-range bubble slot resolves empty",
+              presentShellChrome(state, 960.0f, 640.0f).bubble_name.empty());
+  state.bubble_labels = nullptr;
+  state.bubble_slot = 1;
+  expect_true("unconfigured bubble labels resolve empty",
+              presentShellChrome(state, 960.0f, 640.0f).bubble_name.empty());
 
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::gameplay;
@@ -990,6 +1006,9 @@ spots:
       out.ui_theme.cover_seconds = 2.5f;
       out.ui_theme.support_url = "https://example.org/support";
       out.ui_theme.hud_slint_path = "Assets/UI/custom_hud.slint";
+      out.ui_theme.controls_action_label = "Use / Speak";
+      out.ui_theme.controls_action_hint = "Use / Speak — E";
+      out.ui_theme.bubble_labels = {"Alpha", "Beta", "Gamma"};
       out.ui_theme.reference_width = 3840.0f;
       out.ui_theme.reference_height = 2160.0f;
       out.ui_theme.default_font_size = 120.0f;
@@ -1029,6 +1048,15 @@ spots:
                   in.ui_theme.support_url == "https://example.org/support");
       expect_true("ui_theme hud_slint_path round-trips",
                   in.ui_theme.hud_slint_path == "Assets/UI/custom_hud.slint");
+      expect_true("ui_theme controls_action_label round-trips",
+                  in.ui_theme.controls_action_label == "Use / Speak");
+      expect_true("ui_theme controls_action_hint round-trips",
+                  in.ui_theme.controls_action_hint == "Use / Speak — E");
+      expect_true("ui_theme bubble_labels round-trips",
+                  in.ui_theme.bubble_labels.size() == 3 &&
+                      in.ui_theme.bubble_labels[0] == "Alpha" &&
+                      in.ui_theme.bubble_labels[1] == "Beta" &&
+                      in.ui_theme.bubble_labels[2] == "Gamma");
       expect_near("ui_theme default_font_size", in.ui_theme.default_font_size, 120.0f);
       expect_near("ui_theme version_font_size", in.ui_theme.version_font_size, 92.0f);
       expect_near("ui_theme credits_title_font_size",
@@ -1079,6 +1107,12 @@ spots:
                   min_in.ui_theme.support_url.empty());
       expect_true("omitted hud_slint_path defaults empty",
                   min_in.ui_theme.hud_slint_path.empty());
+      expect_true("omitted controls_action_label defaults empty",
+                  min_in.ui_theme.controls_action_label.empty());
+      expect_true("omitted controls_action_hint defaults empty",
+                  min_in.ui_theme.controls_action_hint.empty());
+      expect_true("omitted bubble_labels defaults empty",
+                  min_in.ui_theme.bubble_labels.empty());
       std::filesystem::remove_all(min_tmp);
 
       // GameShell::resolveSaveDirectory fallback + non-destructive migration.

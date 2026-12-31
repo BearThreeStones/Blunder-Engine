@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -171,7 +172,13 @@ void spawnMeshAssetAttachesEveryGltfPrimitive() {
 
 void spawnChocomelRebuildsPoseBuffers() {
   using namespace Blunder;
-  const fs::path project = "E:/Blunder Projects/Test";
+  const char* env = std::getenv("BLUNDER_TEST_PROJECT_ROOT");
+  if (env == nullptr || env[0] == '\0') {
+    std::fprintf(stdout,
+                 "SKIP Chocomel pose-cache (set BLUNDER_TEST_PROJECT_ROOT)\n");
+    return;
+  }
+  const fs::path project(env);
   const fs::path descriptor = project / "Assets" / "Meshes" / "Chocomel.mesh.yaml";
   if (!fs::exists(descriptor)) {
     std::fprintf(stderr, "SKIP Chocomel pose-cache: missing %s\n",

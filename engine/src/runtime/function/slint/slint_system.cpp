@@ -3514,7 +3514,22 @@ void SlintSystem::syncGameShell() {
     m_player_hud_vm.tr_off = loc.tr("ui.off");
     m_player_hud_vm.tr_window_windowed = loc.tr("ui.window_windowed");
     m_player_hud_vm.tr_window_borderless = loc.tr("ui.window_borderless");
+    const ProjectUiTheme& ui_theme = shell.uiTheme();
+    const ProjectInputSettings& input_cfg = shell.inputSettings();
     m_player_hud_vm.tr_window_fullscreen = loc.tr("ui.window_fullscreen");
+    if (!ui_theme.controls_action_hint.empty()) {
+      m_player_hud_vm.tr_controls_action =
+          ui_theme.controls_action_hint.c_str();
+    } else if (loc.hasKey("ui.controls_action")) {
+      m_player_hud_vm.tr_controls_action = loc.tr("ui.controls_action");
+    } else {
+      m_player_hud_vm.tr_controls_action = "Interact — Left Click";
+    }
+    std::vector<std::string> bubble_labels;
+    bubble_labels.reserve(ui_theme.bubble_labels.size());
+    for (const eastl::string& label : ui_theme.bubble_labels) {
+      bubble_labels.emplace_back(label.c_str());
+    }
     ShellChromeState chrome;
     if (shell.coverVisible()) {
       chrome.screen = ShellChromeScreen::cover;
@@ -3536,10 +3551,12 @@ void SlintSystem::syncGameShell() {
     chrome.wordmark_visible = shell.wordmarkVisible();
     chrome.wordmark_rising = shell.wordmarkRising();
     chrome.return_focus_settings = shell.returnFocusSettings();
-    chrome.bubble = static_cast<ShellBubble>(shell.bubble());
+    chrome.bubble_slot = shell.bubble();
+    chrome.bubble_labels = &bubble_labels;
+    chrome.action_label = ui_theme.controls_action_label.empty()
+                              ? nullptr
+                              : ui_theme.controls_action_label.c_str();
     const ShellChromeView presented = presentShellChrome(chrome, 1280.0f, 720.0f);
-    const ProjectUiTheme& ui_theme = shell.uiTheme();
-    const ProjectInputSettings& input_cfg = shell.inputSettings();
     auto pack_argb = [](const float c[4]) -> std::uint32_t {
       auto ch = [](float v) -> std::uint32_t {
         const float clamped = std::clamp(v, 0.0f, 1.0f);
@@ -3833,7 +3850,9 @@ void SlintSystem::syncGameShell() {
 
     m_player_hud_vm.shell_wordmark_visible = presented.wordmark_visible;
     m_player_hud_vm.shell_wordmark_rise = shell.wordmarkRise();
-    m_player_hud_vm.shell_bubble_visible = presented.bubble != ShellBubble::none;
+    m_player_hud_vm.shell_bubble_visible =
+        presented.bubble_slot != kShellBubbleNone &&
+        !presented.bubble_name.empty();
     m_player_hud_vm.shell_bubble_text = presented.bubble_name;
     const bool gameplay_screen = chrome.screen == ShellChromeScreen::gameplay;
     const bool show_custom_cursor =

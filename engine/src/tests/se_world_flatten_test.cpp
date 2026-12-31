@@ -934,11 +934,17 @@ void testDogWalkSeWorldOpenTiming() {
   using namespace Blunder;
   ensureLogger();
 
-  fs::path product("E:/Blunder Projects/DogWalk");
-  if (const char* env = std::getenv("BLUNDER_PRODUCT_ROOT");
-      env != nullptr && env[0] != '\0') {
-    product = env;
+  const char* env = std::getenv("BLUNDER_PRODUCT_ROOT");
+  if (env == nullptr || env[0] == '\0') {
+    env = std::getenv("BLUNDER_DOGWALK_PROJECT_ROOT");
   }
+  if (env == nullptr || env[0] == '\0') {
+    std::fprintf(stdout,
+                 "SKIP se-world timing (set BLUNDER_PRODUCT_ROOT or "
+                 "BLUNDER_DOGWALK_PROJECT_ROOT)\n");
+    return;
+  }
+  const fs::path product(env);
   const fs::path scene_file =
       product / "Assets" / "Scenes" / "se-world.scene.asset";
   if (!fs::exists(scene_file)) {

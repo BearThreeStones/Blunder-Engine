@@ -217,8 +217,6 @@ public static class ModuleHooks
     static readonly Action<string, string, float> s_labelSink = (e, t, s) => { };
     static readonly Func<string> s_save = () => "{}";
     static readonly Action<string> s_load = _ => { };
-    static readonly Action<float> s_topple = _ => { };
-    static readonly Action<float> s_wiggle = _ => { };
     static readonly Action<AudioBusVolumes> s_audio = _ => { };
     static readonly Action<float> s_flow = _ => { };
 
@@ -228,8 +226,6 @@ public static class ModuleHooks
         GameplayHost.SetTickHook(s_tickHook);
         WorldContent.SetTestSinks(s_subtitleSink, s_labelSink);
         Persist.Register(s_save, s_load);
-        Topple.Register(s_topple);
-        Wiggle.Register(s_wiggle);
         Audio.SetBusVolumeSinkForTests(s_audio);
         PlayShell.SetHook(s_flow);
         File.AppendAllText(@")" +
@@ -318,8 +314,6 @@ public static class ModuleHooks
     static readonly Action<string, string, float> s_labelSink = (e, t, s) => { };
     static readonly Func<string> s_save = () => "{}";
     static readonly Action<string> s_load = _ => { };
-    static readonly Action<float> s_topple = _ => { };
-    static readonly Action<float> s_wiggle = _ => { };
     static readonly Action<AudioBusVolumes> s_audio = _ => { };
     static readonly Action<float> s_flow = _ => { };
 
@@ -329,8 +323,6 @@ public static class ModuleHooks
         GameplayHost.SetTickHook(s_tickHook);
         WorldContent.SetTestSinks(s_subtitleSink, s_labelSink);
         Persist.Register(s_save, s_load);
-        Topple.Register(s_topple);
-        Wiggle.Register(s_wiggle);
         Audio.SetBusVolumeSinkForTests(s_audio);
         PlayShell.SetHook(s_flow);
         File.AppendAllText(@")" +
